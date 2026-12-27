@@ -32,6 +32,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // Mission 41 lane A (operator-approved, beyond RC4): one content identity across runs, approvals and schedules.
       { href: "/content", label: "Content Command Center", icon: "inbox" },
       { href: "/content/requests", label: "Content Requests", icon: "file" },
+      { href: "/content/posts", label: "Overviews and Questions", icon: "calendar" },
       { href: "/operations", label: "Operations Center", icon: "activity" },
       { href: "/content/corrections", label: "Corrections", icon: "alert" },
       { href: "/quality", label: "Quality", icon: "check" },

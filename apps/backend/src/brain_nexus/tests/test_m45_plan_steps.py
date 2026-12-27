@@ -4,12 +4,15 @@ administrator sees all steps in one order and approves none."""
 
 from __future__ import annotations
 
+import json
 import secrets
 import uuid
 from datetime import date, timedelta
 
 import pytest
+from sqlalchemy import text
 
+from brain_nexus.core.content_strategy import _sha
 from brain_nexus.scenarios import inprocess
 
 OP, A, B = "platform-operator", "m45ps", "m45pt"
@@ -121,9 +124,22 @@ def test_which_titles_are_one_piece_of_work():
         assert not same_work(a, b), (a, b)
 
 
-def test_two_people_with_the_same_work_are_named_and_one_of_them_does_it(c):
-    approve(c, TWO, steps=[step("Film the first loaf of bread", 20), step("Film the first bread loaf", 40, "helper"), step("Answer the questions", 60, "helper", GOALS[1])],
-            assumptions=["None."])
+def test_two_people_with_the_same_work_are_named_and_one_of_them_does_it(c, admin_engine):
+    both = [step("Film the first loaf of bread", 20), step("Film the first bread loaf", 40, "helper"), step("Answer the questions", 60, "helper", GOALS[1])]
+    v = ok(draft(c, TWO, steps=both, assumptions=["None."]))
+    assert len(v["gaps"]) == 1 and "the same work for two people" in v["gaps"][0]  # said while it is written
+    e = c.post(f"{URL}/{v['strategy_id']}/submit", headers=H("writer"), json={"brand_id": TWO})
+    no(e, 409, "STRATEGY_INCOMPLETE")  # Mission 45 (TR04-06): nobody is asked to approve two owners of one work
+    assert e.json()["details"]["gaps"] == v["gaps"]
+    # a plan that was approved before this rule stays in force, and the list names both
+    v = approve(c, TWO, steps=[both[0], step("Bake the second one", 40, "helper"), both[2]], assumptions=["None."])
+    with admin_engine.begin() as conn:
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        key = {"i": v["strategy_id"]}
+        payload = conn.execute(text("SELECT payload FROM content_strategies WHERE strategy_id = CAST(:i AS uuid)"), key).scalar_one()
+        payload = json.loads(json.dumps(payload).replace("Bake the second one", "Film the first bread loaf"))
+        conn.execute(text("UPDATE content_strategies SET payload = CAST(:p AS jsonb), payload_sha256 = :s WHERE strategy_id = CAST(:i AS uuid)"),
+                     {**key, "p": json.dumps(payload), "s": _sha(payload)})
     got = {x["title"]: x["conflicts"] for x in view(c, TWO)["next_steps"]}
     assert "same work as \u201cFilm the first bread loaf\u201d of Helper" in got["Film the first loaf of bread"][0]["text"]
     assert "of Writer" in got["Film the first bread loaf"][0]["text"] and got["Answer the questions"] == []

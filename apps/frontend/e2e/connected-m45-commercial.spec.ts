@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
-import type { BrandLimitList, ClientsCommercial, ClientsData, CostReport, CostSum, CreditRunResult, CreditWalletOut, GrowthReport, InterfaceKeys, InvoiceList, InvoiceOut, MyData, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
+import type { BrandLimitList, ClientMessageAddress, ClientMessageAddresses, ClientsCommercial, ClientsData, CostReport, CostSum, CreditRunResult, CreditWalletOut, GrowthReport, InterfaceKeys, InvoiceList, InvoiceOut, MessageAddresses, MyData, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { portalMe } from "./fixtures/m41-backend";
 import { MOCK_USAGE_CONTROLS } from "../src/mock/usage";
@@ -347,7 +347,7 @@ test("applications and clients' data: a person confirms, and a hold is named", a
     items: [{ tenant_id: CLIENT, name: "Fixture client", client_status: "active", on_hold: true, holds: [{ entry_id: "h1", reason: "a dispute is open", person_name: "Example Person", recorded_at: T }],
       requests: [{ request_id: "d1", kind: "DELETION", state: "requested", reason: "we leave", requested_by: "fx-editor", requested_at: T, decided_at: null, decision_reason: null, not_before: null, records_kept_to: null, result: null, done_at: null }] }],
   };
-  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/applications`]: queue, [`${P}/client-data`]: data });
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/applications`]: queue, [`${P}/client-data`]: data, [`${P}/messages`]: { on: false, items: [] } });
   await page.goto("/platform/commercial/applications");
   await page.getByTestId("signup-approve").click();
   await page.getByTestId("signup-dialog-submit").click();
@@ -357,7 +357,7 @@ test("applications and clients' data: a person confirms, and a hold is named", a
   await sizes(page, "applications");
   await page.unrouteAll();
   const made: SignupQueue = { ...queue, items: [], invitation: { client_id: "example-works", invitation_id: "i1", email: "person@example.com", token: null, expires_at: T } };
-  await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/applications`]: made, [`${P}/client-data`]: data });
+  await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/applications`]: made, [`${P}/client-data`]: data, [`${P}/messages`]: { on: false, items: [] } });
   await page.reload();
   await expect(page.getByTestId("signup-next").getByRole("link")).toHaveAttribute("href", "/platform/taxonomy/authorizations"); // what a new client still needs is named
   await page.goto("/platform/commercial/data");
@@ -521,14 +521,108 @@ test("spending: a client's person never asks for supplier costs and sees none", 
   expect(log.calls.filter((c) => c.path.startsWith(P))).toHaveLength(0);
 });
 
+const NO_MESSAGES: MessageAddresses = { on: false, items: [], brands: [], most: 3 };
+const MY_DATA: MyData = { holds: [], not_reached: [], on_hold: false, requests: [], rules: [], waiting_days: [7, 30] };
+const address = (over: Partial<ClientMessageAddress> = {}): ClientMessageAddress => ({
+  target_id: "t1", name: "Example shop", address: "https://hooks.example.com/pieces", brand_id: null, brand_name: null, state: "asked", asked_by: "fx-editor", asked_at: T, decided_person: null,
+  decided_reason: null, decided_at: null, stopped_at: null, last_sent_at: null, sent: 0, given_up: 0, tries: 0, problem: null, next_at: null, tenant_id: CLIENT, client_name: "Fixture client", ...over,
+});
+
+test("your data: what a key did, that it ends soon, and that it ended with the person who made it", async ({ page }) => {
+  const k = { key_id: "k1", name: "Example shop", brand_id: null, brand_name: null, per_minute: 60, created_by: "fx-editor", created_at: T, expires_at: LATER, last_used_at: T, revoked_at: null };
+  const keys: InterfaceKeys = {
+    on: true, address: "/interface/v1", brands: [], most: { keys: 5, per_minute: 120, days: 366 },
+    items: [
+      { ...k, may: ["pieces", "results", "ask"], state: "works", ends_soon: true, used: [{ day: "2026-12-26", asked: 1200, refused: 7 }, { day: "2026-12-25", asked: 34, refused: 0 }] },
+      { ...k, key_id: "k2", name: "Old shop", may: ["pieces"], state: "maker_left", revoked_at: T, ends_soon: false, used: [], last_used_at: null },
+    ],
+  };
+  await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": MY_DATA, "my-data/support-log": { items: [] }, "my-data/messages": NO_MESSAGES, "my-data/keys": keys });
+  await page.goto("/my-data");
+  const [one, two] = [page.getByTestId("keys-table-row").first(), page.getByTestId("keys-table-row").nth(1)];
+  await expect(one).toContainText("the list of pieces, results, may ask for content");
+  await expect(one.getByTestId("key-ends-soon")).toContainText("ends soon, make a new one");
+  await expect(one.getByTestId("key-use")).toContainText("1,234 requests in 30 days, 7 refused");
+  await one.getByTestId("key-use").locator("summary").click();
+  await expect(one.getByTestId("key-use")).toContainText("2026-12-25: 34");
+  await expect(two).toContainText("who made it is no administrator any more");
+  await expect(two).toContainText("Never");
+  await expect(two.getByTestId("key-withdraw")).toHaveCount(0);
+  await sizes(page, "my-data-key-use");
+});
+
+test("your data: another system gets messages only after the operator allowed its address", async ({ page }) => {
+  let now: MessageAddresses = { ...NO_MESSAGES, brands: [{ brand_id: "fx-brand-a", name: "Fixture brand" }] };
+  const keys: InterfaceKeys = { on: true, address: "/interface/v1", brands: [], items: [], most: { keys: 5, per_minute: 120, days: 366 } };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": MY_DATA, "my-data/support-log": { items: [] }, "my-data/keys": keys }, (c) => {
+    if (c.path === "my-data/messages/t1/signing-key") return { body: { target_id: "t1", key: "bns_example" } };
+    if (c.path === "my-data/messages/t1/stop") now = { ...now, items: [address({ state: "stopped", stopped_at: T })] };
+    else if (c.path !== "my-data/messages") return undefined;
+    else if (c.method === "POST") now = { ...now, items: [address()] };
+    return { status: c.method === "POST" && c.path === "my-data/messages" ? 201 : 200, body: now };
+  });
+  await page.goto("/my-data");
+  await expect(page.getByTestId("messages-off")).toContainText("No message is sent");
+  await expect(page.getByTestId("message-ask")).toHaveCount(0);
+  now = { ...now, on: true };
+  await page.reload();
+  await page.getByTestId("message-ask").click();
+  await page.getByTestId("message-dialog-name").fill("Example shop");
+  await page.getByTestId("message-dialog-address").fill("http://hooks.example.com");
+  await page.getByTestId("message-dialog-submit").click();
+  await expect(page.getByTestId("message-dialog-address-wrong")).toBeVisible();
+  expect(posts(log.calls, "my-data/messages")).toHaveLength(0);
+  await page.getByTestId("message-dialog-address").fill("https://hooks.example.com/pieces");
+  await page.getByTestId("message-dialog-submit").click();
+  const row = page.getByTestId("messages-table-row");
+  await expect(row).toContainText("Waits for the operator");
+  await expect(row.getByTestId("signing-key-show")).toHaveCount(0);
+  expect(posts(log.calls, "my-data/messages")[0].body).toEqual({ name: "Example shop", address: "https://hooks.example.com/pieces", brand_id: null });
+  now = { ...now, items: [address({ state: "allowed", decided_person: "Example Person", decided_at: T, sent: 4, last_sent_at: T, tries: 2, problem: "It answered with an error.", next_at: LATER })] };
+  await page.reload();
+  await expect(row.getByTestId("message-problem")).toContainText("did not arrive. It answered with an error.");
+  await row.getByTestId("signing-key-show").click();
+  await expect(page.getByTestId("signing-key-text")).toHaveText("bns_example");
+  await sizes(page, "my-data-messages");
+  await page.getByTestId("signing-key-close").click();
+  await expect(page.locator("main")).not.toContainText("bns_example");
+  await row.getByTestId("message-stop").click();
+  await page.getByTestId("message-end-submit").click();
+  await expect(row).toContainText("Stopped");
+  await expect(row.getByTestId("message-stop")).toHaveCount(0);
+});
+
+test("clients' data: a named person of the operator allows an address, with a reason", async ({ page }) => {
+  let now: ClientMessageAddresses = { on: true, items: [address()] };
+  const data = { items: [], rules: [], not_reached: [], waiting_days: [7, 30] };
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/client-data`]: data }, (c) => {
+    if (c.path === `${P}/messages/${CLIENT}/t1`) now = { ...now, items: [address({ state: "allowed", decided_person: "Example Person", decided_reason: "It is theirs.", decided_at: T })] };
+    else if (c.path !== `${P}/messages`) return undefined;
+    return { body: now };
+  });
+  await page.goto("/platform/commercial/data");
+  const row = page.getByTestId("message-desk-table-row");
+  await expect(row).toContainText("https://hooks.example.com/pieces");
+  await row.getByTestId("message-decide").click();
+  await page.getByTestId("message-decision-submit").click();
+  await expect(page.getByTestId("message-decision-person_name-wrong")).toBeVisible();
+  await page.getByTestId("message-decision-outcome").selectOption("allow");
+  await page.getByTestId("message-decision-person_name").fill("Example Person");
+  await page.getByTestId("message-decision-reason").fill("It is theirs.");
+  await page.getByTestId("message-decision-submit").click();
+  await expect(row).toContainText("Gets messages");
+  expect(posts(log.calls, `${P}/messages/${CLIENT}/t1`).map((x) => x.body)).toEqual([{ outcome: "allow", person_name: "Example Person", reason: "It is theirs." }]);
+  await sizes(page, "message-desk");
+});
+
 test("your data: a key for another system is shown once and can be withdrawn", async ({ page }) => {
   const item = (over: Partial<InterfaceKeys["items"][number]> = {}): InterfaceKeys["items"][number] => ({
-    key_id: "k1", name: "Example shop", brand_id: null, brand_name: null, per_minute: 60, state: "works", created_by: "fx-editor", created_at: T, expires_at: LATER, last_used_at: null, revoked_at: null, ...over,
+    key_id: "k1", name: "Example shop", brand_id: null, brand_name: null, per_minute: 60, state: "works", created_by: "fx-editor", created_at: T, expires_at: LATER, last_used_at: null, revoked_at: null, may: ["pieces"], ends_soon: false, used: [], ...over,
   });
   const KEY = `bnk.${CLIENT}.${"x".repeat(43)}`;
   const mine: MyData = { holds: [], not_reached: [], on_hold: false, requests: [], rules: [], waiting_days: [7, 30] };
   let now: InterfaceKeys = { on: false, address: "/interface/v1", items: [], brands: [{ brand_id: "fx-brand-a", name: "Fixture brand" }], most: { keys: 5, per_minute: 120, days: 366 } };
-  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": mine, "my-data/support-log": { items: [] } }, (c) => {
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": mine, "my-data/support-log": { items: [] }, "my-data/messages": NO_MESSAGES }, (c) => {
     if (c.path === "my-data/keys/k1/withdraw") now = { ...now, items: [item({ state: "withdrawn", revoked_at: T })] };
     else if (c.path === "my-data/keys" && c.method === "POST") {
       if (posts(log.calls, c.path).length === 1) return err(409, "INTERFACE_OFF", "The operator has not switched this on.");
@@ -552,12 +646,18 @@ test("your data: a key for another system is shown once and can be withdrawn", a
   await page.getByTestId("key-dialog-name").fill("Example shop");
   await page.getByTestId("key-dialog-days").fill("30");
   await page.getByTestId("key-dialog-brand").selectOption("fx-brand-a");
+  await page.getByTestId("key-dialog-pieces").uncheck();
+  await page.getByTestId("key-dialog-submit").click();
+  await expect(page.getByTestId("key-dialog")).toContainText("Choose at least one thing");
+  expect(posts(log.calls, "my-data/keys")).toHaveLength(0);
+  await page.getByTestId("key-dialog-pieces").check();
+  await page.getByTestId("key-dialog-calendar").check();
   await page.getByTestId("key-dialog-submit").click();
   await expect(page.getByTestId("key-dialog-error")).toContainText("not switched this on"); // a refusal is no success
   await expect(page.getByTestId("key-made")).toHaveCount(0);
   await page.getByTestId("key-dialog-submit").click();
   await expect(page.getByTestId("key-text")).toHaveText(KEY);
-  expect(posts(log.calls, "my-data/keys")[1].body).toEqual({ name: "Example shop", brand_id: "fx-brand-a", days: 30, per_minute: 60 });
+  expect(posts(log.calls, "my-data/keys")[1].body).toEqual({ name: "Example shop", brand_id: "fx-brand-a", days: 30, per_minute: 60, may: ["pieces", "calendar"] });
   await expect(page.getByTestId("keys-table-row")).toContainText("Only Fixture brand");
   await sizes(page, "my-data-key");
   await page.getByTestId("key-kept").click();

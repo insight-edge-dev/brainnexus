@@ -23,8 +23,9 @@ SELECT = "/sandbox/v1/platform/provider-selections"
 OPEN = {"narration": "elevenlabs", "client_may": {"narration": ["elevenlabs", "openai"], "quality": ["economy", "premium"]}}
 
 
-def ordered(admin_engine, tenant: str, provider: str, cost: int, approved: int, refused: int = 0, *, practice: bool = False) -> None:
-    """Pieces whose voice this engine made, with what people decided about each. Written as records, nothing goes out."""
+def ordered(admin_engine, tenant: str, provider: str, cost: int, approved: int, refused: int = 0, *, practice: bool = False,
+            operation: str = "speech", model: str = "m1", seconds: int | None = None) -> None:
+    """Pieces whose voice (picture, clip) this engine made, with what people decided about each. Written as records, nothing goes out."""
     for n in range(approved + refused):
         p = CS.finished(admin_engine, f"{provider} {n}", brand=f"{tenant}-one", tenant=tenant, prop=None, real=False)
         with admin_engine.begin() as a:
@@ -32,8 +33,9 @@ def ordered(admin_engine, tenant: str, provider: str, cost: int, approved: int, 
             a.execute(text("UPDATE approvals SET decision=:d, approver_id='m45e-reader', approver_human=true WHERE approval_id=CAST(:a AS uuid)"),
                       {"d": "GO" if n < approved else "REJECTED", "a": p["approval"]})
             a.execute(text("INSERT INTO provider_requests (tenant_id, brand_id, provider_id, operation, model_id, idempotency_key, correlation_id, state,"
-                           " charge_status, attempts, synthetic, cost_microcredits) VALUES (:t, :b, :p, 'speech', 'm1', :k, :c, 'SUCCEEDED', 'CONFIRMED', 1, :s, :m)"),
-                      {"t": tenant, "b": f"{tenant}-one", "p": provider, "k": f"m45e-{uuid.uuid4()}", "c": f"prod-{str(p['run'])[:8]}", "s": practice, "m": cost})
+                           " charge_status, attempts, synthetic, cost_microcredits, output_units) VALUES (:t, :b, :p, :o, :i, :k, :c, 'SUCCEEDED', 'CONFIRMED', 1, :s, :m, :u)"),
+                      {"t": tenant, "b": f"{tenant}-one", "p": provider, "k": f"m45e-{uuid.uuid4()}", "c": f"prod-{str(p['run'])[:8]}", "s": practice, "m": cost,
+                       "o": operation, "i": model, "u": seconds})
 
 
 @pytest.fixture(scope="module")
@@ -156,3 +158,90 @@ def test_a_name_that_is_no_setting_is_no_change():
     say = lambda cid: EC.proposed({"from_records": True}, [{"capability_id": "V4C27", "rows": [{**row, "candidate_id": cid}]}])  # noqa: E731
     assert say("engine:budget:a>b") is None and say("cache-1") is None and say("engine:narration:a>") is None
     assert say("engine:narration:a>b")["saving_pct"] == 50
+    assert say("engine:pictures:openai_image>elevenlabs_image")["text"].startswith("Approving this changes the engine of the pictures of this brand from OpenAI pictures to ElevenLabs pictures")
+    assert "per second" in say("engine:broll:video_1>elevenlabs_clip")["text"]
+
+
+# ---- pictures and moving scenes (V4C27) -----------------------------------------------------------------------------------
+P1, P2 = "m45ep", "m45eq"
+people(P1, P2)
+SHOW = {"broll": "video_1", "client_may": {"pictures": ["openai_image", "elevenlabs_image"], "broll": ["video_1", "elevenlabs_clip"]}}
+
+
+@pytest.fixture(scope="module")
+def shown(c, db, admin_engine, tmp_path_factory):  # noqa: F811
+    mp = pytest.MonkeyPatch()
+    mp.setenv("BN_PROVIDER_PIPELINES", str(tmp_path_factory.mktemp("m45p") / "absent.json"))
+    two_clients(c, P1, P2)
+    yield {t: select(c, t, SHOW) for t in (P1, P2)}
+    mp.undo()
+    with admin_engine.begin() as a:
+        a.execute(text("SET LOCAL session_replication_role = replica"))
+        a.execute(text("DELETE FROM provider_requests WHERE idempotency_key LIKE 'm45e-%'"))
+        a.execute(text("DELETE FROM approvals WHERE approver_id = 'm45e-reader'"))
+        a.execute(text("DELETE FROM media_assets WHERE tenant_id IN (:a, :b)"), {"a": P1, "b": P2})
+        a.execute(text("DELETE FROM brain_executions WHERE idempotency_key LIKE 'm45c-%' AND tenant_id IN (:a, :b)"), {"a": P1, "b": P2})
+    drop_m44_rows(admin_engine)
+    drop_selections(admin_engine)
+
+
+def setting(db, key, tenant=P1):
+    return getattr(pp.resolve_safe(f"{tenant}-one", tenant_id=tenant, db=db)[0], key)
+
+
+def test_a_brand_changes_the_engine_of_its_pictures_and_takes_it_back(c, shown, admin_engine, db):  # noqa: F811
+    ordered(admin_engine, P1, "openai", 75_000, ENOUGH, operation="image")
+    ordered(admin_engine, P1, "elevenlabs", 30_000, ENOUGH - 1, operation="image")
+    assert page(c, P1)["options"] == [] and ask(c, P1)["engine_change"] is None  # one decision is missing
+    ordered(admin_engine, P1, "elevenlabs", 30_000, 1, operation="image")
+    x, = page(c, P1)["options"]
+    assert (x["setting"], x["from_value"], x["to_value"], x["state"], x["per"], x["saving_pct"]) == (
+        "pictures", "openai_image", "elevenlabs_image", "ready", "order", 60)
+    assert page(c, P2)["options"] == []  # another client sees and changes nothing
+    before, out = orders(db, P1), ask(c, P1)
+    assert "from OpenAI pictures to ElevenLabs pictures" in out["engine_change"] and setting(db, "pictures") == "openai_image"
+    assert decide(c, db, out, who="author", tenant=P1).status_code == 403 and setting(db, "pictures") == "openai_image"
+    ok(decide(c, db, out, tenant=P1))
+    assert setting(db, "pictures") == "elevenlabs_image" and setting(db, "broll") == "video_1"
+    assert setting(db, "pictures", P2) == "openai_image"
+    done = page(c, P1)["changes"][0]
+    assert done["applied"] and done["setting"] == "pictures" and "to ElevenLabs pictures" in done["why"]
+    body = {"brand_id": f"{P1}-one", "execution_id": out["execution_id"], "reason": "The pictures look too much alike."}
+    no(c.post(f"{ENGINES}/back", headers=H(f"{P1}:author"), json=body), 403, "CLIENT_ADMIN_REQUIRED")
+    ok(c.post(f"{ENGINES}/back", headers=H(f"{P1}:admin"), json=body))
+    assert setting(db, "pictures") == "openai_image" and orders(db, P1) == before  # and no provider was asked
+
+
+def test_scenes_are_compared_by_the_second_and_a_presenter_is_no_scene(c, shown, admin_engine, db):  # noqa: F811
+    film = {"operation": "video"}
+    # 5 seconds for 100000 are dearer than 10 seconds for 120000, although the order is cheaper
+    ordered(admin_engine, P1, "heygen", 100_000, ENOUGH, model="heygen-video-1", seconds=5, **film)
+    ordered(admin_engine, P1, "heygen", 5_000, ENOUGH, model="heygen-avatar-6", seconds=50, **film)  # the presenter
+    ordered(admin_engine, P1, "elevenlabs", 120_000, ENOUGH, model="bytedance-seedance-v2.5", seconds=10, **film)
+    x = next(x for x in page(c, P1)["options"] if x["setting"] == "broll")
+    assert (x["from_value"], x["to_value"], x["per"], x["charged_before_microcredits"], x["charged_after_microcredits"], x["saving_pct"],
+            x["reviewed_before"]) == ("video_1", "elevenlabs_clip", "second", 20_000, 12_000, 40, ENOUGH)
+    with db.scoped(P1, f"{P1}-one") as conn:
+        (cid,) = [x["id"] for x in EC.options(conn, P1, f"{P1}-one") if x["setting"] == "broll"]
+    assert cid == "engine:broll:video_1>elevenlabs_clip"
+    # the larger saving (pictures) goes first; one change at a time. With the pictures closed the scenes are next
+    only = {**SHOW, "client_may": {"broll": ["video_1", "elevenlabs_clip"]}}
+    ok(c.patch(f"{SELECT}/{shown[P1]['rule_id']}", headers=H("one"), json={"expected_version": 1, "reason": "scenes only", "selection": only}))
+    out = ask(c, P1)
+    assert "from HeyGen scenes to ElevenLabs scenes" in out["engine_change"] and "per second" in out["engine_change"]
+    ok(decide(c, db, out, tenant=P1))
+    assert setting(db, "broll") == "elevenlabs_clip"
+    ok(c.post(f"{ENGINES}/back", headers=H(f"{P1}:admin"), json={"brand_id": f"{P1}-one", "execution_id": out["execution_id"], "reason": "Back to the usual scenes."}))
+    assert setting(db, "broll") == "video_1"
+
+
+def test_automatic_scenes_are_heygens_and_a_clip_of_unknown_length_is_not_compared():
+    from types import SimpleNamespace
+
+    sel = lambda **kw: SimpleNamespace(**{"broll": "auto", "quality": "premium", **kw})  # noqa: E731
+    assert EC._engine_now(sel(), "broll") == "video_1" and EC._engine_now(sel(quality="economy"), "broll") == "picture"
+    assert EC._engine_now(sel(broll="elevenlabs_clip"), "broll") == "elevenlabs_clip"
+    row = {"approved": 10, "rejected": 0, "sent_back": 0, "charged_orders": 10, "charged_microcredits": 1000, "charged_seconds": 50}
+    cheap = {**row, "charged_microcredits": 500}
+    assert EC._judge("broll", row, cheap, "elevenlabs_clip", "auto", True)["id"] == "engine:broll:auto>elevenlabs_clip"
+    assert EC._judge("broll", row, {**cheap, "charged_seconds": None}, "elevenlabs_clip", "auto", True) is None

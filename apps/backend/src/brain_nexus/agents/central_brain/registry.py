@@ -97,6 +97,7 @@ class CentralRegistry:
     implementations: Iterable[Implementation] = ()
     authorized: frozenset[tuple[str, str]] = frozenset()  # sandbox execution policy (role, capability)
     disabled_roles: frozenset[str] = frozenset()  # kill switch per role
+    retired_roles: frozenset[str] = frozenset()  # Mission 45: read again before new work is planned (core.role_changes)
     agents: dict[str, AgentDef] = field(init=False)
     capabilities: dict[str, CapabilityDef] = field(init=False)
     workflows: dict[str, WorkflowDef] = field(init=False)
@@ -237,7 +238,7 @@ class CentralRegistry:
 
     def executable_pair(self, role_id: str, capability_id: str) -> bool:
         key = (role_id, capability_id)
-        return key in self.authorized and self._tested(key) and role_id not in self.disabled_roles
+        return key in self.authorized and self._tested(key) and role_id not in self.disabled_roles | self.retired_roles
 
     def agent_status(self, role_id: str) -> AgentStatus:
         if role_id not in self.agents:
@@ -296,6 +297,8 @@ class CentralRegistry:
             return deny("registry.unmapped", "no exact role-capability-workflow mapping in the spec registry")
         if role_id in self.disabled_roles:
             return deny("policy.role_disabled", "role disabled by kill switch")
+        if role_id in self.retired_roles:
+            return deny("policy.role_retired", "this role is retired and gets no new work")
         if self.implementation(role_id, capability_id) is None:
             return deny("registry.not_implemented", "capability has no sandbox implementation")
         if self.implementation(role_id, capability_id, workflow_id) is None:
