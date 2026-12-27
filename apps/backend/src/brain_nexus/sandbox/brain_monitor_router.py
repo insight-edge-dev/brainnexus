@@ -19,6 +19,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, Query, Response
 from pydantic import Field
 
+from brain_nexus.core.service_names import ServiceId
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.intelligence_ops_router import _In, _Out, guarded, idem
 from brain_nexus.sandbox.service import SandboxError
@@ -200,9 +201,9 @@ class MonitorRouting(_Out):
 
 class MonitorProvider(_Out):
     request_id: str
-    provider_id: str
+    provider_id: ServiceId
     operation: str
-    model_id: str | None
+    model_id: ServiceId | None
     state: str
     attempts: int
     error_kind: str | None

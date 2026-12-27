@@ -22,13 +22,13 @@ from sqlalchemy import Connection, text
 from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.context import ContextScopeError
 from brain_nexus.agents.central_brain.contracts import PortfolioParams, ResearchInput
-from brain_nexus.agents.central_brain.intent import FINANCE_TERMS, PROMOTION_PATTERNS, SIGNAL_PATTERNS
+from brain_nexus.agents.central_brain.intent import FINANCE_TERMS, PROMOTION_PATTERNS, signal_hits
 from brain_nexus.agents.central_brain.store import IdempotencyConflict
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.authz import Principal
 from brain_nexus.media import media_status
-from brain_nexus.publishing import progress
+from brain_nexus.publishing import active_times, progress
 from brain_nexus.publishing.calendar import CalendarError, check_timezone, clashes, local_to_utc, parse_date, topic_key
 from brain_nexus.publishing.day_limit import in_quiet, zone_of
 from brain_nexus.publishing.engine.service import CLOSED, IN_FLIGHT, EngineError
@@ -110,7 +110,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         except CalendarError:
             utc = None
         keep = set(m.CalendarEntryOut.model_fields) - {"scheduled_at_utc", "workflow_id", "media_status", "publication_progress", "conflicts",
-                                                    "time_passed", "publication_planned_for", "synthetic"}
+                                                    "time_passed", "publication_planned_for", "property_name", "property_kind", "synthetic"}
         wf = FORMAT_WORKFLOW.get(e.get("format") or "", WORKFLOW_FOR[e["platform"]])
         return {**{k: e.get(k) for k in keep}, "scheduled_at_utc": utc, "workflow_id": wf, "synthetic": True}
 
@@ -120,6 +120,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         posts: dict[str, dict[str, str]] = {}
         due: dict[str, datetime] = {}
         near = neighbours(p, rows)
+        named: dict[str, Any] = {}
         now = format_utc(datetime.now(timezone.utc))
         for b in sorted({e["brand_id"] for e in rows}):
             with svc.db.scoped(p.scope.tenant_id, b) as conn:
@@ -127,18 +128,25 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
                                                      [e["entry_id"] for e in rows if e["brand_id"] == b]))
                 mine = [e["entry_id"] for e in rows if e["brand_id"] == b]
                 posts.update(progress.of_entries(conn, p.scope.tenant_id, b, mine))
+                named.update({x["property_id"]: x for x in pages_of(conn, p.scope.tenant_id, b, archived=True)})
                 due.update({j["entry"]: j["not_before"] for j in progress.jobs_of_entries(conn, p.scope.tenant_id, b, mine)
                             if j["not_before"] is not None and j["state"] not in CLOSED})
 
         def one(e: dict[str, Any]) -> dict[str, Any]:
             k, out = str(e["entry_id"]), entry_out(e)
             done = (posts.get(k) or {}).get("key") in OUT
-            return {**out, "media_status": found.get(k), "publication_progress": posts.get(k), "conflicts": near.get(k, []),
+            page = named.get(e["property_id"]) or {}
+            return {**out, "property_name": page.get("name"), "property_kind": page.get("kind"), "media_status": found.get(k), "publication_progress": posts.get(k), "conflicts": near.get(k, []),
                     "publication_planned_for": format_utc(due[k]) if k in due else None,
                     "time_passed": e["status"] not in ("CANCELLED", "DISCARDED") and not done and bool(out["scheduled_at_utc"])
                     and out["scheduled_at_utc"] < now}
 
         return [one(e) for e in rows]
+
+    def pages_of(conn: Connection, tenant: str, brand: str, *, archived: bool = False) -> list[dict[str, Any]]:
+        """The pages and channels of a brand, each branded, generic or about a neighbouring subject (TR01-01)."""
+        return [dict(x) for x in conn.execute(text("SELECT property_id, coalesce(name, slug) AS name, kind, status FROM properties WHERE tenant_id=:t AND"
+                                                   " brand_id=:b AND (:a OR status <> 'archived') ORDER BY 2, 1"), {"t": tenant, "b": brand, "a": archived}).mappings()]
 
     def neighbours(p: Principal, rows: list[dict[str, Any]]) -> dict[str, list[str]]:
         """Entries that are too near to each other. The days around the rows count too: a clash can cross midnight."""
@@ -257,7 +265,17 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         p = svc.principal(authorization)
         b = brand_of(p, brand_id)
         chans = [c for c in channels_for_brand(b) if c["planning_scope"] and c["platform"] in WORKFLOW_FOR]
-        return {"items": brain.calendar.config(p.scope.tenant_id, b, chans), "synthetic": True}
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:
+            pages = pages_of(conn, p.scope.tenant_id, b)
+        return {"items": brain.calendar.config(p.scope.tenant_id, b, chans), "pages": pages, "synthetic": True}
+
+    @r.get("/active-times", response_model=m.ActiveTimesList)
+    def times(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """When readers come, per channel, and which times a plan proposed now would use."""
+        p = svc.principal(authorization)
+        b = brand_of(p, brand_id)
+        chans = [c for c in channels_for_brand(b) if c["planning_scope"] and c["platform"] in WORKFLOW_FOR]
+        return {"items": active_times.of_channels(svc.db, p.scope.tenant_id, b, brain.calendar.config(p.scope.tenant_id, b, chans))}
 
     # ---- writes -----------------------------------------------------------------------------------
     @r.put("/config/{channel_id}", response_model=m.ChannelConfigItem)
@@ -297,8 +315,12 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         writer(p)
         b = brand_of(p, body.brand_id)
         c = channel(b, body.channel_id)
+        if body.property_id is not None:  # a piece belongs to an open page or channel of its own brand
+            with svc.db.scoped(p.scope.tenant_id, b) as conn:
+                if body.property_id not in {x["property_id"] for x in pages_of(conn, p.scope.tenant_id, b)}:
+                    raise SandboxError(404, "PROPERTY_NOT_FOUND", "this brand has no open page or channel of this name")
         low = body.topic.lower()
-        if any(re.search(pat, low) for pat in SIGNAL_PATTERNS + PROMOTION_PATTERNS) or \
+        if signal_hits(low) or any(re.search(pat, low) for pat in PROMOTION_PATTERNS) or \
                 wording.prohibited_hi(body.topic):
             raise SandboxError(422, "POLICY_BLOCKED", "topic is a signal, promise or regulated promotion")
         fmt = body.format or FORMAT_FOR[c["platform"]]

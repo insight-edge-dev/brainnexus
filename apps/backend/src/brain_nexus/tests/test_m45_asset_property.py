@@ -56,6 +56,7 @@ def world(admin_engine):
         for pid, t, b, who in ((SHOP, A, ONE, "People who order bread"), (BLOG, A, ONE, "People who bake at home"), (f"{TWO}-page", A, TWO, "Cafe owners"), (f"{SOLO}-page", B, SOLO, None)):
             c.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class, name, identity) VALUES (:p, :t, :b, :p, 'STANDARD', :p, CAST(:i AS jsonb))"),
                       {"p": pid, "t": t, "b": b, "i": json.dumps({"audience": who} if who else {})})
+        c.execute(text("UPDATE properties SET kind = 'adjacent' WHERE property_id = :p"), {"p": BLOG})
     yield admin_engine
     drop_m44_rows(admin_engine)
 
@@ -136,12 +137,15 @@ def test_an_upload_and_a_person_name_a_file_and_the_earlier_answer_stays(c, db, 
     assert (d["made_for"]["property_name"], d["made_for"]["named_by"]) == (SHOP, "m45ap-editor") and {p["property_id"] for p in d["properties"]} == {SHOP, BLOG}
     assert next(x for x in ok(c.get(f"{LIB}/usage", headers=H("admin")))["brands"] if x["brand_id"] == ONE)["unnamed"] == before - 1
     assert sha in {x["sha256"] for x in ok(c.get(LIB, headers=H("viewer"), params={"brand_id": ONE, "property_id": SHOP}))["items"]}
+    assert d["made_for"]["property_kind"] == "branded" and {p["property_id"]: p["kind"] for p in d["properties"]} == {SHOP: "branded", BLOG: "adjacent"}
+    near = ok(c.post(url, headers=H("editor"), json={"brand_id": ONE, "property_id": BLOG}))["made_for"]  # a page about a neighbouring subject
+    assert (near["property_name"], near["property_kind"], near["audience"]) == (BLOG, "adjacent", "People who bake at home")
     ok(c.post(url, headers=H("admin"), json={"brand_id": ONE, "property_id": None}))
     ok(c.post(url, headers=H("admin"), json={"brand_id": ONE, "property_id": None}))  # the same answer again is no new line
     with world.connect() as conn:
         lines = conn.execute(text("SELECT s.property_id, s.named_by FROM media_asset_scopes s JOIN media_assets a USING (asset_id) WHERE a.sha256 = :s AND a.brand_id = :b ORDER BY seq"),
                              {"s": sha, "b": ONE}).tuples().all()
-    assert lines == [(SHOP, "m45ap-editor"), (None, "m45ap-admin")]
+    assert lines == [(SHOP, "m45ap-editor"), (BLOG, "m45ap-editor"), (None, "m45ap-admin")]
     for who, body, want in (("viewer", {"brand_id": ONE, "property_id": SHOP}, 403), ("robot", {"brand_id": ONE, "property_id": SHOP}, 403), ("other", {"brand_id": SOLO, "property_id": None}, 404),
                             ("other", {"brand_id": ONE, "property_id": SHOP}, 404), ("pinned", {"brand_id": ONE, "property_id": SHOP}, 403), ("editor", {"brand_id": ONE, "property_id": f"{TWO}-page"}, 404)):
         assert c.post(url, headers=H(who), json=body).status_code == want, (who, body)
@@ -168,6 +172,7 @@ def test_0099_names_what_is_certain_goes_back_and_refuses_while_a_person_has_nam
         conn.execute(text("UPDATE brain_executions SET result = CAST(:r AS jsonb) WHERE execution_id = CAST(:e AS uuid)"),
                      {"e": run, "r": json.dumps({"stages": [{"media": [{"asset_sha256": mine["by run"]}]}]})})
         assert conn.execute(text("SELECT count(*) FROM media_asset_scopes WHERE basis = 'person'")).scalar()  # from the tests above
+        conn.execute(text("UPDATE properties SET kind = 'generic' WHERE kind = 'adjacent'"))  # 0104 has its own guard and is asked first
     with pytest.raises(DBAPIError, match="NAMED_FILES_PRESENT"):
         _alembic("downgrade", "0099_asset_property-1")
     drop_m44_rows(world)

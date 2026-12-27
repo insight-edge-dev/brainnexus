@@ -5,6 +5,7 @@
  * No mock fallback: any failure throws SandboxApiError and the UI shows an error + Retry.
  */
 import type {
+  ActiveTimesList,
   AgentFactoryCreate,
   AgentFactoryList,
   AgentFactoryResult,
@@ -357,6 +358,8 @@ export const sandboxApi = {
   calendarSchedules: (brandId: string) =>
     sandboxGet<ScheduleIntentList>(`calendar/schedules?${new URLSearchParams({ brand_id: brandId })}`),
   calendarConfig: (brandId: string) => sandboxGet<ChannelConfigList>(`calendar/config?${new URLSearchParams({ brand_id: brandId })}`),
+  /** When readers come, per channel, and the times a plan proposed now would use. */
+  calendarActiveTimes: (brandId: string) => sandboxGet<ActiveTimesList>(`calendar/active-times?${new URLSearchParams({ brand_id: brandId })}`),
   updateCalendarConfig: (brandId: string, channelId: string, body: ChannelConfigUpdate) =>
     sandboxPut<ChannelConfigItem>(`calendar/config/${idSegment(channelId)}?${new URLSearchParams({ brand_id: brandId })}`, body),
   createCalendarEntry: (body: CalendarEntryCreate, idempotencyKey: string) =>

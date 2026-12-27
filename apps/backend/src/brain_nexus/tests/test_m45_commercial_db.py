@@ -802,7 +802,8 @@ def test_a_real_order_is_costed_and_a_later_rate_never_changes_it(db, settings, 
         adj = costs.report(BOSS, start=today - timedelta(days=1), end=today, group="provider")["adjustments"]
         assert any(a["invoice_id"] == body["invoice_id"] for a in adj)
     cmp = costs.compare(BOSS, start=today - timedelta(days=1), end=today)
-    row = next(e for w in cmp["items"] for e in w["engines"] if e["engine"] == "openai: test-model")
+    own = next(w for w in cmp["items"] if (w["operation"], w["part"]) == (r1.operation, None))  # other tests order other work from the same engine
+    row = next(e for e in own["engines"] if e["engine"] == "openai: test-model")
     assert row["succeeded"] >= 2 and row["few"] is (row["succeeded"] < 10) and row["usd_micro_per_success"] is not None
 
 

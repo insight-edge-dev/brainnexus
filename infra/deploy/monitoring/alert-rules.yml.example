@@ -135,6 +135,16 @@ groups:
         for: 5m
         labels: { severity: P1 }
         annotations: { summary: "The T22 watchdog has not completed a tick for > 2 min (or its metrics are absent)" }
+      - alert: BrainNexusWatchdogFailedItsChallenge
+        expr: bn_watchdog_challenge_passed == 0
+        for: 5m
+        labels: { severity: P1 }
+        annotations: { summary: "The watchdog did not pass its weekly challenge: an outage might not be noticed" }
+      - alert: BrainNexusWatchdogNotChallenged
+        expr: (time() - bn_watchdog_challenge_timestamp_seconds) > 8 * 86400 or absent(bn_watchdog_challenge_timestamp_seconds)
+        for: 1h
+        labels: { severity: P2 }
+        annotations: { summary: "No weekly challenge of the watchdog for more than 8 days (or never)" }
       - alert: BrainNexusMetricNotReported
         expr: max by (metric, reason) (bn_metric_unavailable) == 1
         for: 30m

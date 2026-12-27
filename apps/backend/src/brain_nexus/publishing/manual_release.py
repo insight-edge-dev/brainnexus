@@ -39,8 +39,8 @@ from brain_nexus.core.contracts import PublishMode, PublishRequest, Route, forma
 from brain_nexus.core.guardian import stop
 from brain_nexus.media import media_status, output_class
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import destinations, platform_rules
-from brain_nexus.publishing.day_limit import SENTENCE as WAITS
+from brain_nexus.publishing import destinations, platform_rules, urgent
+from brain_nexus.publishing.day_limit import SENTENCE as WAITS, behind
 from brain_nexus.publishing.engine.service import PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError, ReleasePath, WhatsAppPath, YouTubePath
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
@@ -183,8 +183,8 @@ class ManualRelease:
         # that a request which cannot go on never takes the one place of the installation.
         if (why := stop.publish_refusal(conn, tenant, brand, job["platform"], f"pub:{job['job_id']}:0", sha)):
             refuse(why, stop.SENTENCE.get(why, "the publish gate refuses this publication"))
-        if (why := platform_rules.refusal(conn, tenant, brand, job["platform"], job["approval_id"])):  # Mission 46 (G46-01)
-            refuse(why, platform_rules.SENTENCE[why])
+        if (why := platform_rules.release_refusal(conn, tenant, brand, job["platform"], job["approval_id"], req.destinations)):  # Mission 46 (G46-01, T048)
+            refuse(why, platform_rules.REAL_SENTENCE[why])
         return sorted(authors), sorted({s["human_key"] for s in st.signers})
 
     # ---- the record --------------------------------------------------------------------------------------
@@ -272,6 +272,8 @@ class ManualRelease:
                 channel_url = self.paths[job["platform"]].channel(conn, job, channel_url)
                 self._once(conn, job)
                 authors, signers = self._check_item(conn, p, job, rid)
+                if behind(conn, self._request(p, job, rid)[1]):  # C097: the one place of the installation stays free for it
+                    raise ReleaseError(409, urgent.FIRST, WAITS[urgent.FIRST])
                 conn.execute(text(
                     "INSERT INTO manual_releases (release_id, tenant_id, brand_id, account_id, job_id, approval_id,"
                     " asset_sha256, content_sha256, platform, channel_url, environment, state, author_keys, signer_keys, requested_by,"
@@ -348,7 +350,7 @@ class ManualRelease:
                 dp, req = self._request(p, job, r["release_id"])
                 out = self.engine.gate.open_manual_release(conn, dp, req, r["release_id"])
                 if out.decision.value != "ALLOW":
-                    raise ReleaseError(409, out.reason, {**WAITS, **platform_rules.SENTENCE}.get(out.reason, "the publish gate refuses this publication"))
+                    raise ReleaseError(409, out.reason, {**WAITS, **platform_rules.REAL_SENTENCE}.get(out.reason, "the publish gate refuses this publication"))
                 self._move(conn, r["release_id"], "PLACED", placed_by=p.actor_id, placer_key=key)
                 job = self.engine._set(conn, job, p.actor_id, "RECONCILE_REQUIRED", "MANUAL_WORK_ORDER_ISSUED",
                                        "manual_work_order_opened", attempts=1, gate_key=req.idempotency_key,

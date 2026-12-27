@@ -285,6 +285,12 @@ function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentR
           {r.wanted_by ? ` · wanted by ${r.wanted_by}` : ""}
         </p>
         {r.details ? <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{r.details}</p> : null}
+        {r.from_signal && r.state === "SUBMITTED" ? (
+          <p className="small" style={{ margin: 0 }} data-testid="request-signal">
+            {r.from_signal.make === "update" ? "A news update" : "An answer to what people ask"}, from an approved observation.{" "}
+            {r.from_signal.in_force ? `It can be made until ${formatUtc(r.from_signal.expires_at)}.` : `It ran out on ${formatUtc(r.from_signal.expires_at)} and can no longer be made.`}
+          </p>
+        ) : null}
         {r.decided_by ? (
           <p className="small" style={{ margin: 0 }} data-testid="request-decision">
             {REQUEST_STATE_LABEL[r.state]} by {r.decided_by} on {formatUtc(r.decided_at)}
@@ -347,7 +353,7 @@ function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentR
         <ActionStatus a={a} testId="request-action" />
       </div>
       {ask === "accept" ? (
-        <AcceptDialog r={r} automations={automations} busy={a.busy} onCancel={() => setAsk(null)} onAccept={(id) => void accept(id)} />
+        <AcceptDialog r={r} automations={automations && r.from_signal?.make !== "update"} busy={a.busy} onCancel={() => setAsk(null)} onAccept={(id) => void accept(id)} />
       ) : null}
       {ask === "decline" ? (
         <ReasonDialog title="Decline this request" confirmLabel="Decline" tone="danger" busy={a.busy} reasonLabel="Reason (the person who asked sees it)" onCancel={() => setAsk(null)} onConfirm={(reason) => act(() => contentRequestsApi.decline(r.request_id, reason), "Declined.")} testId="request-decline-dialog" />
