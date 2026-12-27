@@ -475,9 +475,9 @@ class AutomationStore:
                 " created_at, approved_by, approved_at FROM automation_versions WHERE automation_id=:a"
                 " ORDER BY version DESC"), {"a": uuid.UUID(aid)}).mappings()]
             a["latest_definition"] = self._version(conn, aid, a["latest_version"])["definition"]
-            a["schedules"] = [row(s) for s in conn.execute(text(
+            a["schedules"] = [self._shown_schedule(conn, tid, s, a["status"]) for s in conn.execute(text(
                 "SELECT * FROM automation_schedules WHERE tenant_id=:t AND automation_id=:a ORDER BY created_at"),
-                {"t": tid, "a": uuid.UUID(aid)}).mappings()]
+                {"t": tid, "a": uuid.UUID(aid)}).mappings().all()]
             a["mandatory_controls"] = D.mandatory_controls()
             a["approval_policy"] = self._approval_policy(conn, tid, a["brand_id"])
             return a
@@ -742,6 +742,23 @@ class AutomationStore:
         except S.ScheduleError as e:
             raise ClientError(422, "SCHEDULE_INVALID", str(e)) from None
 
+    @staticmethod
+    def _shown_schedule(conn: Connection, tid: str, s: Any, automation_status: str) -> dict[str, Any]:
+        """The schedule as a page shows it: the real next time and, after a missed one, which and why (``missed``)."""
+        out: dict[str, Any] = {**s, "missed": None}
+        if s["status"] == "active" and automation_status == "active":
+            last = conn.execute(text(
+                "SELECT slot, outcome, reason FROM automation_schedule_fires WHERE tenant_id=:t AND schedule_id=:s AND"
+                " source <> 'manual' ORDER BY slot DESC, created_at DESC LIMIT 1"),
+                {"t": tid, "s": s["schedule_id"]}).mappings().first()
+            try:
+                out |= S.next_start(s, last, _now())
+            except (S.ScheduleError, KeyError, ValueError, TypeError):  # an unreadable old rule is shown as stored
+                pass
+        if out["missed"]:
+            out["missed"] = row(out["missed"])
+        return row(out)
+
     def _schedule_row(self, tid: str, sid: str) -> dict[str, Any]:
         with self.db.scoped(tid) as conn:
             return row(conn.execute(text("SELECT * FROM automation_schedules WHERE tenant_id=:t AND schedule_id=:s"),
@@ -829,11 +846,15 @@ class AutomationStore:
                 s = None
             if s is None or p.scope.brand_id not in (None, s["brand_id"]):
                 raise ClientError(404, "SCHEDULE_NOT_FOUND", "schedule not found")
-            db = row(s)
+            db = self._shown_schedule(conn, tid, s, conn.execute(text(
+                "SELECT status FROM automations WHERE tenant_id=:t AND automation_id=:a"),
+                {"t": tid, "a": s["automation_id"]}).scalar_one())
         cfg = TS.scheduler_config()
         temporal = (TS.describe_schedule(tid, sid) if cfg.sync_enabled else
                     {"temporal_schedule_id": TS.temporal_schedule_id(tid, sid), "state": "sync_disabled",
                      "next_action_times": [], "recent_actions": []})
+        # The clock still lists a time that passed while it was off; that one is said under "missed", never as next.
+        temporal = {**temporal, "next_action_times": S.still_ahead(temporal.get("next_action_times"), _now())}
         return {"schedule": db, "temporal": temporal, "fires": self.fires(p, tid, sid, limit=10)["items"],
                 "in_sync": temporal.get("state") == ({"active": "present", "paused": "paused",
                                                       "archived": "absent"}[db["status"]]),

@@ -14,9 +14,10 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.broadcasts import Broadcasts
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.content_feedback import ContentFeedback
 from brain_nexus.core.corrections import Corrections
@@ -485,6 +486,112 @@ class OwnPostWithdrawIn(OwnPostRevisionIn):
     note: str = Field(min_length=5, max_length=500)
 
 
+# ---- the preparation of a live broadcast ------------------------------------------------------------------------------------------------
+class BroadcastPart(_In):
+    title: str = Field(min_length=2, max_length=120)
+    minutes: int = Field(ge=1, le=240)
+    speaker: str = Field(min_length=2, max_length=120)
+    card: str = Field(min_length=1, max_length=800, description="what the speaker reads or keeps to")
+    source: str | None = Field(default=None, max_length=300, description="where the figures of this part come from")
+
+
+class BroadcastParts(_In):
+    brand_id: str = Field(min_length=1, max_length=128)
+    title: str = Field(min_length=3, max_length=120)
+    purpose: str = Field(min_length=5, max_length=500)
+    starts_at: AwareDatetime = Field(strict=False)
+    place: str = Field(min_length=2, max_length=200)
+    language: Literal["en", "hi"] = "en"
+    moderator: str = Field(min_length=2, max_length=120)
+    rules: str = Field(min_length=10, max_length=1000, description="what the moderator answers, removes and passes on")
+    notice: str | None = Field(default=None, max_length=500, description="said at the beginning")
+    replacement: str | None = Field(default=None, pattern=CID, description="an approved video that is shown when the broadcast fails")
+    segments: list[BroadcastPart] = Field(min_length=1, max_length=20)
+
+
+class BroadcastIn(BroadcastParts):
+    pass
+
+
+class BroadcastChangeIn(BroadcastParts):
+    revision: int = Field(ge=1)
+
+
+class BroadcastCheckIn(OwnPostRevisionIn):
+    key: str = Field(min_length=1, max_length=40)
+    done: bool
+    note: str | None = Field(default=None, max_length=500, description="what was looked at and what was seen; needed when it is done")
+
+
+class BroadcastDecisionIn(OwnPostWithdrawIn):
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$", description="the content that was read")
+    prepared: bool = Field(description="false: it is given back with a reason")
+
+
+class BroadcastPartOut(_Out):
+    title: str
+    minutes: int
+    from_minute: int
+    speaker: str
+    card: str
+    source: str | None
+
+
+class BroadcastCheck(_Out):
+    key: str
+    label: str
+    done: bool
+    by: str | None
+    at: str | None
+    note: str | None
+
+
+class BroadcastSpare(_Out):
+    content_id: str
+    title: str
+
+
+class Broadcast(_Out):
+    plan_id: str
+    revision: int
+    sha256: str
+    state: Literal["draft", "prepared", "withdrawn"]
+    holds: bool = Field(description="it was called prepared and nothing is missing now")
+    title: str
+    purpose: str = Field(description="never published")
+    starts_at: str
+    place: str
+    language: str
+    moderator: str
+    rules: str
+    notice: str | None
+    replacement: BroadcastSpare | None
+    segments: list[BroadcastPartOut]
+    minutes: int
+    problems: list[str]
+    checks: list[BroadcastCheck]
+    last_step: Literal["content", "check", "prepared", "back", "withdrawn"]
+    note: str | None
+    changed_by: str
+    changed_at: str
+    can_decide: bool = Field(description="this person may say that it is prepared, or give it back")
+    why_not_prepared: str | None = Field(description="why this person cannot say now that it is prepared")
+
+
+class BroadcastRecording(BroadcastSpare):
+    seconds: int | None
+    blocked: str | None
+
+
+class BroadcastsView(_Out):
+    brand_id: str
+    plans: list[Broadcast]
+    recordings: list[BroadcastRecording] = Field(description="approved videos of the brand, newest first")
+    can_change: bool
+    can_check: bool
+    why_not: str | None
+
+
 # ---- quality --------------------------------------------------------------------------------------------------------------------------
 class Criterion(_In):
     key: str = Field(pattern=SLUG)
@@ -899,7 +1006,7 @@ def build_passport_router(svc: Any) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1", tags=["content"], responses=STANDARD_ERRORS)
     passports, related, corrections = (c(svc.db, svc.settings) for c in (Passports, RelatedContent, Corrections))
     native, quality, feedback, derived = (c(svc.db, svc.settings) for c in (NativeVersions, Calibration, ContentFeedback, DerivedVersions))
-    own = OwnPosts(svc.db, svc.settings)
+    own, broadcasts = OwnPosts(svc.db, svc.settings), Broadcasts(svc.db, svc.settings)
 
     def who(authorization: str | None) -> Principal:
         return svc.principal(authorization, client_ok=True)
@@ -978,6 +1085,43 @@ def build_passport_router(svc: Any) -> APIRouter:
     def own_withdraw(post_id: str, body: OwnPostWithdrawIn, request: Request, authorization: str | None = Header(default=None)):
         p = who(authorization)
         return posted(svc, p, request, body, OwnPostsView, lambda: own.withdraw(p, body.brand_id, post_id, body.revision, body.note))
+
+    # ---- the preparation of a live broadcast; the application starts none -----------------------------------------------------
+    def broadcast(body: BroadcastParts) -> dict[str, Any]:
+        return body.model_dump(mode="json", exclude={"brand_id", "revision"})
+
+    @r.get(P + "/broadcasts", response_model=BroadcastsView)
+    def broadcast_list(brand_id: str | None = Query(default=None, max_length=128), tenant_id: str | None = None,
+                       authorization: str | None = Header(default=None)):
+        return call(broadcasts.view, who(authorization), brand_id, tenant_id)
+
+    @r.post(P + "/broadcasts", response_model=BroadcastsView)
+    def broadcast_make(body: BroadcastIn, request: Request, authorization: str | None = Header(default=None)):
+        """Write down how a live broadcast is prepared. A person goes live, never the application."""
+        p = who(authorization)
+        return posted(svc, p, request, body, BroadcastsView, lambda: broadcasts.make(p, body.brand_id, broadcast(body)))
+
+    @r.post(P + "/broadcasts/{plan_id}", response_model=BroadcastsView)
+    def broadcast_change(plan_id: str, body: BroadcastChangeIn, request: Request, authorization: str | None = Header(default=None)):
+        p = who(authorization)
+        return posted(svc, p, request, body, BroadcastsView, lambda: broadcasts.change(p, body.brand_id, plan_id, body.revision, broadcast(body)))
+
+    @r.post(P + "/broadcasts/{plan_id}/check", response_model=BroadcastsView)
+    def broadcast_check(plan_id: str, body: BroadcastCheckIn, request: Request, authorization: str | None = Header(default=None)):
+        p = who(authorization)
+        return posted(svc, p, request, body, BroadcastsView, lambda: broadcasts.check(p, body.brand_id, plan_id, body.revision, body.key, body.done, body.note))
+
+    @r.post(P + "/broadcasts/{plan_id}/decision", response_model=BroadcastsView)
+    def broadcast_decision(plan_id: str, body: BroadcastDecisionIn, request: Request, authorization: str | None = Header(default=None)):
+        """Another person says that the broadcast is prepared, or gives it back. It starts nothing."""
+        p = who(authorization)
+        return posted(svc, p, request, body, BroadcastsView, lambda: broadcasts.decide(
+            p, body.brand_id, plan_id, body.revision, body.sha256, body.prepared, body.note))
+
+    @r.post(P + "/broadcasts/{plan_id}/withdraw", response_model=BroadcastsView)
+    def broadcast_withdraw(plan_id: str, body: OwnPostWithdrawIn, request: Request, authorization: str | None = Header(default=None)):
+        p = who(authorization)
+        return posted(svc, p, request, body, BroadcastsView, lambda: broadcasts.withdraw(p, body.brand_id, plan_id, body.revision, body.note))
 
     # ---- corrections ------------------------------------------------------------------------------------------------------
     @r.get("/content/corrections", response_model=CorrectionList)

@@ -239,8 +239,9 @@ def test_a_piece_is_finished_while_the_first_provider_stays_away(client, desk, m
     assert all(r.operation is Operation.IMAGE for _p, r in x.fake.seen[asked:]), "the model was asked for words again"
     # the words are there; now the pictures of the same provider are missing
     h = hold(second)
-    assert [o["engine"] for o in h["others"]] == ["elevenlabs_image"] and {k["part"] for k in h["kept"]} == {"script"}
-    got = choose(second, "elevenlabs_image")
+    (ref,) = [o["engine"] for o in h["others"]]  # an id that names no service; that it means the pictures of ElevenLabs is seen below
+    assert "elevenlabs" not in str(h["others"]).lower() and {k["part"] for k in h["kept"]} == {"script"}
+    got = choose(second, ref)
     assert len(got["decision"]["checks"]) == 5 and all(c["ok"] for c in got["decision"]["checks"])
     assert {k: v for k, v in got["piece"]["studio"]["preferences"].items() if v} == {"script": "own_script", "pictures": "elevenlabs_image"}
     offer = x.offer(body(got))

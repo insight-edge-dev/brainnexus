@@ -608,3 +608,30 @@ def test_an_input_that_loses_its_trust_after_the_recheck_holds_the_promotion(c, 
     with admin_engine.connect() as a:
         assert a.execute(text("SELECT trust FROM memory_items WHERE item_id = :i"), {"i": item}).scalar_one() == \
             "quarantined"
+
+
+def test_taking_a_version_back_never_revives_one_that_was_built_on_withdrawn_knowledge(c, db, admin_engine):
+    """QA501-Q07-03: v1 was built on a note, v2 replaced it, the note was withdrawn. Taking v2 back leaves the withdrawal standing
+    and v1 out of use. The same with a note that still stands: v1 is in use again."""
+    from brain_nexus.memory import revocation as rv
+    from brain_nexus.memory.brand_memory import BrandMemory
+
+    who, brand, mem = W.p(f"{A}-one:editor"), f"{A}-one", BrandMemory(db)
+    for word, withdrawn in (("stands", False), ("withdrawn", True)):
+        note = str(mem.add_knowledge(who, brand, kind="knowledge", title=f"Note that {word}", content=f"Rollback note {word} {uuid.uuid4().hex}",
+                                     source_ref="doc:rollback", tags=("m45-rollback",)))
+        target = f"strategy:rollback_{word}"
+        one = _ok(_propose(c, f"{A}:admin1", "strategy", MIX, target_key=target, lineage=[{"kind": "memory_item", "id": note}]), 201)["proposal_id"]
+        _promote(c, one)
+        two = _ok(_propose(c, f"{A}:admin1", "strategy", {**MIX, "cadence_per_week": 4}, target_key=target), 201)["proposal_id"]
+        _promote(c, two)
+        if withdrawn:
+            mem.retract_knowledge(who, brand, item_id=uuid.UUID(note), reason="it was wrong", source_ref="policy:test")
+        with db.scoped(A, brand) as conn:
+            stones = rv.active(conn, brand)
+        back = _ok(_act(c, f"{A}:approver", two, "rollback", reason="not better"))
+        assert back["status"] == "ROLLED_BACK" and back.get("restored") == (None if withdrawn else one)
+        assert _row(admin_engine, one)["status"] == ("SUPERSEDED" if withdrawn else "ACTIVE")
+        with db.scoped(A, brand) as conn:
+            assert rv.active(conn, brand) == stones and bool([t for t in stones if t["subject_id"] == note]) is withdrawn
+        assert (note in [str(r["item_id"]) for r in mem.knowledge(who, brand, ("knowledge",), ("m45-rollback",))]) is not withdrawn

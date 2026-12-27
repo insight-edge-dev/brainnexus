@@ -33,7 +33,7 @@ TABLE = {"client": "client_intelligence_items", "shared": "shared_knowledge_item
 EVENTS = {"memory.revoked": "A document or note of the brand", "approval.revoked": "An approval",
           "presenter.consent_revoked": "The consent of a presenter", "client_knowledge.withdrawn": "Knowledge of the client",
           "shared_knowledge.withdrawn": "Shared knowledge", "client_access.withdrawn": "Access to the client's knowledge",
-          "claim.challenged": "A claim somebody doubts"}
+          "claim.challenged": "A claim somebody doubts", "studio.right_revoked": "The right to an avatar or a voice"}
 
 
 def _tenants(conn: Connection, level: str, tenant: str) -> list[str]:
@@ -137,7 +137,8 @@ _NAME = {
     "claim_challenge": "SELECT left(content, 160) FROM memory_chunks WHERE chunk_id::text = :s",
     "memory_item": "SELECT title FROM memory_items WHERE item_id::text = :s",
     "knowledge_item": "SELECT title FROM knowledge_references WHERE brand_id = :b AND item_id = :s ORDER BY created_at DESC LIMIT 1",
-    "approval": "SELECT subject_ref FROM approvals WHERE approval_id::text = :s"}
+    "approval": "SELECT subject_ref FROM approvals WHERE approval_id::text = :s",
+    "presenter_consent": "SELECT display_name FROM studio_rights WHERE 'right:' || right_id::text = :s"}
 
 
 def listing(db: Any, p: Principal, brand_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
@@ -162,6 +163,7 @@ def listing(db: Any, p: Principal, brand_id: str, *, limit: int = 100) -> list[d
                 "SELECT count(*) FROM derived_artifact_holds WHERE tombstone_id = CAST(:i AS uuid) AND artifact_kind = 'approval'"),
                 {"i": r["tombstone_id"]}).scalar_one()
             r["can_release"] = (r["released_by"] is None and r["subject_kind"] in revocation.REINSTATABLE - {"claim_challenge"}
+                                and not r["subject_id"].startswith(revocation.RIGHT)
                                 and p.human and "brand_editor" in p.roles and r["actor_id"] != p.actor_id)
     return rows
 

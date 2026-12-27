@@ -53,6 +53,9 @@ from brain_nexus.infra.db import Database
 KNOWLEDGE_KINDS = frozenset({"knowledge_item", "knowledge_grant"})
 KINDS = frozenset({"memory_chunk", "memory_item", "approval", "presenter_consent", "claim_challenge"}) | KNOWLEDGE_KINDS
 REINSTATABLE = KINDS - {"approval"}
+# Mission 45: a withdrawn record of the studio (``studio_rights``), subject ``right:<id>`` of the kind presenter_consent. It is
+# about that one record: a new right is a new record with its own decision, so this tombstone is never lifted.
+RIGHT = "right:"
 ARTIFACT_KINDS = frozenset({"brain_execution", "context_handoff", "approval", "media_asset", "memory_embedding"})
 EDITOR_ROLE = "brand_editor"
 LEDGER_ENV = "BN_TOMBSTONE_LEDGER_PATH"
@@ -514,6 +517,7 @@ class ReconcileReport:
     reinstatements_reapplied: int = 0
     chunk_revocations_reapplied: int = 0
     approvals_rerevoked: int = 0
+    rights_rerevoked: int = 0
     holds_created: int = 0
     skipped: list[dict[str, Any]] = field(default_factory=list)
     scopes: list[str] = field(default_factory=list)
@@ -547,6 +551,12 @@ def _reapply_effect(conn: Connection, e: dict[str, Any], rep: ReconcileReport) -
             " restore', revoked_at=now() WHERE approval_id = CAST(:s AS uuid) AND decision <> 'REVOKED'"
             " RETURNING approval_id"), {"a": e["actor_id"], "s": e["subject_id"]}).first()
         rep.approvals_rerevoked += 1 if n else 0
+    elif e["subject_kind"] == "presenter_consent" and e["subject_id"].startswith(RIGHT) and _is_uuid(e["subject_id"][len(RIGHT):]):
+        n = conn.execute(text(
+            "UPDATE studio_rights SET status='REVOKED', decided_by=:a, decided_at=clock_timestamp(),"
+            " decision_note='withdrawn before the restore' WHERE right_id = CAST(:s AS uuid) AND tenant_id = :t AND status='APPROVED'"
+            " RETURNING right_id"), {"a": e["actor_id"], "s": e["subject_id"][len(RIGHT):], "t": e["tenant_id"]}).first()
+        rep.rights_rerevoked += 1 if n else 0
 
 
 def _is_uuid(s: str) -> bool:
@@ -656,6 +666,8 @@ def reinstate(db: Database, settings: Settings, p: Principal, brand_id: str, tom
             raise AuthError(ErrorCode.NOT_FOUND, "tombstone not found in this brand")
         if t["subject_kind"] not in REINSTATABLE:
             raise AuthError(ErrorCode.FORBIDDEN, "a revoked approval is never reinstated: request a fresh approval")
+        if t["subject_id"].startswith(RIGHT):
+            raise AuthError(ErrorCode.FORBIDDEN, "a withdrawn right is never reinstated: record a new right")
         if is_same_person(conn, p.scope.tenant_id, p, t["actor_id"]):
             raise AuthError(ErrorCode.FORBIDDEN, "SELF_APPROVAL: the revoker cannot reinstate their own revocation")
         entry = lift(conn, settings, tenant_id=p.scope.tenant_id, brand_id=brand_id, tombstone=t, actor_id=p.actor_id, note=note)

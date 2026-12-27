@@ -191,10 +191,11 @@ def test_a_shared_cost_is_shared_by_what_each_brand_stores(client, db, admin_eng
     assert seen.status_code == 200 and not wire_errors(seen.json())
     size = {x["brand_id"]: x["bytes"] for x in seen.json()["brands"]}
     assert size[B] == before[B] + first and size[b2] == second and seen.json()["total_bytes"] == sum(size.values())
-    rc = {"rate_card_id": f"rc-{b2}", "provider_id": f"mock-{b2}", "meter": "units", "unit": "unit", "version": 1, "rate_per_unit": "2",
+    mark = f"shared-{uuid.uuid4().hex[:6]}"  # the shared line belongs to no brand and names none
+    rc = {"rate_card_id": f"rc-{mark}", "provider_id": f"mock-{mark}", "meter": "units", "unit": "unit", "version": 1, "rate_per_unit": "2",
           "currency": "INR", "effective_from": "2026-10-01T00:00:00.000Z", "source": "SYNTHETIC", "source_ref": "stored size fixture", "synthetic": True}
     assert _post(client, "/rate-cards", rc).status_code == 201
-    line = _line(f"req-{b2}", provider_id=f"mock-{b2}", quantity="50", execution_id=None, asset_sha256=None, occurred_at=f"{day}0T10:00:00.000Z")
+    line = _line(f"req-{mark}", provider_id=f"mock-{mark}", quantity="50", execution_id=None, asset_sha256=None, occurred_at=f"{day}0T10:00:00.000Z")
     shared = _post(client, "/records", line, H_WHOLE)
     assert shared.status_code == 201 and shared.json()["brand_id"] is None, shared.text
     month = {"brand_id": B, "period_start": f"{day}0T00:00:00.000Z", "period_end": f"{day}1T00:00:00.000Z"}
