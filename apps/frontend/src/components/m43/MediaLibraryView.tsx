@@ -292,7 +292,7 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                 </ul>
               ) : (
               <div className="table-wrap">
-                <table data-testid="library-table">
+                <table className="data-table" data-testid="library-table">
                   <caption>Stored files of this brand</caption>
                   <thead>
                     <tr>
@@ -320,16 +320,18 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                             </span>
                           </span>
                         </th>
-                        <td>{tierText(a)}</td>
-                        <td className="nowrap">{bytesText(a.byte_size)}</td>
-                        <td>{humanize(a.rights_status)}</td>
-                        <td className="nowrap">
+                        <td data-label="Stored in">{tierText(a)}</td>
+                        <td className="nowrap" data-label="Size">{bytesText(a.byte_size)}</td>
+                        <td data-label="Rights">{humanize(a.rights_status)}</td>
+                        <td className="nowrap" data-label="Retention">
                           {a.on_hold ? <span className="badge badge-hold">Legal hold</span> : a.expires_at ? <>until {a.expires_at.slice(0, 10)}</> : "not reported"}
                         </td>
-                        <td>
-                          {STATE_LABEL[a.state]}
-                          {a.in_use ? <div className="cell-sub">In use: {a.in_use_reason ?? "current content"}</div> : null}
-                          {a.expired_by_date && a.state === "ACTIVE" ? <div className="cell-sub">Retention time is over</div> : null}
+                        <td data-label="State">
+                          <div>
+                            {STATE_LABEL[a.state]}
+                            {a.in_use ? <div className="cell-sub">In use: {a.in_use_reason ?? "current content"}</div> : null}
+                            {a.expired_by_date && a.state === "ACTIVE" ? <div className="cell-sub">Retention time is over</div> : null}
+                          </div>
                         </td>
                       </tr>
                     ))}

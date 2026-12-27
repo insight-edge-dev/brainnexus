@@ -9,7 +9,7 @@ import hashlib
 import json
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import text
@@ -18,6 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from brain_nexus.memory import experiments as X
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.m43_automation_support import err, ok
+from brain_nexus.tests.test_m41_content_api import _wire
 
 URL = "/sandbox/v1/learning/experiments"
 T, U = "t-m45ex", "t-m45ex-other"
@@ -122,7 +123,9 @@ def later(api, monkeypatch):
 
 def seen(api, x: dict) -> dict:
     """The comparison as the page shows it now (an answer from before the last publication does not know that piece yet)."""
-    return next(i for i in ok(api.get(URL, headers=h("ann"), params={"brand_id": B}))["items"] if i["experiment_id"] == x["experiment_id"])
+    got = ok(api.get(URL, headers=h("ann"), params={"brand_id": B}))
+    _wire(got)  # the page refuses the whole answer otherwise
+    return next(i for i in got["items"] if i["experiment_id"] == x["experiment_id"])
 
 
 def filled(api, eng, *, practice: bool = False, a: float = 100, b: float = 200, spread: float = 5, who_plans: str = "ann") -> dict:
@@ -320,7 +323,8 @@ def test_the_figures_of_the_first_days_are_not_looked_at_early(api, eng):
     act(api, x, "pieces", job_id=j)
     publish(eng, j, 50)  # reported, but the seven days are not over
     got = seen(api, x)
-    assert got["pieces"][0]["value"] is None and got["pieces"][0]["counts_until"]
+    assert got["pieces"][0]["value"] is None
+    assert date.fromisoformat(got["pieces"][0]["counts_through"]) > date.today()
 
 
 def test_another_client_sees_and_changes_nothing(api, eng, db):

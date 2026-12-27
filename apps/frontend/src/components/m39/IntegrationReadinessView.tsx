@@ -253,7 +253,7 @@ function WhatsApp({ mode }: { mode: ApiMode }) {
   return (
     <section className="card" aria-labelledby="ir-wa-h" data-testid="ir-whatsapp">
       <div className="card-head">
-        <h2 id="ir-wa-h">WhatsApp gateway (experimental)</h2>
+        <h2 id="ir-wa-h">WhatsApp connection (experimental)</h2>
         <span className="badge badge-warn">EXPERIMENTAL · PROPOSED</span>
       </div>
       <div className="card-body stack">

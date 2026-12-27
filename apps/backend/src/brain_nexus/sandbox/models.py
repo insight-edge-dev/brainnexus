@@ -1077,7 +1077,7 @@ class PromptReleaseOut(ResponseModel):
     reason: str | None = None
     created_at: str | None = None
     used_by_runs: int = 0  # Mission 45: runs of this brand whose output recorded this version
-    trial: Literal["running", "stopped", "proposed", "accepted", "declined"] | None = None  # used for a share of the pieces
+    trial: Literal["running", "held", "stopped", "proposed", "accepted", "declined"] | None = None  # used for a share of the pieces
     models: list[PromptModelState] = []  # with which model each task of it was tested
 
 

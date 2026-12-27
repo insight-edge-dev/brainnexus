@@ -46,6 +46,7 @@ from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import DraftSentence, HandlerResult, SkillModel, StepRuntime
 
 W06 = frozenset({"W06"})
+MISSING_IN_WORDS = {"topic_knowledge": "there is no approved knowledge about this subject yet"}  # a person reads the reason
 MAX_REDRAFT_ROUNDS = 1  # one deterministic redraft after a fact-check return; then HELD with the claims listed
 W06_GATES = {
     1: "The input is complete, and the permission and policy versions in force are known.",
@@ -142,7 +143,7 @@ def work_plan(rt: StepRuntime, inp: WorkPlanInput) -> HandlerResult:
     if not checks["input_contract_complete"]:
         problems.append("input contract incomplete: " + ", ".join(
             [x for x in (None if entry.get("topic") else "topic", None if inp.knowledge_ids else "approved knowledge")
-             if x] + [f"missing {m}" for m in inp.missing_context]))
+             if x] + [MISSING_IN_WORDS.get(m, f"missing {m}") for m in inp.missing_context]))
     if not checks["permission_resolved"]:
         problems.append("channel is not in the authorized scope")
     if not checks["policy_version_resolved"]:

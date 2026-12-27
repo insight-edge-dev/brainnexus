@@ -573,6 +573,23 @@ test("a run with a broken order of steps fails safe: no picture, no success, no 
   expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
 });
 
+test("the run of an edited piece opens; a time in another form still shows nothing instead of something wrong", async ({ page }) => {
+  let ended = "2026-12-27T00:49:15.371263+00:00"; // as an older record holds it; the server brings it into the one form
+  const step = (id: string, held = false) => ({ assets: 0, attempts: null, child: null, cost_microcredits: null, duration_ms: null, finished_at: held ? ended : T, group: null, id, kind: "script", label: `Step ${id}`, made_with: null, origin: "simulated", position: null, preview_sha256: null, reason: held ? "a person edited this piece; version 2 replaces it" : null, started_at: held ? null : T, state: held ? "held" : "completed", sub: null });
+  await installM37(page, m41Gets("approver"), (c) => (c.path === `executions/production/${RUN}/graph` ? { body: {
+    attempt: 1, automation_id: null, brand_id: "fx-brand-a", client_view: false, content_id: CID, correlation_id: null, costs_visible: false, created_at: T, current: [], duration_ms: 10, edges: [{ source: "a", target: "b", state: "idle" }],
+    error_code: null, files: [], id: RUN, kind: "production", media_status: null, moving: false, next: [], nodes: [step("a"), step("b", true)], origin: "simulated", parent: null, production_run_id: RUN, revision: "r1", stalled: false, started_by: null,
+    state: "cancelled", tenant_id: "fx-client-a", test_run: false, timeline: [], title: "Edited piece", totals: null, updated_at: T, workflow: null,
+  } } : undefined));
+  await page.goto(`/executions/production/${RUN}`);
+  await expect(page.locator("main")).toContainText("The answer cannot be shown");
+  await expect(page.getByTestId("execution")).toHaveCount(0);
+  ended = "2026-12-27T00:49:15.371Z";
+  await page.reload();
+  await expect(page.getByTestId("execution")).toContainText("Edited piece");
+  await expect(page.locator("main")).not.toContainText("cannot be shown");
+});
+
 test.describe("the own account", () => {
   test("the own name is changed, a refusal is no success, and what is stored stands after a reload", async ({ page }) => {
     const base = m41Gets("editor")["me/profile"] as Record<string, unknown>;

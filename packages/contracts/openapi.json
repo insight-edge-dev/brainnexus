@@ -38165,7 +38165,7 @@
             "title": "Arm",
             "type": "string"
           },
-          "counts_until": {
+          "counts_through": {
             "anyOf": [
               {
                 "type": "string"
@@ -38174,7 +38174,8 @@
                 "type": "null"
               }
             ],
-            "title": "Counts Until"
+            "description": "the last day that counts, YYYY-MM-DD",
+            "title": "Counts Through"
           },
           "job_id": {
             "title": "Job Id",
@@ -83123,6 +83124,7 @@
               {
                 "enum": [
                   "running",
+                  "held",
                   "stopped",
                   "proposed",
                   "accepted",
@@ -83515,6 +83517,10 @@
             "title": "Can Propose",
             "type": "boolean"
           },
+          "can_resume": {
+            "title": "Can Resume",
+            "type": "boolean"
+          },
           "can_stop": {
             "title": "Can Stop",
             "type": "boolean"
@@ -83570,6 +83576,7 @@
           "state": {
             "enum": [
               "running",
+              "held",
               "stopped",
               "proposed",
               "accepted",
@@ -83612,6 +83619,7 @@
           "pieces",
           "events",
           "can_stop",
+          "can_resume",
           "can_propose",
           "can_decide"
         ],
@@ -83671,6 +83679,8 @@
           },
           "kind": {
             "enum": [
+              "held",
+              "resumed",
               "stopped",
               "proposed",
               "accepted",
@@ -221111,6 +221121,145 @@
           }
         },
         "summary": "Propose Trial",
+        "tags": [
+          "intelligence"
+        ]
+      }
+    },
+    "/sandbox/v1/prompts/trials/{trial_id}/resume": {
+      "post": {
+        "description": "A person lets a trial go on that the system held because the new version was clearly worse.",
+        "operationId": "resume_trial_sandbox_v1_prompts_trials__trial_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trial_id",
+            "required": true,
+            "schema": {
+              "title": "Trial Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptTrialNoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptTrial"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Resume Trial",
         "tags": [
           "intelligence"
         ]

@@ -5981,7 +5981,8 @@ export interface ExperimentNoteIn {
 
 export interface ExperimentPiece {
   "arm": "A" | "B";
-  "counts_until"?: string | null;
+  /** the last day that counts, YYYY-MM-DD */
+  "counts_through"?: string | null;
   "job_id": string;
   "place": number;
   "practice": boolean;
@@ -13056,7 +13057,7 @@ export interface PromptReleaseOut {
   "rollback_target_version_id"?: string | null;
   "state": "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "ROLLED_BACK" | "NOT_RELEASED";
   "status": string;
-  "trial"?: "running" | "stopped" | "proposed" | "accepted" | "declined" | null;
+  "trial"?: "running" | "held" | "stopped" | "proposed" | "accepted" | "declined" | null;
   "used_by_runs"?: number;
   "version_id"?: string | null;
 }
@@ -13134,6 +13135,7 @@ export interface PromptTrial {
   "before": PromptTrialGroup;
   "can_decide": boolean;
   "can_propose": boolean;
+  "can_resume": boolean;
   "can_stop": boolean;
   "capability_id": string;
   "events": PromptTrialEvent[];
@@ -13146,7 +13148,7 @@ export interface PromptTrial {
   "share": number;
   "started_at": string;
   "started_by": string;
-  "state": "running" | "stopped" | "proposed" | "accepted" | "declined";
+  "state": "running" | "held" | "stopped" | "proposed" | "accepted" | "declined";
   "trial_id": string;
   "used_for": string[];
   "version_id": string;
@@ -13163,7 +13165,7 @@ export interface PromptTrialDecisionIn {
 export interface PromptTrialEvent {
   "at": string;
   "by": string;
-  "kind": "stopped" | "proposed" | "accepted" | "declined";
+  "kind": "held" | "resumed" | "stopped" | "proposed" | "accepted" | "declined";
   "note": string;
 }
 

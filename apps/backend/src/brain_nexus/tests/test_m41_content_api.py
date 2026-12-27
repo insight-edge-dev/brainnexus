@@ -121,11 +121,11 @@ def _list(c, who: str, **params) -> dict:
 
 
 def _wire(v, path="$"):
-    """Every key snake_case; every *_at value a UTC millisecond timestamp or null (the BFF's wire rule)."""
+    """Every key snake_case; every *_at and *_until value a UTC millisecond timestamp or null (the BFF's wire rule)."""
     if isinstance(v, dict):
         for k, x in v.items():
             assert SNAKE.match(k), f"{path}.{k}"
-            if k.endswith("_at") and x is not None:
+            if k.endswith(("_at", "_until")) and x is not None:
                 assert isinstance(x, str) and MS_Z.match(x), (f"{path}.{k}", x)
             _wire(x, f"{path}.{k}")
     elif isinstance(v, list):

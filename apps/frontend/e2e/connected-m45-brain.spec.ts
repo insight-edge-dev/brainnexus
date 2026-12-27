@@ -437,9 +437,16 @@ test.describe("Learning Center · compare two versions", () => {
     expect(posts(log.calls, "learning/experiments")[0].body).toEqual({ ...OF, account_id: "fx-acc-yt", format: "youtube_short", question: "Which opening keeps people?", variable: "opening", version_a: "Opens with a statement", version_b: "Opens with a question", metric: "views", window_days: 7, pieces_per_version: 10 });
   });
 
+  test("a published piece names the last day that counts, and the page opens with it", async ({ page }) => {
+    const piece = { job_id: "fx-job-1", arm: "B" as const, place: 1, state: "PUBLISHED", practice: false, title: "Feeding a starter", published_on: "2026-12-20", value: null, counts_through: "2026-12-27" };
+    await open(page, "/learning", CTX_EDITOR, { "learning/experiments": experiments([experiment({ state: "collecting", pieces: [piece] })]) });
+    await page.getByTestId("experiment-card").locator("summary").filter({ hasText: /piece/i }).first().click();
+    await expect(page.getByTestId("experiment-card")).toContainText("not there; counts until 2026-12-27");
+  });
+
   test("a running comparison offers no proposal before it is measured; the drawn version is named", async ({ page }) => {
     const running = experiment({ state: "collecting", next_version: "B" });
-    const log = await open(page, "/learning", CTX_EDITOR, { "learning/experiments": experiments([running]) }, (c) => (c.method === "POST" && c.path.endsWith("/pieces") ? { body: experiment({ state: "collecting", pieces: [{ job_id: "fx-job-1", arm: "B", place: 1, state: "waiting", practice: true, title: "Feeding a starter", published_on: null, value: null, counts_until: null }] }) } : undefined));
+    const log = await open(page, "/learning", CTX_EDITOR, { "learning/experiments": experiments([running]) }, (c) => (c.method === "POST" && c.path.endsWith("/pieces") ? { body: experiment({ state: "collecting", pieces: [{ job_id: "fx-job-1", arm: "B", place: 1, state: "waiting", practice: true, title: "Feeding a starter", published_on: null, value: null, counts_through: null }] }) } : undefined));
     await expect(page.getByTestId("experiment-result")).toContainText("0 of 20 pieces");
     await usable(page, "/learning");
     await expect(page.getByTestId("experiment-promote")).toBeDisabled();
@@ -521,7 +528,7 @@ const group = (over: Record<string, number | string | null> = {}) => ({ pieces: 
 const trial = (over: Partial<PromptTrial> = {}): PromptTrial => ({
   trial_id: "fx-trial-1", execution_id: EXEC, role_id: "A14", capability_id: "C018", used_for: ["Topic ideas"], version_id: VERSION, share: 20, reason: "see it with real pieces", started_by: "fx-editor", started_at: T, state: "running",
   new: group(), before: group({ version_id: "A14/C018@v1", pieces: 40, decided: 38, as_written: 12 }), result: { state: "better", needed: 10, low: 0.3, high: 0.8, may_be_proposed: true, text: "Pieces with the new version were approved as written more often, by more than chance explains." },
-  pieces: [{ execution_id: EXEC, arm: "new", version_id: VERSION, model_id: null, topic: "Feeding a starter", at: T, practice: true, mixed: false, decision: "approved" }], events: [], can_stop: true, can_propose: false, can_decide: false, ...over,
+  pieces: [{ execution_id: EXEC, arm: "new", version_id: VERSION, model_id: null, topic: "Feeding a starter", at: T, practice: true, mixed: false, decision: "approved" }], events: [], can_stop: true, can_resume: false, can_propose: false, can_decide: false, ...over,
 });
 
 test.describe("A version on trial, and a version whose model changed", () => {
@@ -564,6 +571,29 @@ test.describe("A version on trial, and a version whose model changed", () => {
     await page.getByTestId("trial-dialog").getByRole("button", { name: "Stop the trial" }).click();
     await expect(page.getByTestId("trial-done")).toContainText("the version before");
     expect(posts(log.calls, "prompts/trials/fx-trial-1/stop")[0].body).toEqual({ brand_id: BR, tenant_id: null, note: "enough pieces" });
+  });
+
+  test("a trial the system held says why; a person lets it go on with a reason, or stops it", async ({ page }) => {
+    const held = trial({
+      state: "held", can_resume: true, new: group({ as_written: 1 }), before: group({ version_id: "A14/C018@v1", decided: 12, as_written: 11 }),
+      result: { state: "worse", needed: 10, low: -0.9, high: -0.4, may_be_proposed: false, text: "Pieces with the new version were approved as written less often. It cannot be proposed for all pieces." },
+      events: [{ kind: "held", by: "system:prompt-trial", at: T, note: "Held by the system: pieces with the new version were approved as written less often, by more than chance explains." }],
+    });
+    const log = await open(page, "/prompts", CTX_EDITOR, { "prompts/trials": { brand_id: BR, items: [held] } }, (c) => (c.method === "POST" ? { body: trial() } : undefined));
+    const card = page.getByTestId("trial-card");
+    await expect(page.getByTestId("trial-state")).toHaveText("Held");
+    await expect(page.getByTestId("trial-held")).toContainText("New pieces work with the version before");
+    await expect(card).toContainText("by more than chance explains");
+    await expect(card).not.toContainText("system:prompt-trial");
+    await expect(page.getByTestId("trial-stop")).toBeEnabled();
+    await expect(page.getByTestId("trial-propose")).toHaveCount(0);
+    await page.getByTestId("trial-resume").click();
+    const box = page.getByTestId("trial-dialog");
+    await expect(box).toContainText("approved as written less often");
+    await box.locator("textarea").fill("the refused pieces had another cause");
+    await box.getByRole("button", { name: "Let it go on" }).click();
+    await expect(page.getByTestId("trial-done")).toContainText("goes on");
+    expect(posts(log.calls, "prompts/trials/fx-trial-1/resume")[0].body).toEqual({ brand_id: BR, tenant_id: null, note: "the refused pieces had another cause" });
   });
 
   test("the own proposal waits for another person, who accepts it with a note", async ({ page }) => {

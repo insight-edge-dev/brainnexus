@@ -115,7 +115,7 @@ function Providers({ d }: { d: ProviderHealthList }) {
               <h2>
                 Providers <SyntheticLabel />
               </h2>
-              <p>As returned by the gateway. A credential is shown only as whether a reference exists, never its value.</p>
+              <p>As the server reports it. Of a key only is shown whether it is set, never its value.</p>
             </div>
           </div>
           <div className="card-body">

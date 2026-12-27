@@ -86,8 +86,8 @@ def refused(said: str) -> bool:
 class PromptReleases:
     """The approved version of a task's instruction for one brand; None: the rules of the code alone."""
 
-    def __init__(self, db: Any, registry: Any):
-        self.db, self.registry = db, registry
+    def __init__(self, db: Any, registry: Any, settings: Any = None):
+        self.db, self.registry, self.settings = db, registry, settings  # settings: a call for a piece may hold a trial, which is audited
 
     def active(self, tenant: str, brand: str | None, role_id: str, capability_id: str, *, run_id: str | None = None,
                task_kind: str | None = None) -> ActivePrompt | None:
@@ -129,7 +129,7 @@ class PromptReleases:
             baseline = registered_prompt(self.registry.snapshot, role_id, capability_id)
             piece = prompt_trials.piece_of(conn, run_id) if run_id else None
             if piece:
-                releases = self._on_trial(conn, tenant, brand, releases, trials, piece, baseline, task_kind)
+                releases = self._on_trial(conn, tenant, brand, releases, trials, piece, baseline, task_kind, self.settings)
             now = resolve_active(baseline, releases)
             if task_kind and now.source == "release":
                 mine = next(r["execution_id"] for r in releases if r.get("version_id") == now.version_id)
@@ -139,7 +139,7 @@ class PromptReleases:
 
     @staticmethod
     def _on_trial(conn: Any, tenant: str, brand: str, releases: list[dict[str, Any]], trials: dict[str, dict[str, Any]], piece: str,
-                  baseline: RegisteredPrompt, task_kind: str | None) -> list[dict[str, Any]]:
+                  baseline: RegisteredPrompt, task_kind: str | None, settings: Any) -> list[dict[str, Any]]:
         """The releases as this one piece sees them: a running trial counts for it when the piece is in the group of the new version."""
         from brain_nexus.agents.central_brain.prompt_pipeline import resolve_active
 
@@ -150,7 +150,8 @@ class PromptReleases:
         if task_kind and not prompt_models.fits(conn, tenant, brand, r["execution_id"], task_kind):
             return releases  # not tested with this model: nothing is tried with it and nothing is recorded
         versions = {"new": r["version_id"], "before": resolve_active(baseline, releases).version_id}
-        got = prompt_trials.assign(conn, tenant, brand, t, piece, versions, prompt_models.configured(tenant, brand, task_kind) if task_kind else None)
+        got = prompt_trials.assign(conn, tenant, brand, t, piece, versions, prompt_models.configured(tenant, brand, task_kind) if task_kind else None,
+                                   baseline.version_id, settings)
         return [{**x, "trial": None, "on_trial": t["trial_id"]} if x is r and got == "new" else x for x in releases]
 
     def for_task(self, tenant: str, brand: str | None, task_kind: str, role_id: str, capability_id: str, run_id: str | None = None) -> ActivePrompt | None:
@@ -160,7 +161,7 @@ class PromptReleases:
 def of_gateway(gateway: Any, registry: Any) -> PromptReleases | None:
     """For a caller that has the provider gateway; None without a database or a registry (unit tests)."""
     db = getattr(gateway, "db", None)
-    return PromptReleases(db, registry) if db is not None and registry is not None else None
+    return PromptReleases(db, registry, getattr(gateway, "settings", None)) if db is not None and registry is not None else None
 
 
 def uses(conn: Any, brand: str, version_ids: list[str]) -> dict[str, int]:

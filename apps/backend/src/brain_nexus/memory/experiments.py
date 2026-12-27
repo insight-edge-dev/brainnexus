@@ -176,7 +176,7 @@ class Experiments:
                 value = conn.execute(_COUNTED, {"t": plan["tenant_id"], "b": plan["brand_id"], "j": str(r["job_id"]), "k": EVENTS[plan["metric"]], "syn": r["synthetic"],
                                                 "f": f, "f1": f + timedelta(days=1), "l1": f + timedelta(days=plan["window_days"])}).scalar()
             out.append({"place": r["place"], "arm": r["arm"], "job_id": str(r["job_id"]), "title": r["title"], "state": r["state"], "practice": r["synthetic"],
-                        "published_on": first and first.isoformat(), "counts_until": last and last.isoformat(), "value": None if value is None else float(value), "others": others,
+                        "published_on": first and first.isoformat(), "counts_through": last and last.isoformat(), "value": None if value is None else float(value), "others": others,
                         "left": None if left is None else float(left)})
         return out
 

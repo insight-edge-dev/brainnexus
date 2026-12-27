@@ -93,11 +93,11 @@ _PLAIN = {"held": "Stopped by a check. A person has to look at it.", "failed": "
 
 
 def iso(v: Any) -> str | None:
-    if v is None or isinstance(v, str):
-        return v
+    """One form for every time. Older records hold the same time with an offset and more digits; the page refuses that form."""
     from brain_nexus.core.contracts import format_utc
 
-    return format_utc(v)
+    d = _dt(v)
+    return format_utc(d if d.tzinfo else d.replace(tzinfo=timezone.utc)) if d else None
 
 
 def _dt(v: Any) -> datetime | None:
@@ -124,6 +124,9 @@ class Node:
     child: dict[str, str] | None = None          # {"kind", "id"}: open this execution
     assets: int = 0
     detail: dict[str, Any] = field(default_factory=dict)  # the inspector; never part of the graph answer
+
+    def __post_init__(self) -> None:
+        self.started_at, self.finished_at = iso(self.started_at), iso(self.finished_at)
 
     def brief(self) -> dict[str, Any]:
         return {"id": self.id, "label": self.label, "kind": self.kind, "state": self.state, "sub": self.sub,
@@ -361,7 +364,7 @@ def production_graph(row: dict[str, Any], *, children: list[dict[str, Any]] = ()
                  finished_at=s.get("finished_at"))
         if state == "running" and n.started_at is None:
             n.started_at = prev_end
-        prev_end = s.get("finished_at") or prev_end
+        prev_end = iso(s.get("finished_at")) or prev_end
         err = s.get("error") if isinstance(s.get("error"), dict) else {}
         code = err.get("code")
         media = assets_of(s.get("media"))
@@ -795,6 +798,9 @@ def trigger_facts(run: dict[str, Any], fire: dict[str, Any] | None, client: bool
 # ``executions.py`` and of the cockpit uses the same words.
 PERSON_ENDED = "^PIECE_(STOPPED|EDITED)"
 PERSON_ENDED_SQL = "coalesce(e.result @? '$.stages[*].reason ? (@ like_regex \"^PIECE_(STOPPED|EDITED)\")', false)"
+# A production keeps the stored word RUNNING while it waits for a decision; nothing works on it then.
+WAITS_FOR_A_PERSON_SQL = ("(e.status='RUNNING' AND e.objective->>'kind' = 'production_run_b9c'"
+                          " AND coalesce(e.result->>'run_status', '') IN ('AWAITING_APPROVAL', 'AWAITING_REVIEW'))")
 
 
 def person_ended(row: dict[str, Any]) -> bool:

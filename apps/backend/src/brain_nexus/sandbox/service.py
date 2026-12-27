@@ -603,6 +603,10 @@ class SandboxService:
                     raise _SelfDecisionRefused(dict(row)) from None
                 raise _DecisionRefusedAudited(dict(row), e) from None
             decision = out.decision
+            if decision != "PENDING":  # Mission 45 (TR06-04): a version on trial that is clearly worse is held at once
+                from brain_nexus.agents.central_brain import prompt_trials
+
+                prompt_trials.after_decision(conn, self.settings, self.brain.registry, row["tenant_id"], row["brand_id"], row["approval_id"])
         signoffs = out.state.view()
         if decision == "PENDING":  # a sign-off was recorded; more independent approval is required
             return {"approval_id": str(row["approval_id"]), "decision": "PENDING", "approver_id": p.actor_id,
