@@ -477,3 +477,30 @@ def test_the_library_names_the_brands_that_may_not_use_the_knowledge_of_the_clie
     _grant(c, new, B)
     assert found() and new not in shut(f"{B}:admin1") and shut(f"{new}:editor") == set()
     assert _ok(c.get(P, headers=W.h("padmin1")))["brands_without_access"] == []
+
+
+def test_details_of_persons_are_counted_and_an_identity_number_waits_for_a_person(c, db, settings, work):
+    from brain_nexus.memory.feed_work import _verhoeff, personal
+
+    ident = next(f"2345 6789 012{d}" for d in range(10) if _verhoeff(f"23456789012{d}"))
+    wrong = ident[:-1] + str((int(ident[-1]) + 1) % 10)
+    card = "4111 " + "1111 " * 2 + "1111"  # the well-known number for tests
+    assert personal(f"{ident} and {wrong}, card {card}") == {"id_numbers": 1, "card_numbers": 1}
+    nobody = "9" + "0" * 4  # no number of a person stands in this file
+    assert personal(f"Write to shop@bread.example or SHOP@bread.example, call +91 {nobody} {'0' * 5} or 0{nobody} {'0' * 5}.") == {"emails": 1, "phones": 1}
+    assert personal("In 2026 we baked 12000 loaves for 4500000 rupees, order 2026-12-27-0001, 10 to 12 a day.") == {}
+
+    e = _feed(c, LA, f"{A}:admin1", {"text": "Ask for HASELNUSS at shop@bread.example.", "title": "Contact", "brand_id": ONE})["entry"]["entry_id"]
+    held = _feed(c, LA, f"{A}:admin1", {"text": f"Our baker EBERESCHE has the number {ident}.", "title": "Staff", "brand_id": ONE})["entry"]["entry_id"]
+    work()
+    get = lambda i: _ok(c.get(f"{LA}/{i}", headers=W.h(f"{A}:admin2")))  # noqa: E731
+    assert get(e)["state"] == "in_use" and get(e)["history"][0]["measured"]["personal"] == {"emails": 1}
+    x = get(held)
+    assert (x["state"], x["sections"][0]["status"]) == ("waits_for_review", "quarantined") and x["sections"][0]["quarantine_reason"].startswith("holds the number")
+    assert x["history"][0]["measured"]["personal"] == {"id_numbers": 1}
+    assert "EBERESCHE" not in str(_find(db, settings, "baker EBERESCHE number")["items"])
+    at = f"{LA}/{held}/versions/1/review"
+    _err(c.post(at, headers=W.h(f"{A}:admin1"), json={"decision": "approve", "note": "I need this number"}), 403, "SELF_APPROVAL")
+    _err(c.post(at, headers=W.h(f"{A}:admin2"), json={"decision": "approve"}), 422, "NOTE_REQUIRED")
+    _ok(c.post(at, headers=W.h(f"{A}:admin2"), json={"decision": "reject"}))
+    assert "EBERESCHE" not in str(_find(db, settings, "baker EBERESCHE number")["items"])

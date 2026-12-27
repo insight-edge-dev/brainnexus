@@ -38,6 +38,8 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, StatusBadge } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
 import { ActionStatus, Pager, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
+import { ExportButton } from "../m45/ExportButton";
+import { MemberAccessPanel, accessSummary } from "../m45/MemberAccess";
 import { AccountScopeNote, InvitationsPanel, MemberLifecycle, parseAccountIds } from "../m39/TeamOnboarding";
 
 const SAFE_ACTOR = /^[A-Za-z0-9_.:@-]{3,128}$/;
@@ -62,6 +64,7 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
   const [editing, setEditing] = useState<TeamMember | null>(null);
   const [toggling, setToggling] = useState<TeamMember | null>(null);
   const [addKey, setAddKey] = useState(0);
+  const [access, setAccess] = useState<string | null>(null);
   return (
     <div className="stack" data-testid="ws-team">
       <section className="card" aria-labelledby="team-h">
@@ -101,7 +104,7 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
                             {Array.isArray(m.roles) ? (m.roles.length ? m.roles.map(humanize).join(", ") : "none") : NOT_REPORTED}
                           </td>
                           <td className="small" data-testid="team-scope">
-                            {m.brand_id === null ? "All brands" : m.brand_id === undefined ? NOT_REPORTED : m.brand_id}
+                            {m.access_mode === "selected" ? <span data-testid="team-chosen">{accessSummary(m)}</span> : m.brand_id === null ? "All brands" : m.brand_id === undefined ? NOT_REPORTED : m.brand_id}
                             <div className="cell-sub">{Array.isArray(m.account_ids) && m.account_ids.length ? `accounts: ${m.account_ids.join(", ")}` : "all accounts in scope"}</div>
                           </td>
                           <td>
@@ -112,6 +115,9 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
                             <div className="btn-row">
                               <button type="button" className="btn btn-sm" data-testid="team-edit" disabled={!!block || act.busy || typeof m.version !== "number"} onClick={() => setEditing(m)}>
                                 Edit
+                              </button>
+                              <button type="button" className="btn btn-sm" data-testid="team-access" disabled={!!block} onClick={() => setAccess(m.actor_id)}>
+                                Access
                               </button>
                               {m.status === "active" || m.status === "disabled" ? (
                                 <button
@@ -140,6 +146,7 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
           <AccountScopeNote />
         </div>
       </section>
+      {access ? <MemberAccessPanel key={access} mode={mode} tid={tid} actor={access} self={access === scope.actorId} onClose={() => setAccess(null)} onChanged={team.refresh} /> : null}
       {block ? null : <InvitationsPanel mode={mode} scope={scope} />}
       {editing ? (
         <MemberForm
@@ -658,6 +665,8 @@ export function AnalyticsTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceS
           Show
         </button>
         {!monthValid(month) ? <span className="small muted">Use YYYY-MM.</span> : null}
+        <ExportButton tid={tid} what="figures" brandId={null} month={applied || null} label="Download the figures" />
+        <ExportButton tid={tid} what="content" brandId={null} month={applied || null} label="Download the content list" />
       </form>
       <SectionState state={a.state} retry={a.retry} what="Client analytics" contract="GET /sandbox/v1/clients/{tenant_id}/analytics?month" testId="analytics-state">
         {(d: ClientAnalytics) => {

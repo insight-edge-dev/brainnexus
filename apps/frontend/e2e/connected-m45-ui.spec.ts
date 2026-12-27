@@ -75,7 +75,7 @@ test.describe("what a client's people do not read", () => {
   test("the menu of a client is a short, fixed list", () => {
     const nav = portalNav("client");
     expect(nav.filter((g) => !g.folded).flatMap((g) => g.items).length).toBeLessThanOrEqual(20);
-    expect(nav.flatMap((g) => g.items).length).toBeLessThanOrEqual(52); // with the pages behind tabs (52: own plan and data; sources, guides and competitors); what is read as a menu is the next line
+    expect(nav.flatMap((g) => g.items).length).toBeLessThanOrEqual(56); // with the pages behind tabs (56: own plan and data; references and ratings; sources, guides and competitors; corrections, quality, search figures, selections); what is read as a menu is the next line
     expect(joinMenu(nav).flatMap((g) => g.items).length).toBeLessThanOrEqual(26);
   });
 });
@@ -101,7 +101,7 @@ test.describe("pages about one subject", () => {
 
   test("tabs show only what the account may open, and none stay for a page on its own", () => {
     expect(tabsFor(portalNav("client"), "/plan")?.pages.map((p) => p.href)).toEqual(["/plan", "/spending", "/my-data"]); // the other money pages are the platform's
-    expect(tabsFor(portalNav("client_viewer"), "/content")?.pages.map((p) => p.href)).toEqual(["/content", "/content/requests", "/content/published"]);
+    expect(tabsFor(portalNav("client_viewer"), "/content")?.pages.map((p) => p.href)).toEqual(["/content", "/content/requests", "/content/published", "/content/corrections"]);
     expect(tabsFor(portalNav("super_admin"), "/platform/clients/fx-client-a")).toBeNull();
     expect(tabsFor(portalNav("super_admin"), "/budget")?.active).toBe("/budget");
     // what the agents know and are told is one subject for the platform; a client has its own knowledge only

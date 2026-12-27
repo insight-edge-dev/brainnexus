@@ -19,8 +19,8 @@ cd apps/backend && PYTHONPATH=src .venv/Scripts/python.exe -m brain_nexus.workfl
 # API: BN_TEMPORAL_DISPATCH=queue ./dev.sh backend
 ```
 
-`./dev.sh` does not start the workers; with the default `BN_TEMPORAL_DISPATCH=inprocess` nothing changes for
-`./dev.sh up`. Health: `GET :8091/livez|readyz` (200 only while polling), `GET :8091/status` (state, pid, identity,
+Since Mission 45 `./dev.sh up` starts the core and media workers in the default `BN_TEMPORAL_DISPATCH=inprocess` mode too
+(`BN_UP_WORKERS=0`: without). Health: `GET :8091/livez|readyz` (200 only while polling), `GET :8091/status` (state, pid, identity,
 queue, limits). Stop with Ctrl+C / SIGTERM: in-flight activities drain for `BN_WORKER_GRACEFUL_SHUTDOWN_S`.
 
 ## What the tests prove (throwaway Temporal, `./dev.sh test backend`)

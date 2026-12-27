@@ -120,6 +120,9 @@ name is also a vault reference, but nothing reads it yet:
 | `community_qa_api` | Community questions | `BN_COMMUNITY_QA_API_KEY_REF` | — (provider not chosen) | W03 s1/s3 (A06, A08) |
 | `telegram_bot_api` | Telegram, reporting-only | `BN_TELEGRAM_BOT_TOKEN_REF` | 13 | W02 s5 (A48) |
 | `serp_rank_api` | Rank checks | `BN_SERP_RANK_API_KEY_REF` | 4 | `rank_check` stays forbidden anyway |
+| `search_console_api`, `url_inspection_api` | Own website: searches, clicks, page in the index | `BN_SEARCH_CONSOLE_CREDENTIAL_REF` | — (Mission 45) | listed as missing, refused |
+| `keyword_data_api` | Keyword figures | `BN_KEYWORD_DATA_API_KEY_REF` | — (Mission 45, supplier not chosen) | listed as missing, refused |
+| `site_speed_check`, `rich_results_check` | Own website: speed, structured data | `BN_SITE_SPEED_API_KEY_REF`, `BN_RICH_RESULTS_CREDENTIAL_REF` | — (Mission 45) | listed as missing, refused |
 
 Use these declared names instead of the PROPOSED names in section 2 where both exist.
 

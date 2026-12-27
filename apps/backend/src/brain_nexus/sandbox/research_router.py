@@ -15,6 +15,7 @@ queue with SLA and dependencies (risk overrides urgency).
 
 Every source goes through the source connector gateway: real connectors are disabled stubs. Each run ends PENDING an
 independent named human in Approvals (never the requester) or HELD. ``GET /runs`` lists the brand's W02/W03 runs and
+``GET /history`` the approved figures and signals the next run counts as well (Mission 45), and
 ``GET /connectors`` the connector registry (names only, never a secret), under the authenticated scope. Client
 principals are refused on every endpoint.
 """
@@ -23,13 +24,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import research_history
 from brain_nexus.agents.central_brain.contracts import ResearchParams
 from brain_nexus.connectors.source_connectors import readiness_rows
 from brain_nexus.core.authz import Principal
@@ -60,6 +63,41 @@ def research_summary(view: dict[str, Any], decision: str | None = None) -> dict[
             "report": {k: res.get(k) for k in REPORT_KEYS.get(wf or "", ())} if res else None,
             "created_at": view.get("created_at"), "day1_hold": False, "applied": False, "published": False,
             "synthetic": True}
+
+
+class HistoryPoint(BaseModel):
+    start_at: str
+    end_at: str
+    value: float
+    run_id: str
+
+
+class HistorySeries(BaseModel):
+    source_id: str
+    metric: str
+    unit: str
+    kind: str
+    practice: bool
+    covers: str  # a day, a week, a month or so many days
+    region: str | None = None
+    points: list[HistoryPoint]
+
+
+class HistorySignal(BaseModel):
+    topic: str
+    source_id: str
+    observed_at: str
+    expires_at: str
+    run_id: str
+    practice: bool
+    in_force: bool
+
+
+class ResearchHistory(BaseModel):
+    brand_id: str
+    approved_runs: int
+    series: list[HistorySeries]
+    signals: list[HistorySignal]
 
 
 def build_research_router(svc: SandboxService) -> APIRouter:
@@ -142,6 +180,13 @@ def build_research_router(svc: SandboxService) -> APIRouter:
             v = svc.brain.view(x, include_events=False)
             items.append(research_summary(v, dec.get(v["approval_id"] or "")))
         return {"items": items, "next_cursor": None, "synthetic": True}
+
+    @r.get("/history", response_model=ResearchHistory)
+    def history(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """The approved figures and signals of this brand: what the next calculation counts as well."""
+        p = svc.principal(authorization)
+        now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        return research_history.view(svc.db, p.scope.tenant_id, brand_of(p, brand_id), now)
 
     @r.get("/connectors", response_model=m.ResearchConnectorList)
     def connectors(authorization: str | None = Header(default=None)) -> dict[str, Any]:

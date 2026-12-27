@@ -744,10 +744,19 @@ class WhyLearningOut(_Out):
     synthetic: bool | None = None
 
 
+class WhySignalOut(_Out):
+    """An approved signal of demand that took part in the choice."""
+    topic: str
+    score: float
+    expires_at: str
+    run_id: str
+
+
 class WhyInfluenceOut(_Out):
     """Mission 44: the approved learning and measured results a run used, and what they changed."""
     learning: list[WhyLearningOut]
     measured_results: list[dict[str, Any]]
+    signals: list[WhySignalOut] = []  # Mission 45
     synthetic_numbers_ignored: int
     changed: list[str]  # topic, hook, brief
     effect: dict[str, Any] | None = None

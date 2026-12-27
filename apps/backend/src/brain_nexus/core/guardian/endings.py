@@ -29,7 +29,7 @@ from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.redaction import redact
 
 SOURCE, MEASURE = "ending", "endings_pass"
-APPROVAL, RIGHTS = "APPROVAL_EXPIRED", "RIGHTS_ENDED"
+APPROVAL, RIGHTS, UNREADABLE = "APPROVAL_EXPIRED", "RIGHTS_ENDED", "RIGHTS_UNREADABLE"
 UNSENT, UNKNOWN = ("PENDING", "FAILED_RETRYABLE", "HELD"), ("DELIVERING", "RECONCILE_REQUIRED")
 FRESH = timedelta(minutes=5)
 _HASH = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
@@ -52,8 +52,8 @@ def ended_rights(conn: Connection, tenant: str, brand: str, shas: list[str], now
     known = {} if known is None else known
     for sha in shas:
         if sha not in known:
-            known[sha] = RR.effective(conn, tenant, brand, sha, as_of=format_utc(now))["sources"]
-        for s in known[sha]:
+            known[sha] = RR.effective(conn, tenant, brand, sha, as_of=format_utc(now))
+        for s in known[sha]["sources"]:
             why = ("revoked" if s["decision"] in ("REVOKED", "RESTRICTED") else
                    "expired" if s["decision"] == "CLEARED" and s["expires_at"] and s["expires_at"] <= format_utc(now) else None)
             if why:
@@ -63,8 +63,13 @@ def ended_rights(conn: Connection, tenant: str, brand: str, shas: list[str], now
 
 def rights_refusal(conn: Connection, tenant: str, brand: str, contents: list[Any], asset_sha256: str, now: datetime | None = None
                    ) -> str | None:
+    from brain_nexus.media import rights_records as RR
+
+    known: dict[str, Any] = {}
     shas = list(dict.fromkeys(h for c in contents or [{}] for h in files_of(c, asset_sha256)))
-    return RIGHTS if ended_rights(conn, tenant, brand, shas, now or datetime.now(timezone.utc)) else None
+    if ended_rights(conn, tenant, brand, shas, now or datetime.now(timezone.utc), known):
+        return RIGHTS
+    return UNREADABLE if any(RR.UNREADABLE in k["reasons"] for k in known.values()) else None
 
 
 class Endings:
@@ -242,7 +247,9 @@ class Endings:
             if i["outcome"] == "renewed":
                 j = conn.execute(text("SELECT content, asset_sha256 FROM publication_jobs WHERE tenant_id=:t AND job_id=:j"),
                                  {"t": tenant, "j": i["job_id"]}).mappings().one()
-                if rights_refusal(conn, tenant, brand, [j["content"]], j["asset_sha256"]):
+                if (code := rights_refusal(conn, tenant, brand, [j["content"]], j["asset_sha256"])) == UNREADABLE:
+                    raise ClientError(409, code, "the record of where a file in this post comes from cannot be read: add the file again")
+                if code:
                     raise ClientError(409, RIGHTS, "the right to a file in this post is still over: record its renewal in the media library")
             out = self._save(conn, p, i, "settled", state="settled", settled_by=p.actor_id, settled_key=me,
                              settled_at=datetime.now(timezone.utc))
@@ -270,4 +277,4 @@ class Endings:
         return {"items": items, "waiting": waiting, "sweep": self.last()}
 
 
-__all__ = ["APPROVAL", "Endings", "OUTCOMES", "RIGHTS", "ended_rights", "files_of", "rights_refusal"]
+__all__ = ["APPROVAL", "Endings", "OUTCOMES", "RIGHTS", "UNREADABLE", "ended_rights", "files_of", "rights_refusal"]

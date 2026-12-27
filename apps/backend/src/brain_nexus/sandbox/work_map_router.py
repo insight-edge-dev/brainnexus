@@ -47,6 +47,8 @@ class MapNode(BaseModel):
     counts: MapCounts
     last_news: str | None
     status: str | None = None
+    standing: Literal["suspended", "archived"] | None = Field(
+        default=None, description="a client that takes no part now: nothing starts for it and it is not counted above")
 
 
 class MapPlatform(MapNode):
