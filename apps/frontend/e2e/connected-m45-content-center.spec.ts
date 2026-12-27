@@ -3,6 +3,7 @@
  * the steps, the gallery, filters that stay in the address, the archive, a planned time taken back and the sources of a piece.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { CID, CID2, board, detail, list, m41Gets, serveMedia, summary } from "./fixtures/m41-backend";
 import { installM37, posts } from "./fixtures/m37-backend";
 import { EMPTY_VIEW, hasMore, isFiltered, viewFrom, viewQuery } from "../src/lib/content-view";
@@ -147,6 +148,7 @@ for (const [w, hgt] of [[1920, 1080], [1440, 900], [1366, 768], [1024, 768], [76
       await page.goto(`/content?view=${view}`);
       await expect(page.getByTestId(seen)).toBeVisible();
       expect(await fits(page), `${view} is wider than the screen`).toBe(true);
+      if (w === 1366) await usable(page, `content, ${view}`);
     }
   });
 }

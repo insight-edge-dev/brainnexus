@@ -59,7 +59,7 @@ import { ConnectionsTab } from "../m39/ConnectionsTab";
 import { PublishingTab } from "../m39/PublishingTab";
 import { YouTubeAnalyticsPanel } from "../m39/YouTubeAnalyticsPanel";
 import { LaunchBoard } from "../m45/LaunchBoard";
-import { ActionError, ActionStatus, ConnectedOnly, Pager, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
+import { ActionError, ActionStatus, ChooseClient, ConnectedOnly, Pager, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
 
 /** Signed in for a client organization: its own words, and no second copy of what has a page of its own in the menu. */
 const useOwn = () => useShellStatus().portal.data?.portal === "client";
@@ -119,7 +119,7 @@ function Connected({ mode }: { mode: ApiMode }) {
   const own = useOwn();
   const params = useSearchParams();
   const [tab, setTab] = useState<Tab>(() => tabOf(params.get("tab")));
-  const unread = useUnreadCount(scope.ctx.state.status === "ok" ? mode : "offline-demo", scope.tenantId);
+  const unread = useUnreadCount(scope.ready ? mode : "offline-demo", scope.tenantId);
   useEffect(() => {
     try {
       const u = new URL(window.location.href);
@@ -153,6 +153,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               </div>
             </section>
             {scope.brandId ? <CreateContent scope={scope} /> : null}
+            {scope.choose ? <ChooseClient /> : <>
             <div className="tabs mt-2" role="tablist" aria-label="Workspace sections" style={{ flexWrap: "wrap" }}>
               {TABS.filter(([k]) => !own || OWN_TABS[k] || k === tab).map(([k, name]) => [k, (own && OWN_TABS[k]) || name] as const).map(([k, label]) => (
                 <button key={k} type="button" role="tab" id={`ws-tab-${k}`} aria-controls={`ws-panel-${k}`} className="tab" aria-selected={tab === k} data-testid={`ws-tab-${k}`} onClick={() => setTab(k)}>
@@ -186,6 +187,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               {tab === "notifications" && <NotificationsTab mode={mode} scope={scope} onRead={unread.refresh} />}
               {tab === "audit" && <AuditTab mode={mode} scope={scope} />}
             </div>
+            </>}
           </>
         );
       }}
@@ -195,7 +197,7 @@ function Connected({ mode }: { mode: ApiMode }) {
 
 function NoBrand() {
   return (
-    <EmptyState title="No brand in scope" testId="workspace-no-brand">
+    <EmptyState title="No brand to show" testId="workspace-no-brand">
       There is no brand yet that your account may work on.
     </EmptyState>
   );

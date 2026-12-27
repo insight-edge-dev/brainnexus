@@ -11,6 +11,7 @@ import { UNKNOWN, usageApi, type UsageControls } from "../../lib/usage-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize, shortId } from "../../lib/format";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -49,7 +50,7 @@ export function Origin({ synthetic, source }: { synthetic: boolean; source?: str
   return (
     <span className="chip-row">
       {recorded ? (
-        <span className="pill info" data-testid="recorded-label" title="Recorded evidence supplied to the sandbox (still not gate evidence).">
+        <span className="pill info" data-testid="recorded-label" title="Recorded from an exported file; it proves nothing by itself.">
           Recorded
         </span>
       ) : null}
@@ -96,7 +97,7 @@ function Controls({ c }: { c: UsageControls }) {
       <div className="card-head">
         <div>
           <h2>
-            Metering rules (sandbox configuration) <SyntheticLabel />
+            Metering rules (test settings) <SyntheticLabel />
           </h2>
           {c.note ? <p>{c.note}</p> : null}
         </div>
@@ -384,7 +385,7 @@ export function UsageView({ mode }: { mode: ApiMode }) {
       <Header onRefresh={offline ? undefined : refresh} />
       <div className="stack">
         {offline ? null : <RealFigures what="usage" />}
-        {offline && <OfflineSampleNotice what="usage lines, rate cards and W29 runs" />}
+        {offline && <OfflineSampleNotice what="usage lines, rate cards and runs of the usage meter" />}
         <p className="muted">
           The zero-spend cap and gateway denials are on <Link href="/spend">Spend &amp; Usage</Link>; synthetic test credits are on <Link href="/credits">Credit Ledger</Link>.
         </p>
@@ -392,12 +393,12 @@ export function UsageView({ mode }: { mode: ApiMode }) {
         <Controls c={controls.state.data} />
         <RecordsTable items={records.state.data.items} />
         <RateCards data={rates.state.data} />
-        <UsageRecordForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
-        <UsageRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+        <OwnRecordsOnly><UsageRecordForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
+        <OwnRecordsOnly><UsageRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
         <UsageEvidenceForms mode={mode} />
         {runs.state.data.items.length === 0 ? (
           <EmptyState icon="activity" title="No usage metering runs yet" testId="w29-empty">
-            A W29 run is submitted through the sandbox API and ends pending a named human; this page only displays it.
+            A run of the usage meter ends with a named person who checks it. The runs of this brand stand here.
           </EmptyState>
         ) : (
           runs.state.data.items.map((r) => <UsageRun key={r.execution_id} r={r} />)

@@ -104,9 +104,8 @@ REGENERATE_FROM = frozenset({"revision_required", "failed", "held"})
 ARCHIVE_FROM = frozenset({"revision_required", "approved", "published", "failed", "held", "cancelled"})
 MAX_LIST = 100
 IN_ARCHIVE = "This piece is in the archive. Bring it back first."
-LIVE_OFF = ("Live publishing is OFF in this sandbox: publication jobs are constrained to live_enabled = false, so no "
-            "verified platform receipt can exist. Scheduled content is a prepared schedule intent, never a "
-            "publication.")
+LIVE_OFF = ("Live publishing is switched off, so no platform has published anything and none can have confirmed it. "
+            "A planned time is a plan, not a publication.")
 
 
 class ContentError(ClientError):

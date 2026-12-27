@@ -11,10 +11,11 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Header, Query
+from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import text
 
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import AnswerTimestamp
 from brain_nexus.media.creative import ratings as RT
 
@@ -90,7 +91,8 @@ def build_creative_ratings_router(svc: Any) -> APIRouter:
     from brain_nexus.sandbox.multiclient_router import STANDARD_ERRORS
     from brain_nexus.sandbox.service import SandboxError
 
-    r = APIRouter(prefix="/sandbox/v1/creative/ratings", tags=["creative-ratings"], responses=STANDARD_ERRORS)
+    r = APIRouter(prefix="/sandbox/v1/creative/ratings", tags=["creative-ratings"], responses=STANDARD_ERRORS,
+                  dependencies=[Depends(client_scope)])
     ratings = RT.Ratings(svc.db)
 
     def scope(authorization: str | None, brand_id: str | None, *, rate: bool = False) -> tuple[Any, str, str]:

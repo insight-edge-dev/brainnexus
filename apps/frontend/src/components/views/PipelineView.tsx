@@ -10,6 +10,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize, shortId } from "../../lib/format";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -147,7 +148,7 @@ function PipelineForm({ brandId, offline, actorId, onDone }: { brandId: string; 
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PipelineRunResult | null>(null);
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   if (!/^[A-Za-z0-9_.-]+$/.test(entryId.trim())) errors.push("Calendar entry ID: copy it from the Content Calendar");
   const ready = !offline && errors.length === 0;
   async function submit() {
@@ -235,7 +236,7 @@ export function PipelineView({ mode }: { mode: ApiMode }) {
         <Notice tone="info">
           <SyntheticLabel /> The result is test data; no AI service is used and nothing is published.
         </Notice>
-        <PipelineForm brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
+        <OwnRecordsOnly><PipelineForm brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
         {items.length === 0 ? (
           <EmptyState icon="workflows" title="No pipeline runs yet" testId="w06-empty">
             Run one above for an approved calendar entry. A critical unsupported claim holds the run before any approval is created.

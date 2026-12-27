@@ -117,6 +117,7 @@ function AccessCard({ offline, access, reason, platform = false, onChange }: { o
       <div className="card-head">
         <h2>Access</h2>
       </div>
+      <div className="card-body stack">
       {access && (
         <dl className="kv">
           <dt>Signed in as</dt>
@@ -151,6 +152,7 @@ function AccessCard({ offline, access, reason, platform = false, onChange }: { o
         )}
       </div>
       {!offline && !loginAvailable && <p className="muted">Sign-in is unavailable until a sign-in service is set up.</p>}
+      </div>
     </section>
   );
 }

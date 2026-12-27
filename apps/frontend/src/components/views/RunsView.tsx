@@ -19,6 +19,7 @@ import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { MOCK_BRAIN_EXECUTIONS, MOCK_EVIDENCE_RUNS } from "../../mock/runs";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { BrandSelect, FormErrors, errText, lenErr, newKey, SubmissionOutcome, useActor } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -32,10 +33,10 @@ const OTHER_CONSOLES: { href: string; label: string }[] = [
   { href: "/pipeline", label: "Content Pipeline (W06)" },
   { href: "/onboarding", label: "Brand Onboarding (W01)" },
   { href: "/research", label: "Research & Signals" },
-  { href: "/recovery", label: "Failure Recovery (W24)" },
-  { href: "/continuity", label: "Business Continuity (W27)" },
-  { href: "/lifecycle", label: "Asset Lifecycle (W28)" },
-  { href: "/workflows", label: "Temporal executions" },
+  { href: "/recovery", label: "Failure recovery" },
+  { href: "/continuity", label: "Business continuity" },
+  { href: "/lifecycle", label: "Asset lifecycle" },
+  { href: "/workflows", label: "Technical runs" },
 ];
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
@@ -196,7 +197,7 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
   const meta = EVIDENCE_WORKFLOWS.find((w) => w.id === wf);
   const parsed = parseRunInput(wf, input);
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   if (note) {
     const e = lenErr("Note", note, 3, 500);
     if (e) errors.push(e);
@@ -292,7 +293,7 @@ function EvidenceRuns({ mode, brand, actorId }: { mode: ApiMode; brand: string; 
           </span>
         </Notice>
       ) : (
-        <StartRunForm key={wf} wf={wf} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
+        <OwnRecordsOnly><StartRunForm key={wf} wf={wf} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
       )}
       <ResourceGate resources={[runs]} header={null} loadingLabel={`Loading ${wf} runs…`} rows={2}>
         {() => {

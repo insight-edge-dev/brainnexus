@@ -12,7 +12,7 @@ from brain_nexus.core.commercial.prices import AddOn, PlanTerms
 
 Class = Literal["reconciled", "measured", "estimated", "unknown", "not_charged", "simulated"]
 Group = Literal["provider", "client", "brand", "platform", "role", "department", "workflow", "format", "piece", "attempt", "operation", "model",
-                "day", "part"]
+                "day", "part", "file"]
 State = Literal["draft", "trial", "active", "grace", "suspended", "expired"]
 Period = Literal["month", "year"]
 Provider = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
@@ -52,6 +52,7 @@ class OrderOut(BaseModel):
     attempt: int | None
     tries: int
     part: str | None
+    asset_sha256: str | None = Field(description="the stored file this order made; null: none, or not known")
     role_id: str | None
     role_name: str | None
     department: str | None

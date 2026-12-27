@@ -15,7 +15,7 @@ import type { ApiMode } from "../../lib/mode";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectionError } from "../ConnectionError";
-import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
+import { ChooseClient, ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
 import { useShellStatus } from "../shell/ShellStatus";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 
@@ -78,7 +78,7 @@ function Connected({ mode, own }: { mode: ApiMode; own: boolean }) {
     const [filters, tenant_id, brand_id] = JSON.parse(key) as [typeof NONE, string | null, string | null];
     return executionsApi.history({ ...filters, tenant_id, brand_id, cursor } satisfies HistoryQuery);
   }, [key, cursor]);
-  const res = useSandbox<ExecutionPage>(scope.settled ? mode : "offline-demo", load);
+  const res = useSandbox<ExecutionPage>(scope.ready ? mode : "offline-demo", load);
   const data = res.state.data;
   const live = !!data?.items.some((r) => ["queued", "running", "retrying"].includes(r.state));
   usePoll(res.poll, 5000, live);
@@ -90,6 +90,13 @@ function Connected({ mode, own }: { mode: ApiMode; own: boolean }) {
     </div>
   );
   if (scope.ctx.state.status === "error" && scope.ctx.state.error) return <ConnectionError error={scope.ctx.state.error} onRetry={scope.ctx.retry} />;
+  if (scope.choose)
+    return (
+      <div className="stack">
+        <ScopeBar scope={scope} />
+        <ChooseClient />
+      </div>
+    );
   return (
     <div className="stack">
       <section className="card">

@@ -21,7 +21,7 @@ import { ConnectedOnly, RoleNote, ScopeBar, useAction, useWorkspaceScope } from 
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { LabelLine, LdHeader, LdStatus, LdTabs, NoBrandInScope, ScopeNote, ToneBadge } from "./common";
+import { LabelLine, LdHeader, LdStatus, NoBrandInScope, ScopeNote, ToneBadge } from "./common";
 
 function Header() {
   return (
@@ -29,7 +29,6 @@ function Header() {
       area="client"
       title="Brand niches"
       subtitle="Choose the subjects each brand works in, and mark one as the main subject. Only the areas opened for your organization can be chosen. Knowledge, research and topic ideas follow this choice."
-      actions={<LdTabs area="client" current="/workspace/niches" />}
     />
   );
 }
@@ -62,8 +61,8 @@ function Connected({ mode }: { mode: ApiMode }) {
           <Header />
           <ScopeBar scope={scope} testId="niches-scope" />
           {!tenant || !brand ? (
-            <NoBrandInScope loading={scope.client.state.status === "loading"} testId="niches-no-brand">
-              This principal holds no membership with a brand. A client administrator adds brands in the workspace.
+            <NoBrandInScope scope={scope} testId="niches-no-brand">
+              Your account belongs to no brand yet. An administrator of the client adds brands in the workspace.
             </NoBrandInScope>
           ) : (
             <ResourceGate resources={[tax, niches]} header={null} loadingLabel="Loading the brand's niches…" rows={2}>

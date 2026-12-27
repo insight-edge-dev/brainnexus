@@ -65,7 +65,7 @@ export function PublishingTab({ mode, scope, brandId }: { mode: ApiMode; scope: 
     return (
       <div data-testid="pub-foreign-tenant">
         <Notice tone="warn" icon="lock">
-          Publication jobs are read in this principal&apos;s own tenant only (the routes take no client parameter); a platform administrator addressing another client cannot see them here.
+          These are the publication orders of your own organization only. The orders of another client are not shown here.
         </Notice>
       </div>
     );
@@ -75,7 +75,7 @@ export function PublishingTab({ mode, scope, brandId }: { mode: ApiMode; scope: 
         <div className="card-head">
           <div>
             <h2 id="pub-h">Publishing history</h2>
-            <p>Every job passes the one delivery gateway. Automatic deliveries go to a stand-in and never count as published; live publishing is OFF. A real post is made by a person, after a release.</p>
+            <p>Automatic publishing is switched off: a job goes to a stand-in and never counts as published. A real post is made by a person, after its release.</p>
           </div>
           <span className="badge badge-hold">Live publishing OFF</span>
         </div>

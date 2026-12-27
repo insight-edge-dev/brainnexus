@@ -112,6 +112,21 @@ def test_rights_findings_of_the_render_are_asked_again_today(c, admin_engine):
     assert {x["state"] for x in passport(c, p)["checks"]} == {"pass"}
 
 
+def test_a_finished_piece_from_before_the_passport_needs_the_rights_and_the_open_point_and_nothing_else(c, admin_engine):
+    """The shape of the real pieces that waited for approval when the passport was added: rights never decided, the findings of
+    the render about them stored, one statement to look at. No part of an older record is missing for good."""
+    p = S.finished(admin_engine, prop=None, uses=(), verdicts={"SUPPORTED": 9, "CONTRADICTED": 1},
+                   holds=["R-MANIFEST: rights manifest: 7 record(s), not cleared", "R-ARTWORK: its rights need a human decision"])
+    S.change(admin_engine, p, package={"complete": False, "missing": [], "failing": ["design_quality", "render_qa"], "files": []})
+    assert S.approve(c, "approver", p, code=409, error="PASSPORT_CHECKS_FAILED")["details"]["checks"] == ["rules"]
+    S.call(c, "approver", f"media/assets/{p['main']}/rights", {
+        "brand_id": S.A, "decision": "CLEARED", "uses": ["whatsapp"], "evidence_ref": "vault:rights/1", "licensor": "the client",
+        "reason": "own picture"})
+    assert S.approve(c, "approver", p, code=409, error="PASSPORT_CHECKS_OPEN")["details"]["checks"] == ["facts"]
+    S.approve(c, "approver", p, confirmed_checks=["facts"])
+    assert passport(c, p)["approval"]["state"] == "covers"
+
+
 def test_an_open_point_is_confirmed_by_name(c, admin_engine):
     p = S.finished(admin_engine, verdicts={"SUPPORTED": 9, "CONTRADICTED": 1})
     assert next(x for x in passport(c, p)["checks"] if x["key"] == "facts")["state"] == "open"

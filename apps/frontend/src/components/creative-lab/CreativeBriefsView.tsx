@@ -45,6 +45,7 @@ import { NOT_REPORTED, reported } from "../../lib/reported";
 import { formatUtc, shortId } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -115,17 +116,17 @@ export function CreativeBriefsView({ mode, initialBrief = null }: { mode: ApiMod
               }}
             />
             {!brand ? (
-              <EmptyState title="No brand in scope">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
+              <EmptyState title="No brand to show">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
             ) : (
               <>
-                <BatchForm
+                <OwnRecordsOnly><BatchForm
                   brand={brand}
                   formats={formats.state.data as CreativeLabFormatsOut}
                   onCreated={(b) => {
                     list.refresh();
                     if (b.briefs[0] && typeof b.briefs[0].brief_id === "string") setSelected(b.briefs[0].brief_id);
                   }}
-                />
+                /></OwnRecordsOnly>
                 <div className="grid grid-main" style={{ alignItems: "start" }}>
                   <div className="stack">
                     {detail.state.status === "error" && detail.state.error ? (
@@ -476,7 +477,7 @@ function BriefDetail({ brand, out, onProduced }: { brand: string; out: CreativeL
               )}
             </Field>
           </dl>
-          <ProduceForm brand={brand} brief={out} onProduced={onProduced} />
+          <OwnRecordsOnly><ProduceForm brand={brand} brief={out} onProduced={onProduced} /></OwnRecordsOnly>
         </div>
       </section>
       <Card title="Brief" sub="Every field as stored (bn.creative_brief.v2)." testId="creative-brief-fields">

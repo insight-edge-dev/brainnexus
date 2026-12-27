@@ -174,7 +174,7 @@ function ActionOutcome({ res }: { res: ActionResult }) {
   if (res.kind === "reconcile") {
     const r = res.r;
     if (!r.sync_enabled) {
-      return <Notice tone="warn">Temporal schedule sync is off in this environment: nothing was created or deleted ({r.absent} sources without a schedule).</Notice>;
+      return <Notice tone="warn">Timetables are switched off in this installation: nothing was created or deleted ({r.absent} sources without a schedule).</Notice>;
     }
     return (
       <Notice tone={r.errors > 0 ? "warn" : "ok"}>
@@ -298,7 +298,7 @@ export function IntelligenceView({ mode }: { mode: ApiMode }) {
           {bid && <Toolbar brandId={bid} canWrite={canWrite} onChanged={bump} />}
         </div>
         {!bid ? (
-          <EmptyState icon="brand" title="No brand in scope: create a brand for this client first." />
+          <EmptyState icon="brand" title="No brand yet" />
         ) : (
           <>
             <div className="tabs" role="tablist" aria-label="Intelligence Hub sections" data-testid="intelligence-tabs" style={{ flexWrap: "wrap" }}>

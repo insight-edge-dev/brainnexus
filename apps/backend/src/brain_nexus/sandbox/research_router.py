@@ -27,7 +27,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
@@ -36,6 +36,7 @@ from brain_nexus.agents.central_brain import research_history
 from brain_nexus.agents.central_brain.contracts import ResearchParams
 from brain_nexus.connectors.source_connectors import readiness_rows
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -101,7 +102,7 @@ class ResearchHistory(BaseModel):
 
 
 def build_research_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/research")
+    r = APIRouter(prefix="/sandbox/v1/research", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")

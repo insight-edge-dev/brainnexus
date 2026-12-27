@@ -155,8 +155,8 @@ export interface UsageRunDraft {
 
 export function usageRunErrors(d: UsageRunDraft): string[] {
   const out: string[] = [];
-  if (!d.brandId) out.push("No brand in scope");
-  if (!(USAGE_RUN_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Trigger: not a W29 trigger");
+  if (!d.brandId) out.push("Choose a brand first");
+  if (!(USAGE_RUN_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Trigger: choose one from the list");
   out.push(...windowErrors("Period", d.start, d.end));
   if (d.traceTaskId.trim().length > 120) out.push("Trace task id: at most 120 characters");
   if (d.traceExecutionId.trim().length > 64) out.push("Trace execution id: at most 64 characters");
@@ -215,8 +215,8 @@ const INT = /^\d{1,13}$/;
 
 export function creditRunErrors(d: CreditRunDraft): string[] {
   const out: string[] = [];
-  if (!d.brandId) out.push("No brand in scope");
-  if (!(CREDIT_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Trigger: not a W30 trigger");
+  if (!d.brandId) out.push("Choose a brand first");
+  if (!(CREDIT_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Trigger: choose one from the list");
   if (d.operations.length > 20) out.push("Operations: at most 20");
   if (d.prices.length > 10) out.push("Price changes: at most 10");
   d.operations.forEach((r, i) => {

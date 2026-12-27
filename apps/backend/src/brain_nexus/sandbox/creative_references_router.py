@@ -19,12 +19,13 @@ from datetime import date
 from pathlib import Path as FsPath
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi import Path as UrlPath
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import text
 
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import AnswerTimestamp, utc_now_ms
 from brain_nexus.media.creative import logo as LG
 from brain_nexus.media.creative import references as R
@@ -203,7 +204,7 @@ def build_creative_references_router(svc: Any) -> APIRouter:
             raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", "the stored file cannot be read at the moment") from e
         return data, inspect_bytes(data)
 
-    @r.get("", response_model=ReferencesOut)
+    @r.get("", response_model=ReferencesOut, dependencies=[Depends(client_scope)])
     def listing(brand_id: str | None = Query(default=None, max_length=128), tenant_id: str | None = Query(default=None, max_length=128),
                 archived: bool = False, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, t, b = scope(authorization, brand_id, tenant_id)
@@ -271,7 +272,7 @@ def build_creative_references_router(svc: Any) -> APIRouter:
                    rights=rights, rights_note=note, expires_on=until, asset_sha256=rec.sha256, mime_type="image/png", measured=measured, actor=p.actor_id)
         return full(t, b, row)
 
-    @r.get("/{reference_id}", response_model=ReferenceOut)
+    @r.get("/{reference_id}", response_model=ReferenceOut, dependencies=[Depends(client_scope)])
     def one(reference_id: Id, brand_id: str | None = Query(default=None, max_length=128), tenant_id: str | None = Query(default=None, max_length=128),
             authorization: str | None = Header(default=None)) -> dict[str, Any]:
         _p, t, b = scope(authorization, brand_id, tenant_id)

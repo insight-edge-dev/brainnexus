@@ -10,6 +10,7 @@ import type {
   ContentRequestOut,
   ContextResponse,
 } from "../../contracts/generated";
+import { OwnRecordsOnly, useClientRead } from "../ClientReadGate";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
@@ -281,6 +282,7 @@ function ConnectedStudio() {
   const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
   const channels = useSandbox<ChannelList>("connected-sandbox", sandboxApi.channels);
   const ctx = useSandbox<ContextResponse>("connected-sandbox", sandboxApi.context);
+  const reading = !!useClientRead();
   const history = useSandbox<ContentRequestList>("connected-sandbox", sandboxApi.contentRequests);
   const retryAll = useRetryAll(brands.retry, channels.retry, ctx.retry, history.retry);
   const ids = { brand: useId(), prop: useId(), channel: useId(), format: useId(), engine: useId(), topic: useId(), brief: useId() };
@@ -389,105 +391,107 @@ function ConnectedStudio() {
       <Header />
       <div className="grid grid-main">
         <div className="stack">
-          <section className="card">
-            <div className="card-head">
-              <div>
-                <h2>New content request</h2>
-                <p>Only channels in the approved planning scope can be selected.</p>
-              </div>
-              <span className="badge badge-info">Simulated AI service</span>
-            </div>
-            <form
-              className="card-body"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (canSubmit) void generate();
-              }}
-            >
-              {brandList.length === 0 ? (
-                <EmptyState icon="users" title="No brands in scope">The operator scope has no brands to create content for.</EmptyState>
-              ) : (
-                <div className="form-grid">
-                  <div className="field">
-                    <label htmlFor={ids.brand}>Brand</label>
-                    <select id={ids.brand} className="select" value={effectiveBrand} onChange={(e) => { setBrandId(e.target.value); setChannelId(""); setPropertyId(""); }} disabled={busy}>
-                      {brandList.map((b) => (
-                        <option key={b.brand_id} value={b.brand_id}>{b.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor={ids.prop}>Property (optional)</label>
-                    <select id={ids.prop} className="select" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} disabled={busy}>
-                      <option value="">— none —</option>
-                      {properties.map((p) => (
-                        <option key={p} value={p}>{p}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor={ids.channel}>Authorized channel</label>
-                    <select id={ids.channel} className="select" value={effectiveChannel?.channel_id ?? ""} onChange={(e) => { setChannelId(e.target.value); setFormat(""); }} disabled={busy || scopeChannels.length === 0}>
-                      {(["whatsapp", "youtube"] as const).map((p) => {
-                        const list = scopeChannels.filter((c) => c.platform === p);
-                        return list.length ? (
-                          <optgroup key={p} label={platformLabel(p)}>
-                            {list.map((c) => (
-                              <option key={c.channel_id} value={c.channel_id}>{c.label}</option>
-                            ))}
-                          </optgroup>
-                        ) : null;
-                      })}
-                    </select>
-                    <span className="field-hint">{scopeChannels.length} authorized · {disabledCount} disabled channels hidden</span>
-                  </div>
-                  <div className="field">
-                    <label htmlFor={ids.format}>Content format</label>
-                    <select id={ids.format} className="select" value={effectiveFormat} onChange={(e) => setFormat(e.target.value)} disabled={busy || formats.length === 0}>
-                      {formats.map((f) => (
-                        <option key={f.value} value={f.value}>{f.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field span-2">
-                    <label htmlFor={ids.engine}>Execution engine</label>
-                    <select id={ids.engine} className="select" value={engine} onChange={(e) => setEngine(e.target.value as Engine)} disabled={busy} data-testid="engine-select">
-                      {ENGINES.map((en) => (
-                        <option key={en.value} value={en.value}>{en.label}</option>
-                      ))}
-                    </select>
-                    <span className="field-hint">
-                      {engine === "central_brain"
-                        ? effectiveFormat === "static_post" || effectiveFormat === "carousel"
-                          ? "Plans pictures and their texts from the approved knowledge of the brand. Nothing is drawn yet; the plan waits for approval."
-                          : platform === "youtube" && effectiveFormat === "long_video"
-                          ? "Plans a long video with script, storyboard, subtitles and chapters from the approved knowledge of the brand. It stops when there is too little knowledge; the plan waits for approval."
-                          : platform === "youtube"
-                          ? "Plans a Short with script, storyboard, subtitles and cover from the approved knowledge of the brand. No video is made yet; the plan waits for approval."
-                          : "Writes a draft from the approved knowledge of the brand; it waits for approval. Educational content only: other wishes are refused."
-                        : "Writes a test draft and asks for approval."}
-                    </span>
-                  </div>
-                  <div className="field span-2">
-                    <label htmlFor={ids.topic}>Content topic</label>
-                    <input id={ids.topic} className="input" type="text" maxLength={200} placeholder="e.g. Five habits for consistent saving" value={topic} onChange={(e) => setTopic(e.target.value)} disabled={busy} required />
-                  </div>
-                  <div className="field span-2">
-                    <label htmlFor={ids.brief}>Content brief</label>
-                    <textarea id={ids.brief} className="textarea" maxLength={3700} placeholder="Audience, key points, tone, call to action…" value={brief} onChange={(e) => setBrief(e.target.value)} disabled={busy} />
-                    <span className="field-hint">{composedBrief.length} / 4000 characters</span>
-                  </div>
-                  <div className="span-2 row">
-                    <button type="submit" className="btn btn-primary" disabled={!canSubmit} data-testid="generate-button">
-                      {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="studio" size={15} />}
-                      {busy ? "Running workflow…" : "Generate sample content"}
-                    </button>
-                    <span className="small muted">Runs {engine === "central_brain" ? "CentralBrainWorkflow" : "ContentTaskWorkflow"} on local Temporal · zero spend · no delivery</span>
-                  </div>
+          <OwnRecordsOnly>
+            <section className="card">
+              <div className="card-head">
+                <div>
+                  <h2>New content request</h2>
+                  <p>Only channels in the approved planning scope can be selected.</p>
                 </div>
-              )}
-            </form>
-          </section>
+                <span className="badge badge-info">Simulated AI service</span>
+              </div>
+              <form
+                className="card-body"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (canSubmit) void generate();
+                }}
+              >
+                {brandList.length === 0 ? (
+                  <EmptyState icon="users" title="No brand to make content for">Your account belongs to no brand yet. An administrator of the client adds it.</EmptyState>
+                ) : (
+                  <div className="form-grid">
+                    <div className="field">
+                      <label htmlFor={ids.brand}>Brand</label>
+                      <select id={ids.brand} className="select" value={effectiveBrand} onChange={(e) => { setBrandId(e.target.value); setChannelId(""); setPropertyId(""); }} disabled={busy}>
+                        {brandList.map((b) => (
+                          <option key={b.brand_id} value={b.brand_id}>{b.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor={ids.prop}>Property (optional)</label>
+                      <select id={ids.prop} className="select" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} disabled={busy}>
+                        <option value="">— none —</option>
+                        {properties.map((p) => (
+                          <option key={p} value={p}>{p}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor={ids.channel}>Authorized channel</label>
+                      <select id={ids.channel} className="select" value={effectiveChannel?.channel_id ?? ""} onChange={(e) => { setChannelId(e.target.value); setFormat(""); }} disabled={busy || scopeChannels.length === 0}>
+                        {(["whatsapp", "youtube"] as const).map((p) => {
+                          const list = scopeChannels.filter((c) => c.platform === p);
+                          return list.length ? (
+                            <optgroup key={p} label={platformLabel(p)}>
+                              {list.map((c) => (
+                                <option key={c.channel_id} value={c.channel_id}>{c.label}</option>
+                              ))}
+                            </optgroup>
+                          ) : null;
+                        })}
+                      </select>
+                      <span className="field-hint">{scopeChannels.length} authorized · {disabledCount} disabled channels hidden</span>
+                    </div>
+                    <div className="field">
+                      <label htmlFor={ids.format}>Content format</label>
+                      <select id={ids.format} className="select" value={effectiveFormat} onChange={(e) => setFormat(e.target.value)} disabled={busy || formats.length === 0}>
+                        {formats.map((f) => (
+                          <option key={f.value} value={f.value}>{f.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field span-2">
+                      <label htmlFor={ids.engine}>Execution engine</label>
+                      <select id={ids.engine} className="select" value={engine} onChange={(e) => setEngine(e.target.value as Engine)} disabled={busy} data-testid="engine-select">
+                        {ENGINES.map((en) => (
+                          <option key={en.value} value={en.value}>{en.label}</option>
+                        ))}
+                      </select>
+                      <span className="field-hint">
+                        {engine === "central_brain"
+                          ? effectiveFormat === "static_post" || effectiveFormat === "carousel"
+                            ? "Plans pictures and their texts from the approved knowledge of the brand. Nothing is drawn yet; the plan waits for approval."
+                            : platform === "youtube" && effectiveFormat === "long_video"
+                            ? "Plans a long video with script, storyboard, subtitles and chapters from the approved knowledge of the brand. It stops when there is too little knowledge; the plan waits for approval."
+                            : platform === "youtube"
+                            ? "Plans a Short with script, storyboard, subtitles and cover from the approved knowledge of the brand. No video is made yet; the plan waits for approval."
+                            : "Writes a draft from the approved knowledge of the brand; it waits for approval. Educational content only: other wishes are refused."
+                          : "Writes a test draft and asks for approval."}
+                      </span>
+                    </div>
+                    <div className="field span-2">
+                      <label htmlFor={ids.topic}>Content topic</label>
+                      <input id={ids.topic} className="input" type="text" maxLength={200} placeholder="e.g. Five habits for consistent saving" value={topic} onChange={(e) => setTopic(e.target.value)} disabled={busy} required />
+                    </div>
+                    <div className="field span-2">
+                      <label htmlFor={ids.brief}>Content brief</label>
+                      <textarea id={ids.brief} className="textarea" maxLength={3700} placeholder="Audience, key points, tone, call to action…" value={brief} onChange={(e) => setBrief(e.target.value)} disabled={busy} />
+                      <span className="field-hint">{composedBrief.length} / 4000 characters</span>
+                    </div>
+                    <div className="span-2 row">
+                      <button type="submit" className="btn btn-primary" disabled={!canSubmit} data-testid="generate-button">
+                        {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="studio" size={15} />}
+                        {busy ? "Running workflow…" : "Generate sample content"}
+                      </button>
+                      <span className="small muted">{engine === "central_brain" ? "All steps of the Central Brain" : "One short order"} · costs nothing · nothing is delivered</span>
+                    </div>
+                  </div>
+                )}
+              </form>
+            </section>
+          </OwnRecordsOnly>
 
           {busy && (
             <div role="status" data-testid="studio-running">
@@ -506,9 +510,8 @@ function ConnectedStudio() {
           ) : (
             !busy && (
               <section className="card">
-                <EmptyState icon="file" title="No draft yet" testId="studio-empty">
-                  Fill in the brief and choose Generate sample content. The result, workflow steps and approval status will
-                  appear here.
+                <EmptyState icon="file" title={reading ? "No request opened" : "No draft yet"} testId="studio-empty">
+                  {reading ? "Open a request from the list to see its result." : "Fill in the brief and choose Generate sample content. The result, workflow steps and approval status will appear here."}
                 </EmptyState>
               </section>
             )
@@ -551,7 +554,7 @@ function ConnectedStudio() {
               </ul>
             )}
           </section>
-          {effectiveBrand && !client && <PresenterVideoPanel brandId={effectiveBrand} />}
+          {effectiveBrand && !client && <OwnRecordsOnly><PresenterVideoPanel brandId={effectiveBrand} /></OwnRecordsOnly>}
           <Notice tone="warn" icon="lock">
             Drafts are test data and wait for approval. Nothing is published.
           </Notice>

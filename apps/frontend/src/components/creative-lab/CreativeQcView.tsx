@@ -43,6 +43,7 @@ import { NOT_REPORTED, countText, reported } from "../../lib/reported";
 import { formatUtc, shortId } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
@@ -124,7 +125,7 @@ export function CreativeQcView({ mode, initialReport = null }: { mode: ApiMode; 
               </div>
             </div>
             {!brand ? (
-              <EmptyState title="No brand in scope">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
+              <EmptyState title="No brand to show">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
             ) : (
               <div className="grid grid-main" style={{ alignItems: "start" }}>
                 <div className="stack">
@@ -310,7 +311,7 @@ function ReportDetail({
             </p>
           )}
           {repaired ? <RepairResult r={repaired} /> : null}
-          <RepairPanel brand={brand} out={out} limits={limits} onRepaired={onRepaired} />
+          <OwnRecordsOnly><RepairPanel brand={brand} out={out} limits={limits} onRepaired={onRepaired} /></OwnRecordsOnly>
         </div>
       </section>
       <OutputPanel brand={brand} out={out} />

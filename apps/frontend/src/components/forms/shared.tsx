@@ -6,12 +6,13 @@
  * on. No form can approve, publish or activate anything; the requester can never decide their own run.
  */
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { ContextResponse } from "../../contracts/generated";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { humanize, shortId } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
+import { useClientRead } from "../ClientReadGate";
 import { Notice } from "../ui/primitives";
 import { ApprovalLink, KindBadge, runKinds } from "../ui/workflow";
 
@@ -114,13 +115,14 @@ export function FormErrors({ errors, testId }: { errors: string[]; testId: strin
 }
 
 export function BrandSelect({ id, brands, value, onChange }: { id: string; brands: { brand_id: string; name?: string | null }[]; value: string; onChange: (v: string) => void }) {
+  if (useClientRead()) return null; // chosen below the title of the page
   // Mission 42: with no brand every brand-scoped list on the page is empty because nothing was asked, not because
   // there is nothing (typically a Super Admin: these pages read the account's own organization only).
   if (brands.length === 0)
     return (
       <div data-testid="no-brand-in-scope">
         <Notice tone="warn">
-          <strong>No brand is in scope, so nothing was loaded here.</strong> Empty lists on this page are not results: it reads only the brands of your own organization, which has
+          <strong>Your account may see no brand yet, so nothing was loaded here.</strong> Empty lists on this page are not results: it reads only the brands of your own organization, which has
           none. <Link href="/workspace">Choose a client and brand in the client workspace</Link>
         </Notice>
       </div>
@@ -149,6 +151,7 @@ export function BrandSelect({ id, brands, value, onChange }: { id: string; brand
 /** Final mission FM-6: the principal's roles from GET /sandbox/v1/context (null offline or until loaded). Display
  * only: pass to `roleBlock` (lib/roles.ts) to disable a control with its reason; the backend still authorizes. */
 export function useActorRoles(mode: ApiMode): string[] | null {
+  const reading = !!useClientRead(); // the backend hands these requests the reading role alone (core/client_read.py)
   const { state } = useSandbox<ContextResponse>(mode, sandboxApi.context);
-  return state.data?.roles ?? null;
+  return useMemo(() => (reading ? ["platform_client_reader"] : (state.data?.roles ?? null)), [reading, state.data]);
 }

@@ -51,7 +51,7 @@ export function ReferencesView({ mode }: { mode: ApiMode }) {
                 {(d) => (d ? <Library key={brand} brand={brand} d={d} changed={list.refresh} /> : null)}
               </SectionGate>
             ) : (
-              <EmptyState title="No brand in scope">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
+              <EmptyState title="No brand yet">An administrator adds the first brand; this page then works for it.</EmptyState>
             )}
           </div>
         </>

@@ -151,8 +151,10 @@ function Translations({ d, busy, run, contentId }: { d: DerivedView; busy: boole
 
 function TranslationForm({ d, have, language, busy, run, onClose, contentId }: { d: DerivedView; have?: DerivedVersion; language: string; busy: boolean; run: Run; onClose: () => void; contentId: string }) {
   const id = useId();
+  const here = d.lines.map((l) => l.text).join(" ").toLowerCase();
+  const known = (d.word_lists[language] ?? []).filter((t) => here.includes(t.source.toLowerCase())); // the word list of the brand, as far as this piece uses it
   const [words, setWords] = useState<Record<string, string>>(have?.body.words ?? {});
-  const [terms, setTerms] = useState<DerivedTerm[]>(have?.body.terms ?? []);
+  const [terms, setTerms] = useState<DerivedTerm[]>(have?.body.terms ?? known);
   const [translator, setTranslator] = useState(have?.body.translator ?? "");
   const used = terms.filter((t) => t.source.trim() && t.target.trim());
   return (
@@ -172,6 +174,7 @@ function TranslationForm({ d, have, language, busy, run, onClose, contentId }: {
       ))}
       <fieldset style={{ border: 0, margin: 0, padding: 0 }} className="stack">
         <legend className="small" style={{ fontWeight: 600 }}>Words that are always translated the same way (optional)</legend>
+        {!have && known.length ? <p className="small muted" style={{ margin: 0 }} data-testid="translation-known">Filled in from accepted translations of this brand.</p> : null}
         {terms.map((t, i) => (
           <div key={i} className="toolbar">
             <input className="input" aria-label={`Word ${i + 1}`} maxLength={80} value={t.source} onChange={(e) => setTerms(terms.map((x, j) => (j === i ? { ...x, source: e.target.value } : x)))} />
