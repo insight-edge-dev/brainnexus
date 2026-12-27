@@ -206,6 +206,8 @@ function Card({ d, mode, tenant, back, onChange }: { d: DecisionCard; mode: ApiM
   );
 }
 
+const SIGNED = "Your signature is recorded. The approval is not complete yet: another person has to sign as well. This page names who is missing.";
+
 async function send(d: DecisionCard, o: Option["key"], tenant: string | null, note: string, key: string, about: About): Promise<string> {
   const asset_hash = d.bound_to.asset_hash ?? "";
   const content_version = d.bound_to.version;
@@ -220,10 +222,10 @@ async function send(d: DecisionCard, o: Option["key"], tenant: string | null, no
       return "Rejected. Nothing of it goes out.";
     }
     const r = await contentApi.approve(d.content_id, tenant, { ...body, note: note || null, for_publication: o === "approve_for_publication", ...about }, key);
-    return r.approval_decision === "GO" ? "Approved: exactly this version. Nothing was posted by it." : "Your signature is recorded. Another independent person has to sign as well.";
+    return r.approval_decision === "GO" ? "Approved: exactly this version. Nothing was posted by it." : SIGNED;
   }
   const r = await sandboxApi.decideApproval(d.approval_id, { decision: o === "reject" ? "reject" : "approve", asset_hash, content_version, note: note || null }, key);
-  return r.decision === "GO" ? "Approved: exactly this version." : r.decision === "PENDING" ? "Your signature is recorded. Another independent person has to sign as well." : "Rejected.";
+  return r.decision === "GO" ? "Approved: exactly this version." : r.decision === "PENDING" ? SIGNED : "Rejected.";
 }
 
 function Confirm({ d, o, tenant, busy, error, onSend, onCancel }: { d: DecisionCard; o: Option; tenant: string | null; busy: boolean; error: unknown; onSend: (note: string, key: string, about: About) => void; onCancel: () => void }) {

@@ -186,7 +186,7 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
     how = brand_voice.in_words(inp.voice)
     mt = run_model_task(rt, task, fallback=lambda: BriefModelOutput(
         brief=(f"Native {inp.platform} learning note: {best.title}. Angle: {best.angle}. Use only the "
-               f"{len(points)} approved brand-knowledge points; no market calls, prices or predictions.{how}"),
+               f"{len(points)} approved brand-knowledge points{'; no market calls, prices or predictions' if inp.financial else ''}.{how}"),
         key_claims=tuple(Claim(text=p.text, evidence_ids=(p.item_id,)) for p in points)))
     out = BriefOutput(
         ideas=tuple(ideas), ranking_criteria=WEIGHTS, selected_idea_id=best.idea_id,

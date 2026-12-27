@@ -169,6 +169,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     @app.exception_handler(SandboxError)
     async def _sandbox_http_error(request: Request, exc: SandboxError):
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
+        if exc.status == 403:
+            request.state.refusal = exc.error_code  # Mission 45 (O46): counted by the middleware of the sign-in
         return _sandbox_error(exc.status, exc.error_code, exc.message, cid, exc.retryable, exc.details)
 
     from brain_nexus.media.media_jobs import MediaJobUnavailable  # Mission 38 lane B
@@ -312,6 +314,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_intelligence_ops_router(sandbox))  # imports, retry, quarantine, source health, insights
     from brain_nexus.sandbox.library_router import build_library_router  # Mission 45
     app.include_router(build_library_router(sandbox))  # what people feed: jobs, library, versions, archive
+    from brain_nexus.sandbox.training_center_router import build_training_center_router
+    app.include_router(build_training_center_router(sandbox))  # the overview of all of it, and all feedback of people
     from brain_nexus.sandbox.knowledge_playground import build_playground_router
     app.include_router(build_playground_router(sandbox))  # a question to the knowledge, stored without its text
     from brain_nexus.sandbox.competitor_book import build_competitor_book_router

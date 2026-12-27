@@ -119,6 +119,18 @@ def file_type(filename: str) -> tuple[str, str, tuple[str, str, int]]:
     return name, ext, FILES[ext]
 
 
+_READY = "e.current_version IS NOT NULL AND e.status = 'active'"
+STATES = {  # the state of an entry ``e`` as every page shows it
+    "in_use": f"{_READY} AND (e.valid_until IS NULL OR e.valid_until > now()) AND (e.valid_from IS NULL OR e.valid_from <= now())",
+    "expired": f"{_READY} AND e.valid_until <= now()", "not_yet_valid": f"{_READY} AND e.valid_from > now()",
+    "archived": "e.status = 'archived'", "deleted": "e.status = 'deleted'", "not_ready": "e.status = 'preparing'",
+    "to_approve": "e.status IN ('preparing', 'active') AND EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id ="
+                  " e.entry_id AND v.review_state = 'unreviewed' AND v.status IN ('review', 'current'))",
+    "failed": "e.status = 'preparing' AND EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id = e.entry_id AND"
+              " v.status = 'failed') AND NOT EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id = e.entry_id"
+              " AND v.status IN ('preparing', 'review', 'current'))"}
+
+
 @dataclass(frozen=True)
 class Place:
     """Where knowledge lives, after the caller was found to be allowed there. ``brand``: the claim to read with."""
@@ -376,16 +388,7 @@ class Library:
                              f"(CAST(:pats AS text[])) OR EXISTS (SELECT 1 FROM {at.table} i WHERE i.entry_id = e.entry_id AND i.entry_version"
                              " = e.current_version AND i.status IN ('active', 'archived') AND search_text(i.title || ' ' || i.content) LIKE"
                              " ANY(CAST(:pats AS text[]))))")
-            ready = "e.current_version IS NOT NULL AND e.status = 'active'"
-            states = {"in_use": f"{ready} AND (e.valid_until IS NULL OR e.valid_until > now()) AND (e.valid_from IS NULL OR e.valid_from <= now())",
-                      "expired": f"{ready} AND e.valid_until <= now()", "not_yet_valid": f"{ready} AND e.valid_from > now()",
-                      "archived": "e.status = 'archived'", "deleted": "e.status = 'deleted'",
-                      "not_ready": "e.status = 'preparing'",
-                      "to_approve": "e.status IN ('preparing', 'active') AND EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id ="
-                                    " e.entry_id AND v.review_state = 'unreviewed' AND v.status IN ('review', 'current'))",
-                      "failed": "e.status = 'preparing' AND EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id = e.entry_id AND"
-                                " v.status = 'failed') AND NOT EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id = e.entry_id"
-                                " AND v.status IN ('preparing', 'review', 'current'))"}
+            states = STATES
             if state:
                 if state not in states:
                     raise ClientError(422, "VALIDATION_FAILED", "state must be one of: " + ", ".join(states))
