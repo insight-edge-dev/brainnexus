@@ -28,9 +28,9 @@ from brain_nexus.publishing import made_public
 from brain_nexus.publishing.registries import growth
 
 Registry = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric", "visit_rule", "made_public",
-                   "next_step", "discovery", "audience", "origin", "platform_rules"]
+                   "next_step", "discovery", "audience", "origin", "platform_rules", "playlist", "page_look"]
 REGISTRIES: tuple[str, ...] = ("consent", "destination", "link_rule", "callback_source", "journey", "metric", "visit_rule", "made_public",
-                               "next_step", "discovery", "audience", "origin", "platform_rules")
+                               "next_step", "discovery", "audience", "origin", "platform_rules", "playlist", "page_look")
 AUTHOR_ROLES = frozenset({"brand_editor", "publisher"})
 REVIEWER_ROLE = "sandbox_approver"
 PLATFORM_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -64,7 +64,7 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
             raise RegistryError(422, "VALIDATION_FAILED", "a destination subject is an https URL without credentials")
     elif registry == "link_rule" and not PLATFORM_RE.fullmatch(subject_key):
         raise RegistryError(422, "VALIDATION_FAILED", "a link-rule subject is a platform id (lowercase)")
-    elif registry in ("callback_source", "journey") and not NAME_RE.fullmatch(subject_key):
+    elif registry in ("callback_source", "journey", "playlist") and not NAME_RE.fullmatch(subject_key):
         raise RegistryError(422, "VALIDATION_FAILED", "a name has 3-60 small letters, digits and hyphens")
     elif registry == "metric" and not _figure(subject_key):
         raise RegistryError(422, "VALIDATION_FAILED", "name a figure this system stores, for example youtube:views")
@@ -74,7 +74,7 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         if value:
             raise RegistryError(422, "VALIDATION_FAILED", "a revocation carries no value")
         return {}
-    allowed = {"consent": {"basis", "purpose", "pages"}, "destination": {"regulated", "purpose", "languages", "platforms", "replacement"}, "link_rule": {"links_allowed"},
+    allowed = {"consent": {"basis", "purpose", "pages"}, "destination": {"regulated", "purpose", "languages", "platforms", "replacement", "notice", "forms"}, "link_rule": {"links_allowed"},
                "callback_source": {"provider", "provider_account", "destination", "key_ref"},
                "journey": {"name", "job_id", "destination", "source", "consent", "expires_on"},
                "metric": {"label", "unit", "counts", "window", "source_url", "numerator", "denominator", "refresh", "split_by", "permission"},
@@ -84,6 +84,8 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
                "audience": {"what_was_seen", "seen_on", "until"},
                "origin": {"job_id", "basis"},
                "platform_rules": {"source_url", "looked_on", "until", "sha256", "follows", "applies_to"},
+               "playlist": {"title", "about", "account_id", "videos"},
+               "page_look": {"looked_on", "page_sha256", "device", "notice", "touch", "form", "thanks", "remark"},
                "made_public": {"url", "public_at"}}[registry]
     extra = set(value) - allowed
     if extra:
@@ -92,12 +94,14 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         return _measured(registry, value)
     if registry == "metric":
         return _meaning(subject_key, value)
-    if registry in ("made_public", "next_step", "discovery", "audience", "origin", "platform_rules"):
-        from brain_nexus.publishing import platform_rules, result_origin
+    if registry in ("made_public", "next_step", "discovery", "audience", "origin", "platform_rules", "playlist", "page_look"):
+        from brain_nexus.core.guardian import page_look
+        from brain_nexus.publishing import platform_rules, playlists, result_origin
 
         try:
             return {"made_public": made_public.value, "next_step": growth.next_step, "discovery": growth.discovery,
-                    "audience": growth.audience, "origin": result_origin.value, "platform_rules": platform_rules.value}[registry](subject_key, value)
+                    "audience": growth.audience, "origin": result_origin.value, "platform_rules": platform_rules.value,
+                    "playlist": playlists.value, "page_look": page_look.value}[registry](subject_key, value)
         except ValueError as e:
             raise RegistryError(422, "VALIDATION_FAILED", str(e)) from None
     if registry == "visit_rule":  # what the website counts as a qualified visit; every approved entry is a version of its own
@@ -201,6 +205,16 @@ def _facts(conn: Any, tenant: str, brand: str, registry: str, subject: str, valu
         from brain_nexus.publishing import result_origin
 
         if (bad := result_origin.refusal(conn, tenant, brand, subject, value)):
+            raise RegistryError(409, *bad)
+    if registry == "playlist":
+        from brain_nexus.publishing import playlists
+
+        if (bad := playlists.refusal(conn, tenant, brand, value)):
+            raise RegistryError(409, *bad)
+    if registry == "page_look":
+        from brain_nexus.core.guardian import page_look
+
+        if (bad := page_look.refusal(conn, tenant, brand, subject, value)):
             raise RegistryError(409, *bad)
     if registry == "audience" and (bad := growth.account_refusal(conn, tenant, brand, subject)):
         raise RegistryError(409, *bad)

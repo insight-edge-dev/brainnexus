@@ -94,6 +94,23 @@ def forget_rules(engine, ids: list) -> None:
             c.execute(text(f"DELETE FROM {t} WHERE entry_id = ANY(:i)"), {"i": ids})
 
 
+def record_look(engine, tenant: str, brand: str, url: str, *, decision: str | None = "APPROVED", **kw):
+    """What a person saw on a phone at the page as it was read last, approved by another one (Mission 46, CA44-C121). Made up."""
+    e = uuid.uuid4()
+    with engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        digest = c.execute(text("SELECT detail->>'look' FROM guardian_measurements WHERE tenant_id=:t AND measure='page_content' AND detail->>'brand_id'=:b AND"
+                                " detail->>'url'=:u ORDER BY measured_at DESC, seq DESC LIMIT 1"), {"t": tenant, "b": brand, "u": url}).scalar_one()
+        v = {"looked_on": date.today().isoformat(), "page_sha256": digest, "device": "A made up phone", "notice": "seen", "touch": "easy", "form": "no_form", "thanks": "no_form", **kw}
+        c.execute(text("INSERT INTO registry_entries (entry_id, tenant_id, brand_id, registry, subject_key, action, value, author_id, author_role, author_human,"
+                       " synthetic, entry_sha256) VALUES (:e, :t, :b, 'page_look', :k, 'RECORD', CAST(:v AS jsonb), 'page-looker', 'publisher', true, false, :h)"),
+                  {"e": e, "t": tenant, "b": brand, "k": url, "v": json.dumps(v), "h": "0" * 64})
+        if decision:
+            c.execute(text("INSERT INTO registry_reviews (review_id, tenant_id, brand_id, entry_id, decision, reviewer_id, reviewer_role, reviewer_human, synthetic)"
+                           " VALUES (:r, :t, :b, :e, :d, 'look-checker', 'sandbox_approver', true, false)"), {"r": uuid.uuid4(), "t": tenant, "b": brand, "e": e, "d": decision})
+    return e
+
+
 COMMERCIAL = ("billing_case_decisions", "billing_cases", "shared_cost_shares", "shared_costs", "plan_terms", "credit_price_versions",
               "usage_price_locks", "payment_events", "payment_intents", "client_invoice_events", "client_invoices",
               "client_subscription_events", "client_subscriptions", "privacy_requests", "legal_holds", "signup_requests")
@@ -152,8 +169,8 @@ def drop_publishing_facts(c) -> None:
     if c.execute(text("SELECT to_regclass('visit_opt_outs')")).scalar():  # 0098
         c.execute(text("DELETE FROM visit_opt_outs"))
     c.execute(text(f"DELETE FROM {_visit_events(c)} WHERE kind = 'qualified'"))
-    c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'platform_rules'))"))
-    c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'platform_rules')"))
+    c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'platform_rules', 'playlist', 'page_look'))"))
+    c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'platform_rules', 'playlist', 'page_look')"))
     c.execute(text("UPDATE channel_schedule_config SET quiet_from = NULL, quiet_to = NULL WHERE quiet_from IS NOT NULL"))
     if c.execute(text("SELECT to_regclass('youtube_video_viewing')")).scalar():
         c.execute(text("DELETE FROM youtube_video_viewing"))
@@ -188,7 +205,7 @@ def drop_m44_rows(engine) -> None:
                 c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))
-        for t in ("role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "channel_profiles", "channel_format_settings", "work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
+        for t in ("reseller_client_notes", "reseller_clients", "reseller_look_records", "reseller_looks", "resellers", "role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "channel_profiles", "channel_format_settings", "work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
                   *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))

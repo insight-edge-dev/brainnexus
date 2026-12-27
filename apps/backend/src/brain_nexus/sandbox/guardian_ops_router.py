@@ -219,6 +219,46 @@ class LinkSearch(BaseModel):
     read_at: WireTime
 
 
+class LinkHold(BaseModel):
+    code: str
+    text: str
+
+
+class LinkNotice(BaseModel):
+    words: str = Field(description="the notice a person registered for this page")
+    found: Literal["visible", "hidden", "missing", "unknown"] = Field(description="unknown: nobody looked for these words in the last 24 hours")
+
+
+class LinkLook(BaseModel):
+    """What a person saw on a phone, and what became of it. Only ``in_order`` counts."""
+
+    entry_id: str
+    state: Literal["in_order", "problem", "out_of_date", "waiting", "rejected"]
+    looked_by: str
+    approved_by: str | None
+    looked_on: str
+    device: str
+    notice: Literal["seen", "not_seen"]
+    touch: Literal["easy", "too_small"]
+    form: Literal["refuses_wrong_input", "accepts_wrong_input", "no_form"]
+    thanks: Literal["appears", "does_not_appear", "no_form"]
+    remark: str | None
+
+
+class LinkContent(BaseModel):
+    """What stands on the page. ``holds`` stop a real release; ``unknown`` says what the reading cannot see."""
+
+    state: Literal["ok", "open", "hold", "unknown", "not_asked"]
+    holds: list[LinkHold]
+    found: list[str]
+    unknown: list[str]
+    notice: LinkNotice | None
+    sha256: str | None = Field(description="the digest of the page as it was read")
+    look_sha256: str | None = Field(description="the digest of what a visitor sees: a look of a person counts as long as it stays the same")
+    look: LinkLook | None = Field(description="null: not looked at by a person")
+    read_at: WireTime | None
+
+
 class GuardianLink(BaseModel):
     url: str
     tenant_id: str
@@ -227,6 +267,7 @@ class GuardianLink(BaseModel):
     may_be_published: bool
     reason: str | None
     search: LinkSearch | None
+    content: LinkContent
     last_check: LinkCheck | None
 
 

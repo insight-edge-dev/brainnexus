@@ -20,6 +20,8 @@ registerErrorText({
   RIGHTS_ENDED: "The right to a file in this post is still over. Record its renewal in the media library first.",
   RIGHTS_UNREADABLE: "The record of where a file in this post comes from cannot be read. Add the file again.",
   SECOND_PERSON_REQUIRED: "Another person has to confirm this, not the one who reported it.",
+  PAGE_CHANGED: "The page was read again and is not the one you looked at. Look at it once more.",
+  FORM_ON_PAGE: "The reading found a form on this page. Try it and say what happened.",
   DESTINATION_NOT_CHECKED: "A link in this post was not checked in the last 24 hours.",
 });
 

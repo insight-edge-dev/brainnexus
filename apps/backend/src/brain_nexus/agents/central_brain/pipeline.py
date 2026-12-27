@@ -32,6 +32,7 @@ from brain_nexus.agents.central_brain.intent import sanitize
 from brain_nexus.agents.central_brain.planner import PlanningRefused
 from brain_nexus.core import content_strategy
 from brain_nexus.core.contracts import Decision, format_utc
+from brain_nexus.publishing import active_times
 from brain_nexus.publishing.calendar import APPROVAL_MAX_AGE_DAYS, CalendarError, local_to_utc
 
 if TYPE_CHECKING:
@@ -78,7 +79,7 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
     if req.portfolio is not None:
         pr = req.portfolio
         chans = [c for c in _authorized_channels(brand) if not pr.channel_ids or c["channel_id"] in pr.channel_ids]
-        plans = cal.config(tenant, brand, chans)
+        plans = active_times.into_plans(brain.db, tenant, brand, cal.config(tenant, brand, chans))
         active = cal.list_entries(tenant, brand, include_inactive=False)
         active = [e for e in active if e["status"] in ACTIVE_ENTRY]
         research, quarantined = [], []
@@ -91,7 +92,7 @@ def extra_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
         items = [
             _item("portfolio_request", {"start_date": pr.start_date, "horizon_days": pr.horizon_days},
                   "request:portfolio"),
-            _item("channel_plans", plans, "db:channel_schedule_config (+ documented sandbox defaults)"),
+            _item("channel_plans", plans, "db:channel_schedule_config (+ documented sandbox defaults; times of readers from db:counted_visits)"),
             _item("calendar_state", {
                 "occupied": [f"{e['channel_id']}|{e['planned_date']}|{e['slot_local']}" for e in active],
                 "topic_keys": sorted({e["topic_key"] for e in active}),
@@ -333,6 +334,8 @@ def finalize_w05(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
              f"{len(entries)} proposed item(s). Recommendation only; a human decides."]
     if plan_:
         lines.append(f"Follows the brand's content strategy, version {plan_['version']}.")
+    said = {c["channel_id"]: c.get("times_text") for i in (row.get("context") or {}).get("items", []) if i["key"] == "channel_plans" for c in i["value"] or []}
+    lines += [f"Times of {c}: {said[c]}" for c in sorted({e["channel_id"] for e in entries}) if said.get(c)]
     for e in sorted(entries, key=lambda x: (x["planned_date"], x["slot_local"], x["channel_id"])):
         lines.append(f"- {e['planned_date']} {e['slot_local']} {e['timezone']} | {e['channel_id']} | {e['format']} | "
                      f"P{e['priority']} | {e['topic']}: {e['angle']}")
