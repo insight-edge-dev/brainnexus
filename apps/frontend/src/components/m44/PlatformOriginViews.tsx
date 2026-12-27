@@ -11,6 +11,7 @@ import { RELEASE_REF } from "../../lib/nav";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly } from "../m37/common";
 import { ToneBadge } from "../m41ld/common";
+import { PrioritiesCard } from "../m45/PlanSteps";
 import { ReleaseRecords } from "../m45/ReleaseRecords";
 import { EmptyState, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -26,7 +27,8 @@ export function PlatformStrategiesView({ mode }: { mode: ApiMode }) {
         return (
           <>
             {header}
-            <section className="card card-pad stack">
+            <PrioritiesCard mode={mode} />
+            <section className="card card-pad stack" aria-label="Strategies of all brands">
               {items.length === 0 ? <EmptyState icon="users" title="No client has a brand yet." /> : (
                 <div className="table-wrap">
                   <table className="table" data-testid="strategies-table">

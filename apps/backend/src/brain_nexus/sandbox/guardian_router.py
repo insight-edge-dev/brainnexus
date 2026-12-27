@@ -8,8 +8,8 @@ backup/DR/security (checksums from ``BN_BACKUP_DIR``, read-only; a manual restor
 
 ``POST /lifecycle/checks`` (W28): asset/renewal inventory (expired blocked, unknown flagged) -> recorded TLS/DNS/
 endpoint observations (never probed; an unhealthy CTA destination blocks new publishing) -> credential/permission/
-subscription lifecycle (vault/env references only; revoked/expired halts the lane; no privilege expansion; no
-silent model downgrade) -> capacity and silent failures (stale vs true zero; no false green).
+subscription lifecycle (vault/env references only; revoked/expired stops the lane; rights do not grow and a
+weaker model is never used unnoticed) -> capacity (old data is not a true zero, nothing is green by mistake).
 
 With ``from_records`` (Mission 45) the server reads every observation from the stored records of the brand
 (``core.guardian.records``) and the caller sends none; otherwise they are what a person or a test sent.

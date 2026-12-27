@@ -1,4 +1,4 @@
-"""``GET /sandbox/v1/content/items/{id}/path``: one piece from its claims to its results (Mission 45). Rules: ``core.claim_path``."""
+"""``GET /sandbox/v1/content/items/{id}/path``: one piece from its claims to its results and follow-ups (Mission 45). Rules: ``core.claim_path``."""
 
 from __future__ import annotations
 
@@ -91,8 +91,19 @@ class PathPublication(BaseModel):
     link_results: list[PathLinkResult]
 
 
+class PathFollowUp(BaseModel):
+    direction: Literal["to", "from"] = Field(description="to: the other piece follows this one; from: this one follows it")
+    kind_label: str
+    state: Literal["proposed", "accepted"]
+    reason: str
+    content_id: str
+    title: str
+    format_label: str
+    link: str | None = Field(default=None, description="its address, only while everybody can open it")
+
+
 class PathMissing(BaseModel):
-    step: Literal["claims", "sources", "versions", "publications", "figures"]
+    step: Literal["claims", "sources", "versions", "publications", "figures", "follow_ups"]
     text: str
 
 
@@ -103,6 +114,7 @@ class ClaimPathView(BaseModel):
     other_knowledge: list[PathKnowledge]
     versions: list[PathVersion]
     publications: list[PathPublication]
+    follow_ups: list[PathFollowUp]
     missing: list[PathMissing]
 
 

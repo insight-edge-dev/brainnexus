@@ -1,10 +1,10 @@
 """W15 step 1 format variant ``whatsapp_invite``: A33 C101 Cross-platform invite and sharing (Batch 9 lane 2; sandbox).
 
 RC4 ``capabilities[C101]`` (WhatsApp Channels, owner A33; ``roleMappings`` (A33, C101, W15); W15 step 1 owner A33):
-inputs "Approved native post and WhatsApp destination"; execution "Offer useful daily digest or update promise;
-verified link on permitted origin surface"; validation "No forced join, unsolicited DMs or fabricated benefit";
-metric "Permitted tagged arrivals; followers aggregate. If unsupported or permission absent, mark unavailable; never
-fabricate a zero". Technology: "Approved platform links", local "Link checker and UTM", fallback "Manual publish".
+it takes an
+approved post and the WhatsApp destination and prepares an invitation with a real benefit and a checked link where the
+platform permits one. Nobody is forced or messaged unasked. Arrivals and followers are UNAVAILABLE without permission,
+never zero. It works locally; publishing by hand is the fallback.
 
 Fail-closed preparation only. Nothing is sent, posted, messaged, fetched, tagged or published (``sent: false``,
 ``posted: false``, ``applied: false``):

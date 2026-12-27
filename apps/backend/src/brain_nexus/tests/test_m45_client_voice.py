@@ -106,6 +106,23 @@ def test_the_tone_chooses_the_lines(tone, manner):
     assert bv.say(None, "note_intro", "as before") == "as before"
 
 
+@pytest.mark.parametrize("own,learned,left_out", [
+    ({"tone": "Warm"}, "Use a formal tone.", True), ({}, "Use a formal tone.", False), ({"tone": "Warm"}, "Explain professional terms.", False),
+    ({"tone": "Warm"}, "Never sound too formal.", False), ({"tone": "Warm"}, "Be less friendly.", True), ({"brand_voice": "Never formal."}, "Use a formal tone.", True),
+    ({"tone": "Warm"}, "Keep it warm.", False), ({"words": [{"word": "loaf", "use": "write"}]}, "Avoid 'loaf'.", True),
+    ({"words": [{"word": "cheap", "use": "never", "instead": "affordable"}]}, "Say 'cheap' instead of 'low-priced'.", True),
+    ({"brand_voice": "Say 'starter' instead of 'culture'."}, "Say 'culture' instead of 'starter'.", True)])
+def test_what_was_learned_never_goes_before_what_the_brand_states(own, learned, left_out):
+    assert bv.beside_brand(own, {}, f"Name one step. {learned}") == (("Name one step.", [learned]) if left_out else (f"Name one step. {learned}", []))
+
+
+def test_the_closest_wish_then_the_brand_then_what_was_learned():
+    wish, lesson = {"source": "social account", "text": "Use a formal tone."}, {"source": bv.LEARNED, "text": "Use a calm tone."}
+    assert bv.voice_of({"tone": "Warm"}, [wish, lesson]).manner == "formal"
+    assert bv.voice_of({"tone": "Warm"}, [lesson]).manner == "friendly"
+    assert bv.voice_of({}, [lesson]).manner == "calm" and bv.voice_of({"tone": "Not formal, but warm"}, []).manner == "friendly"
+
+
 def test_free_text_never_becomes_text_of_a_piece():
     from brain_nexus.agents.central_brain.compliance import CTA_PATTERNS, PREDICTIVE
 

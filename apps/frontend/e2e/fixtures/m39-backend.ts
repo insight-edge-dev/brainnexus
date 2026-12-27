@@ -213,7 +213,7 @@ export const SIGNOFFS = {
     financial_collected: false,
     signers: [{ approver_id: "fx-approver", capacity: "content", signed_at: "2026-12-21T10:01:02.123456Z" }],
     satisfied: false,
-    missing: ["1 more independent approver(s)", "a financial_reviewer sign-off"],
+    missing: ["1 more independent approver", "a financial_reviewer sign-off"],
     legacy_single_record: false,
   },
   history: [

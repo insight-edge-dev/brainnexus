@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, T, account, client, err, installM37, posts, summary, type Call, type Reply } from "./fixtures/m37-backend";
 import { usable } from "./fixtures/a11y";
 import { m38Gets, member } from "./fixtures/m38-backend";
+import { who } from "./fixtures/work";
 
 const C = "clients/fx-client-a";
 const ALL = ["identity", "languages", "goals", "rights", "approvers", "functions"];
@@ -23,7 +24,7 @@ function property(id: string, over: Record<string, unknown> = {}): Prop {
 function missingOf(p: Prop): string[] {
   const i = p.identity as Record<string, string>;
   return ALL.filter((k) =>
-    k === "identity" ? !i.description : k === "languages" ? !(p.languages as string[]).length : k === "goals" ? !(p.goals as unknown[]).length : k === "rights" ? (p.rights as { basis: string }).basis === "unknown" : k === "approvers" ? !(p.approvers as string[]).length : !Object.values(p.switches as Record<string, boolean>).some(Boolean));
+    k === "identity" ? !i.description : k === "languages" ? !(p.languages as string[]).length : k === "goals" ? !(p.goals as { owner?: string; due_on?: string }[]).length || (p.goals as { owner?: string; due_on?: string }[]).some((g) => !g.owner || !g.due_on) : k === "rights" ? (p.rights as { basis: string }).basis === "unknown" : k === "approvers" ? !(p.approvers as string[]).length : !Object.values(p.switches as Record<string, boolean>).some(Boolean));
 }
 
 /** Keeps the properties; answers what the launch pages ask. */
@@ -68,7 +69,7 @@ function world(start: Prop[], mayEdit = true) {
   return { props, answer };
 }
 
-const gets = (ctx: unknown = CTX_EDITOR) => ({ ...m38Gets(ctx), [`${C}/team`]: { items: [member("fx-editor", ["tenant_admin"]), member("fx-approver", ["sandbox_approver"])], total: 2 }, [`${C}/invitations`]: { items: [], total: 0 }, accounts: { items: [account("fx-acc-yt", "youtube", "connected_synthetic", "ENABLED_PLANNING")], total: 1, limit: 100, offset: 0 } });
+const gets = (ctx: unknown = CTX_EDITOR) => ({ ...m38Gets(ctx), "work/assignments": who("task", "launch:fx-p1"), [`${C}/team`]: { items: [member("fx-editor", ["tenant_admin"]), member("fx-approver", ["sandbox_approver"])], total: 2 }, [`${C}/invitations`]: { items: [], total: 0 }, accounts: { items: [account("fx-acc-yt", "youtube", "connected_synthetic", "ENABLED_PLANNING")], total: 1, limit: 100, offset: 0 } });
 const next = (page: Page) => page.getByTestId("step-save").click();
 
 test.describe("launching a client", () => {
@@ -113,6 +114,8 @@ test.describe("launching a client", () => {
     await page.getByTestId("goal-metric").fill("approved posts");
     await page.getByTestId("goal-target").fill("30");
     await page.getByTestId("goal-unit").fill("posts");
+    await page.getByTestId("goal-owner").selectOption("fx-approver");
+    await page.getByTestId("goal-due").fill("2099-03-31");
     await page.getByTestId("rights-basis").selectOption("owned");
     await next(page);
     await page.getByTestId("approver-fx-approver").check();
@@ -120,19 +123,51 @@ test.describe("launching a client", () => {
     await expect(page.getByTestId("panel-accounts")).toBeVisible();
     await page.getByTestId("step-functions").click();
     for (const s of await page.getByRole("switch").all()) await expect(s).not.toBeChecked();
+    await expect(page.getByTestId("switch-save")).toBeDisabled();
+    await expect(page.getByText("Nothing is changed here. To leave it so, open the last step above.")).toBeVisible();
     await page.getByTestId("switch-content").check();
+    await expect(page.getByText("Nothing is changed here.")).toHaveCount(0);
     await page.getByTestId("switch-save").click();
 
     await expect(page.getByTestId("dry-ready")).toBeVisible();
+    await expect(page.getByTestId("dry-functions").locator('[data-function="content"]')).toContainText(/activation\.\s*chosen/);
     await expect(page.getByTestId("move-activate")).toHaveCount(0);
     await page.getByTestId("move-request").click();
     await page.getByTestId("move-dialog-reason").fill("ready for the start");
     await page.getByTestId("move-dialog-submit").click();
     await expect(page.getByTestId("waiting")).toContainText("Another administrator has to activate it.");
     const sent = w.props.get("fx-prop-new")!;
-    expect(sent).toMatchObject({ status: "requested", languages: ["en"], regions: ["IN"], approvers: ["fx-approver"], rights: { basis: "owned" }, goals: [{ metric: "approved posts", target: 30, unit: "posts", days: 90 }] });
+    expect(sent).toMatchObject({ status: "requested", languages: ["en"], regions: ["IN"], approvers: ["fx-approver"], rights: { basis: "owned" }, goals: [{ metric: "approved posts", target: 30, unit: "posts", days: 90, owner: "fx-approver", due_on: "2099-03-31" }] });
     expect((sent.switches as Record<string, boolean>).content).toBe(true);
     expect((sent.switches as Record<string, boolean>).publishing).toBe(false);
+  });
+
+  test("a goal names who answers for it and until when; without that the launch does not go on", async ({ page }) => {
+    const w = world([property("fx-p1", { goals: [{ metric: "approved posts", target: 30, unit: "posts", days: 90 }], rights: { basis: "owned" } })]);
+    const log = await installM37(page, gets(), w.answer);
+    await page.goto("/workspace?tab=properties");
+    await page.getByTestId("step-start").click();
+    await expect(page.getByTestId("dry-open")).toContainText("Detail of goals.");
+    await expect(page.getByTestId("move-request")).toBeDisabled();
+    await expect(page.getByTestId("launch-owner")).toContainText("Who brings this launch to the end");
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+      if (process.env.BN_E2E_SHOTS) await page.screenshot({ path: `${process.env.BN_E2E_SHOTS}/launch-start-${width}.png`, fullPage: true });
+    }
+    await usable(page, "start");
+    await page.getByTestId("dry-open").getByRole("button", { name: /goals/i }).click();
+    await expect(page.getByLabel("Who answers for it")).toHaveValue("");
+    await page.getByRole("button", { name: /^Save/ }).click();
+    await expect(page.getByTestId("field-error")).toHaveText(["Choose the person who answers for it.", "Choose the day."]);
+    await page.getByLabel("Who answers for it").selectOption("fx-approver");
+    await page.getByLabel("Reached by").fill("2099-03-31");
+    await usable(page, "goals");
+    await next(page);
+    expect((posts(log.calls, `${C}/properties/fx-p1`, "PATCH")[0].body as { goals: unknown }).goals).toEqual([{ metric: "approved posts", target: 30, unit: "posts", days: 90, owner: "fx-approver", due_on: "2099-03-31" }]);
+    await page.getByTestId("step-start").click();
+    await expect(page.getByTestId("dry-open")).toBeVisible();
+    await expect(page.getByTestId("dry-open")).not.toContainText("Detail of goals.");
   });
 
   test("comes back to the first open step, and keeps the brand and the step after a reload", async ({ page }) => {

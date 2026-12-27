@@ -244,6 +244,14 @@ function BackfillReport({ report }: { report: Record<string, unknown> }) {
   );
 }
 
+const REASONS: [RegExp, string][] = [
+  [/^source fetch did not return this signal/, "The source gave no answer for it. That is not the same as zero."],
+  [/^polling target not allowed by actual entitlement/, "This source may not be read."],
+  [/^duplicate signal id/, "It was noticed before and counts once."],
+  [/^expired trend/, "It is too old. Look again before it is used."],
+];
+const inWords = (s: string): string => REASONS.find(([k]) => k.test(s))?.[1] ?? s;
+
 function SignalsReport({ report }: { report: Record<string, unknown> }) {
   const held = Array.isArray(report.held_for_clarification) ? report.held_for_clarification.map(String) : [];
   const seen = new Map([...asArr(report.candidates), ...asArr(report.dossiers)].map((x) => [txt(x.signal_id), txt(x.topic)]));
@@ -263,7 +271,7 @@ function SignalsReport({ report }: { report: Record<string, unknown> }) {
           <span key="st" data-testid="candidate-status" data-state={txt(c.status)}>
             {humanize(txt(c.status))} <Syn v={c.synthetic} />
           </span>,
-          Array.isArray(c.reasons) && c.reasons.length ? c.reasons.map(String).join("; ") : "—",
+          Array.isArray(c.reasons) && c.reasons.length ? c.reasons.map((x) => inWords(String(x))).join("; ") : "—",
         ])}
       />
       <h3>Is it confirmed</h3>
@@ -322,6 +330,26 @@ function ResearchRun({ r }: { r: ResearchRunResult }) {
       <Meta r={r} />
       {report ? wf === "W02" ? <BackfillReport report={report} /> : <SignalsReport report={report} /> : <p className="muted">There is no result: it stopped before.</p>}
     </RunCard>
+  );
+}
+
+/** The newest run in full; the ones before it are one step away, so the page stays short. */
+function Runs({ items, open }: { items: ResearchRunResult[]; open: boolean }) {
+  const [first, ...rest] = items;
+  return (
+    <>
+      <ResearchRun r={first} />
+      {rest.length ? (
+        <details open={open} data-testid="research-earlier">
+          <summary>Earlier ones ({rest.length})</summary>
+          <div className="stack" style={{ marginTop: "0.75rem" }}>
+            {rest.map((r) => (
+              <ResearchRun key={r.execution_id} r={r} />
+            ))}
+          </div>
+        </details>
+      ) : null}
+    </>
   );
 }
 
@@ -432,7 +460,7 @@ export function ResearchView({ mode }: { mode: ApiMode }) {
               Enter figures you already have, above.
             </EmptyState>
           ) : (
-            w02.map((r) => <ResearchRun key={r.execution_id} r={r} />)
+            <Runs items={w02} open={offline} />
           )}
         </section>
         <section className="stack" data-testid="research-w03" aria-label="Observed demand">
@@ -447,7 +475,7 @@ export function ResearchView({ mode }: { mode: ApiMode }) {
               Enter what you noticed, above.
             </EmptyState>
           ) : (
-            w03.map((r) => <ResearchRun key={r.execution_id} r={r} />)
+            <Runs items={w03} open={offline} />
           )}
         </section>
         <Connectors d={connectors.state.data} />

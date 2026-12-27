@@ -49,7 +49,7 @@ from brain_nexus.media.render import engine as render_engine  # Batch 7 lane C
 from brain_nexus.media.render import image as render_image  # Batch 7 lane C
 from brain_nexus.media.render import pipelines as render  # Batch 7 lane C
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
-from brain_nexus.media import asset_roles  # Mission 43
+from brain_nexus.media import asset_roles, asset_scope  # Mission 43, 45
 from brain_nexus.media.voice_direction import Direction
 from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
 from brain_nexus.media import rights_records  # Mission 42
@@ -376,8 +376,16 @@ def build_media_router(svc: SandboxService) -> APIRouter:
 
     @r.post("/assets", status_code=201, response_model=M.UploadedAssetResponse)
     async def upload(request: Request, brand_id: str | None = Query(default=None), label: str = Query(default=""),
+                     property_id: str | None = Query(default=None, max_length=128, description="the page or channel this file is for"),
+                     whole_brand: bool = Query(default=False, description="the file is for every page and channel of the brand"),
                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id, write=True)
+        named = property_id is not None or whole_brand
+        if property_id is not None and whole_brand:
+            raise SandboxError(422, "VALIDATION_FAILED", "a file is for one page or channel, or for the whole brand")
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:
+            if property_id is not None and (p.scope.property_id not in (None, property_id) or not asset_scope.is_open(conn, p.scope.tenant_id, b, property_id)):
+                raise SandboxError(404, "PROPERTY_NOT_FOUND", "this brand has no such page or channel")
         data = await request.body()
         if not data or len(data) > MAX_ASSET_BYTES:
             raise SandboxError(422, "VALIDATION_FAILED", "asset body must be 1 byte .. 64 MiB")
@@ -386,10 +394,15 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                      label=label[:200])
         if p.human:  # PostgreSQL is authoritative for every stored file, on every backend
             _register_one(p, b, st, rec)
+            if named:
+                own = registry().get(p.scope.tenant_id, b, rec.sha256)
+                with svc.db.scoped(p.scope.tenant_id, b) as conn:
+                    asset_scope.name(conn, p.scope.tenant_id, b, own["asset_id"], property_id, by=p.actor_id)  # type: ignore[index]
+        made_for = (registry().get(p.scope.tenant_id, b, rec.sha256) or {}).get("made_for")
         # A workload never registers a non-synthetic asset (media_asset_events_guard). Its upload stays on local storage,
         # and the library's record comparison lists it until a person registers it.
         now = format_utc(utc_now_ms())
-        return {**rec.model_dump(mode="json"),
+        return {**rec.model_dump(mode="json"), "made_for": made_for,
                 "rights": rights_decision(rec.sha256, rec.provenance, use="any", as_of=now).model_dump()}
 
     @r.get("/assets", response_model=M.AssetListResponse)
@@ -446,7 +459,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def render_static(body: RenderStaticBody, request: Request,
                       authorization: str | None = Header(default=None)) -> render.RenderBundle:
         p, b = scope(authorization, body.brand_id, write=True)
-        return _registered(p, b, render.render_static_creative(
+        return _registered(p, b, request, render.render_static_creative(
             _ctx(p, b, request), headline=body.headline, body=body.body, footer=body.footer,
             profile_key=body.profile_key, image_format=body.image_format, workflow_id=body.workflow_id))
 
@@ -454,7 +467,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def render_w10(body: RenderW10Body, request: Request,
                    authorization: str | None = Header(default=None)) -> render.RenderBundle:
         p, b = scope(authorization, body.brand_id, write=True)
-        return _registered(p, b, render.render_w10_design(_ctx(p, b, request), body.design,
+        return _registered(p, b, request, render.render_w10_design(_ctx(p, b, request), body.design,
                                                           profile_key=body.profile_key))
 
     @r.post("/render/thumbnail", response_model=render.RenderBundle)
@@ -465,12 +478,12 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         if body.cover is not None:
             if body.workflow_id == "W10":
                 raise SandboxError(422, "VALIDATION_FAILED", "cover concepts are W08/W09 outputs")
-            return _registered(p, b, render.render_thumbnail_from_cover(  # final mission fm-4-media: registered
+            return _registered(p, b, request, render.render_thumbnail_from_cover(  # final mission fm-4-media: registered
                 ctx, body.cover, workflow_id=body.workflow_id,
                 fmt="short_video" if body.variant == "9:16" else "long_video", image_format=body.image_format))
         if body.headline is None:
             raise SandboxError(422, "VALIDATION_FAILED", "headline or cover is required")
-        return _registered(p, b, render.render_thumbnail(ctx, headline=body.headline, variant=body.variant,
+        return _registered(p, b, request, render.render_thumbnail(ctx, headline=body.headline, variant=body.variant,
                                                          image_format=body.image_format, workflow_id=body.workflow_id))
 
     @r.post("/render/video", response_model=render.RenderBundle)
@@ -485,11 +498,11 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         tr = tuple(t.model_dump(mode="json") for t in body.translations)
         ctx = _ctx(p, b, request)
         if body.format == "short_video":
-            return _registered(p, b, render.render_short_from_w09(ctx, body.storyboard, body.captions,
+            return _registered(p, b, request, render.render_short_from_w09(ctx, body.storyboard, body.captions,
                                                                   translations=tr, dims=dims, fps=body.fps,
                                                                   burn_in=body.burn_in,
                                                                   target_locales=tuple(body.target_locales)))
-        return _registered(p, b, render.render_longform_from_w08(ctx, body.storyboard, body.captions, translations=tr,
+        return _registered(p, b, request, render.render_longform_from_w08(ctx, body.storyboard, body.captions, translations=tr,
                                                                  dims=dims, fps=body.fps, burn_in=body.burn_in,
                                                                  max_duration_ms=body.max_duration_ms,
                                                                  target_locales=tuple(body.target_locales)))
@@ -527,20 +540,20 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         if _backend() == "cloudinary":
             _owner_check(p.scope.tenant_id, b, sha)
 
-    def _register_one(p: Principal, b: str, st: Any, rec: Any, role: str | None = None) -> None:
+    def _register_one(p: Principal, b: str, st: Any, rec: Any, role: str | None = None, run: str | None = None) -> None:
         from brain_nexus.media.cloudinary_ops import storage_identity
 
         pol, _ = media_retention.load_policy(p.scope.tenant_id)
         be, key, obj = storage_identity(st, p.scope.tenant_id, b, rec.sha256)
         registry().register(p.scope.tenant_id, b, rec, backend=be, storage_key=key, actor_id=p.actor_id,
-                            actor_human=p.human, use="any", storage_object=obj, asset_role=role,
+                            actor_human=p.human, use="any", storage_object=obj, asset_role=role, run=run,
                             retention_days=pol.days_for(synthetic=rec.provenance.synthetic,
                                                         source=rec.provenance.source))
 
-    def _registered(p: Principal, b: str, bundle: Any) -> Any:
+    def _registered(p: Principal, b: str, request: Request, bundle: Any) -> Any:
         """Record every stored asset of a bundle in ``media_assets`` (idempotent; lifecycle starts ACTIVE).
         Final mission fm-4-media: also the persisted capability-run records (``capability_runs[].record_sha256``)."""
-        st, be = store(), _backend()
+        st, be, run = store(), _backend(), getattr(request.state, "correlation_id", None)
         pol, _ = media_retention.load_policy(p.scope.tenant_id)  # Batch 9 lane 4: per-tenant retention
         runs = getattr(bundle, "capability_runs", None) or getattr(bundle, "runs", ())
         shas = list(dict.fromkeys([*(a.asset_sha256 for a in bundle.assets),
@@ -550,12 +563,12 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         for sha in shas:
             rec = st.head(p.scope.tenant_id, b, sha)
             if be == "cloudinary":
-                _register_one(p, b, st, rec, roles.get(sha))
+                _register_one(p, b, st, rec, roles.get(sha), run)
                 continue
             key = (st._obj_keys(p.scope.tenant_id, b, sha)[0] if be == "s3"
                    else f"{p.scope.tenant_id}/{b}/objects/{sha[:2]}/{sha}")
             registry().register(p.scope.tenant_id, b, rec, backend=be, storage_key=key, actor_id=p.actor_id,
-                                actor_human=p.human, use="any", asset_role=roles.get(sha),
+                                actor_human=p.human, use="any", asset_role=roles.get(sha), run=run,
                                 retention_days=pol.days_for(synthetic=rec.provenance.synthetic,
                                                             source=rec.provenance.source))
         return bundle
@@ -579,7 +592,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         if (body.width is None) != (body.height is None):
             raise SandboxError(422, "VALIDATION_FAILED", "width and height go together")
         dims = (body.width, body.height) if body.width is not None and body.height is not None else None
-        return _registered(p, b, production.render_carousel(_ctx(p, b, request), body.design,
+        return _registered(p, b, request, production.render_carousel(_ctx(p, b, request), body.design,
                                                             profile_key=body.profile_key, slideshow=body.slideshow,
                                                             slide_ms=body.slide_ms, dims=dims))
 
@@ -587,7 +600,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def render_w06(body: RenderW06Body, request: Request,
                    authorization: str | None = Header(default=None)) -> render.RenderBundle:
         p, b = scope(authorization, body.brand_id, write=True)
-        return _registered(p, b, production.render_w06_static(_ctx(p, b, request), headline=body.headline,
+        return _registered(p, b, request, production.render_w06_static(_ctx(p, b, request), headline=body.headline,
                                                               body=body.body, footer=body.footer,
                                                               image_format=body.image_format))
 
@@ -600,7 +613,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         segs = body.segments or production.segments_from_shots(body.storyboard.shots)  # type: ignore[union-attr]
         ctx = _ctx(p, b, request)
         ctx.gateway, ctx.principal = _gateway(body.submit), (p if body.submit else None)
-        return _registered(p, b, production.prepare_voiceover(ctx, segments=segs, workflow_id=body.workflow_id,
+        return _registered(p, b, request, production.prepare_voiceover(ctx, segments=segs, workflow_id=body.workflow_id,
                                                               task_id=body.task_id, voice_id=body.voice_id,
                                                               provider_id=body.provider_id, language=body.language,
                                                               speech_model=body.speech_model, direction=body.direction))
@@ -702,11 +715,19 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         entries = [{"avatar_id": c.avatar_id, "subject": c.subject, "voice_ids": list(c.voice_ids),
                     "allowed_uses": list(c.allowed_uses), "expires_on": c.expires_on.isoformat(),
                     "in_force": c.expires_on >= today, "covers_brand": b in c.brands} for c in cons.values()]
+        # Mission 45: whose presenters other brands have, names of settings and decisions of the platform stay with it
+        whole = is_platform_admin(p)
+        if not whole:
+            entries = [e for e in entries if e["covers_brand"]]
         blockers = []
         if not real:
-            blockers.append("REAL_EXECUTION_DISABLED: BN_PROVIDER_REAL_ENABLED is not 1 (paid execution OFF)")
+            blockers.append("REAL_EXECUTION_DISABLED: BN_PROVIDER_REAL_ENABLED is not 1 (paid execution OFF)" if whole else
+                            "REAL_EXECUTION_DISABLED: real orders are switched off")
         if decision not in ("APPROVED",):
-            blockers.append(f"PROVIDER_NOT_APPROVED: heygen registry decision {decision or 'unknown'} (P06)")
+            blockers.append(f"PROVIDER_NOT_APPROVED: heygen registry decision {decision or 'unknown'} (P06)" if whole else
+                            "PROVIDER_NOT_APPROVED: the platform has not approved this service yet")
+        if not whole:
+            decision = None
         if not rate_ok:
             blockers.append("COST_UNKNOWN: no owner-verified per-second heygen rate (PENDING_OWNER)")
         if not any(e["in_force"] and e["covers_brand"] for e in entries):
@@ -989,7 +1010,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def thumbnail_compose(body: ThumbnailComposeBody, request: Request,
                           authorization: str | None = Header(default=None)) -> render.RenderBundle:
         p, b = scope(authorization, body.brand_id, write=True)
-        return _registered(p, b, production_b9.compose_thumbnail(
+        return _registered(p, b, request, production_b9.compose_thumbnail(
             _ctx(p, b, request), headline=body.headline, variant=body.variant, base_sha256=body.base_asset_sha256,
             template_id=body.template_id, image_format=body.image_format))
 
@@ -1015,7 +1036,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(422, "NOTHING_TO_CLEAR", str(e)) from e
         except AssetCorrupted as e:
             raise SandboxError(409, "ASSET_CORRUPTED", "stored bytes do not match the content hash") from e
-        return _registered(p, b, res)
+        return _registered(p, b, request, res)
 
     @r.post("/qa/encoding", response_model=stored_caps.MediaCapabilityResponse)
     def qa_encoding(body: EncodingQABody, request: Request,
@@ -1073,7 +1094,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(409, "ASSET_CORRUPTED", "stored bytes do not match the content hash") from e
         out = DeliveryApiResponse(**res, source_asset_sha256=body.asset_sha256)
         if out.asset is not None:
-            _registered(p, b, render.RenderBundle(kind="long_video", workflow_id=None, status="RENDERED", reason="-",
+            _registered(p, b, request, render.RenderBundle(kind="long_video", workflow_id=None, status="RENDERED", reason="-",
                                                   assets=(out.asset,)))
         return out
 

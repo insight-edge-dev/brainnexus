@@ -53,6 +53,8 @@ test.describe("guardian consoles offline", () => {
     await expect(run.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
     for (const f of await run.getByTestId("guardian-effect").all()) await expect(f).toHaveAttribute("data-value", "false");
     await expect(run.getByTestId("guardian-section")).toHaveCount(5);
+    for (const s of await run.getByTestId("guardian-section").locator("summary").all()) await s.click();
+    await expect(run.getByTestId("guardian-report")).not.toContainText(/[{}[\]]|_/); // words, not the raw record
     await expect(run.getByTestId("guardian-summary")).toContainText("nothing is retried, restored, recharged or published");
     await expect(page.getByTestId("guardian-submit")).toBeDisabled();
     await expect(page.getByTestId("guardian-observations")).toBeDisabled();

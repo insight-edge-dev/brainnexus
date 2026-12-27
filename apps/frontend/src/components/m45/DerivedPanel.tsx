@@ -2,11 +2,13 @@
 
 /**
  * Mission 45 (official capabilities C032 and C051): the finished piece in another language, and a Short from a long video. A person
- * writes the translation; whole points go into the Short. Another person accepts both. Nothing here renders, orders or posts.
+ * writes the translation; whole points go into the Short. A planned Short is cut
+ * out of the stored film, or asked for as a new one. Another person accepts each. Nothing here orders or posts.
  */
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
-import type { DerivedTerm, DerivedVersion, DerivedView } from "../../contracts/generated";
+import type { DerivedCut, DerivedTerm, DerivedVersion, DerivedView } from "../../contracts/generated";
+import { contentMediaUrl } from "../../lib/content-client";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { passportApi } from "../../lib/passport-client";
@@ -36,7 +38,7 @@ export function DerivedPanel({ mode, contentId, tenant }: { mode: ApiMode; conte
           <>
             <RoleNote reason={d.why_not} testId="derived-why" />
             <Translations key={d.translations.map((x) => `${x.derived_id}${x.revision}`).join()} d={d} busy={a.busy} run={run} contentId={contentId} />
-            <Shorts d={d} busy={a.busy} run={run} contentId={contentId} />
+            <Shorts d={d} busy={a.busy} run={run} contentId={contentId} tenant={tenant} />
           </>
         )}
       </SectionGate>
@@ -196,7 +198,20 @@ function TranslationForm({ d, have, language, busy, run, onClose, contentId }: {
   );
 }
 
-function Shorts({ d, busy, run, contentId }: { d: DerivedView; busy: boolean; run: Run; contentId: string }) {
+/** The cut Short itself, to be watched, and what was checked about exactly this file. */
+function CutFilm({ cut, contentId, tenant }: { cut: DerivedCut; contentId: string; tenant: string | null }) {
+  const url = (sha: string, kind: "preview" | "download" = "preview") => contentMediaUrl(contentId, sha, kind, tenant) ?? undefined;
+  return (
+    <div className="stack" data-testid="short-film" style={{ gap: "0.5rem" }}>
+      {cut.synthetic ? <span className="badge badge-warn" style={{ alignSelf: "flex-start" }}>TEST FIXTURE</span> : null}
+      <video src={url(cut.files.video)} poster={url(cut.files.poster)} controls playsInline preload="metadata" aria-label="The Short cut out of this film" style={{ width: "100%", maxWidth: 270, aspectRatio: "9 / 16", borderRadius: 8 }} />
+      <ul className="small" style={{ margin: 0 }} data-testid="short-checks">{cut.checks.map((c) => <li key={c.key} data-ok={c.ok}>{c.ok ? "Checked" : "Not right"}: {c.text}</li>)}</ul>
+      <a className="btn btn-sm" style={{ alignSelf: "flex-start" }} href={url(cut.files.srt, "download")} download="captions.srt">Download the captions</a>
+    </div>
+  );
+}
+
+function Shorts({ d, busy, run, contentId, tenant }: { d: DerivedView; busy: boolean; run: Run; contentId: string; tenant: string | null }) {
   const have = d.shorts[0];
   const [points, setPoints] = useState<number[] | null>(null);
   const chosen = points ?? have?.body.points ?? [];
@@ -215,9 +230,19 @@ function Shorts({ d, busy, run, contentId }: { d: DerivedView; busy: boolean; ru
             {have ? (
               <div className="stack" data-testid="short" data-state={have.state}>
                 <Head x={have} />
-                <p className="small" style={{ margin: 0 }} data-testid="short-length">About {have.body.seconds} of at most {have.body.most_seconds} seconds, calculated from the number of words.</p>
+                <p className="small" style={{ margin: 0 }} data-testid="short-length">{have.body.cut ? `${have.body.seconds} seconds long; at most ${have.body.most_seconds} are allowed.` : `About ${have.body.seconds} of at most ${have.body.most_seconds} seconds, calculated from the number of words.`}</p>
+                {have.body.cut ? <CutFilm cut={have.body.cut} contentId={contentId} tenant={tenant} /> : null}
                 <ol className="small" style={{ margin: 0 }}>{(have.body.parts ?? []).map((x) => <li key={x.key}><strong>{x.label}</strong> ({x.seconds} s): {x.text}</li>)}</ol>
-                <Decide x={have} busy={busy} run={run} contentId={contentId} accept="A content request for this Short is made. Whether and when it is produced, and what it costs, is decided there." />
+                {!have.body.cut && have.state === "draft" && !have.outdated && d.can_change ? (
+                  <div className="stack" style={{ gap: "0.3rem" }}>
+                    <div><button type="button" className="btn btn-primary btn-sm" disabled={busy} data-testid="short-cut" onClick={() => run(() => passportApi.cutShort(contentId, have.derived_id, have.revision), "The Short is cut out of the film. Another person watches it now.")}>Cut it out of this film (free)</button></div>
+                    <span className="small muted">{busy ? "This takes about a minute." : "The film itself is used: its pictures, its voice and new captions in an upright picture. Nothing is ordered. Or accept the plan below, and a new Short is asked for."}</span>
+                  </div>
+                ) : null}
+                <Decide x={have} busy={busy} run={run} contentId={contentId} accept={have.body.cut ? "You have watched the Short from start to end. It can then be used as an upright version, which needs its own approval." : "A content request for a new Short is made. Whether and when it is produced, and what it costs, is decided there."} />
+                {have.body.cut && have.state === "accepted" && !have.outdated && d.can_change ? (
+                  <div><button type="button" className="btn btn-sm" disabled={busy} data-testid="short-native" onClick={() => run(() => passportApi.makeNative(contentId, "youtube", "short"), "The YouTube Short is in the Platforms tab. It needs its own approval.")}>Make the YouTube Short from it</button></div>
+                ) : null}
                 {have.request_id ? <p className="small" style={{ margin: 0 }}><Link href="/content/requests" data-testid="short-request">The request for this Short</Link> waits in the content requests.</p> : null}
               </div>
             ) : null}

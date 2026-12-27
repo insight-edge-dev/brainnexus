@@ -200,7 +200,7 @@ function Card({ x, d, busy, proposeBlock, approveBlock, onAsk, onJoin }: { x: Ex
                     </td>
                     <td>{p.arm}</td>
                     <td>{p.published_on ?? "not yet"}</td>
-                    <td>{p.value ?? (p.counts_until ? `not there; counts until ${p.counts_until}` : "not there yet")}</td>
+                    <td>{p.value ?? (p.counts_through ? `not there; counts until ${p.counts_through}` : "not there yet")}</td>
                   </tr>
                 ))}
               </tbody>

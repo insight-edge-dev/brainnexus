@@ -6,8 +6,9 @@ Both work on the stored words of the finished version, never on text somebody pa
   (every line there, agreed words used, subtitles readable), and every number has to be the same. Another person who reads the
   language accepts it. An accepted translation gives subtitle files and can be used for a platform version in that language.
 * A **Short plan** keeps the first question, whole points in their order and the notice, up to the length of a Short. A point is taken
-  or left out, never cut in the middle. An accepted plan becomes an ordinary content request; making the Short, its cost and its
-  approval follow the usual way.
+  or left out, never cut in the middle. It can be made in two ways. An accepted plan becomes an ordinary content request: a new Short
+  with its own cost and approval. Or the Short is **cut out of the stored film** (``media.creative.film_cut``): nothing is ordered, the
+  file is checked, another person watches and accepts it, and it can then be used as an upright version with an approval of its own.
 
 A changed piece makes both out of date: they say so and cannot be accepted or used until they are made again.
 """
@@ -26,8 +27,11 @@ from brain_nexus.core import content_passport as CP
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import row
 from brain_nexus.core.content_items import LANGUAGES, ContentError
+from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.core.native_versions import _source
 from brain_nexus.core.piece_store import TEAM, Piece, PieceStore, uid
+from brain_nexus.media import asset_roles
+from brain_nexus.media.store import MediaStoreError
 
 _COLS = ("derived_id, revision, content_id, content_version, piece_sha256, kind, language, body, problems, state, made_by, created_at, decided_by, decided_at,"
          " decision_note, request_id")
@@ -108,6 +112,27 @@ def accepted_translation(conn: Connection, tenant: str, brand: str, content_id: 
         " 'translation' AND language = :l ORDER BY derived_id, revision DESC) d WHERE state = 'accepted' AND piece_sha256 = :h LIMIT 1"),
         {"t": tenant, "b": brand, "c": content_id, "l": language, "h": piece_sha256}).mappings().first()
     return dict(r) if r else None
+
+
+def accepted_cut(conn: Connection, tenant: str, brand: str, content_id: str, piece_sha256: str) -> dict[str, Any] | None:
+    """The files of the Short that was cut out of exactly this film and accepted by another person."""
+    r = conn.execute(text(
+        "SELECT body->'cut'->'files' AS files FROM (SELECT DISTINCT ON (derived_id) * FROM content_derived WHERE tenant_id = :t AND brand_id = :b AND"
+        " content_id = :c AND kind = 'short' ORDER BY derived_id, revision DESC) d WHERE state = 'accepted' AND piece_sha256 = :h AND body ? 'cut' LIMIT 1"),
+        {"t": tenant, "b": brand, "c": content_id, "h": piece_sha256}).mappings().first()
+    return dict(r["files"]) if r else None
+
+
+_CUT_MIME = {"video": "video/mp4", "poster": "image/png", "srt": "application/x-subrip", "vtt": "text/vtt"}
+
+
+def cut_file(conn: Connection, tenant: str, brand: str, content_id: str, sha: str, *, accepted_only: bool) -> dict[str, Any] | None:
+    """One file of a Short that was cut out of this piece, for the page that shows it."""
+    r = conn.execute(text(
+        "SELECT f.key AS role, (d.body->'cut'->>'synthetic')::boolean AS synthetic FROM content_derived d CROSS JOIN LATERAL"
+        " jsonb_each_text(d.body->'cut'->'files') f WHERE d.tenant_id = :t AND d.brand_id = :b AND d.content_id = :c AND d.kind = 'short' AND f.value = :s"
+        " AND (NOT :a OR d.state = 'accepted') LIMIT 1"), {"t": tenant, "b": brand, "c": content_id, "s": sha, "a": accepted_only}).mappings().first()
+    return {"sha256": sha, "role": r["role"], "mime_type": _CUT_MIME.get(r["role"]), "synthetic": bool(r["synthetic"])} if r else None
 
 
 def translated(src: dict[str, Any], words: dict[str, str], language: str) -> dict[str, Any]:
@@ -222,18 +247,100 @@ class DerivedVersions(PieceStore):
             self._write(conn, p, it, "short", src["language"], sha, plan, bad)
             return self._view(conn, p, it)
 
+    # ---- the Short out of the film itself -----------------------------------------------------------------------------------
+    def cut_film(self, p: Principal, content_id: str, derived_id: str, revision: int, *, correlation_id: str = "derived") -> dict[str, Any]:
+        """Cut the planned Short out of the stored film. Nothing is ordered. The file is a new revision of the plan with its own checks."""
+        from brain_nexus.media import media_jobs as mj
+        from brain_nexus.media.creative import film_cut as FC
+        from brain_nexus.media.render import engine, remote
+        from brain_nexus.media.render.pipelines import RenderContext
+
+        it = self.acts(p, content_id)
+        with self.db.scoped(it.tid, it.brand) as conn:
+            r = self._draft(conn, it, derived_id, revision)
+            sha, src, _ = self._now(conn, it)
+            if r["kind"] != "short":
+                raise ContentError(409, "FORMAT_NOT_POSSIBLE", "Only a planned Short is cut out of the film.")
+            if r["piece_sha256"] != sha:
+                raise ContentError(409, "CONTENT_CHANGED", OUTDATED)
+            if r["body"].get("cut"):
+                raise ContentError(409, "NOTHING_CHANGED", "It is cut already. Change the points first.")
+            try:
+                cut = self._cut_of(conn, it, src, r["body"])
+            except FC.CutRefused as e:
+                raise ContentError(409, "FORMAT_NOT_POSSIBLE", str(e)) from None
+        # the render takes a while: no record is locked meanwhile
+        try:
+            store = mj.job_store(db=self.db)
+            if store is None:
+                raise ContentError(503, "RENDERER_UNAVAILABLE", "The files of this installation cannot be reached now. Nothing was made.")
+            ctx = RenderContext(store=store, tenant_id=it.tid, brand_id=it.brand, as_of=format_utc(utc_now_ms()), recorded_by=p.actor_id[:120],
+                                correlation_id=correlation_id, db=self.db)
+            made = remote.run_job(ctx, "delivery_transcode", {"asset_sha256": cut.film_sha256, "cut": cut.model_dump(mode="json")}, input_shas=[
+                cut.film_sha256, cut.video_sha256, cut.audio_sha256]) if remote.should_dispatch(ctx) else FC.render(ctx, cut)
+            mj.register_outputs(self.db, store, it.tid, it.brand, [a["asset_sha256"] for a in made["assets"]], actor_id=p.actor_id, actor_human=p.human,
+                                roles=asset_roles.roles_of(made["assets"]), run=str(it.runs[-1]) if it.runs[-1] else None)
+        except FC.CutRefused as e:
+            raise ContentError(409, "FORMAT_NOT_POSSIBLE", str(e)) from None
+        except remote.MediaJobFailed as e:
+            raise ContentError(409 if e.code == "INPUT_INVALID" else 503, "FORMAT_NOT_POSSIBLE" if e.code == "INPUT_INVALID" else "RENDERER_UNAVAILABLE",
+                               str(e.detail)[:300] or "The Short could not be cut. Try again later.") from None
+        except (engine.RenderError, engine.RendererUnavailable, mj.MediaJobUnavailable, MediaStoreError) as e:
+            raise ContentError(503, "RENDERER_UNAVAILABLE", "The film could not be cut now. Nothing was stored; try again later.") from e
+        with self.db.scoped(it.tid, it.brand) as conn:
+            self._draft(conn, it, derived_id, revision)  # nobody changed or decided it meanwhile
+            if self._now(conn, it)[0] != sha:
+                raise ContentError(409, "CONTENT_CHANGED", OUTDATED)
+            body = {**r["body"], "seconds": round(made["duration_ms"] / 1000, 1), "cut": {
+                "files": made["files"], "film_sha256": cut.film_sha256, "windows": made["windows"], "synthetic": made["synthetic"], "checks": made["checks"]}}
+            self._write(conn, p, it, "short", r["language"], sha, body, [c["text"] for c in made["checks"] if not c["ok"]])
+            return self._view(conn, p, it)
+
+    def _draft(self, conn: Connection, it: Piece, derived_id: str, revision: int) -> dict[str, Any]:
+        r = conn.execute(text(f"SELECT {_COLS} FROM content_derived WHERE tenant_id = :t AND brand_id = :b AND content_id = :c AND derived_id = :i ORDER BY revision"
+                              " DESC LIMIT 1 FOR UPDATE"), {"t": it.tid, "b": it.brand, "c": it.cid, "i": uid(derived_id, "version")}).mappings().first()
+        if r is None:
+            raise ContentError(404, "NOT_FOUND", "this version was not found")
+        if r["revision"] != revision:
+            raise ContentError(409, "VERSION_CHANGED", "Somebody changed this version. Open it again.")
+        if r["state"] != "draft":
+            raise ContentError(409, "ALREADY_DECIDED", "Somebody decided this already.")
+        return dict(r)
+
+    @staticmethod
+    def _cut_of(conn: Connection, it: Piece, src: dict[str, Any], body: dict[str, Any]) -> Any:
+        """What is cut: from the record of the render that made exactly the finished film of this version."""
+        from brain_nexus.media.creative import film_cut as FC
+        from brain_nexus.media.rights import DRAFT_WORDING_MARK
+
+        run = CP.run_of_id(conn, it.tid, it.runs[-1])
+        design = next(((s.get("evidence") or {}).get("design") or {} for s in ((run or {}).get("result") or {}).get("stages") or [] if s.get("key") == "video_composition"), {})
+        rep = conn.execute(text(
+            "SELECT q.report->'production' AS production, b.brief->'units' AS units FROM creative_qc_reports q JOIN creative_briefs b ON b.tenant_id = q.tenant_id AND"
+            " b.brand_id = q.brand_id AND b.brief_id = q.brief_id WHERE q.tenant_id = :t AND q.brand_id = :b AND q.report_id = :r"),
+            {"t": it.tid, "b": it.brand, "r": str(design.get("report_id") or "")}).mappings().first()
+        made = (rep["production"] or {}) if rep else {}
+        v = made.get("video") or {}
+        if not v.get("joined_sha256") or not v.get("audio_sha256") or v.get("primary_sha256") not in (design.get("main_sha256") or []):
+            raise FC.CutRefused("The parts of this film are not stored, so nothing can be cut out of it.")
+        if not v.get("srt"):
+            raise FC.CutRefused("This film has no captions, so a Short from it would have none.")
+        windows = FC.plan(v, list(rep["units"] or []), [str(x.get("heading") or "") for x in src["points"]], list(body["points"]))
+        voice = ((v.get("audio") or {}).get("provider_voice") or {}).get("sources") or []
+        marks = conn.execute(text("SELECT coalesce(provenance->'derived_from', '[]'::jsonb) ? :m FROM media_assets WHERE tenant_id = :t AND brand_id = :b AND sha256 = :s"),
+                             {"m": DRAFT_WORDING_MARK, "t": it.tid, "b": it.brand, "s": v["primary_sha256"]}).scalar()
+        return FC.Cut(video_sha256=v["joined_sha256"], audio_sha256=v["audio_sha256"], film_sha256=v["primary_sha256"], windows=windows, fps=int(v["fps"]),
+                      language=str(src["language"]), title=str(src["title"]), notice=str(src.get("notice") or ""), srt=v["srt"],
+                      words=[(str(w[0]), int(w[1]), int(w[2])) for x in voice for w in x.get("words") or []] if v.get("caption_timing") != "estimated_from_text" else [],
+                      comment=v.get("file_comment"), synthetic=bool(made.get("synthetic", True)), marks=[DRAFT_WORDING_MARK] if marks else [],
+                      most_ms=round(float(body["most_seconds"]) * 1000))
+
     def decide(self, p: Principal, content_id: str, derived_id: str, revision: int, accept: bool, note: str) -> dict[str, Any]:
-        """Another person accepts exactly this revision or sends it back. An accepted Short plan becomes one content request."""
+        """Another person accepts exactly this revision or sends it back. An accepted Short plan becomes one content request; a Short that is
+        cut already needs none: its file can be used as an upright version, which has an approval of its own."""
         it = self.acts(p, content_id, TEAM)
         with self.db.scoped(it.tid, it.brand) as conn:
-            r = conn.execute(text(f"SELECT {_COLS} FROM content_derived WHERE tenant_id = :t AND brand_id = :b AND content_id = :c AND derived_id = :i ORDER BY revision"
-                                  " DESC LIMIT 1 FOR UPDATE"), {"t": it.tid, "b": it.brand, "c": it.cid, "i": uid(derived_id, "version")}).mappings().first()
-            if r is None:
-                raise ContentError(404, "NOT_FOUND", "this version was not found")
-            if r["revision"] != revision:
-                raise ContentError(409, "VERSION_CHANGED", "Somebody changed this version. Open it again.")
-            if r["state"] != "draft":
-                raise ContentError(409, "ALREADY_DECIDED", "Somebody decided this already.")
+            r = self._draft(conn, it, derived_id, revision)
             if p.actor_id == r["made_by"] or self.key(conn, it.tid, p) == self._person(conn, it.tid, r["made_by"]):
                 raise ContentError(409, "SECOND_PERSON", "Another person decides about it.")
             sha, src, _ = self._now(conn, it)
@@ -241,7 +348,7 @@ class DerivedVersions(PieceStore):
                 raise ContentError(409, "CONTENT_CHANGED", OUTDATED)
             if accept and r["problems"]:
                 raise ContentError(409, "NOT_FINISHED", "First correct what is listed.")
-            request = self._request(conn, p, it, dict(r), src) if accept and r["kind"] == "short" else None
+            request = self._request(conn, p, it, r, src) if accept and r["kind"] == "short" and not r["body"].get("cut") else None
             conn.execute(text("UPDATE content_derived SET state = :s, decided_by = :by, decided_at = clock_timestamp(), decision_note = :n, request_id = :q WHERE"
                               " tenant_id = :t AND derived_id = :i AND revision = :r"),
                          {"s": "accepted" if accept else "rejected", "by": p.actor_id, "n": note.strip(), "q": request, "t": it.tid, "i": r["derived_id"], "r": revision})
@@ -265,4 +372,4 @@ class DerivedVersions(PieceStore):
         return i
 
 
-__all__ = ["DerivedVersions", "accepted_translation", "check_translation", "lines_of", "numbers", "short_plan", "translated"]
+__all__ = ["DerivedVersions", "accepted_cut", "accepted_translation", "check_translation", "cut_file", "lines_of", "numbers", "short_plan", "translated"]

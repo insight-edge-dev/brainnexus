@@ -262,7 +262,8 @@ function RegistryCard({ reg, name, brandId, tenant, offline, onDone }: { reg: Pr
         {error && <Notice tone="bad">{error}</Notice>}
         {done && (
           <Notice tone="ok">
-            The version was taken back. From the next piece on the AI follows <code>{done.rolled_back_to}</code> again.
+            The version was taken back. From the next piece on the AI follows <code>{done.rolled_back_to}</code> again.{" "}
+            {done.held ? `${done.held} ${done.held === 1 ? "piece" : "pieces"} written with it ${done.held === 1 ? "was" : "were"} approved and not published: held until a person approves again.` : "No approved piece that is not published was written with it."}
           </Notice>
         )}
       </div>
@@ -275,7 +276,7 @@ function RegistryCard({ reg, name, brandId, tenant, offline, onDone }: { reg: Pr
           onConfirm={rollback}
           onCancel={() => setTarget(null)}
         >
-          <p>From the next piece on the AI follows the version before this one again. Pieces already made stay as they are and keep naming the version they were made with. Your name and reason are recorded.</p>
+          <p>From the next piece on the AI follows the version before this one again. A piece written with it that is approved but not published is held and needs a new approval; a published one stays public. Each piece keeps naming the version it was made with. Your name and reason are recorded.</p>
           <div className="field">
             <label htmlFor={reasonId}>Reason (required)</label>
             <input id={reasonId} className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="w21-rollback-reason" />
