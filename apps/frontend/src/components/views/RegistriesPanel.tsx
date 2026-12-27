@@ -161,6 +161,12 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
               <label htmlFor={`${id}-purpose`}>Purpose</label>
               <input id={`${id}-purpose`} className="input" maxLength={200} value={d.purpose} onChange={(e) => set({ purpose: e.target.value })} data-testid="registry-purpose" />
             </div>
+            <label className="field">
+              <span className="row" style={{ gap: "0.4rem" }}>
+                <input type="checkbox" checked={d.pages} onChange={(e) => set({ pages: e.target.checked })} data-testid="registry-consent-pages" /> Visitors also agree that it is counted which registered pages they open in one visit
+              </span>
+              <span className="field-hint">Without this, a website that reports pages is refused. Whether somebody comes back another day is never recorded.</span>
+            </label>
           </>
         )}
         {d.action === "RECORD" && registry === "destination" && (

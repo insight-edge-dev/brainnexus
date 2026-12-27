@@ -569,6 +569,7 @@ export interface ApprovalItem {
   "subject_ref": string;
   "synthetic"?: true;
   "title": string;
+  "urgent_until"?: UtcTimestamp | null;
   "viewer_is_author"?: boolean | null;
   "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
 }
@@ -3972,7 +3973,7 @@ export interface ConversionAck {
   "counted": boolean;
   "duplicate": boolean;
   "event_id": string;
-  "kind": "click" | "qualified" | "conversion" | "reversal" | "opt_out";
+  "kind": "click" | "qualified" | "conversion" | "reversal" | "opt_out" | "page";
   "origin": "known" | "unknown";
   "practice": boolean;
 }
@@ -4016,6 +4017,7 @@ export interface ConversionJourney {
   "job_id": string;
   "journey": string;
   "name": string;
+  "paths": JourneyPath[];
   "piece": string;
   "platform": string;
   "practice": boolean;
@@ -5008,6 +5010,41 @@ export interface DataUseIn {
   "approval_ref"?: string | null;
   "kind": "prompt_context" | "analytics_aggregate" | "client_data_to_provider" | "cross_brand_memory";
   "use_id": string;
+}
+
+export interface DayItem {
+  "conflicts": StepConflict[];
+  "due": string | null;
+  "gaps": string[];
+  "goal": string;
+  "kind": "step" | "goal" | "launch";
+  "metric": string;
+  "owner": string | null;
+  "owner_name": string | null;
+  "ref": string;
+  "state": "open" | "late" | "this_week" | "later" | "stopped";
+  "target": number | null;
+  "title": string;
+  "waits_for": string[];
+}
+
+export interface DayPlan {
+  "day": string;
+  /** how many of its steps were done by the end of that day */
+  "done": number;
+  "items": DayItem[];
+  "kept_at": string;
+  "kept_by": string;
+  "steps": number;
+  "version": number;
+}
+
+export interface DayPlans {
+  "brand_id": string;
+  "days": DayPlan[];
+  /** false: nothing changed since the last one */
+  "kept": boolean | null;
+  "today": string;
 }
 
 export interface Deciding {
@@ -6381,6 +6418,14 @@ export interface FocusedTaskList {
   "synthetic": true;
 }
 
+export interface ForecastIn {
+  "brand_id": string;
+  "reason": string;
+  "strategy_id": string;
+  "tenant_id"?: string | null;
+  "way": "as_planned" | "as_measured" | "later";
+}
+
 export interface FormatCount {
   "count": number;
   "format": string;
@@ -7643,6 +7688,16 @@ export interface JourneyChoices {
   "destinations": string[];
   "pieces": JourneyPiece[];
   "sources": JourneySource[];
+}
+
+export interface JourneyPath {
+  "how": "reported" | "practice";
+  "moves": PageMove[];
+  "pages": PageVisits[];
+  /** pages that too few visits opened to be listed */
+  "rare": number;
+  /** visits that went on to another registered page */
+  "visits": number;
 }
 
 export interface JourneyPiece {
@@ -10736,6 +10791,17 @@ export interface PageLinks {
   "video"?: VideoRef | null;
 }
 
+export interface PageMove {
+  "came_from": string;
+  "page": string;
+  "visits": number;
+}
+
+export interface PageVisits {
+  "page": string;
+  "visits": number;
+}
+
 export interface PaidOffer {
   "by_provider": OfferProvider[];
   "code_needed": boolean;
@@ -11328,6 +11394,14 @@ export interface PlacesWindow {
   "workers": number;
 }
 
+export interface PlanBalance {
+  "far_off": boolean;
+  "measured": number | null;
+  "pieces": number;
+  "unknown": number;
+  "wanted": number | null;
+}
+
 export interface PlanCatalogue {
   "items": PlanCatalogueOut[];
 }
@@ -11370,6 +11444,21 @@ export interface PlanChangePreview {
   "tenant_id": string;
 }
 
+export interface PlanForecast {
+  "came": number;
+  "expected_by_now": number;
+  "first_day": string;
+  "forecast_id": string;
+  "kept_at": string;
+  "kept_by": string;
+  "last_day": string;
+  "over": boolean;
+  "pieces": number;
+  "reason": string;
+  "strategy_version": number;
+  "way": "as_planned" | "as_measured" | "later";
+}
+
 export interface PlanIn {
   "active"?: boolean;
   "description"?: string | null;
@@ -11394,6 +11483,17 @@ export interface PlanList {
   "items": PlanOut[];
 }
 
+export interface PlanMeasure {
+  "branded": number;
+  "days": number;
+  /** for pages without the brand's name */
+  "other": number;
+  "per_week": number | null;
+  "pieces": number;
+  "unknown": number;
+  "why_not": string | null;
+}
+
 export interface PlanOut {
   "active": boolean;
   "description": string | null;
@@ -11410,21 +11510,42 @@ export interface PlanPerson {
   "name": string;
 }
 
-export interface PlanStep {
-  "approved_by": string;
+export interface PlanScenarios {
+  "balance": PlanBalance;
   "brand_id": string;
+  "can_keep": boolean;
+  "first_day": string | null;
+  "forecasts": PlanForecast[];
+  "last_day": string | null;
+  "measured": PlanMeasure;
+  "strategy_id": string | null;
+  "version": number | null;
+  "ways": PlanWay[];
+}
+
+export interface PlanStep {
+  "after": string[];
+  "approved_by": string;
+  "behind": string | null;
+  "brand_id": string;
+  "can_mark": boolean;
   "conflicts": StepConflict[];
+  "done": StepDone | null;
   "due": string;
   "goal": string;
   "metric": string;
   "owner": string;
   "owner_name": string;
+  "question_id": string | null;
   "rank": number;
-  "state": "late" | "this_week" | "later" | "stopped";
+  "ref": string;
+  "state": "late" | "this_week" | "later" | "stopped" | "done";
   "strategy_version": number;
   "target": number | null;
   "tenant_id": string;
   "title": string;
+  /** the steps before it that are not done */
+  "waits_for": string[];
 }
 
 export interface PlanTerms {
@@ -11461,6 +11582,16 @@ export interface PlanVersion {
   "status": "EXAMPLE" | "OWNER_SET";
   "terms": PlanTerms;
   "version": number;
+}
+
+export interface PlanWay {
+  "channels": Rhythm[];
+  "fits": boolean | null;
+  "gives_up": string;
+  "last_day": string;
+  "per_week": number;
+  "pieces": number;
+  "way": "as_planned" | "as_measured" | "later";
 }
 
 export interface PlanWithTerms {
@@ -12577,6 +12708,8 @@ export interface Priorities {
 
 export interface Priority {
   "approved_by": string | null;
+  /** the priority that comes before it by a decision */
+  "behind": string | null;
   "brand_id": string;
   "brand_name": string;
   "client_name": string;
@@ -12590,13 +12723,17 @@ export interface Priority {
   "owner": string | null;
   "owner_name": string | null;
   "property_id": string | null;
+  /** the open question that stands against it */
+  "question_id": string | null;
   "rank": number;
+  "ref": string;
   "state": "open" | "late" | "this_week" | "later" | "stopped";
   "strategy_version": number | null;
   "target": number | null;
   "tenant_id": string;
   "title": string;
   "unit": string | null;
+  "waits_for": string[];
 }
 
 export interface PriorityIn {
@@ -12610,6 +12747,31 @@ export interface PriorityOut {
   "priority": number;
   "priority_name": string;
   "run_id": string;
+}
+
+export interface PriorityQuestion {
+  "brand_id": string;
+  "can": QuestionCan;
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "evidence": string;
+  "first": string;
+  /** which of the two are not on the list any more */
+  "gone": string[];
+  "opened_at": string;
+  "opened_by": string;
+  "outcome": "first" | "second" | "both" | "withdrawn" | null;
+  "question": string;
+  "question_id": string;
+  "reason": string | null;
+  "second": string;
+  "waits_for": string | null;
+}
+
+export interface PriorityQuestions {
+  "can_ask": boolean;
+  "ended": PriorityQuestion[];
+  "open": PriorityQuestion[];
 }
 
 export interface PrivacyRequest {
@@ -14231,6 +14393,25 @@ export interface QueryRow {
   "page"?: string | null;
   "query": string;
   "source": "search_console_export" | "owned_site_audit_export" | "manual" | "synthetic";
+}
+
+export interface QuestionCan {
+  "decide": boolean;
+  "take_back": boolean;
+}
+
+export interface QuestionEndIn {
+  "outcome": "first" | "second" | "both" | "withdrawn";
+  "reason": string;
+  "tenant_id"?: string | null;
+}
+
+export interface QuestionIn {
+  "evidence": string;
+  "first": string;
+  "question": string;
+  "second": string;
+  "tenant_id"?: string | null;
 }
 
 export interface QueueItem {
@@ -17141,6 +17322,7 @@ export interface StatusUpdate {
 }
 
 export interface Step {
+  "after"?: string[];
   "due": string;
   "goal": string;
   "metric": "views" | "impressions" | "reach" | "likes" | "comments" | "shares" | "saves" | "clicks" | "subscribers_gained" | "watch_time_minutes" | "average_view_duration" | "engagement_rate" | "click_through_rate" | "reactions" | "replies";
@@ -17194,6 +17376,13 @@ export interface StepDecision {
   "selected_because": string[];
 }
 
+export interface StepDone {
+  "at": string;
+  "by": string;
+  "evidence": string;
+  "result": number | null;
+}
+
 export interface StepEntry {
   "author_id": string;
   "created_at": string;
@@ -17223,6 +17412,16 @@ export interface StepItem {
   "started_at"?: UtcTimestamp | null;
   "status": string;
   "step": string;
+}
+
+export interface StepMarkIn {
+  "brand_id": string;
+  "done": boolean;
+  /** what shows it, or why it is open again */
+  "evidence": string;
+  "ref": string;
+  "result"?: number | null;
+  "tenant_id"?: string | null;
 }
 
 export interface StepPiece {
@@ -17410,6 +17609,7 @@ export interface Strategy {
   "assumptions"?: string[];
   "audience": string;
   "avoid"?: string[];
+  "branded_share"?: number | null;
   "channels": Rhythm[];
   "goals": string[];
   "kpis"?: Kpi[];

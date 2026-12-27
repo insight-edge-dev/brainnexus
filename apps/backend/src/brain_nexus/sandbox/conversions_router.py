@@ -38,6 +38,7 @@ from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxSer
 MAX_BODY = 4096
 Kind = Literal["click", "qualified", "conversion", "reversal"]
 Report = Literal["click", "qualified", "conversion", "reversal", "opt_out"]
+Kept = Literal["click", "qualified", "conversion", "reversal", "opt_out", "page"]
 How = Literal["reported", "by_hand", "practice"]
 
 
@@ -88,6 +89,27 @@ class UnknownResults(_M):
     items: list[UnknownResult]
 
 
+class PageVisits(_M):
+    page: str
+    visits: int
+
+
+class PageMove(_M):
+    came_from: str
+    page: str
+    visits: int
+
+
+class JourneyPath(_M):
+    """The registered pages that visits opened after the page of the journey, as sums."""
+
+    how: Literal["reported", "practice"]
+    visits: int = Field(description="visits that went on to another registered page")
+    pages: list[PageVisits]
+    moves: list[PageMove]
+    rare: int = Field(description="pages that too few visits opened to be listed")
+
+
 class ConversionJourney(_M):
     journey: str
     name: str
@@ -99,6 +121,7 @@ class ConversionJourney(_M):
     expires_on: str
     practice: bool
     stopped: str | None
+    paths: list[JourneyPath]
     qualified: list[QualifiedVisits]
     figures: list[ConversionFigures]
 
@@ -171,7 +194,7 @@ class ConversionEventBody(_M):
 
 class ConversionAck(_M):
     event_id: str
-    kind: Report
+    kind: Kept
     counted: bool
     duplicate: bool
     practice: bool

@@ -496,6 +496,11 @@ function ConnectedApprovals() {
                                 <span className="cell-sub">
                                   {[item.group && item.group !== "content" ? GROUP[item.group] : null, item.about?.format_label ?? item.about?.workflow, item.about?.status_label, item.brand_id ?? "no brand"].filter(Boolean).join(" · ")}
                                 </span>
+                                {item.decision === "PENDING" && item.urgent_until ? (
+                                  <span className={`badge ${new Date(item.urgent_until) > new Date() ? "badge-warn" : "badge-bad"}`} data-testid="approval-urgent">
+                                    {new Date(item.urgent_until) > new Date() ? `Urgent, true until ${formatUtc(item.urgent_until)}` : `Its news ran out on ${formatUtc(item.urgent_until)}`}
+                                  </span>
+                                ) : null}
                                 <span>{item.about?.media_status ? <MediaBadge of={item.about} /> : <SyntheticLabel />}</span>
                               </span>
                             </span>
