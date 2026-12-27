@@ -28,7 +28,7 @@ from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.authz import Principal
 from brain_nexus.media import media_status
-from brain_nexus.publishing import progress
+from brain_nexus.publishing import active_times, progress
 from brain_nexus.publishing.calendar import CalendarError, check_timezone, clashes, local_to_utc, parse_date, topic_key
 from brain_nexus.publishing.day_limit import in_quiet, zone_of
 from brain_nexus.publishing.engine.service import CLOSED, IN_FLIGHT, EngineError
@@ -258,6 +258,14 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         b = brand_of(p, brand_id)
         chans = [c for c in channels_for_brand(b) if c["planning_scope"] and c["platform"] in WORKFLOW_FOR]
         return {"items": brain.calendar.config(p.scope.tenant_id, b, chans), "synthetic": True}
+
+    @r.get("/active-times", response_model=m.ActiveTimesList)
+    def times(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """When readers come, per channel, and which times a plan proposed now would use."""
+        p = svc.principal(authorization)
+        b = brand_of(p, brand_id)
+        chans = [c for c in channels_for_brand(b) if c["planning_scope"] and c["platform"] in WORKFLOW_FOR]
+        return {"items": active_times.of_channels(svc.db, p.scope.tenant_id, b, brain.calendar.config(p.scope.tenant_id, b, chans))}
 
     # ---- writes -----------------------------------------------------------------------------------
     @r.put("/config/{channel_id}", response_model=m.ChannelConfigItem)

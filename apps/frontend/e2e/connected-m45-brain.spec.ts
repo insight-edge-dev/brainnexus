@@ -155,6 +155,10 @@ test.describe("How the work runs", () => {
     await expect(page.getByTestId("work-row")).toHaveCount(1);
     await expect(page.getByTestId("work-row")).toContainText("1 of 2");
     await expect(page.locator("main")).not.toContainText(/\b[ACW]\d{2,3}\b/); // the reference number is in the details only
+    const wide = page.viewportSize()!;
+    await page.setViewportSize({ width: 820, height: 900 });
+    expect((await page.getByTestId("work-row").locator("th").first().boundingBox())!.width).toBeGreaterThanOrEqual(140); // on a tablet a name is not broken inside its words
+    await page.setViewportSize(wide);
     await page.getByTestId("work-open").click();
     await expect(page.getByTestId("work-steps").locator("li")).toHaveCount(2);
     await expect(page.getByTestId("work-drawer")).toContainText("Reference");

@@ -174,6 +174,33 @@ export interface ActivationPhaseIn {
   "phase": "P0" | "P1" | "P2" | "P3";
 }
 
+export interface ActiveTime {
+  "end": string;
+  "hours": number;
+  "start": string;
+  "visits": number;
+}
+
+export interface ActiveTimes {
+  "basis": "channel" | "platform";
+  "channel_id": string;
+  "days": number;
+  "pieces": number;
+  "plan_slots": string[];
+  "plan_text": string;
+  "platform": string;
+  "since_days": number;
+  "state": "known" | "none" | "too_few";
+  "text": string;
+  "times": ActiveTime[];
+  "timezone": string;
+  "visits": number;
+}
+
+export interface ActiveTimesList {
+  "items": ActiveTimes[];
+}
+
 export interface ActivityEntry {
   "action": string;
   "actor_id": string | null;
@@ -7357,6 +7384,32 @@ export interface InheritedDecision {
   "rollback_tested"?: boolean | null;
 }
 
+export interface InheritedDecisionItem {
+  /** null: not decided here */
+  "decided_at": string | null;
+  "decision": OwnerDecisionRecord | null;
+  "earlier": OwnerDecisionRecord[];
+  /** its number in the specification, whose text is not part of this software */
+  "item_id": string;
+  "item_sha256": string;
+  "named_at": string | null;
+  /** null: nobody is named */
+  "owner_name": string | null;
+  "recordable": boolean;
+  /** the role the specification makes answerable for the closing of these decisions */
+  "role": string;
+  "set": "inherited" | "founder" | "team";
+  /** fixed: the specification itself settled it */
+  "state": "open" | "decided" | "fixed";
+}
+
+export interface InheritedDecisionList {
+  "items": InheritedDecisionItem[];
+  "not_named": number;
+  "open": number;
+  "total": number;
+}
+
 export interface InsightDecisionIn {
   "brand_id": string;
   "decision"?: "set_aside" | "taken_up_again";
@@ -12250,6 +12303,56 @@ export interface PlaygroundTryHit {
   "version"?: number | null;
 }
 
+export interface Playlist {
+  "about": string;
+  "account_id": string;
+  "active_videos": number;
+  "author_id": string;
+  "created_at": string;
+  "decided_by": string | null;
+  "entry_id": string;
+  "in_force": boolean;
+  "key": string;
+  "practice": boolean;
+  "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
+  "title": string;
+  "videos": PlaylistVideo[];
+}
+
+export interface PlaylistAccount {
+  "account_id": string;
+  "name": string;
+}
+
+export interface PlaylistSuggestion {
+  "account_id": string;
+  "practice": boolean;
+  "title": string;
+  "videos": string[];
+  "why": string;
+}
+
+export interface PlaylistVideo {
+  "account_id": string;
+  "active": boolean;
+  "content_id": string | null;
+  "job_id": string;
+  "link": string | null;
+  "practice": boolean;
+  "title": string;
+  "why_not": string | null;
+}
+
+export interface Playlists {
+  "accounts": PlaylistAccount[];
+  "brand_id": string;
+  "largest": number;
+  "playlists": Playlist[];
+  "smallest": number;
+  "suggestions": PlaylistSuggestion[];
+  "videos": PlaylistVideo[];
+}
+
 export interface PolicyChangeCreate {
   "brand_id": string;
   "kind": "platform_rule" | "license_expiry" | "jurisdiction" | "manual_review";
@@ -13939,6 +14042,7 @@ export interface ProviderErrorList {
 
 export interface ProviderHealth {
   "models": ServedModel[];
+  "plans": ProviderPlan[];
   "runway": ProviderRunway[];
 }
 
@@ -14018,6 +14122,51 @@ export interface ProviderOptionsOut {
 export interface ProviderOptionsUpdate {
   "choice": ProviderOptionsChoice;
   "expected_version": number;
+}
+
+export interface ProviderPlan {
+  "history": ProviderPlanRecord[];
+  "orders_wait": boolean;
+  "plan": string | null;
+  "provider_id": string;
+  /** the plan a test refers to */
+  "record_id": string | null;
+  /** changed: nobody tested the right yet */
+  "state": "not_recorded" | "recorded" | "changed" | "tested" | "refused";
+}
+
+export interface ProviderPlanIn {
+  /** true: the same plan, but its conditions changed */
+  "other_conditions"?: boolean;
+  "person_name": string;
+  /** as the account names it */
+  "plan": string;
+  "proof": string;
+  "provider_id": string;
+}
+
+export interface ProviderPlanRecord {
+  "changed": boolean;
+  "commercial_use": boolean | null;
+  "kind": "plan" | "test";
+  "orders_included": boolean | null;
+  "person_name": string | null;
+  "plan": string | null;
+  "proof": string;
+  "record_id": string;
+  "recorded_at": string;
+  "recorded_by": string;
+  "source": "person" | "provider";
+}
+
+export interface ProviderPlanTestIn {
+  /** the plan allows commercial use of the results */
+  "commercial_use": boolean;
+  /** the plan includes the models and functions we order */
+  "orders_included": boolean;
+  "person_name": string;
+  "proof": string;
+  "record_id": string;
 }
 
 export interface ProviderRight {
@@ -14909,7 +15058,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin" | "playlist";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;

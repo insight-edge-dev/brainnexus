@@ -148,6 +148,7 @@ test("calendar: an entry with files shows what they are", async ({ page }) => {
   };
   await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands }, (c) => {
     if (c.method !== "GET" || !c.path.startsWith("calendar/")) return undefined;
+    if (c.path === "calendar/active-times") return { body: { items: [] } };
     if (c.path === "calendar/entries") return { body: { items: [entry], counts: { planned: 1 }, next_cursor: null, synthetic: true } };
     if (c.path === "calendar/entries/fx-entry-1") return { body: { entry, events: [], schedules: [], synthetic: true } };
     return { body: { items: [{ channel_id: "fx-ch", brand_id: "fx-brand-1", platform: "whatsapp", label: "Fixture channel", posts_per_day: 1, timezone: "UTC", slots: ["09:00"], min_gap_minutes: 60, active: true, version: 1, updated_at: T, synthetic: true }], synthetic: true } };

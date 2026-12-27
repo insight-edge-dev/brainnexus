@@ -1,5 +1,5 @@
 """Mission 45 (PROPOSED): what each piece asks its reader to do, with the counted clicks and results beside it, and how the channels of a brand
-develop. Read only; the entries are written through ``/sandbox/v1/registries``. Nothing is published."""
+develop, and its playlists. Read only; the entries are written through ``/sandbox/v1/registries``. Nothing is published."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 
 from brain_nexus.core.client_read import client_scope
-from brain_nexus.publishing import channel_growth, next_steps, result_origin
+from brain_nexus.publishing import channel_growth, next_steps, playlists, result_origin
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 Purpose = Literal["none", "resource", "comparison", "inquiry", "registration", "follow"]
@@ -191,6 +191,58 @@ class ChannelGrowth(_M):
     invitations: list[Invitation]
 
 
+class PlaylistVideo(_M):
+    job_id: str
+    account_id: str
+    title: str
+    practice: bool
+    active: bool
+    why_not: str | None
+    content_id: str | None
+    link: str | None
+
+
+class PlaylistAccount(_M):
+    account_id: str
+    name: str
+
+
+class Playlist(_M):
+    """``in_force``: approved, and at least two of its videos are still active."""
+
+    key: str
+    entry_id: str
+    status: Literal["ACTIVE", "PENDING_REVIEW", "REJECTED"]
+    author_id: str
+    created_at: str
+    decided_by: str | None
+    title: str
+    about: str
+    account_id: str
+    videos: list[PlaylistVideo]
+    practice: bool
+    active_videos: int
+    in_force: bool
+
+
+class PlaylistSuggestion(_M):
+    account_id: str
+    practice: bool
+    title: str
+    why: str
+    videos: list[str]
+
+
+class Playlists(_M):
+    brand_id: str
+    accounts: list[PlaylistAccount]
+    videos: list[PlaylistVideo]
+    playlists: list[Playlist]
+    suggestions: list[PlaylistSuggestion]
+    smallest: int
+    largest: int
+
+
 def build_growth_router(svc: SandboxService) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1", tags=["growth"], dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
@@ -213,6 +265,11 @@ def build_growth_router(svc: SandboxService) -> APIRouter:
     @r.get("/result-origins", response_model=ResultOrigins)
     def origins(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         return result_origin.view(svc.db, *where(authorization, brand_id))
+
+    @r.get("/playlists", response_model=Playlists)
+    def kept_playlists(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Nothing is read from or made at YouTube."""
+        return playlists.view(svc.db, *where(authorization, brand_id))
 
     @r.get("/channel-growth", response_model=ChannelGrowth)
     def growth(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:

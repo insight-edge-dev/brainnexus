@@ -68,7 +68,7 @@ test.describe("a Super Admin reads a client's pages", () => {
     expect(clientReadHref("/media", scope)).toBe("/media?tenant=a&brand=b");
     expect(withClient("creative/assets?limit=5", scope)).toBe("creative/assets?limit=5&tenant_id=a&brand_id=b");
     expect(withClient("creative/assets?brand_id=other", scope)).toBe("creative/assets?brand_id=b&tenant_id=a");
-    for (const p of ["conversions?start=2026-12-01", "next-steps", "channel-growth", "result-origins"]) expect(withClient(p, scope)).toContain("tenant_id=a&brand_id=b");
+    for (const p of ["conversions?start=2026-12-01", "next-steps", "channel-growth", "result-origins", "playlists"]) expect(withClient(p, scope)).toContain("tenant_id=a&brand_id=b");
     for (const p of ["context", "platform/clients", "mediation/x", "next-steps-of-others", "webhooks/conversions"]) expect(withClient(p, scope)).toBe(p);
     expect(withClient("creative/assets", null)).toBe("creative/assets");
   });
