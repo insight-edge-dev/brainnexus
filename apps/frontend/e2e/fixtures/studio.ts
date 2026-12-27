@@ -66,7 +66,7 @@ export const LIBRARY = {
 export const COLLECTION = { collection_id: "11111111-1111-4111-8111-111111111111", name: "Business presenters", description: "For lessons", status: "active", avatars: 3, voices: 0, clients: ["fx-client-a"], updated_at: T, version: 1 };
 export const RIGHT = {
   right_id: "22222222-2222-4222-8222-222222222222", provider_id: "heygen", kind: "avatar", person_id: "look_own", display_name: "Own Look", custom: true, subject: "Test Person", status: "REQUESTED", in_force: false, uses: ["ads"], languages: ["en"], brands: [], voice_ids: [], consent_ref: "DOC-1",
-  expires_on: "2027-12-31", requested_by: "fx-editor", created_at: T, decided_at: null, decided_by: null, decision_note: null,
+  expires_on: "2027-12-31", requested_by: "fx-editor", created_at: T, decided_at: null, decided_by: null, decision_note: null, may_decide: false, why_not: "ROLE",
 };
 export const studioGets = (): Record<string, unknown> => ({
   "studio/people/filters": FILTERS, "studio/preferences": PREFS, "studio/pronunciations": SAID, "studio/engines": ENGINES, "studio/speech-models": MODELS, "studio/collections": { items: [COLLECTION] }, "studio/rights": { items: [RIGHT] }, "studio/catalogue": CATALOGUE,

@@ -28,6 +28,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import opportunity_engines as OE
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.sandbox.intelligence_collect import (
     FRESH_FACTOR,
@@ -184,7 +185,11 @@ def opportunities(rows: list[Row], now: datetime, window_days: int, own_sources:
             why = f"{len(rs)} third-party items and none from the brand's own channels"
         else:
             why = f"{len(rs)} third-party items vs {own_n} from the brand's own channels"
+        gates = OE.market_gates(len(rs), age_days, window_days)
         out.append({"topic": tp, "label": topic_label(tp), "score": score, "components": comp,
+                    "engine": "content_gaps" if comp["gap"] else "competitors" if comps else "general_interest",
+                    "confidence": round(0.7 * min(1.0, len(rs) / 8) + 0.3 * min(1.0, len(comps) / 3), 2),
+                    "gates": [g.model_dump() for g in gates], "decision": OE.decide(gates),
                     "external_count": len(rs), "own_count": own_n, "competitors": comps[:10],
                     "evidence_item_ids": [r.item_id for r in sorted(rs, key=lambda r: r.at, reverse=True)][:10],
                     "latest_published_at": format_utc(newest), "rationale": why,

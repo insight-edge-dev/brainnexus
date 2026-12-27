@@ -31,6 +31,7 @@ from brain_nexus.core.clients import ClientError, operator_tenant, require_clien
 from brain_nexus.core.taxonomy import LABEL, TaxonomyStore, brand_principal, db_message
 from brain_nexus.memory import search, semantic
 from brain_nexus.sandbox.models import ErrorBody
+from brain_nexus.sandbox.second_person import SecondPerson
 from brain_nexus.sandbox.service import SandboxError
 
 STANDARD_ERRORS: dict[int | str, dict[str, Any]] = {
@@ -877,7 +878,7 @@ class LearningChangeControl(_Out):
     label: str
 
 
-class LearningProposalOut(_Out):
+class LearningProposalOut(_Out, SecondPerson):
     proposal_id: str
     tenant_id: str
     scope_level: str
