@@ -314,6 +314,8 @@ class PublishingEngine:
         with self.db.scoped(tenant, brand) as conn:
             if (unknown := destinations.unregistered(conn, tenant, brand, destinations.links(content), acct["property_id"])):
                 raise EngineError(409, destinations.NOT_REGISTERED, destinations.sentence(unknown), {"links": unknown})
+            if destinations.no_links(conn, tenant, brand, platform, destinations.links(content)):
+                raise EngineError(409, destinations.NO_LINKS, destinations.NO_LINKS_TEXT)
             if (bad := self._material(conn, {"tenant_id": tenant, "brand_id": brand, "platform": platform, "approval_id": aid,
                                              "asset_sha256": asset_sha256, "content": content})):
                 raise EngineError(409, *bad)
@@ -589,8 +591,8 @@ class PublishingEngine:
             job = self._job(conn, tenant, job_id, lock=True)
             if job["state"] not in EXECUTABLE:
                 raise EngineError(409, "CONCURRENT_UPDATE", "publication job changed; reload")
-            if blocked is None and day_limit.day_full(conn, self._request(dp, job, gate_key)):
-                blocked = day_limit.DAY_FULL  # said here without using up an attempt; the gate decides
+            if blocked is None:
+                blocked = day_limit.not_now(conn, self._request(dp, job, gate_key))  # said here without using up an attempt; the gate decides
             if blocked:
                 out = self._set(conn, job, p.actor_id, "HELD", blocked, "held")
                 return job_view({k: v for k, v in out.items() if k != "tenant_id"})

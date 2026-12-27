@@ -19,7 +19,7 @@ from brain_nexus.core.contracts import format_utc
 WHAT = {
     "running": ("Work running now", "automated runs that are being made at this moment", "/operations", False),
     "waiting": ("Work waiting", "automated runs that wait for a free place or for their brand", "/platform/guardian/queue", False),
-    "agents": ("Agent teams at work", "planned pieces whose agents are working at this moment", "/operations", False),
+    "agents": ("Agent teams at work", "planned pieces whose agents work now, with news from the last hour", "/operations", False),
     "schedules": ("Schedules on", "times at which an active automation starts by itself", "/automations", False),
     "requests": ("Wishes of clients", "content clients asked for and nobody has answered yet", "/content/requests", True),
     "stopped": ("Failed or on hold", "pieces that do not go on by themselves", "/content?status=failed&status=held", True),
@@ -35,7 +35,8 @@ WHAT = {
 ONE = {
     "running": "SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND status='running'",
     "waiting": "SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND status='queued'",
-    "agents": "SELECT count(*) FROM brain_executions WHERE tenant_id=:t AND status='RUNNING'",
+    "agents": "SELECT count(*) FROM brain_executions WHERE tenant_id=:t AND status='RUNNING' AND updated_at >"
+              " now() - interval '1 hour'",
     "schedules": "SELECT count(*) FROM automation_schedules s JOIN automations a ON a.tenant_id=s.tenant_id AND a.automation_id="
                  "s.automation_id WHERE s.tenant_id=:t AND s.status='active' AND a.status='active'",
     "requests": "SELECT count(*) FROM client_content_requests WHERE tenant_id=:t AND state='SUBMITTED'",

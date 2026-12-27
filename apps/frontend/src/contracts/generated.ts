@@ -9895,6 +9895,8 @@ export interface PaidPiece {
   "property_id"?: string | null;
   "slot_local"?: string | null;
   "studio"?: StudioRun | null;
+  /** a WhatsApp update of words only: no picture is ordered */
+  "text_only"?: boolean;
   "topic"?: string | null;
 }
 
@@ -9913,6 +9915,8 @@ export interface PaidStartBody {
   "property_id"?: string | null;
   "slot_local"?: string | null;
   "studio"?: StudioRun | null;
+  /** a WhatsApp update of words only: no picture is ordered */
+  "text_only"?: boolean;
   "topic"?: string | null;
 }
 
@@ -11681,6 +11685,7 @@ export interface ProductionRunCreate {
   "property_id"?: string | null;
   "slot_local"?: string | null;
   "studio"?: StudioRun | null;
+  "text_only"?: boolean;
   "topic"?: string;
   "topic_source"?: "requested" | "knowledge";
   "wishes"?: string | null;

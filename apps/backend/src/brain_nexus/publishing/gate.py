@@ -201,6 +201,8 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, dev.OUTPUT_CODE)  # Mission 44 (PROPOSED ADR-0072): test material
         if destinations.unregistered(conn, p.scope.tenant_id, req.route.scope.brand_id, req.destinations, s.property_id):
             return PublishOutcome(Decision.DENY, destinations.NOT_REGISTERED)  # Mission 45: a link leads to a registered page
+        if destinations.no_links(conn, p.scope.tenant_id, req.route.scope.brand_id, platform, req.destinations):
+            return PublishOutcome(Decision.DENY, destinations.NO_LINKS)  # T049: the approved rule of the platform
         # Mission 45 (T25, T26): a link that does not work, or a dependency that ran out, holds this publication only.
         if (why := stop.publish_refusal(conn, p.scope.tenant_id, req.route.scope.brand_id, platform, req.idempotency_key,
                                         req.asset_sha256)):
@@ -229,8 +231,8 @@ class PublishGate:
                 return PublishOutcome(Decision.DENY, why)
             # Live/paid OFF globally and no live adapter exists: every real publish is denied.
             return PublishOutcome(Decision.DENY, "LIVE_PUBLISHING_OFF")
-        if day_limit.day_full(conn, req):
-            return PublishOutcome(Decision.HOLD, day_limit.DAY_FULL)  # Mission 45: another day it may go
+        if (wait := day_limit.not_now(conn, req)):
+            return PublishOutcome(Decision.HOLD, wait)  # Mission 45: later it may go
         return PublishOutcome(Decision.ALLOW, RESERVED)
 
     def recheck(self, p: Principal, req: PublishRequest) -> PublishOutcome | None:
@@ -337,8 +339,8 @@ class PublishGate:
         # Mission 45: on a server something goes live only from a build that named people cleared for this place.
         if (why := live_refusal(conn, self.settings.env, s.tenant_id, s.brand_id, s.property_id, req.route.platform)):
             return PublishOutcome(Decision.DENY, why)
-        if day_limit.day_full(conn, req):
-            return PublishOutcome(Decision.HOLD, day_limit.DAY_FULL)
+        if (wait := day_limit.not_now(conn, req)):
+            return PublishOutcome(Decision.HOLD, wait)
         from brain_nexus.media import media_status
 
         if (why := media_status.publication_refusal(conn, s.tenant_id, s.brand_id, req.asset_sha256, req.approval_id)):

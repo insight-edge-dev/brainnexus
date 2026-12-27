@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from brain_nexus.media.creative import html as H
 from brain_nexus.media.creative import language as lang
 from brain_nexus.media.creative import logo as LG
+from brain_nexus.media.creative import objects as OB
 from brain_nexus.media.creative import photo as PH
 from brain_nexus.media.creative.direct import FACE, Shot
 from brain_nexus.media.creative.html import PageSpec, _aspect, _box, _chart, _est_lines, _px, _t, _u
@@ -77,11 +78,22 @@ def quiet_rows(s: PageSpec, text: str, w: float, px: float = FINE, weight: int =
 
 def notice_w(s: PageSpec, w: float) -> float:
     """The required notice stands in two or three lines, not in one long one that nobody reads."""
-    return w * (0.74 if s.language == "hi" else 0.9)
+    return w if _beside_thing(s) else w * (0.74 if s.language == "hi" else 0.9)
+
+
+def _beside_thing(s: PageSpec) -> bool:
+    """A tall page with a drawn object: the object stands at the right, down into the platform's own area, and the fine
+    print is a narrow column at its left."""
+    return bool(s.thing) and s.height > s.width * 1.5
+
+
+def quiet_w(s: PageSpec, w: float) -> float:
+    return min(w, 400 * _u(s)) if _beside_thing(s) else w
 
 
 def quiet_h(s: PageSpec, w: float) -> float:
     """Height of the fine print of one shot."""
+    w = quiet_w(s, w)
     u, lh, px = _u(s), 1.5 if s.language == "hi" else FINE_LH, H.notice_px(s)
     first = "  ".join(x for x in (s.badge, s.counter) if x)
     beside, sign = _brand_beside(s, w), _brand_room(s)[1] / u
@@ -98,7 +110,13 @@ def _signs(s: PageSpec) -> bool:
 def _brand_room(s: PageSpec) -> tuple[float, float]:
     """The place of the logo, or of the written name, in the fine print."""
     u = _u(s)
-    return LG.room(s.logos, BRAND * u, s.width * 0.3) if s.logos else (set_w(s, s.brand_name, BRAND * u, 720) + 21 * u, BRAND * 1.2 * u)
+    if s.logos:
+        return LG.room(s.logos, BRAND * u, s.width * 0.3)
+    wide = set_w(s, s.brand_name, BRAND * u, 720)
+    if _beside_thing(s):  # a long name breaks in the narrow column beside the object instead of running into it
+        room = quiet_w(s, float(s.width)) - 21 * u
+        return min(wide, room) + 21 * u, set_rows(s, s.brand_name, BRAND * u, room, 720) * BRAND * 1.2 * u
+    return wide + 21 * u, BRAND * 1.2 * u
 
 
 def _logo(s: PageSpec, ink: str, px: float, most: float) -> str:
@@ -252,24 +270,26 @@ def quiet(s: PageSpec, a: Area, ink: str) -> str:
         return f'<div data-layer="furniture" data-el="{el}" data-text="1" style="{css}">{H.E(text)}</div>' if text else ""
     first = line("badge", s.badge, "font-weight:680") + line("counter", s.counter)
     mark = _brand(s, ink) if _signs(s) else ""  # in one flow with the notice, so that the two can never meet
-    if mark and _brand_beside(s, a.w):
+    w = quiet_w(s, a.w)
+    if mark and _brand_beside(s, w):
         first, mark = first + mark, ""
-    return (f'<div class="shquiet" data-layer="furniture" style="{_box(a.x, a.quiet_y, a.w, a.quiet_h)}{st}">'
+    return (f'<div class="shquiet" data-layer="furniture" style="{_box(a.x, a.quiet_y, w, a.quiet_h)}{st}">'
             + (f'<div class="shrow">{mark}</div>' if mark else "")
             + (f'<div class="shrow" style="gap:{_px(18 * _u(s))}">{first}</div>' if first else "")
-            + line("disclaimer", s.disclaimer, f"font-size:{_px(H.notice_px(s) * _u(s))};max-width:{_px(notice_w(s, a.w))}")
+            + line("disclaimer", s.disclaimer, f"font-size:{_px(H.notice_px(s) * _u(s))};max-width:{_px(notice_w(s, w))}")
             + line("source", s.quiet_note) + "</div>")
 
 
 def _brand(s: PageSpec, ink: str) -> str:
     """The brand's logo or its own name, small, at the same place on every page: at the right end of the first row of the fine print."""
     u = _u(s)
+    side = "" if _beside_thing(s) else "margin-left:auto;"
     if s.logos:
-        return f'<div data-layer="furniture" style="margin-left:auto">{_logo(s, ink, BRAND * u, s.width * 0.3)}</div>'
-    return (f'<div data-layer="furniture" style="margin-left:auto;display:flex;align-items:center;gap:{_px(12 * u)}">'
+        return f'<div data-layer="furniture" style="{side}">{_logo(s, ink, BRAND * u, s.width * 0.3)}</div>'
+    return (f'<div data-layer="furniture" style="{side}display:flex;align-items:center;gap:{_px(12 * u)}">'
             f'<span style="width:{_px(9 * u)};height:{_px(30 * u)};background:var(--accent);border-radius:{_px(3 * u)}"></span>'
-            + _t("brand", "small", s.brand_name, layer="furniture", fit=False, max_lines=1,
-                 style=f"font-size:{_px(BRAND * u)};font-weight:720;letter-spacing:0;line-height:1.2;white-space:nowrap") + "</div>")
+            + _t("brand", "small", s.brand_name, layer="furniture", fit=False, max_lines=3 if _beside_thing(s) else 1,
+                 style=f"font-size:{_px(BRAND * u)};font-weight:720;letter-spacing:0;line-height:1.2" + ("" if _beside_thing(s) else ";white-space:nowrap")) + "</div>")
 
 
 # ---- photographs --------------------------------------------------------------------------------------------------
@@ -485,24 +505,73 @@ H_FRAMED = 0.46  # the share of a tall frame a wide clip fills
 
 
 # ---- on the brand's colours ---------------------------------------------------------------------------------------
-def _field(s: PageSpec, colour: str, ink: str, inner: str, extra: str = "", *, tone: int | None = None) -> str:
+def _field(s: PageSpec, colour: str, ink: str, inner: str, extra: str = "", *, tone: int | None = None, stand: OB.Place | None = None) -> str:
     hot = ensure_contrast(s.palette.accent if luminance(colour) > 0.3 else mix(s.palette.accent, "#FFFFFF", 0.12), colour, 4.0)[0]
     on = "#0B0F14" if luminance(hot) > 0.2 else WHITE
-    back = _backing(s, tone) if tone is not None and s.environ is not None else (
+    back = _backing(s, tone, stand) if tone is not None and s.environ is not None else (
         f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;background:{colour}"></div>')
     return (f'{back}{extra}'
             f'<div style="--ink:{ink};--display:{ink};--ink-muted:{ink};--accent:{hot};--on-accent:{on}">{inner}</div>')
 
 
-def _backing(s: PageSpec, tone: int) -> str:
-    """What stands behind words and diagrams: the category's drawn environment, else the plain brand colour."""
+def stand(s: PageSpec, a: Area, *, under: bool = False, near: bool | None = None) -> OB.Place | None:
+    """Where the scene's object stands: large in the lower right of a tall page, from under the words down to where the
+    platform puts its own buttons; at the right of a wide one. ``under``: below a diagram or a list, so smaller.
+    ``near``: from closer."""
+    if not s.thing or s.environ is None:
+        return None
+    u, W, H_ = _u(s), float(s.width), float(s.height)
+    near = (s.near if near is None else near) and not under
+    if _beside_thing(s):
+        spoken = a.quiet_y - a.low > 90 * u  # captions stand there: the object begins below them
+        top = a.quiet_y - 10 * u if spoken else a.low + 6 * u if under else H_ * 0.575
+        return OB.fit(s.thing, a.x + quiet_w(s, a.w) + 14 * u, W - 18 * u, top, H_ * 0.93, page_h=H_, near=near)
+    if under:
+        return None
+    if _aspect(s) == "16:9":
+        return OB.fit(s.thing, W * 0.6, W - 40 * u, a.y, a.low, page_h=H_, near=near)
+    top = a.low - 20 * u - min(H_ * 0.34, (a.low - a.y) * 0.45)  # the words keep more than half of the height
+    return OB.fit(s.thing, W * 0.42, W - 30 * u, top, a.low - 20 * u, page_h=a.low, near=False)
+
+
+def _above(s: PageSpec, a: Area, at: OB.Place | None) -> Area:
+    """The room of the words of a page whose object stands at ``at``."""
+    if at is None or _aspect(s) == "16:9":
+        return a
+    return replace(a, low=min(a.low, at.top - 14 * _u(s)))
+
+
+def _beside(s: PageSpec, a: Area, at: OB.Place | None, share: float) -> float:
+    """The width of the words on a wide page: with an object at the right they keep to the left half."""
+    if _aspect(s) != "16:9":
+        return a.w
+    return a.w * (min(share, 0.54) if at is not None else share)
+
+
+def _backing(s: PageSpec, tone: int, at: OB.Place | None = None) -> str:
+    """What stands behind words and diagrams: the category's drawn environment, else the plain brand colour; in it the
+    object of the scene."""
     colour = _colours(s, tone)[0]
     drawn = s.environ(s.width, s.height, tone % 2 == 0, tone) if s.environ is not None else ""
     top = 0.94 if tone % 2 == 0 else 0.84  # a light place stays visible under its tint
+    if at is not None:
+        top -= 0.14  # the object carries the page, the place may show more of itself
     wash = (f'<div style="position:absolute;inset:0;background:linear-gradient(160deg,{_rgb(colour, top)} 0%,{_rgb(colour, top - 0.14)} 55%,'
             f'{_rgb(colour, top - 0.34)} 100%)"></div>') if drawn and tone % 4 >= 2 else ""
     return (f'<div data-layer="background" data-el="field" style="position:absolute;inset:0;overflow:hidden;background:{colour}">'
-            f'{drawn}{wash}</div>')
+            f'{drawn}{wash}{_object(s, colour, at)}</div>')
+
+
+def _object(s: PageSpec, colour: str, at: OB.Place | None) -> str:
+    if at is None:
+        return ""
+    clear = ""
+    if _beside_thing(s) and s.area is not None:  # behind the fine print the field stays quiet
+        a = s.area
+        w, h = a.x + quiet_w(s, a.w), a.quiet_h
+        clear = (f'<div style="{_box(-w * 0.7, a.quiet_y - h, w * 2.2, h * 3)}position:absolute;background:radial-gradient(closest-side,'
+                 f'{_rgb(colour, 0.7)} 0%,{_rgb(colour, 0.5)} 55%,{_rgb(colour, 0)} 100%)"></div>')
+    return clear + OB.svg(s.thing, s.palette, s.width, s.height, at, field=colour)
 
 
 def _melt(s: PageSpec, y: float) -> str:
@@ -540,7 +609,7 @@ def diagram(s: PageSpec, a: Area, sh: Shot) -> str:
         words = _col(a.x, a.y, tw, a.low - a.y, _display(s, "headline", sh.head, px, lines=6, highlight=sh.highlight, tight=0.98), just="center", gap=0)
         x, w, y = a.x + tw + 50 * u, a.w - tw - 50 * u, a.y + 20 * u
     chart = _chart(s, x, y, w, a.low - 18 * u - y)
-    return _field(s, colour, ink, words + quiet(s, a, ink), tone=tone) + f'<div class="push">{chart}</div>'
+    return _field(s, colour, ink, words + quiet(s, a, ink), tone=tone, stand=stand(s, a, under=True)) + f'<div class="push">{chart}</div>'
 
 
 def _field_no(s: PageSpec, n: int) -> int:
@@ -593,14 +662,20 @@ def _signed(s: PageSpec, ink: str) -> str:
                  style=f"color:{ink};font-size:{_px(54 * u)};font-weight:740;letter-spacing:-0.01em;line-height:1.1") + "</div>")
 
 
+LONG_LINE_S = 2.8  # a page with three words or fewer that is shown for longer than this moves twice
 UNDERLINED = ("type", "myth", "item")  # pages whose line is underlined once it has been read
 
 
 def _stroke(s: PageSpec, steps: int) -> str:
-    """The stroke under a finished line: the page's last part."""
+    """The stroke under a finished line: the page's last part. A line of three words that is shown for long gets it in
+    two parts, so that the page never waits."""
     u = _u(s)
-    return (f'<div data-layer="surface" data-el="stroke" data-step="{steps + 1}" style="width:{_px(260 * u)};height:{_px(14 * u)};'
-            f'background:var(--accent)"></div>')
+    one = (f'<div data-layer="surface" data-el="stroke" data-step="{steps + 1}" style="width:{_px(260 * u)};height:{_px(14 * u)};'
+           f'background:var(--accent)"></div>')
+    if steps or s.shot is None or s.shot.seconds <= LONG_LINE_S:
+        return one
+    return (f'<div style="display:flex;gap:{_px(14 * u)}">{one}<div data-layer="surface" data-el="stroke_2" data-step="2" style="width:{_px(120 * u)};'
+            f'height:{_px(14 * u)};background:var(--accent)"></div></div>')
 
 
 def type_steps(line: str) -> int:
@@ -614,7 +689,8 @@ def note(s: PageSpec, a: Area, sh: Shot) -> str:
     tone = _field_no(s, sh.tone)
     colour, ink = _colours(s, tone)
     wide = _aspect(s) == "16:9"
-    tw = a.w * (0.8 if wide else 1.0)
+    at, whole = stand(s, a), a
+    a, tw = _above(s, a, at), _beside(s, a, at, 0.8)
     d, gap = 108 * u, 28 * u
     size = min(56.0, max(40.0, 56 * (tw - d - gap) / max(1.0, set_w(s, sh.label, 56 * u, 720) * SLACK)))
     rows = min(2, set_rows(s, sh.label, size * u, (tw - d - gap) / SLACK, 720))
@@ -631,7 +707,7 @@ def note(s: PageSpec, a: Area, sh: Shot) -> str:
     n = type_steps(sh.head)
     words = _col(a.x, y1, tw, h, _display(s, "body", sh.head, px, lines=8 if not wide else 5, highlight=sh.highlight, steps=n, tight=1.02)
                  + _stroke(s, n), just="center", gap=40 * u)
-    return _field(s, colour, ink, badge + name + rule + words + quiet(s, a, ink), "" if s.environ is not None else _sweep(s, ink, sh.tone + sh.n), tone=tone)
+    return _field(s, colour, ink, badge + name + rule + words + quiet(s, whole, ink), "" if s.environ is not None else _sweep(s, ink, sh.tone + sh.n), tone=tone, stand=at)
 
 
 def low(s: PageSpec, a: Area, sh: Shot) -> str:
@@ -641,14 +717,17 @@ def low(s: PageSpec, a: Area, sh: Shot) -> str:
     colour, ink = _colours(s, tone)
     wide = _aspect(s) == "16:9"
     bar, gap = 14 * u, 40 * u
-    tw = a.w * (0.7 if wide else 1.0) - bar - gap
+    tw = _beside(s, a, stand(s, a), 0.7) - bar - gap
     px = _largest(s, sh.head, tw, (a.low - a.y) * (0.7 if wide else 0.56), most=132 if not wide else 112, least=64, lines=6 if not wide else 4, tight=1.02)
     h = head_rows(s, sh.head, px * u, tw) * px * u * _lead(s, 1.02) * 1.05 + 20 * u
     y = a.low - 60 * u - h
     words = _col(a.x + bar + gap, y, tw, h, _display(s, "body", sh.head, px, lines=7 if not wide else 5, highlight=sh.highlight, steps=type_steps(sh.head), tight=1.02),
                  just="center", gap=0)
+    at = stand(s, a, near=False)
+    if at is not None and not wide:  # the open place above the words holds the object
+        at = OB.fit(s.thing, a.x + a.w * 0.3, a.x + a.w, a.y, y - 50 * u, page_h=float(s.height)) if y - 50 * u - a.y > 260 * u else None
     line = f'<div data-layer="surface" data-el="bar" style="{_box(a.x, y, bar, h)}position:absolute;background:var(--accent)"></div>'
-    return _field(s, colour, ink, line + words + quiet(s, a, ink), "" if s.environ is not None else _sweep(s, ink, 3), tone=tone)
+    return _field(s, colour, ink, line + words + quiet(s, a, ink), "" if s.environ is not None else _sweep(s, ink, 3), tone=tone, stand=at)
 
 
 def type_(s: PageSpec, a: Area, sh: Shot) -> str:
@@ -660,8 +739,9 @@ def type_(s: PageSpec, a: Area, sh: Shot) -> str:
     tone = _field_no(s, sh.tone)
     colour, ink = _colours(s, tone)
     wide = _aspect(s) == "16:9"
+    at, whole = stand(s, a), a
+    a, tw = _above(s, a, at), _beside(s, a, at, 0.8)
     h = a.low - a.y - 40 * u
-    tw = a.w * (0.8 if wide else 1.0)
     tag = lang.label(s.language, sh.kind) if sh.kind in ("myth", "fact") else ""
     px = _largest(s, sh.head, tw, h * 0.86, most=190 if not wide else 168, least=72, lines=7 if not wide else 4, tight=0.98)
     el = sh.kind if sh.kind in ("myth", "fact") else "body" if sh.head != s.headline else "headline"
@@ -670,15 +750,16 @@ def type_(s: PageSpec, a: Area, sh: Shot) -> str:
         s, el, sh.head, px, lines=8 if not wide else 5, highlight=sh.highlight, steps=n, tight=0.98) + _stroke(s, n if len(sh.head.split()) > 3 else 0)
         + (_signed(s, ink) if s.brand_card and (s.brand_name or s.logos) else ""),
                  just="center", gap=40 * u)
-    return _field(s, colour, ink, inner + quiet(s, a, ink), "" if s.environ is not None else _sweep(s, ink, sh.tone + len(sh.head)), tone=tone)
+    return _field(s, colour, ink, inner + quiet(s, whole, ink), "" if s.environ is not None else _sweep(s, ink, sh.tone + len(sh.head)), tone=tone, stand=at)
 
 
 def item(s: PageSpec, a: Area, sh: Shot) -> str:
     """One point of a list: its number and its words, on the photograph and on the brand colour in turn."""
     u = _u(s)
     wide = _aspect(s) == "16:9"
-    tw = a.w * (0.62 if wide else 1.0)
     on_photo = s.image is not None and sh.tone % 2 == 1
+    at, whole = None if on_photo else stand(s, a), a
+    a, tw = _above(s, a, at), _beside(s, a, at, 0.62)
     most = 150 if not wide else 128
     px = _largest(s, sh.head, tw, (a.low - a.y) * 0.5, most=most, least=64, lines=4, tight=0.98)
     need = head_rows(s, sh.head, px * u, tw) * px * u * _lead(s, 0.98) * 1.05
@@ -699,13 +780,14 @@ def item(s: PageSpec, a: Area, sh: Shot) -> str:
         return art + shade + _on_dark(s, words, tones, k) + quiet(s, a, WHITE)
     tone = _field_no(s, sh.tone // 2)
     colour, ink = _colours(s, tone)
-    return _field(s, colour, ink, words + quiet(s, a, ink), "" if s.environ is not None else _sweep(s, ink, sh.n), tone=tone)
+    return _field(s, colour, ink, words + quiet(s, whole, ink), "" if s.environ is not None else _sweep(s, ink, sh.n), tone=tone, stand=at)
 
 
 def list_(s: PageSpec, a: Area, sh: Shot) -> str:
     """Every point on one page, large; each arrives when it is said."""
     u = _u(s)
-    colour, ink = _colours(s, _field_no(s, 0))
+    tone = _field_no(s, 0)
+    colour, ink = _colours(s, tone)
     wide = _aspect(s) == "16:9"
     n = len(sh.lines)
     gap, num = 30 * u, 110 * u
@@ -734,7 +816,7 @@ def list_(s: PageSpec, a: Area, sh: Shot) -> str:
                          f"{_lead(s, 1.04)};letter-spacing:{'0' if s.language == 'hi' else '-0.02em'};font-weight:760") + "</div>")
     inner = "".join(_col(a.x + c * (w + between), a.y + 20 * u, w, room, "".join(rows[c * split:(c + 1) * split]),
                          just="flex-start" if cols == 2 else "center", gap=0, el="text" if c == 0 else "text_2") for c in range(cols))
-    return _field(s, colour, ink, inner + quiet(s, a, ink), _sweep(s, ink, n))
+    return _field(s, colour, ink, inner + quiet(s, a, ink), "" if s.environ is not None else _sweep(s, ink, n), tone=tone, stand=stand(s, a, under=True))
 
 
 def figure(s: PageSpec, a: Area, sh: Shot) -> str:

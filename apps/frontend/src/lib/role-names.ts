@@ -15,6 +15,7 @@ const ROLE: Record<string, string> = {
   account_owner: "Account owner",
   viewer: "Viewer",
   client_viewer: "Read-only",
+  platform_client_reader: "Reader of this client",
   founder: "Founder",
   automation_runner: "Automation service",
 };

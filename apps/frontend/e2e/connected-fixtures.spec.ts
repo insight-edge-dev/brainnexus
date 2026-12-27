@@ -133,7 +133,9 @@ test.describe("absent backend fields are 'not reported', never a policy-looking 
     await expect(page.getByTestId("paid-usage")).toHaveText("OFF");
     await expect(page.getByTestId("real-calls")).toHaveText("ALL DENIED");
     await expect(page.getByTestId("kpi-spend-cap")).toContainText("₹0.00");
-    await expect(page.getByTestId("kpi-real-spend")).toContainText("0");
+    // the practice ledger's zero is never shown as what was really spent (Mission 45: connected-m45-commercial.spec.ts)
+    await expect(page.getByTestId("kpi-real-spend-value")).toHaveText("Not on this page");
+    await expect(page.getByTestId("real-figures")).toContainText("only holds practice figures");
   });
 
   test("health: absent safety flags; watchdog state as reported", async ({ page }) => {

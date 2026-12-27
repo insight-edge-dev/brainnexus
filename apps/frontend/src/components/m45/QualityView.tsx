@@ -14,6 +14,7 @@ import { qualityApi } from "../../lib/passport-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, RoleNote, ScopeBar, useAction, useWorkspaceScope, type Action } from "../m37/common";
 import { SectionGate } from "../m41/common";
+import { NoBrandInScope } from "../m41ld/common";
 import { FeedbackOverview } from "./FeedbackPanel";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 
@@ -49,18 +50,20 @@ function Quality({ mode }: { mode: ApiMode }) {
     <div className="stack" data-testid="quality">
       <ScopeBar scope={scope} />
       <ActionStatus a={a} testId="quality-action" />
-      <SectionGate state={s.state} retry={s.retry} what="Quality" testId="quality-state">
-        {(d) => (
-          <>
-            <RateSection d={d} tenant={tenantParam} a={a} run={run} />
-            <Results d={d} tenant={tenantParam} />
-            <FeedbackOverview mode={mode} brandId={d.brand_id} tenant={tenantParam} />
-            <Rubrics d={d} a={a} run={run} />
-            <Limits d={d} a={a} run={run} />
-            <Examples d={d} a={a} run={run} />
-          </>
-        )}
-      </SectionGate>
+      {settled && !brandId ? <NoBrandInScope scope={scope} testId="quality-no-brand" /> : (
+        <SectionGate state={s.state} retry={s.retry} what="Quality" testId="quality-state">
+          {(d) => (
+            <>
+              <RateSection d={d} tenant={tenantParam} a={a} run={run} />
+              <Results d={d} tenant={tenantParam} />
+              <FeedbackOverview mode={mode} brandId={d.brand_id} tenant={tenantParam} />
+              <Rubrics d={d} a={a} run={run} />
+              <Limits d={d} a={a} run={run} />
+              <Examples d={d} a={a} run={run} />
+            </>
+          )}
+        </SectionGate>
+      )}
     </div>
   );
 }

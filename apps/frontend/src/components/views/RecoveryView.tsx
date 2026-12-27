@@ -9,6 +9,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize, shortId } from "../../lib/format";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -288,7 +289,7 @@ export function RecoveryView({ mode, execution = "", brandId = "" }: { mode: Api
       <div className="stack">
         {offline && <OfflineSampleNotice what="recovery runs" />}
         <BrandSelect id="w24-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
-        <RecoveryForm brandId={brand} start={execution} offline={offline} triggers={c.triggers} actorId={actorId} onDone={runs.refresh} />
+        <OwnRecordsOnly><RecoveryForm brandId={brand} start={execution} offline={offline} triggers={c.triggers} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
         {items.length === 0 ? (
           <EmptyState icon="activity" title="No recovery runs yet" testId="w24-empty">
             Look at a failed run above. A run that still works, or one that is not known, is refused.

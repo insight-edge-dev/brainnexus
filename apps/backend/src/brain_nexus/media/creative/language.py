@@ -26,7 +26,10 @@ HI_MIN, EN_MAX = 0.6, 0.2  # share of Devanagari letters a Hindi text needs / an
 LABELS: dict[str, dict[str, str]] = {
     "en": {"myth": "Myth", "fact": "Fact", "vs": "vs", "myth_or_fact": "Myth or fact?", "recap": "Recap",
            "recap_lead": "To recap: ", "more": "More to remember", "remember": "Points to remember",
-           "check_lead": "Before you start, check: ", "save": "Save this for later.", "year": "Year", "month": "Month",
+           "check_lead": "Before you start, check: ", "save": "Save this for later.",
+           "save_list": "Save this list for the day you need it.", "save_choice": "Send this to someone who has to choose.",
+           "save_team": "Share this with your team.", "save_habit": "Save this and look again in a week.", "save_learn": "Save this for your next session.",
+           "save_pass": "Share this with someone who needs it.", "year": "Year", "month": "Month",
            "ai_badge": "Includes AI-generated media", "ai_presenter": "AI presenter", "ai_avatar": "AI-generated avatar",
            "ai_voice": "AI-generated voice", "ai_voice_visuals": "AI-generated voice and visuals",
            "ai_presenter_voice": "AI-generated presenter and voice",
@@ -38,7 +41,10 @@ LABELS: dict[str, dict[str, str]] = {
            "part": "Part {i} of {n}", "intro": "Introduction", "summary": "Summary"},
     "hi": {"myth": "भ्रम", "fact": "सच", "vs": "या", "myth_or_fact": "भ्रम या सच?", "recap": "मुख्य बातें",
            "recap_lead": "मुख्य बातें: ", "more": "ये भी याद रखें", "remember": "याद रखने की बातें",
-           "check_lead": "शुरू करने से पहले देखें: ", "save": "बाद के लिए सहेज लें।", "year": "वर्ष", "month": "महीना",
+           "check_lead": "शुरू करने से पहले देखें: ", "save": "बाद के लिए सहेज लें।",
+           "save_list": "यह सूची ज़रूरत के दिन के लिए सहेज लें।", "save_choice": "इसे उसे भेजें जिसे चुनना है।",
+           "save_team": "इसे अपनी टीम के साथ साझा करें।", "save_habit": "इसे सहेज लें और एक हफ़्ते बाद फिर देखें।", "save_learn": "इसे अगली पढ़ाई के लिए सहेज लें।",
+           "save_pass": "इसे उसके साथ साझा करें जिसके काम आए।", "year": "वर्ष", "month": "महीना",
            "ai_badge": "AI से बनी सामग्री शामिल", "ai_presenter": "AI प्रस्तुतकर्ता", "ai_avatar": "AI से बना अवतार",
            "ai_voice": "AI से बनी आवाज़", "ai_voice_visuals": "आवाज़ और दृश्य AI से बने",
            "ai_presenter_voice": "प्रस्तुतकर्ता और आवाज़ AI से बने",
@@ -48,6 +54,20 @@ LABELS: dict[str, dict[str, str]] = {
            "tell_ai_voice_visuals": "AI की मदद से बना: इस वीडियो की आवाज़ और चित्र AI से बनाए गए हैं।",
            "tell_ai_presenter_voice": "AI की मदद से बना: इस वीडियो के प्रस्तुतकर्ता और आवाज़ AI से बनाए गए हैं, कोई असली व्यक्ति नहीं।",
            "part": "भाग {i} / {n}", "intro": "परिचय", "summary": "सारांश"}}
+
+# what the viewer can do with a piece, by what the piece is for (the first that fits)
+_NEXT = (("save_list", re.compile(r"\b(check ?list|\blist\b|before (you )?(sign|buy|rent|start)\w*)\b|सूची|जाँच", re.I)),
+         ("save_choice", re.compile(r"\b(compar\w+|choos\w+|choice|versus|vs|which (one|of))\b|तुलना|चुनें|चुनना", re.I)),
+         ("save_team", re.compile(r"\b(teams?|meetings?|colleagues?|office|staff)\b|टीम|बैठक", re.I)),
+         ("save_learn", re.compile(r"\b(exams?|revis\w+|stud(y|ies|ents?)|lessons?|course)\b|परीक्षा|पढ़ाई", re.I)),
+         ("save_habit", re.compile(r"\b(habits?|every (day|evening|morning|week)|routine|daily)\b|आदत|रोज़", re.I)))
+
+
+def next_step(language: Language, topic: str, takeaway: str) -> str:
+    """The soft request at the end, from what the piece is for: a list is saved, a choice is sent on, a team is told."""
+    text = f"{topic} {takeaway}"
+    return label(language, next((k for k, rx in _NEXT if rx.search(text)), "save" if len(text) % 2 else "save_pass"))
+
 
 # promises and calls to trade that are never allowed (the English rules live in ``central_brain.compliance``)
 PROHIBITED_HI = ("गारंटी", "गारंटीड", "पक्का मुनाफ", "पक्का रिटर्न", "पक्का फायद", "निश्चित रिटर्न", "निश्चित मुनाफ",

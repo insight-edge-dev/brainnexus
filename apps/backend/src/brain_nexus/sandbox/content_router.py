@@ -1330,7 +1330,7 @@ def build_content_router(svc: Any) -> APIRouter:
                 o |= provider_hold.other_choices(conn, row)  # T23: a provider was away and a person chose another engine
         o["wishes"] = _asked_for(d, src, said)
         topic = (src["state"] or {}).get("selected_topic") or o.get("topic")
-        keep = ("automation_id", "language", "narration_language", "narration_voice_id", "studio", "design", "wishes")
+        keep = ("automation_id", "language", "narration_language", "narration_voice_id", "studio", "design", "wishes", "text_only")
         mode = {"ai_mode": "real", "ai_scope": "script"} if real else {
             "ai_mode": "deterministic" if o.get("ai_mode") == "deterministic" else "mock",
             **({"max_microcredits": o["max_microcredits"]} if o.get("max_microcredits") and o.get("ai_mode") != "real" else {})}

@@ -9,6 +9,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize } from "../../lib/format";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -319,7 +320,7 @@ export function ArticlesView({ mode }: { mode: ApiMode }) {
             <ItemList testId="w11-not-run" none="None." items={r.not_run_checks.map((c) => `${c.status} ${humanize(c.check)} (${c.capability_id}): ${c.detail}`)} />
           </div>
         </section>
-        <ArticleForm brandId={brand} offline={offline} rules={r} actorId={actorId} onDone={runs.refresh} />
+        <OwnRecordsOnly><ArticleForm brandId={brand} offline={offline} rules={r} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
         {items.length === 0 ? (
           <EmptyState icon="file" title="No article runs yet" testId="w11-empty">
             Request one above. Thin knowledge, a duplicate purpose or an unsupported claim holds the run before any approval is created.

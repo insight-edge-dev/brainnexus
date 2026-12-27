@@ -20,7 +20,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { FlowCanvas } from "../flow/FlowCanvas";
 import { FocusedTasks, ProposedChecks } from "./FocusedTasks";
 import { ConnectedOnly, rememberScope, useWorkspaceScope } from "../m37/common";
-import { LdHeader, LdTabs, LevelBadge, SyntheticMark, ToneBadge } from "../m41ld/common";
+import { LdHeader, LevelBadge, SyntheticMark, ToneBadge } from "../m41ld/common";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
@@ -37,7 +37,6 @@ function Header() {
       area="client"
       title="Central Brain monitor"
       subtitle="Which agents really work, why the Central Brain decided what it did, and the path of one piece of content from its source to what was learned. Everything here is read from stored records."
-      actions={<LdTabs area="client" current="/intelligence/brain" />}
     />
   );
 }
