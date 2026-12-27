@@ -86,6 +86,7 @@ class SourceIn(SkillModel):
     method: str
     authorization: str
     authorization_ref: str | None = None
+    ai_use: str = "unknown"
     permission_revoked: bool = False
     paid: bool = False
     simulate: str = "ok"
@@ -115,7 +116,7 @@ def authorize_source(s: SourceIn) -> SourceRow:
         return SourceRow(source_id=s.source_id, category=s.category, connector_id=s.connector_id, method=s.method,
                          status=status, code=code, reason=reason,  # type: ignore[arg-type]
                          route_to="W04" if route else None,
-                         memory_eligible=status == "AUTHORIZED" and not synthetic, synthetic=synthetic)
+                         memory_eligible=status == "AUTHORIZED" and not synthetic and s.ai_use == "allowed", synthetic=synthetic)
 
     if adm.code == "METHOD_FORBIDDEN":
         return row("REFUSED", adm.code, adm.reason)

@@ -81,7 +81,7 @@ def _file(name, data, **kw):
 
 
 def _feed(c, url, who, body, code=202):
-    return _ok(c.post(url, headers=W.h(who), json=body), code)
+    return _ok(c.post(url, headers=W.h(who), json={"ai_use": "allowed", **body}), code)
 
 
 def _find(db, settings, question, brand=ONE, tenant=A, **kw):

@@ -61,6 +61,17 @@ test("A: files are handed over, read, found, and lead back to their source", asy
   await expect(page.getByTestId("brand-access-done")).toContainText("may use the knowledge of the whole client now", LONG);
   await ask(page, J.a, "When does KORNBLUME open?");
   await expect(page.getByTestId("brand-access")).toHaveCount(0);
+  // nobody said yet that AI may read it: it stays shut, and the page says why; an administrator answers for all at once
+  await expect(page.getByTestId("playground-answer")).not.toContainText("opens at seven");
+  await expect(page.getByTestId("playground-search")).toContainText("nobody said that it may");
+  await page.goto("/intelligence/sources");
+  await expect(page.getByTestId("ai-use-waiting")).toContainText("nobody has said", LONG);
+  await shot(page, "ai-use");
+  await page.getByTestId("ai-use-all").click();
+  await page.getByTestId("ai-use-why").fill("It is our own bakery");
+  await page.getByTestId("ai-use-allow").click();
+  await expect(page.getByTestId("ai-use-last")).toContainText("AI may read this", LONG);
+  await ask(page, J.a, "When does KORNBLUME open?");
   const hit = page.getByTestId("playground-hit").first();
   await expect(hit).toContainText("opens at seven");
   await expect(hit).toContainText("version 1");
@@ -75,6 +86,7 @@ test("G: a new version is used, the history stays, and the first comes back", as
   await as(page, "admin", "/intelligence/feed");
   await page.getByTestId("feed-input").setInputFiles(file("hours-1.txt"));
   await page.getByTestId("feed-file-title").fill("Harbour hours");
+  await page.getByTestId("ai-use-answer").selectOption("allowed");
   await page.getByTestId("feed-send").click();
   await expect(page.getByTestId("feed-job").filter({ hasText: "Harbour hours" }).getByTestId("job-stage")).toHaveText("Ready", LONG);
   await page.goto("/intelligence/library");
@@ -110,6 +122,7 @@ test("B: approved knowledge and the guide of a subject area reach the brief of a
   await page.getByTestId("details-node").selectOption(J.node);
   await page.getByTestId("details-more").locator("summary").first().click();
   await page.getByTestId("details-trust").selectOption("high");
+  await page.getByTestId("ai-use-answer").selectOption("allowed");
   await page.getByTestId("feed-send").click();
   await expect(page.getByTestId("feed-job").filter({ hasText: "Rye KORNRADE" }).getByTestId("job-stage")).toHaveText("Ready", LONG);
   await page.goto("/platform/library");
@@ -189,6 +202,7 @@ test("H: another client finds nothing of it, and nobody finds anything of the ot
   await page.getByTestId("feed-way-text").click();
   await page.getByTestId("feed-title").fill("Secret recipe");
   await page.getByTestId("feed-text").fill("Our secret word is SILBERDISTEL and it stays in this house.");
+  await page.getByTestId("ai-use-answer").selectOption("allowed");
   await page.getByTestId("feed-send").click();
   await expect(page.getByTestId("feed-job").getByTestId("job-stage")).toHaveText("Ready", LONG);
   await page.getByTestId("brand-access-all").click();

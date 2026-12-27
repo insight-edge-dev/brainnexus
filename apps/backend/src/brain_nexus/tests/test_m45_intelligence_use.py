@@ -134,7 +134,7 @@ def test_journey_j_fed_knowledge_is_in_the_request_the_brief_and_the_passport(c,
     before = produce(c, ONE, topic)
     assert fact not in json.dumps(L.stage(before, "content_strategy"))
     node = A.ok(c.get(f"{A.C}/{ONE}/client-intelligence", headers=W.h(f"{ONE}:admin1")))["items"][0]["node_id"]
-    iid = A.ok(c.post(f"{A.C}/{ONE}/client-intelligence", headers=W.h(f"{ONE}:admin1"), json={
+    iid = A.ok(c.post(f"{A.C}/{ONE}/client-intelligence", headers=W.h(f"{ONE}:admin1"), json={"ai_use": "allowed",
         "title": topic, "content": fact, "node_id": node, "source_label": "synthetic notes", "synthetic": True}), 201)["item_id"]
     waiting = produce(c, ONE, f"{topic} again")
     ref = f"kn:client:{iid}"

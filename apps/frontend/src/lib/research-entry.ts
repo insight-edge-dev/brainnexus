@@ -101,8 +101,8 @@ export function parseFigures(text: string, span: Span, now: number): Parsed {
   return out;
 }
 
-export interface FiguresForm { measure: string; source: string; proof: string; unit: string; about: string; span: Span; lines: string; region: string }
-export const NO_FIGURES: FiguresForm = { measure: "", source: "", proof: "", unit: "count", about: "demand", span: "7", lines: "", region: "" };
+export interface FiguresForm { measure: string; source: string; proof: string; unit: string; about: string; span: Span; lines: string; region: string; ai: string }
+export const NO_FIGURES: FiguresForm = { measure: "", source: "", proof: "", unit: "count", about: "demand", span: "7", lines: "", region: "", ai: "" };
 
 const named = (label: string, v: string, min = 3, max = 200) => (v.trim().length < min || v.trim().length > max ? [`${label}: ${min} to ${max} characters.`] : []);
 
@@ -129,7 +129,7 @@ export function figuresBody(brand: string, f: FiguresForm, now: number, mark: st
     demand_window_end_at: end,
     content_window_start_at: content ? start : null,
     content_window_end_at: content ? end : null,
-    sources: [{ source_id, category: content ? "platform_history" : "search_demand", connector_id: "manual_import", method: "manual_upload", authorization: "owner_export", authorization_ref: proof }],
+    sources: [{ source_id, category: content ? "platform_history" : "search_demand", connector_id: "manual_import", method: "manual_upload", authorization: "owner_export", authorization_ref: proof, ...mayAi(f.ai) }],
     records: figures.map((x, i) => ({
       record_id: `fig-${mark}-${i + 1}`,
       source_id,
@@ -150,8 +150,12 @@ export function figuresBody(brand: string, f: FiguresForm, now: number, mark: st
   } as ResearchBackfillCreate;
 }
 
-export interface SignalForm { subject: string; seen: string; as: string; on: string; span: Span; first: string; firstProof: string; second: string; secondProof: string; risk: string; urgency: string }
-export const NO_SIGNAL: SignalForm = { subject: "", seen: "", as: "community_question", on: "", span: "30", first: "", firstProof: "", second: "", secondProof: "", risk: "low", urgency: "medium" };
+export interface SignalForm { subject: string; seen: string; as: string; on: string; span: Span; first: string; firstProof: string; second: string; secondProof: string; risk: string; urgency: string; ai: string }
+export const NO_SIGNAL: SignalForm = { subject: "", seen: "", as: "community_question", on: "", span: "30", first: "", firstProof: "", second: "", secondProof: "", risk: "low", urgency: "medium", ai: "" };
+
+/** An open answer is not sent: then AI does not read it. */
+const mayAi = (ai: string) => (ai ? { ai_use: ai } : {});
+export const AI_MAY = [{ value: "", label: "Not decided yet: AI does not read it" }, { value: "allowed", label: "Yes" }, { value: "refused", label: "No, only people" }];
 
 export function signalErrors(f: SignalForm, now: number): string[] {
   const on = dayOf(f.on);
@@ -173,7 +177,7 @@ export function signalBody(brand: string, f: SignalForm, mark: string): Research
   return {
     brand_id: brand,
     trigger: "manual_observation",
-    sources: places.map((p) => ({ source_id: p.source_id, category: "manual_research", connector_id: "manual_import", method: "manual_upload", authorization: "owner_export", authorization_ref: p.proof })),
+    sources: places.map((p) => ({ source_id: p.source_id, category: "manual_research", connector_id: "manual_import", method: "manual_upload", authorization: "owner_export", authorization_ref: p.proof, ...mayAi(f.ai) })),
     signals: [{
       signal_id: `seen-${mark}`,
       source_id: places[0].source_id,

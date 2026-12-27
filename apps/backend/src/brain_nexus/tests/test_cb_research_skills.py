@@ -58,7 +58,7 @@ def reg():
 def src(sid="s-manual", category="search_demand", connector="manual_import", method="export",
         authorization="owner_export", ref="owner-export:2026-12", **over):
     base = {"source_id": sid, "category": category, "connector_id": connector, "method": method,
-            "authorization": authorization, "authorization_ref": ref}
+            "authorization": authorization, "authorization_ref": ref, "ai_use": "allowed"}
     base.update(over)
     return base
 
@@ -202,6 +202,10 @@ def test_w02_authorization_refuses_scraping_rank_checks_paid_and_unauthorized(re
     _, prior = _chain(reg, _req(sources=sources))
     rows = {r["source_id"]: r for r in prior["s1"]["rows"]}
     assert rows["ok"]["status"] == "AUTHORIZED" and rows["ok"]["memory_eligible"] is True
+    for answer in ("unknown", "refused"):  # admitted for reports, and still nothing AI may keep
+        r = sr.authorize_source(sr.SourceIn(**src(ai_use=answer)))
+        assert (r.status, r.memory_eligible) == ("AUTHORIZED", False)
+    assert sr.SourceIn(**{k: v for k, v in src().items() if k != "ai_use"}).ai_use == "unknown"
     assert rows["scr"]["status"] == rows["rank"]["status"] == "REFUSED"
     assert rows["scr"]["code"] == rows["rank"]["code"] == "METHOD_FORBIDDEN"
     assert rows["paid"]["code"] == "PAID_CONNECTOR_NOT_ASSUMED"

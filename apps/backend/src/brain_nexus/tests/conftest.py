@@ -227,7 +227,7 @@ def insert_approval(admin_engine, **over) -> uuid.UUID:
 
 # Rows of these tables make a downgrade below them refuse, by design: nothing of a client is ever deleted by a migration.
 # Children first. ``provider_requests`` and the selection rules are emptied only of the rows the guards ask about.
-_GUARDED = ("role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "member_access_grants", "property_events", "platform_admin_requests", "incident_acknowledgements", "manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
+_GUARDED = ("reseller_client_notes", "reseller_clients", "reseller_look_records", "reseller_looks", "resellers", "role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "member_access_grants", "property_events", "platform_admin_requests", "incident_acknowledgements", "manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
             "studio_selections", "studio_collection_items", "studio_collection_clients", "studio_collections",
             "owner_decisions", "development_ledger", "development_shutdowns", "development_authorizations",
             "provider_request_links", "client_provider_choices", "creative_briefs", "media_rights_decisions",
@@ -240,13 +240,14 @@ _GUARDED = ("role_change_events", "role_changes", "plan_step_events", "priority_
 def downgradable(admin_engine):
     """The shared throwaway database without the rows that other test modules left behind and that the guards of the later
     migrations refuse to drop. For the round trips of older migrations: each proves its own guard, not those of the others."""
-    from brain_nexus.tests.m44_support import CONTENT, GUARDIAN, PLANS, RELEASES, drop_m45_conversions, drop_publishing_facts
+    from brain_nexus.tests.m44_support import CONTENT, GUARDIAN, PLANS, RELEASES, drop_m45_conversions, drop_publishing_facts, forget_ai_use
 
     drop_m45_conversions(admin_engine)  # 0071
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))  # append-only triggers, this transaction only
         drop_commercial_rows(c)
         drop_publishing_facts(c)  # 0086
+        forget_ai_use(c)  # 0116
         # 0070: every approval of a piece records its passport; 0084: settings of a channel and what a figure means
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))

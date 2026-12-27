@@ -260,7 +260,7 @@ def _competitor(client, k="pub", brand=BA) -> str:
 
 def _source(client, k="pub", brand=BA, **body) -> dict:
     payload = {"source_type": "youtube_channel", "name": f"PA source {uuid.uuid4().hex[:8]}",
-               "permission_basis": "public_api_terms", **body}
+               "permission_basis": "public_api_terms", "ai_use": "allowed", **body}
     r = client.post(f"{I}/sources", headers=H(k), params={"brand_id": brand}, json=payload)
     assert r.status_code == 201, r.text
     return r.json()

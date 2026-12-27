@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.infra import bootstrap
+from brain_nexus.tests.m44_support import forget_ai_use
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
 REV, T, OTHER = "0103_interface_messages", "tenant-m45-0103", "tenant-m45-0103b"
@@ -55,6 +56,8 @@ ALLOW = "UPDATE interface_targets SET state='allowed', decided_by='o', decided_p
 
 
 def test_round_trip_and_refusal(settings, admin_engine):
+    with admin_engine.begin() as c:
+        forget_ai_use(c)  # 0116 stands above
     drop(admin_engine)
     up = state(admin_engine)
     assert all(v[0] and v[1] and v[3] is True for v in up.values()) and rules(admin_engine) == 4

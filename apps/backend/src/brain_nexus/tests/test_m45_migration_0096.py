@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.infra import bootstrap
+from brain_nexus.tests.m44_support import forget_ai_use
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
 REV, T, OTHER = "0096_interface_keys", "tenant-m45-0096", "tenant-m45-0096b"
@@ -41,6 +42,8 @@ def add(engine, *, days: int = 5) -> None:
 
 
 def test_round_trip_and_refusal(settings, admin_engine):
+    with admin_engine.begin() as c:
+        forget_ai_use(c)  # 0116 stands above
     drop(admin_engine)
     _alembic("downgrade", REV)  # as it was made; 0103 adds to the table
     up = state(admin_engine)

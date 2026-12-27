@@ -88,6 +88,7 @@ test.describe("figures and observed demand as a person has them", () => {
     const b = figuresBody("b", f, NOW, "abcd1234");
     expect([b.demand_window_start_at, b.demand_window_end_at, b.content_window_start_at]).toEqual(["2026-11-02T00:00:00.000Z", "2026-11-16T00:00:00.000Z", null]);
     expect(b.sources).toEqual([{ source_id: "shop-till", category: "search_demand", connector_id: "manual_import", method: "manual_upload", authorization: "owner_export", authorization_ref: "bookings.csv" }]);
+    expect(figuresBody("b", { ...f, ai: "allowed" }, NOW, "m").sources![0]).toMatchObject({ ai_use: "allowed" }); // an open question is not sent, see above
     expect(b.records!.map((r) => [r.value, r.synthetic, !!r.missing_reason])).toEqual([[5, false, false], [null, false, true]]);
     const own = figuresBody("b", { ...f, about: "content" }, NOW, "abcd1234");
     expect([own.content_window_start_at, own.sources![0].category, own.records![0].kind]).toEqual(["2026-11-02T00:00:00.000Z", "platform_history", "content"]);

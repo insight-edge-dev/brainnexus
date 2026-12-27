@@ -113,14 +113,14 @@ def env(c):
     for t, brand in ((A, ONE), (B, OTHER)):
         _ok(c.post(f"{P}/clients/{t}/taxonomy", headers=W.h("padmin1"), json={"node_id": nodes[S.BAKING]["node_id"]}), 201)
         _ok(c.put(f"{C}/{t}/brands/{brand}/niches", headers=W.h(f"{t}:admin1"), json={"node_ids": [sour], "primary_node_id": sour}))
-    src = _ok(c.post(f"{P}/knowledge/sources", headers=W.h("padmin1"), json={
+    src = _ok(c.post(f"{P}/knowledge/sources", headers=W.h("padmin1"), json={"ai_use": "allowed",
         "node_id": sour, "name": f"Baking notes {tag} (synthetic)", "collector": "manual", "permission_basis": "licensed",
         "compliance_notes": "test licence on file"}), 201)["source_id"]
     shared = _ok(c.post(f"{P}/knowledge/shared", headers=W.h("padmin1"), json={
         "source_id": src, "node_id": sour, "title": f"Sourdough starter {tag}", "synthetic": True, "content":
         "A sourdough starter is flour and water fermented by wild yeast; regular feeding keeps the sourdough culture active for baking bread."}), 201)["item_id"]
     _ok(c.post(f"{P}/knowledge/shared/{shared}/review", headers=W.h("padmin2"), json={"decision": "approve", "note": "checked"}))
-    note = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json={
+    note = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json={"ai_use": "allowed",
         "title": "Bakery customer questions", "node_id": sour, "source_label": "inbox summary (synthetic)", "synthetic": True, "content":
         "Customers most often ask how to feed a sourdough starter and how long sourdough bread dough should rise before baking."}), 201)["item_id"]
     _ok(c.post(f"{C}/{A}/client-intelligence/{note}/review", headers=W.h(f"{A}:admin2"), json={"decision": "approve", "note": "matches"}))
