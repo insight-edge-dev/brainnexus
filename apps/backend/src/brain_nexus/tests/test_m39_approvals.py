@@ -325,6 +325,40 @@ def test_runner_cannot_publish_without_complete_independent_approval(c, world, a
     assert _approval_facts(c.app.state.sandbox.brain, A, DUAL, ok_id)["decision"] == "GO"
 
 
+def test_the_approval_of_one_video_address_opens_no_other_video(c, world, admin_engine, db, settings):
+    """Mission 45: at the gate an approved address is exactly the page a person looked at, also for a property with its own list."""
+    if not _platform_in_scope(settings):
+        pytest.skip("youtube not in the planning scope of this configuration")
+    seen, other, prop, acct = "dQw4w9WgXcQ", "aaaaaaaaaaa", PROP[DUAL], f"{A}-page-acct"
+    watch = "https://www.youtube.com/watch?v="
+    aid = _approval(admin_engine)
+    _ok(_decide(c, aid, f"{A}:appr1"))
+    _ok(_decide(c, aid, f"{A}:appr2"))
+
+    def out(*links):
+        r = _req(aid)
+        return PublishGate(db, settings).publish(_runner(), r.model_copy(update={"destinations": links, "route": r.route.model_copy(update={"account_id": acct})}))
+
+    q = {"t": A, "b": DUAL, "p": prop, "a": acct}
+    with admin_engine.begin() as x:
+        x.execute(text("INSERT INTO social_accounts (account_id, tenant_id, brand_id, property_id, platform, handle, display_name, status, approval_required, created_by)"
+                       " VALUES (:a, :t, :b, :p, 'youtube', :a, 'Made up', 'draft', true, 'test')"), q)
+        x.execute(text("INSERT INTO property_routes (tenant_id, brand_id, property_id, platform, account_id, format, action, mode, evidence_state, evidence_ref, evidence_by,"
+                       " evidence_at, created_by, updated_by) VALUES (:t, :b, :p, 'youtube', :a, 'post', 'publish', 'automatic', 'verified', 'made up', 'two', now(), 'one', 'one')"), q)
+        x.execute(text("INSERT INTO property_destinations (tenant_id, brand_id, property_id, url, label, purpose, state, proposed_by, decided_by, decided_at)"
+                       " VALUES (:t, :b, :p, :u, 'A video', 'other', 'approved', 'one', 'two', now())"), {**q, "u": watch + seen})
+    for own_list in (True, False):  # the list of the property, and the pages of the brand for a property of before
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))  # nobody can change this in the application
+            x.execute(text("UPDATE properties SET carried_over = :c WHERE property_id = :p"), {"c": not own_list, "p": prop})
+        for link in (watch + other, "https://www.youtube.com/watch", f"https://youtu.be/{other}", f"{watch}{seen}&list=PL1", f"{watch}{seen}/more"):
+            r = out(watch + seen, link)
+            assert (r.decision, r.reason) == (Decision.DENY, "DESTINATION_NOT_REGISTERED"), link
+        for link in (watch + seen, f"{watch}{seen}&utm_source=youtube&utm_content=piece-1", f"https://youtu.be/{seen}?si=abc", f"https://YouTube.com/shorts/{seen}"):
+            r = out(link)
+            assert r.reason != "DESTINATION_NOT_REGISTERED" and r.decision is Decision.ALLOW, (link, r)
+
+
 def test_scheduled_fire_cannot_reach_publication_without_the_second_approver(c, world, admin_engine, db, settings):
     acc = _ok(c.post("/sandbox/v1/accounts", headers=H(f"{A}:admin"), json={
         "brand_id": DUAL, "platform": "whatsapp", "handle": f"{A}-wa", "display_name": "m39 wa", "timezone": "UTC",
