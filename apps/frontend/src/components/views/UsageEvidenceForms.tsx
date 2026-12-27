@@ -139,7 +139,7 @@ const INV0: InvoiceDraft = { providerId: "mock-llm", invoiceId: "inv-synthetic-1
 export function UsageEvidenceForms({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const roles = useActorRoles(mode);
-  const blocked = offline ? "Offline Demo Mode: submitting is disabled (no backend). The fields stay editable so the validation can be checked." : roleBlock(roles, ROLE_REQUIREMENTS.usageEvidence);
+  const blocked = offline ? "Offline Demo Mode: nothing can be sent. The fields stay editable so the validation can be checked." : roleBlock(roles, ROLE_REQUIREMENTS.usageEvidence);
   const dup = (d?: boolean) => (d ? " (duplicate: the identical record already existed; nothing new stored)" : "");
   return (
     <>

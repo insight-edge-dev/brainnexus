@@ -189,3 +189,19 @@ test("calendar: a planned publication is called planned or waiting, never publis
   expect(await rows.getByTestId("publication-progress").allTextContents()).toEqual(["Planned", "Waiting for release"]);
   await allWidths(page, "calendar-publications", "calendar-publications");
 });
+
+test("a new WhatsApp update can be words only: no picture and no background is asked for", async ({ page }) => {
+  const log = await openPiece(page, detail());
+  await page.goto("/production");
+  await page.getByTestId("production-topic").fill("Position size for beginners");
+  await page.getByTestId("production-text-only").check();
+  await expect(page.getByTestId("production-background")).toHaveCount(0);
+  await allWidths(page, "production-words-only", "production-start");
+  await page.getByTestId("production-submit").click();
+  await expect.poll(() => posts(log.calls, "production/runs").length).toBe(1);
+  await expect(page.getByTestId("production-submit")).toBeEnabled();
+  await page.getByLabel("Pipeline", { exact: true }).selectOption("static"); // the other formats always have a picture
+  await expect(page.getByTestId("production-text-only")).toHaveCount(0);
+  await page.getByTestId("production-submit").click();
+  await expect.poll(() => posts(log.calls, "production/runs").map((c) => (c.body as { text_only?: boolean }).text_only ?? null)).toEqual([true, null]);
+});

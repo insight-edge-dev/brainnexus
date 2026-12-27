@@ -24,9 +24,17 @@ const REPORT = {
   events: [event("e-1", "click", "visit-one"), event("e-2", "click", "visit-two"), event("e-3", "conversion", "visit-two")],
 };
 const CHOICES = { pieces: [{ job_id: JOB, platform: "whatsapp", title: "Three budgeting rules (fixture)", practice: false, destinations: [PAGE] }], destinations: [PAGE], sources: [{ source: "shop-site", destination: PAGE }], consents: ["website-visitors"] };
+const FINDING = { job_id: JOB, run_id: JOB, topic: "Stop loss basics", visits: 40, results: 14, text: "14 of 40 visits from this piece led to a result, 10 of 200 from the other 5 pieces. This was seen together; it does not show that the topic is the reason.", proposal: null };
+const LEARNING = {
+  brand_id: "fx-brand-1", applied_by_itself: false, rule: "A piece is named when enough was counted. A person proposes, another one approves.",
+  groups: [
+    { platform: "whatsapp", how: "reported", pieces: 6, visits: 240, results: 24, state: "found", text: "1 of 6 pieces stands out.", findings: [FINDING] },
+    { platform: "whatsapp", how: "practice", pieces: 1, visits: 5, results: 0, state: "too_few", text: "Too little to say anything. It takes at least 5 published pieces with visits (there are 1).", findings: [] },
+  ],
+};
 
 async function analytics(page: Page, ctx: Parameters<typeof m37Gets>[0], report: unknown, handler?: (c: Call) => { body: unknown; status?: number } | undefined) {
-  const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, conversions: report, "conversions/choices": CHOICES, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } }, handler);
+  const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, conversions: report, "conversions/choices": CHOICES, "conversions/learning": LEARNING, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } }, handler);
   await page.goto("/analytics");
   return log;
 }
@@ -64,6 +72,26 @@ test("by hand: a result belongs to a click that is still open; a person never ty
   expect(posts(log.calls, "conversions/events")[0].body).toMatchObject({ journey: "course", visit: "visit-one", kind: "conversion", evidence_ref: "shop export, week 52", reverses: null });
 });
 
+test("what the results suggest is proposed by a person, stored, and says that nothing changes yet", async ({ page }) => {
+  let stored = false;
+  const log = await analytics(page, CTX_EDITOR, REPORT, (c) => {
+    if (c.path !== "conversions/learning") return undefined;
+    if (c.method === "POST") {
+      stored = true;
+      return { body: { proposal_id: JOB, status: "PROPOSED" } };
+    }
+    return { body: stored ? { ...LEARNING, groups: [{ ...LEARNING.groups[0], findings: [{ ...FINDING, proposal: { proposal_id: JOB, status: "PROPOSED" } }] }, LEARNING.groups[1]] } : LEARNING };
+  });
+  const groups = page.getByTestId("journey-learning-group");
+  await expect(groups.nth(0)).toContainText("does not show that the topic is the reason");
+  await expect(groups.nth(1)).toContainText("Too little to say anything.");
+  await expect(groups.nth(1).getByRole("button")).toHaveCount(0);
+  await page.getByTestId("journey-learning-propose").click();
+  await expect(page.getByTestId("journey-learning-done")).toContainText("Nothing changes before another person approves it.");
+  await expect(page.getByTestId("journey-learning-status")).toContainText("Proposal: proposed.");
+  expect(posts(log.calls, "conversions/learning")[0].body).toEqual({ brand_id: "fx-brand-1", job_id: JOB, how: "reported" });
+});
+
 test("nothing registered: the page says what a journey is; a client viewer gets no form", async ({ page }) => {
   await analytics(page, CTX_EDITOR, { ...REPORT, journeys: [], sources: [], events: [], totals: [total("reported", 0, 0), total("by_hand", 0, 0), total("practice", 0, 0)] });
   await expect(page.getByTestId("journey-empty")).toContainText("No journey is registered.");
@@ -71,6 +99,7 @@ test("nothing registered: the page says what a journey is; a client viewer gets 
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await analytics(page, CTX_VIEWER, REPORT);
   await expect(page.getByTestId("journey-record-go")).toHaveCount(0);
+  await expect(page.getByTestId("journey-learning-propose")).toHaveCount(0);
 });
 
 test("a journey is put together from what is published and registered", async ({ page }) => {
@@ -89,7 +118,7 @@ test("a journey is put together from what is published and registered", async ({
   await page.getByTestId("registry-consent").selectOption("website-visitors");
   await page.getByTestId("registry-expiresOn").fill("2027-01-31");
   await page.getByTestId("registry-submit").click();
-  await expect(page.getByTestId("registry-recorded")).toContainText("Pending review");
+  await expect(page.getByTestId("registry-recorded")).toContainText("check of another approver");
   expect(posts(log.calls, "registries/journey/entries")[0].body).toMatchObject({ subject_key: "course", action: "RECORD", value: { name: "Course page", job_id: JOB, destination: PAGE, source: "shop-site", consent: "website-visitors", expires_on: "2027-01-31" } });
 });
 
@@ -123,6 +152,6 @@ test("the meaning of a figure is recorded from a list, with the page of the plat
   await expect(page.getByTestId("registry-submit")).toBeDisabled();
   await page.getByTestId("registry-sourceUrl").fill("https://support.google.com/youtube");
   await page.getByTestId("registry-submit").click();
-  await expect(page.getByTestId("registry-recorded")).toContainText("Pending review");
+  await expect(page.getByTestId("registry-recorded")).toContainText("check of another approver");
   expect(posts(log.calls, "registries/metric/entries")[0].body).toMatchObject({ subject_key: "youtube:views", value: { label: "Views", counts: "how often somebody started the video", window: null, source_url: "https://support.google.com/youtube" } });
 });

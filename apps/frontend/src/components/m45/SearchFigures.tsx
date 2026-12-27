@@ -13,6 +13,7 @@ import { figureName, figureText, searchApi } from "../../lib/search-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
 import { SectionGate } from "../m41/common";
+import { NoBrandInScope } from "../m41ld/common";
 import { EmptyState, PageHeader } from "../ui/primitives";
 
 type Run = (fn: () => Promise<unknown>, done: string, after?: () => void) => void;
@@ -49,16 +50,18 @@ function SearchFigures({ mode }: { mode: ApiMode }) {
     <div className="stack" data-testid="search-figures">
       <ScopeBar scope={scope} />
       <ActionStatus a={a} testId="search-action" />
-      <SectionGate state={s.state} retry={s.retry} what="Google figures" testId="search-state">
-        {(d) => (
-          <>
-            <RoleNote reason={d.why_not} testId="search-why" />
-            {d.sources.map((x) => (
-              <SourceCard key={`${d.brand_id}-${x.key}`} x={x} d={d} tenant={tenantParam} mode={mode} busy={a.busy} run={run} />
-            ))}
-          </>
-        )}
-      </SectionGate>
+      {settled && !brandId ? <NoBrandInScope scope={scope} testId="search-no-brand" /> : (
+        <SectionGate state={s.state} retry={s.retry} what="Google figures" testId="search-state">
+          {(d) => (
+            <>
+              <RoleNote reason={d.why_not} testId="search-why" />
+              {d.sources.map((x) => (
+                <SourceCard key={`${d.brand_id}-${x.key}`} x={x} d={d} tenant={tenantParam} mode={mode} busy={a.busy} run={run} />
+              ))}
+            </>
+          )}
+        </SectionGate>
+      )}
     </div>
   );
 }

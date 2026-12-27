@@ -12,9 +12,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Header, Query
+from fastapi import APIRouter, Depends, Header, Query
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.intelligence_models import (
     BriefOut,
@@ -61,7 +62,8 @@ STANDARD_ERRORS = {
 
 
 def build_intelligence_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/intelligence", responses=STANDARD_ERRORS)
+    r = APIRouter(prefix="/sandbox/v1/intelligence", responses=STANDARD_ERRORS,
+                  dependencies=[Depends(client_scope)])
     isvc = IntelligenceService(svc.db, svc.settings)
 
     def _p(authorization: str | None) -> Principal:

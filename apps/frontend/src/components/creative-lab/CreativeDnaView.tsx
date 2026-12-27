@@ -17,6 +17,7 @@ import { NOT_REPORTED } from "../../lib/reported";
 import { formatUtc } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -75,7 +76,7 @@ function Library({ brand, lib, onAnalyzed }: { brand: string; lib: CreativeLabDn
           checked against the hashes so no reference text is copied. Analyzer <code>{lib.analyzer}</code>; fetch: {lib.fetch ?? NOT_REPORTED}.
         </div>
       </div>
-      <Analyze brand={brand} onAnalyzed={onAnalyzed} />
+      <OwnRecordsOnly><Analyze brand={brand} onAnalyzed={onAnalyzed} /></OwnRecordsOnly>
       <Card title="Insights informing briefs" sub="From ACTIVE profiles only (a revoked source or reference never informs a brief)." testId="creative-dna-hints">
         {lib.active === 0 ? (
           <p className="small muted">No ACTIVE profile: briefs are planned without Creative DNA hints.</p>

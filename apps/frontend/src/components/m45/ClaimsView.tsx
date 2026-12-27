@@ -13,7 +13,7 @@ import { CHECK_TEXT, CLAIM_ACTION, CLAIM_KIND, CLAIM_STATE, trustApi, type Claim
 import { useSandbox } from "../../lib/use-sandbox";
 import { FormErrors } from "../forms/shared";
 import { ConnectedOnly, ReasonDialog, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
-import { LdHeader, LdStatus, LdTabs, NoBrandInScope, ToneBadge } from "../m41ld/common";
+import { LdHeader, LdStatus, NoBrandInScope, ToneBadge } from "../m41ld/common";
 import { EmptyState } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
@@ -23,7 +23,6 @@ function Header() {
       area="client"
       title="Claims"
       subtitle="Statements the content may rely on. Each one has at least two independent sources and is read by a second person before it is used."
-      actions={<LdTabs area="client" current="/intelligence/claims" />}
     />
   );
 }
@@ -51,7 +50,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           {scope.tenantId && scope.brandId ? (
             <Claims key={`${scope.tenantId}|${scope.brandId}`} mode={mode} brand={scope.brandId} tenant={reader ? scope.tenantId : undefined} />
           ) : (
-            <NoBrandInScope loading={scope.client.state.status === "loading"} testId="claims-no-brand" />
+            <NoBrandInScope scope={scope} testId="claims-no-brand" />
           )}
         </>
       )}

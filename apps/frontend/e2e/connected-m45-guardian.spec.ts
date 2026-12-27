@@ -24,6 +24,7 @@ const RUNWAY = (over: Record<string, unknown> = {}) => ({ provider_id: "openai",
 const FAILED = { request_id: "fx-req-1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", provider_id: "openai", operation: "text", model_id: null, error_class: "quota", provider_code: "fx_quota", http_status: 429, attempts: 1, at: T, retry_after_s: null, needs_settling: true, what_happened: "New orders to this provider wait. It was not tried again." };
 const LINK = { url: "https://fixture.example/offer", tenant_id: "fx-client-a", brand_id: "fx-brand-a", state: "not_checked", may_be_published: false, reason: "never checked", last_check: null };
 const CONNECTION = { tenant_id: "fx-client-a", platform: "youtube", account_id: "fx-acc-yt", brand_id: "fx-brand-a", name: "Fixture channel", state: "critical", posts_wait: true, text: "The permission was taken back.", code: "REVOKED", renewed_at: null, since: T, test_connection: true, ends_at: null };
+const REFUSED = { person_tenant: "fx-client-a", actor_id: "fx-editor", aimed_at: "fx-client-b", sort: "outside", refused: 7, most_in_a_quarter: 6, first_at: T, last_at: T, code: "SCOPE_DENIED", route: "GET /sandbox/v1/clients/{tenant_id}" };
 const QUEUED = { run_id: "00000000-0000-4000-8000-0000000000c1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", automation_id: "fx-auto-1", name: "Fixture automation", trigger: "schedule", status: "queued", priority: 2, priority_name: "On schedule", created_at: T, started_at: null, attempt: 1, why: "CLIENT_SHARE", why_text: "This client uses its share of the places." };
 const ENDED = {
   item_id: "00000000-0000-4000-8000-0000000000d1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", job_id: "fx-job-1", ending_id: "fx-end-1", platform: "youtube", platform_ref: null, todo: "take_down_or_renew", state: "open", created_at: T,
@@ -41,6 +42,7 @@ const GETS: Record<string, unknown> = {
   "guardian/provider-errors": { days: 7, total: 1, counts: [{ provider_id: "openai", error_class: "quota", count: 1 }], items: [FAILED] },
   "guardian/links": { checks_enabled: false, items: [LINK] },
   "guardian/connections": { items: [CONNECTION] },
+  "guardian/refused-requests": { hours: 24, warn_at: 5, items: [REFUSED] },
   "guardian/endings": { items: [ENDED], waiting: [WAITS], sweep: { ...PASS(), at: null, running: false } },
   "guardian/queue": { items: [QUEUED], running: 0, waiting: 1, limits: { places: 4, kept_for_urgent: 1 } },
   "guardian/backups": { backup_at: null, backup_where: null, failed_at: null, restore_at: null, restore_problems: [], answers: { backup_age: answer("unknown", null, "No backup found."), restore_check: answer("unknown", null, "Never checked."), restore_time: answer("unknown", null, "Not measured."), backup_away: answer("unknown", null, "Not known.") } },
@@ -167,6 +169,20 @@ test("links: with checks switched off nothing counts as checked and the button s
   await expect(page.getByTestId("links-off")).toContainText("posts with a link wait");
   await expect(page.getByTestId("link").getByTestId("state")).toHaveText("Not checked");
   await expect(page.getByTestId("link-check")).toBeDisabled();
+});
+
+test("connections: the Super Admin sees whose requests were refused, a client never asks for it", async ({ page }) => {
+  await open(page, "/platform/guardian/connections");
+  await expect(page.getByTestId("refused")).toHaveAttribute("data-sort", "outside");
+  await expect(page.getByTestId("refused")).toContainText("fx-editor");
+  await expect(page.getByTestId("refused")).toContainText("7 requests");
+  await expect(page.getByTestId("refused")).toContainText("aimed at fx-client-b");
+  const asked: string[] = [];
+  page.on("request", (q) => { if (q.url().includes("refused-requests")) asked.push(q.url()); });
+  await page.goto("/workspace/watch/connections");
+  await expect(page.getByTestId("connection").first()).toBeVisible();
+  await expect(page.getByTestId("refused")).toHaveCount(0);
+  expect(asked).toEqual([]);
 });
 
 test("connections: a lost account says that its posts wait and leads to where it is disconnected", async ({ page }) => {

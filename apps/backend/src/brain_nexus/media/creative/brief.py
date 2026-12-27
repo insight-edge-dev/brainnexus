@@ -602,7 +602,7 @@ def _topic_from_copy(req: BriefRequest) -> Topic:
                  fact_why="", checklist=_listed(pts[:6]), takeaway=c.takeaway,
                  # one request to save is enough
                  cta="" if re.search(r"\b(save|keep|bookmark)\b" if not hi else "सेव|सहेज", c.takeaway, re.I)
-                 else lang.label(req.language, "save"))
+                 else lang.next_step(req.language, f"{req.topic} {c.headline}", c.takeaway))
 
 
 def _pictures(req: BriefRequest) -> tuple[str, ...]:

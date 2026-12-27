@@ -203,7 +203,7 @@ def build_package(content_type: str, *, title: str = "", text: str = "", files: 
                   alt_texts: list[str] | None = None, voiceover: dict[str, Any] | None = None,
                   provider_tasks: list[dict[str, Any]] | None = None,
                   render_status: list[str] | None = None, financial: bool = True,
-                  design_quality: dict[str, Any] | None = None) -> dict[str, Any]:
+                  design_quality: dict[str, Any] | None = None, text_only: bool = False) -> dict[str, Any]:
     """The output package of one content type with per-item completeness checks (deterministic).
 
     ``render_status``: the status of every render bundle that produced the files; anything but RENDERED (e.g.
@@ -211,7 +211,9 @@ def build_package(content_type: str, *, title: str = "", text: str = "", files: 
 
     ``financial`` (Mission 41 Lane G, journey finding 11): the run's own classification. The educational finance
     disclaimer is required for financial content (the default, the conservative direction); for other categories
-    it is reported but not required, so a fitness or real-estate package is never "incomplete" for lacking it."""
+    it is reported but not required, so a fitness or real-estate package is never "incomplete" for lacking it.
+
+    ``text_only`` (Mission 45): a WhatsApp update that is meant to have no picture."""
     if content_type not in CONTENT_TYPES:
         raise ValueError(f"unknown content type {content_type!r}")
     files = list(files or [])
@@ -231,8 +233,8 @@ def build_package(content_type: str, *, title: str = "", text: str = "", files: 
                            detail=f"{len(txt)}/{lim['whatsapp_text_max']} chars (SANDBOX format limit)"))
         cards = [f for f in _files(files, mimes=images)
                  if _aspect_ok(f.get("width"), f.get("height"), "1:1")]
-        items.append(_item("image_card", present=bool(cards), refs=[_ref(f) for f in cards],
-                           detail="1:1 share card" + (f" {cards[0].get('width')}x{cards[0].get('height')}"
+        items.append(_item("image_card", present=bool(cards), refs=[_ref(f) for f in cards], required=not text_only,
+                           detail="no picture: this update is text only" if text_only else "1:1 share card" + (f" {cards[0].get('width')}x{cards[0].get('height')}"
                                                       if cards else " missing")))
         items.append(disclaimer("message", txt))
     elif content_type in ("shorts", "longform"):

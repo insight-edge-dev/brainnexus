@@ -18,6 +18,8 @@ from sqlalchemy import Connection, text
 from brain_nexus.core import property_gate
 
 NOT_REGISTERED = "DESTINATION_NOT_REGISTERED"
+NO_LINKS = "LINKS_NOT_ALLOWED"
+NO_LINKS_TEXT = "the approved link rule of this platform says that a text has no link: leave the link out, or use another platform"
 _TAGS = re.compile(r"(?:utm_[a-z]+|gclid|fbclid)")
 # what a platform turns into a link: an address with its scheme, "www.…", or a bare name such as example.com/page
 _LINK = re.compile(r"(?:https?://|(?<![\w@.-])www\.)[^\s<>\"'“”]+"
@@ -63,17 +65,18 @@ def _registry(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, 
     for r in rows:
         good = r["action"] == "RECORD" and r["decision"] == "APPROVED"
         out.setdefault(norm(r["subject_key"]), {"url": r["subject_key"], "entry_id": str(r["entry_id"]),
-                                                "regulated": bool((r["value"] or {}).get("regulated"))} if good else None)
+                                                "regulated": bool((r["value"] or {}).get("regulated")),
+                                                "purpose": (r["value"] or {}).get("purpose")} if good else None)
     return out
 
 
 def active(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, Any]]:
-    """The approved pages of a brand by their one spelling: {page: {"url", "entry_id", "regulated"}}. A page approved for one
-    of its properties counts too (without an entry), unless the registry took that page back."""
+    """The approved pages of a brand by their one spelling: {page: {"url", "entry_id", "regulated", "purpose"}}. A page approved for
+    one of its properties counts too (without an entry and without a purpose), unless the registry took that page back."""
     out = _registry(conn, tenant, brand)
     for url in conn.execute(text("SELECT url FROM property_destinations WHERE tenant_id=:t AND brand_id=:b AND state='approved'"),
                             {"t": tenant, "b": brand}).scalars():
-        out.setdefault(norm(url), {"url": url, "entry_id": None, "regulated": False})
+        out.setdefault(norm(url), {"url": url, "entry_id": None, "regulated": False, "purpose": None})
     return {page: x for page, x in out.items() if x is not None}
 
 
@@ -93,9 +96,25 @@ def unregistered(conn: Connection, tenant: str, brand: str, urls: list[str] | tu
             or property_gate.destination_refusal(conn, tenant, str(property_id), norm(u)) is not None]
 
 
+def no_links(conn: Connection, tenant: str, brand: str, platform: str, urls: list[str] | tuple[str, ...]) -> bool:
+    """The brand's approved link rule says that this platform takes no links (T049). Only another approved rule lifts it: one
+    person who revokes the entry does not."""
+    if not urls:
+        return False
+    before = conn.execute(text("SELECT current_setting('app.brand_id', true)")).scalar() or ""
+    conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": brand})
+    allowed = conn.execute(text(
+        "SELECT e.value->>'links_allowed' FROM registry_entries e JOIN registry_reviews r ON r.entry_id = e.entry_id AND"
+        " r.decision='APPROVED' WHERE e.tenant_id=:t AND e.brand_id=:b AND e.registry='link_rule' AND e.subject_key=:p AND"
+        " e.action='RECORD' AND NOT e.synthetic ORDER BY e.created_at DESC, e.entry_id DESC LIMIT 1"),
+        {"t": tenant, "b": brand, "p": platform}).scalar()
+    conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": before})
+    return allowed == "false"
+
+
 def sentence(urls: list[str]) -> str:
     return ("the text links to a page that is not registered for this brand: " + ", ".join(u[:120] for u in urls[:3])
             + ". Record it under Destination verification or as a destination of the property; another person approves it")
 
 
-__all__ = ["NOT_REGISTERED", "active", "links", "norm", "sentence", "unregistered"]
+__all__ = ["NOT_REGISTERED", "NO_LINKS", "NO_LINKS_TEXT", "active", "links", "no_links", "norm", "sentence", "unregistered"]
