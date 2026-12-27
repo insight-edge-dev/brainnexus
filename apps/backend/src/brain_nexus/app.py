@@ -317,6 +317,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_intelligence_ops_router(sandbox))  # imports, retry, quarantine, source health, insights
     from brain_nexus.sandbox.library_router import build_library_router  # Mission 45
     app.include_router(build_library_router(sandbox))  # what people feed: jobs, library, versions, archive
+    from brain_nexus.sandbox.training_center_router import build_training_center_router
+    app.include_router(build_training_center_router(sandbox))  # the overview of all of it, and all feedback of people
     from brain_nexus.sandbox.knowledge_playground import build_playground_router
     app.include_router(build_playground_router(sandbox))  # a question to the knowledge, stored without its text
     from brain_nexus.sandbox.competitor_book import build_competitor_book_router
@@ -376,6 +378,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_release_router(sandbox))
     from brain_nexus.sandbox.whatsapp_router import build_whatsapp_router  # Mission 39 lane WA (EXPERIMENTAL)
     app.include_router(build_whatsapp_router(sandbox))  # /sandbox/v1/whatsapp (manual default + gateway bridge)
+    from brain_nexus.sandbox.live_router import build_live_router  # Mission 45: an open page hears that something changed
+    app.include_router(build_live_router(sandbox))
     from brain_nexus.core.commercial.payments import Payments  # Mission 45 (T29 to T43): commercially switched off
     from brain_nexus.sandbox.commercial_router import build_commercial_router
     from brain_nexus.sandbox.my_plan_router import build_my_plan_router

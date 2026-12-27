@@ -2,7 +2,7 @@
 
 /** Balances of the providers, their errors, backups and the receivers of alerts (Mission 45, T20, T21, T24). For the Super Admin. */
 import { useCallback, useId, useState } from "react";
-import type { BackupHealth, BalanceStatementList, ProviderErrorList, ProviderHealth, ProviderRunway, Receiver, ReceiverIn, ReceiverList, ServedModel } from "../../contracts/generated";
+import type { BackupHealth, BalanceStatementList, OpenOrder, OpenOrderList, ProviderErrorList, ProviderHealth, ProviderRunway, Receiver, ReceiverIn, ReceiverList, ServedModel } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import { amountFrom, balanceText, guardianApi, valueText } from "../../lib/guardian-ops-client";
 import type { ApiMode } from "../../lib/mode";
@@ -55,6 +55,7 @@ export function ProviderHealthView({ mode }: { mode: ApiMode }) {
         )}
       </SectionGate>
       {r.state.data ? <Models rows={r.state.data.models} /> : null}
+      <OpenOrders mode={mode} />
       <Errors mode={mode} />
       {stating ? <BalanceForm key={stating.provider_id} x={stating} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setStating(null))} onSend={(amount, name, at, proof) => void act.run(async () => { await guardianApi.balance({ provider_id: stating.provider_id, unit: stating.unit, amount, as_of: at, person_name: name, proof }); setStating(null); r.refresh(); return `Recorded for ${pname(stating.provider_id)}.`; })} /> : null}
     </GuardianFrame>
@@ -100,6 +101,54 @@ function BalanceForm({ x, busy, error, onCancel, onSend }: { x: ProviderRunway; 
       <div className="field"><label htmlFor={`${id}-t`}>Seen at (UTC)</label><input id={`${id}-t`} type="datetime-local" className="input" value={at} onChange={(e) => setAt(e.target.value)} /></div>
       <div className="field"><label htmlFor={`${id}-n`}>Who read it</label><input id={`${id}-n`} className="input" value={name} maxLength={120} autoComplete="name" onChange={(e) => setName(e.target.value)} data-testid="balance-name" /></div>
       {error ? <ActionError error={error} testId="balance-dialog-error" /> : null}
+    </ReasonDialog>
+  );
+}
+
+const CHARGED = { yes: "The provider has charged it.", no: "The provider charged nothing.", unknown: "Nobody knows yet whether it was charged." };
+
+/** Orders whose outcome nobody knows: never sent again, their amount reserved, until the provider or a person with evidence says what happened. */
+function OpenOrders({ mode }: { mode: ApiMode }) {
+  const o = useSandbox<OpenOrderList>(mode, guardianApi.openOrders);
+  const act = useAction();
+  const [x, setX] = useState<OpenOrder | null>(null);
+  return (
+    <Card id="open-orders" title="Orders without a known outcome" sub="They are not sent again, and their amount stays reserved. The provider is asked where it can be; otherwise a person settles them with the bill.">
+      <ActionStatus a={act} testId="settle" />
+      <SectionGate state={o.state} retry={o.retry} what="The orders without a known outcome" testId="open-orders-state">
+        {(d) => d.items.length ? (
+          <ul className="list">{d.items.map((i) => (
+            <li key={i.request_id} className="list-row" data-testid="open-order" data-needs-person={i.needs_person} style={{ flexWrap: "wrap" }}>
+              <StateBadge state={i.needs_person ? "warning" : "unknown"} label={i.needs_person ? "Settle it" : "Still waiting"} />
+              <div className="grow" style={{ minWidth: 220 }}>
+                <div className="list-title">{pname(i.provider_id)} · {i.operation} · {i.client_name ?? i.tenant_id}{i.brand_name ? `, ${i.brand_name}` : ""}</div>
+                <div className="list-sub" style={{ whiteSpace: "normal" }}>Sent {formatUtc(i.sent_at)}. {i.why} {i.needs_person ? CHARGED[i.charged] : ""} Reserved: {balanceText(i.reserved_micro_usd, "usd_micro")}.{i.provider_ref ? <> Number at the provider: <code style={{ overflowWrap: "anywhere" }}>{i.provider_ref}</code></> : null}</div>
+              </div>
+              {i.needs_person && !i.you_may_settle ? <span className="small muted" data-testid="open-order-who">A billing approver of this client settles it.</span> : null}
+              {i.you_may_settle ? <button type="button" className="btn btn-sm" data-testid="open-order-settle" onClick={() => (act.reset(), setX(i))}>Settle…</button> : null}
+            </li>))}</ul>
+        ) : <EmptyState icon="check" title="Every order has a known outcome" />}
+      </SectionGate>
+      {x ? <SettleForm key={x.request_id} x={x} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setX(null))} onSend={(charged, evidence) => void act.run(async () => { await guardianApi.settleOrder(x.request_id, { tenant_id: x.tenant_id, charged_usd: charged, evidence }); setX(null); o.refresh(); return charged ? "The cost is recorded." : "Recorded: nothing was charged. The amount is free again."; })} /> : null}
+    </Card>
+  );
+}
+
+function SettleForm({ x, busy, error, onCancel, onSend }: { x: OpenOrder; busy: boolean; error: unknown; onCancel: () => void; onSend: (charged: string | null, evidence: string) => void }) {
+  const id = useId();
+  const [paid, setPaid] = useState<"yes" | "no" | null>(null);
+  const [usd, setUsd] = useState("");
+  const good = /^[0-9]{1,6}(\.[0-9]{1,6})?$/.test(usd.trim()) && Number(usd) > 0;
+  return (
+    <ReasonDialog title={`Settle the order at ${pname(x.provider_id)}`} confirmLabel="Record it" minLength={5} reasonLabel="Evidence: where did you see it? (invoice, page of the account)" busy={busy} confirmDisabled={paid === null || (paid === "yes" && !good)} onCancel={onCancel} onConfirm={(why) => onSend(paid === "yes" ? usd.trim() : null, why)} testId="settle-dialog">
+      <p>Look in the account of the provider for an order sent {formatUtc(x.sent_at)}. This is recorded once and cannot be changed. Nothing is ordered or paid here.</p>
+      <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+        <legend>Was it charged?</legend>
+        <label className="check-row"><input type="radio" name={`${id}-p`} checked={paid === "yes"} onChange={() => setPaid("yes")} data-testid="settle-yes" /> Yes</label>
+        <label className="check-row"><input type="radio" name={`${id}-p`} checked={paid === "no"} onChange={() => setPaid("no")} data-testid="settle-no" /> No, the account shows nothing for it</label>
+      </fieldset>
+      {paid === "yes" ? <div className="field"><label htmlFor={`${id}-u`}>Charged, in US dollars</label><input id={`${id}-u`} className="input" inputMode="decimal" value={usd} maxLength={13} onChange={(e) => setUsd(e.target.value)} data-testid="settle-usd" /></div> : null}
+      {error ? <ActionError error={error} testId="settle-error" /> : null}
     </ReasonDialog>
   );
 }

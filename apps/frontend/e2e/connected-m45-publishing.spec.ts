@@ -36,7 +36,7 @@ const accounts = (...items: unknown[]) => ({ items, total: items.length, limit: 
 
 /** No sideways scrolling at any of the widths we look at, and a picture of each when a folder is given. */
 async function allWidths(page: Page, name: string, testId: string) {
-  for (const width of [1920, 1366, 768, 390]) {
+  for (const width of [1920, 1440, 1366, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.getByTestId(testId).scrollIntoViewIfNeeded();
     const box = await page.getByTestId(testId).evaluate((e) => ({ own: e.scrollWidth - e.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth }));
@@ -192,6 +192,7 @@ test("made public: another person confirms it; it can be taken back at once", as
     return { status: c.method === "POST" ? 201 : 200, body: c.method === "POST" ? entry : { items: [entry], next_cursor: null } };
   }, CTX_APPROVER);
   await expect(page.getByTestId("made-public-entry").getByRole("link")).toHaveAttribute("href", "https://www.youtube.com/watch?v=fxvideo0001");
+  await allWidths(page, "made-public-confirm", "made-public");
   await page.getByTestId("made-public-confirm").click();
   await expect(page.getByTestId("made-public-done")).toContainText("Confirmed. The video counts as published.");
   await expect(page.getByTestId("made-public-entry")).toContainText("recorded by fx-somebody · confirmed by fx-approver");

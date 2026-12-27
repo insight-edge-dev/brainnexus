@@ -853,8 +853,9 @@ def _measured_cues(sources: list[dict[str, Any]], windows: list[tuple[int, int]]
     out: list[Any] = []
     cps = float(subtitles.CAPTION_RULES["max_chars_per_second"])
     for src in sources:
-        cs = subtitles.cues_from_words([(w[0], int(w[1]), int(w[2])) for w in src["words"]])
-        end = next((e for s, e in windows if s <= src["start_ms"] < e), None)
+        scene = next(((s, e - 1) for s, e in windows if s <= src["start_ms"] < e), None)
+        cs = subtitles.cues_from_words([(w[0], int(w[1]), int(w[2])) for w in src["words"]], scene)
+        end = scene[1] + 1 if scene else None
         for c in cs:
             stop = c.end_ms
             if end is not None:  # the last line of a scene may stay until the scene ends when it was spoken fast
