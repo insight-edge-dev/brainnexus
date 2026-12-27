@@ -630,6 +630,8 @@ class MetricObservationIn(BrainModel):
     denominator: Annotated[float, Field(gt=0, le=1e12)] | None = None
     confidence: Literal["low", "medium", "high"] | None = None
     confidence_reason: Annotated[str, Field(min_length=3, max_length=300)] | None = None
+    # Mission 45 (C103, G46-15): the figure is about one country or region only, as the platform shows it; none: the whole channel
+    region: Annotated[str, Field(pattern=r"^[A-Z]{2}(-[A-Z0-9]{1,3})?$")] | None = None
 
     @model_validator(mode="after")
     def _parts_and_confidence(self) -> "MetricObservationIn":

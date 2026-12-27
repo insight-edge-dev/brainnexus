@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.client_read import client_scope
@@ -91,6 +91,7 @@ class GrowthSeries(_M):
     kind: str
     unit: str
     practice: bool
+    region: str | None = Field(description="the figure is about this country or region only; null: the whole channel")
     days: int | None
     stands: bool
     points: list[GrowthPoint]

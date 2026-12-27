@@ -10,6 +10,8 @@
 | POST | ``/publishing/jobs/{job_id}/reconcile`` | internal principal with job visibility |
 | POST | ``/publishing/jobs/{job_id}/resolve`` | human ``publisher`` |
 | POST | ``/publishing/jobs/{job_id}/cancel`` | ``publisher`` / ``brand_editor`` |
+| POST | ``/publishing/jobs/{job_id}/take-back`` | signed-in ``publisher``: a page of the website goes back to the version before (the website is switched off) |
+| GET | ``/publishing/website-contract`` | internal: what is agreed with a website builder and what is missing |
 | POST | ``/publishing/jobs/{job_id}/start`` (Idempotency-Key 8-200) | human ``publisher`` / ``tenant_admin``: preflight + approval decision, then ``PublicationWorkflow`` on Temporal (Mission 39 lane J) |
 | GET | ``/youtube/pieces/{approval_id}/choices`` | internal: covers and caption files that may go with an approved piece |
 | POST | ``/youtube/jobs/preview`` | signed-in ``publisher``: exactly what a job would send; makes nothing |
@@ -56,6 +58,7 @@ from brain_nexus.publishing import progress
 from brain_nexus.publishing.engine.service import EngineError
 from brain_nexus.publishing.format_settings import FormatSettings
 from brain_nexus.publishing.platforms.limits import quota_day
+from brain_nexus.publishing.website import adapter as website
 from brain_nexus.publishing.progress import JobProgress
 from brain_nexus.publishing.release_platforms import ReleaseError
 from brain_nexus.publishing.youtube import from_approved, quota
@@ -164,6 +167,30 @@ class PublicationEventList(_M):
 
 class PublicationReasonBody(_M):
     reason: str = Field(min_length=3, max_length=500)
+
+
+class WebsiteMissing(_M):
+    code: str
+    text: str
+
+
+class WebsiteContractView(_M):
+    contract: str
+    format: str
+    on: bool
+    tried_with: str
+    synthetic: bool
+    missing: list[WebsiteMissing]
+    page_schema: dict[str, Any]
+    receipt_schema: dict[str, Any]
+
+
+class PageTakenBack(_M):
+    job_id: str
+    state: Literal["TAKEN_BACK", "NOT_CONFIRMED"]
+    code: str | None
+    message: str
+    receipt: dict[str, Any] | None
 
 
 class PublicationMoveBody(_M):
@@ -435,6 +462,40 @@ class PieceContext(_M):
     missing: int = Field(description="how many measured videos are missing before a place is given")
 
 
+class WeakTest(_M):
+    """One planned comparison as the Learning Center takes it; a person adds what the other version is."""
+
+    account_id: str
+    brand_id: str
+    format: str
+    variable: Literal["opening", "picture", "title"]
+    metric: str
+    window_days: int
+    pieces_per_version: int
+    version_a: str
+    question: str
+
+
+class WeakFigure(_M):
+    """A figure far below the middle value, and the part of that version it speaks about (TR12-03). A reason for one test, never a cause."""
+
+    metric: str
+    value: float
+    median: float
+    of: int
+    part: Literal["opening", "picture", "title"]
+    part_label: str
+    version: int
+    version_sha256: str
+    words: str | None = Field(description="the title or the first sentence of this version; null: a picture, or not stored")
+    file_sha256: str | None
+    text: str
+    test: WeakTest
+    test_text: str
+    status: Literal["PROPOSED"]
+    applied: Literal[False]
+
+
 class PiecePerformanceItem(_M):
     job_id: str
     approval_id: str | None
@@ -453,6 +514,7 @@ class PiecePerformanceItem(_M):
     fetched_at: str | None
     age: FigureState | None
     context: list[PieceContext]
+    weak: WeakFigure | None = Field(description="null: no figure is weak, too few videos to say so, or a client account is reading")
 
 
 class FigureDifference(_M):
@@ -821,6 +883,17 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         # a platform admin may cancel (removes authority only); the derived principal holds just enough to cancel
         p = acting(svc.principal(authorization), tenant_id, "jobs.cancel", job_id, role="publisher")
         return call(S(request).engine.cancel, p, job_id, body.reason)
+
+    @pub.get("/website-contract", response_model=WebsiteContractView)
+    def website_contract(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Mission 45 (G46-09): what is agreed with a website builder, and what is missing before a real website is reached."""
+        call(S(request).engine._internal, svc.principal(authorization))
+        return website.about()
+
+    @pub.post("/jobs/{job_id}/take-back", response_model=PageTakenBack)
+    def take_back(job_id: str, body: PublicationReasonBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Mission 45 (G46-09): the version from before stands on the website again. The website is switched off, so this is refused here."""
+        return call(website.take_back, S(request).engine, svc.principal(authorization), job_id, body.reason)
 
     @pub.post("/jobs/{job_id}/reschedule", response_model=PublicationJobView)
     def reschedule(job_id: str, body: PublicationMoveBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:

@@ -298,7 +298,8 @@ class YouTubeAnalytics:
         if (v := by["average_view_duration_seconds"]["delta_pct"]) is not None and v <= -15:
             out.append({"kind": "retention_review", "metric": "average_view_duration_seconds",
                         "evidence": by["average_view_duration_seconds"],
-                        "proposal": "average view duration fell by at least 15%: review hooks and pacing"})
+                        "proposal": "average view duration fell by at least 15% over the whole channel. This figure does not say in which"
+                                    " video or part: look under “Each video beside comparable ones”, where a weak figure names its part"})
         if (g := by["subscribers_gained"]["current"]) is not None and (lo := by["subscribers_lost"]["current"]) \
                 is not None and lo > g:
             out.append({"kind": "audience_review", "metric": "subscribers_net", "evidence": {"gained": g, "lost": lo},

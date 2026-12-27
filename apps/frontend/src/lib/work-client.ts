@@ -1,7 +1,7 @@
 /** Mission 45: stops, one piece in the hands of a person, decisions, who has what, and where all work is (/sandbox/v1/work). */
 import type {
   AgencyFigures, AgentFactoryResult, AnswerIn, AssignIn, AssignmentList, AssignmentView, BrandPlaces, ChannelProfileOut, DecisionCard, EditIn, EvidenceIn, GuardianIncident, GuardianIncidentDetail, GuardianIncidentList, HandBackIn, HoldList, IncidentIn, IncidentRepairIn, MapNode, MeasuredReviewIn, PassOnIn,
-  PieceControlOut, PlacesEndIn, ProfileDecisionIn, ProfileIn, RoleChangeBoard, RoleChangeEndIn, RoleChangeIn, StopEnded, StopIn, StopPreview, TakeIn, WorkTimelineOut, WorkMapOut, WorkStop, WorkStopList,
+  PieceControlOut, PlacesEndIn, ProfileDecisionIn, ProfileIn, ResellerBoard, ResellerClientEndIn, ResellerClientIn, ResellerIn, ResellerLogos, ResellerLookIn, RoleChangeBoard, RoleChangeEndIn, RoleChangeIn, StopEnded, StopIn, StopPreview, TakeIn, WorkTimelineOut, WorkMapOut, WorkStop, WorkStopList,
 } from "../contracts/generated";
 import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
@@ -28,6 +28,11 @@ registerErrorText({
   ROLE_STILL_NEEDED: "Work still depends on this role. It stays until that work was moved.",
   ROLE_CHANGE_OPEN: "There is a change for this role already.",
   ROLE_CHANGE_MOVED_ON: "Somebody else changed this in the meantime. Reload the page.",
+  RESELLER_NAME_TAKEN: "A reseller with this name is recorded already.",
+  RESELLER_LOOK_MOVED_ON: "Somebody else changed this look in the meantime. Reload the page.",
+  RESELLER_CLIENT_ENDED: "This was ended already. Reload the page.",
+  CLIENT_HAS_RESELLER: "This client belongs to a reseller in that time. End that first, or choose other days.",
+  LOOK_NAMES_ANOTHER_CLIENT: "This is the name of another client. Its people would read it.",
   NOT_YOURS: "Only the person who has it can answer.",
   WRONG_STATE: "The incident is in another state by now. Reload the page.",
   INCIDENT_CLOSED: "A closed incident does not change.",
@@ -78,6 +83,12 @@ export const workApi = {
   roleChanges: (role: string | null, to: string | null) => sandboxGet<RoleChangeBoard>(`platform/role-changes${qs({ role_id: role, successor_id: to })}`),
   changeRole: (b: RoleChangeIn) => sandboxPost<RoleChangeBoard>("platform/role-changes", b, key()),
   endRoleChange: (id: string, b: RoleChangeEndIn) => sandboxPost<RoleChangeBoard>(`platform/role-changes/${seg(id)}/events`, b, key()),
+  resellers: () => sandboxGet<ResellerBoard>("platform/resellers"),
+  recordReseller: (b: ResellerIn) => sandboxPost<ResellerBoard>("platform/resellers", b, key()),
+  resellerLogos: (id: string) => sandboxGet<ResellerLogos>(`platform/resellers/${seg(id)}/logos`),
+  setResellerLook: (id: string, b: ResellerLookIn) => sandboxPost<ResellerBoard>(`platform/resellers/${seg(id)}/looks`, b, key()),
+  assignResellerClient: (id: string, b: ResellerClientIn) => sandboxPost<ResellerBoard>(`platform/resellers/${seg(id)}/clients`, b, key()),
+  endResellerClient: (id: string, assignment: string, b: ResellerClientEndIn) => sandboxPost<ResellerBoard>(`platform/resellers/${seg(id)}/clients/${seg(assignment)}/end`, b, key()),
   openIncident: (b: IncidentIn) => sandboxPost<GuardianIncident>("guardian/incidents", b, key()),
   incidentStep: (i: Pick<GuardianIncident, "incident_id" | "tenant_id">, step: "freeze" | "release" | "notes" | "refuse-repair" | "close", reason: string) =>
     sandboxPost<GuardianIncident>(`guardian/incidents/${seg(i.incident_id)}/${step}`, { tenant_id: i.tenant_id, reason }, key()),

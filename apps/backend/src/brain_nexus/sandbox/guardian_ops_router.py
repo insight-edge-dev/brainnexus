@@ -219,6 +219,28 @@ class LinkSearch(BaseModel):
     read_at: WireTime
 
 
+class LinkHold(BaseModel):
+    code: str
+    text: str
+
+
+class LinkNotice(BaseModel):
+    words: str = Field(description="the notice a person registered for this page")
+    found: Literal["visible", "hidden", "missing", "unknown"] = Field(description="unknown: nobody looked for these words in the last 24 hours")
+
+
+class LinkContent(BaseModel):
+    """What stands on the page. ``holds`` stop a real release; ``unknown`` says what the reading cannot see."""
+
+    state: Literal["ok", "open", "hold", "unknown", "not_asked"]
+    holds: list[LinkHold]
+    found: list[str]
+    unknown: list[str]
+    notice: LinkNotice | None
+    sha256: str | None = Field(description="the digest of the page as it was read")
+    read_at: WireTime | None
+
+
 class GuardianLink(BaseModel):
     url: str
     tenant_id: str
@@ -227,6 +249,7 @@ class GuardianLink(BaseModel):
     may_be_published: bool
     reason: str | None
     search: LinkSearch | None
+    content: LinkContent
     last_check: LinkCheck | None
 
 

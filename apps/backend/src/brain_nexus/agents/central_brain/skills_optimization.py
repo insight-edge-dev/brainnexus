@@ -83,7 +83,7 @@ def source_refusals(s: SourceRef, requester: str) -> list[str]:
     if s.approver_id is not None and s.approver_id == s.requester_id:
         r.append(f"{s.execution_id}: approved by its own requester (self-approval is not verification)")
     if s.verdict in ("INSUFFICIENT_EVIDENCE", None) or not s.facts:
-        r.append(f"{s.execution_id}: insufficient evidence (no usable recorded facts; figures of Telegram stay in the report)")
+        r.append(f"{s.execution_id}: insufficient evidence (no usable recorded facts; figures of Telegram and of a single region stay in the report)")
     elif s.verdict == "SYNTHETIC_ONLY":
         r.append(f"{s.execution_id}: synthetic-only evidence cannot be used as real evidence")
     return r

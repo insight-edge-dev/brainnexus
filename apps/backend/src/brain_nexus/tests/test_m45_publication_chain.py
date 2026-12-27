@@ -24,7 +24,7 @@ from brain_nexus.tests.conftest import T1
 from brain_nexus.tests.test_m44_manual_release import clean, who  # noqa: F401 (fixtures)
 from brain_nexus.tests.test_m44_manual_release import env as release_env  # noqa: F401 (fixture)
 from brain_nexus.tests.test_m44_youtube_from_approved import env, quick  # noqa: F401 (fixtures)
-from brain_nexus.tests.test_m45_guardian_unit import PAGE, Page, public
+from brain_nexus.tests.test_m45_guardian_unit import NOTICE, PAGE, Page, public
 from brain_nexus.tests.test_m45_youtube_release import yt  # noqa: F401 (fixture)
 
 STATES = ("REQUESTED", "REVIEWED", "GO", "PLACED")
@@ -198,7 +198,7 @@ def test_a_link_goes_out_only_to_a_registered_page(yt, db, admin_engine, monkeyp
     words = f"Read more: {page}"
     assert R.refused(R.item, "DESTINATION_NOT_REGISTERED", yt, admin_engine, words=words).details == {"links": [page]}
     pages = RegistryStore(db)
-    entry = pages.record(who("author", "brand_editor"), R.B, "destination", page, {"regulated": False})
+    entry = pages.record(who("author", "brand_editor"), R.B, "destination", page, {"regulated": False, "notice": NOTICE})
     R.refused(R.item, "DESTINATION_NOT_REGISTERED", yt, admin_engine, words=words)  # recorded, not approved yet
     pages.review(who("approver", "sandbox_approver"), R.B, entry["entry_id"], "APPROVED")
     job = R.item(yt, admin_engine, words=words)[0]
@@ -222,7 +222,7 @@ def test_a_platform_whose_rule_forbids_links_gets_none(yt, db, admin_engine, mon
         e = pages.record(author, R.B, "link_rule", platform, {"links_allowed": allowed})
         return lambda: pages.review(approver, R.B, e["entry_id"], "APPROVED")
 
-    pages.review(approver, R.B, pages.record(author, R.B, "destination", page, {"regulated": False})["entry_id"], "APPROVED")
+    pages.review(approver, R.B, pages.record(author, R.B, "destination", page, {"regulated": False, "notice": NOTICE})["entry_id"], "APPROVED")
     works(db, monkeypatch, page)
     rule("youtube", False)()
     job = R.item(yt, admin_engine, words=f"Read more: {page}")[0]
