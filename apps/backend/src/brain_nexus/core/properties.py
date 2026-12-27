@@ -34,7 +34,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, require_client_admin, row, target_tenant
 from brain_nexus.core.places import FORMATS
 from brain_nexus.core.property_gate import FUNCTIONS, WORDS, _place
-from brain_nexus.core.separation import is_same_person
+from brain_nexus.core.separation import is_same_person, own_accounts
 from brain_nexus.core.work_people import WORK_ROLES, people
 from brain_nexus.infra.db import Database
 
@@ -172,10 +172,11 @@ class PropertyStore:
         out["people"] = [dict(x) for x in conn.execute(text(
             "SELECT actor_id, display_name AS name FROM client_team_members WHERE tenant_id=:t AND actor_id = ANY(:a)"
             " AND display_name IS NOT NULL ORDER BY actor_id"), {"t": tid, "a": sorted(said - {None})}).mappings()]
-        out["may"] = {"confirm_switches": admin and asked is not None and asked["asked_by"] != p.actor_id,
+        mine = own_accounts(conn, tid, p, {(asked or {}).get("asked_by"), r["requested_by"]})  # as the decisions themselves
+        out["may"] = {"confirm_switches": admin and asked is not None and asked["asked_by"] not in mine,
                       "edit": admin and r["status"] != "archived",
                       "request": admin and r["status"] in ("draft", "paused"),
-                      "activate": admin and r["status"] == "requested" and r["requested_by"] != p.actor_id,
+                      "activate": admin and r["status"] == "requested" and r["requested_by"] not in mine,
                       "propose_destination": r["status"] != "archived" and self._proposes(p),
                       "decide_destination": r["status"] != "archived" and self._decides(p)}
         return out
