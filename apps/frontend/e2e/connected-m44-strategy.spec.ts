@@ -71,6 +71,51 @@ test("strategy: the version in force says who approved it and what follows it; a
   expect(log.calls.find((c) => c.path.endsWith("/decision"))?.body).toMatchObject({ approve: false, note: "The tone is missing a rule" });
 });
 
+const STEP = (over: Record<string, unknown> = {}) => ({ tenant_id: "fx-client-a", brand_id: "fx-brand-a", rank: 1, title: "Film the first loaf", goal: PLAN.goals[0], owner: "fx-editor", owner_name: "Fixture Editor", due: "2026-12-28", metric: "views", target: 100, state: "this_week", strategy_version: 2, approved_by: "fx-approver", conflicts: [], ...over });
+
+test("strategy: a step says who does what for which goal until when; what is missing is named before it is sent", async ({ page }) => {
+  const log = await install(page, CTX_EDITOR, { "content-strategy": overview([version()], version().strategy_id, { team: [{ actor_id: "fx-editor", name: "Fixture Editor" }], next_steps: [STEP(), STEP({ title: "Answer the questions", rank: 2, state: "stopped", conflicts: [{ text: "All work of this brand is stopped by a platform administrator.", evidence: "the stop of the work (brand)" }] })] }) },
+    (c) => (c.method === "PUT" && c.path === "content-strategy/draft" ? { body: version({ status: "DRAFT", version: 3 }) } : undefined));
+  await page.goto("/workspace/strategy");
+  await expect(page.getByTestId("plan-step")).toHaveCount(2);
+  await expect(page.getByTestId("plan-step").first()).toContainText("Fixture Editor, until 28 Dec 2026. For: More people bake at home.");
+  await expect(page.getByTestId("plan-conflict")).toContainText("Seen in the stop of the work (brand)");
+  await page.getByTestId("strategy-edit").click();
+  await page.getByTestId("strategy-goals").fill("");
+  await expect(page.getByTestId("strategy-add-step")).toBeDisabled();
+  await expect(page.getByTestId("step-why")).toContainText("Write a goal first");
+  await page.getByTestId("strategy-goals").fill("More people bake at home");
+  await page.getByTestId("strategy-add-step").click();
+  await page.getByTestId("strategy-save").click();
+  await expect(page.getByTestId("strategy-errors")).toContainText("Step 1 still needs what is done, who does it, a day.");
+  expect(posts(log.calls, "content-strategy/draft", "PUT")).toEqual([]);
+  await page.getByTestId("step-title").fill("Film the first loaf");
+  await page.getByTestId("step-owner").selectOption("fx-editor");
+  await page.getByTestId("step-due").fill("2027-01-05");
+  await page.getByTestId("step-target").fill("250");
+  await page.getByTestId("strategy-assumptions").fill("The shop answers within a day.");
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    if (process.env.BN_E2E_SHOTS) await page.screenshot({ path: `${process.env.BN_E2E_SHOTS}/strategy-steps-${width}.png`, fullPage: true });
+  }
+  await page.getByTestId("strategy-save").click();
+  await expect.poll(() => posts(log.calls, "content-strategy/draft", "PUT").length).toBe(1);
+  expect(posts(log.calls, "content-strategy/draft", "PUT")[0].body).toMatchObject({ strategy: { assumptions: ["The shop answers within a day."], steps: [{ title: "Film the first loaf", goal: "More people bake at home", owner: "fx-editor", due: "2027-01-05", metric: "views", target: 250 }] } });
+});
+
+test("Super Admin: the next steps of all clients in one order, each with its client, person and what stands against it", async ({ page }) => {
+  await install(page, CTX_ADMIN, { "platform/content-strategies": { items: [] }, "platform/priorities": { as_of: "2026-12-27", more: 0, brands_without_steps: 1, items: [
+    { ...STEP({ state: "late", conflicts: [{ text: "The person who should do it is not an active member of the team any more.", evidence: "the team list, 2026-12-27" }] }), client_name: "Client A", brand_name: "Brand A" },
+    { ...STEP({ tenant_id: "fx-client-b", brand_id: "fx-brand-b", title: "Ask for reviews", state: "later" }), client_name: "Client B", brand_name: "Brand B" }] } });
+  await page.goto("/platform/strategies");
+  await expect(page.getByTestId("plan-step")).toHaveCount(2);
+  await expect(page.getByTestId("plan-step").first()).toContainText("Client A, Brand A. Fixture Editor");
+  await expect(page.getByTestId("plan-conflict")).toContainText("Seen in the team list");
+  await expect(page.getByTestId("plan-step").nth(1).getByRole("link")).toHaveAttribute("href", "/workspace/strategy?tenant=fx-client-b&brand=fx-brand-b");
+  await expect(page.getByTestId("priorities")).toContainText("1 brand has no approved steps.");
+});
+
 test("Super Admin: where every brand stands, and an unsigned release is called unsigned", async ({ page }) => {
   const log = await install(page, CTX_ADMIN, {
     "platform/content-strategies": { items: [

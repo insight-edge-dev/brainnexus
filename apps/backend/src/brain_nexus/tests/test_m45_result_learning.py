@@ -84,8 +84,8 @@ def api(db, settings, admin_engine):
             ids = {}
             for visit, kind, _ in rows + [(f"v{i:08d}", "reversal", True) for i in range(back)]:
                 e = ids[visit, kind] = uuid.uuid4()
-                c.execute(text("INSERT INTO conversion_events (event_id, tenant_id, brand_id, journey, journey_entry_id, job_id, destination, consent_ref,"
-                               " recorded_via, provider, provider_account, provider_event, visit, kind, reverses, occurred_at, synthetic, recorded_by,"
+                c.execute(text("INSERT INTO visit_events (event_id, tenant_id, brand_id, journey, journey_entry_id, job_id, destination, consent_entry,"
+                               " recorded_via, provider, account_name, report_key, visit, kind, takes_back, occurred_at, synthetic, recorded_by,"
                                " evidence_ref, body_sha256) VALUES (:e, :t, :b, :n, gen_random_uuid(), :j, 'https://a.example', 'consent', :via, 'own-website',"
                                " 'a.example', :p, :v, :k, :r, now(), :s, 'test', :ev, :h)"),
                           {"e": e, "t": T1, "b": b, "n": f"j-{job}"[:40], "j": job, "via": "person" if how == "by_hand" else "callback", "p": str(e), "v": visit,

@@ -346,7 +346,8 @@ function ConnectedApprovals() {
     />
   );
 
-  const failed = [approvals, ctx, requests].find((s) => s.state.status === "error");
+  // the requests only add the words of the draft to a row: the queue does not wait for them
+  const failed = [approvals, ctx].find((s) => s.state.status === "error");
   if (failed?.state.error) {
     return (
       <>
@@ -355,7 +356,7 @@ function ConnectedApprovals() {
       </>
     );
   }
-  if (!approvals.state.data || !ctx.state.data || !requests.state.data) {
+  if (!approvals.state.data || !ctx.state.data) {
     return (
       <>
         {header}
@@ -367,7 +368,7 @@ function ConnectedApprovals() {
   const items = approvals.state.data.items;
   const deciding = approvals.state.data.deciding;
   const byApproval = new Map<string, ContentRequestOut>();
-  for (const r of requests.state.data.items) if (r.approval?.approval_id) byApproval.set(r.approval.approval_id, r);
+  for (const r of requests.state.data?.items ?? []) if (r.approval?.approval_id) byApproval.set(r.approval.approval_id, r);
   const c = approvals.state.data.counts;
   const counts: Record<Tab, number> | null = c ? { all: c.pending + c.approved + c.rejected + c.revoked, PENDING: c.pending, GO: c.approved, REJECTED: c.rejected, REVOKED: c.revoked } : null;
   // a backend that does not filter yet still shows only what was asked for

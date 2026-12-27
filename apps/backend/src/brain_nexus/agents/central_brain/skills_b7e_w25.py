@@ -1,8 +1,7 @@
 """Sandbox implementations for W25 launch gate & production readiness (Batch 7 lane E). Preparation only.
 
 Source: RC3 requirements tree ``workflows[W25]`` (7 steps, owners, outputs, gates) and V5.0.1 ``executionV501.json``
-T19/T47/T50/T51 (``T19 staging readiness -> T47 independent staging -> T50 authorized human GO -> T51 single
-canary``). Steps 1-5 are assessments the spec permits before the gates (their outputs are candidate evidence for
+T19/T47/T50/T51 (staging, independent gate, GO of a person, one canary). Steps 1-5 are assessments the spec permits before the gates (their outputs are candidate evidence for
 an independent reviewer, never gate evidence). Step 6 is a go/no-go decision REQUEST: T50 (named human GO) depends
 on T47, which is PENDING, so no GO is ever recorded here. Step 7 is the T51 canary itself: it needs a T50 GO, so it
 only prepares the plan and ends BLOCKED.
@@ -196,7 +195,7 @@ class RecoveryInput(SkillModel):
 
 
 def recovery_evidence(rt: StepRuntime, inp: RecoveryInput) -> HandlerResult:
-    """O47 (W25 step 3): fault/restart, duplicate publish, rate limit, backup restore, alert and rollback drills.
+    """O47 (W25 step 3): drills for restart, double publishing, rate limits, restore, alerts and rollback.
     Sandboxes / test accounts only: a production drill or a real side effect from a synthetic test is P0."""
     rt.use_tool("workflow checkpoint")
     rows: list[dict[str, Any]] = []

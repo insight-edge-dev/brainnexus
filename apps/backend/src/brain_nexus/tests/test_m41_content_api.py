@@ -581,8 +581,10 @@ def test_a_revision_request_then_a_regeneration_becomes_version_two(env, runs, a
     assert r.status_code == 409 and r.json()["error_code"] == "VERSION_CHANGED"
     r = _decision(c, "a2_editor", cid, "regenerate", {"expected_version": 2})
     assert r.status_code == 409 and r.json()["error_code"] == "NOT_REGENERABLE"
-    # the new run is part of this item, never an item of its own
-    assert c.get(U(f"/content/items/pr-{new}"), headers=H("a_admin")).status_code == 404
+    # the new run is part of this item, never an item of its own: its address leads to the item it belongs to
+    led = c.get(U(f"/content/items/pr-{new}"), headers=H("a_admin"))
+    assert led.status_code == 200 and led.json()["content_id"] == cid and led.json()["version"] == 2, led.text
+    assert c.get(U(f"/content/items/pr-{new}"), headers=H("b_author")).status_code == 404
     ids = [i["content_id"] for i in _list(c, "a_admin")["items"]]
     assert ids.count(cid) == 1 and f"pr-{new}" not in ids
     v1 = _item(c, "a_admin", cid, version=1)

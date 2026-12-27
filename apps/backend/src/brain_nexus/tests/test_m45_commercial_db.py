@@ -38,7 +38,7 @@ from brain_nexus.tests.conftest import B1, T1
 from brain_nexus.tests.m44_support import approve_waiting
 from brain_nexus.tests.test_staging_usage_db import FakeReal, gateway, limits, oreq, staging_auth  # noqa: F401
 
-OP, A, B = "platform-operator", "m45c", "m45k"
+OP, A, B = "platform-operator", "m45c", "m45n"  # clients of this file alone: another file that uses one of them breaks both
 BOSS = Principal(actor_id="m45c-boss", roles=frozenset({"platform_admin"}), scope=Scope(tenant_id=OP, brand_id=None, property_id=None), human=True)
 CHARGES = {"whatsapp": 2_000_000, "static": 5_000_000, "carousel": 8_000_000, "shorts": 40_000_000, "longform": 200_000_000}
 M = 1_000_000
@@ -64,15 +64,20 @@ def world(db, settings, admin_engine):
         c.execute(text("DELETE FROM credit_price_versions"))
         c.execute(text("DELETE FROM plan_terms WHERE plan_id LIKE 'm45c-%'"))
         c.execute(text("DELETE FROM price_decisions WHERE kind='CREDIT_PRICE' OR (kind='PLAN_TERMS' AND ref LIKE 'm45c-%')"))
-        there = c.execute(text("SELECT count(*) FROM subscription_plans WHERE plan_id IN ('m45c-basic', 'm45c-big')")).scalar_one() == 2
+        plans = set(c.execute(text("SELECT plan_id FROM subscription_plans WHERE plan_id IN ('m45c-basic', 'm45c-big')")).scalars())
+        clients = dict(c.execute(text("SELECT tenant_id, plan_id FROM client_entitlements WHERE tenant_id IN (:a, :b)"), {"a": A, "b": B}).tuples().all())
+        others = c.execute(text("SELECT tenant_id FROM tenants WHERE tenant_id IN (:a, :b)"), {"a": A, "b": B}).scalars().all()
+    assert set(others) == set(clients) and set(clients.values()) <= {"m45c-basic"}, f"another test file made these clients: {others}, {clients}"
     tok = "t" * 43
     with inprocess.build_client(settings, db, {tok: {"actor_id": BOSS.actor_id, "roles": ["platform_admin"], "tenant_id": OP, "human": True}}) as c:
         h = lambda: {"Authorization": f"Bearer {tok}", "Idempotency-Key": str(uuid.uuid4())}  # noqa: E731
-        for pid, brands in () if there else (("m45c-basic", 2), ("m45c-big", 6)):
+        for pid, brands in (("m45c-basic", 2), ("m45c-big", 6)):
+            if pid in plans:
+                continue
             r = c.put("/sandbox/v1/platform/plans", headers=h(), json={"plan_id": pid, "name": f"{pid} (example)", "limits": {
                 "max_brands": brands, "max_accounts": 5, "max_automations": 5}, "expected_version": None})
             assert r.status_code == 200, r.text
-        for t in () if there else (A, B):
+        for t in (x for x in (A, B) if x not in clients):
             r = c.post("/sandbox/v1/platform/clients", headers=h(), json={
                 "tenant_id": t, "display_name": f"{t} (synthetic)", "plan_id": "m45c-basic", "brands": [{"brand_id": f"{t}-one", "name": "One"}]})
             assert r.status_code == 201, r.text

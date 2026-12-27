@@ -13,7 +13,7 @@
 import { useCallback, useId, useState } from "react";
 import type { ExecutionPage, WhyClientVoiceOut, WhyInfluenceOut, WhyThisTopic } from "../../contracts/generated";
 import { UUID_RE, clientKnowledgeApi, countOf, groupReferences, joinUses, knowledgeFreshnessText, knowledgeFreshnessTone, levelTitle, referenceTitle, usageText } from "../../lib/category-intel";
-import { formatUtc, humanize, shortId } from "../../lib/format";
+import { formatUtc, humanize, shortId, workTitle } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { countText } from "../../lib/reported";
 import { executionsApi } from "../../lib/executions-client";
@@ -100,7 +100,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                           <li key={r.id} className="list-row" style={{ padding: "0.4rem 0" }}>
                             <button type="button" className="btn btn-ghost btn-sm grow" style={{ justifyContent: "flex-start" }} aria-pressed={chosen === r.id} onClick={() => setChosen(r.id)} data-testid="why-run">
                               <span className="list-title">
-                                {r.title || "Subject not recorded"}
+                                {workTitle(r.title)}
                               </span>
                             </button>
                             <span className="small muted">
