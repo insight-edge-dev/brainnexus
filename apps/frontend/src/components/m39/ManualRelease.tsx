@@ -99,13 +99,15 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
             {r.outcome === "PUBLISHED" ? `${say.done} ` : r.outcome === "NOT_PLACED" ? `${say.not}. ` : ""}
             {STAGE[r.state]} {["REQUESTED", "REVIEWED", "GO"].includes(r.state) ? `Valid until ${formatUtc(r.expires_at)}.` : ""}
           </p>
-          <ul className="small">
-            {r.decisions.map((d) => (
-              <li key={`${d.kind}-${d.created_at}`}>
-                {STEP[d.kind] ?? d.kind}: {d.actor_id}, {formatUtc(d.created_at)}. {d.reason}
-              </li>
-            ))}
-          </ul>
+          {r.decisions.length ? (
+            <ul className="small">
+              {r.decisions.map((d) => (
+                <li key={`${d.kind}-${d.created_at}`}>
+                  {STEP[d.kind] ?? d.kind}: {d.actor_id}, {formatUtc(d.created_at)}. {d.reason}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </>
       ) : null}
       {s.open && step ? (

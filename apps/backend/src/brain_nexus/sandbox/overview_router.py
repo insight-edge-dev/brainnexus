@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.intelligence_ops_router import guarded
+from brain_nexus.sandbox.models import Deciding
 
 
 class _Out(BaseModel):
@@ -82,14 +83,6 @@ class WaitingDecision(_Out):
     since: str | None
     test_fixture: bool
     may_decide: bool = Field(description="it waits for an approval and the caller may give it")
-
-
-class Deciding(_Out):
-    """Who may decide about the pieces that wait for an approval."""
-
-    may_decide: bool = Field(description="the caller's account may decide; never about a piece they made themselves")
-    roles: list[str] = Field(description="the roles that may decide")
-    people: int | None = Field(description="people of the client's team with one of these roles; null: not told here")
 
 
 class CommandOverviewOut(_Out):

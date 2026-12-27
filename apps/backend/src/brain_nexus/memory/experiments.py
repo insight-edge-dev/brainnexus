@@ -44,9 +44,9 @@ EVENTS = {"clicks": "click", "conversions": "conversion"}  # counted by the page
 _COUNTED = text(
     "SELECT CASE WHEN EXISTS (SELECT 1 FROM registry_entries r JOIN registry_reviews v ON v.entry_id = r.entry_id AND v.decision = 'APPROVED' WHERE"
     " r.tenant_id = :t AND r.brand_id = :b AND r.registry = 'journey' AND r.action = 'RECORD' AND r.value ->> 'job_id' = CAST(:j AS text) AND v.created_at < :f1) THEN"
-    " (SELECT count(*) FROM conversion_events e WHERE e.tenant_id = :t AND e.brand_id = :b AND e.job_id = CAST(CAST(:j AS text) AS uuid) AND e.kind = :k AND"
-    " e.recorded_via = 'callback' AND e.synthetic = :syn AND e.occurred_at >= :f AND e.occurred_at < :l1 AND NOT EXISTS (SELECT 1 FROM conversion_events x"
-    " WHERE x.reverses = e.event_id)) END")
+    " (SELECT count(*) FROM visit_events e WHERE e.tenant_id = :t AND e.brand_id = :b AND e.job_id = CAST(CAST(:j AS text) AS uuid) AND e.kind = :k AND"
+    " e.recorded_via = 'callback' AND e.synthetic = :syn AND e.occurred_at >= :f AND e.occurred_at < :l1 AND NOT EXISTS (SELECT 1 FROM visit_events x"
+    " WHERE x.takes_back = e.event_id)) END")
 GUARDS = ("views", "average_view_duration_seconds", "subscribers_gained")  # must not suffer from the better version
 FEWEST = 10  # pieces per version; a smaller comparison is not offered
 CERTAINTY = 0.95
