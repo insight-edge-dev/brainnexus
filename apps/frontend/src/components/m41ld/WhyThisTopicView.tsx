@@ -11,12 +11,13 @@
  * The panel is exported for reuse in an execution detail page.
  */
 import { useCallback, useId, useState } from "react";
-import type { BrainExecutionList, WhyClientVoiceOut, WhyInfluenceOut, WhyThisTopic } from "../../contracts/generated";
-import { UUID_RE, clientKnowledgeApi, countOf, groupReferences, knowledgeFreshnessText, knowledgeFreshnessTone, levelTitle, referenceTitle, usageText } from "../../lib/category-intel";
+import type { ExecutionPage, WhyClientVoiceOut, WhyInfluenceOut, WhyThisTopic } from "../../contracts/generated";
+import { UUID_RE, clientKnowledgeApi, countOf, groupReferences, joinUses, knowledgeFreshnessText, knowledgeFreshnessTone, levelTitle, referenceTitle, usageText } from "../../lib/category-intel";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { countText } from "../../lib/reported";
-import { runsApi } from "../../lib/runs-client";
+import { executionsApi } from "../../lib/executions-client";
+import { flowState } from "../../lib/flow-graph";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
 import { ContextPassports } from "../m45/ContextPassport";
@@ -34,11 +35,9 @@ function Header() {
   );
 }
 
-/** What the piece is about, in its own words; never a code. */
-function subjectOf(r: BrainExecutionList["items"][number]): string {
-  const say = (o: Record<string, unknown> | null, k: string) => (o && typeof o[k] === "string" ? (o[k] as string).trim() : "");
-  return say(r.intent, "topic") || say(r.objective, "topic") || say(r.objective, "title") || say(r.objective, "objective").slice(0, 120) || "Subject not recorded";
-}
+/** The runs of one brand that have such a record: an automation's own run is only the frame around its piece. */
+const RUNS = { kind: "", state: "", workflow: "", role_id: "", since: "", until: "", q: "", include_children: true, cursor: null };
+const NONE: ExecutionPage = { counts: [], items: [], next_cursor: null };
 
 function initialExecution(): string {
   if (typeof window === "undefined") return "";
@@ -62,14 +61,15 @@ function Connected({ mode }: { mode: ApiMode }) {
   const [chosen, setChosen] = useState<string>(initialExecution);
   const [typed, setTyped] = useState("");
   const id = useId();
-  const loadRuns = useCallback(() => runsApi.brainExecutions(), []);
-  const runs = useSandbox<BrainExecutionList>(mode, loadRuns);
   const brand = scope.brandId;
   const tenant = scope.tenantId;
+  const named = scope.tenantParam;
+  const loadRuns = useCallback(() => (brand ? executionsApi.history({ ...RUNS, tenant_id: named, brand_id: brand }) : Promise.resolve(NONE)), [brand, named]);
+  const runs = useSandbox<ExecutionPage>(mode, loadRuns);
   return (
     <ResourceGate resources={[scope.ctx]} header={<Header />} loadingLabel="Loading your memberships…" rows={1}>
       {() => {
-        const recent = (runs.state.data?.items ?? []).filter((r) => r.brand_id === brand).slice(0, 25);
+        const recent = (runs.state.data?.items ?? []).filter((r) => r.kind !== "automation" && r.brand_id === brand).slice(0, 25);
         return (
           <>
             <Header />
@@ -96,14 +96,14 @@ function Connected({ mode }: { mode: ApiMode }) {
                     ) : (
                       <ul className="list" data-testid="why-runs">
                         {recent.map((r) => (
-                          <li key={r.execution_id} className="list-row" style={{ padding: "0.4rem 0" }}>
-                            <button type="button" className="btn btn-ghost btn-sm grow" style={{ justifyContent: "flex-start" }} aria-pressed={chosen === r.execution_id} onClick={() => setChosen(r.execution_id)} data-testid="why-run">
+                          <li key={r.id} className="list-row" style={{ padding: "0.4rem 0" }}>
+                            <button type="button" className="btn btn-ghost btn-sm grow" style={{ justifyContent: "flex-start" }} aria-pressed={chosen === r.id} onClick={() => setChosen(r.id)} data-testid="why-run">
                               <span className="list-title">
-                                {subjectOf(r)}
+                                {r.title || "Subject not recorded"}
                               </span>
                             </button>
                             <span className="small muted">
-                              {humanize(r.status)} · {formatUtc(r.created_at)}
+                              {flowState(r.state).label} · {formatUtc(r.created_at)}
                             </span>
                           </li>
                         ))}
@@ -241,7 +241,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
         </p>
       </section>
     );
-  const groups = groupReferences(w.references);
+  const groups = groupReferences(w.references).map((g) => ({ level: g.level, refs: joinUses(g.refs) }));
   return (
     <section className="card" aria-labelledby="why-h" data-testid="why-panel" data-state="OK" data-references={w.references.length}>
       <div className="card-head">
@@ -297,12 +297,15 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
                   </thead>
                   <tbody>
                     {g.refs.map((r) => (
-                      <tr key={`${r.step_id}|${r.item_ref}|${r.usage}|${r.purpose}`} data-testid="why-ref" data-usage={r.usage}>
+                      <tr key={`${r.item_ref}|${r.usage}|${r.claim_support}`} data-testid="why-ref" data-usage={r.usage}>
                         <td className="cell-title">
                           {referenceTitle(r)} <SyntheticMark synthetic={r.synthetic} />
                           <div className="cell-sub">{r.node_path ?? levelTitle(r.level)}</div>
                         </td>
-                        <td className="small" title={r.step_id}>{humanize(r.purpose)}</td>
+                        <td className="small">
+                          {r.purposes.map((p) => humanize(p)).join(", ")}
+                          {r.steps > 1 ? <div className="cell-sub">in {r.steps} steps</div> : null}
+                        </td>
                         <td className="small">
                           {usageText(r.usage)}
                           <div className="cell-sub">{r.claim_support ? "may support a claim" : "context only"}</div>

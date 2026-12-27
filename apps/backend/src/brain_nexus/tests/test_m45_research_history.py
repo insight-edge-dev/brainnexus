@@ -108,17 +108,17 @@ def hist(c, headers=A.H):
 
 
 def test_nothing_counts_before_a_second_person_approves_and_never_for_another_brand(client):
-    month = lambda n, v: A.rec(f"hist-{n}", n, sid="s-hist", value=v)  # noqa: E731
-    r = A._backfill(client, sources=[A.src("s-hist")], records=[month(0, 10.0), month(1, 20.0)])
+    month = lambda n, v: A.rec(f"hist-{n}", n, sid="z-hist", value=v)  # noqa: E731
+    r = A._backfill(client, sources=[A.src("z-hist")], records=[month(0, 10.0), month(1, 20.0)])
     assert r.status_code == 202, r.text
-    mine = lambda: [s for s in hist(client).json()["series"] if s["source_id"] == "s-hist"]  # noqa: E731
+    mine = lambda: [s for s in hist(client).json()["series"] if s["source_id"] == "z-hist"]  # noqa: E731
     assert mine() == []
     ok = A._decide(client, r.json()["approval_id"], A.H_APP)
     assert ok.status_code == 200, ok.text
     assert [p["value"] for p in mine()[0]["points"]] == [10.0, 20.0] and mine()[0]["practice"] is False
-    nxt = A._backfill(client, sources=[A.src("s-hist")], records=[month(2, 30.0)]).json()
-    base = next(b for b in nxt["report"]["baselines"] if b["source_id"] == "s-hist")
+    nxt = A._backfill(client, sources=[A.src("z-hist")], records=[month(2, 30.0)]).json()
+    base = next(b for b in nxt["report"]["baselines"] if b["source_id"] == "z-hist")
     assert base["periods"] == 3 and base["median"] == 20.0
     assert hist(client, A.H_CL).status_code == 403
-    assert all(s["source_id"] != "s-hist" for s in hist(client, A.H1).json()["series"])
+    assert all(s["source_id"] != "z-hist" for s in hist(client, A.H1).json()["series"])
     assert client.get(f"{A.RES}/history", headers=A.H_OT, params={"brand_id": A.B}).status_code == 404

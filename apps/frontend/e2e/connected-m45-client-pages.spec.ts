@@ -5,7 +5,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { CLIENT_READ_PAGES } from "../src/lib/client-read";
-import { client, installM37, summary, type Call } from "./fixtures/m37-backend";
+import { client, installM37, summary, T, type Call } from "./fixtures/m37-backend";
 import { m41Gets } from "./fixtures/m41-backend";
 
 const EMPTY = { items: [], next_cursor: null, synthetic: true };
@@ -33,6 +33,14 @@ test("before a client is chosen these pages ask for one and send no request abou
   }
 });
 
+test("a client picked on the overview is the one the pages about one brand open on", async ({ page }) => {
+  await installM37(page, gets());
+  await page.goto("/");
+  await page.getByTestId("scope-client").selectOption("fx-client-a");
+  await page.goto("/calendar");
+  await expect(page.getByTestId("client-read")).toHaveAttribute("data-tenant", "fx-client-a");
+});
+
 test("one choice holds on every page, in the address and in every request, and nothing there can be sent", async ({ page }) => {
   test.setTimeout(300_000);
   const log = await installM37(page, gets());
@@ -55,4 +63,27 @@ test("one choice holds on every page, in the address and in every request, and n
     }
     await expect.soft(page.locator("main form button[type=submit]:enabled"), path).toHaveCount(0);
   }
+});
+
+test("the consent list under the brand policy is asked for the chosen client, and nothing there can be changed", async ({ page }) => {
+  const entry = {
+    entry_id: "11111111-1111-4111-8111-111111111111", registry: "consent", subject_key: "newsletter-list", action: "RECORD", value: { basis: "opt-in form", purpose: "newsletter" }, note: null,
+    author_id: "fx-editor", author_role: "brand_editor", synthetic: false, entry_sha256: "a".repeat(64), created_at: T, review: null, current: false, status: "PENDING_REVIEW", published: false, used_by: null,
+  };
+  const policy = { brand_id: "fx-brand-b", current: null, versions: [], disabled_platforms: [], synthetic: true };
+  const log = await installM37(page, { ...gets(), policy }, (c) => {
+    if (!c.path.startsWith("registries/")) return undefined;
+    const q = new URLSearchParams(c.search);
+    return q.get("tenant_id") === "fx-client-a" && q.get("brand_id") === "fx-brand-b"
+      ? { body: { items: c.path === "registries/consent/entries" ? [entry] : [], next_cursor: null } }
+      : { status: 404, body: { error_code: "NOT_FOUND", message: "brand not found" } };
+  });
+  await page.goto("/policy?tenant=fx-client-a&brand=fx-brand-b");
+  await expect(page.getByTestId("registry-entry")).toContainText("newsletter-list");
+  await expect(page.getByTestId("registry-approve")).toBeDisabled();
+  await expect(page.getByTestId("registry-review-block")).toHaveText("Only the client's own team decides here.");
+  await page.getByTestId("registry-tab-journey").click();
+  await expect.poll(() => log.calls.filter((c) => c.path === "registries/journey/entries").length).toBeGreaterThan(0);
+  await expect(page.getByTestId("registry-form")).toHaveCount(0);
+  expect(log.calls.filter((c) => c.path.startsWith("conversions") || (c.path.startsWith("registries/") && c.method !== "GET"))).toEqual([]);
 });

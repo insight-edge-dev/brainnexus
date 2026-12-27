@@ -146,10 +146,10 @@ def brand_voice_from_guidelines(guidelines: list[str] | tuple[str, ...]) -> Bran
     msw = hype = promise = emoji = excl = None
     for gi, g in enumerate(guidelines):
         src = f"guideline[{gi}]"
-        for sent in [s for s in re.split(r"(?<=[.!?])\s+|\n+", g or "") if s.strip()]:
+        for sent in [s for s in re.split(r"(?<=[.!?])\s+|\n+", re.sub("[\u2018\u2019]", "'", g or "")) if s.strip()]:
             low = sent.lower()
             hit = False
-            for m in re.finditer(r"prefer\s+" + _QUOTED + r"\s+(?:over|to|instead of)\s+" + _QUOTED, sent, re.I):
+            for m in re.finditer(r"\b(?:prefer|say|write|use)\s+" + _QUOTED + r"\s+(?:over|to|instead of|rather than)\s+" + _QUOTED, sent, re.I):
                 prefer.append((m.group(1).strip(), m.group(2).strip(), src))
                 hit = True
             for m in re.finditer(r"use\s+" + _QUOTED + r",?\s+not\s+" + _QUOTED, sent, re.I):
