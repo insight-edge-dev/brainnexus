@@ -556,7 +556,54 @@ class BackupAnswer(BaseModel):
     text: str
 
 
+class CopyFile(BaseModel):
+    file: str
+    bytes: int
+
+
+class BackupCopy(BaseModel):
+    name: str = Field(description="the time of the backup it holds")
+    sha256: str
+    bytes: int
+    holds: list[CopyFile]
+    revision: str | None
+    made_at: WireTime
+    sent_at: WireTime | None
+    sent_to: int | None
+    keep_until: WireTime | None = Field(description="a date for the person who keeps the destination; nothing is deleted by the application")
+    looked_at: WireTime | None
+    found: bool | None = Field(description="false: at the last look it was missing or changed")
+    returned_at: WireTime | None = Field(description="when a copy was opened with the private key, restored and compared")
+    returned_ok: bool | None
+
+
+class CopyKey(BaseModel):
+    keys: list[str] = Field(description="public keys; the private ones are never known here")
+    recorded_by: str
+    recorded_at: WireTime
+
+
+class CopyDestination(BaseModel):
+    n: int
+    kind: Literal["disk", "s3"]
+    address: str
+    region: str
+    keep_days: int
+    approved_by: str
+    approved_at: WireTime
+    reason: str
+
+
+class BackupAway(BaseModel):
+    key: CopyKey | None
+    destination: CopyDestination | None
+    sending: bool = Field(description="the switch BN_BACKUP_AWAY_SEND")
+    copies: list[BackupCopy]
+    problem: str | None
+
+
 class BackupHealth(BaseModel):
+    away: BackupAway
     backup_at: WireTime | None
     backup_where: str | None
     failed_at: WireTime | None
@@ -786,7 +833,7 @@ class GuardianReads:
     def backups(self, p: Principal) -> dict[str, Any]:
         require_platform_admin(p)
         b = backups.read()
-        return {**{k: b[k] for k in ("backup_at", "backup_where", "failed_at", "restore_at", "restore_problems")},
+        return {**{k: b[k] for k in ("backup_at", "backup_where", "failed_at", "restore_at", "restore_problems", "away")},
                 "answers": backups.judge(b, datetime.now().astimezone())}
 
 

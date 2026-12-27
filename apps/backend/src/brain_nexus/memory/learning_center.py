@@ -47,7 +47,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
@@ -317,10 +317,20 @@ def evaluate_payload(kind: str, payload: dict[str, Any], baseline: dict[str, flo
 def active_weights(db: Database, tenant_id: str, brand_id: str) -> tuple[dict[str, float], str]:
     """Brand ACTIVE version, else the platform's shared ACTIVE version, else the code defaults."""
     with db.scoped(tenant_id, brand_id) as conn:
-        r = conn.execute(text("SELECT proposal_id, version, payload, payload_sha256 FROM learning_proposals WHERE"
+        own = brand_version(conn, tenant_id, brand_id)
+    return weights_from(db, own)
+
+
+def brand_version(conn: Connection, tenant_id: str, brand_id: str) -> Any:
+    """The brand's own ACTIVE weights as they are stored, or None. The transaction must hold the (tenant, brand) claim."""
+    return conn.execute(text("SELECT proposal_id, version, payload, payload_sha256 FROM learning_proposals WHERE"
                               " tenant_id=:t AND brand_id=:b AND scope_level='brand' AND kind='retrieval_weighting'"
                               " AND target_key='composer.weights' AND status='ACTIVE'"),
                          {"t": tenant_id, "b": brand_id}).mappings().first()
+
+
+def weights_from(db: Database, r: Any) -> tuple[dict[str, float], str]:
+    """``r``: what ``brand_version`` found; without one the platform's shared version counts."""
     if r is None:
         with db.scoped(operator_tenant()) as conn:
             r = conn.execute(text("SELECT proposal_id, version, payload, payload_sha256 FROM learning_proposals WHERE"

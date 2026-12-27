@@ -48,7 +48,7 @@ def brand_scope(conn: Any, tenant_id: str, brand_id: str) -> tuple[dict[str, Any
     index = node_index(conn)
     allowed = authorized_set(index, authorized_roots(conn, tenant_id))
     kids, nodes = children_map(index), set()
-    for s in brand_selected_nodes(conn, index, tenant_id, brand_id):
+    for s in brand_selected_nodes(conn, index, tenant_id, brand_id, allowed):
         sid = str(s["node_id"])
         nodes |= set(lineage(index, sid)) | subtree(index, sid, kids)
     return index, nodes & set(allowed)

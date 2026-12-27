@@ -102,7 +102,8 @@ def test_another_engine_only_when_every_check_holds(held, monkeypatch, db, admin
     monkeypatch.setattr(sl, "in_force", lambda *_a: (inputs(x.b).avatar_consents, {}))
     monkeypatch.setattr(CS.ClientSpending, "_spoken", staticmethod(lambda _gw, n: 80 * n))
     ok = x.choose(use)
-    assert ok["decision"]["engine"] == "heygen" and all(c["ok"] for c in ok["decision"]["checks"]) and len(ok["decision"]["checks"]) == 5
+    # the client reads an id that names no service; the choice kept with the piece is the engine itself (next line)
+    assert ok["decision"]["engine"] in [o["engine"] for o in ok["others"]] and "heygen" not in ok["decision"]["engine"] and all(c["ok"] for c in ok["decision"]["checks"]) and len(ok["decision"]["checks"]) == 5
     assert ok["piece"]["studio"]["preferences"]["narration"] == "heygen"
     assert "elevenlabs" not in {p["provider_id"] for p in x.offer({k: v for k, v in ok["piece"].items() if v is not None})["by_provider"]}
     # the next version of the piece follows the decision; no second piece appears

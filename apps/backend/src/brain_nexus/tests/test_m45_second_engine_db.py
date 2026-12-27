@@ -152,10 +152,11 @@ def test_a_person_decides_and_every_check_is_read(client, monkeypatch, db, setti
     x.work(rid)
     x.fake.rule = None
     h = x.call("maker", "GET", f"{EX}/{rid}/graph")["provider_hold"]
-    assert h["provider_id"] == "text and picture service" and [o["engine"] for o in h["others"]] == ["elevenlabs_image"]
+    assert h["provider_id"] == "text and picture service" and [o["label"] for o in h["others"]] and "elevenlabs" not in str(h["others"]).lower()
+    (ref,) = [o["engine"] for o in h["others"]]  # the client chooses by an id that names no service
     assert "picture" in {p["part"] for p in h["held"]} and {k["part"] for k in h["kept"]} == {"script"}
 
-    def choose(status, engine="elevenlabs_image"):
+    def choose(status, engine=ref):
         return x.call("maker", "POST", f"{EX}/{rid}/provider-choice", {"choice": "other_engine", "engine": engine}, status)
 
     assert "not opened this engine" in choose(409)["message"]  # as shipped
@@ -174,7 +175,7 @@ def test_a_person_decides_and_every_check_is_read(client, monkeypatch, db, setti
     assert {c["check"] for c in choose(409)["details"]["checks"] if not c["ok"]} == {"account"}
     monkeypatch.setattr(pa, "too_small_for_pictures", lambda _facts: None)
     ok = choose(200)
-    assert ok["decision"]["engine"] == "elevenlabs_image" and ok["piece"]["studio"]["preferences"]["pictures"] == "elevenlabs_image"
+    assert ok["decision"]["engine"] == ref and ok["piece"]["studio"]["preferences"]["pictures"] == "elevenlabs_image"
     offer = {p["provider_id"]: p["max_microcredits"] for p in x.offer({k: v for k, v in ok["piece"].items() if v is not None})["by_provider"]}
     before = {p["provider_id"]: p["max_microcredits"] for p in x.offer(x.piece("D09"))["by_provider"]}
     assert offer["openai"] < before["openai"] and offer["elevenlabs"] > before["elevenlabs"]  # the money moves with the pictures
