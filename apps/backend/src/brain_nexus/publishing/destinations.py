@@ -1,4 +1,4 @@
-"""Every link of a publication leads to a registered page (Mission 45; official operation destination-enroll).
+"""Every link of a publication leads to a registered page (Mission 45; G46-10).
 
 A page counts when a person recorded it in the destination registry and another person approved it
 (``publishing.registries``), or approved it as a destination of one of the brand's properties (``property_destinations``,

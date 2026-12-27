@@ -169,7 +169,10 @@ def test_stored_knowledge_changes_topic_brief_and_script_of_later_runs(c, db, se
     # "why this topic" explains the production run itself
     why = _ok(c.get(f"/sandbox/v1/category-knowledge/executions/{v2['run_id']}/why", headers=W.h(f"{BR}:editor"),
                     params={"brand_id": BR}))
-    assert why["topic"] == HYDRATION[0] and why["counts"]["cited"] == 1, why
+    # Mission 45: the run also records what its later steps were given and cited, so the choice of the topic is read on its own
+    chosen = [r["item_ref"] for r in why["references"] if r["step_id"] == "topic_selection" and r["usage"] == "cited"]
+    assert why["topic"] == HYDRATION[0] and chosen == [second], why
+    assert why["counts"]["cited"] == sum(1 for r in why["references"] if r["usage"] == "cited"), why
 
 
 def test_only_an_active_human_approved_strategy_steers_the_choice(c, db, settings):

@@ -330,7 +330,7 @@ cmd_backend() {
     BN_BACKUP_DIR="${BN_BACKUP_DIR:-$BACKUP_DIR}" \
     start_bg backend "$BACKEND" "$p" -m uvicorn brain_nexus.app:create_app --factory --host 127.0.0.1 --port "$BACKEND_PORT" \
       --timeout-graceful-shutdown 20
-  wait_http "http://127.0.0.1:$BACKEND_PORT/healthz" 60 || die "backend did not become healthy; see .run/backend.log"
+  wait_http "http://127.0.0.1:$BACKEND_PORT/healthz" 180 || die "backend did not become healthy; see .run/backend.log"
   record_listener backend "$BACKEND_PORT"
 }
 
@@ -371,7 +371,7 @@ cmd_frontend() {
   BN_ENV=dev BN_NEXT_DIST_DIR=.next BN_API_MODE="${BN_API_MODE:-connected-sandbox}" BN_SANDBOX_API_BASE="http://127.0.0.1:$BACKEND_PORT" \
     BN_SANDBOX_API_TOKEN="$BN_SANDBOX_TOKEN" BN_SANDBOX_API_PRINCIPALS="$(frontend_principals_json)" \
     start_bg frontend "$FRONTEND" node node_modules/next/dist/bin/next start -H 127.0.0.1 -p "$FRONTEND_PORT"
-  wait_http "http://127.0.0.1:$FRONTEND_PORT/" 60 || die "frontend did not come up; see .run/frontend.log"
+  wait_http "http://127.0.0.1:$FRONTEND_PORT/" 120 || die "frontend did not come up; see .run/frontend.log"
   record_listener frontend "$FRONTEND_PORT"
 }
 
@@ -388,7 +388,7 @@ cmd_watchdog() {
       local p; p="$(py)"
       PYTHONPATH="$BACKEND/src" start_bg watchdog "$BACKEND" "$p" -m brain_nexus.analytics.watchdog run \
         --config "$WATCHDOG_CONFIG" --state "$WATCHDOG_STATE" --port "$WATCHDOG_PORT"
-      wait_http "http://127.0.0.1:$WATCHDOG_PORT/" 30 || die "watchdog did not come up; see .run/watchdog.log"
+      wait_http "http://127.0.0.1:$WATCHDOG_PORT/" 60 || die "watchdog did not come up; see .run/watchdog.log"
       record_listener watchdog "$WATCHDOG_PORT" ;;
     status) watchdog_py status --state "$WATCHDOG_STATE" ;;
     ack|reset) watchdog_py "$sub" "$@" --state "$WATCHDOG_STATE" ;;
@@ -918,7 +918,7 @@ cmd_workers() {
             --health-port "$port" --status-file "$RUN_DIR/worker-$r.status.json" >"$RUN_DIR/worker-$r.log" 2>&1 </dev/null &
           echo $! >"$RUN_DIR/worker-$r.pid" )
         say "worker $r starting (log: .run/worker-$r.log)"
-        wait_http "http://127.0.0.1:$port/readyz" 60 || die "worker $r did not become ready (Temporal reachable? see .run/worker-$r.log)"
+        wait_http "http://127.0.0.1:$port/readyz" 180 || die "worker $r did not become ready (Temporal reachable? see .run/worker-$r.log)"
         record_listener "worker-$r" "$port"
       done ;;
     stop)
@@ -1104,7 +1104,7 @@ cmd_idp() {
       start_bg dev-idp "$BACKEND" "$p" -I scripts/dev_oidc_provider.py --host 127.0.0.1 --port "$IDP_PORT" \
         --redirect-uri "http://127.0.0.1:$FRONTEND_PORT/auth/callback" \
         --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/session" --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/admin"
-      wait_http "http://127.0.0.1:$IDP_PORT/.well-known/openid-configuration" 20 || die "dev IdP did not start; see .run/dev-idp.log"
+      wait_http "http://127.0.0.1:$IDP_PORT/.well-known/openid-configuration" 60 || die "dev IdP did not start; see .run/dev-idp.log"
       record_listener dev-idp "$IDP_PORT"
       write_idp_env "$p" "${idp_args[@]}" --print-env
       say "dev IdP backend settings written to ${IDP_ENV_FILE#"$ROOT"/}; ./dev.sh backend loads them while the IdP is up"
