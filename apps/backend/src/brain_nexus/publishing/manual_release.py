@@ -36,6 +36,7 @@ from brain_nexus.config.environment import DEPLOYED, ConfigError, canonical_env
 from brain_nexus.core import approval_decision as AD
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.contracts import PublishMode, PublishRequest, Route, format_utc
+from brain_nexus.core.guardian import stop
 from brain_nexus.media import media_status, output_class
 from brain_nexus.memory import revocation
 from brain_nexus.publishing import destinations
@@ -146,8 +147,8 @@ class ManualRelease:
             refuse("DEVELOPMENT_TEST_OUTPUT", "this is an internal test client; its material is never published")
         dp, req = self._request(p, job, release_id)
         if (why := self.engine.gate.common_refusal(conn, dp, req)):
-            refuse(why, "a link of this piece leads to a page that is not registered" if why == destinations.NOT_REGISTERED
-                   else "the publish gate refuses this publication")
+            refuse(why, {**stop.SENTENCE, destinations.NOT_REGISTERED: "a link of this piece leads to a page that is not registered",
+                         destinations.NO_LINKS: destinations.NO_LINKS_TEXT}.get(why, "the publish gate refuses this publication"))
         status = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                               {"t": tenant, "a": job["account_id"]}).scalar()
         if status in ("suspended", "disabled", "archived"):
@@ -177,6 +178,10 @@ class ManualRelease:
         if not ids or any(not i.startswith(AD.WORKLOAD_PREFIXES)
                           and not (AD.human_key(conn, tenant, i) or "").startswith("user:") for i in ids):
             refuse("AUTHOR_NOT_KNOWN", "the person who made this is not known to the identity provider")
+        # The gate finds the links of a release through its record. Before that record exists they are asked for the job itself, so
+        # that a request which cannot go on never takes the one place of the installation.
+        if (why := stop.publish_refusal(conn, tenant, brand, job["platform"], f"pub:{job['job_id']}:0", sha)):
+            refuse(why, stop.SENTENCE.get(why, "the publish gate refuses this publication"))
         return sorted(authors), sorted({s["human_key"] for s in st.signers})
 
     # ---- the record --------------------------------------------------------------------------------------

@@ -11,7 +11,7 @@ export type RegistryName = RegistryEntryView["registry"];
 export const REGISTRIES: { id: RegistryName; title: string; subject: string; hint: string }[] = [
   { id: "consent", title: "Consent", subject: "Subject key (e.g. audience or contact list reference)", hint: "Needs a lawful basis and a purpose (3-200 characters each)." },
   { id: "destination", title: "Destination verification", subject: "Destination URL (https, no credentials)", hint: "Marks whether the destination is regulated." },
-  { id: "link_rule", title: "Platform link rule", subject: "Platform id (lowercase, e.g. whatsapp)", hint: "Records whether links are allowed on that platform." },
+  { id: "link_rule", title: "Platform link rule", subject: "Platform id (lowercase, e.g. whatsapp)", hint: "Whether a post on that platform may have a link. If not, a post with a link is stopped there until another person approves a new rule." },
   { id: "callback_source", title: "Reporting source", subject: "Name (small letters, digits, hyphens)", hint: "A website or shop that reports clicks and results. The server keeps its key; here only the name of the key is recorded." },
   { id: "journey", title: "Journey", subject: "Name (small letters, digits, hyphens)", hint: "Joins a published piece, the page it links to and the consent to measure. Its results show on the Analytics page." },
   { id: "metric", title: "Meaning of a figure", subject: "Figure", hint: "What a figure of the platform counts, from the platform's own description. It is shown beside the figure." },
