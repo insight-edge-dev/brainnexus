@@ -22,7 +22,7 @@ import { SectionGate } from "../m41/common";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 
 const Header = () => (
-  <PageHeader eyebrow="Platform · Super Admin" title="Owner decisions" subtitle="What still needs your decision, what we recommend and what follows from it. Record who decided and why." />
+  <PageHeader eyebrow="Platform" title="Owner decisions" subtitle="What still needs your decision, what we recommend and what follows from it. Record who decided and why." />
 );
 
 export function DecisionsView({ mode }: { mode: ApiMode }) {

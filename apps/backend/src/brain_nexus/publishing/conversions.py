@@ -1,5 +1,5 @@
-"""Stored clicks, conversions and reversals of registered journeys (Mission 45; official operations journey-enroll,
-callback-enroll, conversion and conversion-count; PROPOSED where it goes beyond them).
+"""Stored clicks, conversions and reversals of registered journeys (Mission 45; C122, C125, C126, T054, T056;
+PROPOSED where it goes beyond them).
 
 A journey says how a published piece leads to a result: the piece, the registered page its text links to, the source that
 reports what happens there, and the recorded consent to measure it. A person records it and another one approves it

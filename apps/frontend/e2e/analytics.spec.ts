@@ -142,7 +142,7 @@ test("W18 client validation mirrors the backend request rules", () => {
   expect(parseSourceIds(` ${a}, ${b}\n`)).toEqual([a, b]);
   expect(optimizationErrors("brand-a", [a], "", "")).toEqual([]);
   expect(optimizationErrors("brand-a", [a], "verified_outcomes", "a note")).toEqual([]);
-  expect(optimizationErrors("", [a], "", "")).toContain("No brand in scope");
+  expect(optimizationErrors("", [a], "", "")).toContain("Choose a brand first");
   expect(optimizationErrors("brand-a", [], "", "").join()).toContain("at least one");
   expect(optimizationErrors("brand-a", [a, b, a, b, a], "", "").join()).toContain("at most 4");
   expect(optimizationErrors("brand-a", [a, a], "", "").join()).toContain("duplicate");

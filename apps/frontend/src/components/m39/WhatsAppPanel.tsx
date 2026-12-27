@@ -163,7 +163,7 @@ function TenantKill({ block }: { block: string | null }) {
       ) : null}
       {block ? null : (
         <Notice tone="info" icon="info">
-          A client-wide switch needs a tenant-wide administrator; a brand-scoped principal is refused (SCOPE_DENIED).
+          Only an administrator of the whole client may switch this for all brands. An account that is limited to one brand is refused.
         </Notice>
       )}
     </div>

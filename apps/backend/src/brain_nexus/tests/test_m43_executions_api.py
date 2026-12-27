@@ -11,6 +11,7 @@ import json
 import secrets
 import uuid
 from datetime import date, timedelta
+from graphlib import TopologicalSorter
 
 import pytest
 from sqlalchemy import text
@@ -44,7 +45,17 @@ DEFINITION = {"nodes": [{"id": n, "type": t, "position": {"x": 10.0 * i, "y": 0.
 def get(c, who: str, path: str, code: int = 200, **params) -> dict:
     r = c.get(f"/sandbox/v1/executions{path}", headers={"Authorization": f"Bearer {TOK[who]}"}, params=params)
     assert r.status_code == code, (path, r.status_code, r.text[:600])
+    if code == 200 and path.endswith("/graph"):
+        sound(r.json())
     return r.json()
+
+
+def sound(g: dict) -> None:
+    """The page draws no order with a fault (Mission 45, ``orderFault``), so none of the real graphs may have one."""
+    ids = [n["id"] for n in g["nodes"]]
+    assert len(set(ids)) == len(ids), ids
+    TopologicalSorter({i: {e["source"] for e in g["edges"] if e["target"] == i} for i in ids}).prepare()  # refuses a circle
+    assert {x for e in g["edges"] for x in (e["source"], e["target"])} <= set(ids)
 
 
 @pytest.fixture(scope="module")

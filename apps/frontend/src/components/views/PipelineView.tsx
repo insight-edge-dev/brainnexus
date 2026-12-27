@@ -147,7 +147,7 @@ function PipelineForm({ brandId, offline, actorId, onDone }: { brandId: string; 
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PipelineRunResult | null>(null);
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   if (!/^[A-Za-z0-9_.-]+$/.test(entryId.trim())) errors.push("Calendar entry ID: copy it from the Content Calendar");
   const ready = !offline && errors.length === 0;
   async function submit() {

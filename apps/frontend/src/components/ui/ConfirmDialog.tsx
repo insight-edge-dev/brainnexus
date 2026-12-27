@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { useModal } from "../../lib/use-modal";
 
 /** Accessible confirmation dialog built on the native <dialog> element (focus trap + Esc). */
 export function ConfirmDialog({
@@ -26,13 +27,7 @@ export function ConfirmDialog({
   testId?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    return () => {
-      if (d?.open) d.close();
-    };
-  }, []);
+  useModal(ref);
   return (
     <dialog
       ref={ref}

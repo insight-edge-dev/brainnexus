@@ -291,7 +291,7 @@ export function MediaTools({ mode, brand }: { mode: ApiMode; brand: string }) {
               ))}
             </select>
             <p className="small muted" data-testid="media-tool-note">
-              POST /sandbox/v1/{op.path} — {op.note}
+              {op.note}
             </p>
           </div>
           <div className="field">

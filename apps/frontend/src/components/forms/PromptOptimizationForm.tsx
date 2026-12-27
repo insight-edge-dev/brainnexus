@@ -57,7 +57,7 @@ export function PromptOptimizationForm({ brandId, offline, actorId, targets, onD
   const [result, setResult] = useState<PromptOptimizationResult | null>(null);
 
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   if (!target) errors.push("Instruction: choose which one to improve");
   const h = lenErr("What should get better", hypothesis, 10, 500);
   if (h) errors.push(h);

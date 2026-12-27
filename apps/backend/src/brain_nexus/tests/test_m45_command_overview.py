@@ -148,6 +148,18 @@ def test_the_universe_goes_down_one_level_at_a_time(overview):
         assert all(re.fullmatch(RFC3339_PATTERN, x["at"]) for x in o["parts"] if x["at"])
 
 
+def test_no_client_and_no_brand_is_left_out_of_the_universe(overview, monkeypatch):
+    """Only the pieces around a channel are cut (the content page has them all); the page shows clients and brands as complete."""
+    from brain_nexus.core import command_overview
+
+    monkeypatch.setattr(command_overview, "PIECES", 1)
+    boss = who(operator_tenant(), None, "platform_admin")
+    for o in (overview.universe(boss), overview.universe(boss, tenant_id=A)):
+        assert len(o["parts"]) == o["total"] >= 2
+    pieces = overview.universe(who(A), brand_id=A1, channel="whatsapp")
+    assert (len(pieces["parts"]), pieces["total"]) == (1, 3)
+
+
 def test_the_universe_never_leaves_the_own_organization(overview):
     assert {x["tenant_id"] for x in overview.universe(who(B))["parts"]} == {B}
     for q in ({"tenant_id": A}, {"brand_id": A1}, {"brand_id": A1, "channel": "whatsapp"}):
@@ -170,7 +182,7 @@ def test_only_the_three_periods(overview, days):
     assert e.value.status == 422
 
 
-def test_activity_names_person_and_time_and_stays_in_the_organization(overview, settings):
+def test_activity_names_person_and_time_and_stays_in_the_organization(overview, settings, admin_engine):
     from brain_nexus.core import audit
 
     def write(tenant: str, brand: str, actor: str, kind: str) -> None:
@@ -184,17 +196,23 @@ def test_activity_names_person_and_time_and_stays_in_the_organization(overview, 
     write(A, A2, "ravi", "client.brand_renamed")
     write(B, B1, "zoe", "approval.decided")
     write(A, A1, "worker", "provider.reserved")  # the machinery about itself: never for a client
+    with admin_engine.begin() as c:  # "ravi" of the other client is somebody else
+        for t, name in ((A, "Ravi of One"), (B, "Ravi of Two")):
+            c.execute(text("INSERT INTO client_team_members (tenant_id, actor_id, display_name, roles, created_by, updated_by) VALUES"
+                           " (:t, 'ravi', :n, ARRAY['viewer'], 'm45', 'm45')"), {"t": t, "n": name})
     got = overview.activity(who(A))
+    assert [i["actor_name"] for i in got["items"]] == ["Ravi of One", None]
     assert [(i["actor_id"], i["action"]) for i in got["items"]] == [("ravi", "client.brand_renamed"), ("asha", "approval.decided")]
-    assert got["total"] == 2 and got["people"] == ["asha", "ravi"] and got["items"][0]["at"]
+    assert got["total"] == 2 and got["people"] == [{"actor_id": "asha", "name": None}, {"actor_id": "ravi", "name": "Ravi of One"}] and got["items"][0]["at"]
     assert [i["actor_id"] for i in overview.activity(who(A), actor="asha")["items"]] == ["asha"]
     assert [i["actor_id"] for i in overview.activity(who(A, A2))["items"]] == ["ravi"]
     with pytest.raises(ClientError):
         overview.activity(who(A), tenant_id=B)
     every = overview.activity(who(operator_tenant(), None, "platform_admin"))
-    assert {"asha", "ravi", "zoe"} <= set(every["people"]) and "worker" not in every["people"]
-    assert "worker" in overview.activity(who(operator_tenant(), None, "platform_admin"), technical=True)["people"]
-    assert "worker" not in overview.activity(who(A), technical=True)["people"]
+    ids = lambda r: {x["actor_id"] for x in r["people"]}  # noqa: E731
+    assert {"asha", "ravi", "zoe"} <= ids(every) and "worker" not in ids(every)
+    assert "worker" in ids(overview.activity(who(operator_tenant(), None, "platform_admin"), technical=True))
+    assert "worker" not in ids(overview.activity(who(A), technical=True))
     assert overview.activity(who(A), limit=1, offset=1)["items"][0]["actor_id"] == "asha"
 
 
