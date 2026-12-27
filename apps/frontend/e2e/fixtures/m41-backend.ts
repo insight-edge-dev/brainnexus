@@ -45,7 +45,7 @@ export function portalMe(kind: Portal) {
     return { ...base, actor_id: "fx-viewer", brand_id: "fx-brand-a", client_role: "client_viewer", permissions: ["content.read"], platform_role: null, portal: "client", roles: ["client_viewer"], tenant_id: "fx-client-a" };
   }
   if (kind === "approver") {
-    return { ...base, actor_id: "fx-approver", brand_id: "fx-brand-a", client_role: "approver", permissions: ["content.read", "content.approve"], platform_role: null, portal: "client", roles: ["sandbox_approver", "brand_editor"], tenant_id: "fx-client-a" };
+    return { ...base, actor_id: "fx-approver", brand_id: "fx-brand-a", client_role: "approver", permissions: ["content.read", "content.decide"], platform_role: null, portal: "client", roles: ["sandbox_approver", "brand_editor"], tenant_id: "fx-client-a" };
   }
   return { ...base, actor_id: "fx-editor", brand_id: null, client_role: "client_admin", permissions: ["content.read", "content.regenerate"], platform_role: null, portal: "client", roles: ["tenant_admin", "brand_editor", "publisher"], tenant_id: "fx-client-a" };
 }

@@ -966,6 +966,11 @@ def build_studio_router(svc: Any, *, reader: Reader | None = None) -> APIRouter:
         did not see and goes on later from its page."""
         return call(read.sync, svc.principal(authorization), body.provider_id, from_start=body.from_start)
 
+    @r.post("/catalogue/credits", response_model=StudioCatalogueState)
+    def read_credits(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Read the credits of the ElevenLabs account now: one free question, asked by a named platform administrator."""
+        return call(read.read_credits, svc.principal(authorization))
+
     # -- the public Voice Library (platform administrator) --
     @r.get("/library-voices", response_model=StudioLibraryVoices)
     def library_voices(q: str | None = Query(default=None, max_length=100), page: int = Query(default=0, ge=0, le=1000),

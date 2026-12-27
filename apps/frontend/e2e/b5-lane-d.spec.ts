@@ -148,7 +148,7 @@ test.describe("analytics W16/W17 and usage/credit forms offline", () => {
     await expect(page.getByTestId("w29-record-form-errors")).toHaveCount(0);
     await page.getByTestId("w29-form-source").selectOption("RECORDED_EXPORT");
     await page.getByTestId("w29-form-synthetic").uncheck();
-    await expect(page.getByTestId("w29-record-form-errors")).toContainText("REAL_SPEND_DENIED");
+    await expect(page.getByTestId("w29-record-form-errors")).toContainText("real spending is switched off");
     await page.getByTestId("w29-form-quantity").fill("0");
     await expect(page.getByTestId("w29-record-form-errors")).toHaveCount(0);
     await page.getByTestId("w29-form-task").fill("");
@@ -198,9 +198,9 @@ test.describe("lane D client validators mirror the backend", () => {
   test("usage and credits", () => {
     const r = { brandId: B, providerId: "mock-llm", requestId: "r1", lineId: "l1", meter: "m", unit: "u", quantity: "5", outcome: "SUCCEEDED", taskId: "t1", executionId: "", roleId: "", capabilityId: "", source: "SYNTHETIC", synthetic: true, occurredAt: "2026-12-18T09:00:00.000Z" };
     expect(usageRecordErrors(r)).toEqual([]);
-    expect(usageRecordErrors({ ...r, synthetic: false }).join()).toContain("SYNTHETIC_REQUIRED");
-    expect(usageRecordErrors({ ...r, source: "RECORDED_EXPORT", synthetic: false }).join()).toContain("REAL_SPEND_DENIED");
-    expect(usageRecordErrors({ ...r, source: "RECORDED_EXPORT", synthetic: false, quantity: "" }).join()).toContain("REAL_SPEND_DENIED");
+    expect(usageRecordErrors({ ...r, synthetic: false }).join()).toContain("marked as test data");
+    expect(usageRecordErrors({ ...r, source: "RECORDED_EXPORT", synthetic: false }).join()).toContain("real spending is switched off");
+    expect(usageRecordErrors({ ...r, source: "RECORDED_EXPORT", synthetic: false, quantity: "" }).join()).toContain("real spending is switched off");
     expect(usageRecordErrors({ ...r, source: "RECORDED_EXPORT", synthetic: false, quantity: "0.000" })).toEqual([]);
     expect(usageRecordErrors({ ...r, taskId: "" }).join()).toContain("TRACE_REQUIRED");
     expect(usageRunErrors({ brandId: B, trigger: "authorized_request", start: "2026-12-02T00:00:00.000Z", end: "2026-12-01T00:00:00.000Z", traceTaskId: "", traceExecutionId: "", weights: [] }).join()).toContain("end must be after start");

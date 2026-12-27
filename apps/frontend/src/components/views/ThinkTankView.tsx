@@ -57,7 +57,7 @@ function SessionForm({ brandId, offline, pool, onDone }: { brandId: string; offl
   const [result, setResult] = useState<ThinkTankResult | null>(null);
   const filled = opts.filter((o) => o.title.trim().length >= 3 && o.summary.trim().length >= 3);
   const ready = !offline && !!brandId && question.trim().length >= 3 && lenses.length > 0 && filled.length > 0 && criterion.trim().length > 0;
-  const names = Object.fromEntries(pool.participants.map((p) => [p.lens, `${p.role_id} ${p.role_name}`]));
+  const names = Object.fromEntries(pool.participants.map((p) => [p.lens, p.role_name]));
 
   async function submit() {
     setBusy(true);
@@ -165,7 +165,7 @@ function SessionDetail({ s }: { s: ThinkTankResult }) {
         <dt>Mode</dt>
         <dd>{humanize(s.mode)} · rounds {s.rounds_used ?? "—"} of {s.max_rounds ?? "—"}</dd>
         <dt>Participants</dt>
-        <dd>{(s.participants ?? []).map((p) => `${humanize(p.lens)} (${p.role_id})`).join(", ") || "none recorded"}</dd>
+        <dd>{(s.participants ?? []).map((p) => humanize(p.lens)).join(", ") || "none recorded"}</dd>
         <dt>Outcome</dt>
         <dd data-testid="tt-outcome">{humanize(s.outcome) || "not reached"}</dd>
         <dt>Review</dt>
@@ -208,7 +208,7 @@ function SessionDetail({ s }: { s: ThinkTankResult }) {
           <ItemList
             testId="tt-dissent"
             none="No dissent recorded."
-            items={(s.dissent ?? []).map((d) => `${humanize(d.kind)} · ${humanize(d.lens)} ${d.role_id} → ${d.preferred_option_id ?? "none"}: ${d.reason}`)}
+            items={(s.dissent ?? []).map((d) => `${humanize(d.kind)} · ${humanize(d.lens)} → ${d.preferred_option_id ?? "none"}: ${d.reason}`)}
           />
         </div>
         <div className="stack">
@@ -292,7 +292,7 @@ export function ThinkTankView({ mode }: { mode: ApiMode }) {
             <div className="chip-row">
               {p.participants.map((x) => (
                 <span key={x.lens} className="pill" data-testid="tt-pool-lens">
-                  {humanize(x.lens)} · {x.role_id} {x.role_name}
+                  {humanize(x.lens)} · {x.role_name}
                   {x.mandatory ? " (mandatory)" : ""}
                 </span>
               ))}

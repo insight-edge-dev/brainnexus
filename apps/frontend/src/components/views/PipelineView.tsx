@@ -133,7 +133,7 @@ function RunDetail({ r, brandId, offline, onDone }: { r: PipelineRunOut; brandId
         <ItemList
           testId="w06-gates"
           none="No steps planned."
-          items={r.steps.map((s) => `Step ${s.index} (${s.role_id}) ${humanize(s.status)}: ${s.gate}${s.note ? ` — ${s.note}` : ""}`)}
+          items={r.steps.map((s) => `Step ${s.index}, ${humanize(s.status)}: ${s.gate}${s.note ? ` — ${s.note}` : ""}`)}
         />
       </div>
       <SchedulePrepare brandId={brandId} run={r} offline={offline} onDone={onDone} />

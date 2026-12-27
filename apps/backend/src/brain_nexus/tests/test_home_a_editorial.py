@@ -49,6 +49,12 @@ def test_voice_rules_from_seed_tone_and_directives():
     assert "Plain, calm, beginner-friendly English." in v.unparsed  # prose without a directive is not a rule
 
 
+@pytest.mark.parametrize("said", ["Say 'loaf' instead of 'product'.", "Say \u2018loaf\u2019 instead of \u2018product\u2019.", 'Write "loaf" rather than "product".'])
+def test_say_one_word_instead_of_another_is_a_rule(said):  # the example the settings page gives
+    v = er.brand_voice_from_guidelines([said])
+    assert v.prefer == (("loaf", "product", "guideline[0]"),) and v.banned == () and v.unparsed == ()
+
+
 def test_avoid_hype_is_not_a_banned_phrase_list():
     v = er.brand_voice_from_guidelines(["Avoid hype."])
     assert v.no_hype and v.banned == ()

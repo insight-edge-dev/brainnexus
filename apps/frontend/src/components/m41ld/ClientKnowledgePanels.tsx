@@ -368,7 +368,7 @@ function AddClientItem({ nodes, blocked, busy, onAdd }: { nodes: TaxonomyNodeOut
           <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} data-testid="ci-synthetic" /> Test data (never real evidence)
         </label>
       </div>
-      <p className="small muted">Text that looks like a credential is refused (SECRET_REFUSED); instruction-like text is quarantined and never reaches an agent.</p>
+      <p className="small muted">Text that looks like a credential is refused; instruction-like text is quarantined and never reaches an agent.</p>
       <FormErrors errors={errors} testId="ci-add-errors" />
       <button type="submit" className="btn btn-primary btn-sm" disabled={!!blocked || busy || errors.length > 0} data-testid="ci-add-submit">
         Add intelligence

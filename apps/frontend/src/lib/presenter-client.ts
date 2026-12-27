@@ -123,7 +123,7 @@ export function selectionProblem(catalog: PresenterCatalog | null, avatarId: str
   const a = catalog.avatars.find((x) => x.avatar_id === avatarId);
   if (!a) return "Choose an avatar from the catalog.";
   if (!a.selectable) return `Blocked: ${a.blocked_reason ?? a.consent.status}`;
-  if (!a.approved_voice_ids.includes(voiceId)) return "Blocked: VOICE_NOT_APPROVED for this avatar's consent.";
+  if (!a.approved_voice_ids.includes(voiceId)) return "The consent for this presenter does not cover this voice.";
   return null;
 }
 

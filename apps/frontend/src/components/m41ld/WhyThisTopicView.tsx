@@ -11,17 +11,19 @@
  * The panel is exported for reuse in an execution detail page.
  */
 import { useCallback, useId, useState } from "react";
-import type { BrainExecutionList, WhyClientVoiceOut, WhyInfluenceOut, WhyThisTopic } from "../../contracts/generated";
+import type { ExecutionPage, WhyClientVoiceOut, WhyInfluenceOut, WhyThisTopic } from "../../contracts/generated";
 import { UUID_RE, clientKnowledgeApi, countOf, groupReferences, knowledgeFreshnessText, knowledgeFreshnessTone, levelTitle, referenceTitle, usageText } from "../../lib/category-intel";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { countText } from "../../lib/reported";
-import { runsApi } from "../../lib/runs-client";
+import { executionsApi } from "../../lib/executions-client";
+import { flowState } from "../../lib/flow-graph";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
 import { ContextPassports } from "../m45/ContextPassport";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { SeasonMark, useSeasons } from "../m45/Season";
 import { LabelLine, LdHeader, LevelBadge, NoBrandInScope, SyntheticMark, ToneBadge } from "./common";
 
 function Header() {
@@ -34,11 +36,9 @@ function Header() {
   );
 }
 
-/** What the piece is about, in its own words; never a code. */
-function subjectOf(r: BrainExecutionList["items"][number]): string {
-  const say = (o: Record<string, unknown> | null, k: string) => (o && typeof o[k] === "string" ? (o[k] as string).trim() : "");
-  return say(r.intent, "topic") || say(r.objective, "topic") || say(r.objective, "title") || say(r.objective, "objective").slice(0, 120) || "Subject not recorded";
-}
+/** The runs of one brand that have such a record: an automation's own run is only the frame around its piece. */
+const RUNS = { kind: "", state: "", workflow: "", role_id: "", since: "", until: "", q: "", include_children: true, cursor: null };
+const NONE: ExecutionPage = { counts: [], items: [], next_cursor: null };
 
 function initialExecution(): string {
   if (typeof window === "undefined") return "";
@@ -62,14 +62,15 @@ function Connected({ mode }: { mode: ApiMode }) {
   const [chosen, setChosen] = useState<string>(initialExecution);
   const [typed, setTyped] = useState("");
   const id = useId();
-  const loadRuns = useCallback(() => runsApi.brainExecutions(), []);
-  const runs = useSandbox<BrainExecutionList>(mode, loadRuns);
   const brand = scope.brandId;
   const tenant = scope.tenantId;
+  const named = scope.tenantParam;
+  const loadRuns = useCallback(() => (brand ? executionsApi.history({ ...RUNS, tenant_id: named, brand_id: brand }) : Promise.resolve(NONE)), [brand, named]);
+  const runs = useSandbox<ExecutionPage>(mode, loadRuns);
   return (
     <ResourceGate resources={[scope.ctx]} header={<Header />} loadingLabel="Loading your memberships…" rows={1}>
       {() => {
-        const recent = (runs.state.data?.items ?? []).filter((r) => r.brand_id === brand).slice(0, 25);
+        const recent = (runs.state.data?.items ?? []).filter((r) => r.kind !== "automation" && r.brand_id === brand).slice(0, 25);
         return (
           <>
             <Header />
@@ -96,14 +97,14 @@ function Connected({ mode }: { mode: ApiMode }) {
                     ) : (
                       <ul className="list" data-testid="why-runs">
                         {recent.map((r) => (
-                          <li key={r.execution_id} className="list-row" style={{ padding: "0.4rem 0" }}>
-                            <button type="button" className="btn btn-ghost btn-sm grow" style={{ justifyContent: "flex-start" }} aria-pressed={chosen === r.execution_id} onClick={() => setChosen(r.execution_id)} data-testid="why-run">
+                          <li key={r.id} className="list-row" style={{ padding: "0.4rem 0" }}>
+                            <button type="button" className="btn btn-ghost btn-sm grow" style={{ justifyContent: "flex-start" }} aria-pressed={chosen === r.id} onClick={() => setChosen(r.id)} data-testid="why-run">
                               <span className="list-title">
-                                {subjectOf(r)}
+                                {r.title || "Subject not recorded"}
                               </span>
                             </button>
                             <span className="small muted">
-                              {humanize(r.status)} · {formatUtc(r.created_at)}
+                              {flowState(r.state).label} · {formatUtc(r.created_at)}
                             </span>
                           </li>
                         ))}
@@ -170,6 +171,11 @@ function Influence({ x }: { x: WhyInfluenceOut }) {
         {(x.signals ?? []).map((s) => (
           <li key={`${s.run_id}|${s.topic}`} data-testid="why-signal">Approved signal: {s.topic}, counts until {formatUtc(s.expires_at)}</li>
         ))}
+        {(x.plans ?? []).map((p) => (
+          <li key={p.ref} data-testid="why-plan">
+            Planned: {p.says} <span className="muted">(source: {p.source}; approved by {p.approved_by})</span>
+          </li>
+        ))}
         {x.synthetic_numbers_ignored ? <li>Numbers from test data left out: {x.synthetic_numbers_ignored}</li> : null}
       </ul>
     </div>
@@ -210,6 +216,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
   const load = useCallback(() => clientKnowledgeApi.why(executionId, brandId, tenantId), [executionId, brandId, tenantId]);
   const why = useSandbox<WhyThisTopic>(mode, load);
   const w = why.state.data;
+  const seasons = useSeasons(mode, brandId, w?.topic ? [w.topic] : [], tenantId);
   if (why.state.status === "error" && why.state.error) {
     const e = why.state.error;
     return (
@@ -249,6 +256,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
           <h2 id="why-h">
             {w.topic ? <>Topic: {w.topic}</> : "Topic not recorded"} <SyntheticMark synthetic={w.synthetic} />
           </h2>
+          {w.topic ? <SeasonMark seasons={seasons} subject={w.topic} long /> : null}
           <p className="small muted">
             {humanize(w.status)} · number <code title={w.execution_id}>{shortId(w.execution_id)}</code>
           </p>

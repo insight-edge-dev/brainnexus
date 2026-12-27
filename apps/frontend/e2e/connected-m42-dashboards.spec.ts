@@ -52,7 +52,7 @@ test.describe("client and brand must be selected", () => {
       const log = await installM37(page, adminGets(), pinned);
       await page.goto(path);
       await expect(page.getByTestId("choose-client")).toContainText("Choose a client above");
-      await expect(page.getByLabel("Client", { exact: true })).toHaveCount(1);
+      await expect(page.getByRole("combobox", { name: "Client", exact: true })).toHaveCount(1);
       await noOutage(page);
       expect(log.calls.filter((c) => own.test(c.path)).map((c) => c.path)).toEqual([]);
       // the choice goes into the address: a reload keeps it
@@ -112,6 +112,22 @@ test.describe("client and brand must be selected", () => {
     await expect(page.getByTestId("cockpit-spend-value")).toContainText("1.5");
     await expect(page.getByTestId("cockpit-spend")).toContainText("3 real orders in 12 months, 1 of them estimated");
     expect(await main.innerText()).not.toMatch(/RLS|db:|spend cap|principal|SYNTHETIC|MISSING|HELD|POLICY_HOLD|\b[AC]\d{2,3}\b|\bW\d{2}\b|sandbox/);
+    // every figure has a tile wide enough for it, and no word is torn apart
+    const tiles = page.locator('.kpi[data-testid^="measure-"]');
+    await expect(tiles.first()).toBeVisible();
+    for (const width of [1440, 1280, 840, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const found = await tiles.evaluateAll((l) =>
+        l.map((t) => {
+          const words = document.createRange();
+          words.selectNodeContents(t.querySelector(".kpi-value") as HTMLElement);
+          const text = (t.querySelector(".kpi-value") as HTMLElement).innerText.trim().split(/\s+/).length;
+          return { text, width: Math.round(t.getBoundingClientRect().width), lines: new Set([...words.getClientRects()].map((r) => Math.round(r.bottom / 8))).size, over: t.scrollWidth - t.clientWidth };
+        }),
+      );
+      if (width > 600) expect(Math.min(...found.map((f) => f.width)), `narrowest tile at ${width}`).toBeGreaterThanOrEqual(160);
+      expect(found.filter((f) => f.lines > f.text || f.over > 0), `torn or cut at ${width}`).toEqual([]);
+    }
   });
 
   test("/cockpit: a client administrator with several brands gets the first brand and can switch", async ({ page }) => {

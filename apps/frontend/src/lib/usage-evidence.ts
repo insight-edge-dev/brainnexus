@@ -36,7 +36,7 @@ function ref(v: string, e: string[]) {
   if (n < 3 || n > 300) e.push("Source reference: 3-300 characters (where this evidence comes from).");
 }
 function synth(source: string, synthetic: boolean, e: string[]) {
-  if (source === "SYNTHETIC" && !synthetic) e.push("Synthetic evidence is always marked synthetic (SYNTHETIC_REQUIRED).");
+  if (source === "SYNTHETIC" && !synthetic) e.push("Made-up evidence has to be marked as test data.");
 }
 
 export interface RateDraft {

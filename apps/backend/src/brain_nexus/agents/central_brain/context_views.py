@@ -20,9 +20,9 @@ NOW = {"in_use": "Still approved and in use", "withdrawn": "Withdrawn since then
        "unknown": "Not found any more"}
 
 
-def _stored(db: Any, settings: Any, tenant: str, brand: str) -> dict[str, int | bool]:
+def stored(db: Any, settings: Any, tenant: str, brand: str) -> dict[str, int | bool]:
     from brain_nexus.agents.central_brain import role_context
-    from brain_nexus.memory import active_learning
+    from brain_nexus.memory import active_learning, brand_planning
     from brain_nexus.memory.category_knowledge import authorized_roots, authorized_set, brand_selected_nodes, children_map, lineage, node_index, subtree
 
     one = {"t": tenant, "b": brand}
@@ -43,7 +43,7 @@ def _stored(db: Any, settings: Any, tenant: str, brand: str) -> dict[str, int | 
                        " + (SELECT count(*) FROM memory_chunks c WHERE c.brand_id = :b AND c.trust = 'trusted' AND (c.expires_at IS NULL OR c.expires_at > now()))"),
             "market": n("SELECT (SELECT count(*) FROM competitors WHERE brand_id = :b AND status IN ('active', 'monitoring')) + (SELECT count(*) FROM trend_signals"
                         " WHERE brand_id = :b AND status = 'active' AND (expires_at IS NULL OR expires_at > now()))"),
-            "rules": n("SELECT count(*) FROM policy_versions WHERE brand_id = :b"), "voice": role_context._voice(conn, tenant, brand) is not None}
+            "rules": n("SELECT count(*) FROM policy_versions WHERE brand_id = :b"), "plans": len(brand_planning.approved(db, tenant, brand)), "voice": role_context._voice(conn, tenant, brand) is not None}
     with db.scoped(operator_tenant()) as conn:
         out["category"] = int(conn.execute(text(f"SELECT count(*) FROM shared_knowledge_items WHERE tenant_id = :t AND review_state = 'approved' AND {live} AND"
                                                 " node_id = ANY(CAST(:n AS uuid[]))"), {"t": operator_tenant(), "n": sorted(nodes)}).scalar_one()) if nodes else 0
@@ -53,7 +53,7 @@ def _stored(db: Any, settings: Any, tenant: str, brand: str) -> dict[str, int | 
 
 
 def roles(db: Any, settings: Any, registry: Any, tenant: str, brand: str) -> dict[str, Any]:
-    have = _stored(db, settings, tenant, brand)
+    have = stored(db, settings, tenant, brand)
     with db.scoped(tenant, brand) as conn:
         last = {r["role_id"]: row(r) for r in conn.execute(text(
             "SELECT role_id, max(created_at) AS last_at, count(*) AS times, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(body -> 'entries') e"
@@ -132,6 +132,7 @@ def passports(db: Any, registry: Any, tenant: str, brand: str, execution_id: str
                       "voice_version": (b.get("voice") or {}).get("version"), "rules_version": (b.get("rules") or {}).get("version"),
                       "learning": [{"ref": g["ref"], "version": g.get("version"), "synthetic": g["synthetic"]} for g in b["learning"]],
                       "results": [{"topic": g["topic"], "metrics": g["metrics"]} for g in b["results"]],
+                      "plans": b.get("plans") or [],  # a passport from before the calendar has none
                       "instruction": b["prompt"].get("template"), "instruction_version": b["prompt"].get("release"), "prompt_sha256": b["prompt"].get("prompt_sha256"),
                       "answered_by": b["prompt"].get("answered_by"), "workflow": b["workflow"], "search": b.get("search"),
                       "allowed_by": {"grants": len(b["access"]["grants"]), "niches": b["access"]["niches"]}})
