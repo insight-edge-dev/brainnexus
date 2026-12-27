@@ -35,6 +35,7 @@ import { EmptyState, Notice, StatusBadge } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
 import { ActionStatus, ReasonDialog, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
 import { ScopeTable } from "./ScopeTable";
+import { ChannelProfiles } from "../m45/ChannelProfile";
 import { WhatsAppPanel } from "./WhatsAppPanel";
 
 function avail<T>(p: Promise<T>) {
@@ -57,6 +58,7 @@ export function ConnectionsTab({ mode, scope, brandId }: { mode: ApiMode; scope:
       ) : (
         <YouTubeConnections mode={mode} scope={scope} brandId={brandId} />
       )}
+      {foreign || scope.roles?.some((r) => r.startsWith("client_")) ? null : <ChannelProfiles mode={mode} brandId={brandId} />}
       {foreign ? null : <Capabilities mode={mode} />}
       {foreign ? null : <WhatsAppPanel mode={mode} scope={scope} brandId={brandId} />}
     </div>

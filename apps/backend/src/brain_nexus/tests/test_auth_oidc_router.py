@@ -8,11 +8,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from brain_nexus.core.oidc import OidcAuthenticator
+from brain_nexus.core.oidc import Membership, OidcAuthenticator
 from brain_nexus.core.sessions import SESSION_COOKIE, SessionStore
 from brain_nexus.sandbox.auth_router import build_auth_router
 from brain_nexus.tests.test_auth_oidc_login import REDIRECT, Clock, FakeExchanger, _memberships
-from brain_nexus.tests.test_auth_oidc_tokens import FakeIdp, TestOnlyRs256Verifier, make_config
+from brain_nexus.tests.test_auth_oidc_tokens import ISSUER, FakeIdp, TestOnlyRs256Verifier, make_config
 
 
 def _client(auth, sessions) -> TestClient:
@@ -26,7 +26,11 @@ def wired():
     idp = FakeIdp.shared()
     clock = Clock()
     ex = FakeExchanger(idp, clock)
-    auth = OidcAuthenticator(make_config(idp), memberships=_memberships(), verifier=TestOnlyRs256Verifier(),
+    members = _memberships()
+    for brand in ("brand-a2", "brand-a1"):
+        members.add(Membership(issuer=ISSUER, subject="sub-m45-two", actor_id="actor-m45-two", tenant_id="tenant-a",
+                               brand_id=brand, property_id=None, roles=frozenset({"publisher"})))
+    auth = OidcAuthenticator(make_config(idp), memberships=members, verifier=TestOnlyRs256Verifier(),
                              exchanger=ex, env="test", clock=clock)
     sessions = SessionStore(clock=clock)
     return _client(auth, sessions), ex, sessions
@@ -88,6 +92,25 @@ def test_callback_without_membership_is_forbidden_and_sets_no_cookie(wired):
     r = c.post("/auth/v1/callback", json={"state": body["state"], "code": "code-1", "redirect_uri": REDIRECT})
     assert r.status_code == 403 and r.json()["reason"] == "NO_MEMBERSHIP"
     assert "set-cookie" not in r.headers and sessions.active_count() == 0
+
+
+def test_a_person_of_single_brands_is_offered_their_own_brands_and_a_stranger_learns_nothing(wired):
+    """Mission 45: the client alone was named; only the person the identity provider proved hears about brands."""
+    c, ex, sessions = wired
+    seen = {}
+    for who, tenant, brand in (("sub-m45-two", "tenant-a", None), ("sub-m45-nobody", "tenant-a", None),
+                               ("sub-m45-two", "tenant-m45-unknown", None), ("sub-m45-two", "tenant-a", "brand-a9")):
+        body = c.post("/auth/v1/login", json={"redirect_uri": REDIRECT, "tenant_id": tenant, "brand_id": brand}).json()
+        ex.authorize(body["authorization_url"])
+        ex.claims = {"sub": who, "groups": ["bn-publishers"]}
+        r = c.post("/auth/v1/callback", json={"state": body["state"], "code": "code-1", "redirect_uri": REDIRECT})
+        assert r.status_code == 403 and "set-cookie" not in r.headers and sessions.active_count() == 0
+        seen[who, tenant, brand] = r.json()
+    own = seen.pop(("sub-m45-two", "tenant-a", None))
+    assert own["reason"] == "BRAND_REQUIRED" and [b["brand_id"] for b in own["brands"]] == ["brand-a1", "brand-a2"]
+    # a stranger, an unknown client and a foreign brand all get one and the same answer
+    assert len({str(v) for v in seen.values()}) == 1, seen
+    assert all(v["reason"] == "NO_MEMBERSHIP" and "brands" not in v for v in seen.values())
 
 
 def test_login_rejects_unknown_fields(wired):
