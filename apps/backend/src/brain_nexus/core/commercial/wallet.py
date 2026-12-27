@@ -131,8 +131,9 @@ def release(conn: Connection, tenant: str, key: str, actor: str) -> None:
     cl.settle(conn, tenant, None, f"run:{key}", None, "cancelled", actor)
 
 
-def wallet_view(conn: Connection, tenant: str, *, since: datetime | None, limit: int = 100) -> dict[str, Any]:
-    """The client's credits in the words of a page. Holds nothing of a supplier's cost."""
+def wallet_view(conn: Connection, tenant: str, *, since: datetime | None, limit: int = 100, brands: frozenset[str] | None = None) -> dict[str, Any]:
+    """The client's credits in the words of a page. Holds nothing of a supplier's cost. ``brands``: only their pieces are listed; the totals
+    stay those of the client."""
     w = cl.get_wallet(conn, tenant, None)
     if w is None:
         return {"exists": False, "available_microcredits": None, "held_microcredits": None, "used_microcredits": None,
@@ -142,6 +143,7 @@ def wallet_view(conn: Connection, tenant: str, *, since: datetime | None, limit:
         "SELECT reservation_id, amount_microcredits, state, settled_microcredits, used_by_brand_id, pipeline, price_version,"
         " work_kind, created_at, closed_at FROM credit_reservations WHERE tenant_id=:t AND brand_id IS NULL"),
         {"t": tenant}).mappings()}
+    seen = {k: h for k, h in holds.items() if brands is None or h["used_by_brand_id"] in brands}
     left = lots(es)
     refunds: dict[str, int] = {}
     for e in es:
@@ -156,7 +158,7 @@ def wallet_view(conn: Connection, tenant: str, *, since: datetime | None, limit:
                     "piece": PIPELINES.get(h.get("pipeline") or "", h.get("pipeline")), "price_version": h.get("price_version"),
                     "hold_id": e["reservation_id"], "created_at": e["created_at"]})
 
-    newest = sorted(es, key=lambda e: (e["created_at"], _ORDER[e["kind"]]), reverse=True)[:limit]
+    newest = sorted((e for e in es if brands is None or str(e["reservation_id"]) in seen), key=lambda e: (e["created_at"], _ORDER[e["kind"]]), reverse=True)[:limit]
     return {"exists": True, "available_microcredits": int(w["available_microcredits"]),
             "held_microcredits": int(w["reserved_microcredits"]), "used_microcredits": int(w["consumed_microcredits"]),
             "used_this_period_microcredits": sum(int(e["consumed_delta"]) for e in es if since is None or e["created_at"] >= since),
@@ -164,7 +166,7 @@ def wallet_view(conn: Connection, tenant: str, *, since: datetime | None, limit:
                        sorted((x for x in left if x.ends is not None and x.left > 0), key=lambda x: x.ends or now_utc())],
             "entries": [entry(e) for e in newest],
             "holds": [row({**h, "piece": PIPELINES.get(h["pipeline"], h["pipeline"]), "refunded_microcredits": refunds.get(k, 0)})
-                      for k, h in sorted(holds.items(), key=lambda kv: kv[1]["created_at"], reverse=True)[:limit]],
+                      for k, h in sorted(seen.items(), key=lambda kv: kv[1]["created_at"], reverse=True)[:limit]],
             "balanced": cl.reconcile(w, es)["state"] == "BALANCED" and sum(x.left for x in left) == int(w["available_microcredits"])}
 
 

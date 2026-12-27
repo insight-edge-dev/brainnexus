@@ -124,4 +124,19 @@ def own_brand(db: Any, p: Principal, brand_id: str | None) -> Principal:
     return replace(p, scope=Scope(tenant_id=p.scope.tenant_id, brand_id=brand_id, property_id=None))
 
 
-__all__ = ["READER_ROLE", "client_scope", "is_client_owner", "is_reader", "is_whole_client", "narrow", "own_brand"]
+def for_client(db: Any, p: Principal, tenant_id: str | None, brand_id: str) -> Principal:
+    """Mission 45 (PROPOSED): a platform administrator working on what the platform itself keeps for one brand, such as the
+    instructions of the agents. Never for a client's own records: those stay read-only (``narrow``). The person stays named in
+    every record; anybody else gets ``own_brand``, whatever tenant the request names."""
+    if tenant_id in (None, p.scope.tenant_id):
+        return own_brand(db, p, brand_id)
+    if not is_platform_admin(p):
+        raise ClientError(403, "SCOPE_DENIED", "tenant is outside the authenticated scope")
+    with db.scoped(tenant_id, brand_id) as conn:
+        found = conn.execute(text("SELECT 1 FROM brands WHERE tenant_id=:t AND brand_id=:b"), {"t": tenant_id, "b": brand_id}).first()
+    if found is None or tenant_id == operator_tenant():
+        raise ClientError(404, "NOT_FOUND", "client or brand not found")
+    return replace(p, scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=None))
+
+
+__all__ = ["READER_ROLE", "client_scope", "for_client", "is_client_owner", "is_reader", "is_whole_client", "narrow", "own_brand"]

@@ -24,7 +24,7 @@ from brain_nexus.publishing.registries.store import RegistryError, RegistryStore
 from brain_nexus.publishing.registries.uses import uses
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
-RegistryName = Literal["consent", "destination", "link_rule", "callback_source", "journey"]
+RegistryName = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric"]
 
 
 class RegistryEntryCreate(BaseModel):

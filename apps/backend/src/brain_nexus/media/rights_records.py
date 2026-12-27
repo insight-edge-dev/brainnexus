@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Iterable
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 
 from brain_nexus.core.contracts import format_utc, utc_now_ms
@@ -22,6 +22,7 @@ from brain_nexus.media.rights import DRAFT_WORDING_MARK, Provenance, rights_deci
 USES = ("youtube", "whatsapp")
 SOURCES = frozenset({"provider_generated", "manual_upload", "third_party", "brand_template"})
 MAX_ASSETS = 2000  # bound of one lineage walk; beyond it the answer is BLOCKED, never a guess
+UNREADABLE = "the record of where a file comes from cannot be read"  # first of the reasons, so it is never cut off
 Decision = Literal["CLEARED", "RESTRICTED", "REVOKED"]
 
 
@@ -62,6 +63,21 @@ def latest(conn: Any, tenant: str, brand: str, shas: Iterable[str]) -> dict[str,
                                    expires_at=format_utc(r["expires_at"]) if r["expires_at"] else None) for r in rows}
 
 
+def _parents(record: Any) -> tuple[list[str], bool]:
+    """What a stored record of origin names as its sources, and whether it could be read."""
+    named = record.get("derived_from") if isinstance(record, dict) else None
+    if not isinstance(record, dict) or not (named is None or isinstance(named, list) and all(isinstance(x, str) for x in named)):
+        return [], False
+    return named or [], True
+
+
+def _provenance(record: Any) -> Provenance | None:
+    try:
+        return Provenance.model_validate(record)
+    except ValidationError:
+        return None
+
+
 def effective(conn: Any, tenant: str, brand: str, sha: str, *, as_of: str | None = None) -> dict[str, Any]:
     """{status, uses, expires_at, reasons, sources}: CLEARED only for the platforms every real source is cleared for."""
     as_of = as_of or format_utc(utc_now_ms())
@@ -75,7 +91,7 @@ def effective(conn: Any, tenant: str, brand: str, sha: str, *, as_of: str | None
         missing += [s for s in todo if s not in got]
         seen.update(got)
         todo = sorted({x for r in rows if r["source"] not in SOURCES
-                       for x in (r["provenance"] or {}).get("derived_from") or () if len(x) == 64} - seen.keys())
+                       for x in _parents(r["provenance"])[0] if len(x) == 64} - seen.keys())
     sources = [r for r in seen.values() if r["source"] in SOURCES]
     reasons: list[str] = []
     if todo:
@@ -86,17 +102,18 @@ def effective(conn: Any, tenant: str, brand: str, sha: str, *, as_of: str | None
     # render, e.g. a plain background) may carry the flag without making this render one
     if sha in seen and seen[sha]["synthetic"] or any(r["synthetic"] for r in sources):
         reasons.append("synthetic sandbox media: never publishable")
-    if any(DRAFT_WORDING_MARK in ((r["provenance"] or {}).get("derived_from") or ()) for r in seen.values()):
+    if any(DRAFT_WORDING_MARK in _parents(r["provenance"])[0] for r in seen.values()):
         reasons.append("it shows a required sentence in a draft wording: a financial reviewer must approve the wording, "
                        "then the piece is made again")
     if not sources:
         reasons.append("no real source asset with a rights decision")
     have = latest(conn, tenant, brand, [r["sha256"] for r in sources]) if sources else {}
-    uses, listed = set(USES), []
+    uses, listed, unreadable = set(USES), [], any(not _parents(r["provenance"])[1] for r in seen.values())
     for r in sorted(sources, key=lambda x: x["sha256"]):
         c = have.get(r["sha256"])
-        prov = Provenance.model_validate(r["provenance"])
-        prov = c.apply(prov) if c else prov
+        prov = _provenance(r["provenance"])  # one that cannot be read clears nothing, whatever a person decided
+        unreadable = unreadable or prov is None
+        prov = c.apply(prov) if c and prov else prov
         ok = {u for u in USES if rights_decision(r["sha256"], prov, use=u, as_of=as_of).publishable}
         uses &= ok
         if not ok:
@@ -105,6 +122,8 @@ def effective(conn: Any, tenant: str, brand: str, sha: str, *, as_of: str | None
         listed.append({"sha256": r["sha256"], "source": r["source"], "decision": c.decision if c else None,
                        "decision_id": c.decision_id if c else None, "uses": sorted(ok),
                        "expires_at": c.expires_at if c else None})
+    if unreadable:
+        reasons.insert(0, UNREADABLE)
     from brain_nexus.connectors import development_mode as dev
 
     if dev.is_test_output(conn, tenant, brand, sha):  # PROPOSED ADR-0072: whatever a person cleared
@@ -171,4 +190,4 @@ def view(db: Any, tenant: str, brand: str, sha: str) -> dict[str, Any]:
                  "created_at": format_utc(r["created_at"])} for r in rows]}
 
 
-__all__ = ["Clearance", "RightsRefused", "SOURCES", "USES", "decide", "effective", "latest", "view"]
+__all__ = ["Clearance", "RightsRefused", "SOURCES", "UNREADABLE", "USES", "decide", "effective", "latest", "view"]

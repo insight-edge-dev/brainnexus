@@ -16,10 +16,19 @@ from sqlalchemy.exc import DBAPIError
 from brain_nexus.core.guardian import checks as CH
 from brain_nexus.core.guardian import endings as EN
 from brain_nexus.core.guardian import incidents as INC
-from brain_nexus.tests.test_m45_guardian_db import (A, B, G, H, Switch, c, incident, no, ok, open_alerts, publish, q, world)  # noqa: F401
+from brain_nexus.media import rights_records as RR
+from brain_nexus.tests.test_m45_guardian_db import (G, H, Switch, c, incident, no, ok, open_alerts, people, publish, q,
+                                                    two_clients)  # noqa: F401
 
 NOW = datetime.now(timezone.utc)
+A, B = "m45i", "m45j"
+people(A, B)
 PAST, SOON = NOW - timedelta(hours=2), NOW + timedelta(days=3)
+
+
+@pytest.fixture(scope="module")
+def world(c):  # noqa: F811
+    return two_clients(c, A, B)
 
 
 @pytest.fixture(scope="module")
@@ -28,14 +37,14 @@ def sweep(db, settings, c, world):  # noqa: F811
 
 
 @pytest.fixture(autouse=True)
-def clean(admin_engine):
+def clean(admin_engine, world):
     yield
     with admin_engine.begin() as x:
         x.execute(text("SET LOCAL session_replication_role = replica"))
         for t in ("guardian_end_items", "guardian_endings", "guardian_alert_events", "guardian_alerts", "publication_job_events",
                   "publication_jobs", "approvals", "media_rights_decisions", "media_assets"):
             x.execute(text(f"DELETE FROM {t} WHERE tenant_id IN (:a, :b)" if t != "approvals" else
-                           "DELETE FROM approvals WHERE author_id = 'm45e'"), {} if t == "approvals" else {"a": A, "b": B})
+                           "DELETE FROM approvals WHERE author_id = 'm45e'"), {} if t == "approvals" else dict(zip("ab", world, strict=True)))
 
 
 def sha(s: str) -> str:
@@ -167,6 +176,24 @@ def test_the_publish_gate_asks_about_rights(world, admin_engine, db, settings): 
     assert publish(db, settings, admin_engine, world, A, "no picture") == ("ALLOW", "SANDBOX_DELIVERED")
 
 
+@pytest.mark.parametrize("record", [{"provider_id": "openai"}, {"source": "somewhere"}, [], "text", None, {"source": "manual_upload", "derived_from": 7}])
+def test_a_record_of_origin_that_cannot_be_read_refuses_and_never_breaks_or_permits(world, sweep, admin_engine, db, settings, record):  # noqa: F811
+    pic = picture(admin_engine, A, "unreadable")
+    with admin_engine.begin() as x:
+        x.execute(text("SET LOCAL session_replication_role = replica"))
+        x.execute(text("UPDATE media_assets SET provenance = CAST(:p AS jsonb) WHERE sha256=:s"), {"p": json.dumps(record), "s": pic})
+    right(admin_engine, A, pic, "CLEARED", SOON)  # a person cleared it: that alone does not make the record readable
+    with db.scoped(A, f"{A}-one") as conn:
+        got = RR.effective(conn, A, f"{A}-one", pic)
+    assert (got["status"], got["uses"], got["reasons"][0]) == ("BLOCKED", [], RR.UNREADABLE)
+    assert publish(db, settings, admin_engine, world, A, f"picture {pic}") == ("HOLD", "RIGHTS_UNREADABLE")
+    assert publish(db, settings, admin_engine, world, A, "no picture beside it") == ("ALLOW", "SANDBOX_DELIVERED")
+    right(admin_engine, A, pic, "REVOKED")
+    waits = job(admin_engine, world, A, "PENDING", file=pic)
+    sweep.sweep(A, f"{A}-one")
+    assert (now_of(admin_engine, waits)["state"], now_of(admin_engine, waits)["last_code"]) == ("HELD", "RIGHTS_ENDED")
+
+
 def test_a_brand_that_fails_is_counted_and_the_others_are_swept(world, sweep, admin_engine, db, monkeypatch):  # noqa: F811
     late = job(admin_engine, world, B, "PENDING", ap=approval(admin_engine, B, PAST, sha("z")))
     real = type(sweep).sweep
@@ -189,7 +216,7 @@ def test_an_incident_never_opens_a_delivery_again(c, world, admin_engine, db, se
         return (now_of(admin_engine, done), q(admin_engine, "SELECT * FROM publish_records WHERE tenant_id=:t ORDER BY idempotency_key", t=A),
                 q(admin_engine, "SELECT count(*) AS n FROM publication_job_events WHERE tenant_id=:t", t=A)[0]["n"])
     before = deliveries()
-    i = ok(c.post(f"{G}/incidents", headers=H("one"), json=incident()), 201)["incident_id"]
+    i = ok(c.post(f"{G}/incidents", headers=H("one"), json=incident(scope_key=f"{A}-one", tenant_id=A)), 201)["incident_id"]
     at, act = f"{G}/incidents/{i}", {"tenant_id": A, "reason": "to be sure of it"}
     ok(c.post(f"{at}/freeze", headers=H("one"), json=act))
     ok(c.post(f"{at}/repair", headers=H("one"), json={"tenant_id": A, "repair": "The cause is gone now.", "proof": "seen today", "cause": "other"}))

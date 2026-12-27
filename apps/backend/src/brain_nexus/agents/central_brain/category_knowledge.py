@@ -28,7 +28,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import brand_voice
+from brain_nexus.agents.central_brain import brand_voice, role_context
 from brain_nexus.agents.central_brain.contracts import ContextItem, ContextStatus, Trust
 from brain_nexus.core.clients import ClientError, row
 from brain_nexus.core.taxonomy import LABEL, brand_principal, uuid_or_422
@@ -108,7 +108,8 @@ def candidates(ctx: Any) -> dict[str, dict[str, Any]]:
                                "source_kind": prov.get("source_kind"), "permission_basis": prov.get("permission_basis"),
                                "freshness": prov.get("freshness"), "synthetic": bool(it.get("synthetic", True)),
                                "claim_support": it.get("usage") == "claim_support", "score": it.get("score"),
-                               "distance": it.get("distance"), "query_sha256": ck.get("query_sha256")}
+                               "distance": it.get("distance"), "query_sha256": ck.get("query_sha256"),
+                               "entry_id": it.get("entry_id"), "version": it.get("version")}
     me = ctx.get("memory_evidence")
     for i in ((me.value or {}).get("items") or []) if me else []:
         prov = i.get("provenance") or {}
@@ -168,8 +169,8 @@ def record(db: Any, tenant_id: str, brand_id: str, execution_id: str, rows: list
                 "INSERT INTO knowledge_references (tenant_id, brand_id, execution_id, step_id, role_id, capability_id,"
                 " usage, purpose, level, item_ref, item_id, title, node_id, node_path, source_label, source_kind,"
                 " permission_basis, freshness, claim_support, synthetic, score, distance, query_sha256,"
-                " composer_version) VALUES (:t, :b, :e, :step, :role, :cap, :usage, :purpose, :level, :ref, :iid,"
-                " :title, :node, :path, :sl, :sk, :pb, :fr, :cs, :syn, :score, :dist, :q, :cv)"
+                " composer_version, entry_id, entry_version) VALUES (:t, :b, :e, :step, :role, :cap, :usage, :purpose, :level, :ref, :iid,"
+                " :title, :node, :path, :sl, :sk, :pb, :fr, :cs, :syn, :score, :dist, :q, :cv, CAST(:en AS uuid), :ev)"
                 " ON CONFLICT (execution_id, step_id, item_ref) DO NOTHING"),
                 {"t": tenant_id, "b": brand_id, "e": execution_id, "step": r["step_id"], "role": r.get("role_id"),
                  "cap": r.get("capability_id"), "usage": r["usage"], "purpose": r["purpose"], "level": r["level"],
@@ -182,7 +183,7 @@ def record(db: Any, tenant_id: str, brand_id: str, execution_id: str, rows: list
                  "fr": r.get("freshness") if r.get("freshness") in ("fresh", "aging", "stale", "unknown") else None,
                  "cs": bool(r.get("claim_support")), "syn": bool(r.get("synthetic", True)),
                  "score": r.get("score"), "dist": r.get("distance"), "q": r.get("query_sha256"),
-                 "cv": COMPOSER_VERSION})
+                 "cv": COMPOSER_VERSION, "en": r.get("entry_id"), "ev": r.get("version") if r.get("entry_id") else None})
             n += res.rowcount or 0
     return n
 
@@ -218,6 +219,10 @@ def install(cls: Any) -> None:
 
     def _build_inputs(self: Any, plan: Any, step_id: str, ctx: Any, obj: Any, prior: dict[str, dict[str, Any]],
                       execution_id: str = "") -> dict[str, Any]:
+        got = None  # Mission 45: what the role of this step may read, read now
+        if plan.workflow_id in REFERENCE_WORKFLOWS and execution_id and ctx.scope.brand_id:
+            ctx, got = role_context.for_step(self.db, self.settings, ctx, next(s.role_id for s in plan.steps if s.step_id == step_id),
+                                             obj.intent.topic, obj.keywords)
         if plan.workflow_id in REFERENCE_WORKFLOWS and _ck(ctx):
             # the brand's own knowledge first (memory_items, then the B7-F approved memory chunks, whose later merge
             # finds them present and adds nothing), category knowledge after it: it supplements brand knowledge in
@@ -238,7 +243,7 @@ def install(cls: Any) -> None:
             used = _found(json.dumps(inputs, default=str, sort_keys=True), cands)
             pending = getattr(self, "_m41ld_pending", None)
             if pending is not None:
-                pending[(str(execution_id), step_id)] = {**{ref: cands[ref] for ref in used}, **learned}
+                pending[(str(execution_id), step_id)] = ({**{ref: cands[ref] for ref in used}, **learned}, got)
                 while len(pending) > _PENDING_CAP:
                     pending.popitem(last=False)
         return inputs
@@ -247,8 +252,8 @@ def install(cls: Any) -> None:
                       **kw: Any) -> dict[str, Any]:
         out = execute_step_before(self, execution_id, tenant_id, brand_id, step_id, *a, **kw)
         pending = getattr(self, "_m41ld_pending", None)
-        used = pending.pop((str(execution_id), step_id), None) if pending is not None else None
-        if used:
+        used, got = (pending.pop((str(execution_id), step_id), None) if pending is not None else None) or (None, None)
+        if used or got:
             from brain_nexus.agents.central_brain.contracts import ExecutionPlan
 
             plan = ExecutionPlan.model_validate(self._row(tenant_id, brand_id, execution_id)["plan"])
@@ -258,7 +263,11 @@ def install(cls: Any) -> None:
             record(self.db, tenant_id, brand_id, execution_id, [
                 {**c, "item_ref": ref, "step_id": step_id, "role_id": step.role_id if step else None,
                  "capability_id": cap, "usage": "cited" if f'"{ref}"' in blob else "provided",
-                 "purpose": c.get("purpose") or PURPOSE.get(cap or "", "step_input")} for ref, c in used.items()])
+                 "purpose": c.get("purpose") or PURPOSE.get(cap or "", "step_input")} for ref, c in (used or {}).items()])
+            if got and step is not None:
+                mine = {e["ref"] for e in got["entries"]}
+                role_context.keep_step(self.db, tenant_id, brand_id, execution_id, step, plan.workflow_id, got,
+                                       [r for r in used or {} if r in mine], [r for r in used or {} if r not in mine], out)
         return out
 
     cls.__post_init__ = _post_init
@@ -282,11 +291,12 @@ def _influence(choice: dict[str, Any] | None, context: Any) -> dict[str, Any] | 
     records = {r["ref"]: r for r in (learned or {}).get("records") or []}
     records.update({r["ref"]: {**records.get(r["ref"], {}), **r} for r in choice.get("learning_used") or []})
     results = choice.get("results_used") or []
-    if not (records or results or choice.get("synthetic_numbers_ignored")):
+    signals = choice.get("signals_used") or []
+    if not (records or results or signals or choice.get("synthetic_numbers_ignored")):
         return None
     hook = (learned or {}).get("hook_style")
     changed = []
-    if (choice.get("effect") or {}).get("changed"):
+    if (choice.get("effect") or {}).get("changed") or (choice.get("effect") or {}).get("changed_by_signals"):
         changed.append("topic")
     if hook and hook["style"] != "lesson":
         changed.append("hook")
@@ -294,7 +304,7 @@ def _influence(choice: dict[str, Any] | None, context: Any) -> dict[str, Any] | 
         changed.append("brief")
     return {"learning": [{k: r.get(k) for k in ("ref", "target_key", "uses", "basis", "basis_label", "synthetic")}
                          for r in records.values()],
-            "measured_results": results, "synthetic_numbers_ignored": choice.get("synthetic_numbers_ignored") or 0,
+            "measured_results": results, "signals": signals, "synthetic_numbers_ignored": choice.get("synthetic_numbers_ignored") or 0,
             "effect": choice.get("effect"), "hook_style": hook["style"] if hook else None,
             "writing_guidance": [g["text"] for g in (learned or {}).get("guidance") or []], "changed": changed}
 

@@ -2,6 +2,7 @@ import type { JobProgress } from "../../contracts/generated";
 
 const TONE: Record<string, string> = {
   PUBLISHED: "badge-ok", PUBLISHED_BY_HAND: "badge-ok", UPLOADED_PRIVATE: "badge-warn", RELEASED: "badge-warn", WAITING_FOR_RELEASE: "badge-warn",
+  CORRECTING: "badge-bad", CORRECTED: "badge-ok", APPROVE_AGAIN: "badge-warn", PLAN_AGAIN: "badge-warn",
   UNKNOWN: "badge-warn", FAILED: "badge-bad", NOT_POSTED: "badge-bad",
 };
 

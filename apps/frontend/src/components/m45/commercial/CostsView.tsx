@@ -232,6 +232,7 @@ function OrdersOf({ mode, q, value, title }: { mode: ApiMode; q: Q; value: strin
             <span key="e">
               {providerName(o.provider_id)}
               <div className="cell-sub">{o.model_id ?? "engine not named"}</div>
+              {o.synthetic ? null : <div className="cell-sub">{o.account ? `account ${o.account}` : "paid account unknown"}</div>}
             </span>,
             <span key="r">
               {o.role_name ?? "—"}

@@ -123,12 +123,15 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
   const [url, setUrl] = useState("");
   const [key, setKey] = useState(() => ldKey("feed"));
   const [details, setDetails] = useState<DetailsForm>(() => emptyDetails(place.owner, fixedBrand ?? ""));
+  const [about, setAbout] = useState<"facts" | "competitors">("facts");
+  const purpose = details.brand ? "facts" : about; // what one brand sees at others has its own page
   const [there, setThere] = useState<{ id: string; title: string }[]>([]);
   const a = useAction();
   const api = libraryApi(place.owner);
 
   const common = (): LibraryFeedIn => ({
     brand_id: details.brand || null,
+    purpose,
     node_id: details.node || null,
     tags: words(details.tags),
     agents: details.agents,
@@ -304,6 +307,24 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
           </>
         )}
         <DetailsFields short place={place} value={details} onChange={setDetails} fixedBrand={fixedBrand} disabled={a.busy} />
+        <div className="field">
+          <label htmlFor={`${id}-about`}>What it is for</label>
+          <select id={`${id}-about`} className="select" value={purpose} disabled={a.busy || !!details.brand} onChange={(e) => setAbout(e.target.value as typeof about)} data-testid="feed-purpose">
+            <option value="facts">Knowledge the agents may use</option>
+            <option value="competitors">What others in this subject do (competitors)</option>
+          </select>
+          <span className="field-hint">
+            {details.brand ? (
+              <>
+                What one brand sees at its competitors is written on the page <Link href="/intelligence/competitors">Competitors</Link>.
+              </>
+            ) : purpose === "competitors" ? (
+              "Used after another person approved it, as background only: it never proves a statement."
+            ) : (
+              "Notes about competitors are kept apart, so that nobody takes them for facts."
+            )}
+          </span>
+        </div>
         {datesWrong ? <p className="field-error small">The last day must be after the first day.</p> : null}
         {undescribed && way === "files" ? <p className="small muted">{undescribed === 1 ? "One picture still needs" : `${undescribed} pictures still need`} a sentence about what it shows.</p> : null}
         <div className="btn-row">
@@ -380,7 +401,7 @@ function JobRow({ job, place, libraryHref, canChange, onChanged }: { job: Librar
             <strong>{job.error_text}</strong> {job.what_to_do}
           </p>
         ) : null}
-        {job.stage === "review" ? <p className="small">The text reads like an instruction to an AI. Another person than {job.created_by} decides in the library whether it may be used.</p> : null}
+        {job.stage === "review" ? <p className="small">It waits for a person, because it is about competitors, reads like an instruction to an AI or holds an identity or card number. Another person than {job.created_by} decides in the library whether it may be used.</p> : null}
         <ActionStatus a={a} testId="job-action" />
       </div>
       {canChange ? (
