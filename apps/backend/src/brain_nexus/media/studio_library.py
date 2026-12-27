@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any
@@ -25,7 +25,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_client_admin,
                                       require_platform_admin, row, target_tenant)
-from brain_nexus.core.separation import is_same_person
+from brain_nexus.core.separation import own_accounts, verdict
 from brain_nexus.core.taxonomy import audit_both, audit_event, uuid_or_422
 from brain_nexus.media import provider_accounts as pa
 from brain_nexus.media import studio_minors as minors
@@ -104,12 +104,25 @@ def consents_of(rows: Iterable[Mapping[str, Any]]) -> tuple[dict[str, vt.AvatarC
 
 def in_force(db: Any, tenant: str, brand: str | None) -> tuple[dict[str, vt.AvatarConsent], dict[str, vo.VoiceConsent]]:
     """The owner's registries plus this client's approved records; the owner's own entry wins. A consent that was withdrawn for
-    this brand counts for nobody, whatever a record or a registry says (also after a backup was put back)."""
+    this brand counts for nobody, whatever a record or a registry says (also after a backup was put back). Every path that asks for
+    a consent asks here."""
+    with db.scoped(tenant, brand or None) as conn:
+        return in_force_in(conn, tenant, brand)
+
+
+def in_force_in(conn: Connection, tenant: str, brand: str | None) -> tuple[dict[str, vt.AvatarConsent], dict[str, vo.VoiceConsent]]:
+    """``in_force`` inside an open transaction of this client. The withdrawals stand behind the wall of the brand, so the brand is
+    named for that one question and the transaction goes on as before."""
     from brain_nexus.media.render import presenter_video as pv
 
-    with db.scoped(tenant, brand or None) as conn:
-        faces, sounds = consents_of(_rights(conn, tenant))
-        gone = {t["subject_id"] for t in revocation.active(conn, brand, kind="presenter_consent")} if brand else set()
+    faces, sounds = consents_of(_rights(conn, tenant))
+    gone: set[str] = set()
+    if brand:
+        name = text("SELECT set_config('app.brand_id', :b, true)")
+        was = conn.execute(text("SELECT current_setting('app.brand_id', true)")).scalar() or ""
+        conn.execute(name, {"b": brand})
+        gone = {t["subject_id"] for t in revocation.active(conn, brand, kind="presenter_consent")}
+        conn.execute(name, {"b": was})
     return ({k: v for k, v in {**faces, **pv.load_consents_safe("heygen", None)}.items() if k not in gone},
             {k: v for k, v in {**sounds, **vo.load_consents_safe()}.items() if k not in gone})
 
@@ -492,9 +505,18 @@ class Library:
         t, b = self.scope(p, tenant_id, None)
         with self.db.scoped(t, b) as conn:
             rows = [row(r) for r in _rights(conn, t) if b is None or b in r["brands"]]
+            mine = own_accounts(conn, t, p, [r["requested_by"] for r in rows if self._why_not(p, r, ()) is None])
         admin = is_platform_admin(p) or p.scope.brand_id is None
         return [{**{k: v for k, v in r.items() if k not in ("tenant_id",)}, "consent_ref": r["consent_ref"] if admin else None,
-                 "in_force": r["status"] == "APPROVED" and str(r["expires_on"])[:10] >= date.today().isoformat()} for r in rows]
+                 "in_force": r["status"] == "APPROVED" and str(r["expires_on"])[:10] >= date.today().isoformat(),
+                 **verdict(self._why_not(p, r, mine))} for r in rows]
+
+    @staticmethod
+    def _why_not(p: Principal, r: Mapping[str, Any], mine: Collection[str]) -> str | None:
+        """Why this person may not approve the right (None: may): the list and the decision ask the same."""
+        return ("NOT_OPEN" if r["status"] != "REQUESTED" else
+                "ROLE" if not is_platform_admin(p) or not p.human or vt.recorder_is_ai(p.actor_id) else
+                "OWN_WORK" if r["subject"] not in LICENSED and r["requested_by"] in mine else None)
 
     def request_right(self, p: Principal, *, tenant_id: str | None, body: Mapping[str, Any]) -> dict[str, Any]:
         t, _b = self.scope(p, tenant_id, None)
@@ -545,7 +567,7 @@ class Library:
                 raise ClientError(404, "NOT_FOUND", "right not found")
             if r["status"] != ("APPROVED" if decision == "REVOKED" else "REQUESTED"):
                 raise ClientError(409, "ALREADY_DECIDED", f"this right is {r['status'].lower()}")
-            if decision == "APPROVED" and r["subject"] not in LICENSED and is_same_person(conn, t, p, r["requested_by"]):
+            if decision == "APPROVED" and self._why_not(p, r, own_accounts(conn, t, p, [r["requested_by"]])):
                 raise ClientError(403, "SECOND_PERSON_REQUIRED", "the likeness or voice of a person needs a second person's "
                                   "approval")
             conn.execute(text("UPDATE studio_rights SET status=:s, decided_by=:w, decided_at=clock_timestamp(), decision_note=:n"

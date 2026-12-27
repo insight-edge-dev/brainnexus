@@ -196,7 +196,7 @@ def orchestrate(ctx: Any, db: Any, *, chunks: Sequence[Mapping[str, Any]], scrip
         raise OrchestrationRefused(409, "SCRIPT_TOO_LONG", "W09 Shorts take one presenter clip")
     tasks = [chunk_task(c, workflow_id=workflow_id, task_prefix=task_prefix, avatar_id=avatar_id, voice_id=voice_id)
              for c in expected]
-    cons = pv.load_consents_safe(provider_id, consents)
+    cons = pv.consents_for(db, ctx.tenant_id, ctx.brand_id, provider_id, consents)
     if provider_id == "mock" and (avatar_id != video_tasks.MOCK_AVATAR or voice_id != video_tasks.MOCK_VOICE):
         raise OrchestrationRefused(422, "VALIDATION_FAILED", "the mock provider renders the mock avatar/voice only")
     base = {"workflow_id": workflow_id, "provider_id": provider_id, "run_id": run_id, "script_sha256": script_sha256,
