@@ -872,6 +872,7 @@ export interface B6FRunResult {
   "execution_id": string;
   "failure_code"?: string | null;
   "failure_message"?: string | null;
+  "from_records"?: boolean;
   "gates_pending"?: string[];
   "holds"?: string[];
   "payload"?: string | null;
@@ -1926,6 +1927,26 @@ export interface ChannelNow {
   "made": number;
   "platform": "youtube" | "instagram" | "x" | "whatsapp" | "telegram" | "google";
   "stuck": number;
+}
+
+export interface ChannelProfileOut {
+  "account_id": string;
+  "actions": ProfileActions;
+  "brand_id": string;
+  /** the account that is really connected; null: none */
+  "connected_as": ProfileConnected | null;
+  "current": ProfileVersion | null;
+  "earlier": ProfileVersion[];
+  "handle": string;
+  /** null: nothing to compare */
+  "identity_fits": boolean | null;
+  "name": string;
+  "pages": ProfilePage[];
+  "people": ProfilePick[];
+  "platform": string;
+  "proposed": ProfileVersion | null;
+  /** of the newest text, whatever was decided about it; 0: there is none */
+  "version": number;
 }
 
 export interface Characteristic {
@@ -5428,6 +5449,15 @@ export interface EvidenceEntryOut {
   "value": number | null;
 }
 
+export interface EvidenceIn {
+  "fence": number;
+  /** what it shows */
+  "note"?: string | null;
+  /** what it is and who says it */
+  "source": string;
+  "url"?: string | null;
+}
+
 export interface EvidenceMethodOut {
   "description": string;
   "method": string;
@@ -5892,6 +5922,9 @@ export interface FigureDefinition {
 }
 
 export interface FigureDifference {
+  /** weak: found among many looks, so chance may have made it; never a cause */
+  "confidence": "firm" | "weak";
+  "confidence_text": string;
   "format": string;
   "group": string;
   "jobs": string[];
@@ -8519,6 +8552,17 @@ export interface MapAlerts {
   "total": number;
 }
 
+export interface MapBasis {
+  /** how old the oldest or newest record behind it is; null: there is none */
+  "at": string | null;
+  "key": "search" | "relations" | "links" | "channels" | "rules";
+  "label": string;
+  "link": string | null;
+  /** unknown: not recorded, not checked lately or only a stand-in */
+  "state": "good" | "attention" | "unknown";
+  "text": string;
+}
+
 export interface MapCounts {
   "approved": number;
   "decision": number;
@@ -9204,6 +9248,8 @@ export interface MonitoringRunCreate {
   "brand_id"?: string | null;
   "candidates"?: OptimizationCandidate[];
   "decision_actions"?: string[];
+  /** Mission 45: the server reads everything below from the stored records of the brand; send none of it then */
+  "from_records"?: boolean;
   "metrics"?: CockpitMetric[];
   "note"?: string | null;
   "records"?: OpsRecord[];
@@ -9349,6 +9395,13 @@ export interface NewAssetRequest {
 export interface NewPageRequest {
   "cluster_key": string;
   "title": string;
+}
+
+export interface NextPerson {
+  /** null: nobody is named for the channel, or the person is no longer active */
+  "actor_id": string | null;
+  "name": string | null;
+  "text": string;
 }
 
 export interface NextPlan {
@@ -10091,6 +10144,7 @@ export interface PersonConsent {
 
 export interface PieceActions {
   "edit": Allowed;
+  "evidence": Allowed;
   "hand_back": Allowed;
   "reassign": Allowed;
   "take": Allowed;
@@ -10124,6 +10178,8 @@ export interface PieceControlOut {
   "reason": string | null;
   "since": string | null;
   "tenant_id": string;
+  /** orders without a known outcome; until they are settled the piece can only be stopped */
+  "unclear": UnclearOrders | null;
   "version": number;
   "words": PieceWords | null;
 }
@@ -10133,7 +10189,7 @@ export interface PieceEvent {
   "actor_name": string;
   "at": string;
   "detail": Record<string, unknown>;
-  "event": "taken" | "edited" | "reassigned" | "handed_back";
+  "event": "taken" | "edited" | "reassigned" | "evidence_added" | "handed_back";
   "fence": number;
   "reason": string | null;
   "to_actor": string | null;
@@ -10174,6 +10230,8 @@ export interface PiecePerformanceView {
   "differences": FigureDifference[];
   "enough": number;
   "fetched"?: number | null;
+  /** who has the next step; null: not shown to a client account */
+  "next_person": NextPerson | null;
   "pieces": PiecePerformanceItem[];
   "synthetic": boolean;
   "timezone": string;
@@ -11766,8 +11824,60 @@ export interface ProductionStatusCount {
   "status": string;
 }
 
+export interface ProfileActions {
+  "decide": ProfileAllowed;
+  "write": ProfileAllowed;
+}
+
+export interface ProfileAllowed {
+  "allowed": boolean;
+  "reason": string | null;
+}
+
 export interface ProfileBrand {
   "brand_id": string;
+  "name": string;
+}
+
+export interface ProfileConnected {
+  "identity": string;
+  "title": string | null;
+}
+
+export interface ProfileDecisionIn {
+  "approve": boolean;
+  "note"?: string | null;
+  "version": number;
+}
+
+export interface ProfileIn {
+  "description": string;
+  /** the newest version the person saw; 0: there is none */
+  "expected_version": number;
+  /** pages the brand has approved */
+  "links"?: string[];
+  "looks_after": string;
+  /** the name or number of the account at the platform */
+  "platform_identity"?: string | null;
+  "recovery_owner": string;
+  "recovery_second": string;
+}
+
+export interface ProfilePage {
+  "state": string;
+  "url": string;
+}
+
+export interface ProfilePerson {
+  /** false: has left the team or may not work for this brand any more */
+  "active": boolean;
+  "actor_id": string;
+  "name": string;
+  "part": "looks_after" | "recovery_owner" | "recovery_second";
+}
+
+export interface ProfilePick {
+  "actor_id": string;
   "name": string;
 }
 
@@ -11776,6 +11886,21 @@ export interface ProfileStatus {
   "profile": CodecProfile;
   "reason": string;
   "selected_default": boolean;
+}
+
+export interface ProfileVersion {
+  "decided_at": string | null;
+  "decided_by_name": string | null;
+  "decision_note": string | null;
+  "description": string;
+  "links": string[];
+  "people": ProfilePerson[];
+  "platform_identity": string | null;
+  "state": "proposed" | "approved" | "refused" | "replaced";
+  "version": number;
+  "written_at": string;
+  "written_by": string;
+  "written_by_name": string;
 }
 
 export interface ProfilesReport {
@@ -17434,6 +17559,14 @@ export interface TypeCount {
   "share": number;
 }
 
+export interface UnclearOrders {
+  "count": number;
+  /** null: not shown to the people of a client */
+  "providers": string[] | null;
+  "since": string;
+  "text": string;
+}
+
 export interface Unfinished {
   "can_continue": boolean;
   "can_end": boolean;
@@ -18191,6 +18324,8 @@ export interface WorkMapOut {
   "advice": MapAdvice;
   /** open alerts and unfinished incidents of this place; null: not shown to a client account */
   "alerts": MapAlerts | null;
+  /** what the work of this client or brand stands on; null: not shown here */
+  "basis": MapBasis[] | null;
   "below": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece" | null;
   "children": MapNode[];
   /** false: the list of a client is still being built */

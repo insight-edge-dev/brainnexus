@@ -101,7 +101,7 @@ def drop_m44_rows(engine) -> None:
                 c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))
-        for t in ("channel_format_settings", "work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
+        for t in ("channel_profiles", "channel_format_settings", "work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
                   *RELEASES, *GUARDIAN, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
