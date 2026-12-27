@@ -9,7 +9,8 @@ import type { ApiMode } from "../../lib/mode";
 import { clientsApi, platformApi } from "../../lib/multiclient-client";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
-import { PERIOD_DAYS, useChosen, usePeriod, type PeriodDays } from "../../lib/view-choice";
+import { PERIOD_DAYS, useChosen, usePeriod, type Chosen, type PeriodDays } from "../../lib/view-choice";
+import { rememberScope } from "../m37/common";
 import { Segments } from "../ui/surface";
 
 type Named = { id: string; name: string };
@@ -24,6 +25,11 @@ const loadClients = async (): Promise<Named[]> => {
 
 export function ScopeBar({ mode, admin, period = true, brand: withBrand = true }: { mode: ApiMode; admin: boolean; period?: boolean; brand?: boolean }) {
   const [chosen, choose] = useChosen();
+  // a client picked here is also the one the pages about one brand open on; "All clients" leaves their choice as it was
+  const pick = (next: Partial<Chosen>) => {
+    choose(next);
+    if (admin && next.tenant) rememberScope(next.tenant, next.brand ?? null);
+  };
   const [days, setDays] = usePeriod();
   const tenant = admin ? chosen.tenant : null;
   const clients = useSandbox<Named[]>(mode, useCallback(() => (admin ? loadClients() : Promise.resolve([])), [admin]));
@@ -41,7 +47,7 @@ export function ScopeBar({ mode, admin, period = true, brand: withBrand = true }
       {admin ? (
         <label>
           <span className="sr-only">Client</span>
-          <select value={tenant ?? ""} data-testid="scope-client" onChange={(e) => choose({ tenant: e.target.value || null, client: c.find((x) => x.id === e.target.value)?.name ?? null })}>
+          <select value={tenant ?? ""} data-testid="scope-client" onChange={(e) => pick({ tenant: e.target.value || null, client: c.find((x) => x.id === e.target.value)?.name ?? null })}>
             <option value="">All clients</option>
             {own(c, tenant, chosen.client).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
@@ -50,7 +56,7 @@ export function ScopeBar({ mode, admin, period = true, brand: withBrand = true }
       {withBrand && (admin ? !!tenant : b.length > 1) ? (
         <label>
           <span className="sr-only">Brand</span>
-          <select value={chosen.brand ?? ""} data-testid="scope-brand" onChange={(e) => choose({ tenant, client: chosen.client, brand: e.target.value || null, brandName: b.find((x) => x.id === e.target.value)?.name ?? null })}>
+          <select value={chosen.brand ?? ""} data-testid="scope-brand" onChange={(e) => pick({ tenant, client: chosen.client, brand: e.target.value || null, brandName: b.find((x) => x.id === e.target.value)?.name ?? null })}>
             <option value="">All brands</option>
             {own(b, chosen.brand, chosen.brandName).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>

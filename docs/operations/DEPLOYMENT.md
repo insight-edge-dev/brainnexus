@@ -109,8 +109,10 @@ Staging and production use the **same images**. Only `deploy.env` and the secret
 (dev: `--latest`). It verifies checksums, restores into a NEW throwaway `--network none` container (never an existing
 database), reports row counts/digests, revision, FORCE RLS and every audit chain (HMAC when `BN_PROTO_AUDIT_HMAC_KEY`
 and `BN_PROTO_AUDIT_KEY_ID` are in the operator's environment, otherwise linkage only), compares with the status
-captured at backup time, and removes the container. Exit 0 = verified. Capture the expected status with
-`sandbox_db.py status --json` (dev) when the backup is taken.
+captured at backup time, and removes the container. Exit 0 = verified. Both backup scripts write that status
+(`expected_status.json`: rows and digest of every table, revision, last hash of every audit chain) in the same database
+snapshot as the dump (`infra/deploy/backup/consistent_dump.sh`), so a busy database is no false alarm. A backup without
+it is restored and checked, and the result says that nothing was compared.
 
 Before relying on backups:
 - run a restore drill and record a W27 restore receipt;

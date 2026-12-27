@@ -15,7 +15,7 @@ import { Topbar } from "../src/components/shell/Topbar";
 import { Trail, TrailProvider } from "../src/components/shell/Trail";
 import { sessionOnly } from "../src/lib/dev-principal";
 import { getApiMode } from "../src/lib/mode";
-import { PROTOTYPE_VERSION, RELEASE_REF } from "../src/lib/nav";
+import { RELEASE_REF } from "../src/lib/nav";
 
 export const metadata: Metadata = {
   // the title is written by the top bar: it names the open page
@@ -54,7 +54,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                       PROTOTYPE — not the official baseline; not evidence for any task/gate. All data is <SyntheticLabel />.
                     </p>
                     <p>
-                      BRAIN NEXUS {RELEASE_REF} frontend prototype {PROTOTYPE_VERSION} · Engineering sandbox only · No real provider calls.
+                      BRAIN NEXUS {RELEASE_REF} frontend prototype · Engineering sandbox only · No real provider calls.
                     </p>
                   </>
                 ) : (

@@ -38,7 +38,7 @@ from brain_nexus.connectors import model_routing as mr
 from brain_nexus.connectors import staging_eval as se
 from brain_nexus.connectors import staging_usage as su
 from brain_nexus.core.contracts import format_utc, utc_now_ms
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import SandboxError, SandboxService, not_for_client_people
 
 MAX_AUTH_DAYS_ENV = "BN_STAGING_EVAL_MAX_AUTH_DAYS"
 DEFAULT_MAX_AUTH_DAYS = 7  # conservative default: an authorization expires within a week
@@ -351,7 +351,7 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
         from brain_nexus.agents.central_brain.intelligence import readiness_list
         from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
 
-        p = svc.principal(authorization)
+        p = not_for_client_people(svc.principal(authorization))
         g = gw()
         data, problem = se.load_provider_config()
         purposes = mr.purpose_readiness(data)

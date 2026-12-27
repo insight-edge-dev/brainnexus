@@ -346,6 +346,42 @@ class ProviderHealth(BaseModel):
     models: list[ServedModel]
 
 
+class OpenOrder(BaseModel):
+    request_id: str
+    tenant_id: str
+    client_name: str | None
+    brand_id: str | None
+    brand_name: str | None
+    provider_id: str
+    operation: str
+    model_id: str | None
+    sent_at: WireTime
+    since: WireTime
+    needs_person: bool = Field(description="false: the answer may still come")
+    charged: Literal["yes", "no", "unknown"]
+    provider_ref: str | None = Field(description="the number of the order at the provider, where it is known")
+    reserved_micro_usd: int | None = Field(description="stays reserved until the order is settled")
+    why: str
+    you_may_settle: bool = Field(description="only a billing approver of this client may")
+
+
+class OpenOrderList(BaseModel):
+    answer_limit_minutes: int
+    items: list[OpenOrder]
+
+
+class SettleIn(_In):
+    tenant_id: str = Field(min_length=1, max_length=128)
+    charged_usd: str | None = Field(pattern=r"^[0-9]{1,6}(\.[0-9]{1,6})?$", description="what the bill of the provider shows; null: nothing was charged")
+    evidence: str = Field(min_length=5, max_length=300)
+
+
+class SettledOrder(BaseModel):
+    request_id: str
+    settled: Literal[True]
+    charged_micro_usd: int
+
+
 class BalanceIn(_In):
     provider_id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     unit: Literal["usd_micro", "credits"]
@@ -744,6 +780,14 @@ def build_guardian_ops_router(svc: Any, checks: Checks | None = None) -> APIRout
         def go(p: Principal) -> dict[str, Any]:
             return ch.errors.read(rd.tenants(p, tenant_id, operator=True), brand=p.scope.brand_id, days=days)
         return _call(go, svc.principal(authorization))
+
+    @r.get("/open-orders", response_model=OpenOrderList)
+    def guardian_open_orders(authorization: Auth = None) -> dict[str, Any]:
+        return _call(ch.orders.view, svc.principal(authorization))
+
+    @r.post("/open-orders/{request_id}/settle", response_model=SettledOrder)
+    def guardian_settle_order(request_id: Annotated[str, Path(pattern=UUID_RE)], body: SettleIn, authorization: Auth = None) -> dict[str, Any]:
+        return _call(ch.orders.settle, svc.principal(authorization), request_id, body.tenant_id, body.charged_usd, body.evidence)
 
     @r.post("/balances", response_model=BalanceStatement, status_code=201)
     def guardian_balance(body: BalanceIn, authorization: Auth = None) -> dict[str, Any]:

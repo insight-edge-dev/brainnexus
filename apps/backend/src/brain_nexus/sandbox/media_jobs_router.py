@@ -33,7 +33,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.media import media_jobs as mj
 from brain_nexus.media.render import remote
-from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, only_platform_admin
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 
@@ -226,7 +226,7 @@ def build_media_jobs_router(svc: SandboxService) -> APIRouter:
 
     @r.get("/workers", response_model=MediaWorkersOut)
     def workers(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        svc.principal(authorization)
+        only_platform_admin(svc.principal(authorization))
         import asyncio
 
         from brain_nexus.config.settings import load_worker_config

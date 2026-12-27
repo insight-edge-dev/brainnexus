@@ -8,7 +8,7 @@
  * Identities shown are the IdP subject and actor id; nothing here reads or shows a token.
  */
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { authApi } from "../../lib/auth-client";
 import { ADMIN_REASON_TEXT, adminApi, adminIdpUrl, type AdminAccess, type AdminMembership } from "../../lib/admin-client";
@@ -16,12 +16,25 @@ import { forgetAll } from "../../lib/kept";
 import { roleText, rolesText } from "../../lib/role-names";
 import { useSandbox } from "../../lib/use-sandbox";
 import { errText, useActorRoles } from "../forms/shared";
+import { Field } from "../m45/fields";
 import { PlatformAdminsCard } from "../m45/PlatformAdminsCard";
 import { useShellStatus } from "../shell/ShellStatus";
-import { EmptyState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { EmptyState, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 
 function useConnected<T>(offline: boolean, loader: () => Promise<T>) {
   return useSandbox<T>(offline ? "offline-demo" : "connected-sandbox", loader);
+}
+
+/** A list that is not there yet, or could not be read: an empty card would look like "nobody". */
+function NotThere({ list, what, testId }: { list: { state: { status: string; data: unknown; error?: { message: string } | null }; retry: () => void }; what: string; testId: string }) {
+  if (list.state.status === "error")
+    return (
+      <div className="card-body stack" data-testid={testId}>
+        <Notice tone="bad">{what} could not be loaded: {list.state.error?.message ?? "no answer"}</Notice>
+        <div><button type="button" className="btn btn-sm" onClick={list.retry}>Try again</button></div>
+      </div>
+    );
+  return list.state.data ? null : <div className="card-body"><LoadingState label="Loading…" rows={2} /></div>;
 }
 
 function when(v: string | null | undefined): string {
@@ -199,13 +212,15 @@ function MembershipsCard({ offline, access, can, reason }: { offline: boolean; a
       <div className="card-head">
         <h2>People and roles</h2>
       </div>
-      {!can && <Notice tone="warn">{reason}</Notice>}
+      {!can && <div className="card-body"><Notice tone="warn">{reason}</Notice></div>}
       {msg && (
-        <Notice tone={msg.tone}>
-          <span data-testid="admin-result">{msg.text}</span>
-        </Notice>
+        <div className="card-body">
+          <Notice tone={msg.tone}>
+            <span data-testid="admin-result">{msg.text}</span>
+          </Notice>
+        </div>
       )}
-      {can && list.state.status === "error" && <Notice tone="bad">{list.state.error?.message}</Notice>}
+      {can ? <NotThere list={list} what="The list of people" testId="admin-members-error" /> : null}
       {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="Nobody has access yet" />}
       {can && items.length > 0 && (
         <div className="table-wrap">
@@ -317,6 +332,7 @@ function MembershipRow({ m, self, assignable, busy, act }: { m: AdminMembership;
 }
 
 function GrantForm({ can, assignable, busy, act }: { can: boolean; assignable: string[]; busy: boolean; act: (fn: () => Promise<string>) => void }) {
+  const id = useId();
   const [subject, setSubject] = useState("");
   const [actor, setActor] = useState("");
   const [brand, setBrand] = useState("");
@@ -324,9 +340,11 @@ function GrantForm({ can, assignable, busy, act }: { can: boolean; assignable: s
   const off = !can || busy;
   const actorOk = /^[A-Za-z0-9_.:-]{1,128}$/.test(actor);
   const client = roles.includes("client_viewer");
+  const missing = [subject.trim() ? null : "the identifier", actorOk ? null : actor ? "a name of letters and numbers" : "the name", roles.length ? null : "at least one role"].filter(Boolean);
   return (
     <form
-      className="stack"
+      className="card-body stack"
+      style={{ borderTop: "1px solid var(--border)", paddingTop: 16 }}
       data-testid="admin-grant-form"
       onSubmit={(e) => {
         e.preventDefault();
@@ -336,21 +354,23 @@ function GrantForm({ can, assignable, busy, act }: { can: boolean; assignable: s
         });
       }}
     >
-      <h3>Give a person access</h3>
+      <h3 style={{ margin: 0 }}>Give a person access</h3>
       <p className="small muted" data-testid="admin-grant-hint">For somebody the sign-in service knows already. Everybody else is invited under Brand &amp; account, Team. For chosen brands, single pages or an end date use <Link href="/workspace?tab=team">the team list</Link>: there each person has the button “Access”.</p>
-      <label>
-        Identifier from the sign-in service <input data-testid="admin-grant-subject" value={subject} disabled={off} onChange={(e) => setSubject(e.target.value)} maxLength={255} />
-      </label>
-      <label>
-        Name in the records (letters and numbers) <input data-testid="admin-grant-actor" value={actor} disabled={off} onChange={(e) => setActor(e.target.value)} maxLength={128} />
-      </label>
-      <label>
-        Only this brand (empty: every brand) <input data-testid="admin-grant-brand" value={brand} disabled={off} onChange={(e) => setBrand(e.target.value)} maxLength={128} />
-      </label>
-      <RolePicker roles={assignable} value={roles} onChange={setRoles} disabled={off} testId="admin-grant-roles" />
-      <button type="submit" className="btn btn-primary" data-testid="admin-grant-submit" disabled={off || !subject.trim() || !actorOk || roles.length === 0}>
-        Give access
-      </button>
+      <div className="form-grid">
+        <Field id={`${id}-s`} label="Identifier from the sign-in service"><input id={`${id}-s`} className="input" data-testid="admin-grant-subject" value={subject} disabled={off} onChange={(e) => setSubject(e.target.value)} maxLength={255} /></Field>
+        <Field id={`${id}-a`} label="Name in the records" hint="Letters, numbers and . _ : - only."><input id={`${id}-a`} className="input" data-testid="admin-grant-actor" value={actor} disabled={off} onChange={(e) => setActor(e.target.value)} maxLength={128} /></Field>
+        <Field id={`${id}-b`} label="Only this brand" hint="Leave it empty for every brand."><input id={`${id}-b`} className="input" data-testid="admin-grant-brand" value={brand} disabled={off} onChange={(e) => setBrand(e.target.value)} maxLength={128} /></Field>
+      </div>
+      <div className="field" role="group" aria-labelledby={`${id}-r`}>
+        <span id={`${id}-r`} className="field-label">Roles</span>
+        <RolePicker roles={assignable} value={roles} onChange={setRoles} disabled={off} testId="admin-grant-roles" />
+      </div>
+      <div className="btn-row" style={{ alignItems: "center" }}>
+        <button type="submit" className="btn btn-primary" data-testid="admin-grant-submit" disabled={off || missing.length > 0}>
+          Give access
+        </button>
+        {can && missing.length > 0 ? <span className="small muted" data-testid="admin-grant-missing">Still needed: {missing.join(", ")}.</span> : null}
+      </div>
     </form>
   );
 }
@@ -373,12 +393,15 @@ function SessionsCard({ offline, can, reason }: { offline: boolean; can: boolean
       <div className="card-head">
         <h2>Who is signed in now</h2>
       </div>
-      {!can && <Notice tone="warn">{reason}</Notice>}
+      {!can && <div className="card-body"><Notice tone="warn">{reason}</Notice></div>}
       {msg && (
-        <Notice tone={msg.tone}>
-          <span data-testid="admin-session-result">{msg.text}</span>
-        </Notice>
+        <div className="card-body">
+          <Notice tone={msg.tone}>
+            <span data-testid="admin-session-result">{msg.text}</span>
+          </Notice>
+        </div>
       )}
+      {can ? <NotThere list={list} what="Who is signed in" testId="admin-sessions-error" /> : null}
       {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="Nobody is signed in" />}
       {can && items.length > 0 && (
         <div className="table-wrap">
@@ -429,8 +452,9 @@ function DenialsCard({ offline, can, reason }: { offline: boolean; can: boolean;
       <div className="card-head">
         <h2>Refused sign-ins</h2>
       </div>
-      <p className="muted">From the protected record of your organization: when and why. Who it was stays hidden behind a code.</p>
-      {!can && <Notice tone="warn">{reason}</Notice>}
+      <div className="card-body"><p className="muted" style={{ margin: 0 }}>From the protected record of your organization: when and why. Who it was stays hidden behind a code.</p></div>
+      {!can && <div className="card-body"><Notice tone="warn">{reason}</Notice></div>}
+      {can ? <NotThere list={list} what="The list of refused sign-ins" testId="admin-denials-error" /> : null}
       {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="No sign-in was refused" />}
       {can && items.length > 0 && (
         <div className="table-wrap">

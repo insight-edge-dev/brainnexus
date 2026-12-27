@@ -7,9 +7,11 @@ import type { ReleaseState, StrategyRows } from "../../contracts/generated";
 import { STATUS_TEXT, strategyApi } from "../../lib/content-strategy";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
+import { RELEASE_REF } from "../../lib/nav";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly } from "../m37/common";
 import { ToneBadge } from "../m41ld/common";
+import { PrioritiesCard } from "../m45/PlanSteps";
 import { ReleaseRecords } from "../m45/ReleaseRecords";
 import { EmptyState, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -25,7 +27,8 @@ export function PlatformStrategiesView({ mode }: { mode: ApiMode }) {
         return (
           <>
             {header}
-            <section className="card card-pad stack">
+            <PrioritiesCard mode={mode} />
+            <section className="card card-pad stack" aria-label="Strategies of all brands">
               {items.length === 0 ? <EmptyState icon="users" title="No client has a brand yet." /> : (
                 <div className="table-wrap">
                   <table className="table" data-testid="strategies-table">
@@ -55,6 +58,26 @@ export function PlatformStrategiesView({ mode }: { mode: ApiMode }) {
 type Manifest = { created_at: string; source: { commit: string; uncommitted_files: number }; migration_head: string; digests: Record<string, string>; images: { image: string; digest: string | null }[]; sbom: { packages: number; sha256: string }; tests: { name: string; sha256: string }[]; manifest_sha256: string };
 const SAID = { NO_MANIFEST: "Origin not recorded", UNSIGNED: "Unsigned", VALID: "Signed", INVALID: "Signature does not fit", CHANGED: "Changed afterwards", UNKNOWN_KEY: "Unknown key", REVOKED_KEY: "Withdrawn key" } as const;
 
+const PART: Record<ReleaseState["numbers"][number]["part"], string> = { server: "Server", manifest: "Release manifest", specification: "Specification", open_work: "Open work" };
+
+/** One release has one number: what each part says of itself. A part that was not compared never borrows the number. */
+function Numbers({ r }: { r: ReleaseState }) {
+  const pages = RELEASE_REF === r.release;
+  const one = !pages ? false : r.one_number;
+  return (
+    <section className="card card-pad stack" data-testid="release-numbers" data-one={String(one)}>
+      <h2 className="card-title">Release number {r.release}</h2>
+      <p style={{ margin: 0 }}>
+        <ToneBadge tone={one ? "ok" : one === false ? "bad" : "warn"}>{one ? "The same everywhere" : one === false ? "Not the same everywhere" : "Not everything compared"}</ToneBadge>
+      </p>
+      <dl className="kv">
+        <dt>Pages</dt><dd>{RELEASE_REF}{pages ? "" : ". The pages belong to another release than the server; install both from one release"}</dd>
+        {r.numbers.map((n) => <Fragment key={n.part}><dt>{PART[n.part]}</dt><dd data-testid={`release-number-${n.part}`}>{n.release ? `${n.release} · ` : ""}{n.text}</dd></Fragment>)}
+      </dl>
+    </section>
+  );
+}
+
 export function ReleaseView({ mode }: { mode: ApiMode }) {
   const header = <PageHeader eyebrow="Platform" title="Release origin" subtitle="From which code, packages and database version this installation was built, and whether the owner has signed that." />;
   const res = useSandbox<ReleaseState>(mode, strategyApi.release);
@@ -82,6 +105,7 @@ export function ReleaseView({ mode }: { mode: ApiMode }) {
               {rows.length ? <dl className="kv">{rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl> : null}
               <p className="small muted" style={{ margin: 0 }}>A signature shows who vouches for this build. It approves no release: that stays a decision of named people.</p>
             </section>
+            <Numbers r={r} />
             <ReleaseRecords mode={mode} />
           </>
         );

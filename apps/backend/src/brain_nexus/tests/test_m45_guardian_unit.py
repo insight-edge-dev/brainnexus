@@ -324,6 +324,11 @@ def test_a_restore_check_leaves_its_result_good_or_bad(tmp_path):
     assert got["restore_ok"] is False and got["restore_problems"] == ["the restored database has no tables"]
     assert B.judge(got, got["restore_at"])["restore_check"]["state"] == "critical"
     assert not list((tmp_path / "restore_checks").glob("*.tmp"))
+    for compared, says in (({"tables": 3, "rows": 1234}, "All 1,234 rows are"), (None, "Its rows were not compared")):
+        rv.write_record(tmp_path, "20261227T010000Z", 0.0, verified=True, problems=[], compared=compared)
+        got = B.read(env={"BN_BACKUP_DIR": str(tmp_path)})
+        answer = B.judge(got, got["restore_at"])["restore_check"]
+        assert answer["state"] == "ok" and says in answer["text"]
     with pytest.raises(SystemExit):  # a check of any other folder, or of counts only, is no record
         rv.main(["--backup", str(tmp_path), "--record"])
 

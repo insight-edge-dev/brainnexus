@@ -48,7 +48,13 @@ def test_nobody_signed_in_for_a_client_reads_the_services(path, role):
     assert Gateway.asked == []  # refused before anything is read
 
 
-def test_the_platform_team_and_a_development_token_still_read_them():
+def test_nobody_of_the_platform_but_an_administrator_reads_them():
+    with pytest.raises(SandboxError) as e:
+        routes(person(operator_tenant(), "s", "operator"))["/sandbox/v1/providers"](authorization=None)
+    assert (e.value.status, e.value.error_code) == (403, "PLATFORM_ONLY")
+
+
+def test_an_administrator_and_a_development_token_still_read_them():
     for p in (person(operator_tenant(), "s", "platform_admin"), person("client-a", None)):
         assert routes(p)["/sandbox/v1/providers"](authorization=None)["real_execution"] == "DISABLED"
     assert is_client_person(person("client-a")) and not is_client_person(person("client-a", None))

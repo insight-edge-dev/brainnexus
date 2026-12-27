@@ -39,11 +39,12 @@ test.describe("Two portals (Mission 41 LA)", () => {
     await expect(page.getByTestId("content-kpi-performance")).toContainText("not reported");
     await expect(page.getByTestId("content-clients")).toHaveCount(0); // per-client counts are Super Admin only
     expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
-    // platform administration is not part of the client portal: the guard explains, the page shows the backend's refusal
+    // platform administration is not part of the client portal: the page says so and asks the server for nothing of it
     await page.goto("/platform/clients");
     await expect(page.getByTestId("portal-guard")).toContainText("Super Admin portal");
-    await expect(page.getByTestId("portal-guard")).toHaveAttribute("data-mode", "explain");
-    await expect(page.getByTestId("access-denied")).toContainText("PLATFORM_ADMIN_REQUIRED");
+    await expect(page.getByTestId("portal-guard")).toHaveAttribute("data-mode", "block");
+    await expect(page.getByTestId("access-denied")).toHaveCount(0);
+    expect(log.calls.filter((c) => c.path.startsWith("platform/"))).toEqual([]);
   });
 
   test("read-only client account: viewer navigation, a home without console endpoints, team pages explained, no actions", async ({ page }) => {
@@ -77,13 +78,13 @@ test.describe("Two portals (Mission 41 LA)", () => {
     expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
-  test("read-only client account on a Super Admin page: the explanation and the backend's own refusal both stay", async ({ page }) => {
-    await installM37(page, m41Gets("viewer"), (c) =>
+  test("read-only client account on a Super Admin page: the explanation, and nothing is asked for", async ({ page }) => {
+    const log = await installM37(page, m41Gets("viewer"), (c) =>
       c.path.startsWith("platform/") ? err(403, "FORBIDDEN", "client principals are refused") : undefined,
     );
     await page.goto("/platform/clients");
-    await expect(page.getByTestId("portal-guard")).toHaveAttribute("data-mode", "explain"); // the portal has loaded
-    await expect(page.getByTestId("access-denied")).toHaveAttribute("data-state", "FORBIDDEN");
+    await expect(page.getByTestId("portal-guard")).toHaveAttribute("data-mode", "block"); // the portal has loaded
+    expect(log.calls.filter((c) => c.path.startsWith("platform/"))).toEqual([]);
     await expect(page.getByTestId("onboard-open")).toHaveCount(0);
     await expect(page.getByTestId("clients-table")).toHaveCount(0);
   });

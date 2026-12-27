@@ -112,8 +112,8 @@ def outcome(plan: dict[str, Any], pieces: list[dict[str, Any]]) -> dict[str, Any
 
 
 class Experiments:
-    def __init__(self, center: Any, clock: Any = None):
-        self.center, self.db, self.settings = center, center.db, center.settings
+    def __init__(self, center: Any, clock: Any = None, brain: Any = None):
+        self.center, self.db, self.settings, self.brain = center, center.db, center.settings, brain
         self.clock = clock or (lambda: datetime.now(timezone.utc))
 
     # ---- who ---------------------------------------------------------------------------------------------------------------------------
@@ -161,7 +161,7 @@ class Experiments:
             at: datetime | None = r["published_at"]
             first: date | None = at.astimezone(timezone.utc).date() if at and r["state"] == "PUBLISHED" and at >= r["attached_at"] else None
             last = first + timedelta(days=plan["window_days"] - 1) if first else None
-            value, others = None, {}
+            value, others, left = None, {}, None
             if first and last and last < self.clock().date():
                 seen = conn.execute(text(
                     "SELECT s.metrics FROM youtube_analytics_snapshots s JOIN youtube_connections c ON c.connection_id = s.connection_id WHERE s.video_id ="
@@ -170,24 +170,47 @@ class Experiments:
                                                                               "f": first, "l": last}).scalar() or {}
                 value = seen.get(plan["metric"])
                 others = {m: float(seen[m]) for m in GUARDS if seen.get(m) is not None}
+                left = seen.get("subscribers_lost")
             if first and last and last < self.clock().date() and plan["metric"] in EVENTS:
                 f = datetime.combine(first, time.min, timezone.utc)
                 value = conn.execute(_COUNTED, {"t": plan["tenant_id"], "b": plan["brand_id"], "j": str(r["job_id"]), "k": EVENTS[plan["metric"]], "syn": r["synthetic"],
                                                 "f": f, "f1": f + timedelta(days=1), "l1": f + timedelta(days=plan["window_days"])}).scalar()
             out.append({"place": r["place"], "arm": r["arm"], "job_id": str(r["job_id"]), "title": r["title"], "state": r["state"], "practice": r["synthetic"],
-                        "published_on": first and first.isoformat(), "counts_until": last and last.isoformat(), "value": None if value is None else float(value), "others": others})
+                        "published_on": first and first.isoformat(), "counts_until": last and last.isoformat(), "value": None if value is None else float(value), "others": others,
+                        "left": None if left is None else float(left)})
         return out
+
+    def _action_test(self, plan: dict[str, Any], pieces: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """Two calls to action compared by results on the client's own page: the experimentation role looks at people who left
+        too (A39, C128, W18), in the step engine with its tools and limits. ``None``: another kind of comparison."""
+        from brain_nexus.agents.central_brain.skills_m45_action_test import METRIC, VARIABLE
+        from brain_nexus.media.render.capability_runtime import run_media_capability
+
+        if (plan["variable"], plan["metric"]) != (VARIABLE, METRIC):
+            return None
+        run = run_media_capability(
+            registry=self.brain.registry, gateway=self.brain.gateway, tenant_id=plan["tenant_id"], brand_id=plan["brand_id"],
+            correlation_id=str(plan["experiment_id"]), role_id="A39", capability_id="C128", workflow_id="W18", inputs={
+                "experiment_id": str(plan["experiment_id"]), "variable": plan["variable"], "metric": plan["metric"], "window_days": plan["window_days"],
+                "pieces_per_version": plan["pieces_per_version"], "pieces": [
+                    {"place": p["place"], "arm": p["arm"], "counted_days": plan["window_days"], "results": p["value"], "left": p["left"],
+                     "practice": p["practice"]} for p in pieces]}) if self.brain else {"status": "NOT_RUN"}
+        if run["status"] != "COMPLETED":
+            return {"state": "NOT_CHECKED", "text": "The check of the call to action did not run, so nothing is put forward.", "may_be_put_forward": False}
+        return {k: run["output"][k] for k in ("state", "text", "may_be_put_forward")}
 
     def _present(self, conn: Any, plan: dict[str, Any], ev: dict[str, dict[str, Any]]) -> dict[str, Any]:
         pieces = self._pieces(conn, plan)
-        said = outcome(plan, pieces)
+        said, action = outcome(plan, pieces), self._action_test(plan, pieces)
+        if action is not None and not action["may_be_put_forward"]:
+            said = {**said, "may_be_put_forward": False}
         state = "put_forward" if "promoted" in ev else "stopped" if "stopped" in ev else "waiting_for_approval" if "approved" not in ev else said["state"]
         running = "approved" in ev and not {"stopped", "promoted"} & set(ev) and len(pieces) < len(plan["arms"])
         return {**{k: plan[k] for k in ("tenant_id", "brand_id", "account_id", "format", "question", "variable", "version_a", "version_b", "metric",
                                         "window_days", "pieces_per_version", "created_by", "created_at")},
                 "experiment_id": str(plan["experiment_id"]), "variable_label": VARIABLES.get(plan["variable"], plan["variable"]),
                 "metric_label": METRICS.get(plan["metric"], plan["metric"]), "state": state, "next_version": plan["arms"][len(pieces)] if running else None,
-                "pieces": pieces, "result": {**said, "may_be_put_forward": said["may_be_put_forward"] and state == "difference"},
+                "pieces": pieces, "action_test": action, "result": {**said, "may_be_put_forward": said["may_be_put_forward"] and state == "difference"},
                 "events": [{"kind": k, "note": v["note"], "by": v["actor_id"], "at": v["created_at"]} for k, v in ev.items()],
                 "proposal_id": (ev.get("promoted") or {}).get("detail", {}).get("proposal_id")}
 
@@ -310,7 +333,7 @@ class Experiments:
             if not r["may_be_put_forward"]:
                 code = "ALREADY_PUT_FORWARD" if "promoted" in ev else "PRACTICE_ONLY" if r["practice"] and r["state"] == "difference" else "NOT_PROVEN"
                 raise ClientError(409, code, {"stopped": "This comparison was stopped before it ended.", "waiting_for_approval": "The plan is not approved yet."}
-                                  .get(now["state"], r["text"]))
+                                  .get(now["state"], (now["action_test"] or r)["text"]))
             target = f"experiment:{plan['variable']}"
             have, base = guidance_of(conn, tenant, brand, target)
         if len(have) >= MAX_GUIDANCE:

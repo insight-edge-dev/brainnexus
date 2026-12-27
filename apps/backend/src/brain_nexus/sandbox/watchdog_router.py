@@ -37,7 +37,7 @@ from fastapi import APIRouter, Header
 
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.sandbox.models import ResponseModel
-from brain_nexus.sandbox.service import SandboxService
+from brain_nexus.sandbox.service import SandboxService, only_platform_admin
 
 WATCHDOG_ENV = "BN_WATCHDOG_STATE"
 MAX_STATE_BYTES = 32 * 1024 * 1024
@@ -261,7 +261,7 @@ def build_watchdog_router(svc: SandboxService) -> APIRouter:
 
     @r.get("/state", response_model=WatchdogStateOut)
     def state(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        svc.principal(authorization)  # internal principals only (a client principal is refused)
+        only_platform_admin(svc.principal(authorization))
         return read_watchdog_state(os.environ.get(WATCHDOG_ENV))
 
     return r

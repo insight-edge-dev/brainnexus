@@ -4,8 +4,8 @@ Static, in-process state of the single provider gateway: registry decision, whet
 (``BN_PROVIDER_REAL_ENABLED``; always DISABLED under tests), circuit state, last error kind, supported operations,
 the tenant's approved cap (0 today for every real provider) and the count of real calls made by this process.
 Nothing is called, reserved or written. ``configured`` only says a credential *reference* exists; no value is
-read or returned. Internal principals only: a client principal is refused, and so is anybody signed in for a client
-organization (Mission 45).
+read or returned. For the administrators of the platform only: everybody else who is signed in is refused (Mission 45).
+A development token is not a person and is refused outside development.
 """
 
 from __future__ import annotations
@@ -17,11 +17,11 @@ from fastapi import APIRouter, Header
 
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.clients import is_client_person
+from brain_nexus.core.clients import is_platform_admin
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.connectors.elevenlabs_readiness import local_readiness
 from brain_nexus.sandbox.models import ElevenLabsReadiness, ProviderHealthList
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import PLATFORM_ONLY, SandboxError, SandboxService
 
 
 def build_providers_router(svc: SandboxService,
@@ -35,8 +35,8 @@ def build_providers_router(svc: SandboxService,
 
     def _internal(authorization: str | None) -> Principal:
         p = svc.principal(authorization)  # a client principal is refused here
-        if is_client_person(p):
-            raise SandboxError(403, "PLATFORM_ONLY", "the AI services of the platform are managed by the platform team")
+        if p.session_id is not None and not is_platform_admin(p):
+            raise SandboxError(403, PLATFORM_ONLY, "the AI services of the platform are managed by the platform team")
         return p
 
     @r.get("", response_model=ProviderHealthList)

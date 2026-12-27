@@ -307,6 +307,30 @@ test("a decision page shows evidence, options and the exact version; against the
   expect(posts(log.calls, `content/items/${CID}/approve`)[0].body).toMatchObject({ asset_hash: "a".repeat(64), content_version: 1, expected_version: 1, for_publication: false, note: "I read the claims myself" });
 });
 
+test("the list of decisions and the open question fit a desk and a phone, also without a mouse", async ({ page }) => {
+  await open(page, "approver", "/approvals");
+  await expect(page.getByTestId("approvals-tab-all")).toBeVisible();
+  await fits(page, "approvals");
+  await open(page, "approver", "/approvals/fx-approval-c1", { "work/assignments": w.who("approval", "fx-approval-c1"), [`work/pieces/${CID}`]: w.piece() }, (c) => (c.path === CARD ? { body: w.decision() } : undefined));
+  for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.getByTestId("decide-approve").focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByTestId("decision-dialog");
+    await expect(dialog).toBeVisible();
+    const box = (await dialog.boundingBox())!;
+    expect(box.x, `at ${width}`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `at ${width}`).toBeLessThanOrEqual(width);
+    const send = dialog.getByRole("button", { name: "Approve" });
+    await page.getByTestId("decision-note").fill("I read the claims myself");
+    await send.scrollIntoViewIfNeeded();
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("decision")).toHaveAttribute("data-state", "open"); // closing decides nothing
+  }
+});
+
 test("an approval for publication is about the checks shown here: each open point is confirmed first", async ({ page }) => {
   const passport = {
     approval: null, can_record: false, changed: [], components: [], content_id: CID, finished: true, history: [], is_recorded: false, offers: [], passport_sha256: "b".repeat(64), publications: [], recorded_version: null, why_not: null,
