@@ -769,6 +769,7 @@ class ContentCenter:
             "version": len(versions), "versions_count": len(versions),
             "production_run_id": str(cur.prun["execution_id"]) if cur.prun else None,
             "approval_id": str(ap["approval_id"]) if ap else None, "approval_decision": ap["decision"] if ap else None,
+            "may_decide": p is not None and status == "awaiting_approval" and self._no_decision(p, d, cur, facts, ap) is None,
             "scheduled_at": _ts(planned or (intent["scheduled_at"] if intent and intent["state"] == "PREPARED" else None)),
             "publication_progress": progress.leading(pb["progress"] for pb in ctx["pubs"]),
             "published_at": None,
@@ -857,9 +858,11 @@ class ContentCenter:
             brand = brand_id or scope_brand
             with self.db.scoped(tid) as conn:
                 facets["clients"][tid], brands = self._names(conn, tid, brand, strict=strict)
+                complete = not content_index.pending(conn, tid)
             if brand is None or brand in brands:
-                with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
-                    complete = content_index.refresh(self, tid)
+                if not complete:
+                    with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
+                        complete = content_index.refresh(self, tid)
                 yield tid, brand, prop, brands, complete
 
     def _live(self, p: Principal, found: list[tuple[datetime, str, str, str | None]]) -> dict[tuple[str, str], dict[str, Any]]:
@@ -1388,10 +1391,32 @@ class ContentCenter:
                 "real_spend_authorized": bool(state.get("paid") or state.get("script"))}
 
     # ---- actions -----------------------------------------------------------------------------------------------
-    def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]
-                 ) -> dict[str, Any]:
+    @staticmethod
+    def _no_decision(p: Principal, d: _Tenant, cur: _Version, facts: Facts, ap: dict[str, Any] | None) -> str | None:
+        """Why this person cannot decide about this version, or None. One rule for the lists and for the piece's own page."""
         from brain_nexus.core.approval_decision import DECIDER_ROLES, is_workload
 
+        if is_platform_admin(p) or p.scope.tenant_id != d.tid:
+            return ("A platform administrator reads client content; only the client's own team acts on "
+                    "it (separation of duties).")
+        if is_client(p):
+            return "Client viewer accounts are read-only."
+        if not p.roles & DECIDER_ROLES:
+            return "Needs the role Approver or Financial reviewer."
+        if is_workload(p):
+            return "A workload identity can never approve."
+        if ap is None:
+            return "This version has no approval request yet."
+        if facts.taken_over:
+            return f"{facts.taken_over} has taken over this piece; it is decided after it was handed back."
+        if ap["decision"] != "PENDING":
+            return f"The approval is already {ap['decision']}."
+        if p.actor_id in (ap["author_id"], (cur.prun or {}).get("actor_id")):
+            return "Separation of duties: the requester or author of this content cannot decide it."
+        return None
+
+    def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]
+                 ) -> dict[str, Any]:
         def no(reason: str) -> dict[str, Any]:
             return {"allowed": False, "reason": reason}
         yes = {"allowed": True, "reason": None}
@@ -1400,27 +1425,11 @@ class ContentCenter:
         status = summary["status"]
         ap = ctx["approval"]
         outside = is_platform_admin(p) or p.scope.tenant_id != d.tid
-        if outside:
-            decide = regen = no("A platform administrator reads client content; only the client's own team acts on "
-                                "it (separation of duties).")
-        elif is_client(p):
-            decide = regen = no("Client viewer accounts are read-only.")
+        why = self._no_decision(p, d, cur, facts, ap)
+        decide = no(why) if why else yes
+        if outside or is_client(p):
+            regen = decide
         else:
-            requester = (cur.prun or {}).get("actor_id")
-            if not p.roles & DECIDER_ROLES:
-                decide = no("Needs the sandbox_approver or financial_reviewer role.")
-            elif is_workload(p):
-                decide = no("A workload identity can never approve.")
-            elif ap is None:
-                decide = no("This version has no approval request yet.")
-            elif facts.taken_over:
-                decide = no(f"{facts.taken_over} has taken over this piece; it is decided after it was handed back.")
-            elif ap["decision"] != "PENDING":
-                decide = no(f"The approval is already {ap['decision']}.")
-            elif p.actor_id in (ap["author_id"], requester):
-                decide = no("Separation of duties: the requester or author of this content cannot decide it.")
-            else:
-                decide = yes
             if not p.roles & REGEN_ROLES:
                 regen = no("Needs the publisher or brand_editor role (a regeneration plans a calendar entry).")
             elif facts.taken_over:

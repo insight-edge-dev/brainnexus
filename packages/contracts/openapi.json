@@ -16791,6 +16791,9 @@
             "title": "Days",
             "type": "integer"
           },
+          "deciding": {
+            "$ref": "#/components/schemas/Deciding"
+          },
           "decisions": {
             "items": {
               "$ref": "#/components/schemas/WaitingDecision"
@@ -16854,6 +16857,7 @@
           "brands_total",
           "decisions",
           "decisions_total",
+          "deciding",
           "truncated",
           "clients"
         ],
@@ -19799,6 +19803,11 @@
             "title": "Live Publishing",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "media_kind": {
             "anyOf": [
               {
@@ -20463,6 +20472,11 @@
               }
             ],
             "title": "Language"
+          },
+          "may_decide": {
+            "default": false,
+            "title": "May Decide",
+            "type": "boolean"
           },
           "media_kind": {
             "anyOf": [
@@ -30463,6 +30477,44 @@
           "kind"
         ],
         "title": "DataUseIn",
+        "type": "object"
+      },
+      "Deciding": {
+        "additionalProperties": false,
+        "description": "Who may decide about the pieces that wait for an approval.",
+        "properties": {
+          "may_decide": {
+            "description": "the caller's account may decide; never about a piece they made themselves",
+            "title": "May Decide",
+            "type": "boolean"
+          },
+          "people": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "people of the client's team with one of these roles; null: not told here",
+            "title": "People"
+          },
+          "roles": {
+            "description": "the roles that may decide",
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "may_decide",
+          "roles",
+          "people"
+        ],
+        "title": "Deciding",
         "type": "object"
       },
       "DecisionAdvice": {
@@ -114438,6 +114490,11 @@
             "title": "Level",
             "type": "string"
           },
+          "may_decide": {
+            "description": "it waits for an approval and the caller may give it",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "since": {
             "anyOf": [
               {
@@ -114476,7 +114533,8 @@
           "brand_name",
           "level",
           "since",
-          "test_fixture"
+          "test_fixture",
+          "may_decide"
         ],
         "title": "WaitingDecision",
         "type": "object"
@@ -122884,6 +122942,16 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "newest_first",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Newest First",
+              "type": "boolean"
             }
           },
           {

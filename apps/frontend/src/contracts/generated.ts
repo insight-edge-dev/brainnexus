@@ -2621,6 +2621,7 @@ export interface CommandOverviewOut {
   "channels": ChannelNow[];
   "clients": number;
   "days": number;
+  "deciding": Deciding;
   "decisions": WaitingDecision[];
   "decisions_total": number;
   "from": string;
@@ -3077,6 +3078,7 @@ export interface ContentItemDetail {
   "language"?: string | null;
   "links": ContentLinks;
   "live_publishing": "OFF";
+  "may_decide"?: boolean;
   "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
   "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
@@ -3153,6 +3155,7 @@ export interface ContentItemSummary {
   "format_label": string | null;
   "holds": number;
   "language"?: string | null;
+  "may_decide"?: boolean;
   "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
   "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
@@ -4684,6 +4687,15 @@ export interface DataUseIn {
   "approval_ref"?: string | null;
   "kind": "prompt_context" | "analytics_aggregate" | "client_data_to_provider" | "cross_brand_memory";
   "use_id": string;
+}
+
+export interface Deciding {
+  /** the caller's account may decide; never about a piece they made themselves */
+  "may_decide": boolean;
+  /** people of the client's team with one of these roles; null: not told here */
+  "people": number | null;
+  /** the roles that may decide */
+  "roles": string[];
 }
 
 export interface DecisionAdvice {
@@ -17831,6 +17843,8 @@ export interface WaitingDecision {
   "client_name": string | null;
   "content_id": string;
   "level": "high" | "normal";
+  /** it waits for an approval and the caller may give it */
+  "may_decide": boolean;
   "since": string | null;
   "status": string;
   "tenant_id": string;

@@ -204,6 +204,13 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
         except AuthError as e:
             if on_denied is not None:  # batch 8 lane D: denied-login audit (reason + subject hash only)
                 on_denied(e)
+            brands = getattr(e, "own_brands", None)
+            if brands:  # Mission 45: which of their own brands; no session exists yet
+                names = memberships.brand_names(e.login_scope.tenant_id, brands) if hasattr(memberships, "brand_names") else {}
+                return JSONResponse(status_code=403, content={
+                    "error_code": e.code.value, "reason": "BRAND_REQUIRED",
+                    "message": "choose one of your brands of this client to sign in",
+                    "brands": [{"brand_id": b, "name": names.get(b) or b} for b in brands]})
             return _auth_error(e)
         sessions.revoke(bn_session)  # never reuse a pre-login session (fixation)
         m = res.membership
