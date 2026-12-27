@@ -10,8 +10,8 @@ import { sandboxGet, sandboxPost } from "./sandbox-client";
 export type RegistryName = RegistryEntryView["registry"];
 export const REGISTRIES: { id: RegistryName; title: string; subject: string; hint: string }[] = [
   { id: "consent", title: "Consent", subject: "Subject key (e.g. audience or contact list reference)", hint: "Needs a lawful basis and a purpose (3-200 characters each)." },
-  { id: "destination", title: "Destination verification", subject: "Destination URL (https, no credentials)", hint: "Marks whether the destination is regulated." },
-  { id: "link_rule", title: "Platform link rule", subject: "Platform id (lowercase, e.g. whatsapp)", hint: "Records whether links are allowed on that platform." },
+  { id: "destination", title: "Destination verification", subject: "Destination URL (https, no credentials)", hint: "The text of a real piece leads to the page that fits its topic. A page without a purpose fits every topic; a regulated page is never put in by itself." },
+  { id: "link_rule", title: "Platform link rule", subject: "Platform id (lowercase, e.g. whatsapp)", hint: "Whether a post on that platform may have a link. Without the tick, real pieces get none, and a post with a link is stopped there until another person approves a new rule." },
   { id: "callback_source", title: "Reporting source", subject: "Name (small letters, digits, hyphens)", hint: "A website or shop that reports clicks and results. The server keeps its key; here only the name of the key is recorded." },
   { id: "journey", title: "Journey", subject: "Name (small letters, digits, hyphens)", hint: "Joins a published piece, the page it links to and the consent to measure. Its results show on the Analytics page." },
   { id: "metric", title: "Meaning of a figure", subject: "Figure", hint: "What a figure of the platform counts, from the platform's own description. It is shown beside the figure." },
@@ -75,6 +75,7 @@ export function registryDraftErrors(d: RegistryDraft): string[] {
   if (!s) e.push("Subject key is required.");
   if (s.length > 500) e.push("Subject key: at most 500 characters.");
   if (d.registry === "destination" && s && !httpsUrl(s)) e.push("A destination subject is an https URL without credentials.");
+  if (d.registry === "destination" && d.action === "RECORD" && d.purpose.trim() && (d.purpose.trim().length < 3 || d.purpose.trim().length > 200)) e.push("What the page is for: 3-200 characters (or leave it empty).");
   if (d.registry === "link_rule" && s && !PLATFORM.test(s)) e.push("A link-rule subject is a platform id (lowercase).");
   if ((d.registry === "callback_source" || d.registry === "journey") && s && !NAME.test(s)) e.push("Name: 3-60 small letters, digits and hyphens.");
   if (d.action === "RECORD" && (d.registry === "callback_source" || d.registry === "journey") && !d.destination) e.push("Choose the page.");
@@ -110,7 +111,7 @@ export function registryBody(d: RegistryDraft, brandId: string): RegistryEntryCr
   let value: Record<string, unknown> = {};
   if (d.action === "RECORD") {
     if (d.registry === "consent") value = { basis: d.basis.trim(), purpose: d.purpose.trim() };
-    else if (d.registry === "destination") value = { regulated: d.regulated };
+    else if (d.registry === "destination") value = { regulated: d.regulated, ...(d.purpose.trim() ? { purpose: d.purpose.trim() } : {}) };
     else if (d.registry === "callback_source") value = { provider: d.provider.trim(), provider_account: d.providerAccount.trim(), destination: d.destination, key_ref: d.keyRef.trim() };
     else if (d.registry === "journey") value = { name: d.title.trim(), job_id: d.jobId, destination: d.destination, source: d.source || null, consent: d.consent, expires_on: d.expiresOn };
     else if (d.registry === "metric") value = { label: d.title.trim(), counts: d.counts.trim(), window: d.countWindow.trim() || null, source_url: d.sourceUrl.trim() };
@@ -124,13 +125,13 @@ export function reviewBlock(e: RegistryEntryView, actorId: string | null): strin
   if (e.action === "REVOKE") return "A revocation applies at once and is not reviewed.";
   if (e.review) return `Already ${e.review.decision.toLowerCase()} by ${e.review.reviewer_id}.`;
   if (e.synthetic) return "A test entry is reviewed only by a fixture; it never counts.";
-  if (actorId && e.author_id === actorId) return "You recorded this entry: a different human sandbox_approver must review it (SELF_REVIEW, R16-02).";
+  if (actorId && e.author_id === actorId) return "You recorded this entry, so another approver has to check it.";
   return null;
 }
 
 export const REGISTRY_STATUS_TEXT: Record<RegistryEntryView["status"], string> = {
   ACTIVE: "Active: approved and current",
-  PENDING_REVIEW: "Pending review by a different human sandbox_approver; does not count yet",
+  PENDING_REVIEW: "Waits for the check of another approver; it does not count yet",
   REJECTED: "Rejected by the reviewer; does not count",
   REVOCATION: "Revocation: the subject no longer counts",
   SUPERSEDED: "Superseded by a later entry",

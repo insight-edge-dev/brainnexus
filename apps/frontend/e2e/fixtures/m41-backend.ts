@@ -121,6 +121,7 @@ export function detail(over: Record<string, unknown> = {}) {
     script: {
       alt_texts: ["Slide one alt text"], caption: "Fixture caption", chars: 42, generation_execution_id: "fx-exec-1", metadata_description: null, metadata_title: null,
       payload_sha256: "c".repeat(64), synthetic: true, tags: ["budgeting"], text: "Fixture script: three budgeting rules.", title: "Script", truncated: false, workflow_id: "fx-wf-1",
+      measured_link: { code: "NO_PAGE", page: null, text: "The text has no link: no page is registered for it (fixture)." },
     },
     selected_required_action: "An independent approver reviews version 1.", selected_status: "awaiting_approval", selected_status_label: "Awaiting approval",
     selected_status_reason: "Waiting for an independent human approval of version 1.", selected_version: 1,

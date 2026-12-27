@@ -2,6 +2,9 @@
 
 The setting is in ``channel_format_settings`` (``publishing.format_settings``). A place is taken by a piece that went out, by a send
 whose result is not known, and by a work order a person holds. Practice has its own places: it never uses up a real one.
+
+The same place keeps the shortest gap between two posts of a channel, for posts of every format. The gap is the one a person saved in
+the content calendar; a calendar channel is found through the entries the pieces of this account were made for.
 """
 
 from __future__ import annotations
@@ -15,6 +18,9 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.contracts import PublishMode, PublishRequest
 
 DAY_FULL = "DAILY_LIMIT_REACHED"
+TOO_SOON = "SHORTEST_GAP_NOT_REACHED"
+SENTENCE = {DAY_FULL: "the day limit of this format on the channel is reached; it can go on another day",
+            TOO_SOON: "the last post on this channel is too recent; the shortest gap set in the calendar is not over yet"}
 
 
 def zone_of(name: str | None) -> ZoneInfo:
@@ -59,6 +65,62 @@ def _sent(conn: Connection, tenant: str, account: str, fmt: str, start: datetime
         a).scalar_one()
 
 
+def _placed(conn: Connection, req: PublishRequest) -> bool:
+    """This send was allowed before: it has its place already."""
+    return conn.execute(text("SELECT 1 FROM publish_records WHERE tenant_id=:t AND idempotency_key=:k AND decision='ALLOW'"),
+                        {"t": req.route.scope.tenant_id, "k": req.idempotency_key}).first() is not None
+
+
+def posting_times(conn: Connection, tenant: str, brand: str, account: str, platform: str, approval: Any = None) -> dict[str, Any] | None:
+    """What a person saved in the calendar for the channel this account posts to: the channel of this piece's own entry, else of the
+    newest piece of the account that has one. ``None``: nothing is saved, so nothing is kept."""
+    before = conn.execute(text("SELECT current_setting('app.brand_id', true)")).scalar() or ""
+    conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": brand})
+    a = {"t": tenant, "b": brand, "a": account, "p": platform, "ap": str(approval) if approval else None}
+    row = conn.execute(text(
+        "SELECT c.* FROM channel_schedule_config c JOIN (SELECT CAST(:a AS text) AS channel_id, 0 AS far, now() AS at UNION ALL"
+        " SELECT e.channel_id, CASE WHEN j.approval_id::text = :ap THEN 1 ELSE 2 END, j.created_at FROM publication_jobs j"
+        " JOIN content_calendar_entries e ON e.tenant_id=j.tenant_id AND e.brand_id=j.brand_id AND e.platform=j.platform"
+        " AND (e.approval_id=j.approval_id OR EXISTS (SELECT 1 FROM brain_executions x WHERE x.tenant_id=j.tenant_id AND x.brand_id=j.brand_id"
+        " AND x.objective->>'kind'='production_run_b9c' AND x.result->'state'->>'approval_id'=j.approval_id::text"
+        " AND x.result->'state'->'entry'->>'entry_id'=e.entry_id::text))"
+        " WHERE j.tenant_id=:t AND j.brand_id=:b AND j.account_id=:a) k ON k.channel_id=c.channel_id"
+        " WHERE c.tenant_id=:t AND c.brand_id=:b AND c.platform=:p ORDER BY k.far, k.at DESC LIMIT 1"), a).mappings().first()
+    conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": before})
+    return dict(row) if row else None
+
+
+def _last_out(conn: Connection, tenant: str, account: str, practice: bool) -> datetime | None:
+    """When the newest piece of the account went out, or may have gone out."""
+    a = {"t": tenant, "a": account, "p": practice}
+    held = ("SELECT max(r.created_at) FROM publication_jobs j JOIN publish_records r ON r.tenant_id=j.tenant_id AND r.idempotency_key=j.gate_key"
+            " AND r.decision='ALLOW' WHERE j.tenant_id=:t AND j.account_id=:a AND j.state IN ('DELIVERING','RECONCILE_REQUIRED') AND j.synthetic"
+            if practice else
+            "SELECT max(m.updated_at) FROM manual_releases m JOIN publication_jobs j ON j.tenant_id=m.tenant_id AND j.job_id=m.job_id"
+            " WHERE m.tenant_id=:t AND j.account_id=:a AND j.state <> 'PUBLISHED' AND m.state='PLACED'")
+    return conn.execute(text(f"SELECT greatest((SELECT max({WENT_OUT}) FROM publication_jobs j WHERE j.tenant_id=:t AND j.account_id=:a"
+                             f" AND j.state='PUBLISHED' AND j.synthetic=:p), ({held}))"), a).scalar()
+
+
+def too_soon(conn: Connection, req: PublishRequest) -> bool:
+    """The shortest gap of the channel is not over. Asked under the same rules as the day limit."""
+    s, r = req.route.scope, req.route
+    got = posting_times(conn, s.tenant_id, s.brand_id or "", r.account_id, r.platform, req.approval_id)
+    if got is None or not got["min_gap_minutes"]:
+        return False
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('gap:' || :t || ':' || :a))"), {"t": s.tenant_id, "a": r.account_id})
+    if _placed(conn, req):
+        return False
+    last = _last_out(conn, s.tenant_id, r.account_id, req.mode is PublishMode.sandbox)
+    now = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
+    return last is not None and now - last < timedelta(minutes=got["min_gap_minutes"])
+
+
+def not_now(conn: Connection, req: PublishRequest) -> str | None:
+    """Why this send has to wait, or ``None``. Always in this order, so that two sends never wait for each other."""
+    return DAY_FULL if day_full(conn, req) else TOO_SOON if too_soon(conn, req) else None
+
+
 def day_full(conn: Connection, req: PublishRequest) -> bool:
     """Asked by the gate inside its own transaction. Two sends of one channel and format are decided one after the other."""
     s, r = req.route.scope, req.route
@@ -67,9 +129,8 @@ def day_full(conn: Connection, req: PublishRequest) -> bool:
         return False
     conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('day:' || :t || ':' || :a || ':' || :f))"),
                  {"t": s.tenant_id, "a": r.account_id, "f": r.format})
-    if conn.execute(text("SELECT 1 FROM publish_records WHERE tenant_id=:t AND idempotency_key=:k AND decision='ALLOW'"),
-                    {"t": s.tenant_id, "k": req.idempotency_key}).first():
-        return False  # it has its place already
+    if _placed(conn, req):
+        return False
     zone = zone_of(conn.execute(text("SELECT timezone FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                                 {"t": s.tenant_id, "a": r.account_id}).scalar())
     start, end = bounds(conn.execute(text("SELECT clock_timestamp()")).scalar_one().astimezone(zone).date(), zone)
@@ -81,4 +142,4 @@ def bounds(day: date, zone: ZoneInfo) -> tuple[datetime, datetime]:
     return tuple(datetime(d.year, d.month, d.day, tzinfo=zone).astimezone(timezone.utc) for d in (day, day + timedelta(days=1)))  # type: ignore[return-value]
 
 
-__all__ = ["DAY_FULL", "WENT_OUT", "bounds", "current", "day_full", "zone_of"]
+__all__ = ["DAY_FULL", "SENTENCE", "TOO_SOON", "WENT_OUT", "bounds", "current", "day_full", "not_now", "posting_times", "too_soon", "zone_of"]

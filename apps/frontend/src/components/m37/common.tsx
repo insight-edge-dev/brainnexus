@@ -14,7 +14,7 @@ import { setOpenBrand } from "../../lib/open-brand";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Icon } from "../ui/Icon";
-import { Notice } from "../ui/primitives";
+import { EmptyState, Notice } from "../ui/primitives";
 import { useModal } from "../../lib/use-modal";
 
 export function ConnectedOnly({ what }: { what: string }) {
@@ -38,7 +38,7 @@ export function ActionError({ error, testId = "action-error" }: { error: unknown
         <strong>{e.hint ?? "The system refused the request."}</strong> {e.message} (<code>{e.code}</code>)
         {e.correlationId ? (
           <span className="small muted">
-            {" "}· correlation <code>{e.correlationId}</code>
+            {" "}· reference <code>{e.correlationId}</code>
           </span>
         ) : null}
       </div>
@@ -298,7 +298,7 @@ export function useWorkspaceScope(mode: ApiMode) {
   const select = useCallback((t: string, b: string | null) => {
     window.dispatchEvent(new CustomEvent(SCOPE_EVENT, { detail: { tenant_id: t, brand_id: b } }));
     const u = new URL(window.location.href);
-    if (u.searchParams.has("tenant")) {  // a reload keeps the choice, not the client the link named
+    if (admin || u.searchParams.has("tenant")) {  // a reload keeps the choice, not the client the link named
       u.searchParams.set("tenant", t);
       if (b) u.searchParams.set("brand", b);
       else u.searchParams.delete("brand");
@@ -309,11 +309,15 @@ export function useWorkspaceScope(mode: ApiMode) {
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [admin]);
   /** The memberships are known: before that, tenantParam is not final (an admin's client list is still loading). */
   const settled = ctx.state.status === "ok" && (!admin || adminClients.state.status === "ok" || adminClients.state.status === "error");
   const clientsError = admin ? adminClients.state.error : null;
-  return { ctx, admin, settled, clientsError, options, tenantId, tenantParam, client, brands: allowedBrands, brandId, select, roles: ctx.state.data?.roles ?? null, actorId: ctx.state.data?.actor_id ?? null };
+  /** An administrator of the platform who has not chosen a client (their own organization has no brand): nothing to ask for yet. */
+  const unchosen = admin && !tenantParam && !brandId;
+  const ready = settled && !unchosen;
+  const choose = settled && unchosen && client.state.status !== "loading";
+  return { ctx, admin, settled, ready, choose, clientsError, options, tenantId, tenantParam, client, brands: allowedBrands, brandId, select, roles: ctx.state.data?.roles ?? null, actorId: ctx.state.data?.actor_id ?? null };
 }
 
 /** Selects a client for the workspace pages from outside them (a client's own page linking to its workspace). */
@@ -326,6 +330,15 @@ export function rememberScope(tenantId: string, brandId: string | null = null): 
 }
 
 export type WorkspaceScope = ReturnType<typeof useWorkspaceScope>;
+
+/** Before an administrator of the platform has chosen: the page says so instead of showing nothing as "empty". */
+export function ChooseClient({ children, testId = "choose-client" }: { children?: ReactNode; testId?: string }) {
+  return (
+    <EmptyState icon="users" title="Choose a client above" testId={testId}>
+      {children ?? "Your choice stays while you go from page to page."}
+    </EmptyState>
+  );
+}
 
 export function ScopeBar({ scope, testId = "scope-bar" }: { scope: WorkspaceScope; testId?: string }) {
   const ids = { t: useId(), b: useId() };

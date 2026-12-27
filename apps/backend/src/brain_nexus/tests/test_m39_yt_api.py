@@ -454,6 +454,32 @@ def test_expired_access_token_is_refreshed(env, admin_engine):
     assert c.post(f"/sandbox/v1/publishing/jobs/{job2['job_id']}/execute", headers=H).json()["state"] == "PUBLISHED"
 
 
+def test_too_many_requests_waits_and_other_channels_go_on(env, admin_engine, monkeypatch):
+    """T043: the platform answers 429 to one channel. Its job waits, nothing is sent again before that, another channel publishes."""
+    c, mock = env["client"], env["mock"]
+    slow, other = _account(admin_engine, "m39yt-429"), _account(admin_engine, "m39yt-429-other")
+    for a in (slow, other):
+        assert _connect(c, mock, a)[1].status_code == 200
+    job = _submit(c, slow, sha=env["assets"].add(os.urandom(1000))).json()
+    before, real, asked = mock.inserted, mock._upload_init, []
+
+    def busy(*a):
+        asked.append(1)
+        return mock._err(429, "rateLimitExceeded")
+
+    monkeypatch.setattr(mock, "_upload_init", busy)
+    r = c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/execute", headers=H).json()
+    assert (r["state"], r["last_code"], r["attempts"]) == ("FAILED_RETRYABLE", "RATE_LIMITED", 1), r
+    assert datetime.fromisoformat(r["next_attempt_at"].replace("Z", "+00:00")) > datetime.now(timezone.utc)
+    n = len(asked)
+    early = c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/execute", headers=H)
+    assert early.json()["error_code"] == "RETRY_NOT_DUE" and len(asked) == n and mock.inserted == before  # the pause is kept
+    monkeypatch.setattr(mock, "_upload_init", real)
+    free = _submit(c, other, sha=env["assets"].add(os.urandom(1000))).json()
+    assert c.post(f"/sandbox/v1/publishing/jobs/{free['job_id']}/execute", headers=H).json()["state"] == "PUBLISHED"
+    assert mock.inserted == before + 1
+
+
 def test_revoked_or_invalid_grant_makes_the_account_unhealthy_and_blocks_publishing(env, admin_engine):
     c, mock = env["client"], env["mock"]
     aid = _account(admin_engine, "m39yt-revoke")

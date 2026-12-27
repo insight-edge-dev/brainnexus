@@ -215,6 +215,8 @@ test("every view fits every width, and works with the keyboard", async ({ page }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${view} at ${width}`).toBeLessThanOrEqual(1);
       if (view === "week" && width >= 1366) // all seven days beside the menu, without scrolling sideways
         expect(await page.locator(".week-grid").evaluate((e) => e.scrollWidth - e.clientWidth), `week at ${width}`).toBeLessThanOrEqual(1);
+      if (width === 390) // the posting frequency: one card per channel, nothing cut off
+        expect(await page.locator(".table-wrap", { has: page.getByTestId("calendar-config") }).evaluate((e) => e.scrollWidth - e.clientWidth), "posting frequency").toBeLessThanOrEqual(1);
       if (SHOTS && [1920, 1366, 768, 390].includes(width)) await page.screenshot({ path: `${SHOTS}/calendar-${view}-${width}.png`, fullPage: true });
     }
     await usable(page, `calendar, ${view}`);

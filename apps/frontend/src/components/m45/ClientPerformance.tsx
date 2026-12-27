@@ -62,7 +62,7 @@ export function ClientPerformance({ me }: { me: PortalMe }) {
             <div className="grid grid-main">
               <section className="card" aria-labelledby="trend-h" data-testid="made-trend">
                 <div className="card-head"><div><h2 id="trend-h">Delivery over time</h2><p>Pieces made in the last {span}, beside the {span} before</p></div></div>
-                <div className="card-body"><TrendChart label="Pieces made" unit="pieces" now={d.made.series} before={d.made.series_before} days={d.buckets.map((b) => bucketLabel(b, d.bucket))} /></div>
+                <div className="card-body"><TrendChart label="Pieces made" unit="pieces" now={d.made.series} before={d.made.series_before} days={d.buckets.map((b) => bucketLabel(b, d.bucket))} step={d.bucket === "hour" ? "Hour" : "Day"} /></div>
               </section>
               <section className="card" aria-labelledby="channels-h">
                 <div className="card-head"><div><h2 id="channels-h">By channel</h2><p>Made in the last {span}; the other figures as they stand now</p></div></div>

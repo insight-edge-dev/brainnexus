@@ -22,7 +22,7 @@ import hashlib
 import json
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -37,6 +37,7 @@ from brain_nexus.agents.central_brain.skills_recovery import (
     W24_GATES,
 )
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -79,7 +80,7 @@ def recovery_summary(view: dict[str, Any], decision: str | None = None) -> dict[
 
 
 def build_recovery_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/recovery")
+    r = APIRouter(prefix="/sandbox/v1/recovery", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")

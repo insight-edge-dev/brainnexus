@@ -166,6 +166,9 @@ test("weeks: a missing week is a gap and is fetched by a person; practice does n
     c.path === "youtube/accounts/fx-acc-yt/analytics/snapshots" ? { body: { items } } : c.method === "POST" && c.path.endsWith("/analytics/ingest") ? { status: 201, body: {} } : undefined);
   const card = page.getByTestId("weekly-course");
   await expect(card.getByTestId("trend")).toBeVisible();
+  await card.getByTestId("trend-table").click();
+  await expect(card.getByRole("columnheader").first()).toHaveText("Week");
+  await card.getByTestId("trend-table").click();
   await expect(card.getByTestId("weekly-gaps")).toHaveText("11 of 12 weeks have no stored figures. They stay empty and are not counted as zero.");
   await card.getByTestId("weekly-metric").selectOption("likes");
   await expect(card.getByTestId("trend-empty")).toContainText("YouTube did not report this figure");

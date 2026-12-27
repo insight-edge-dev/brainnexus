@@ -21,7 +21,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -42,6 +42,7 @@ from brain_nexus.agents.central_brain.skills_security import (
     wire_ts,
 )
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, channels_for_brand
 from brain_nexus.sandbox.step_summary import execution_steps
@@ -113,7 +114,7 @@ def _flags(issued: str | None, expires: str | None, now: datetime) -> tuple[list
 
 
 def build_security_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/security")
+    r = APIRouter(prefix="/sandbox/v1/security", dependencies=[Depends(client_scope)])
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")

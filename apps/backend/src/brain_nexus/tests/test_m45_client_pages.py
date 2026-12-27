@@ -1,0 +1,72 @@
+"""Mission 45: every page about one brand opens for a platform administrator who names the client (throwaway DB).
+
+The rules are those of ``core/client_read.py`` (see test_m43_client_read.py): reads only, one brand, every read recorded,
+nobody else. The routes are taken from the interface description, so a new one is tested without being listed here."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from brain_nexus.tests.test_m43_client_read import reads
+from brain_nexus.tests.test_m43_media_library import OTHER, TN, api, brand, h, no, world  # noqa: F401
+
+V1 = "/sandbox/v1/"
+PAGES = ("calendar", "intelligence", "research", "articles", "benchmark", "credits", "usage", "evidence", "factory",
+         "context/handoffs", "continuity", "lifecycle", "think-tank", "pipeline", "production", "recovery", "policy",
+         "security", "content-requests", "brain/executions", "creative/ratings", "creative/references")
+MARK = "Platform administrators only: read this client"
+
+
+def named(op: dict) -> bool:
+    return any(p["name"] == "tenant_id" and p.get("description", "").startswith(MARK) for p in op.get("parameters", []))
+
+
+def routes(app, *methods: str) -> list[tuple[str, str]]:
+    return sorted((m, p) for p, ops in app.openapi()["paths"].items() for m in methods if m in ops
+                  if f"{p}/".startswith(tuple(f"{V1}{x}/" for x in PAGES)))
+
+
+def test_every_read_of_these_pages_can_name_the_client(api):
+    c, _ = api
+    paths = c.app.openapi()["paths"]
+    found = routes(c.app, "get")
+    assert [p for p in PAGES if not any(f"{r}/".startswith(f"{V1}{p}/") for _, r in found)] == []
+    assert [r for m, r in found if not named(paths[r][m])] == []
+    assert named(paths[f"{V1}publishing/format-settings"]["get"])
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_the_administrator_sees_what_the_clients_own_editor_sees(api, brand, db, page):
+    c, _ = api
+    b = brand()
+    q = {"tenant_id": TN, "brand_id": b}
+    for _, path in routes(c.app, "get"):
+        if "{" in path or not f"{path}/".startswith(f"{V1}{page}/"):
+            continue
+        mine = c.get(path, headers=h("editor"), params={"brand_id": b})
+        before = len(reads(db))
+        r = c.get(path, headers=h("super"), params=q)
+        assert r.status_code == mine.status_code and r.status_code in (200, 404, 422), (path, mine.text[:200], r.text[:200])
+        if r.status_code == 422:  # the route needs a further parameter; that is answered before the client is looked at
+            continue
+        got = reads(db)
+        assert len(got) == before + 1 and b in got[-1] and path in got[-1], path
+        assert no(c.get(path, headers=h("other"), params=q)) == (403, "SCOPE_DENIED"), path
+        # a read-only account of the client is stopped here or already by its role
+        assert c.get(path, headers=h("viewer"), params={**q, "tenant_id": OTHER}).status_code == 403, path
+        assert no(c.get(path, headers=h("super"), params={"tenant_id": TN})) == (422, "BRAND_REQUIRED"), path
+        assert no(c.get(path, headers=h("super"), params={"tenant_id": TN, "brand_id": brand(OTHER)})) == (404, "NOT_FOUND"), path
+
+
+def test_no_write_of_these_pages_accepts_the_administrator_for_a_client(api, brand):
+    c, _ = api
+    b = brand()
+    q = {"tenant_id": TN, "brand_id": b}
+    tried = routes(c.app, "post", "put", "patch", "delete")
+    for n, (method, path) in enumerate(tried):
+        url = re.sub(r"\{[^}]+\}", "11111111-1111-4111-8111-111111111111", path)
+        r = c.request(method, url, headers={**h("super"), "Idempotency-Key": f"m45-pages-{n}"}, params=q, json={"brand_id": b})
+        assert r.status_code in (400, 403, 404, 415, 422), (method, path, r.status_code, r.text[:200])
+    assert len(tried) > 20

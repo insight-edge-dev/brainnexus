@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -179,11 +180,28 @@ def _db_facts(brain: CentralBrain, tenant: str) -> dict[str, Any]:
     return facts
 
 
+def restore_drill(now: datetime | None = None) -> dict[str, Any] | None:
+    """The newest restore check as its own record says (Mission 45, O47). A failed one fails, and one that is too old counts as
+    not run. None: this installation has no record, so what a person states is all there is."""
+    from brain_nexus.core.guardian import backups
+
+    at = now or datetime.now(timezone.utc)
+    b = backups.read(at)
+    if b["restore_at"] is None:
+        return None
+    state = backups.judge(b, at)["restore_check"]["state"]
+    day = b["restore_at"].strftime("%Y%m%dT%H%M%SZ")
+    return {"drill_id": f"restore-check-{day}", "kind": "backup_restore", "environment": "sandbox", "real_side_effect": False,
+            "result": {"ok": "PASS", "critical": "FAIL"}.get(state, "NOT_RUN"), "evidence_kind": "manual",
+            "ref": f"record of the restore check {day}"}
+
+
 def w25_context(brain: CentralBrain, fact: dict[str, Any], tenant: str | None) -> list[ContextItem]:
     d = fact.get("w25") or {}
     s = brain.settings
     heads = migration_heads()
     items = [
+        _item("w25_restore", {"drill": restore_drill()}, "backups:record of the newest restore check (read-only)"),
         _item("w25_coverage", {"lanes": _coverage(brain, list(d.get("launch_lanes", [])))},
               "registry:pinned snapshot (mappings, handlers, tests, sandbox policy)"),
         _item("w25_platforms", {"known": sorted(s.platforms.known),
@@ -329,7 +347,10 @@ def w25_step_inputs(idx: int, ctx: ExecutionContext, d: dict[str, Any], scope: d
                 "role_superuser": db.get("role_superuser"), "role_bypassrls": db.get("role_bypassrls"),
                 "tests": d.get("security_tests", []), "prior_sha256": prev}
     if idx == 3:
-        return {"scope": scope, "drills": d.get("drills", []),
+        drills, measured = list(d.get("drills", [])), (_val(ctx, "w25_restore", {}) or {}).get("drill")
+        if measured:  # the record counts, not what somebody typed about the same drill
+            drills = [x for x in drills if x["kind"] != measured["kind"]] + [measured]
+        return {"scope": scope, "drills": drills,
                 "revision_head": (_val(ctx, "w25_migrations", {}) or {}).get("head"),
                 "revision_current": (_val(ctx, "w25_db", {}) or {}).get("revision_current"), "prior_sha256": prev}
     if idx == 4:

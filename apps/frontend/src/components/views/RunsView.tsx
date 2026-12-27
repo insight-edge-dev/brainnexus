@@ -19,6 +19,7 @@ import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { MOCK_BRAIN_EXECUTIONS, MOCK_EVIDENCE_RUNS } from "../../mock/runs";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { BrandSelect, FormErrors, errText, lenErr, newKey, SubmissionOutcome, useActor } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -292,7 +293,7 @@ function EvidenceRuns({ mode, brand, actorId }: { mode: ApiMode; brand: string; 
           </span>
         </Notice>
       ) : (
-        <StartRunForm key={wf} wf={wf} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
+        <OwnRecordsOnly><StartRunForm key={wf} wf={wf} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
       )}
       <ResourceGate resources={[runs]} header={null} loadingLabel={`Loading ${wf} runs…`} rows={2}>
         {() => {

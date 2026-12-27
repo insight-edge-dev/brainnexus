@@ -359,8 +359,8 @@ def _k19(env: _Env) -> list[dict[str, Any]]:
     client = TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator(TABLE)))
     req = f"s8-req-{uuid.uuid4().hex[:10]}"
     ids = []
-    for line, outcome, qty in (("l1", "SUCCEEDED", "12.5"), ("l2", "FAILED", "0")):
-        body = {"provider_id": "mock", "request_id": req, "line_id": line, "meter": "units", "unit": "unit",
+    for line, outcome, qty in (("l1", "SUCCEEDED", "12.5"), ("l2", "FAILED", "0")):  # a meter of its own: no price card of another test applies
+        body = {"provider_id": "mock", "request_id": req, "line_id": line, "meter": "s8_units", "unit": "unit",
                 "quantity": qty, "outcome": outcome, "execution_id": "77777777-7777-4777-8777-777777777777",
                 "task_id": "s8-task", "asset_sha256": "b" * 64, "source": "SYNTHETIC", "synthetic": True,
                 "occurred_at": "2026-12-20T10:00:00.000Z"}
