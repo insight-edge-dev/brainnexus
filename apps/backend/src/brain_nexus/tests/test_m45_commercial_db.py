@@ -487,6 +487,25 @@ def test_an_order_says_which_paid_account_it_used_and_never_a_key(db, settings, 
     assert (shown[ids["one"]], shown[ids["two"]]) == (None, "main-account")
 
 
+def test_the_orders_of_one_file_are_added_up_and_an_order_without_a_file_is_named(db, settings, admin_engine, limits, staging_auth):  # noqa: F811
+    limits()
+    gw, _ = gateway(db, settings, FakeReal())
+    p, two, alone, sha = gwt.P(), (oreq(), oreq()), oreq(), uuid.uuid4().hex * 2
+    for r in (*two, alone):
+        gw.execute(p, p.scope, r)
+    with db.scoped(T1, two[0].brand_id) as conn:
+        for r in two:  # what the media steps write when the file is stored
+            conn.execute(text("INSERT INTO provider_request_links (tenant_id, brand_id, request_key, kind, provider_id, execution_id, brief_id, need_id, role, route,"
+                              " asset_sha256, ordered_by) VALUES (:t, :b, :k, 'STORED', 'openai', '', 'brief', 'need', 'cover', '{}', :s, 'test')"),
+                         {"t": T1, "b": r.brand_id, "k": r.idempotency_key, "s": sha})
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    rep = Costs(db, settings).report(BOSS, start=today - timedelta(days=1), end=today, group="file", tenant=T1, value=sha)
+    groups = {g["value"]: g for g in rep["groups"]}
+    assert groups[sha]["orders"] == 2 and groups[sha]["total_usd_micro"] == 40 and rep["order_count"] == 2
+    assert groups[None]["orders"] >= 1  # not linked to a file: its own line, not left out
+    assert sum(g["orders"] for g in rep["groups"]) == rep["totals"]["orders"]
+
+
 def test_a_real_order_is_costed_and_a_later_rate_never_changes_it(db, settings, admin_engine, limits, staging_auth):  # noqa: F811
     limits()
     fake = FakeReal()

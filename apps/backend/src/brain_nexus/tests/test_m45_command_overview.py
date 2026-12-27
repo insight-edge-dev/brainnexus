@@ -170,7 +170,7 @@ def test_only_the_three_periods(overview, days):
     assert e.value.status == 422
 
 
-def test_activity_names_person_and_time_and_stays_in_the_organization(overview, settings):
+def test_activity_names_person_and_time_and_stays_in_the_organization(overview, settings, admin_engine):
     from brain_nexus.core import audit
 
     def write(tenant: str, brand: str, actor: str, kind: str) -> None:
@@ -184,17 +184,23 @@ def test_activity_names_person_and_time_and_stays_in_the_organization(overview, 
     write(A, A2, "ravi", "client.brand_renamed")
     write(B, B1, "zoe", "approval.decided")
     write(A, A1, "worker", "provider.reserved")  # the machinery about itself: never for a client
+    with admin_engine.begin() as c:  # "ravi" of the other client is somebody else
+        for t, name in ((A, "Ravi of One"), (B, "Ravi of Two")):
+            c.execute(text("INSERT INTO client_team_members (tenant_id, actor_id, display_name, roles, created_by, updated_by) VALUES"
+                           " (:t, 'ravi', :n, ARRAY['viewer'], 'm45', 'm45')"), {"t": t, "n": name})
     got = overview.activity(who(A))
+    assert [i["actor_name"] for i in got["items"]] == ["Ravi of One", None]
     assert [(i["actor_id"], i["action"]) for i in got["items"]] == [("ravi", "client.brand_renamed"), ("asha", "approval.decided")]
-    assert got["total"] == 2 and got["people"] == ["asha", "ravi"] and got["items"][0]["at"]
+    assert got["total"] == 2 and got["people"] == [{"actor_id": "asha", "name": None}, {"actor_id": "ravi", "name": "Ravi of One"}] and got["items"][0]["at"]
     assert [i["actor_id"] for i in overview.activity(who(A), actor="asha")["items"]] == ["asha"]
     assert [i["actor_id"] for i in overview.activity(who(A, A2))["items"]] == ["ravi"]
     with pytest.raises(ClientError):
         overview.activity(who(A), tenant_id=B)
     every = overview.activity(who(operator_tenant(), None, "platform_admin"))
-    assert {"asha", "ravi", "zoe"} <= set(every["people"]) and "worker" not in every["people"]
-    assert "worker" in overview.activity(who(operator_tenant(), None, "platform_admin"), technical=True)["people"]
-    assert "worker" not in overview.activity(who(A), technical=True)["people"]
+    ids = lambda r: {x["actor_id"] for x in r["people"]}  # noqa: E731
+    assert {"asha", "ravi", "zoe"} <= ids(every) and "worker" not in ids(every)
+    assert "worker" in ids(overview.activity(who(operator_tenant(), None, "platform_admin"), technical=True))
+    assert "worker" not in ids(overview.activity(who(A), technical=True))
     assert overview.activity(who(A), limit=1, offset=1)["items"][0]["actor_id"] == "asha"
 
 

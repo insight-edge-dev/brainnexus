@@ -47,10 +47,10 @@ export function DevPrincipalSwitch({ mode }: { mode: ApiMode }) {
         body: JSON.stringify({ label }),
         credentials: "include",
       });
-      if (!r.ok) throw new Error(`Could not switch the sandbox principal (HTTP ${r.status}).`);
+      if (!r.ok) throw new Error(`The account could not be changed (HTTP ${r.status}).`);
       window.location.reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not switch the sandbox principal.");
+      setError(e instanceof Error ? e.message : "The account could not be changed.");
       setBusy(false);
     }
   }
@@ -65,7 +65,7 @@ export function DevPrincipalSwitch({ mode }: { mode: ApiMode }) {
         ))}
       </select>
       <span className="small muted">
-        Development only. Each principal is pinned by the backend to its own tenant/brand scope; switching never widens access.
+        Development only. Each account sees only its own client and brands; changing the account never gives more rights. Its decisions never count as those of a real person.
       </span>
       {error && <span className="small" role="alert">{error}</span>}
     </div>

@@ -474,7 +474,7 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
                     <Kv label="Purpose" value={d.asset_role ? roleName(d.asset_role) : null} />
                     <Kv label="Type and size" value={`${d.mime_type ?? d.kind}, ${bytesText(d.byte_size)}${d.width && d.height ? `, ${d.width}×${d.height}` : ""}${d.duration_ms ? `, ${(d.duration_ms / 1000).toFixed(1)} s` : ""}`} />
                     <Kv label="Added" value={`${formatUtc(d.created_at)} by ${d.registered_by}`} />
-                    <Kv label="Source" value={`${humanize(d.source)}${d.synthetic ? " (synthetic)" : ""}`} />
+                    <Kv label="Source" value={`${d.source === "sandbox_rendered" ? "Made on this server" : humanize(d.source)}${d.synthetic ? " (synthetic)" : ""}`} />
                     <Kv label="Rights" value={`${humanize(d.rights.status)}${d.rights.reasons.length ? `: ${d.rights.reasons.join("; ")}` : ""}`} testId="library-detail-rights" />
                     <Kv label="Allowed uses" value={d.rights.uses.join(", ")} />
                     <Kv label="State" value={STATE_LABEL[d.state]} testId="library-detail-state-label" />

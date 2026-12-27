@@ -27,7 +27,7 @@ const ADMIN = { anyOf: ["platform_admin"], what: "Choosing providers" } as const
 function Header() {
   return (
     <PageHeader
-      eyebrow="Platform · Super Admin"
+      eyebrow="Platform"
       title="Provider selection"
       subtitle="Choose who writes, narrates and presents each piece, and what each client may choose itself. Set it for everyone, one client, one brand, or only for a language, content type or length. The most specific choice wins."
       actions={

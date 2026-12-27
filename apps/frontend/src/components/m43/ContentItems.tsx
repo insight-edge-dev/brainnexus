@@ -61,7 +61,8 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
           const t = admin ? it.tenant_id : null;
           return (
             <li key={it.content_id} className="media-tile" data-testid="content-row" data-content-id={it.content_id} data-status={it.status}>
-              <button type="button" className="media-thumb with-badge" onClick={() => onQuick(it)} aria-label={`Quick view of ${it.title}`} data-testid="content-quick">
+              <button type="button" className="media-thumb with-badge" onClick={() => onQuick(it)} data-testid="content-quick">
+                <span className="sr-only">Quick view of {it.title}. </span>
                 <Thumb it={it} tenant={t} />
                 <MediaBadge of={it} corner />
               </button>
