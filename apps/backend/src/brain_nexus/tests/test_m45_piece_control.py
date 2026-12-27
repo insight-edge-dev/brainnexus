@@ -63,7 +63,7 @@ def c(db, settings, admin_engine, tmp_path_factory):
     with admin_engine.begin() as conn:
         for k, name in (("author", "Asha"), ("editor", "Ravi"), ("second", "Meera"), ("approver", "Dev")):
             conn.execute(text("INSERT INTO client_team_members (tenant_id, actor_id, display_name, roles, brand_id, created_by,"
-                              " updated_by) VALUES (:t, :a, :n, :r, :b, 'm45p', 'm45p')"),
+                              " updated_by) VALUES (:t, :a, :n, :r, :b, 'm45p', 'm45p') ON CONFLICT DO NOTHING"),
                          {"t": T1, "a": SPECS[k]["actor_id"], "n": name, "r": SPECS[k]["roles"], "b": SPECS[k].get("brand_id")})
     with inprocess.build_client(settings, db, TABLE) as client:
         yield client
@@ -518,6 +518,70 @@ def test_the_rights_of_a_whole_page_are_those_of_each_approval(c, db, admin_engi
     for who, why in (("approver", None), ("editor", "OWN_WORK"), ("author", "ROLE")):
         got = ok(c.get("/sandbox/v1/approvals?limit=100&order=newest", headers=H(who)))["items"]
         assert next(i for i in got if i["approval_id"] == held)["why_not"] == why
+
+
+def test_the_pages_of_the_pieces_offer_a_decision_to_nobody_whom_it_refuses(c, db, settings, admin_engine):
+    """A second account of whoever asked for the piece, somebody who edited it and somebody who signed it see no button; and a page with
+    many pieces asks as often as a page with one."""
+    from sqlalchemy import event
+
+    from brain_nexus.core.content_items import ContentCenter
+
+    cid = make(c, 413, "A pause before each step")
+    ok(take(c, cid))
+    ok(edit(c, cid))
+    ok(back(c, cid))
+    aid, plain = str(item(c, cid)["approval_id"]), make(c, 414, "A list on the wall")
+    with admin_engine.begin() as conn:
+        user = conn.execute(text("INSERT INTO users (issuer, subject) VALUES ('m45p-test', :s) RETURNING user_id"), {"s": uuid.uuid4().hex}).scalar_one()
+        for actor, brand, role in (("m45p-author", BA, "publisher"), ("m45p-author-2", None, "sandbox_approver")):
+            conn.execute(text("INSERT INTO tenant_memberships (user_id, tenant_id, brand_id, actor_id, roles, kind, created_by) VALUES"
+                              " (:u, :t, :b, :a, ARRAY[:r], 'internal', 'm45p')"), {"u": user, "t": T1, "b": brand, "a": actor, "r": role})
+    center = ContentCenter(db, settings)
+
+    def may(name: str) -> tuple[bool, bool, bool]:
+        p = Principal(actor_id=f"m45p-{name}", roles=frozenset({"sandbox_approver"}), human=True, scope=Scope(tenant_id=T1, brand_id=None, property_id=None))
+        rows = center.summaries(p, T1, [cid, plain])
+        page = center.get(p, cid)["actions"]
+        assert page["approve"]["allowed"] is page["reject"]["allowed"] is rows[cid]["may_decide"], page["approve"]
+        with db.scoped(T1) as conn:  # the answer of the decision, read without the runs of the page
+            pending = [dict(r) for r in conn.execute(text("SELECT * FROM approvals WHERE tenant_id=:t AND decision='PENDING'"), {"t": T1}).mappings()]
+            why = AD.why_not_all(conn, p, T1, pending)
+        assert [rows[x]["may_decide"] for x in (cid, plain)] == [why[str(rows[x]["approval_id"])] is None for x in (cid, plain)], name
+        return rows[cid]["may_decide"], rows[plain]["may_decide"], page["approve"]["allowed"]
+
+    assert {n: may(n) for n in ("approver", "author", "author-2", "editor")} == {
+        "approver": (True, True, True), "author": (False, False, False), "author-2": (False, False, False), "editor": (False, True, False)}
+    r = approve(c, item(c, cid), who="editor")
+    assert (r.status_code, r.json()["error_code"]) == (409, "SELF_APPROVAL"), r.text
+    signed = uuid.uuid4()
+    with admin_engine.begin() as conn:  # one of two signatures
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text("INSERT INTO approval_signoffs (signoff_id, tenant_id, brand_id, approval_id, approver_actor_id, human_key, approver_human, roles, capacity, decision,"
+                          " asset_sha256, content_version, policy, synthetic, created_at, expires_at) SELECT :s, tenant_id, brand_id, approval_id, 'm45p-approver',"
+                          " 'actor:m45p-approver', true, ARRAY['sandbox_approver'], 'content', 'approve', asset_sha256, content_version, 'dual_independent', true, now(),"
+                          " now() + interval '1 day' FROM approvals WHERE approval_id = CAST(:a AS uuid)"), {"s": signed, "a": aid})
+    try:
+        assert may("approver") == (False, True, False)
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text("SET LOCAL session_replication_role = replica"))
+            conn.execute(text("DELETE FROM approval_signoffs WHERE signoff_id = :s"), {"s": signed})
+    asked: list[str] = []
+    note = lambda *a: asked.append(a[2])  # noqa: E731
+    p, counts = Principal(actor_id="m45p-approver", roles=frozenset({"sandbox_approver"}), human=True, scope=Scope(tenant_id=T1, brand_id=None, property_id=None)), []
+    with admin_engine.connect() as conn:
+        every = [f"pr-{x}" for x in conn.execute(text("SELECT execution_id FROM brain_executions WHERE brand_id = :b AND objective->>'kind' = 'production_run_b9c'"), {"b": BA}).scalars()]
+    for ids in ([plain], every):
+        d = center._load(T1, BA, ids)
+        event.listen(db.engine, "before_cursor_execute", note)
+        try:
+            center._deciding(p, d)
+        finally:
+            event.remove(db.engine, "before_cursor_execute", note)
+        counts.append((len(asked), len(d.why_not)))
+        asked.clear()
+    assert counts[0][0] == counts[1][0] <= 10 and counts[0][1] == 1 < counts[1][1], counts
 
 
 # ---- the decision card --------------------------------------------------------------------------------------------------

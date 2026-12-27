@@ -43,7 +43,7 @@ def c(db, settings, tmp_path_factory):
             ("Feed the sourdough starter", "Feed a sourdough starter with equal weights of flour and water; a regularly fed "
              "starter keeps the sourdough bread culture active for baking."),))["node"]
         # a second record comes from a registered source, so the lineage has a source and a collection run
-        src = ok(client.post(f"{C}/{A}/knowledge-sources", headers=W.h(f"{A}:admin1"), json={
+        src = ok(client.post(f"{C}/{A}/knowledge-sources", headers=W.h(f"{A}:admin1"), json={"ai_use": "allowed",
             "node_id": node, "name": "Bakery handbook", "permission_basis": "client_supplied",
             "collector": "document_upload"}), 201)
         ok(client.post(f"{C}/{A}/knowledge-sources/{src['source_id']}/documents", headers=W.h(f"{A}:admin1"),
