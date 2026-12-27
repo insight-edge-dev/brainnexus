@@ -295,7 +295,7 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
                 "a person looks at the publication job"
         s17 = by.get(17)
         if s17 and s17[1] == "PASS" and f.schedule_state == "PREPARED":
-            return "scheduled", "its time is set; publishing is switched off, so nothing goes out", None
+            return "scheduled", "its time is set; publishing is switched off, so nothing is published", None
         if s17 and s17[1] in ("HELD", "BLOCKED"):
             return "held", s17[2] or "scheduling preparation is held", "a human resolves the hold"
         if f.schedule_state in ("CANCELLED", "SUPERSEDED"):

@@ -935,7 +935,8 @@ def _leverage(s: _Stage) -> None:
     track = bw - nw
     cx = bx + track / 2
     s.add(_fade(0.54, 0.6, _rect(cx - 2 * u, y, 4 * u, rh * 2 - 6 * u, s.line)))
-    for k, (v, name, a) in enumerate(((small, s.word("deposit"), 0.58), (large, s.word("position"), 0.70))):
+    late = 0.08 if beside else 0.0  # told in a second shot: the larger move comes when the smaller one has been seen
+    for k, (v, name, a) in enumerate(((small, s.word("deposit"), 0.58), (large, s.word("position"), 0.70 + late))):
         w = max(track * (v / large), 8 * u)
         hb = min(rh * 0.42, 120 * u)
         yy = y + rh * k + L * 1.05 + (rh - L * 1.05 - hb) / 2
@@ -943,9 +944,14 @@ def _leverage(s: _Stage) -> None:
         s.add(_up(a, a + 0.06, s.label(bx, y + rh * k + L * 0.6, name, track * 0.46, L * 0.92, s.soft, "start")),
               _pop(a + 0.02, a + 0.18, _rect(cx - w / 2, yy, w, hb, fill, hb * 0.18), axis="X"),
               s.count(bx + bw, yy + hb / 2, v, L * 1.5, s.acc_ink if k else s.ink, a + 0.02, a + 0.18, "end", pre="± "))
+        if k and beside:  # how far it reaches to each side: a light edge travels out from the middle
+            reach, edge = w / 2, 12 * u
+            for side_of in (-1, 1):
+                s.add(_slide(a + 0.02, a + 0.18, _rect(cx + side_of * reach - (edge if side_of > 0 else 0), yy - 10 * u, edge, hb + 20 * u, s.ink, 5 * u),
+                             dx=-side_of * (reach - edge)))
     share_text = "= " + s.word("of_deposit", m=_num(share))
     if s.fit(share_text, bx + bw - cx - 20 * u, L * 0.92)[1] >= LABEL_MIN * u:
-        s.add(_fade(0.88, 0.95, s.label(cx + 18 * u, y + rh + L * 0.6, share_text, bx + bw - cx - 20 * u, L * 0.92, s.acc_ink, "start")))
+        s.add(_fade(0.88 + late / 2, 0.95 + late / 2, s.label(cx + 18 * u, y + rh + L * 0.6, share_text, bx + bw - cx - 20 * u, L * 0.92, s.acc_ink, "start")))
 
 
 def _plan_icon(s: _Stage, k: int, x: float, y: float, q: float, a: float) -> str:

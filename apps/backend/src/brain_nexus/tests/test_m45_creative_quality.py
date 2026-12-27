@@ -625,3 +625,11 @@ def test_a_very_wide_place_shows_the_small_move_beside_the_blocks():
     svg, wider = _svg("leverage", w=1090, h=522), _svg("leverage", w=1752, h=526)
     assert {"± 10", "± 100"} <= set(re.findall(r">([^<]+)<", svg)) and "= 10% of the deposit" in _words(wider)
     assert max(a for a, _b in DIA.moves(svg)) > 0.6 and "of the deposit" not in _words(_svg("leverage", w=1752, h=526, thumb=True))
+
+
+def test_the_larger_move_comes_late_enough_to_fill_a_second_shot_and_its_reach_is_marked():
+    """The second shot of the wide picture had nothing new after its first second."""
+    svg, upright = _svg("leverage", w=1752, h=526), _svg("leverage", w=936, h=900)
+    assert svg.count('data-anim="slide"') == 2 and 'data-anim="slide"' not in upright  # one light edge to each side
+    late = [a for a, _b in DIA.moves(svg)]
+    assert sum(0.7 < a < 0.95 for a in late) >= 4 > sum(0.7 < a < 0.95 for a in [m[0] for m in DIA.moves(upright)])

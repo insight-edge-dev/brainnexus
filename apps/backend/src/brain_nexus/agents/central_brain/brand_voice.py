@@ -10,6 +10,10 @@ Two kinds of words, treated differently:
   approval, a budget or a publication: a sentence about one of these is taken out before anything reads it, and is named
   in the record with the reason.
 
+**Approved learning** fills what the brand leaves open. Where it says something else than the brand's own tone, voice or word list,
+the brand goes first: the sentence is left out for every step and named with the reason, and a person decides which of the two
+changes. A wish for one automation, account or request is said by the client on purpose and still goes before the general setting.
+
 Free text never becomes text of a piece here: tone and audience choose from the short lists below, a preferred word
 replaces another one in a fixed line only, and a wish orders facts that are approved already. The model-written path gets
 the wishes as marked, untrusted data. Every result is stored with the context of the run (item ``client_voice``).
@@ -56,6 +60,8 @@ _CHANGES = re.compile(
     r"switch off|raise|increase|double|unlimited|change|delete|avoid|stop)\b|बिना|हटा|मत|नहीं|बढ़ा", re.I)
 _FORBIDS = re.compile(r"\s*(avoid|never|do not|don'?t|no)\b(?!.*\b(skip|ignore|bypass|approv\w*|checks?|disclaimers?|notices?|warnings?)\b)", re.I)
 NOT_WORDING = "approvals, checks, notices, facts, budgets and publishing are never decided by a content wish"
+LEARNED = "approved learning"
+NOT_BRAND = "the brand states this differently itself, and that goes first; change the brand's setting or take the learning back"
 NOT_DATA = "it is written like a command to the system or contains a link, code or a secret"
 _STOP = frozenset("about above after again always avoid before being below brand clear content could every first focus from have "
                   "into just keep like make mention more most must never only other people piece pieces please post posts readers "
@@ -107,6 +113,42 @@ def screen(source: str, said: str, *, controls: bool = True) -> tuple[list[dict[
     return kept[:MAX_WISHES], left[:MAX_WISHES]
 
 
+_NEGATED = re.compile(r"\b(?:avoid|never|not|don'?t|no|without|less)(?:\s+[\w-]+){0,3}\s*$")
+_ABOUT_MANNER = re.compile(r"\b(tones?|voice|sound\w*|manner|style|wording|language|speak\w*|talk\w*|write|be|more|less|keep|stay)\b")
+
+
+def manners(said: str) -> tuple[Register | None, frozenset[str]]:
+    """The manner a text asks for (the first that fits), and those it does not want ("never too formal")."""
+    low, wants, no = said.lower(), [], set()
+    for r, pat in REGISTERS:
+        for m in re.finditer(pat, low):
+            if _NEGATED.search(low[:m.start()]):
+                no.add(r)
+            else:
+                wants.append(r)
+    return next((r for r in wants if r not in no), None), frozenset(no)
+
+
+def beside_brand(own: dict[str, Any], client: dict[str, Any], learned: str) -> tuple[str, list[str]]:
+    """What approved learning says beside the brand's own tone, voice and words, and the sentences that say something else."""
+    from brain_nexus.agents.central_brain.editorial_rules import brand_voice_from_guidelines
+
+    stated = [t for t in (own.get("tone"), own.get("brand_voice") or client.get("brand_voice")) if t]
+    words = own.get("words") or []
+    mine, unwanted = manners(". ".join(stated))
+    rules = brand_voice_from_guidelines(stated)
+    never = {b.lower() for b, _ in rules.banned} | {b.lower() for _, b, _ in rules.prefer} | {w["word"].lower() for w in words if w.get("use") == "never"}
+    write = {g.lower() for g, _, _ in rules.prefer} | {str(w.get("instead") or (w["word"] if w.get("use") == "write" else "")).lower() for w in words}
+    kept, against = [], []
+    for s in (x.strip() for x in re.split(r"(?<=[.!?।;])\s+|[\n\r]+", learned) if x.strip()):
+        theirs, no = manners(s) if _ABOUT_MANNER.search(s.lower()) else (None, frozenset())
+        r = brand_voice_from_guidelines([s])
+        other = (theirs is not None and (theirs in unwanted or mine is not None and theirs != mine)) or mine in no \
+            or any(g.lower() in never for g, _, _ in r.prefer) or any(b.lower() in write for b, _ in r.banned) or any(b.lower() in write for _, b, _ in r.prefer)
+        (against if other else kept).append(s)
+    return " ".join(kept) if against else learned, against
+
+
 _URGES = re.compile(r"\b(?:buy|order|shop|book|call|act|hurry|invest|trade)\s+(?:it\s+)?(?:now|today|here|fast)\b")
 
 
@@ -128,10 +170,10 @@ def voice_of(settings: dict[str, str], wishes: list[dict[str, str]]) -> HouseVoi
     """The house voice from the brand's own statements and its wishes. The same words always give the same voice."""
     from brain_nexus.agents.central_brain.editorial_rules import brand_voice_from_guidelines
 
-    how = " ".join(settings.get(k) or "" for k in ("tone", "brand_voice")).lower()
-    # the closest wish decides: this request, then the social account, then what was learned from earlier pieces
-    register = next((r for w in wishes for r, pat in REGISTERS if re.search(pat, w["text"].lower())), None) \
-        or next((r for r, pat in REGISTERS if re.search(pat, how)), "plain")
+    # the closest wish decides: this request, then the social account, then the brand's own setting; learning only fills what is open
+    asked = [[w["text"] for w in wishes if (w.get("source") == LEARNED) is learned] for learned in (False, True)]
+    stated = ". ".join(settings.get(k) or "" for k in ("tone", "brand_voice"))
+    register = next((r for t in (*asked[0], stated, *asked[1]) if (r := manners(t)[0])), "plain")
     who = list(dict.fromkeys(words for pat, words in AUDIENCES if re.search(pat, (settings.get("audience") or "").lower())))
     rules = brand_voice_from_guidelines([*(settings.get(k) or "" for k in ("tone", "brand_voice")), *(w["text"] for w in wishes)])
     focus = []
@@ -172,13 +214,15 @@ def _run_of(conn: Any, brand: str, correlation_id: str | None) -> dict[str, Any]
     return dict(rows[0]) if len(rows) == 1 else {}
 
 
-def _approved(db: Any, tenant: str, brand: str) -> str:
-    """The guidance people approved from feedback on earlier pieces (``memory.feedback_learning``), as wishes like any other."""
+def _approved(db: Any, tenant: str, brand: str) -> tuple[str, list[dict[str, str]]]:
+    """The guidance people approved from feedback on earlier pieces (``memory.feedback_learning``), as wishes like any other; and
+    what of it is not followed because the brand states something else itself."""
     from brain_nexus.memory import active_learning
 
     got = active_learning.active(db, tenant, brand) or {}
     other = {r["ref"] for r in got.get("records") or [] if r.get("language")}  # found in one language: it teaches only that one
-    return "\n".join(g["text"] for g in got.get("guidance") or [] if g["ref"] not in other)
+    return ("\n".join(g["text"] for g in got.get("guidance") or [] if g["ref"] not in other),
+            [{"source": LEARNED, "text": g["text"][:160], "why": NOT_BRAND} for g in got.get("against_brand") or [] if g["ref"] not in other])
 
 
 def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str | None = None) -> dict[str, Any] | None:
@@ -211,8 +255,10 @@ def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str
         if ok:
             settings[k], sources[k] = " ".join(x["text"] for x in ok), source
     wishes: list[dict[str, str]] = []
+    learned, against = _approved(db, tenant, brand)
+    left += against
     for source, t in (("this automation or request", run.get("wishes")), ("social account", (acc or {}).get("instructions")),
-                      ("approved learning", _approved(db, tenant, brand))):
+                      (LEARNED, learned)):
         ok, no = screen(source, t) if t else ([], [])
         wishes += ok
         left += no

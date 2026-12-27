@@ -201,7 +201,7 @@ def test_lists_and_overview_say_who_may_decide(env, runs):
         place = {"tenant_id": T1} if who == "padmin" else {}
         it = next(i for i in _list(c, who, status="awaiting_approval", **place)["items"] if i["content_id"] == cid)
         assert it["may_decide"] is may is _item(c, who, cid, **place)["actions"]["approve"]["allowed"], who
-        r = c.get(U("/command-overview"), headers=H(who), params={"days": 7, **place})
+        r = c.get(U("/command-overview"), headers=H(who), params={"days": 7, "brand_id": BA, **place})  # one brand: the list is short
         assert r.status_code == 200, r.text
         o = r.json()
         # the author holds the role: they may decide about other pieces, not about this one

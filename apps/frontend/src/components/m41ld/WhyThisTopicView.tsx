@@ -204,7 +204,7 @@ function ClientVoice({ x }: { x: WhyClientVoiceOut }) {
         ))}
         {x.not_followed.map((w, i) => (
           <li key={`${i}-${w.text}`} data-testid="why-wish-refused">
-            Not followed: {w.text || "a line with a secret in it"}. <span className="muted">Why: {w.why}.</span>
+            Not followed: {w.text.replace(/[.।]$/, "") || "a line with a secret in it"}. <span className="muted">Why: {w.why}.</span>
           </li>
         ))}
       </ul>
