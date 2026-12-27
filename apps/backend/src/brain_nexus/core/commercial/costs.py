@@ -69,8 +69,7 @@ class Orders:
             if not got:
                 return []
             real = [o for o in got if not o["synthetic"]]
-            for o in real:
-                orders.lock_prices(conn, o)  # evidence that a person entered for the time of the order counts from now on
+            orders.lock_prices(conn, *real)  # evidence that a person entered for the time of the order counts from now on
             staging = orders.staging_of(conn, tenant, [o["idempotency_key"] for o in real])
             locks: dict[Any, dict[str, Any]] = {}
             for x in conn.execute(text("SELECT request_id, kind, ref, currency, rate, amount_micro, example FROM usage_price_locks WHERE"
@@ -226,7 +225,8 @@ class Costs:
                 # what was spent on pieces that never arrived is part of what a delivered one costs
                 "pieces": {"with_real_orders": len(pieces), "delivered": done, "inr_micropaisa_per_delivered": _mean(
                     [o["cost"]["inr_micropaisa"] for g in pieces.values() for o in g], done)},
-                "adjustments": Books(self.db, self.settings).adjustments(s, e) if tenant is None else []}
+                "adjustments": Books(self.db, self.settings).adjustments(s, e) if tenant is None else [],
+                "beside_the_price": Books(self.db, self.settings).beside_the_price(s, e) if tenant is None else []}
 
     def cancel_order(self, p: Principal, gateway: Any, tenant: str, request_id: str, reason: str) -> dict[str, str]:
         """Only an order that never went out gives its amount back. One that did, or that nobody can tell, stays reserved."""

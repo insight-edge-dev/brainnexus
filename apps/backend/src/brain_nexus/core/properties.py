@@ -8,6 +8,8 @@ go out (``property_routes``), its goals, who approves, whose rights the material
 * ``dry_run`` says what would happen and what is missing. It changes nothing and starts nothing.
 * An administrator asks for activation; a *different* administrator (of the client or of the platform) activates. The
   database refuses the same person too. What is missing is checked again at that moment.
+* A function that is off in an active property goes on again only after a review: one administrator asks, what it needs is
+  checked, and a different administrator confirms the very version that was asked for (``decide_switches``). Off counts at once.
 * A route works only with a verified permission of a connected account, and a second person confirms that permission.
 * Every change needs the version that was read (two people editing at once: the second one is told) and leaves an event.
 """
@@ -154,7 +156,9 @@ class PropertyStore:
             "SELECT event, actor_id, version, detail, created_at FROM property_events WHERE tenant_id=:t AND property_id=:p"
             " ORDER BY created_at DESC, event_id LIMIT 50"), q).mappings()]
         admin = is_platform_admin(p) or (self._is_admin(p, tid))
-        out["may"] = {"edit": admin and r["status"] != "archived",
+        out["switch_request"] = asked = self._asked(conn, tid, r)
+        out["may"] = {"confirm_switches": admin and asked is not None and asked["asked_by"] != p.actor_id,
+                      "edit": admin and r["status"] != "archived",
                       "request": admin and r["status"] in ("draft", "paused"),
                       "activate": admin and r["status"] == "requested" and r["requested_by"] != p.actor_id,
                       "propose_destination": r["status"] != "archived" and self._proposes(p),
@@ -281,7 +285,8 @@ class PropertyStore:
             return self._view(conn, p, tid, pid)
 
     def switch(self, p: Principal, tenant_id: str | None, pid: str, body: dict[str, Any]) -> dict[str, Any]:
-        """Turn functions on or off. For a draft this is what the activation asks for; for an active property it counts at once."""
+        """Turn functions on or off. For a draft this is what the activation asks for. In an active property off counts at once,
+        and on is a request that another administrator confirms (``decide_switches``)."""
         tid = target_tenant(p, tenant_id)
         require_client_admin(p, tid)
         want = {f: bool(v) for f, v in body["switches"].items()}
@@ -296,14 +301,60 @@ class PropertyStore:
             if on:  # switching off is always possible, also for a suspended client
                 self._client_open(conn, tid, r["brand_id"])
             if on and r["status"] == "active":
-                lacking = [c for c in self._function_checks(conn, tid, {**r, "switches": {f: True for f in on}}) if not c["ok"]]
-                if lacking:
-                    raise ClientError(409, "NOT_READY", lacking[0]["detail"], {"checks": lacking})
-            if on or off:
+                self._ready_for(conn, tid, r, on)
+                if off:
+                    now = {**now, **{f: False for f in off}}
+                    r = self._set(conn, r, p.actor_id, switches=now)
+                    self._record(conn, p, tid, r, "switched", {"on": [], "off": off, "reason": body["reason"], "back_to_draft": False})
+                r = self._set(conn, r, p.actor_id, switches=now)  # a version of its own: the review is about exactly this one
+                self._record(conn, p, tid, r, "switch_requested", {"on": on, "reason": body["reason"]})
+            elif on or off:
                 back = r["status"] == "requested" and bool(on)
                 r = self._set(conn, r, p.actor_id, switches={**now, **want}, **(
                     {"status": "draft", "requested_by": None, "requested_at": None} if back else {}))
                 self._record(conn, p, tid, r, "switched", {"on": on, "off": off, "reason": body["reason"], "back_to_draft": back})
+            return self._view(conn, p, tid, pid)
+
+    def _ready_for(self, conn: Connection, tid: str, r: dict[str, Any], on: list[str]) -> None:
+        """What these functions need, as it is now: the material's rights, the brand and the accounts or addresses they use."""
+        lacking = [c for c in self._checks(conn, tid, {**r, "switches": {f: True for f in on}})
+                   if not c["ok"] and c["key"] in {"brand", "rights", *on}]
+        if lacking:
+            raise ClientError(409, "NOT_READY", lacking[0]["detail"], {"checks": lacking})
+
+    @staticmethod
+    def _asked(conn: Connection, tid: str, r: dict[str, Any]) -> dict[str, Any] | None:
+        """The open request to switch functions on. It is about one version of the property: a later version ends it."""
+        if r["status"] != "active":
+            return None
+        e = conn.execute(text("SELECT actor_id, detail, created_at FROM property_events WHERE tenant_id=:t AND property_id=:p AND"
+                              " version=:v AND event='switch_requested' ORDER BY created_at DESC LIMIT 1"),
+                         {"t": tid, "p": r["property_id"], "v": r["version"]}).mappings().first()
+        if e is None:
+            return None
+        return row({"functions": e["detail"]["on"], "reason": e["detail"]["reason"], "asked_by": e["actor_id"], "asked_at": e["created_at"]})
+
+    def decide_switches(self, p: Principal, tenant_id: str | None, pid: str, body: dict[str, Any]) -> dict[str, Any]:
+        """``confirm`` (another administrator than the one who asked) or ``return``. What is needed is checked again."""
+        tid = target_tenant(p, tenant_id)
+        require_client_admin(p, tid)
+        with self.db.scoped(tid) as conn:
+            r = self._row(conn, p, tid, pid, lock=True)
+            self._expect(r, body["expected_version"])
+            asked = self._asked(conn, tid, r)
+            if asked is None:
+                raise ClientError(409, "NOTHING_ASKED", "nobody asks for this now; after a change of the property it is asked again")
+            now, on = {f: r["switches"].get(f) is True for f in FUNCTIONS}, asked["functions"]
+            if body["decision"] == "confirm":
+                if is_same_person(conn, tid, p, asked["asked_by"]):
+                    raise ClientError(403, "SELF_APPROVAL", "another administrator than the one who asked confirms")
+                self._client_open(conn, tid, r["brand_id"])
+                self._ready_for(conn, tid, r, on)
+                now = {**now, **{f: True for f in on}}
+            what = "switch_confirmed" if body["decision"] == "confirm" else "switch_returned"
+            r = self._set(conn, r, p.actor_id, switches=now)
+            self._record(conn, p, tid, r, what, {"on": on, "asked_by": asked["asked_by"], "asked_version": r["version"] - 1,
+                                                 "reason": body["reason"]})
             return self._view(conn, p, tid, pid)
 
     # ---- where people are sent ---------------------------------------------------------------------------------------

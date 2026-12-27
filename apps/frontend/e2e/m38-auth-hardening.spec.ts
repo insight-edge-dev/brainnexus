@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { configuredPrincipals, sessionOnly, tokenFor, unsafeAuthConfig } from "../src/lib/dev-principal";
+import { getApiMode } from "../src/lib/mode";
+import { configuredPrincipals, DEV_AUTH_SETTINGS, sessionOnly, tokenFor, unsafeAuthConfig } from "../src/lib/dev-principal";
 
 // Mission 38 (K-S1): development authentication fails closed outside explicit dev/test modes and can never be
 // re-enabled at runtime in a production build. Values used here are inert placeholders.
@@ -26,6 +27,45 @@ test("a production build ignores a runtime BN_ENV=dev override", () => {
   for (const mode of ["dev", "development", "test", undefined]) {
     const env = { BN_ENV: mode, ...TOKENS };
     expect(sessionOnly(env, "production")).toBe(true);
+  }
+});
+
+test("the offline demo, which needs no sign-in, exists in development and test only", () => {
+  const before = { env: process.env.BN_ENV, mode: process.env.BN_API_MODE };
+  try {
+    process.env.BN_API_MODE = "offline-demo";
+    for (const mode of ["production", "staging", "Production", "prod", "", undefined]) {
+      if (mode === undefined) delete process.env.BN_ENV; else process.env.BN_ENV = mode;
+      expect(getApiMode()).toBe("connected-sandbox");
+      expect(unsafeAuthConfig({ BN_ENV: mode, BN_API_MODE: "Offline-Demo" }, "").join(" ")).toContain("BN_API_MODE");
+      expect(unsafeAuthConfig({ BN_ENV: mode, NEXT_PUBLIC_BN_API_MODE: "mock" }, "").join(" ")).toContain("NEXT_PUBLIC_BN_API_MODE");
+    }
+    process.env.BN_ENV = "test";
+    expect(getApiMode()).toBe("offline-demo");
+    expect(unsafeAuthConfig({ BN_ENV: "production", BN_API_MODE: "connected-sandbox" }, "production")).toEqual([]);
+  } finally {
+    if (before.env === undefined) delete process.env.BN_ENV; else process.env.BN_ENV = before.env;
+    if (before.mode === undefined) delete process.env.BN_API_MODE; else process.env.BN_API_MODE = before.mode;
+  }
+});
+
+test("every local token stops a server, whatever its name", () => {
+  for (const mode of ["production", "staging", "Production", "", undefined]) {
+    for (const k of DEV_AUTH_SETTINGS) {
+      const problems = unsafeAuthConfig({ BN_ENV: mode, [k]: "placeholder-token-value" }, "");
+      expect(problems).toEqual([`${k} is a development-only setting`]);
+    }
+  }
+});
+
+test("a development token goes to this computer's backend only", () => {
+  for (const base of ["https://api.example.com", "http://backend:8000", "http://127.0.0.1.example.com", "not a url"]) {
+    const env = { BN_ENV: "dev", ...TOKENS, BN_SANDBOX_API_BASE: base };
+    expect(tokenFor("demo", env)).toBeNull();
+    expect(unsafeAuthConfig(env, "")).toHaveLength(1);
+  }
+  for (const base of ["http://127.0.0.1:8000", "http://localhost:8000/", ""]) {
+    expect(configuredPrincipals({ BN_ENV: "dev", ...TOKENS, BN_SANDBOX_API_BASE: base }).size).toBe(2);
   }
 });
 

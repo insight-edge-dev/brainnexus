@@ -26,6 +26,7 @@ from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import production_b9c_handover as HO
 from brain_nexus.scenarios import inprocess
+from brain_nexus.tests.m44_support import approve_waiting
 
 PAGES = Path(__file__).resolve().parents[4] / "frontend"
 NPX = shutil.which("npx.cmd" if os.name == "nt" else "npx")
@@ -78,6 +79,7 @@ def prepare(c, db, settings) -> None:
     old = ok(c.get(f"{X}/prices", headers=h()))["items"]
     ok(c.post(f"{X}/prices", headers=h(), json={**named, "expected_version": max([x["version"] for x in old], default=0),
                                                "credit_price_micropaisa": M, "charges": {"whatsapp": 3 * M, "static": 6 * M, "carousel": 9 * M, "shorts": 30 * M, "longform": 90 * M}}), 201)
+    approve_waiting(db, settings)
     for cid in (A, B):
         made = ok(c.post("/sandbox/v1/platform/clients", headers=h(), json={
             "tenant_id": cid, "display_name": f"M45 {cid} (synthetic)", "plan_id": "m45pay-plan", "brands": [{"brand_id": f"{cid}-one", "name": "One"}]}), 201)

@@ -4,6 +4,7 @@
  * Part of /platform/release (Mission 45): who built a release, who checks it, what they decided, and its trial with one brand.
  * Only the named person sees the buttons of their step; the server checks the same. Nothing here installs or publishes.
  */
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ClientList, ReleaseGateDecisionIn, ReleaseRecord, ReleaseRecordIn, ReleaseRecordList } from "../../contracts/generated";
 import { formatUtc, platformLabel } from "../../lib/format";
@@ -75,7 +76,7 @@ function Row({ r, me, busy, open }: { r: ReleaseRecord; me: string; busy: boolea
             return [<dt key={`${g}t`}>{GATE[g]}</dt>, <dd key={g} data-testid={`release-${g}-said`} style={{ overflowWrap: "anywhere" }}>{g === "T19" ? r.qa : r.human}: {d ? `${d.decision === "GO" ? "passed" : "not passed"}, ${formatUtc(d.decided_at)}, ${d.evidence_name}${d.for_this_build ? "" : ". For another build: it does not count here"}` : "not decided"}</dd>];
           })}
         </dl>
-        {r.missing.length ? <div className="small" data-testid="release-missing"><strong>Before the trial can start:</strong><ul style={{ margin: "4px 0 0", paddingLeft: "1.1rem" }}>{r.missing.map((m) => <li key={m.code}>{m.text}</li>)}</ul></div> : null}
+        {r.missing.length ? <div className="small" data-testid="release-missing"><strong>Before the trial can start:</strong><ul style={{ margin: "4px 0 0", paddingLeft: "1.1rem" }}>{r.missing.map((m) => <li key={m.code} style={{ overflowWrap: "anywhere" }}>{m.text}{m.href ? <> <Link href={`${m.href}?tenant=${encodeURIComponent(r.scope_tenant)}`}>Open the check</Link></> : null}</li>)}</ul></div> : null}
         <details className="small"><summary>What happened</summary><ol>{r.events.map((e, i) => <li key={i} style={{ overflowWrap: "anywhere" }}>{formatUtc(e.at)} · {EVENT[e.event] ?? e.event} by {e.actor}{["what", "evidence", "reason"].map((k) => (typeof e.detail[k] === "string" ? ` · ${e.detail[k]}` : "")).join("")}</li>)}</ol></details>
       </div>
       <div className="row" style={{ gap: "0.35rem", flexWrap: "wrap" }}>

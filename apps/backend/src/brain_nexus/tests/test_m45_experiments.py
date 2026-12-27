@@ -126,12 +126,13 @@ def seen(api, x: dict) -> dict:
 
 
 def filled(api, eng, *, practice: bool = False, a: float = 100, b: float = 200, spread: float = 5, who_plans: str = "ann") -> dict:
+    """The two pieces of a pair vary alike, so the groups differ by ``b - a`` however they are drawn."""
     x = plan(api, who_plans)
     act(api, x, "approve", "ben")
     for n in range(2 * X.FEWEST):
         j = job(eng, practice=practice)
         x = act(api, x, "pieces", job_id=j)
-        publish(eng, j, (a if x["pieces"][-1]["arm"] == "A" else b) + (n % 5 - 2) * spread)
+        publish(eng, j, (a if x["pieces"][-1]["arm"] == "A" else b) + (n // 2 % 5 - 2) * spread)
     return seen(api, x)
 
 

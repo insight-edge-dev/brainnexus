@@ -78,7 +78,9 @@ test("registries: validation mirrors store.validate; bodies carry only the regis
   expect(registryDraftErrors({ ...REG, note: "ab" }).join()).toContain("Note");
   expect(registryBody(REG, "b1")).toEqual({ subject_key: "list-1", action: "RECORD", value: { basis: "contract", purpose: "service updates" }, brand_id: "b1", note: null });
   expect(registryBody({ ...REG, action: "REVOKE" }, "").value).toEqual({});
-  expect(registryBody({ ...REG, registry: "destination", subject: "https://e.org", regulated: true }, "b").value).toEqual({ regulated: true });
+  // a page may say what it is for; without that only the tick is sent
+  expect(registryBody({ ...REG, registry: "destination", subject: "https://e.org", regulated: true }, "b").value).toEqual({ regulated: true, purpose: "service updates" });
+  expect(registryBody({ ...REG, registry: "destination", subject: "https://e.org", regulated: true, purpose: " " }, "b").value).toEqual({ regulated: true });
   expect(registryBody({ ...REG, registry: "link_rule", subject: "whatsapp", linksAllowed: true }, "b").value).toEqual({ links_allowed: true });
   const e: RegistryEntryView = { entry_id: "e1", registry: "consent", subject_key: "s", action: "RECORD", value: {}, author_id: "alice", author_role: "brand_editor", synthetic: false, entry_sha256: "0".repeat(64), created_at: "2026-12-20T00:00:00.000Z", status: "PENDING_REVIEW" };
   expect(reviewBlock(e, "bob")).toBeNull();
