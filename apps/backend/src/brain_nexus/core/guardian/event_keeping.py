@@ -2,8 +2,9 @@
 
 A platform administrator records a duration and who decided it. Nothing recorded, or "without end", keeps everything: this module names
 no duration of its own. The database decides from when a record counts and what may go (``event_keeping_clear``): the technical trail of
-work that ended before the limit. Results, decisions, approvals, costs, orders and the audit trail stay, and a client with a legal hold
-loses nothing. The checks of the Guardian clear once a day, and go on in the next pass while something is left.
+work that ended before the limit; a run that still waits for a person has not ended (0122). Results, decisions, approvals, costs, orders
+and the audit trail stay, and a client with a legal hold or an incident that is not closed loses nothing (the hold is checked by the
+database, the incident here). The checks of the Guardian clear once a day, and go on in the next pass while something is left.
 """
 
 from __future__ import annotations
@@ -81,6 +82,17 @@ class EventKeeping:
                               {"days": days, "days_before": new["before_days"], "effective_from": new["effective_from"].isoformat()})
         return self.read()
 
+    def _incidents(self, tenants: list[str]) -> set[str]:
+        """The clients an incident that is not closed concerns: their old events may be what explains it. One of the whole platform, of a
+        channel or of a provider concerns everybody."""
+        said = text("SELECT EXISTS (SELECT 1 FROM guardian_incidents WHERE tenant_id=:t AND state <> 'closed')")
+        out = set()
+        for t in dict.fromkeys([operator_tenant(), *tenants]):
+            with self.db.scoped(t) as conn:
+                if conn.execute(said, {"t": t}).scalar_one():
+                    out.add(t)
+        return set(tenants) if operator_tenant() in out else out
+
     def clear(self, tenants: list[str], now: datetime | None = None) -> int:
         """Once a day; again in the next pass while something is left or a table was in use."""
         at, op = now or datetime.now(timezone.utc), operator_tenant()
@@ -95,7 +107,13 @@ class EventKeeping:
             return 0
         same = was.get("day") == today and was.get("record") == seq
         gone, held, more, state = 0, [], False, "without_end"
+        looked_at, days = self._incidents(tenants), in_force(rows[0] if rows else None, datetime.now(timezone.utc))
         for t in tenants:
+            if t in looked_at:
+                if days is not None:
+                    held.append(t)
+                    state = "kept"
+                continue
             for _ in range(ROUNDS):
                 with self.db.scoped(t) as conn:
                     r = conn.execute(text("SELECT event_keeping_clear(:n)"), {"n": PART}).scalar_one()
@@ -111,7 +129,7 @@ class EventKeeping:
             state = r["state"] if state == "without_end" else state
         total = gone + (int((last or {}).get("value") or 0) if same else 0)
         words = WITHOUT_END if state == "without_end" else f"{total or 'No'} old event(s) removed today."
-        words += f" {len(held)} client(s) with a legal hold: nothing removed there." if held else ""
+        words += f" {len(held)} client(s) with a legal hold or an open incident: nothing removed there." if held else ""
         words += " More is left; the next check goes on." if more else ""
         self._say(op, float(total), at, {"day": today, "record": seq, "more": more, "held": len(held), "text": words})
         return gone
