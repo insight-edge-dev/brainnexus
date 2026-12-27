@@ -24,6 +24,8 @@ import { Notice } from "../ui/primitives";
 
 type Action = "static" | "thumbnail" | "video" | "carousel" | "voiceover";
 type Workflow = "W06" | "W08" | "W09" | "W10" | "W12";
+/** What the narration is made for, in the words of a person who makes content. */
+const NEEDS: Record<Workflow, string> = { W06: "A planned piece of the calendar", W08: "A long video", W09: "A short video", W10: "A carousel", W12: "A WhatsApp message" };
 
 export function RenderedItem({ a, brand }: { a: RenderedAsset; brand: string }) {
   const url = assetDownloadUrl(brand, a.asset_sha256);
@@ -51,7 +53,7 @@ export function RenderedItem({ a, brand }: { a: RenderedAsset; brand: string }) 
         {a.width && a.height ? `${a.width}×${a.height} · ` : ""}
         {a.duration_ms ? `${formatInt(a.duration_ms)} ms · ` : ""}
         {a.video_codec ? `${a.video_codec}${a.audio_codec ? `/${a.audio_codec}` : ""} · ` : ""}
-        {formatInt(a.byte_size)} bytes · sha <code title={a.asset_sha256}>{shortId(a.asset_sha256, 12)}</code> · source {humanize(source)} (rendered locally, not provider-generated)
+        {formatInt(a.byte_size)} bytes · sha <code title={a.asset_sha256}>{shortId(a.asset_sha256, 12)}</code> · {source === "sandbox_rendered" ? "made on this server, not by an AI service" : `source ${humanize(source)}`}
       </p>
       {url && (
         <p className="small" style={{ margin: 0 }}>
@@ -170,7 +172,7 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
   if (offline) reason = "Offline Demo Mode: rendering needs the system";
   else if (rs && !rs.available) reason = `Rendering not available: ${rs.reason}`;
   else if (storeNotConfigured) reason = `Rendering not available: the media store is not configured (${storeNotConfigured})`;
-  else if (!brand) reason = "No brand in scope";
+  else if (!brand) reason = "Choose a brand first";
   else if (action === "static" && !headline.trim()) reason = "A headline is required";
   else if (action === "video" && videoUnavailable) reason = "Videos cannot be made on this installation";
   else if (action === "video" && !storyboard) reason = "Choose a planned video with a storyboard";
@@ -242,11 +244,11 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
           )}
           {action === "voiceover" && (
             <div className="field">
-              <label htmlFor={`${id}-vw`}>Workflow</label>
+              <label htmlFor={`${id}-vw`}>For which piece</label>
               <select id={`${id}-vw`} className="select" value={voWorkflow} disabled={dis} onChange={(e) => setVoWorkflow(e.target.value as Workflow)} data-testid="render-voiceover-workflow">
                 {(["W06", "W08", "W09", "W10", "W12"] as const).map((w) => (
                   <option key={w} value={w}>
-                    {w}
+                    {NEEDS[w]}
                   </option>
                 ))}
               </select>

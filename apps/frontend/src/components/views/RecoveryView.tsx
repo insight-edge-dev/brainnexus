@@ -154,7 +154,7 @@ function RecoveryForm({ brandId, start, offline, triggers, actorId, onDone }: { 
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RecoveryEventResult | null>(null);
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   if (!PATTERNS.uuid.test(subject.trim())) errors.push("Number of the run: open the failed run and choose \"Repair this run\", or copy its number from there");
   if (eventRef && !PATTERNS.eventRef.test(eventRef)) errors.push("Reference: letters, digits, _ . : - (up to 120)");
   if (note) {

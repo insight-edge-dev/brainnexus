@@ -375,7 +375,7 @@ function DeliverableDetail({ row, brand, ev }: { row: DeliverableRow; brand: str
   return (
     <div className="stack" data-testid="benchmark-deliverable-detail" data-deliverable={row.deliverableId}>
       <DeliverableFiles row={row} brand={brand} />
-      <div className="grid-2">
+      <div className="grid grid-2">
         <div>
           <h3 className="small">QC breakdown</h3>
           {row.criteria.length ? (

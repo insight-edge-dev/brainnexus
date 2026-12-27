@@ -124,13 +124,13 @@ export function reviewBlock(e: RegistryEntryView, actorId: string | null): strin
   if (e.action === "REVOKE") return "A revocation applies at once and is not reviewed.";
   if (e.review) return `Already ${e.review.decision.toLowerCase()} by ${e.review.reviewer_id}.`;
   if (e.synthetic) return "A test entry is reviewed only by a fixture; it never counts.";
-  if (actorId && e.author_id === actorId) return "You recorded this entry: a different human sandbox_approver must review it (SELF_REVIEW, R16-02).";
+  if (actorId && e.author_id === actorId) return "You recorded this entry, so another approver has to check it.";
   return null;
 }
 
 export const REGISTRY_STATUS_TEXT: Record<RegistryEntryView["status"], string> = {
   ACTIVE: "Active: approved and current",
-  PENDING_REVIEW: "Pending review by a different human sandbox_approver; does not count yet",
+  PENDING_REVIEW: "Waits for the check of another approver; it does not count yet",
   REJECTED: "Rejected by the reviewer; does not count",
   REVOCATION: "Revocation: the subject no longer counts",
   SUPERSEDED: "Superseded by a later entry",

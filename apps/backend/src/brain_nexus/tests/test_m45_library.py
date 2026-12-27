@@ -479,6 +479,23 @@ def test_the_library_names_the_brands_that_may_not_use_the_knowledge_of_the_clie
     assert _ok(c.get(P, headers=W.h("padmin1")))["brands_without_access"] == []
 
 
+def test_a_file_that_could_be_read_only_in_part_says_so(c, work):
+    from brain_nexus.memory.feed_work import Text, reading
+
+    state = lambda body, measured=None, cut=False: reading(Text([("t", body)], "x", measured or {}, cut))["state"]  # noqa: E731
+    assert state("रोटी सुबह बनती है. Bread is baked in the morning.") == "complete"
+    assert (state("\ufffd" * 3 + "a" * 97), state("(cid:12)" * 5 + "a" * 10), state("a" * 50, cut=True)) == ("partly", "poor", "partly")
+    assert [state("text", {"pages": 20, "pages_without_text": n, "pages_unreadable": 1}) for n in (0, 1, 9)] == ["complete", "partly", "poor"]
+    assert state("text", {"slides": 4, "slides_without_text": 1}) == "partly"
+
+    half = _feed(c, LA, f"{A}:admin1", _file("half.pdf", F.pdf("The KORNELKIRSCHE oven has two doors.", "", "")))["entry"]["entry_id"]
+    whole = _feed(c, LA, f"{A}:admin1", _file("whole.pdf", F.pdf("The SPEIERLING oven has one door.")))["entry"]["entry_id"]
+    work()
+    seen = lambda i: _ok(c.get(f"{LA}/{i}", headers=W.h(f"{A}:admin2")))["history"][0]["measured"]["reading"]  # noqa: E731
+    assert seen(half) == {"state": "poor", "of": 3, "without_text": 2, "broken_signs": 0.0}
+    assert seen(whole)["state"] == "complete"
+
+
 def test_details_of_persons_are_counted_and_an_identity_number_waits_for_a_person(c, db, settings, work):
     from brain_nexus.memory.feed_work import _verhoeff, personal
 

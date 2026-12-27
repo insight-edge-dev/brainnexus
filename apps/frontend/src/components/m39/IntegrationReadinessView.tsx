@@ -33,7 +33,7 @@ function avail<T>(p: Promise<T>) {
 function Header() {
   return (
     <PageHeader
-      eyebrow="Platform · Super Admin"
+      eyebrow="Platform"
       title="Integration readiness"
       subtitle="What is set up and what is still missing for AI services, YouTube, WhatsApp and the servers. Ready means that everything is set up; it does not start anything paid and publishes nothing."
       actions={<PlatformTabs current="/platform/readiness" />}
@@ -53,8 +53,10 @@ export function IntegrationReadinessView({ mode }: { mode: ApiMode }) {
     <>
       <Header />
       <div className="notice warn mt-1" data-testid="ir-safety">
-        <span className="badge badge-hold">Live publishing OFF</span> <span className="badge badge-hold">Paid execution OFF</span> <span className="badge badge-hold">Publishing stopped</span>
-        <span className="small"> Credentials are checked by name only; no value is ever shown.</span>
+        <div>
+          <span className="badge badge-hold">Live publishing OFF</span> <span className="badge badge-hold">Paid execution OFF</span> <span className="badge badge-hold">Publishing stopped</span>
+          <span className="small"> Credentials are checked by name only; no value is ever shown.</span>
+        </div>
       </div>
       <div className="grid grid-2 mt-2">
         <Providers mode={mode} />
@@ -351,6 +353,8 @@ function YouTube({ mode }: { mode: ApiMode }) {
   );
 }
 
+const HEARTBEAT: Record<string, string> = { ok: "Answers", "sandbox-in-api": "No worker of its own: the application server does the work" };
+
 function Infrastructure({ mode }: { mode: ApiMode }) {
   const loadH = useCallback(() => avail(sandboxApi.systemHealth()), []);
   const h = useSandbox(mode, loadH);
@@ -376,7 +380,7 @@ function Infrastructure({ mode }: { mode: ApiMode }) {
                 {x.database} · {x.temporal} · {x.objectstore}
               </dd>
               <dt>Worker heartbeat</dt>
-              <dd>{x.worker_heartbeat}</dd>
+              <dd>{HEARTBEAT[x.worker_heartbeat] ?? x.worker_heartbeat}</dd>
               <dt>Watchdog last seen</dt>
               <dd>{x.watchdog_last_seen ? formatUtc(x.watchdog_last_seen) : NOT_REPORTED}</dd>
               <dt>Production · live · paid</dt>
@@ -388,10 +392,14 @@ function Infrastructure({ mode }: { mode: ApiMode }) {
         </SectionState>
         <SectionState state={w.state} retry={w.retry} what="Workers" contract="GET /sandbox/v1/media/workers" testId="ir-workers-state">
           {(x) => (
-            <p className="small" data-testid="ir-workers">
-              Dispatch {x.dispatch} · core queue <code>{x.core_queue}</code> ({x.core_pollers === null ? NOT_REPORTED : x.core_pollers} poller(s)) · media queue <code>{x.media_queue}</code> (
-              {x.media_pollers === null ? NOT_REPORTED : x.media_pollers} poller(s)). {x.note}
-            </p>
+            <div className="small" data-testid="ir-workers">
+              {x.dispatch === "queue" ? "Workers of their own do the work." : "The application server does the work itself."} General worker: {x.core_pollers === null ? NOT_REPORTED : `${x.core_pollers} running`}. Media worker:{" "}
+              {x.media_pollers === null ? NOT_REPORTED : `${x.media_pollers} running`}.
+              <details data-technical>
+                <summary>Technical details</summary>
+                Way of working <code>{x.dispatch}</code>, queues <code>{x.core_queue}</code> and <code>{x.media_queue}</code>. {x.note}
+              </details>
+            </div>
           )}
         </SectionState>
         <SectionState state={d.state} retry={d.retry} what="Watchdog" contract="GET /sandbox/v1/watchdog/state" testId="ir-watchdog-state">

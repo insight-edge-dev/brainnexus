@@ -445,7 +445,7 @@ function ConnectedApprovals() {
               <EmptyState icon="inbox" title="No items with this status" testId="tab-empty" />
             ) : (
               <div className="table-wrap">
-                <table>
+                <table className="data-table">
                   <caption>
                     Approval queue <SyntheticLabel />
                   </caption>
@@ -479,13 +479,13 @@ function ConnectedApprovals() {
                               </span>
                             </span>
                           </th>
-                          <td>
+                          <td data-label="Classification">
                             <Classification kind={item.kind} />
                           </td>
-                          <td className="nowrap">
+                          <td className="nowrap" data-label="Requested">
                             <time dateTime={item.requested_at}>{formatUtc(item.requested_at)}</time>
                           </td>
-                          <td>
+                          <td data-label="Status">
                             <DecisionBadge decision={item.decision} kind={item.approver_kind} />
                             {item.separation_of_duties === "VIOLATED_LEGACY" && (
                               <span className="badge badge-warn" data-testid="separation-violation" title="Historical record: the approver is the author. Kept unchanged; it does not count as an approval.">

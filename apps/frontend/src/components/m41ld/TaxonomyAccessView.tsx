@@ -131,7 +131,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                         const auths = authsOf(cl.tenant_id);
                         return (
                           <tr key={cl.tenant_id} data-testid="matrix-row" data-tenant={cl.tenant_id}>
-                            <th scope="row" className="cell-title">
+                            <th scope="row" className="cell-title" style={{ minWidth: 180 }}>
                               {cl.label}
                               <div className="cell-sub">
                                 <code>{cl.tenant_id}</code> · {cl.status ? humanize(cl.status) : "status not reported"}

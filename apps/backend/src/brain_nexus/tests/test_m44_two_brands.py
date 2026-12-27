@@ -121,7 +121,7 @@ def test_no_automation_route_lets_one_brand_reach_the_other(c, db):
                                                                        "timezone": "UTC"},
               "{schedule_id}": {"timezone": "UTC", "expected_version": 1}, "runs": {"trigger": "manual"},
               "clone": {"name": "not mine"}, "cancel": {"reason": "not mine"},
-              "take": {"reason": "not mine"}, "release": {"expected_fence": 0}}
+              "take": {"reason": "not mine"}, "take-over": {"reason": "not mine"}, "release": {"expected_fence": 0}}
     routes = [(m, r.path) for r in c.app.routes if getattr(r, "path", "").startswith(AU) and "{" in r.path
               for m in sorted(r.methods - {"HEAD", "OPTIONS"})]
     if not routes:  # the routers are included lazily: the contract lists every path

@@ -82,7 +82,7 @@ test("registries: validation mirrors store.validate; bodies carry only the regis
   expect(registryBody({ ...REG, registry: "link_rule", subject: "whatsapp", linksAllowed: true }, "b").value).toEqual({ links_allowed: true });
   const e: RegistryEntryView = { entry_id: "e1", registry: "consent", subject_key: "s", action: "RECORD", value: {}, author_id: "alice", author_role: "brand_editor", synthetic: false, entry_sha256: "0".repeat(64), created_at: "2026-12-20T00:00:00.000Z", status: "PENDING_REVIEW" };
   expect(reviewBlock(e, "bob")).toBeNull();
-  expect(reviewBlock(e, "alice")).toContain("SELF_REVIEW");
+  expect(reviewBlock(e, "alice")).toContain("another approver");
   expect(reviewBlock({ ...e, synthetic: true }, "bob")).toContain("fixture");
   expect(reviewBlock({ ...e, action: "REVOKE" }, "bob")).toContain("not reviewed");
   expect(reviewBlock({ ...e, review: { decision: "APPROVED", reviewer_id: "carol", reviewed_at: "2026-12-20T00:00:00.000Z" } }, "bob")).toContain("approved");
@@ -292,7 +292,7 @@ test("offline /media: tools stay editable, run/upload disabled with the reason; 
   await expect(t.getByTestId("media-tool-run")).toBeDisabled();
   await expect(t.getByTestId("media-tool-offline")).toContainText("not possible in the offline demonstration");
   await t.getByTestId("media-tool-op").selectOption("qa-audio");
-  await expect(t.getByTestId("media-tool-note")).toContainText("creative/qa/audio");
+  await expect(t.getByTestId("media-tool-note")).toContainText("loudness");
   await expect(t.getByTestId("media-tool-errors")).toContainText("placeholder");
   await t.getByTestId("media-tool-body").fill("{not json");
   await expect(t.getByTestId("media-tool-errors")).toContainText("Request is not readable");

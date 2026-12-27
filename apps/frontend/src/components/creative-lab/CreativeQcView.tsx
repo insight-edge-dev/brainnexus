@@ -124,7 +124,7 @@ export function CreativeQcView({ mode, initialReport = null }: { mode: ApiMode; 
               </div>
             </div>
             {!brand ? (
-              <EmptyState title="No brand in scope">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
+              <EmptyState title="No brand to show">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
             ) : (
               <div className="grid grid-main" style={{ alignItems: "start" }}>
                 <div className="stack">

@@ -100,11 +100,11 @@ export function BudgetView({ mode }: { mode: ApiMode }) {
                 <KpiCard label="Real execution" value={<span data-testid="budget-real-execution" data-state={realExec}>{realExec}</span>} note="As the server reports it" icon="lock" tone={realExec === "DISABLED" ? "green" : "red"} />
                 <KpiCard label="Real spend cap" value={<Num v={s.real_cap_microcredits} testId="budget-real-cap" />} note={<>Limit in the use of AI: <Num v={c.real_spend_cap_microcredits} testId="budget-usage-cap" /></>} icon="shield" tone="amber" />
                 <KpiCard label="Real spend" value={<Num v={realSpend} testId="budget-real-spend" />} note={`${realRows.length} real provider row(s) in the spend ledger`} icon="spend" />
-                <KpiCard label="Denied attempts" value={<span data-testid="budget-denied">{formatInt(s.denied_attempts)}</span>} note="Calls refused by the gateway" icon="ban" tone="red" />
+                <KpiCard label="Denied attempts" value={<span data-testid="budget-denied">{formatInt(s.denied_attempts)}</span>} note="Calls the server refused" icon="ban" tone="red" />
               </div>
               {nonZeroRealCap.length > 0 ? (
                 <Notice tone="bad">
-                  The server reports an approved limit above zero for {nonZeroRealCap.map((p) => p.provider_id).join(", ")}. This console offers no control over it; check the gateway configuration.
+                  The server reports an approved limit above zero for {nonZeroRealCap.map((p) => p.provider_id).join(", ")}. It cannot be changed here; an administrator of the server checks the settings.
                 </Notice>
               ) : (
                 <Notice tone="ok" icon="check">
@@ -137,25 +137,25 @@ export function BudgetView({ mode }: { mode: ApiMode }) {
                     <Notice tone="bad">Synthetic credit wallet could not be loaded: {wallet.state.error.message} ({wallet.state.error.error_code}).</Notice>
                   ) : w === null || w === undefined ? (
                     <p className="muted" data-testid="budget-wallet-none">
-                      {wallet.state.status === "loading" ? "Loading the synthetic credit wallet…" : "No brand in scope: no wallet to show."}
+                      {wallet.state.status === "loading" ? "Loading the test credits…" : "Choose a brand to see its test credits."}
                     </p>
                   ) : !w.wallet_exists ? (
-                    <p className="muted" data-testid="budget-wallet-none">No synthetic credit wallet exists for this brand yet.</p>
+                    <p className="muted" data-testid="budget-wallet-none">This brand has no test credits yet.</p>
                   ) : (
                     <dl className="kv" data-testid="budget-wallet">
-                      <dt>Granted (synthetic)</dt>
+                      <dt>Granted (test)</dt>
                       <dd>
                         <Num v={w.granted_microcredits} testId="budget-wallet-granted" />
                       </dd>
-                      <dt>Available (synthetic)</dt>
+                      <dt>Available (test)</dt>
                       <dd>
                         <Num v={w.available_microcredits} testId="budget-wallet-available" />
                       </dd>
-                      <dt>Reserved (synthetic)</dt>
+                      <dt>Reserved (test)</dt>
                       <dd>
                         <Num v={w.reserved_microcredits} testId="budget-wallet-reserved" />
                       </dd>
-                      <dt>Consumed (synthetic)</dt>
+                      <dt>Consumed (test)</dt>
                       <dd>
                         <Num v={w.consumed_microcredits} testId="budget-wallet-consumed" />
                       </dd>

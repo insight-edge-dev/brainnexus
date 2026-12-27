@@ -120,7 +120,7 @@ export function BrandSelect({ id, brands, value, onChange }: { id: string; brand
     return (
       <div data-testid="no-brand-in-scope">
         <Notice tone="warn">
-          <strong>No brand is in scope, so nothing was loaded here.</strong> Empty lists on this page are not results: it reads only the brands of your own organization, which has
+          <strong>Your account may see no brand yet, so nothing was loaded here.</strong> Empty lists on this page are not results: it reads only the brands of your own organization, which has
           none. <Link href="/workspace">Choose a client and brand in the client workspace</Link>
         </Notice>
       </div>

@@ -6,8 +6,9 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import type { AgentKnowledgeList, ContextPassport, EngineLine, EngineResults, Experiment, ExperimentList, LearningInsightList, PromptDraft, PromptTargetList, ResearchHistory, WorkRegistry } from "../src/contracts/generated";
+import { usable } from "./fixtures/a11y";
 import { MOCK_RESEARCH_CONNECTORS } from "../src/mock/research";
-import { CTX_ADMIN, CTX_APPROVER, CTX_EDITOR, CTX_VIEWER, err, installM37, m37Gets, posts, type Handler } from "./fixtures/m37-backend";
+import { CTX_ADMIN, CTX_APPROVER, CTX_EDITOR, CTX_VIEWER, err, installM37, m37Gets, posts, summary, type Handler } from "./fixtures/m37-backend";
 
 const T = "2026-12-27T01:00:00.000Z";
 const TEN = "fx-client-a";
@@ -88,6 +89,7 @@ const extra: Record<string, unknown> = {
   "learning/experiments": experiments([]),
   "learning/proposals": { ...OF, scope_level: "brand", proposals: [], active_weights: { relevance: 0.6, freshness: 0.2, level_brand: 0.2, level_client: 0.15, level_shared: 0.1 }, active_weights_source: "default", benchmark_id: "fx", fine_tuning: false, cross_client_learning: false, label: "fixture" },
   "learning/benchmark": { benchmark_id: "fx", benchmark_sha256: "b".repeat(64), synthetic: true, counts_as_evidence: false, cases: [], default_weights: { relevance: 0.6, freshness: 0.2, level_brand: 0.2, level_client: 0.15, level_shared: 0.1 }, label: "fixture" },
+  brands: { items: [{ brand_id: BR, tenant_id: TEN, name: "Fixture Brand A", voice_summary: "", memory_item_count: 0, synthetic: true }], next_cursor: null, synthetic: true },
   "prompts/targets": TARGETS,
   "prompts/optimizations": { items: [], next_cursor: null, synthetic: true },
   "prompts/drafts": { brand_id: BR, items: [] },
@@ -128,6 +130,7 @@ test.describe("What the agents know", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, "/intelligence/agents");
     await expect(page.getByTestId("agents-row").first()).toBeVisible();
+    await usable(page, "/intelligence/agents");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   });
 });
@@ -171,6 +174,7 @@ test.describe("How the work runs", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, "/intelligence/work");
     await expect(page.getByTestId("work-row").first()).toBeVisible();
+    await usable(page, "/intelligence/work");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   });
 });
@@ -195,6 +199,7 @@ test.describe("Approved figures and signals", () => {
     await open(page, "/research", CTX_EDITOR, { ...base, "research/history": HISTORY });
     const card = page.getByTestId("research-history");
     await expect(card.getByTestId("trend")).toBeVisible();
+    await usable(page, "/research");
     await card.getByTestId("history-series").selectOption({ label: "Bookings, Pune, per month, class-export (practice)" });
     await expect(card.getByTestId("trend")).toBeVisible();
     await card.getByTestId("history-time-1").click();
@@ -257,6 +262,20 @@ test.describe("Entering what a client knows", () => {
     expect((posts(calls, "research/signals")[0].body as { signals: { synthetic: boolean }[] }).signals[0].synthetic).toBe(false);
   });
 
+  test("a call to buy or sell is refused, and the page says so in plain words", async ({ page }) => {
+    await open(page, "/research", CTX_EDITOR, base, (c) => (c.method === "POST" ? { body: run({ workflow: "W03", spec_workflow_id: "W03", status: "HELD", approval_id: null, failure_code: "TRADE_CALL_REFUSED" }) } : undefined));
+    await page.getByTestId("entry-tab-demand").click();
+    const card = page.getByTestId("report-demand");
+    await card.getByTestId("demand-subject").fill("Gold this week");
+    await card.getByTestId("demand-seen").fill("Buy gold now");
+    await card.getByTestId("demand-on").fill(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
+    await card.getByTestId("demand-first").fill("A chat");
+    await card.getByTestId("demand-first-proof").fill("chat.pdf");
+    await card.getByTestId("demand-send").click();
+    await expect(card.getByTestId("demand-stored")).toContainText("call to buy or sell");
+    await expect(card).not.toContainText("TRADE_CALL");
+  });
+
   test("after a lost answer the same entry goes out under the same key", async ({ page }) => {
     let n = 0;
     const { calls } = await open(page, "/research", CTX_EDITOR, base, (c) => (c.method !== "POST" ? undefined : n++ ? { body: run({}) } : err(503, "UNAVAILABLE", "The answer was lost")));
@@ -290,6 +309,7 @@ test.describe("What an agent was given for one piece", () => {
     await open(page, `/intelligence/why?execution_id=${EXEC}`);
     const card = page.getByTestId("passport");
     await expect(card).toHaveCount(1);
+    await usable(page, "/intelligence/why");
     await expect(card).toContainText("1 changed since");
     await card.locator("summary").first().click();
     await expect(card.getByTestId("passport-entry")).toHaveCount(2);
@@ -359,6 +379,7 @@ test.describe("Learning Center · compare two versions", () => {
     const running = experiment({ state: "collecting", next_version: "B" });
     const log = await open(page, "/learning", CTX_EDITOR, { "learning/experiments": experiments([running]) }, (c) => (c.method === "POST" && c.path.endsWith("/pieces") ? { body: experiment({ state: "collecting", pieces: [{ job_id: "fx-job-1", arm: "B", place: 1, state: "waiting", practice: true, title: "Feeding a starter", published_on: null, value: null, counts_until: null }] }) } : undefined));
     await expect(page.getByTestId("experiment-result")).toContainText("0 of 20 pieces");
+    await usable(page, "/learning");
     await expect(page.getByTestId("experiment-promote")).toBeDisabled();
     await expect(page.getByTestId("experiment-join")).toContainText("version B");
     await page.getByTestId("experiment-job").selectOption("fx-job-1");
@@ -408,7 +429,7 @@ test.describe("Drafts of an instruction", () => {
   });
 
   test("the administrator of the platform chooses client and brand first, and both go with the request", async ({ page }) => {
-    const log = await open(page, "/prompts", CTX_ADMIN);
+    const log = await open(page, "/prompts", CTX_ADMIN, { "platform/clients": { items: [{ ...summary(1), tenant_id: TEN, name: TEN }], total: 1, limit: 100, offset: 0 } });
     await expect(page.getByTestId("prompts-scope")).toBeVisible();
     await page.getByTestId("prompts-scope-tenant").selectOption(TEN);
     await expect(page.getByTestId("draft-empty")).toBeVisible();

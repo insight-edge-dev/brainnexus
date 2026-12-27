@@ -29,6 +29,7 @@ const GROUPS = [
   ["operation", "Kind of order"],
   ["model", "Engine"],
   ["part", "Part of a piece"],
+  ["file", "File"],
   ["day", "Day"],
 ] as const;
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -36,6 +37,7 @@ const daysAgo = (n: number) => new Date(Date.now() + 5.5 * 3600_000 - n * 86400_
 
 function groupName(group: string, g: { value?: string | null; name?: string | null; client_name?: string | null }): string {
   if (g.value === null || g.value === undefined) return "Not linked to one";
+  if (group === "file") return [`File ${g.value.slice(0, 8)}`, g.name, g.client_name].filter(Boolean).join(" · ");
   const n =
     group === "provider" ? providerName(g.value) : group === "platform" ? platformLabel(g.value) : group === "attempt" ? (g.value === "1" ? "First attempt" : `Attempt ${g.value}`) : ["operation", "part", "department"].includes(group) ? humanize(g.value) : null;
   const name = g.name ?? n ?? (["role", "workflow", "piece"].includes(group) ? "Name not stored" : g.value);

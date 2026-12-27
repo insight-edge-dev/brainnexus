@@ -36,7 +36,7 @@ export function ExecutionHistoryView({ mode }: { mode: ApiMode }) {
   const header = (
     <PageHeader
       eyebrow="Automation"
-      title={own ? "Runs" : "Executions"}
+      title="Runs"
       subtitle={own ? "Every run of your automations and pieces, live and past. Open one to see its steps, sources and decisions." : "Every stored run, live and past. Open one to see its steps, agents, sources, media and decisions on the workflow canvas."}
     />
   );

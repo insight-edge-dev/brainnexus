@@ -4,6 +4,7 @@
  * tested in apps/backend. Every page is also checked at a phone's width.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { CTX_ADMIN, CTX_EDITOR, err, installM37, m37Gets, posts, type Handler } from "./fixtures/m37-backend";
 
 const T = "2026-12-26T09:00:00.000Z";
@@ -73,6 +74,7 @@ for (const [path, section, ctx] of PAGES) {
       expect(over, `${path} at ${width}: the page scrolls sideways`).toBeLessThanOrEqual(1);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/guardian${path.replaceAll("/", "-")}-${width}.png`, fullPage: true });
     }
+    await usable(page, path);
   });
 }
 

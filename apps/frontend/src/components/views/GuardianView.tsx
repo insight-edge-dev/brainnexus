@@ -139,7 +139,7 @@ function CheckForm({ wf, brandId, offline, actorId, onDone }: { wf: GuardianWork
   const parsed = parseObservations(wf, obs);
   const typed = obs.trim() !== "";
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   if (note) {
     const e = lenErr("Note", note, 3, 500);
     if (e) errors.push(e);
