@@ -53,7 +53,7 @@ def prepare_whatsapp_manual(u: WhatsAppUpdate, *, asset_sha256: str, channel_id:
              "Paste the approved text exactly; attach only the referenced asset (hash must match)."
              if u.media_type not in ("none", "poll") else "Paste the approved text exactly.",
              "Post only after the publish gate allows it (live publishing is OFF: do not post now).",
-             "Record the placement receipt (update link and time) in BRAIN NEXUS."]
+             "Record the placement receipt (update link and time) in this application."]
     if u.media_type == "poll":
         steps.insert(3, "Create the poll with the exact question and options listed.")
     return {"method": "manual_admin_work_order", "channel_id": channel_id, "channel_label": channel_label,

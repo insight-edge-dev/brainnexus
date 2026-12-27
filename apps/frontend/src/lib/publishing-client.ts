@@ -253,6 +253,8 @@ export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
   PLATFORM_RULES_CHANGED: "What the official rules ask for changed after this piece was approved. It has to be approved again.",
   QUIET_HOURS: "The channel has its quiet hours now. It can go out when they are over, or a person changes them in the calendar.",
   SHORTEST_GAP_NOT_REACHED: "The last post on this channel is too recent. Wait until the shortest gap is over, or change the gap in the calendar.",
+  URGENT_POST_FIRST: "An urgent post of this channel is approved and goes first. This one can go after it, or when the urgent one was not sent within two hours.",
+  AFTER_LAST_HOUR: "The news of this post is not true any more at that time. Choose an earlier one.",
   FORMAT_NOT_SUPPORTED: "This channel has no such format.",
   NOT_SENDING: "Nothing of this publication is being sent right now. Reload and look at its state.",
   MARKED_UNKNOWN: "A person said that the send did not come back. Check the channel before anything is sent again.",

@@ -69,6 +69,19 @@ class WorkAgent(_Part):
     used_text: str
 
 
+class PartFigures(BaseModel):
+    """The figures the application reads on one platform for this part, or the reason why there is none."""
+    platform: str | None = Field(description="null: not a part of a piece")
+    names: list[str]
+    gap: str | None
+
+
+class ContentFormat(BaseModel):
+    key: str
+    platform: str
+    name: str
+
+
 class WorkAbility(_Part):
     platform: str
     department: str
@@ -80,6 +93,9 @@ class WorkAbility(_Part):
     versions: list[str]
     tests: int
     asks_a_model: bool
+    formats: list[str] = Field(description="the formats this ability is a part of; empty: work inside the application")
+    figures: list[PartFigures]
+    checked_by: list[str] = Field(description="checking roles that wait for the results of its owner; empty: only people check")
 
 
 class WorkTool(BaseModel):
@@ -101,6 +117,7 @@ class WorkRegistry(BaseModel):
     workflows: list[WorkFlow]
     agents: list[WorkAgent]
     abilities: list[WorkAbility]
+    formats: list[ContentFormat]
     tools: list[WorkTool]
     refused_tools: list[ToolRefusal]
 
@@ -308,7 +325,7 @@ def build_work_registry_router(svc: Any) -> APIRouter:
         try:
             p = for_client(svc.db, svc.principal(authorization), None, brand_id)
             if is_client(p):
-                raise SandboxError(403, "FORBIDDEN", "only the team of Brain Nexus sees how the agents work")
+                raise SandboxError(403, "FORBIDDEN", "only the team of the platform sees how the agents work")
             if p.scope.brand_id != brand_id:
                 raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
             return p.scope.tenant_id
