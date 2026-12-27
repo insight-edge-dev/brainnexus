@@ -100,12 +100,17 @@ def approve_waiting(db, settings) -> int:
     return n
 
 
+def _visit_events(c) -> str | None:
+    """The table of the events of visits: other files of the same run go below the migration that renames it (0094)."""
+    return next((t for t in ("visit_events", "conversion_events") if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None), None)
+
+
 def drop_publishing_facts(c) -> None:
     """What the 0086 downgrade refuses to lose (inside a transaction with the triggers off)."""
     if c.execute(text("SELECT to_regclass('unknown_results')")).scalar() is None:
         return
     c.execute(text("DELETE FROM unknown_results"))
-    c.execute(text("DELETE FROM conversion_events WHERE kind = 'qualified'"))
+    c.execute(text(f"DELETE FROM {_visit_events(c)} WHERE kind = 'qualified'"))
     c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public'))"))
     c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public')"))
     c.execute(text("UPDATE channel_schedule_config SET quiet_from = NULL, quiet_to = NULL WHERE quiet_from IS NOT NULL"))
@@ -114,11 +119,11 @@ def drop_publishing_facts(c) -> None:
 def drop_m45_conversions(engine) -> None:
     """Journeys, sources and events: append-only, and the 0071 downgrade refuses while one exists."""
     with engine.begin() as c:
-        if c.execute(text("SELECT to_regclass('conversion_events')")).scalar() is None:
+        if (events := _visit_events(c)) is None:
             return
         c.execute(text("SET LOCAL session_replication_role = replica"))
         drop_publishing_facts(c)
-        for t in ("conversion_events", "callback_accounts"):
+        for t in (events, "measured_accounts" if events == "visit_events" else "callback_accounts"):
             c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('callback_source', 'journey'))"))
         c.execute(text("DELETE FROM registry_entries WHERE registry IN ('callback_source', 'journey')"))
