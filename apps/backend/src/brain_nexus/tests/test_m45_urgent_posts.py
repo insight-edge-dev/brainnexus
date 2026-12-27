@@ -231,12 +231,16 @@ def test_it_stands_first_among_the_approvals_that_wait(c, admin_engine):
 
 
 def test_a_version_for_one_platform_is_as_urgent_as_its_piece(c, admin_engine):
-    p = S.finished(admin_engine, "Exchange closed", pipeline="shorts")
+    p, news = S.finished(admin_engine, "Exchange closed", pipeline="shorts"), S.finished(admin_engine, "The report about it")
     end = z(hence(hours=2))
     with admin_engine.begin() as x:
         x.execute(text("SET LOCAL session_replication_role = replica"))
         x.execute(text("UPDATE brain_executions SET objective = objective || jsonb_build_object('from_signal', jsonb_build_object('make', 'update',"
-                       " 'expires_at', CAST(:u AS text))) WHERE result->'state'->>'approval_id' = :a"), {"u": end, "a": p["approval"]})
+                       " 'expires_at', CAST(:u AS text), 'run_id', CAST(:r AS text))) WHERE result->'state'->>'approval_id' = :a"),
+                  {"u": end, "a": p["approval"], "r": str(news["run"])})
+        x.execute(text("UPDATE brain_executions SET approval_id = CAST(:a AS uuid) WHERE execution_id = :e"), {"a": news["approval"], "e": news["run"]})
+        x.execute(text("UPDATE approvals SET decision = 'GO', approver_id = 'm45c-approver', approver_human = true WHERE approval_id = CAST(:a AS uuid)"),
+                  {"a": news["approval"]})  # a piece names the approved news it reports; without it nothing goes out
     path = f"content/items/{p['id']}/native"
     (n,) = S.call(c, "maker", path, {"platform": "whatsapp", "format": "video"})["versions"]
     a = S.call(c, "maker", f"{path}/{n['native_id']}/ask", {"revision": 1})["versions"][0]["approval"]

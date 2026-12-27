@@ -56,6 +56,13 @@ def own(n: dict[str, Any]) -> bool:
     return n["source_run_id"] is None
 
 
+def regulated(conn: Connection, tenant: str, brand: str) -> bool:
+    """The brand works on regulated subjects: a property says so, or one of its approvals did."""
+    return bool(conn.execute(text(
+        "SELECT EXISTS (SELECT 1 FROM properties WHERE tenant_id = :t AND brand_id = :b AND risk_class = 'REGULATED') OR EXISTS (SELECT 1"
+        " FROM approvals WHERE tenant_id = :t AND brand_id = :b AND (risk_class = 'regulated' OR level LIKE 'L4%'))"), {"t": tenant, "b": brand}).scalar())
+
+
 # ---- the question ----------------------------------------------------------------------------------------------------------
 def asks_personal(question: str, answers: list[str]) -> list[str]:
     """Why this asks somebody about themselves."""
@@ -491,9 +498,7 @@ class OwnPosts(PieceStore):
         tid, brand = self.brand(p, brand_id)
         with self.db.scoped(tid, brand) as conn:
             n = self._have(conn, tid, brand, native_id, revision)
-            strict = conn.execute(text(
-                "SELECT EXISTS (SELECT 1 FROM properties WHERE tenant_id = :t AND brand_id = :b AND risk_class = 'REGULATED') OR EXISTS (SELECT 1"
-                " FROM approvals WHERE tenant_id = :t AND brand_id = :b AND (risk_class = 'regulated' OR level LIKE 'L4%'))"), {"t": tid, "b": brand}).scalar()
+            strict = regulated(conn, tid, brand)
             made = conn.execute(text(
                 "INSERT INTO approvals (approval_id, tenant_id, brand_id, subject_ref, asset_sha256, author_id, risk_class, level, decision, source,"
                 " synthetic) VALUES (:a, :t, :b, :s, :h, :by, :r, :l, 'PENDING', 'SYNTHETIC', true) ON CONFLICT DO NOTHING"),
@@ -505,4 +510,4 @@ class OwnPosts(PieceStore):
             return self._view(conn, p, tid, brand)
 
 
-__all__ = ["OwnPosts", "asks_personal", "compose", "draft", "for_job", "live", "origin", "own", "poll_problems", "published", "useful_pages"]
+__all__ = ["OwnPosts", "asks_personal", "compose", "draft", "for_job", "live", "origin", "own", "poll_problems", "published", "regulated", "useful_pages"]
