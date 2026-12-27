@@ -19,6 +19,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { EmptyState, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { AccountPicker, useBrandAccounts } from "../m38/AutomationSettings";
+import { NoBrandInScope } from "../m41ld/common";
 import { ActionStatus, ConnectedOnly, Pager, RoleNote, ScopeBar, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
 
 function Header() {
@@ -59,7 +60,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           <section className="card" aria-label="Scope">
             <ScopeBar scope={scope} testId="auto-scope" />
           </section>
-          {scope.brandId ? <List mode={mode} scope={scope} brandId={scope.brandId} /> : <EmptyState title="No brand to show" testId="auto-no-brand" />}
+          {scope.brandId ? <List mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrandInScope scope={scope} testId="auto-no-brand" />}
         </>
       )}
     </ResourceGate>

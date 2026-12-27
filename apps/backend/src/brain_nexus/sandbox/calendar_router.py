@@ -268,8 +268,8 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         b = brand_of(p, brand_id)
         c = channel(b, channel_id)
         call(brain.calendar.set_config, p.scope.tenant_id, b, p.actor_id, c, tz=body.timezone,
-             posts_per_week=body.posts_per_week, slots=body.slots, min_gap_minutes=body.min_gap_minutes,
-             quiet_from=body.quiet_from, quiet_to=body.quiet_to, correlation_id=corr(request))
+             posts_per_week=body.posts_per_week, slots=body.slots, correlation_id=corr(request),
+             **{k: getattr(body, k) for k in ("min_gap_minutes", "quiet_from", "quiet_to") if k in body.model_fields_set})
         return next(x for x in brain.calendar.config(p.scope.tenant_id, b, [c]))
 
     @r.post("/plan", status_code=202, response_model=m.CalendarExecutionSummary)

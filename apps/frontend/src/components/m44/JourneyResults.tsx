@@ -6,6 +6,7 @@
  */
 import Link from "next/link";
 import { useCallback, useState } from "react";
+import { OwnRecordsOnly, useClientRead } from "../ClientReadGate";
 import type { ConversionReport, ResultFinding, ResultGroup, ResultLearningView } from "../../contracts/generated";
 import { HOW, conversionsApi, newVisit, openVisits, period } from "../../lib/conversions-client";
 import { formatUtc, humanize } from "../../lib/format";
@@ -15,8 +16,12 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { useActorRoles } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { platformLabel } from "../../lib/format";
+import { ChannelGrowth } from "../m45/ChannelGrowth";
+import { ChannelFound } from "../m45/ChannelFound";
+import { NextSteps } from "../m45/NextSteps";
+import { FoundLater, OriginOf, useOrigins } from "../m45/ResultOrigin";
 
-const KIND = { click: "Click", qualified: "Qualified visit", conversion: "Result", reversal: "Result taken back" } as const;
+const KIND = { click: "Click", qualified: "Qualified visit", conversion: "Result", reversal: "Result taken back", opt_out: "The visitor does not want to be measured" } as const;
 /** The choice "nobody knows which piece": never the name of a journey. */
 const UNKNOWN = "?";
 
@@ -29,6 +34,7 @@ export function JourneyResults({ brandId }: { brandId: string }) {
   const roles = useActorRoles("connected-sandbox");
   const r = state.data;
   return (
+    <>
     <section className="card" data-testid="journey-results" aria-labelledby="journey-results-h">
       <div className="card-head">
         <div>
@@ -51,6 +57,8 @@ export function JourneyResults({ brandId }: { brandId: string }) {
         {r && roles && !roles.includes("client_viewer") ? <Suggestions key={JSON.stringify(r.totals)} brandId={brandId} /> : null}
       </div>
     </section>
+    {roles && !roles.includes("client_viewer") ? <><ChannelGrowth brandId={brandId} /><NextSteps brandId={brandId} /><ChannelFound brandId={brandId} /></> : null}
+    </>
   );
 }
 
@@ -60,6 +68,7 @@ function Suggestions({ brandId }: { brandId: string }) {
   const { state, refresh } = useSandbox<ResultLearningView>("connected-sandbox", load);
   const block = roleBlock(useActorRoles("connected-sandbox"), ROLE_REQUIREMENTS.learningProposer);
   const act = useAction();
+  const reading = useClientRead();
   const v = state.data;
   const propose = (g: ResultGroup, f: ResultFinding) =>
     act
@@ -84,7 +93,7 @@ function Suggestions({ brandId }: { brandId: string }) {
           {g.findings.map((f) => (
             <div key={f.job_id} className="stack" style={{ gap: 6 }} data-testid="journey-learning-finding">
               <span className="small"><strong>{f.topic}</strong>: {f.text}</span>
-              {f.proposal ? (
+              {reading && !f.proposal ? null : f.proposal ? (
                 <span className="small" data-testid="journey-learning-status">
                   Proposal: {humanize(f.proposal.status).toLowerCase()}. <Link href="/learning">Open the Learning Center</Link>
                 </span>
@@ -99,7 +108,7 @@ function Suggestions({ brandId }: { brandId: string }) {
           ))}
         </div>
       ))}
-      {v?.groups.some((g) => g.findings.some((f) => !f.proposal)) ? <RoleNote reason={block} testId="journey-learning-role" /> : null}
+      {!reading && v?.groups.some((g) => g.findings.some((f) => !f.proposal)) ? <RoleNote reason={block} testId="journey-learning-role" /> : null}
       <ActionStatus a={act} testId="journey-learning" />
     </section>
   );
@@ -151,6 +160,7 @@ function Results({ r, brandId, onDone }: { r: ConversionReport; brandId: string;
                     </span>
                   );
                 })}
+                {j.paths.map((p) => <Path key={p.how} p={p} />)}
                 {j.stopped ? <span className="small">Not counting now: {j.stopped}.</span> : <span className="small muted">Counts until {j.expires_on}.</span>}
               </div>
             </li>
@@ -162,17 +172,41 @@ function Results({ r, brandId, onDone }: { r: ConversionReport; brandId: string;
         </p>
       )}
       <Definition r={r} />
-      <UnknownOrigin u={r.unknown} />
+      <UnknownOrigin u={r.unknown} brandId={brandId} />
+      {r.opted_out ? (
+        <p className="small muted" style={{ margin: 0 }} data-testid="journey-opted-out">
+          {count(r.opted_out, "visit")} asked not to be measured in this period. {r.opted_out === 1 ? "It is" : "They are"} in none of the figures.
+        </p>
+      ) : null}
       {r.sources.map((s) => (
         <p key={s.source} className="small" style={{ margin: 0, overflowWrap: "anywhere" }} data-testid="journey-source">
           Source {s.source} ({s.provider}): {s.key_present ? "its key is set on this server." : `this server has no key named ${s.key_ref}, so nothing is accepted from it.`}
         </p>
       ))}
-      <div className="btn-row">
-        <Link className="btn btn-sm" href="/policy">Register a page, source or journey</Link>
-      </div>
-      <RecordEvent r={r} brandId={brandId} onDone={onDone} />
+      <OwnRecordsOnly>
+        <div className="btn-row">
+          <Link className="btn btn-sm" href="/policy">Register a page, source or journey</Link>
+        </div>
+        <RecordEvent r={r} brandId={brandId} onDone={onDone} />
+      </OwnRecordsOnly>
     </>
+  );
+}
+
+/** Which registered pages visits opened next, as sums. What few visits did is not listed, so that nobody can be followed. */
+function Path({ p }: { p: ConversionReport["journeys"][number]["paths"][number] }) {
+  const plain = (u: string) => u.replace(/^https:\/\//, "");
+  return (
+    <details data-testid="journey-path" data-how={p.how}>
+      <summary className="small">{HOW[p.how].title}: {count(p.visits, "visit")} went on to another page</summary>
+      <div className="stack" style={{ gap: 4, marginTop: "0.4rem" }}>
+        {p.pages.map((x) => <span key={x.page} className="small" data-testid="journey-path-page">{plain(x.page)}: {count(x.visits, "visit")}</span>)}
+        {p.moves.map((x) => <span key={`${x.came_from} ${x.page}`} className="small muted" data-testid="journey-path-move">{plain(x.came_from)} → {plain(x.page)}: {count(x.visits, "visit")}</span>)}
+        <span className="small muted">
+          {p.rare ? `${count(p.rare, "page")} opened by fewer than 5 visits ${p.rare === 1 ? "is" : "are"} not listed. ` : ""}Only registered pages of one visit are counted. Whether somebody came back is not known.
+        </span>
+      </div>
+    </details>
   );
 }
 
@@ -186,7 +220,8 @@ function Definition({ r }: { r: ConversionReport }) {
 }
 
 /** Results whose piece nobody knows: named as such, and in no other figure. */
-function UnknownOrigin({ u }: { u: ConversionReport["unknown"] }) {
+function UnknownOrigin({ u, brandId }: { u: ConversionReport["unknown"]; brandId: string }) {
+  const o = useOrigins(brandId);
   const all = u.reported + u.by_hand + u.taken_back;
   if (!all) return null;
   return (
@@ -199,12 +234,16 @@ function UnknownOrigin({ u }: { u: ConversionReport["unknown"] }) {
           Nobody knows which piece these came from. They count for no piece and are in none of the figures above. {u.reported} reported by a website, {u.by_hand} recorded by a person.
         </p>
         {u.items.map((i) => (
-          <span key={i.result_id} className="small" data-testid="journey-unknown-row">
-            {formatUtc(i.occurred_at)} · {i.recorded_via === "person" ? i.evidence_ref : i.source}
-            {i.reported_as ? ` · reported as “${i.reported_as}”` : ""}
-            {i.taken_back ? " · taken back" : ""}
-          </span>
+          <div key={i.result_id} className="stack" style={{ gap: 4 }} data-testid="journey-unknown-row">
+            <span className="small">
+              {formatUtc(i.occurred_at)} · {i.recorded_via === "person" ? i.evidence_ref : i.source}
+              {i.reported_as ? ` · reported as “${i.reported_as}”` : ""}
+              {i.taken_back ? " · taken back" : ""}
+            </span>
+            {i.taken_back ? null : <OriginOf o={o} result={i.result_id} at={i.occurred_at} brandId={brandId} />}
+          </div>
         ))}
+        <FoundLater o={o} />
         {all > u.items.length ? <span className="small muted">The newest {u.items.length} are listed.</span> : null}
       </div>
     </details>
@@ -235,7 +274,7 @@ function RecordEvent({ r, brandId, onDone }: { r: ConversionReport; brandId: str
           { brand_id: brandId, journey: lost ? null : journey, visit: lost ? null : (prior?.visit ?? visit), kind, occurred_at: new Date(f.at).toISOString(), evidence_ref: f.evidence.trim(), reverses: kind === "reversal" ? prior!.event_id : null, definition: kind === "qualified" ? rule!.definition : null },
           intentKey("conversion"),
         );
-        return got.duplicate ? "This event was already recorded. Nothing was counted twice." : got.origin === "unknown" ? "Recorded with an unknown origin. It counts for no piece." : "Recorded and counted once.";
+        return kind === "opt_out" ? "Stored. This visit is in no figure any more, and nothing new of it is accepted." : got.duplicate ? "This event was already recorded. Nothing was counted twice." : got.origin === "unknown" ? "Recorded with an unknown origin. It counts for no piece." : "Recorded and counted once.";
       })
       .then((ok) => {
         if (!ok) return;
@@ -270,7 +309,7 @@ function RecordEvent({ r, brandId, onDone }: { r: ConversionReport; brandId: str
         </label>
         {first ? null : visits.length ? (
           <label className="field">
-            <span>{kind === "reversal" ? "Which result" : "After which click"}</span>
+            <span>{kind === "reversal" ? "Which result" : kind === "opt_out" ? "Which visit" : "After which click"}</span>
             <select className="select" value={f.before} onChange={(e) => setF({ ...f, before: e.target.value })} data-testid="journey-record-before">
               <option value="">Choose one</option>
               {visits.map((v) => <option key={v.event_id} value={v.event_id}>{formatUtc(v.occurred_at)} · {v.evidence_ref}</option>)}

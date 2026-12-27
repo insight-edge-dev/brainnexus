@@ -190,6 +190,7 @@ test.describe("provider readiness and production progress from the API only", ()
     await expect(openai).toHaveAttribute("data-ready", "false");
     await expect(openai.locator('[data-check="credential"]')).toHaveAttribute("data-pass", "true");
     await expect(openai.locator('[data-check="enabled"]')).toHaveAttribute("data-pass", "false");
+    await expect(openai).not.toContainText(/adapter|gateway|circuit|wired/i);
     await expect(openai.locator('[data-check="cap"]')).toHaveAttribute("data-pass", "false");
     await expect(openai.locator('[data-check="real-execution"]')).toHaveAttribute("data-pass", "false");
     await expect(page.getByTestId("readiness-openai-verdict")).toContainText("Not ready (3 blockers)");

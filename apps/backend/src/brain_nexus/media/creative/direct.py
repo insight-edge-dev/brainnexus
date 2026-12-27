@@ -291,7 +291,7 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
         photo = Shot("", "clip" if has.clip else "picture") if has.clip or has.picture else None
         plan = [whole, closer]
         if photo is not None and n >= 3:
-            plan = [replace(photo, head=u.headline, highlight=u.highlight), replace(whole, head=""), closer]
+            plan = [replace(photo, head=u.headline, highlight=u.highlight), whole, closer]
         if n >= 4 or length_s / len(plan) > r.most_s + 1:
             plan.append(replace(photo, kind="detail", look=1) if photo is not None and has.picture else Shot(
                 "", "diagram", graphic=True, look=2))
@@ -311,7 +311,7 @@ def _staged(u: ContentUnit, length_s: float, say: tuple[Say, ...], has: Has, r: 
         if s.graphic:  # built up for most of the time it is seen, then it stands to be read
             part = tuple(round(min(1.0, STARTS_AT + (1 - STARTS_AT) * x / total / BUILT_AT), 4) for x in (done, done + b - a))
             done += b - a
-        said_first = bool(s.head) and (got := _spoken_at(say, s.head)) is not None and got[0] == 0
+        said_first = bool(s.head) and a == 0 and (got := _spoken_at(say, s.head)) is not None and got[0] == 0
         out.append(replace(s, key="abcdefgh"[len(out)], start_s=a, end_s=b, part=part, spoken_head=said_first))
     return tuple(out)
 

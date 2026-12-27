@@ -33,6 +33,7 @@ import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { EmptyState, Notice, StatusBadge } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
+import { useShellStatus } from "../shell/ShellStatus";
 import { ActionStatus, ReasonDialog, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
 import { ScopeTable } from "./ScopeTable";
 import { ChannelProfiles } from "../m45/ChannelProfile";
@@ -46,6 +47,14 @@ const YT_MANAGE = { anyOf: PUBLISH_ROLES.ytManage, what: "Connecting, refreshing
 
 export function ConnectionsTab({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; brandId: string }) {
   const foreign = !!scope.tenantParam;
+  const own = useShellStatus().portal.data?.portal === "client";
+  const reader = !!scope.roles?.length && scope.roles.every((r) => r.startsWith("client_"));
+  const technical = (
+    <>
+      <Capabilities mode={mode} />
+      <WhatsAppPanel mode={mode} scope={scope} brandId={brandId} />
+    </>
+  );
   return (
     <div className="stack" data-testid="ws-connections">
       {foreign ? (
@@ -59,8 +68,12 @@ export function ConnectionsTab({ mode, scope, brandId }: { mode: ApiMode; scope:
         <YouTubeConnections mode={mode} scope={scope} brandId={brandId} />
       )}
       {foreign || scope.roles?.some((r) => r.startsWith("client_")) ? null : <ChannelProfiles mode={mode} brandId={brandId} />}
-      {foreign ? null : <Capabilities mode={mode} />}
-      {foreign ? null : <WhatsAppPanel mode={mode} scope={scope} brandId={brandId} />}
+      {foreign || reader ? null : own ? (
+        <details className="card fold" data-testid="ws-connections-more">
+          <summary>What each platform can do, and WhatsApp test accounts</summary>
+          <div className="card-body stack">{technical}</div>
+        </details>
+      ) : technical}
     </div>
   );
 }
@@ -329,7 +342,7 @@ function Capabilities({ mode }: { mode: ApiMode }) {
       <div className="card-head">
         <div>
           <h2 id="caps-h">Platform capabilities</h2>
-          <p>What each publishing adapter declares. Disabled platforms are refused before any adapter is used.</p>
+          <p>What each connection can do. A platform that is switched off is refused before anything is sent.</p>
         </div>
       </div>
       <div className="card-body stack">
