@@ -4,8 +4,10 @@ of real orders, W31 its plan, payments and documents, W32 its separation. Throwa
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +16,7 @@ from sqlalchemy import text
 from brain_nexus.app import create_app
 from brain_nexus.connectors.provider_types import ErrorKind, ProviderError
 from brain_nexus.core.authz import DevTokenAuthenticator, Principal
+from brain_nexus.core.clients import ClientError, ClientStore
 from brain_nexus.core.commercial import commercial_records as cr
 from brain_nexus.core.commercial import invoices, wallet
 from brain_nexus.core.commercial import work_credits as wc
@@ -80,6 +83,41 @@ def test_the_plan_run_reads_the_records_and_takes_no_typed_figure(db, api, price
     # a client without a subscription: nothing is known, nothing is called good
     other = post(api, W31, who="k")
     assert "the client has no subscription" in json.dumps(other["steps"][0]["findings"]) and A not in json.dumps(other)
+
+
+def test_a_refusal_at_a_limit_is_counted_and_nothing_else_of_it_stays(db, settings, priced, admin_engine):  # noqa: F811
+    def said() -> str:
+        return next(c["text"] for c in cr.read_w31(db, settings, A, ONE)["recorded"] if c["what"] == "refused at a limit")
+
+    def limit(n: int | None) -> int | None:
+        with admin_engine.begin() as c:
+            old = c.execute(text("SELECT max_brands FROM client_entitlements WHERE tenant_id=:t"), {"t": A}).scalar_one()
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            c.execute(text("UPDATE client_entitlements SET max_brands=:n WHERE tenant_id=:t"), {"t": A, "n": n})
+        return old
+
+    store, brand = ClientStore(db, settings), f"m45r-{uuid.uuid4().hex[:8]}"
+    assert said().startswith("nothing was refused")
+    before = limit(0)
+    try:
+        for _ in range(2):
+            with pytest.raises(ClientError) as e:
+                store.add_brand(BOSS, A, {"brand_id": brand, "name": "One too many"})
+            assert (e.value.code, e.value.details) == ("LIMIT_EXCEEDED", {"max_brands": 0})
+        with pytest.raises(ClientError):  # any other refusal is not counted
+            store.brand(BOSS, A, brand)
+        assert said().startswith("2 times since")
+        with admin_engine.connect() as c:
+            assert c.execute(text("SELECT count(*) FROM brands WHERE brand_id=:b"), {"b": brand}).scalar_one() == 0
+            got = c.execute(text("SELECT event->'envelope'->>'actor_id', event->'envelope'->>'status', event->'detail' FROM audit_log WHERE tenant_id=:t AND"
+                                 " event->'envelope'->>'event_type'='plan.limit_refused' ORDER BY chain_index DESC LIMIT 1"), {"t": A}).one()
+        assert tuple(got) == (BOSS.actor_id, "rejected", {"limit": "max_brands"})
+        assert plan(db, settings)["refused at a limit"] == "GOOD"
+    finally:
+        limit(before)
+    # the other two limits stand behind the same guard, around their transaction and not inside it
+    for path, name in (("publishing/accounts.py", "max_accounts"), ("workflows/automation/store.py", "max_automations")):
+        assert re.search(rf'with limit_refusals\.noted\([^)]*"{name}"\), self\.db\.scoped\(', (Path(cr.__file__).parents[2] / path).read_text(encoding="utf-8")), path
 
 
 def test_work_after_a_stop_is_urgent(db, settings, api, fresh, priced, admin_engine):  # noqa: F811
