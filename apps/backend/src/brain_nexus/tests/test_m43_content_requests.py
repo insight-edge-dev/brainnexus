@@ -130,6 +130,28 @@ def test_declined_and_cancelled_requests_are_final(api, admin_engine):
         conn.execute(text("UPDATE client_content_requests SET decision_note = 'changed' WHERE request_id = :r"), {"r": a})
 
 
+def test_without_a_worker_the_piece_is_named_while_the_acceptance_still_makes_it(api, monkeypatch):
+    """Mission 45: nobody polls for work here, so the request itself makes the piece; whoever looks meanwhile finds it."""
+    from brain_nexus.agents.central_brain.production_b9c import ProductionCoordinator
+
+    c, seen, execute = api, {}, ProductionCoordinator._execute
+    rid = ok(ask(c, topic="How a trading journal helps"), 201)["request_id"]
+
+    def look(self, *a, **kw):
+        for who in ("editor", "asker"):
+            seen[who] = next(x for x in ok(c.get(URL, headers=h(who)))["items"] if x["request_id"] == rid)
+        seen["life"] = ok(c.get(f"/sandbox/v1/content/lifecycle/rq-{rid}", headers=h("asker")))
+        return execute(self, *a, **kw)
+
+    monkeypatch.setattr(ProductionCoordinator, "_execute", look)
+    v = ok(c.post(f"{URL}/{rid}/accept", headers=h("editor")))
+    for who in ("editor", "asker"):
+        during = seen[who]
+        assert (during["state"], during["starting"], during["can_accept"]) == ("SUBMITTED", True, False)  # not stored as accepted yet
+        assert during["content_id"] == v["content_id"] and during["content_status"] and during["decided_by"] is None
+    assert seen["life"]["content_id"] == v["content_id"] and v["state"] == "ACCEPTED"
+
+
 def test_an_accepted_request_is_one_production_run_and_shows_its_status(api, admin_engine):
     c = api
     rid = ok(ask(c, wanted_by=(date.today() + timedelta(days=410)).isoformat()), 201)["request_id"]

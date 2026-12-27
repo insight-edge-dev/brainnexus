@@ -280,7 +280,7 @@ def order(db: Any, settings: Any, principal: Any, o: Offer, *, most: int, gatewa
         it.status, it.asset_sha256 = "READY", job["asset_sha256"]
         gen.link(db, t, b, it, **origin)
         mj.register_outputs(db, st, t, b, [it.asset_sha256], actor_id=principal.actor_id, actor_human=True,
-                            roles={it.asset_sha256: gen.ASSET_ROLE["presenter"]})
+                            roles={it.asset_sha256: gen.ASSET_ROLE["presenter"]}, run=origin.get("execution_id"))
     return {"asset_sha256": it.asset_sha256, "ordered": not r.get("duplicate")}
 
 

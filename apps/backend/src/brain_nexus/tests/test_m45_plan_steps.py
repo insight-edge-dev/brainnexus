@@ -90,6 +90,11 @@ def test_a_step_needs_a_goal_a_person_of_the_team_a_day_and_a_number(c):
 
 def test_a_step_outside_the_days_of_the_version_is_not_sent_for_approval(c):
     v = ok(c.put(f"{URL}/draft", headers=H("writer"), json={"brand_id": ONE, "valid_to": day(10), "strategy": {**PLAN, "steps": [step("Too late", 11)]}}))
+    e = c.post(f"{URL}/{v['strategy_id']}/submit", headers=H("writer"), json={"brand_id": ONE})
+    no(e, 409, "STRATEGY_INCOMPLETE")  # a goal nobody works for and assumptions nobody wrote: no person is asked to approve that
+    assert e.json()["details"]["gaps"] == [f"Nobody does anything for the goal \u201c{GOALS[1]}\u201d yet.", "Nobody has written what the plan assumes."]
+    v = ok(c.put(f"{URL}/draft", headers=H("writer"), json={"brand_id": ONE, "valid_to": day(10), "strategy": {
+        **PLAN, "steps": [step("Too late", 11), step("Answer the questions", 5, goal=GOALS[1])], "assumptions": ["None."]}}))
     no(c.post(f"{URL}/{v['strategy_id']}/submit", headers=H("writer"), json={"brand_id": ONE}), 409, "STEP_OUTSIDE")
     assert view(c)["versions"][0]["status"] == "DRAFT"
 
@@ -108,8 +113,28 @@ def test_the_approved_steps_have_an_owner_a_goal_and_an_approval_and_a_stop_stan
     assert {x["actor_id"] for x in view(c)["team"]} >= {f"{A}-writer", f"{A}-helper"}
 
 
+def test_which_titles_are_one_piece_of_work():
+    from brain_nexus.core.content_strategy import same_work
+
+    assert same_work("Answer the questions", "Answer questions daily") and same_work("Film the first loaf of bread", "Film the first bread loaf")
+    for a, b in (("Post the weekly offer", "Post the weekly recipe"), ("Film the first loaf", "Film the second loaf"), ("Write the newsletter", "Send the newsletter")):
+        assert not same_work(a, b), (a, b)
+
+
+def test_two_people_with_the_same_work_are_named_and_one_of_them_does_it(c):
+    approve(c, TWO, steps=[step("Film the first loaf of bread", 20), step("Film the first bread loaf", 40, "helper"), step("Answer the questions", 60, "helper", GOALS[1])],
+            assumptions=["None."])
+    got = {x["title"]: x["conflicts"] for x in view(c, TWO)["next_steps"]}
+    assert "same work as \u201cFilm the first bread loaf\u201d of Helper" in got["Film the first loaf of bread"][0]["text"]
+    assert "of Writer" in got["Film the first bread loaf"][0]["text"] and got["Answer the questions"] == []
+    approve(c, TWO, steps=[step("Film the first loaf of bread", 20), step("Film the first bread loaf", 40), step("Answer the questions", 60, "helper", GOALS[1])],
+            assumptions=["None."])  # one person does both: nothing to settle
+    assert not any(x["conflicts"] for x in view(c, TWO)["next_steps"])
+
+
 def test_a_person_with_too_much_in_one_week_and_one_who_left_are_named(c):
-    approve(c, steps=[step("One", 1), step("Two", 3), step("Three", 6), step("Four", 40), step("Five", 2, "helper")])
+    approve(c, steps=[step("One", 1), step("Two", 3), step("Three", 6), step("Four", 40, goal=GOALS[1]), step("Five", 2, "helper")],
+            assumptions=["None."])
     got = {x["title"]: x["conflicts"] for x in view(c)["next_steps"]}
     assert {k for k, v in got.items() if v} == {"One", "Two", "Three"} and "One; Two; Three" in got["Two"][0]["evidence"]
     m = ok(c.get(f"/sandbox/v1/clients/{A}/team/{A}-helper/access", headers=H("admin")))
@@ -119,11 +144,11 @@ def test_a_person_with_too_much_in_one_week_and_one_who_left_are_named(c):
 
 
 def test_the_platform_sees_one_order_over_all_clients_and_a_client_only_its_own(c):
-    approve(c, TWO, steps=[step("Before all others", 0)], assumptions=["None."])
+    approve(c, TWO, steps=[step("Before all others", 0), step("Answer the questions", 50, goal=GOALS[1])], assumptions=["None."])
     r = ok(c.get("/sandbox/v1/platform/priorities", headers=H("padmin")))
-    mine = [x for x in r["items"] if x["tenant_id"] == A]
+    mine = [x for x in r["items"] if x["tenant_id"] == A and x["kind"] == "step"]
     assert mine[0]["title"] == "Before all others" and [x["due"] for x in mine] == sorted(x["due"] for x in mine)
-    assert all(x["owner"] and x["goal"] and x["client_name"] and x["brand_name"] and x["approved_by"] for x in r["items"]) and r["brands_without_steps"] >= 2
+    assert all(x["owner"] and x["goal"] and x["client_name"] and x["brand_name"] and x["approved_by"] for x in mine) and r["brands_without_steps"] >= 2
     for who in ("admin", "writer", f"{B}:admin"):
         assert c.get("/sandbox/v1/platform/priorities", headers=H(who)).status_code == 403
     assert c.get(URL, headers=H(f"{B}:admin"), params={"brand_id": ONE}).status_code == 403

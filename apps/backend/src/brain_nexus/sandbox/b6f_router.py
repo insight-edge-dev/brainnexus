@@ -4,8 +4,9 @@
 |---|---|
 | ``/sandbox/v1/seo-diagnostics`` | W13 organic SEO diagnostics (analysis only; website scope HOLD) |
 | ``/sandbox/v1/journeys`` | W15 audience journey and CTA (preparation only; step 6 prepare-only) |
-| ``/sandbox/v1/subscriptions`` | W31 subscription & entitlements (sandbox calculation; inputs PENDING_OWNER) |
-| ``/sandbox/v1/tenancy`` | W32 multi-tenant self-service (isolation, onboarding, privacy evidence) |
+| ``/sandbox/v1/subscriptions`` | W31 subscription & entitlements (sandbox calculation; inputs PENDING_OWNER); with ``from_records``
+  (Mission 45) the plan, payments and documents of the client as they are stored |
+| ``/sandbox/v1/tenancy`` | W32 multi-tenant self-service (isolation, onboarding, privacy evidence); ``from_records`` likewise |
 | ``/sandbox/v1/monitoring`` | W33 multiverse monitoring (cockpit, views, optimization proposals); with ``from_records``
   (Mission 45) the server reads everything from the stored records of the brand |
 | ``/sandbox/v1/certification`` | W34 final engineering certification (checklists; T19/T47/T50/T51/T48 PENDING) |
@@ -41,8 +42,10 @@ from brain_nexus.agents.central_brain.b6f_params import (
 )
 from brain_nexus.core import engine_change, monitoring_records
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.commercial import commercial_records
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
+READ = {"W33": monitoring_records.read, **commercial_records.READ}
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 
 
@@ -88,6 +91,7 @@ class B6FStepSummary(BaseModel):
     status: str
     findings: list[str] = []
     holds: list[str] = []
+    checks: list[str] = Field(default=[], description="what the server read from the records and found good (W31 and W32 from_records)")
 
 
 class B6FRunResult(BaseModel):
@@ -126,7 +130,8 @@ def run_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, 
     res, fail = view.get("result") or {}, view.get("failure") or {}
     wf = view.get("spec_workflow_id") or ((view.get("objective") or {}).get("b6f") or {}).get("workflow")
     steps = [{"step": o.get("step"), "capability_id": o.get("capability_id"), "status": o.get("status"),
-              "findings": list(o.get("findings") or [])[:20], "holds": list(o.get("holds") or [])}
+              "findings": list(o.get("findings") or [])[:20], "holds": list(o.get("holds") or []),
+              "checks": [f"{r['what']}: {r['text']}" for r in o.get("rows") or [] if r.get("state") == "GOOD" and "what" in r]}
              for o in res.get("steps") or []]
     return {"execution_id": view["execution_id"], "status": view["status"],
             "spec_workflow_id": view.get("spec_workflow_id"), "workflow": wf, "approval_id": view.get("approval_id"),
@@ -135,7 +140,7 @@ def run_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, 
             "approval_level": res.get("approval_level"), "payload": res.get("payload"), "steps": steps,
             "holds": list(res.get("holds") or []), "gates_pending": list(res.get("gates_pending") or []),
             "created_at": view.get("created_at"), "acceptance_evidence": False, "applied": False,
-            "engine_change": (res.get("engine_change") or {}).get("text"), "published": False, "from_records": bool((((view.get("objective") or {}).get("b6f") or {}).get("w33") or {}).get("from_records")),
+            "engine_change": (res.get("engine_change") or {}).get("text"), "published": False, "from_records": bool((((view.get("objective") or {}).get("b6f") or {}).get(INPUT_FIELD.get(wf or "", "")) or {}).get("from_records")),
             "synthetic": True}
 
 
@@ -167,7 +172,7 @@ def _build(svc: SandboxService, prefix: str, workflow: str, body_model: Any) -> 
         if data.get("from_records"):
             if body.model_fields_set - {"brand_id", "note", "from_records"}:
                 raise SandboxError(422, "VALIDATION_FAILED", "from_records reads everything itself: send nothing else")
-            data |= monitoring_records.read(svc.db, svc.settings, p.scope.tenant_id, b)
+            data |= READ[workflow](svc.db, svc.settings, p.scope.tenant_id, b)
         try:
             params = B6FParams.model_validate({"workflow": workflow, "note": body.note, INPUT_FIELD[workflow]: data})
         except ValidationError as e:

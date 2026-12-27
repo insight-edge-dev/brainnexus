@@ -9,6 +9,7 @@ import type {
   ApprovalList,
   ContentItemDetail,
   ContentRequestList,
+  ContentRequestLine,
   ContentRequestOut,
   ContextResponse,
 } from "../../contracts/generated";
@@ -23,6 +24,7 @@ import { whoCan } from "../../lib/who-decides";
 import { decisionHref } from "../../lib/work-client";
 import { contentApi, contentHref, contentMediaUrl } from "../../lib/content-client";
 import { executionHref } from "../../lib/executions-client";
+import { STAND_IN } from "../../lib/studio-words";
 import { SectionGate } from "../m41/common";
 import { PreviewPanel } from "../m41/ContentDetailView";
 import { MediaBadge } from "../m44/MediaBadge";
@@ -184,7 +186,31 @@ function blockReason(item: ApiApproval): string | null {
   return null;
 }
 
-function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiApproval; request: ContentRequestOut | null; onClose: () => void; roles: string[] | null; onChanged: () => void }) {
+/** The text of an order of the Content Studio: read when it is opened, because the list has no texts. */
+function StudioDraft({ requestId }: { requestId: string }) {
+  const load = useCallback(() => sandboxApi.contentRequest(requestId), [requestId]);
+  const one = useSandbox<ContentRequestOut>("connected-sandbox", load);
+  return (
+    <SectionGate state={one.state} retry={one.retry} what="the text" testId="approval-draft-state" rows={1}>
+      {(r) => (
+        <div>
+          <div className="field-label" style={{ marginBottom: "0.4rem" }}>The stand-in text</div>
+          <p className="small muted" style={{ marginBottom: "0.4rem" }}>
+            {platformLabel(r.platform)} · {humanize(r.format)}. {STAND_IN}
+          </p>
+          <div className="draft" data-testid="approval-draft">{r.draft ?? "No text was made."}</div>
+          {isCreativeMedia(r.media) && (
+            <div className="mt-1">
+              <CreativePackage media={r.media} />
+            </div>
+          )}
+        </div>
+      )}
+    </SectionGate>
+  );
+}
+
+function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiApproval; request: ContentRequestLine | null; onClose: () => void; roles: string[] | null; onChanged: () => void }) {
   const { category } = parseSubject(item.title);
   const title = titleOf(item);
   const about = item.about;
@@ -260,18 +286,7 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
         </details>
         <SignoffPanel key={`${item.approval_id}-${item.decision}-${item.content_version ?? ""}`} approvalId={item.approval_id} roles={roles} revision={revision} onChanged={onChanged} />
         {request ? (
-          <div>
-            <div className="field-label" style={{ marginBottom: "0.4rem" }}>Content preview</div>
-            <p className="small muted" style={{ marginBottom: "0.4rem" }}>
-              {platformLabel(request.platform)} · {humanize(request.format)} · request {shortId(request.request_id)}
-            </p>
-            <div className="draft" data-testid="approval-draft">{request.draft ?? "(no draft text)"}</div>
-            {isCreativeMedia(request.media) && (
-              <div className="mt-1">
-                <CreativePackage media={request.media} />
-              </div>
-            )}
-          </div>
+          <StudioDraft key={request.request_id} requestId={request.request_id} />
         ) : about?.words ? (
           <div>
             <div className="field-label" style={{ marginBottom: "0.4rem" }}>The words</div>
@@ -367,8 +382,8 @@ function ConnectedApprovals() {
 
   const items = approvals.state.data.items;
   const deciding = approvals.state.data.deciding;
-  const byApproval = new Map<string, ContentRequestOut>();
-  for (const r of requests.state.data?.items ?? []) if (r.approval?.approval_id) byApproval.set(r.approval.approval_id, r);
+  const byApproval = new Map<string, ContentRequestLine>();
+  for (const r of requests.state.data?.items ?? []) if (r.approval_id) byApproval.set(r.approval_id, r);
   const c = approvals.state.data.counts;
   const counts: Record<Tab, number> | null = c ? { all: c.pending + c.approved + c.rejected + c.revoked, PENDING: c.pending, GO: c.approved, REJECTED: c.rejected, REVOKED: c.revoked } : null;
   // a backend that does not filter yet still shows only what was asked for

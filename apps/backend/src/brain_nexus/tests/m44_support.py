@@ -20,7 +20,7 @@ CONTENT = ("content_passport_approvals", "content_passports", "content_relations
 
 GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "guardian_receivers",
             "guardian_incident_events", "guardian_incidents", "guardian_balances", "guardian_destination_checks", "guardian_asset_blocks", "guardian_asset_events", "guardian_assets", "guardian_measurements",
-            "guardian_alert_events", "guardian_alerts")  # Mission 45
+            "guardian_alert_events", "guardian_alerts", "provider_plan_waits", "provider_plan_records")  # Mission 45
 PLANS = ("prompt_trial_pieces", "prompt_trial_events", "prompt_trials", "prompt_model_tests", "brand_planning_decisions", "brand_planning_entries")  # Mission 45, 0088
 RELEASES = ("release_events", "release_decisions", "release_records")
 
@@ -111,6 +111,8 @@ def drop_publishing_facts(c) -> None:
     if c.execute(text("SELECT to_regclass('unknown_results')")).scalar() is None:
         return
     c.execute(text("DELETE FROM unknown_results"))
+    if c.execute(text("SELECT to_regclass('visit_opt_outs')")).scalar():  # 0098
+        c.execute(text("DELETE FROM visit_opt_outs"))
     c.execute(text(f"DELETE FROM {_visit_events(c)} WHERE kind = 'qualified'"))
     c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin'))"))
     c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin')"))
@@ -148,7 +150,7 @@ def drop_m44_rows(engine) -> None:
                 c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))
-        for t in ("channel_profiles", "channel_format_settings", "work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
+        for t in ("media_asset_scopes", "channel_profiles", "channel_format_settings", "work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
                   *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", *PLANS, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))

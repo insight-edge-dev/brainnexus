@@ -409,6 +409,14 @@ def _delivery(ctx: Any, p: dict[str, Any], internal: dict[str, Any]) -> tuple[di
     from brain_nexus.media.render import delivery
 
     _read(ctx, p["asset_sha256"])
+    if p.get("cut"):
+        from brain_nexus.media.creative import film_cut
+
+        try:
+            made = film_cut.render(ctx, film_cut.Cut.model_validate(p["cut"]))
+        except film_cut.CutRefused as e:
+            raise JobFailure("INPUT_INVALID", str(e)) from e
+        return {"kind": "film_cut", **made}, made["files"]["video"]
     res = delivery.transcode_delivery(ctx, asset_sha256=p["asset_sha256"], profile_id=p.get("profile_id"))
     if res["status"] not in ("RENDERED", "RENDERED_WITH_ISSUES"):
         code = {"RENDERER_UNAVAILABLE": "RENDERER_UNAVAILABLE", "INPUT_INVALID": "INPUT_INVALID"}.get(res["status"],

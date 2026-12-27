@@ -15,7 +15,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { FormErrors, newKey } from "../forms/shared";
 import { ActionStatus, ConnectedOnly, ReasonDialog, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
 import { NoBrandInScope, ToneBadge } from "../m41ld/common";
-import { AssumptionsField, PlanSteps, StepsField } from "../m45/PlanSteps";
+import { AssumptionsField, PlanSteps, PrioritiesCard, StepsField } from "../m45/PlanSteps";
 import { EmptyState, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
@@ -45,6 +45,7 @@ function Connected({ mode }: { mode: ApiMode }) {
         <>
           <Header />
           <ScopeBar scope={scope} testId="strategy-scope" />
+          {scope.tenantId ? <div className="mt-2 mb-2"><PrioritiesCard key={scope.tenantId} mode={mode} own={{ tenant: tenantParam }} /></div> : null}
           {!brand ? (
             <NoBrandInScope scope={scope} testId="strategy-no-brand">
               A content strategy belongs to a brand. Add a brand in the workspace first.

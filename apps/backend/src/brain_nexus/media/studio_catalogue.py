@@ -32,6 +32,7 @@ from brain_nexus.config.environment import REPO_ROOT, ROOT_ENV_FILE, parse_env_f
 from brain_nexus.connectors import catalogue_client as cc
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, claim, operator_tenant, require_platform_admin, row
+from brain_nexus.core.guardian import plans
 from brain_nexus.core.taxonomy import audit_event
 from brain_nexus.media.video_tasks import MOCK_AVATAR, MOCK_VOICE
 
@@ -519,6 +520,9 @@ class Reader:
     def _store_credits(self, client: cc.CatalogueClient, actor: str) -> bool:
         """Ask for the credits of the account and keep the answer. False: the answer does not name them."""
         at, plan = datetime.now(timezone.utc), client.plan()  # the moment before the question: later use is counted by us
+        with self.db.scoped(operator_tenant()) as conn:
+            claim(conn, operator_tenant(), platform=True)
+            plans.seen(conn, "elevenlabs", plan.plan, actor)  # Mission 45 (V4C08): another plan makes its orders wait
         if plan.used is None or plan.allowed is None:
             return False
         with self.db.scoped(operator_tenant()) as conn:

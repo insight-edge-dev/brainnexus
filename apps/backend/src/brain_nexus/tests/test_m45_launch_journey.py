@@ -22,7 +22,7 @@ from brain_nexus.app import create_app
 from brain_nexus.core.authz import DevTokenAuthenticator
 from brain_nexus.media.creative import render as R
 from brain_nexus.tests import m41ld_support as S
-from brain_nexus.tests.test_m45_content_journey import FRONTEND, _port, _until, pages  # noqa: F401 - fixture
+from brain_nexus.tests.test_m45_content_journey import FRONTEND, _answers, _port, _until, built  # noqa: F401 - fixture
 
 pytestmark = [
     pytest.mark.skipif(not (os.environ.get("CI") or os.environ.get("BN_BROWSER_JOURNEY") == "1"),
@@ -32,7 +32,28 @@ pytestmark = [
 WIDTHS = (1440, 390)
 
 
-def test_a_new_client_goes_from_the_first_step_to_the_last(db, settings, admin_engine, as_in_production, pages):  # noqa: F811
+@pytest.fixture
+def pages(tmp_path, built):  # noqa: F811
+    """``start(environment)`` serves the built pages and gives their address."""
+    procs = []
+
+    def start(**more: str) -> str:
+        port = _port()
+        with (tmp_path / "pages.log").open("wb") as log:
+            procs.append(subprocess.Popen([shutil.which("node"), str(FRONTEND / "node_modules" / "next" / "dist" / "bin" / "next"), "start",
+                                           "-H", "127.0.0.1", "-p", str(port)], cwd=FRONTEND, env={**built, **more}, stdout=log,
+                                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL))
+        url = f"http://127.0.0.1:{port}"
+        _until(lambda: _answers(url), "the page server", 90)
+        return url
+
+    yield start
+    for p in procs:
+        p.terminate()
+        p.wait(20)
+
+
+def test_a_new_client_goes_from_the_first_step_to_the_last(db, settings, admin_engine, as_in_production, pages):
     w = S.world("m45new", len(WIDTHS))
     app = create_app(settings=settings, db=db, authn=DevTokenAuthenticator(w.table))
     c, who = TestClient(app), {}

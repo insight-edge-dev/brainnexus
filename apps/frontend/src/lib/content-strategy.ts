@@ -15,6 +15,7 @@ export const strategyApi = {
   decide: (w: Where, id: string, approve: boolean, note: string | null, key: string) => sandboxPost<StrategyVersion>(at(id, "decision"), { ...w, approve, note }, key),
   withdraw: (w: Where, id: string, key: string) => sandboxPost<StrategyVersion>(at(id, "withdraw"), w, key),
   priorities: () => sandboxGet<Priorities>("platform/priorities"),
+  ownPriorities: (tenant: string | null) => sandboxGet<Priorities>(`content-strategy/priorities${qs({ tenant_id: tenant })}`),
   all: () => sandboxGet<StrategyRows>("platform/content-strategies"),
   release: () => sandboxGet<ReleaseState>("platform/release"),
   records: (contract: string, tenant: string) => sandboxGet<ContractRecords>(`contract-records/${encodeURIComponent(contract)}${qs({ tenant_id: tenant, limit: 10 })}`),

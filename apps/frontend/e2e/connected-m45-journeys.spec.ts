@@ -25,6 +25,7 @@ const REPORT = {
     { definition: "def-2", label: "Read the page", meaning: "Open for one minute.", recorded_at: T, in_force: true },
     { definition: "def-1", label: "Opened the page", meaning: "Open for ten seconds.", recorded_at: "2026-12-01T09:00:00.000Z", in_force: false },
   ],
+  opted_out: 1,
   unknown: {
     reported: 1, by_hand: 1, taken_back: 1,
     items: [
@@ -92,6 +93,25 @@ test("by hand: a result belongs to a click that is still open; a person never ty
   await page.getByTestId("journey-record-go").click();
   await expect(page.getByTestId("journey-record-done")).toContainText("Recorded and counted once.");
   expect(posts(log.calls, "conversions/events")[0].body).toMatchObject({ journey: "course", visit: "visit-one", kind: "conversion", evidence_ref: "shop export, week 52", reverses: null });
+});
+
+test("a visitor who does not want to be measured: said once, stored by a person for one visit, shown as a number only", async ({ page }) => {
+  const log = await analytics(page, CTX_EDITOR, REPORT, (c) => (c.method === "POST" && c.path === "conversions/events" ? { body: { event_id: "o-1", kind: "opt_out", counted: false, duplicate: false, practice: false, origin: "known" } } : undefined));
+  await expect(page.getByTestId("journey-opted-out")).toHaveText("1 visit asked not to be measured in this period. It is in none of the figures.");
+  await page.getByTestId("journey-record").locator("summary").click();
+  await page.getByTestId("journey-record-kind").selectOption("opt_out");
+  await expect(page.getByTestId("journey-record-before").locator("option")).toHaveCount(3); // both visits, also the one with a result
+  await page.getByTestId("journey-record-at").fill("2026-12-27T10:00");
+  await page.getByTestId("journey-record-evidence").fill("letter of 27 December");
+  await expect(page.getByTestId("journey-record-go")).toBeDisabled(); // not before a visit is chosen
+  await page.getByTestId("journey-record-before").selectOption("e-2");
+  await page.getByTestId("journey-record-go").click();
+  await expect(page.getByTestId("journey-record-done")).toContainText("in no figure any more");
+  expect(posts(log.calls, "conversions/events")[0].body).toMatchObject({ kind: "opt_out", journey: "course", visit: "visit-two", reverses: null, definition: null });
+  if (SHOTS) for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByTestId("journey-results").screenshot({ path: `${SHOTS}/visit-opt-out-${width}.png` });
+  }
 });
 
 test("by hand: a result of unknown origin names no piece, and a qualified visit names its definition", async ({ page }) => {
@@ -423,6 +443,32 @@ test("an invitation to a channel names the channel and its page", async ({ page 
   await row.getByTestId("next-step-save").click();
   await expect(row.getByTestId("next-step-form")).toHaveCount(0);
   expect(posts(log.calls, "registries/next_step/entries")[0].body).toMatchObject({ subject_key: "pr-1", value: { purpose: "follow", account_id: "acc-1", destination: "https://whatsapp.com/channel/fixture" } });
+});
+
+test("reading another client: results, channels and next steps are shown for that client, and nothing there can be changed", async ({ page }) => {
+  const ORIGINS = { brand_id: "fx-brand-1", pieces: [{ job_id: JOB, platform: "whatsapp", title: "Course page (fixture)", went_out_at: "2026-01-01T00:00:00.000Z" }], words: [], found_later: [] };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, conversions: REPORT, "conversions/learning": LEARNING, "next-steps": STEPS, "channel-growth": GROWTH, "result-origins": ORIGINS, "registries/discovery/entries": { items: [LOOK("l-1", {})] }, accounts: { items: [ACCOUNT], total: 1, limit: 100, offset: 0 }, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } });
+  await page.goto("/analytics?tenant=fx-client-a&brand=fx-brand-1");
+  await expect(page.locator('[data-testid=journey-total][data-how="reported"]')).toContainText("12 clicks");
+  for (const id of ["next-steps", "channel-growth", "channel-found", "journey-unknown"]) await page.getByTestId(id).locator("> summary").click();
+  await expect(page.getByTestId("next-step").first()).toBeVisible();
+  await expect(page.getByTestId("audience")).toBeVisible();
+  await expect(page.getByTestId("channel-found-note")).toHaveCount(1);
+  await expect(page.getByTestId("journey-unknown-row").first()).toBeVisible();
+  await expect(page.getByTestId("journey-learning-finding")).toContainText("Stop loss basics");
+  // this account could write for its own client; here there is no form and no button that stores something
+  for (const id of ["journey-record", "journey-learning-propose", "origin-edit", "next-step-edit", "next-step-approve", "audience-edit", "audience-approve", "audience-tired", "channel-found-form", "channel-found-approve"])
+    await expect(page.getByTestId(id), id).toHaveCount(0);
+  for (const path of ["conversions", "conversions/learning", "next-steps", "channel-growth", "result-origins", "registries/discovery/entries"]) {
+    const calls = log.calls.filter((c) => c.path === path);
+    expect(calls.length, path).toBeGreaterThan(0);
+    for (const c of calls) expect([c.method, new URLSearchParams(c.search).get("tenant_id"), new URLSearchParams(c.search).get("brand_id")], path).toEqual(["GET", "fx-client-a", "fx-brand-1"]);
+  }
+  expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `client read at ${width}`).toBeLessThanOrEqual(1);
+  }
 });
 
 test("a read-only account is not offered what each piece asks for", async ({ page }) => {

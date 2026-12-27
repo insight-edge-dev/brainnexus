@@ -140,7 +140,7 @@ def collect_approved(db: Any, store: Any, tenant_id: str, brand_id: str, *, acto
                                                               synthetic=True, recorded_by=actor_id[:120]),
                         label=f"{role} of production run {str(r['execution_id'])[:8]} (SYNTHETIC)")
         mj.register_outputs(db, store, tenant_id, brand_id, [rec.sha256], actor_id=actor_id, actor_human=actor_human,
-                            roles={rec.sha256: role or ""})
+                            roles={rec.sha256: role or ""}, run=str(r["execution_id"]))
         seen.add(sha)
         collected += 1
     missing = sorted({r["sha"] for r in rows if r["sha"] and asset_roles.is_final(asset_roles.clean(r["role"]))} - seen)

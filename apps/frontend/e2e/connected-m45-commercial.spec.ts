@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
-import type { BrandLimitList, ClientsCommercial, ClientsData, CostReport, CostSum, CreditRunResult, CreditWalletOut, GrowthReport, InvoiceList, InvoiceOut, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
+import type { BrandLimitList, ClientsCommercial, ClientsData, CostReport, CostSum, CreditRunResult, CreditWalletOut, GrowthReport, InterfaceKeys, InvoiceList, InvoiceOut, MyData, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { portalMe } from "./fixtures/m41-backend";
 import { MOCK_USAGE_CONTROLS } from "../src/mock/usage";
@@ -519,4 +519,54 @@ test("spending: a client's person never asks for supplier costs and sees none", 
     await expect(page.locator("main")).not.toContainText("$");
   }
   expect(log.calls.filter((c) => c.path.startsWith(P))).toHaveLength(0);
+});
+
+test("your data: a key for another system is shown once and can be withdrawn", async ({ page }) => {
+  const item = (over: Partial<InterfaceKeys["items"][number]> = {}): InterfaceKeys["items"][number] => ({
+    key_id: "k1", name: "Example shop", brand_id: null, brand_name: null, per_minute: 60, state: "works", created_by: "fx-editor", created_at: T, expires_at: LATER, last_used_at: null, revoked_at: null, ...over,
+  });
+  const KEY = `bnk.${CLIENT}.${"x".repeat(43)}`;
+  const mine: MyData = { holds: [], not_reached: [], on_hold: false, requests: [], rules: [], waiting_days: [7, 30] };
+  let now: InterfaceKeys = { on: false, address: "/interface/v1", items: [], brands: [{ brand_id: "fx-brand-a", name: "Fixture brand" }], most: { keys: 5, per_minute: 120, days: 366 } };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": mine, "my-data/support-log": { items: [] } }, (c) => {
+    if (c.path === "my-data/keys/k1/withdraw") now = { ...now, items: [item({ state: "withdrawn", revoked_at: T })] };
+    else if (c.path === "my-data/keys" && c.method === "POST") {
+      if (posts(log.calls, c.path).length === 1) return err(409, "INTERFACE_OFF", "The operator has not switched this on.");
+      now = { ...now, items: [item({ brand_id: "fx-brand-a", brand_name: "Fixture brand" })] };
+      return { status: 201, body: { ...now, key: KEY } };
+    } else if (c.path !== "my-data/keys") return undefined;
+    return { body: now };
+  });
+  await page.goto("/my-data");
+  await expect(page.getByTestId("keys-off")).toContainText("No other system can read anything");
+  await expect(page.getByTestId("key-make")).toHaveCount(0);
+  await expect(page.getByTestId("export-start")).toBeEnabled(); // the rest of the page is as before
+  now = { ...now, on: true };
+  await page.reload();
+  await page.getByTestId("key-make").click();
+  await page.getByTestId("key-dialog-days").fill("400");
+  await page.getByTestId("key-dialog-submit").click();
+  await expect(page.getByTestId("key-dialog-name-wrong")).toBeVisible();
+  await expect(page.getByTestId("key-dialog-days-wrong")).toContainText("1 to 366");
+  expect(posts(log.calls, "my-data/keys")).toHaveLength(0);
+  await page.getByTestId("key-dialog-name").fill("Example shop");
+  await page.getByTestId("key-dialog-days").fill("30");
+  await page.getByTestId("key-dialog-brand").selectOption("fx-brand-a");
+  await page.getByTestId("key-dialog-submit").click();
+  await expect(page.getByTestId("key-dialog-error")).toContainText("not switched this on"); // a refusal is no success
+  await expect(page.getByTestId("key-made")).toHaveCount(0);
+  await page.getByTestId("key-dialog-submit").click();
+  await expect(page.getByTestId("key-text")).toHaveText(KEY);
+  expect(posts(log.calls, "my-data/keys")[1].body).toEqual({ name: "Example shop", brand_id: "fx-brand-a", days: 30, per_minute: 60 });
+  await expect(page.getByTestId("keys-table-row")).toContainText("Only Fixture brand");
+  await sizes(page, "my-data-key");
+  await page.getByTestId("key-kept").click();
+  await expect(page.locator("main")).not.toContainText(KEY);
+  await page.getByTestId("key-withdraw").click();
+  await page.getByTestId("key-end-submit").click();
+  await expect(page.getByTestId("keys-table-row")).toContainText("Withdrawn");
+  await expect(page.getByTestId("key-withdraw")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("keys-table-row")).toContainText("Withdrawn");
+  await expect(page.locator("main")).not.toContainText(KEY);
 });

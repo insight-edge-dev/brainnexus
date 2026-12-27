@@ -40,7 +40,7 @@ def _counted(conn: Connection, tenant: str, brand: str) -> dict[tuple[str, str],
     return {(r["approval_id"], r["how"]): {"clicks": r["clicks"], "results": r["results"]} for r in conn.execute(text(
         "SELECT p.approval_id::text AS approval_id, CASE WHEN e.recorded_via='person' THEN 'by_hand' ELSE 'reported' END AS how,"
         " count(*) FILTER (WHERE e.kind='click') AS clicks, count(*) FILTER (WHERE e.kind='conversion' AND NOT EXISTS (SELECT 1 FROM"
-        " visit_events x WHERE x.takes_back=e.event_id)) AS results FROM visit_events e JOIN registry_entries j ON"
+        " counted_visits x WHERE x.takes_back=e.event_id)) AS results FROM counted_visits e JOIN registry_entries j ON"
         " j.entry_id=e.journey_entry_id JOIN publication_jobs p ON p.tenant_id=e.tenant_id AND p.job_id::text=j.value->>'job_id' WHERE"
         " e.tenant_id=:t AND e.brand_id=:b AND NOT e.synthetic AND p.approval_id IS NOT NULL GROUP BY 1, 2"), {"t": tenant, "b": brand}).mappings()}
 
