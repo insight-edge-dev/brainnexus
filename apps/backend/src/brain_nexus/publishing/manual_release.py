@@ -148,6 +148,7 @@ class ManualRelease:
         dp, req = self._request(p, job, release_id)
         if (why := self.engine.gate.common_refusal(conn, dp, req)):
             refuse(why, {**stop.SENTENCE, destinations.NOT_REGISTERED: "a link of this piece leads to a page that is not registered",
+                         destinations.WRONG_PLACE: "a link of this piece leads to a page approved for other platforms or languages only",
                          destinations.NO_LINKS: destinations.NO_LINKS_TEXT}.get(why, "the publish gate refuses this publication"))
         status = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                               {"t": tenant, "a": job["account_id"]}).scalar()

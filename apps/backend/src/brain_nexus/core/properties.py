@@ -567,6 +567,8 @@ class PropertyStore:
             return {"key": key, "label": label, "ok": bool(ok), "detail": "Ready." if ok else detail}
 
         lost = [a for a in r["approvers"] if not access_grants.still_has_brand(conn, tid, a, r["brand_id"])]
+        names = dict(conn.execute(text("SELECT actor_id, display_name FROM client_team_members WHERE tenant_id=:t AND actor_id = ANY(:a)"),
+                                  {"t": tid, "a": lost}).tuples().all()) if lost else {}
         brand = conn.execute(text("SELECT status FROM brands WHERE brand_id=:b"), {"b": r["brand_id"]}).scalar()
         idn, rights = r["identity"], r["rights"]
         return [
@@ -578,7 +580,8 @@ class PropertyStore:
             item("languages", "Languages and regions", r["languages"] and r["regions"], "Choose at least one language and one region."),
             item("goals", "Goals", r["goals"], "Set at least one goal with a number."),
             item("approvers", "Approvers", r["approvers"] and not lost,
-                 "Choose at least one approver." if not lost else "An approver no longer works for this brand: " + ", ".join(lost)),
+                 "Choose at least one approver." if not lost else "Cannot decide for this brand at the moment: "
+                 + ", ".join(names.get(a) or a for a in lost) + ". Give access to the brand under People and access, or choose somebody else."),
             item("rights", "Rights", rights.get("basis") in RIGHTS_BASIS[:3], "Say whose material this property uses."),
             item("functions", "Functions", any(v is True for v in r["switches"].values()), "Choose at least one function."),
             *self._function_checks(conn, tid, r)]

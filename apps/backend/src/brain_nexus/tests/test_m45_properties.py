@@ -552,9 +552,15 @@ def test_0067_down_and_up_and_a_refusal_while_records_exist(c, world, admin_engi
     from brain_nexus.infra import bootstrap
     from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
+    request.getfixturevalue("downgradable")  # without the rows of other files: here one record of this migration has to be what stops it
+    with admin_engine.begin() as conn:
+        conn.execute(text("INSERT INTO property_events (tenant_id, brand_id, property_id, event, actor_id, version) SELECT tenant_id, brand_id, property_id,"
+                          " 'm45-0067', 'test', 1 FROM properties LIMIT 1"))
     with pytest.raises(RuntimeError, match="downgrade refused"):
         _alembic("downgrade", "0067_brand_access-1")
-    request.getfixturevalue("downgradable")
+    with admin_engine.begin() as conn:
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        assert conn.execute(text("DELETE FROM property_events WHERE event = 'm45-0067'")).rowcount == 1
     try:
         _alembic("downgrade", "0067_brand_access-1")
         with admin_engine.connect() as conn:

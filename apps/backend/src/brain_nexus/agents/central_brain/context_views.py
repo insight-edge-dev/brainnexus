@@ -73,7 +73,7 @@ def roles(db: Any, settings: Any, registry: Any, tenant: str, brand: str) -> dic
 
 def _now(conn: Any, tenant: str, brand: str, bodies: list[dict[str, Any]]) -> dict[str, tuple[str, str | None]]:
     """``item_id -> (state, title)`` for the entries of the client and the brand."""
-    ids: dict[str, set[str]] = {"client": set(), "chunk": set(), "item": set()}
+    ids: dict[str, set[str]] = {"client": set(), "chunk": set(), "item": set(), "learning": set()}
     for b in bodies:
         for e in b["entries"]:
             if e["level"] == "client":
@@ -81,7 +81,7 @@ def _now(conn: Any, tenant: str, brand: str, bodies: list[dict[str, Any]]) -> di
             if e["level"] == "brand":
                 ids["chunk"].add(e["item_id"])
         for o in b["own"]:
-            ids["chunk" if o.startswith("mem:") else "item"].add(o.removeprefix("mem:"))
+            ids["chunk" if o.startswith("mem:") else "learning" if o.startswith("learning:") else "item"].add(o.removeprefix("mem:"))
     out: dict[str, tuple[str, str | None]] = {}
     for kind, q in {
         "client": "SELECT i.item_id::text, i.title, CASE WHEN i.status = 'revoked' THEN 'withdrawn' WHEN i.status <> 'active' THEN 'replaced' WHEN i.expires_at <="
@@ -91,7 +91,10 @@ def _now(conn: Any, tenant: str, brand: str, bodies: list[dict[str, Any]]) -> di
                  " WHERE c.chunk_id::text = ANY(:i)",
         "item": "SELECT m.item_id::text, m.title, CASE WHEN NOT (" + revocation.item_not_tombstoned("m") + ") OR m.status <> 'active' THEN 'withdrawn' WHEN"
                 " EXISTS (SELECT 1 FROM memory_items n WHERE n.supersedes = m.item_id) THEN 'replaced' WHEN m.expires_at <= now() THEN 'expired' ELSE 'in_use' END"
-                " FROM memory_items m WHERE m.item_id::text = ANY(:i)"}.items():
+                " FROM memory_items m WHERE m.item_id::text = ANY(:i)",
+        "learning": "SELECT 'learning:brand:' || p.proposal_id || '\\:v' || p.version, 'Approved learning, version ' || p.version, CASE p.status WHEN 'ACTIVE' THEN 'in_use'"
+                    " WHEN 'SUPERSEDED' THEN 'replaced' ELSE 'withdrawn' END FROM learning_proposals p WHERE 'learning:brand:' || p.proposal_id || '\\:v' ||"
+                    " p.version = ANY(:i)"}.items():
         if ids[kind]:
             out.update({r[0]: (r[2], r[1]) for r in conn.execute(text(q), {"i": sorted(ids[kind])})})
     gone = revocation.withdrawn_items(conn, brand)
@@ -130,7 +133,8 @@ def passports(db: Any, registry: Any, tenant: str, brand: str, execution_id: str
     items = []
     for x in rows:
         b, a = x["body"], registry.agents.get(x["role_id"])
-        own = [state.get(o.removeprefix("mem:"), ("unknown", None)) for o in b["own"]]
+        learned = {g["ref"] for g in b["learning"]}  # it has its own line: not a second time among the brand's memory
+        own = [state.get(o.removeprefix("mem:"), ("unknown", None)) for o in b["own"] if o not in learned]
         items.append({"context_id": str(x["context_id"]), "task": b["task"], "role_id": x["role_id"], "role_name": a.name if a else x["role_id"],
                       "read_at": _wire_time(b["fetched_at"]), "recorded_at": x["created_at"], "sha256": x["body_sha256"],
                       "entries": [entry(e) for e in b["entries"]],

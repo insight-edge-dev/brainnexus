@@ -139,8 +139,8 @@ def test_a_platform_without_figures_says_so_and_counts_visits_of_these_days_only
         c.execute(text("SET LOCAL session_replication_role = replica"))
         c.execute(text("UPDATE publication_jobs SET platform = 'whatsapp' WHERE job_id = CAST(:j AS uuid)"), {"j": job})
         for e, visit, days in ((inside, "visitone1", 8), (outside, "visittwo2", 1)):
-            c.execute(text("INSERT INTO conversion_events (event_id, tenant_id, brand_id, journey, journey_entry_id, job_id, destination, consent_ref, recorded_via, provider,"
-                           " provider_account, provider_event, visit, kind, occurred_at, synthetic, recorded_by, body_sha256) VALUES (:e, :t, :b, 'look-back', gen_random_uuid(),"
+            c.execute(text("INSERT INTO visit_events (event_id, tenant_id, brand_id, journey, journey_entry_id, job_id, destination, consent_entry, recorded_via, provider,"
+                           " account_name, report_key, visit, kind, occurred_at, synthetic, recorded_by, body_sha256) VALUES (:e, :t, :b, 'look-back', gen_random_uuid(),"
                            " CAST(:j AS uuid), 'https://a.example', 'consent', 'callback', 'own-website', 'a.example', :v, :v, 'click', now() - make_interval(days => :d), true,"
                            " 'test', :h)"), {"e": e, "t": T1, "b": R.B, "j": job, "v": visit, "d": days, "h": uuid.uuid4().hex * 2})
     try:
@@ -151,7 +151,7 @@ def test_a_platform_without_figures_says_so_and_counts_visits_of_these_days_only
     finally:
         with admin_engine.begin() as c:
             c.execute(text("SET LOCAL session_replication_role = replica"))
-            c.execute(text("DELETE FROM conversion_events WHERE event_id = ANY(:e)"), {"e": [inside, outside]})
+            c.execute(text("DELETE FROM visit_events WHERE event_id = ANY(:e)"), {"e": [inside, outside]})
 
 
 def test_what_cannot_be_written(back):

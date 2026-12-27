@@ -429,6 +429,7 @@ test.describe("the shell", () => {
     await page.goto(`/content/${CID}`);
     await expect(page.getByTestId("trail")).toContainText("Fixture Brand A");
     await expect(page.getByTestId("trail").locator('[data-level="platform"]')).toContainText("Instagram");
+    await expect(page.getByTestId("trail").locator('[aria-current="page"]')).toHaveAttribute("data-level", "task"); // the piece itself, after the list it belongs to
     await page.getByTestId("trail-back").click();
     await expect(page).toHaveURL(/\/content$/);
   });

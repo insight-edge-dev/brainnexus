@@ -582,7 +582,7 @@ class Planner:
             approval = ApprovalRequirement(
                 level="sandbox_review", approver_role="sandbox_approver", risk=risk,
                 reasons=("a named independent human reviews every price change; no price activates automatically",
-                         "synthetic test credits only: no billing, payment, invoice, top-up or commercial price",
+                         "what a person says was used of a client's credits counts after a second person; no billing, payment or invoice",
                          "creator cannot approve itself (R16-02)"))
         elif wf_id in ("W27", "W28"):  # Batch 5 lane E
             approval = ApprovalRequirement(

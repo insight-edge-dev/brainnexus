@@ -71,7 +71,7 @@ def _results(conn: Connection, tenant: str, brand: str, job: str, start: datetim
     return [dict(r) for r in conn.execute(text(
         "SELECT CASE WHEN e.synthetic THEN 'practice' WHEN e.recorded_via = 'person' THEN 'by_hand' ELSE 'reported' END AS how,"
         " count(*) FILTER (WHERE e.kind = 'click') AS visits, count(*) FILTER (WHERE e.kind = 'conversion' AND NOT EXISTS (SELECT 1 FROM"
-        " conversion_events x WHERE x.reverses = e.event_id)) AS results FROM conversion_events e WHERE e.tenant_id = :t AND e.brand_id = :b AND"
+        " visit_events x WHERE x.takes_back = e.event_id)) AS results FROM visit_events e WHERE e.tenant_id = :t AND e.brand_id = :b AND"
         " e.job_id = CAST(:j AS uuid) AND e.synthetic = :s AND e.occurred_at >= :a AND e.occurred_at < :z GROUP BY 1 ORDER BY 1"),
         {"t": tenant, "b": brand, "j": job, "s": practice, "a": start, "z": start + timedelta(days=days)}).mappings()]
 

@@ -76,6 +76,7 @@ export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, onC
   const goTo = (k: StepKey) => {
     setStep(k);
     a.reset();
+    got.refresh(); // what was open may be settled elsewhere on the page, for example somebody's access
   };
   const act: StepProps["act"] = (fn, done, then) =>
     void a
@@ -415,7 +416,7 @@ function Approvers({ tid, p, a, save, can, mode, kept }: StepProps & { mode: Api
           {people.map((m) => (
             <label key={m.actor_id} className="check-row">
               <input type="checkbox" data-testid={`approver-${m.actor_id}`} checked={chosen.includes(m.actor_id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, m.actor_id] : chosen.filter((x) => x !== m.actor_id))} /> {m.display_name}
-              <span className="muted small"> {m.status === "invited" ? "invited, not signed in yet" : m.status !== "active" ? m.status : ""}{m.brand_id && m.brand_id !== p.brand_id ? " works for another brand" : ""}</span>
+              <span className="muted small"> {m.status === "invited" ? "invited, not signed in yet" : m.status !== "active" ? m.status : ""}{m.brand_id && m.brand_id !== p.brand_id ? " works for another brand" : m.access_mode === "selected" ? " works for chosen brands only; this brand has to be one of them" : ""}</span>
             </label>
           ))}
         </fieldset>

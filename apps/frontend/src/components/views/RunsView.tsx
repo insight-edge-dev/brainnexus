@@ -17,7 +17,7 @@ import { EVIDENCE_WORKFLOWS, parseRunInput, runsApi, type EvidenceWorkflow } fro
 import { contentHref } from "../../lib/content-client";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
-import { formatUtc, humanize } from "../../lib/format";
+import { formatUtc, humanize, workTitle } from "../../lib/format";
 import { MOCK_BRAIN_EXECUTIONS, MOCK_EVIDENCE_RUNS } from "../../mock/runs";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { OwnRecordsOnly } from "../ClientReadGate";
@@ -60,7 +60,7 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
 /** What a run was asked for, in one line. */
 function subject(e: BrainExecutionList["items"][number]): string {
   const said = [e.objective.topic, e.objective.objective].find((x): x is string => typeof x === "string" && !!x.trim());
-  return said ? said.trim().split("\n")[0].replace(/^Topic: /, "").slice(0, 140) : "Subject not recorded";
+  return workTitle(said).slice(0, 140);
 }
 /** The production of a piece has steps of its own, shown on the page of the piece. */
 const isPiece = (e: BrainExecutionList["items"][number]): boolean => e.objective.kind === "production_run_b9c";

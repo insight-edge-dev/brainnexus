@@ -15,6 +15,10 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { useActorRoles } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { platformLabel } from "../../lib/format";
+import { ChannelGrowth } from "../m45/ChannelGrowth";
+import { ChannelFound } from "../m45/ChannelFound";
+import { NextSteps } from "../m45/NextSteps";
+import { FoundLater, OriginOf, useOrigins } from "../m45/ResultOrigin";
 
 const KIND = { click: "Click", qualified: "Qualified visit", conversion: "Result", reversal: "Result taken back" } as const;
 /** The choice "nobody knows which piece": never the name of a journey. */
@@ -29,6 +33,7 @@ export function JourneyResults({ brandId }: { brandId: string }) {
   const roles = useActorRoles("connected-sandbox");
   const r = state.data;
   return (
+    <>
     <section className="card" data-testid="journey-results" aria-labelledby="journey-results-h">
       <div className="card-head">
         <div>
@@ -51,6 +56,8 @@ export function JourneyResults({ brandId }: { brandId: string }) {
         {r && roles && !roles.includes("client_viewer") ? <Suggestions key={JSON.stringify(r.totals)} brandId={brandId} /> : null}
       </div>
     </section>
+    {roles && !roles.includes("client_viewer") ? <><ChannelGrowth brandId={brandId} /><NextSteps brandId={brandId} /><ChannelFound brandId={brandId} /></> : null}
+    </>
   );
 }
 
@@ -162,7 +169,7 @@ function Results({ r, brandId, onDone }: { r: ConversionReport; brandId: string;
         </p>
       )}
       <Definition r={r} />
-      <UnknownOrigin u={r.unknown} />
+      <UnknownOrigin u={r.unknown} brandId={brandId} />
       {r.sources.map((s) => (
         <p key={s.source} className="small" style={{ margin: 0, overflowWrap: "anywhere" }} data-testid="journey-source">
           Source {s.source} ({s.provider}): {s.key_present ? "its key is set on this server." : `this server has no key named ${s.key_ref}, so nothing is accepted from it.`}
@@ -186,7 +193,8 @@ function Definition({ r }: { r: ConversionReport }) {
 }
 
 /** Results whose piece nobody knows: named as such, and in no other figure. */
-function UnknownOrigin({ u }: { u: ConversionReport["unknown"] }) {
+function UnknownOrigin({ u, brandId }: { u: ConversionReport["unknown"]; brandId: string }) {
+  const o = useOrigins(brandId);
   const all = u.reported + u.by_hand + u.taken_back;
   if (!all) return null;
   return (
@@ -199,12 +207,16 @@ function UnknownOrigin({ u }: { u: ConversionReport["unknown"] }) {
           Nobody knows which piece these came from. They count for no piece and are in none of the figures above. {u.reported} reported by a website, {u.by_hand} recorded by a person.
         </p>
         {u.items.map((i) => (
-          <span key={i.result_id} className="small" data-testid="journey-unknown-row">
-            {formatUtc(i.occurred_at)} · {i.recorded_via === "person" ? i.evidence_ref : i.source}
-            {i.reported_as ? ` · reported as “${i.reported_as}”` : ""}
-            {i.taken_back ? " · taken back" : ""}
-          </span>
+          <div key={i.result_id} className="stack" style={{ gap: 4 }} data-testid="journey-unknown-row">
+            <span className="small">
+              {formatUtc(i.occurred_at)} · {i.recorded_via === "person" ? i.evidence_ref : i.source}
+              {i.reported_as ? ` · reported as “${i.reported_as}”` : ""}
+              {i.taken_back ? " · taken back" : ""}
+            </span>
+            {i.taken_back ? null : <OriginOf o={o} result={i.result_id} at={i.occurred_at} brandId={brandId} />}
+          </div>
         ))}
+        <FoundLater o={o} />
         {all > u.items.length ? <span className="small muted">The newest {u.items.length} are listed.</span> : null}
       </div>
     </details>

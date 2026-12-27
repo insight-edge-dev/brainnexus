@@ -48,7 +48,8 @@ WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 ROLLBACK_ROLES = WRITE_ROLES | {"sandbox_approver"}
 NOTE = ("An approved version is used from the next model call of this brand on, or only for a share of its pieces while it is "
         "on trial: it is added to the fixed rules of the task and "
-        "never replaces them. A rollback counts from the next call on as well. The test results are typed in by a person and "
+        "never replaces them. A rollback counts from the next call on as well, and "
+        "a piece written with it that is not published needs a new approval. The test results are typed in by a person and "
         "are marked as synthetic; they never count as proof for a release.")
 
 
@@ -243,7 +244,7 @@ def build_prompt_router(svc: SandboxService) -> APIRouter:
                 raise SandboxError(e.status, e.code, e.message) from e
             result = {"execution_id": execution_id, **{k: out[k] for k in (
                 "release_id", "quarantined_version_id", "rolled_back_to", "rolled_back_to_sha256", "actor_id",
-                "reason", "at")}, "synthetic": True}
+                "reason", "at", "held")}, "synthetic": True}
             svc._save_idem(p, op, key, h, 200, result)
             return JSONResponse(status_code=200, content=result)
 

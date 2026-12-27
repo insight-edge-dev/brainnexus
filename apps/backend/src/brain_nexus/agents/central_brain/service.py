@@ -643,7 +643,7 @@ class CentralBrain:
                     "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
         if plan.workflow_id == "W30":  # outputs by step: A45 owns steps 2 and 3
             st, fields, detail = credit_pipeline.finalize_w30(self, row, plan, outputs)
-            reason = ("credit ledger run recorded; pricing review pending independent human approval (no price "
+            reason = ("credit ledger run recorded; pending independent human approval (no price "
                       "activated, nothing billed)") if st == "AWAITING_APPROVAL" else (
                 (fields.get("failure") or {}).get("message", st))
             new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
@@ -929,7 +929,7 @@ class CentralBrain:
                               audit_type="brain.approval.recorded")
             return
         if row.get("spec_workflow_id") == "W30":
-            out = credit_pipeline.on_credit_decision(row, p.actor_id, decision)
+            out = credit_pipeline.on_credit_decision(row, p.actor_id, decision, self.db)
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
                               {"approval_id": approval_id, "decision": decision, "credit": out},
                               audit_type="brain.approval.recorded")

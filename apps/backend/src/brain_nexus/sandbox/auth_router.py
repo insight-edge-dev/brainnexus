@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import contextvars
 import json
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -302,9 +304,21 @@ class _RequestAuth:
     cookie: str | None = field(repr=False)
     method: str
     origin: str | None
+    activity: bool = True  # False: a program of the page looks, not the person; the sign-in may still end meanwhile
 
 
 _REQUEST_AUTH: contextvars.ContextVar[_RequestAuth | None] = contextvars.ContextVar("bn_request_auth", default=None)
+
+
+@contextmanager
+def not_as_activity() -> Iterator[None]:
+    """Mission 45: checks the sign-in in full without extending it (an open live stream)."""
+    now = _REQUEST_AUTH.get()
+    tok = _REQUEST_AUTH.set(replace(now, activity=False) if now else None)
+    try:
+        yield
+    finally:
+        _REQUEST_AUTH.reset(tok)
 
 
 @dataclass
@@ -456,7 +470,7 @@ def session_principal(svc: Any, authorization: str | None):
             raise SandboxError(401, "UNAUTHENTICATED", "no session: sign in")
         return None
     try:
-        rec = rt.sessions.validate(ctx.cookie)
+        rec = rt.sessions.validate(ctx.cookie, touch=ctx.activity)
     except SessionError as e:
         raise SandboxError(401, "UNAUTHENTICATED", e.message, details={"reason": e.reason}) from None
     if ctx.method not in SAFE_METHODS and ctx.origin not in rt.origins:
@@ -464,8 +478,6 @@ def session_principal(svc: Any, authorization: str | None):
     # Batch 8 lane D: privileged roles need MFA on every request, not only at login (defence in depth: a session
     # without MFA never carries them, whatever was stored).
     privileged = rt.authenticator.config.mfa.privileged_roles if rt.authenticator else _DEFAULT_PRIVILEGED
-    from dataclasses import replace
-
     sid = rec.session_id if isinstance(rec.session_id, str) and len(rec.session_id) <= 64 else None
     if not rec.mfa and rec.principal.roles & privileged:
         return replace(rec.principal, roles=rec.principal.roles - privileged, session_id=sid)

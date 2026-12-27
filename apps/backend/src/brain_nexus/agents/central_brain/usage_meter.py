@@ -142,9 +142,12 @@ def price_line(line: Mapping[str, Any], rates: Iterable[Mapping[str, Any]],
     if q is None:
         reasons.append("quantity missing")
     at = line.get("occurred_at")
+    if not line.get("synthetic", True):  # Mission 45 (T30): an example rate never prices a real order
+        rates, fx_records = ([x for x in xs if not x.get("synthetic", True)] for xs in (rates, fx_records))
     rate = select_rate(rates, str(line.get("provider_id")), str(line.get("meter")), at)
     if rate is None:
-        reasons.append("no supplied rate-card version effective at the usage time")
+        reasons.append("no supplied rate-card version effective at the usage time" if line.get("synthetic", True) else
+                       "no rate that a second person approved; what real orders cost is counted for the platform administrator")
     elif rate.get("unit") and line.get("unit") and rate["unit"] != line["unit"]:
         reasons.append(f"unit mismatch ({line['unit']} vs rate {rate['unit']})")
         rate = None

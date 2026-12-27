@@ -45,6 +45,7 @@ METRIC_CATALOG: dict[str, tuple[str, str]] = {
     "views": ("count", "native"), "impressions": ("count", "native"), "reach": ("count", "native"),
     "followers": ("count", "native"), "subscribers": ("count", "native"), "reactions": ("count", "native"),
     "likes": ("count", "native"), "comments": ("count", "native"), "shares": ("count", "native"),
+    "new_followers": ("count", "native"), "unfollows": ("count", "native"), "poll_votes": ("count", "native"),  # C103
     "forwards": ("count", "native"), "saves": ("count", "native"), "replies": ("count", "native"),
     "clicks": ("count", "native"), "watch_time": ("duration", "native"),
     "average_view_duration": ("duration", "native"), "click_through_rate": ("proportion", "native"),
