@@ -26,7 +26,7 @@ import type {
   WhatsAppManualReceiptBody,
   WhatsAppPackage,
   WhatsAppSettingsBody,
-  WhatsAppSwitchBody,
+  WhatsAppSwitchBody, Alike, AlikeBody,
 } from "../contracts/generated";
 
 export type { WhatsAppKillBody, WhatsAppManualReceiptBody, WhatsAppSettingsBody, WhatsAppSwitchBody };
@@ -308,6 +308,7 @@ export const whatsappApi = {
   killSwitch: (body: WhatsAppKillBody) => sandboxPost<WaKillResult>("whatsapp/kill-switch", body, intentKey("wa-kill")),
   manualReceipt: (jobId: string, body: WhatsAppManualReceiptBody) => sandboxPost<WaManualReceiptResult>(`whatsapp/jobs/${seg(jobId)}/manual-receipt`, body, intentKey("wa-receipt")),
   fromApproval: (body: WhatsAppFromApproval, key: string) => sandboxPost<WhatsAppPlannedJob>("whatsapp/jobs/from-approval", body, key),
+  alike: (jobId: string, body: AlikeBody) => sandboxPost<Alike>(`whatsapp/jobs/${seg(jobId)}/alike`, body, intentKey("wa-alike")),
   contentPackage: (jobId: string) => sandboxGet<WhatsAppPackage>(`whatsapp/jobs/${seg(jobId)}/package`),
 };
 

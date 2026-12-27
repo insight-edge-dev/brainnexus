@@ -49,7 +49,7 @@ from brain_nexus.core.release_records import live_refusal
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import day_limit, destinations, platform_rules
+from brain_nexus.publishing import day_limit, destinations, near_repeat, platform_rules
 
 
 def _is_workload(p: Principal) -> bool:
@@ -226,6 +226,8 @@ class PublishGate:
             return PublishOutcome(Decision.HOLD, why)
         if (why := platform_rules.automatic_refusal(conn, req)):  # Mission 46 (G46-01): and only under rules somebody read lately
             return PublishOutcome(Decision.HOLD, why)
+        if (why := near_repeat.at_the_gate(conn, req)):  # Mission 45 (G46-14)
+            return PublishOutcome(Decision.HOLD, why)
         if req.mode is PublishMode.live:
             ok, reason = validate_gate_evidence(req.evidence)
             if not ok:
@@ -348,6 +350,8 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, why)
         if (why := platform_rules.refusal(conn, s.tenant_id, s.brand_id or "", req.route.platform, req.approval_id)):
             return PublishOutcome(Decision.HOLD, why)  # Mission 46 (G46-01): the official rules are unknown, too old or changed
+        if (why := near_repeat.at_the_gate(conn, req)):  # Mission 45 (G46-14): it says nearly the same as an earlier post
+            return PublishOutcome(Decision.HOLD, why)
         if (wait := day_limit.not_now(conn, req)):
             return PublishOutcome(Decision.HOLD, wait)
         from brain_nexus.media import media_status

@@ -274,6 +274,7 @@ class ApprovalItem(ResponseModel):
     about: ApprovalAbout | None = None
     # Mission 45: why the caller cannot decide about an open approval (``approval_decision.why_not``); null: they may
     why_not: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = "ROLE"
+    urgent_until: UtcTimestamp | None = None  # Mission 45 (C097): an open approval of approved news, and the end of that news
     synthetic: Literal[True] = True
 
 
