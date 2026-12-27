@@ -1,7 +1,7 @@
 /** Mission 45: stops, one piece in the hands of a person, decisions, who has what, and where all work is (/sandbox/v1/work). */
 import type {
   AgencyFigures, AgentFactoryResult, AnswerIn, AssignIn, AssignmentList, AssignmentView, BrandPlaces, ChannelProfileOut, DecisionCard, EditIn, EvidenceIn, GuardianIncident, GuardianIncidentDetail, GuardianIncidentList, HandBackIn, HoldList, IncidentIn, IncidentRepairIn, MapNode, MeasuredReviewIn, PassOnIn,
-  PieceControlOut, PlacesEndIn, ProfileDecisionIn, ProfileIn, StopEnded, StopIn, StopPreview, TakeIn, WorkTimelineOut, WorkMapOut, WorkStop, WorkStopList,
+  PieceControlOut, PlacesEndIn, ProfileDecisionIn, ProfileIn, RoleChangeBoard, RoleChangeEndIn, RoleChangeIn, StopEnded, StopIn, StopPreview, TakeIn, WorkTimelineOut, WorkMapOut, WorkStop, WorkStopList,
 } from "../contracts/generated";
 import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
@@ -25,6 +25,9 @@ registerErrorText({
   PERSON_NOT_AVAILABLE: "This person cannot take it: they are not an active member of the team with the needed role.",
   ASSIGNMENT_CHANGED: "Somebody else changed this in the meantime. Reload the page.",
   ALREADY_ASSIGNED: "This person has it already.",
+  ROLE_STILL_NEEDED: "Work still depends on this role. It stays until that work was moved.",
+  ROLE_CHANGE_OPEN: "There is a change for this role already.",
+  ROLE_CHANGE_MOVED_ON: "Somebody else changed this in the meantime. Reload the page.",
   NOT_YOURS: "Only the person who has it can answer.",
   WRONG_STATE: "The incident is in another state by now. Reload the page.",
   INCIDENT_CLOSED: "A closed incident does not change.",
@@ -72,6 +75,9 @@ export const workApi = {
   places: (brand: string, hours: number) => sandboxGet<BrandPlaces>(`factory/places${qs({ brand_id: brand, hours })}`),
   checkPlaces: (b: MeasuredReviewIn) => sandboxPost<AgentFactoryResult>("factory/measured", b, key()),
   endPlaces: (b: PlacesEndIn) => sandboxPost<BrandPlaces>("factory/places/end", b, key()),
+  roleChanges: (role: string | null, to: string | null) => sandboxGet<RoleChangeBoard>(`platform/role-changes${qs({ role_id: role, successor_id: to })}`),
+  changeRole: (b: RoleChangeIn) => sandboxPost<RoleChangeBoard>("platform/role-changes", b, key()),
+  endRoleChange: (id: string, b: RoleChangeEndIn) => sandboxPost<RoleChangeBoard>(`platform/role-changes/${seg(id)}/events`, b, key()),
   openIncident: (b: IncidentIn) => sandboxPost<GuardianIncident>("guardian/incidents", b, key()),
   incidentStep: (i: Pick<GuardianIncident, "incident_id" | "tenant_id">, step: "freeze" | "release" | "notes" | "refuse-repair" | "close", reason: string) =>
     sandboxPost<GuardianIncident>(`guardian/incidents/${seg(i.incident_id)}/${step}`, { tenant_id: i.tenant_id, reason }, key()),

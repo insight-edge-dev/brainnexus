@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.clients import ClientError
-from brain_nexus.core.owner_decisions import OwnerDecisions
+from brain_nexus.core.owner_decisions import OwnerDecisions, inherited
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.service import SandboxError
 
@@ -70,6 +70,27 @@ class OwnerDecisionList(BaseModel):
     effect: Literal["NONE"] = "NONE"
 
 
+class InheritedDecisionItem(BaseModel):
+    item_id: str = Field(description="its number in the specification, whose text is not part of this software")
+    set: Literal["inherited", "founder", "team"]
+    role: str = Field(description="the role the specification makes answerable for the closing of these decisions")
+    state: Literal["open", "decided", "fixed"] = Field(description="fixed: the specification itself settled it")
+    owner_name: str | None = Field(description="null: nobody is named")
+    named_at: str | None
+    decided_at: str | None = Field(description="null: not decided here")
+    recordable: bool
+    item_sha256: str
+    decision: OwnerDecisionRecord | None
+    earlier: list[OwnerDecisionRecord]
+
+
+class InheritedDecisionList(BaseModel):
+    items: list[InheritedDecisionItem]
+    total: int
+    open: int
+    not_named: int
+
+
 def _call(fn: Any, *a: Any, **kw: Any) -> Any:
     try:
         return fn(*a, **kw)
@@ -88,8 +109,21 @@ def build_owner_decision_router(svc: Any) -> APIRouter:
     def decisions(authorization: str | None = Header(default=None)) -> dict[str, Any]:
         return _call(store.list, svc.principal(authorization))
 
+    @r.get("/inherited", response_model=InheritedDecisionList)
+    def inherited_decisions(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Every decision taken over from the earlier parts of the specification, with the person who answers for it."""
+        return _call(store.list_inherited, svc.principal(authorization))
+
+    @r.post("/inherited/{item_id}", response_model=InheritedDecisionItem, status_code=201)
+    def record_inherited(item_id: str, body: OwnerDecisionIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        if item_id not in inherited():
+            raise SandboxError(404, "NOT_FOUND", "this decision is not on the list")
+        return _call(store.record, svc.principal(authorization), item_id, **body.model_dump())
+
     @r.post("/{item_id}", response_model=OwnerDecisionItem, status_code=201)
     def record(item_id: str, body: OwnerDecisionIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        if item_id in inherited():
+            raise SandboxError(404, "NOT_FOUND", "this decision is not on the list")
         return _call(store.record, svc.principal(authorization), item_id, **body.model_dump())
 
     return r

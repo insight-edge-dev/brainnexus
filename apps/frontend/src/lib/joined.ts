@@ -23,7 +23,7 @@ const set = (label: string, icon: IconName, pages: Record<string, string>): Join
 export const JOINED: JoinedPages[] = [
   // before the sets it takes pages from: a page stands in the first set of the navigation that has it
   { ...set("Intelligence", "cpu", { "/platform/feed": "Data Feed", "/platform/library": "Library", "/platform/sources": "Sources", "/platform/guides": "Guides", "/platform/taxonomy": "Categories", "/platform/taxonomy/authorizations": "Per client", "/prompts": "Agents and prompts", "/benchmark": "Comparison", "/intelligence/center": "Training Center", "/intelligence/feedback": "Feedback", "/learning": "Learning", "/intelligence/playground": "Playground", "/intelligence/competitors": "Competitors", "/platform/knowledge": "Shared knowledge", "/platform/strategies": "Strategies" }), lead: true },
-  set("Content", "inbox", { "/content": "All content", "/content/requests": "Requests", "/content/published": "Published", "/content/corrections": "Corrections", "/production": "Production" }),
+  set("Content", "inbox", { "/content": "All content", "/content/requests": "Requests", "/content/posts": "Overviews and questions", "/content/published": "Published", "/content/corrections": "Corrections", "/production": "Production" }),
   set("Performance", "analytics", { "/analytics": "Results", "/search-figures": "Google figures" }),
   set("Onboarding", "brand", { "/onboarding": "Brand details", "/client-studio": "Client Studio selections" }),
   set("Media Library", "database", { "/media/library": "Library", "/media": "File checks" }),

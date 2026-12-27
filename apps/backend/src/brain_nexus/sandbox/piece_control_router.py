@@ -147,12 +147,22 @@ class WorkAssignment(BaseModel):
     outcome: Literal["reassigned", "done", "returned"] | None
 
 
+class SameSubject(BaseModel):
+    assignment_id: str
+    ref: str
+    subject: str
+    assignee: str
+    assignee_name: str
+    due_at: str | None
+
+
 class AssignmentView(BaseModel):
     kind: Kind
     ref: str
     current: WorkAssignment | None
     history: list[WorkAssignment]
     people: list[WorkPerson]
+    same_subject: list[SameSubject] = Field(description="other open work of this kind and brand about the same subject, on any channel")
 
 
 class AssignmentList(BaseModel):
@@ -166,6 +176,9 @@ class AssignIn(_In):
     due_at: datetime | None = None
     note: str | None = Field(default=None, max_length=500)
     replaces: str | None = Field(default=None, max_length=64, description="the open assignment this page showed; null: none")
+    same: Literal["together", "separate"] | None = Field(default=None, description=(
+        "when somebody else has work about the same subject: this person gets all of it, or two people do it and the note says why"))
+    others: list[str] = Field(default_factory=list, max_length=200, description="the assignments about the same subject this page showed")
 
 
 class AnswerIn(_In):

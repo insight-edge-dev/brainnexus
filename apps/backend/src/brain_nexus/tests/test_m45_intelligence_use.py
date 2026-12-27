@@ -110,7 +110,9 @@ def test_journey_c_what_a_brand_says_about_itself_shows_in_its_piece(c, db):
     with db.scoped(ONE, f"{ONE}-one") as conn:
         conn.execute(text("SELECT set_config('app.platform', 'on', true)"))
         conn.execute(text("UPDATE brands SET settings = CAST(:s AS jsonb) WHERE brand_id = :b"),
-                     {"s": json.dumps({"tone": "Formal and precise", "audience": "beginners"}), "b": f"{ONE}-one"})
+                     {"s": json.dumps({"tone": "Formal and precise", "audience": "beginners", "language_guides": [
+                         {"language": "en", "region": "India", "numbers": "write 1,00,000"}, {"language": "en", "address": "you"},
+                         {"language": "hi", "address": "आप"}]}), "b": f"{ONE}-one"})
     said = produce(c, ONE, f"{topic} today")
     a, b = words(db, ONE, plain), words(db, ONE, said)
     assert "for beginners" in b and "for beginners" not in a and a != b
@@ -118,7 +120,9 @@ def test_journey_c_what_a_brand_says_about_itself_shows_in_its_piece(c, db):
     times = [x["read_at"] for x in seen] + [e["expires_at"] for x in seen for e in x["entries"] if e["expires_at"]]
     assert times and all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", t) for t in times)  # the pages refuse any other form
     assert {x["voice_version"] for x in seen if "voice" in role_needs.of(x["role_id"]).sources} != {None}
-    assert all(x["voice_version"] is None for x in passports(c, ONE, plain)["items"])
+    # the writing steps name the guide of their language: here the one without a region, because this place names none
+    assert {(x["language_guide"] or {}).get("name") for x in seen if x["voice_version"]} == {"English"}
+    assert all(x["voice_version"] is None and x["language_guide"] is None for x in passports(c, ONE, plain)["items"])
     # the other client said nothing and gets nothing of it
     assert "for beginners" not in words(db, TWO, produce(c, TWO, topic))
 

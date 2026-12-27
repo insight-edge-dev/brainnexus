@@ -306,14 +306,15 @@ class ClientSpending:
         return None if None in each else max(each)  # type: ignore[type-var]
 
     def _makers(self, p: Principal, body: Any) -> dict[str, str]:
-        """Who makes the pictures and the moving scenes of this piece (engine of ``orders_of`` -> chosen second engine)."""
+        """Who writes the script and makes the pictures and the moving scenes of this piece (engine of ``orders_of`` -> chosen second engine)."""
         from brain_nexus.media import provider_pipeline as pp
 
         s = body.studio
         sel, _why = pp.resolve_safe(body.brand_id, body.automation_id, tenant_id=p.scope.tenant_id, db=self.db, language=body.language or "en",
                                     content_type=body.pipeline, account_id=s.account_id if s else None,
                                     steps=pp.PipelineOverride.model_validate(s.preferences) if s and s.preferences else None)
-        return {**({"openai_image": sel.pictures} if sel.pictures != "openai_image" else {}),
+        return {**({"openai_text": sel.script} if sel.script != "openai_text" else {}),
+                **({"openai_image": sel.pictures} if sel.pictures != "openai_image" else {}),
                 **({"video_1": sel.broll} if sel.broll == "elevenlabs_clip" else {})}
 
     def highest(self, gw: Any, format_key: str, narrator: str = "elevenlabs", makers: Mapping[str, str] | None = None
@@ -328,6 +329,8 @@ class ClientSpending:
         out: dict[str, int] = {}
         missing: list[str] = []
         for o in orders_of(SimpleNamespace(most=MOST[format_key], presenter_engine=engine), prices, step):  # type: ignore[arg-type]
+            if (makers or {}).get(o["engine"]) == "own_script":  # our own rules: no request, no money
+                continue
             prov, total = self._provider(o["engine"]), int(o["total"]) if o["engine"] in prices else None
             planned = int(o["total"])
             if o["engine"] == "elevenlabs" and narrator == "heygen":
