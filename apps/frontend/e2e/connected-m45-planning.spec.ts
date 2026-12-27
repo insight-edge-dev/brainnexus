@@ -26,7 +26,7 @@ async function open(page: Page, list: PlanningList | null, ctx: Parameters<typeo
   const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, "publishing/jobs": { items: [] }, "publishing/format-settings": { start: "2027-02-10", end: "2027-02-10", items: [] } }, (c, req) => {
     const own = handler?.(c, req);
     if (own) return own;
-    if (c.method === "GET" && c.path === "planning") return list ? { body: list } : err(403, "FORBIDDEN", "only the team of Brain Nexus plans here");
+    if (c.method === "GET" && c.path === "planning") return list ? { body: list } : err(403, "FORBIDDEN", "only the team of the platform plans here");
     if (c.method === "GET" && c.path.startsWith("calendar/")) return { body: { items: [], counts: {}, next_cursor: null, synthetic: true } };
     return undefined;
   });

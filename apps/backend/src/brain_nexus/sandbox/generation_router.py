@@ -27,6 +27,7 @@ from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.commercial.work_credits import OrderCredits, run_of_brief
 from brain_nexus.core.contracts import Scope, format_utc
+from brain_nexus.core.service_names import ServiceId
 from brain_nexus.media import generation as gen
 from brain_nexus.sandbox.provider_selection_router import TestModeOut, TestModeStop, test_mode_stop
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
@@ -56,7 +57,7 @@ class GenerationBody(BaseModel):
 class GenerationProblem(BaseModel):
     code: str
     detail: str
-    provider_id: str | None = None
+    provider_id: ServiceId | None = None
     sample_id: str | None = None
 
 
@@ -68,10 +69,10 @@ class GenerationItem(BaseModel):
     role: Role
     unit_id: str | None = None
     required: bool
-    provider_id: str
+    provider_id: ServiceId
     status: Literal["READY", "DROPPED", "FAILED", "UNCERTAIN", "RENDERING", "NOT_SENT"]
     reason: str = ""
-    model_id: str | None = None
+    model_id: ServiceId | None = None
     asset_sha256: str | None = None
     duration_ms: int | None = None
     max_microcredits: int | None = None
@@ -96,7 +97,7 @@ class GenerationSelection(BaseModel):
 
 class GenerationPlannedRequest(BaseModel):
     need_id: str
-    provider_id: str
+    provider_id: ServiceId
     max_microcredits: int | None = None
     prepared: bool
     reason: str
@@ -146,8 +147,8 @@ class GenerationOut(BaseModel):
 
 class GenerationUsageItem(BaseModel):
     kind: Literal["picture", "voice", "clip", "request"]
-    provider_id: str
-    model_id: str | None = None
+    provider_id: ServiceId
+    model_id: ServiceId | None = None
     brief_id: str
     status: str
     reserved_microcredits: int | None = None
@@ -163,7 +164,7 @@ class GenerationUsageItem(BaseModel):
 
 
 class GenerationProviderCost(BaseModel):
-    provider_id: str
+    provider_id: ServiceId
     cost_microcredits: int
 
 
@@ -178,7 +179,7 @@ class GenerationUsageOut(BaseModel):
 
 class GenerationOrigin(BaseModel):
     request_key: str
-    provider_id: str
+    provider_id: ServiceId
     execution_id: str | None = None
     brief_id: str
     need_id: str

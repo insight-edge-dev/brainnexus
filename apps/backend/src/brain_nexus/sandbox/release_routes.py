@@ -69,10 +69,38 @@ class ReleaseView(_M):
     decisions: list[ReleaseDecision]
 
 
+class EarlierPost(_M):
+    job_id: str
+    text: str
+    went_out_at: str | None
+    sure: bool = Field(description="false: it may have gone out; its result is not known yet")
+    share: float
+
+
+class AlikeWord(_M):
+    by: str
+    at: str
+    reason: str
+
+
+class Alike(_M):
+    """Earlier posts of the channel that say nearly the same as this one (G46-14)."""
+
+    text: str
+    posts: list[EarlierPost]
+    confirmed: AlikeWord | None
+
+
+class AlikeBody(_M):
+    like: list[str] = Field(min_length=1, max_length=500)
+    reason: str = Field(min_length=3, max_length=500)
+
+
 class ReleaseStatus(_M):
     open: bool
     reasons: list[ReleaseReason]
     release: ReleaseView | None
+    alike: Alike | None
     roles: dict[str, str]
 
 

@@ -10,6 +10,9 @@ reports what happens there, and the recorded consent to measure it. A person rec
 * ``record``: a person records an event with its evidence. It is counted apart, never as a reported one.
 * One event counts once: the provider's event key is unique, and a visit has one event of each kind. Which events fit a visit, a journey
   and a time is decided by the plain functions of ``result_rules``.
+* A visit can come through several pieces before its result (TR05-04). The website then reports each click under the same code. The result
+  counts once, for the piece it was reported for; every other piece clicked before it, at most four weeks, is named as having helped
+  (``_helped``). A piece that helped has no result of its own from it: the sum of all pieces stays the number of results.
 * A visit is a random code of the website. Nothing about a person is asked for, and unknown fields are refused.
 * After a journey, its source or its consent ended, one thing is still accepted: taking back a result that was counted, from the
   same source and for the same visit. Nothing new is ever counted (``_take_back``).
@@ -259,10 +262,11 @@ class Conversions:
                                        account=account, key=key, by=by, proof=proof, sha=sha, now=now)
                 if journey is None:
                     raise ConversionError(422, "EVENT_INVALID", "only a result can come without its journey")
-                conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('visit:' || :k))"), {"k": f"{tenant}/{brand}/{journey}/{visit}"})
+                conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('visit:' || :k))"), {"k": f"{tenant}/{brand}/{visit}"})
                 if self._opted_out(conn, tenant, brand, journey, str(visit)) is not None:
                     raise ConversionError(409, "VISIT_OPTED_OUT", "this visit asked not to be measured; nothing about it is stored any more")
-                seen = self._visit(conn, tenant, brand, journey, str(visit))
+                every = self._visit(conn, tenant, brand, str(visit))
+                seen, others = {e["kind"]: e for e in every if e["journey"] == journey}, [e for e in every if e["journey"] != journey]
                 if page is not None:
                     return self._page(conn, tenant, brand, journey=journey, visit=str(visit), page=page, seen=seen, at=at, via=via, source=source,
                                       provider=provider, account=account, key=key, by=by, sha=sha, now=now)
@@ -270,6 +274,7 @@ class Conversions:
                     facts = self._take_back(seen, at, reverses, via, provider, account, now)
                 else:
                     facts = self._new(conn, tenant, brand, journey, kind, seen, at, via, source, now)
+                    _must(rules.once(others, kind, provider, account, facts["synthetic"]))
                 if rules.STEPS[kind].carries == "definition":
                     rule = current(conn, tenant, brand, "visit_rule").get(QUALIFIED)
                     _must(rules.definition(definition, str(rule["entry_id"]) if rule else None))
@@ -297,11 +302,10 @@ class Conversions:
         return dict(r) if r else None
 
     @staticmethod
-    def _visit(conn: Connection, tenant: str, brand: str, journey: str, visit: str) -> dict[str, dict[str, Any]]:
-        """The stored events of a visit by their kind (the table holds one of each)."""
-        rows = conn.execute(text("SELECT * FROM visit_events WHERE tenant_id=:t AND brand_id=:b AND journey=:j AND visit=:v"),
-                            {"t": tenant, "b": brand, "j": journey, "v": visit}).mappings()
-        return {r["kind"]: dict(r) for r in rows}
+    def _visit(conn: Connection, tenant: str, brand: str, visit: str) -> list[dict[str, Any]]:
+        """The stored events of a visit in every journey (the table holds one of each kind per journey)."""
+        return [dict(r) for r in conn.execute(text("SELECT * FROM visit_events WHERE tenant_id=:t AND brand_id=:b AND visit=:v"),
+                                              {"t": tenant, "b": brand, "v": visit}).mappings()]
 
     @staticmethod
     def _opted_out(conn: Connection, tenant: str, brand: str, journey: str, visit: str) -> Any:
@@ -312,11 +316,12 @@ class Conversions:
                  provider: str, account: str, key: str, by: str, proof: str | None, sha: str, now: datetime) -> dict[str, Any]:
         """The visit is not measured any more. It only takes figures away, so it is accepted whatever became of the journey, its source or its
         consent, however late, and also before the first event of the visit."""
-        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('visit:' || :k))"), {"k": f"{tenant}/{brand}/{journey}/{visit}"})
+        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('visit:' || :k))"), {"k": f"{tenant}/{brand}/{visit}"})
         entry = kept(conn, tenant, brand, "journey", journey)
         if entry is None:
             raise ConversionError(404, "JOURNEY_NOT_REGISTERED", "no approved journey has this name")
-        seen = self._visit(conn, tenant, brand, journey, visit)
+        every = self._visit(conn, tenant, brand, visit)
+        seen = {e["kind"]: e for e in every if e["journey"] == journey}
         if via == "callback" and entry["value"].get("source") != source and not any(
                 (e["provider"], e["account_name"]) == (provider, account) for e in seen.values()):
             raise ConversionError(409, "SOURCE_OF_ANOTHER_JOURNEY", "this source does not report for this journey")
@@ -328,11 +333,15 @@ class Conversions:
         if (done := self._opted_out(conn, tenant, brand, journey, visit)) is not None:
             return _ack(done, OPT_OUT, practice=practice, origin="known", duplicate=True)
         oid = uuid.uuid4()
+        # the same visit through other pieces is not measured either: each of its journeys keeps the word
+        also = sorted({e["journey"] for e in every} - {journey})
+        rows = [(oid, journey, key), *((uuid.uuid4(), j, "with/" + hashlib.sha256(f"{key}/{j}".encode()).hexdigest()) for j in also
+                                       if self._opted_out(conn, tenant, brand, j, visit) is None)]
         conn.execute(text(
             "INSERT INTO visit_opt_outs (opt_out_id, tenant_id, brand_id, journey, visit, recorded_via, provider, account_name, report_key,"
             " occurred_at, recorded_by, evidence_ref, body_sha256) VALUES (:i, :t, :b, :j, :v, :via, :p, :a, :k, :at, :by, :ev, :sha)"),
-            {"i": oid, "t": tenant, "b": brand, "j": journey, "v": visit, "via": via, "p": provider, "a": account, "k": key, "at": at,
-             "by": by, "ev": proof, "sha": sha})
+            [{"i": i, "t": tenant, "b": brand, "j": j, "v": visit, "via": via, "p": provider, "a": account, "k": k, "at": at,
+              "by": by, "ev": proof, "sha": sha} for i, j, k in rows])
         return _ack(oid, OPT_OUT, practice=practice, origin="known")
 
     @staticmethod
@@ -437,10 +446,11 @@ class Conversions:
                           " entry_id = ANY(CAST(:ids AS uuid[])) ORDER BY created_at DESC, entry_id"),
                           {**a, "ids": sorted({x["definition"] for x in under} | ({now_in_force} if now_in_force else set()))}).mappings()]
             unknown = self._unknown(conn, a)
-            opted_out = conn.execute(text("SELECT count(*) FROM visit_opt_outs WHERE tenant_id=:t AND brand_id=:b AND occurred_at >= :s AND"
+            helped = self._helped(conn, a)
+            opted_out = conn.execute(text("SELECT count(DISTINCT visit) FROM visit_opt_outs WHERE tenant_id=:t AND brand_id=:b AND occurred_at >= :s AND"
                                           " occurred_at < :e"), a).scalar_one()
             journeys = current(conn, tenant, brand, "journey")
-            for name in {j for j, _ in figures} - set(journeys):  # ended or withdrawn: what was counted stays visible
+            for name in ({j for j, _ in figures} | {x[k] for x in helped for k in ("piece", "journey")}) - set(journeys):  # ended or withdrawn: what was counted stays visible
                 r = conn.execute(text("SELECT e.value FROM counted_visits c JOIN registry_entries e ON e.entry_id ="
                                       " c.journey_entry_id WHERE c.tenant_id=:t AND c.brand_id=:b AND c.journey=:j LIMIT 1"),
                                  {**a, "j": name}).mappings().one()
@@ -454,6 +464,10 @@ class Conversions:
                              "piece": _title(job), "destination": v["destination"], "source": v.get("source"),
                              "expires_on": v["expires_on"], "practice": _practice(job), "stopped": bad and bad[1],
                              "paths": paths.get(name, []),
+                             "helped": [{"how": how, "results": n} for how in ("reported", "by_hand", "practice")
+                                        if (n := sum(x["results"] for x in helped if (x["piece"], x["how"]) == (name, how)))],
+                             "helped_by": [{"how": x["how"], "journey": x["piece"], "name": journeys[x["piece"]]["value"]["name"], "results": x["results"]}
+                                           for x in helped if x["journey"] == name],
                              "qualified": [{k: x[k] for k in ("how", "definition", "visits")} for x in under if x["journey"] == name],
                              "figures": [self._figures(how, figures[(name, how)]) for how in ("reported", "by_hand", "practice")
                                          if (name, how) in figures]})
@@ -471,6 +485,18 @@ class Conversions:
                 "definitions": rules, "unknown": unknown, "opted_out": int(opted_out), "events": events,
                 "totals": [self._figures(how, {**n, "last_at": None}) for how, n in total.items()],
                 "forecast": None, "forecast_note": "No forecast is made. An estimate would be shown apart and never added here."}
+
+    @staticmethod
+    def _helped(conn: Connection, a: dict[str, Any]) -> list[dict[str, Any]]:
+        """Which other pieces a visit came through before a result of the period: ``piece`` helped, ``journey`` has the result. Several pieces
+        may have helped with one result, so these numbers are never added to a figure and never to each other."""
+        return [dict(r) for r in conn.execute(text(
+            "SELECT h.journey AS piece, e.journey, CASE WHEN e.synthetic THEN 'practice' WHEN e.recorded_via='person' THEN 'by_hand' ELSE 'reported' END"
+            " AS how, count(DISTINCT e.event_id) AS results FROM counted_visits e JOIN counted_visits h ON h.tenant_id=e.tenant_id AND h.brand_id=e.brand_id"
+            " AND h.visit=e.visit AND h.provider=e.provider AND h.account_name=e.account_name AND h.synthetic=e.synthetic AND h.kind='click' AND"
+            " h.job_id<>e.job_id AND h.occurred_at <= e.occurred_at AND h.occurred_at >= e.occurred_at - CAST(:w AS interval) WHERE e.tenant_id=:t AND"
+            " e.brand_id=:b AND e.kind='conversion' AND e.occurred_at >= :s AND e.occurred_at < :e AND NOT EXISTS (SELECT 1 FROM counted_visits r WHERE"
+            " r.takes_back=e.event_id) GROUP BY 1, 2, 3 ORDER BY 2, 3, 1"), {**a, "w": rules.NEW_EVENT_LIMIT}).mappings()]
 
     @staticmethod
     def _unknown(conn: Connection, a: dict[str, Any]) -> dict[str, Any]:

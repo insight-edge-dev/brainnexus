@@ -27,6 +27,7 @@ import pytest
 from sqlalchemy import text
 
 from brain_nexus.media import asset_roles
+from brain_nexus.core.service_names import NAMES
 from brain_nexus.media.benchmark import NOT_REPORTED_MOCK
 from brain_nexus.media.benchmark import readiness as rd
 from brain_nexus.media.benchmark.definition import definition
@@ -39,7 +40,7 @@ from brain_nexus.tests.test_m41_lc_0044_migration import drop_creative_rows
 B = "/sandbox/v1/benchmark"
 TN, TN2 = "tenant-m41le-api", "tenant-m41le-api2"
 BR, BR_FULL, BR_OTHER, BR_T2 = "brand-m41le-first", "brand-m41le-full", "brand-m41le-other", "brand-m41le-t2"
-ED, ED_FULL, VIEW, CLIENT, OTHER, T2ED, ADMIN = (secrets.token_urlsafe(32) for _ in range(7))
+ED, ED_FULL, VIEW, CLIENT, OTHER, T2ED, ADMIN, STAFF = (secrets.token_urlsafe(32) for _ in range(8))
 TABLE = {
     **TOKEN_TABLE,
     ED: {"actor_id": "m41le-editor", "roles": ["publisher", "brand_editor"], "tenant_id": TN, "brand_id": BR,
@@ -51,6 +52,7 @@ TABLE = {
     OTHER: {"actor_id": "m41le-other", "roles": ["publisher", "brand_editor"], "tenant_id": TN, "brand_id": BR_OTHER},
     T2ED: {"actor_id": "m41le-t2", "roles": ["publisher", "brand_editor"], "tenant_id": TN2, "brand_id": BR_T2},
     ADMIN: {"actor_id": "m41le-admin", "roles": ["tenant_admin"], "tenant_id": TN},
+    STAFF: {"actor_id": "m41le-staff", "roles": ["platform_admin"], "tenant_id": "platform-operator"},
 }
 needs_renderer = pytest.mark.skipif(not R.available(), reason="Node.js with Playwright/Chromium is not installed")
 _SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
@@ -190,7 +192,12 @@ def _run(api, tok: str, brand: str, stage: str, idem: str, *, key: str | None = 
 def test_definition_and_plan(api):
     d = _ok(api.get(f"{B}/definition", headers=_h(VIEW)))
     assert len(d["deliverables"]) == 12 and d["definition_sha256"] == definition().definition_sha256
-    live = _ok(api.get(f"{B}/plan", headers=_h(VIEW), params={"stage": "first", "mode": "live"}))
+    assert all(s["live_provider"] is None for s in d["samples"])  # a client's people do not read who would make a sample
+    assert {s["live_provider"] for s in _ok(api.get(f"{B}/definition", headers=_h(STAFF)))["samples"]} >= {"openai", "elevenlabs", "heygen"}
+    said = _ok(api.get(f"{B}/plan", headers=_h(VIEW), params={"stage": "first", "mode": "live"}))
+    assert said["providers"] == {"text": "text and picture service", "narration": "voice service", "presenter": "presenter service"}
+    assert said["media_store"] == "media storage" and not NAMES.search(str(said))
+    live = _ok(api.get(f"{B}/plan", headers=_h(STAFF), params={"stage": "first", "mode": "live"}))
     assert live["providers"] == {"text": "openai", "narration": "elevenlabs", "presenter": "heygen"}
     assert live["media_store"] == "cloudinary" and live["stage"] == "smoke"  # "first" is its old name
     assert "--mode live" in live["live_command"] and "--confirm-spend" in live["live_command"]

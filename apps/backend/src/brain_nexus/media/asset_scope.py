@@ -20,7 +20,7 @@ _LINE = ("INSERT INTO media_asset_scopes (asset_id, tenant_id, brand_id, propert
          " :basis, :by")
 
 # one column for every query over ``media_assets a``; a file for the whole brand speaks to the people of all its pages and channels
-COLUMN = """(SELECT jsonb_build_object('property_id', s.property_id, 'property_name', coalesce(p.name, p.slug), 'basis', s.basis, 'named_by', s.named_by,
+COLUMN = """(SELECT jsonb_build_object('property_id', s.property_id, 'property_name', coalesce(p.name, p.slug), 'property_kind', p.kind, 'basis', s.basis, 'named_by', s.named_by,
   'named_at', to_char(s.named_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24\\:MI\\:SS.MS"Z"'), 'audience', CASE WHEN s.property_id IS NOT NULL
   THEN coalesce(s.audience, nullif(btrim(p.identity->>'audience'), '')) ELSE (SELECT string_agg(DISTINCT btrim(q.identity->>'audience'), '; ')
     FROM properties q WHERE q.tenant_id = a.tenant_id AND q.brand_id = a.brand_id AND q.status <> 'archived' AND btrim(q.identity->>'audience') <> '') END)

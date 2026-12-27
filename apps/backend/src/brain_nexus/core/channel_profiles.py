@@ -1,9 +1,12 @@
 """The profile of a channel (Mission 45, C045): what it says about itself, where it links to, which account of the platform is meant,
-who looks after it and who can get it back when access is lost.
+who looks after it and who can get it back when access is lost. It also says what people get from the channel (its promise), how often it
+posts, which series it keeps, and who is behind it (C061, C095).
 
 One person writes a version, another one decides about it; the newest approved version counts. A link is one the brand has approved
 as a page of its own. A person named here has to be an active member of the team who may work for the brand; whoever leaves is
-shown as missing and nobody is put in their place. Nothing here connects an account or sends anything to a platform.
+shown as missing and nobody is put in their place. A promise that lures people with a gift, orders them to follow or guarantees a result is
+refused. A work run may have drafted words for it: they are shown as a suggestion, and count only when a person writes them into a version
+and another one approves it. Nothing here connects an account or sends anything to a platform.
 """
 
 from __future__ import annotations
@@ -21,8 +24,33 @@ from brain_nexus.core.work_people import WORK_ROLES, names, people
 WRITE = frozenset({"tenant_admin", "publisher", "brand_editor"})
 DECIDE = frozenset({"tenant_admin", "sandbox_approver"})
 PARTS = ("looks_after", "recovery_owner", "recovery_second")
-_COLS = ("version, description, links, platform_identity, looks_after, recovery_owner, recovery_second, written_by, written_at, state,"
+DRAFTED_BY = {"youtube": "C061", "whatsapp": "C095"}  # the step that suggests words for a channel of this platform
+_COLS = ("version, description, promise, rhythm, series, behind_it, links, platform_identity, looks_after, recovery_owner, recovery_second, written_by, written_at, state,"
          " decided_by, decided_at, decision_note")
+
+
+def lures(said: str) -> bool:
+    """The same rules as for the drafted words: no gift for following, no order to follow, no guaranteed result, no false hurry."""
+    from brain_nexus.agents.central_brain import skills_fm1_supporting as rules
+
+    return any(x.search(said) for x in (rules.INCENTIVE, rules.FORCED, rules.MISLEADING_OUTCOME, rules.FAKE_URGENCY))
+
+
+def draft(conn: Connection, tenant: str, brand: str, platform: str) -> dict[str, Any] | None:
+    """The newest words a work run of this brand has suggested for a channel of this platform; a held suggestion is none."""
+    if platform not in DRAFTED_BY:
+        return None
+    r = conn.execute(text(
+        "SELECT e.payload->'supporting_run'->'output' AS said, e.execution_id::text AS run, e.created_at FROM brain_execution_events e JOIN"
+        " brain_executions x ON x.execution_id=e.execution_id AND x.tenant_id=e.tenant_id WHERE e.tenant_id=:t AND x.brand_id=:b AND e.kind='routing'"
+        " AND e.capability_id=:c AND e.payload->'supporting_run'->>'status'='NEEDS_REVIEW' ORDER BY e.event_id DESC LIMIT 1"),
+        {"t": tenant, "b": brand, "c": DRAFTED_BY[platform]}).mappings().first()
+    said = (r["said"] or {}) if r else {}
+    if said.get("platform") != platform or not said.get("value_proposition"):
+        return None
+    return {"promise": said["value_proposition"], "rhythm": said.get("schedule_promise"), "series": [x["theme"] for x in said.get("series_candidates") or []],
+            "names_who_is_behind_it": {"PRESENT": True, "MISSING": False}.get(said.get("ownership_disclosure")), "run": r["run"],
+            "at": row({"at": r["created_at"]})["at"]}
 
 
 class ChannelProfiles:
@@ -57,6 +85,7 @@ class ChannelProfiles:
                 {"t": t, "a": account_id}).mappings()]
             real = conn.execute(text("SELECT youtube_channel_id, channel_title FROM youtube_connections WHERE tenant_id=:t AND account_id=:a"
                                      " AND status <> 'revoked' AND NOT synthetic"), {"t": t, "a": account_id}).first()
+            drafted = draft(conn, t, brand, a["platform"])
         now = next((x for x in rows if x["state"] == "approved"), None)
         asked = next((x for x in rows if x["state"] == "proposed"), None)
         write = self._why_not(p, WRITE, "An administrator, editor or publisher of the client writes the profile.")
@@ -66,18 +95,19 @@ class ChannelProfiles:
         return {"account_id": account_id, "name": a["display_name"], "platform": a["platform"], "handle": a["handle"], "brand_id": brand,
                 "current": now, "proposed": asked, "earlier": [x for x in rows if x["state"] in ("refused", "replaced")],
                 "version": rows[0]["version"] if rows else 0, "people": [{"actor_id": k, "name": v} for k, v in team.items()], "pages": pages,
-                "connected_as": {"identity": real[0], "title": real[1]} if real else None,
+                "draft": drafted, "connected_as": {"identity": real[0], "title": real[1]} if real else None,
                 "identity_fits": None if real is None or now is None or not now["platform_identity"] else now["platform_identity"] == real[0],
                 "actions": {"write": {"allowed": write is None, "reason": write}, "decide": {"allowed": decide is None, "reason": decide}}}
 
     @staticmethod
     def _shape(r: dict[str, Any], called: dict[str, str], team: dict[str, str]) -> dict[str, Any]:
-        return {**r, "links": list(r["links"]), "written_by_name": called.get(r["written_by"], r["written_by"]),
+        return {**r, "links": list(r["links"]), "series": list(r["series"]), "written_by_name": called.get(r["written_by"], r["written_by"]),
                 "decided_by_name": called.get(r["decided_by"], r["decided_by"]) if r["decided_by"] else None,
                 "people": [{"part": k, "actor_id": r[k], "name": called.get(r[k], r[k]), "active": r[k] in team} for k in PARTS]}
 
     def write(self, p: Principal, account_id: str, *, expected_version: int, description: str, links: list[str], platform_identity: str | None,
-              looks_after: str, recovery_owner: str, recovery_second: str) -> dict[str, Any]:
+              looks_after: str, recovery_owner: str, recovery_second: str, promise: str | None = None, rhythm: str | None = None,
+              series: list[str] | None = None, behind_it: str | None = None) -> dict[str, Any]:
         a = self._account(p, account_id)
         if (no := self._why_not(p, WRITE, "an administrator, editor or publisher of the client writes the profile")) is not None:
             raise ClientError(403, "FORBIDDEN", no)
@@ -86,8 +116,19 @@ class ChannelProfiles:
         t, brand, ident = p.scope.tenant_id, a["brand_id"], (platform_identity or "").strip() or None
         if recovery_owner == recovery_second:
             raise ClientError(422, "TWO_PEOPLE_NEEDED", "name two different people who can get the channel back")
-        if any(secret_kinds(x) for x in (description, ident or "", *links)):
+        said = {"promise": promise, "rhythm": rhythm, "behind_it": behind_it}
+        said = {k: " ".join((v or "").split()) or None for k, v in said.items()}
+        named = list(dict.fromkeys(" ".join(x.split()) for x in series or []))
+        if any(secret_kinds(x) for x in (description, ident or "", *links, *named, *(v or "" for v in said.values()))):
             raise ClientError(422, "SECRET_REFUSED", "a profile never holds a password or a key")
+        if short := [k for k, n in (("promise", 10), ("rhythm", 3), ("behind_it", 3)) if said[k] and len(said[k]) < n]:
+            raise ClientError(422, "VALIDATION_FAILED", "say it in a few more words", {"parts": short})
+        if any(not x for x in named) or len({x.casefold() for x in named}) != len(named):
+            raise ClientError(422, "VALIDATION_FAILED", "every series has a name of its own", {"parts": ["series"]})
+        bad = [k for k, v in {"description": description, **said, "series": " / ".join(named)}.items() if v and lures(v)]
+        if bad:
+            raise ClientError(422, "PROMISE_NOT_ALLOWED", "a channel does not lure with gifts, order people to follow, guarantee a result or hurry"
+                              " them", {"parts": bad})
         links = list(dict.fromkeys(x.strip() for x in links))
         known = set(self.links.approved(t, brand)) if links else set()
         if unknown := [x for x in links if x not in known]:
@@ -104,10 +145,11 @@ class ChannelProfiles:
             if last[1]:
                 raise ClientError(409, "DECISION_OPEN", "the version before still waits for a decision")
             conn.execute(text(
-                "INSERT INTO channel_profiles (tenant_id, brand_id, account_id, version, description, links, platform_identity, looks_after,"
-                " recovery_owner, recovery_second, written_by) VALUES (:t, :b, :a, :v, :d, :l, :i, :o, :r, :s, :u)"),
+                "INSERT INTO channel_profiles (tenant_id, brand_id, account_id, version, description, promise, rhythm, series, behind_it, links, platform_identity, looks_after,"
+                " recovery_owner, recovery_second, written_by) VALUES (:t, :b, :a, :v, :d, :promise, :rhythm, :series, :behind_it, :l, :i, :o,"
+                " :r, :s, :u)"),
                 {"t": t, "b": brand, "a": account_id, "v": expected_version + 1, "d": description.strip(), "l": links, "i": ident,
-                 "o": looks_after, "r": recovery_owner, "s": recovery_second, "u": p.actor_id})
+                 "o": looks_after, "r": recovery_owner, "s": recovery_second, "u": p.actor_id, "series": named, **said})
             self._audit(conn, p, brand, "channel.profile.written", account_id, version=expected_version + 1)
         return self.view(p, account_id)
 
@@ -159,4 +201,4 @@ class ChannelProfiles:
         ClientStore(self.db, self.settings)._audit(conn, p.scope.tenant_id, p.actor_id, action, account_id, detail, brand=brand)
 
 
-__all__ = ["ChannelProfiles"]
+__all__ = ["ChannelProfiles", "draft", "lures"]

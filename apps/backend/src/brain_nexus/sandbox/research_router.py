@@ -25,7 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
@@ -37,6 +37,7 @@ from brain_nexus.agents.central_brain.contracts import ResearchParams
 from brain_nexus.connectors.source_connectors import readiness_rows
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.clients import is_platform_admin
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -94,11 +95,29 @@ class HistorySignal(BaseModel):
     in_force: bool
 
 
+class SignalPiece(BaseModel):
+    """What can be made of one approved observation, and the request that was sent for it."""
+
+    run_id: str
+    signal_id: str
+    make: Literal["update", "answer"]
+    topic: str
+    claim: str
+    seen_by: list[str]
+    observed_at: str
+    expires_at: str
+    why_not: str | None
+    request_state: Literal["SUBMITTED", "ACCEPTED", "DECLINED", "CANCELLED"] | None
+    content_id: str | None
+
+
 class ResearchHistory(BaseModel):
     brand_id: str
     approved_runs: int
     series: list[HistorySeries]
     signals: list[HistorySignal]
+    pieces: list[SignalPiece]
+    can_ask: bool  # may this person send a request for a piece
 
 
 def build_research_router(svc: SandboxService) -> APIRouter:
@@ -187,7 +206,8 @@ def build_research_router(svc: SandboxService) -> APIRouter:
         """The approved figures and signals of this brand: what the next calculation counts as well."""
         p = svc.principal(authorization)
         now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        return research_history.view(svc.db, p.scope.tenant_id, brand_of(p, brand_id), now)
+        may = bool(p.human) and not is_platform_admin(p)  # clients who only read are refused above
+        return {**research_history.view(svc.db, p.scope.tenant_id, brand_of(p, brand_id), now), "can_ask": may}
 
     @r.get("/connectors", response_model=m.ResearchConnectorList)
     def connectors(authorization: str | None = Header(default=None)) -> dict[str, Any]:

@@ -25,12 +25,12 @@ MAX_KEPT = 1000
 _APPROVED = text(
     "SELECT e.execution_id, e.spec_workflow_id AS workflow, e.result, e.created_at FROM brain_executions e JOIN approvals a ON a.tenant_id = e.tenant_id AND"
     " a.brand_id = e.brand_id AND a.approval_id = e.approval_id AND a.decision = 'GO' WHERE e.tenant_id = :t AND e.brand_id = :b AND e.spec_workflow_id = :w"
-    " AND e.objective -> 'research' ->> 'workflow' = :w ORDER BY e.created_at DESC, e.execution_id LIMIT :n")
+    " AND e.objective -> 'research' ->> 'workflow' = :w AND (CAST(:r AS uuid) IS NULL OR e.execution_id = CAST(:r AS uuid)) ORDER BY e.created_at DESC, e.execution_id LIMIT :n")
 
 
-def approved_runs(db: Any, tenant: str, brand: str, workflow: str) -> list[dict[str, Any]]:
+def approved_runs(db: Any, tenant: str, brand: str, workflow: str, run_id: str | None = None) -> list[dict[str, Any]]:
     with db.scoped(tenant, brand) as conn:
-        return [dict(r) for r in conn.execute(_APPROVED, {"t": tenant, "b": brand, "w": workflow, "n": MAX_RUNS}).mappings()]
+        return [dict(r) for r in conn.execute(_APPROVED, {"t": tenant, "b": brand, "w": workflow, "n": MAX_RUNS, "r": run_id}).mappings()]
 
 
 def period_key(x: Any) -> tuple[str, ...]:
@@ -106,7 +106,10 @@ def series(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def view(db: Any, tenant: str, brand: str, now: str) -> dict[str, Any]:
+    from brain_nexus.agents.central_brain import signal_piece
+
     w02, w03 = approved_runs(db, tenant, brand, "W02"), approved_runs(db, tenant, brand, "W03")
     return {"brand_id": brand, "approved_runs": len(w02) + len(w03), "series": series(records_of(w02)),
             "signals": [{**{k: s[k] for k in ("topic", "source_id", "observed_at", "expires_at", "run_id")}, "practice": bool(s["synthetic"]),
-                         "in_force": s["expires_at"] > now} for s in signals_of(w03)]}
+                         "in_force": s["expires_at"] > now} for s in signals_of(w03)],
+            "pieces": signal_piece.offers(db, tenant, w03, now)}

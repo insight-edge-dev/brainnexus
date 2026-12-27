@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from brain_nexus.core.build_info import running_build
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.publishing import urgent
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.models import ApprovalDecisionRequest, BrainObjectiveCreate, ContentRequestCreate
 from brain_nexus.sandbox.service import SandboxError, SandboxService
@@ -116,7 +117,7 @@ def build_router(svc: SandboxService) -> APIRouter:
                       ("pending", "PENDING"), ("approved", "GO"), ("rejected", "REJECTED"), ("revoked", "REVOKED"))}}
         items = [i for i in items if decision is None or i["decision"] == decision]
         lim = _int_param(limit, "limit", 50, 1, 100)
-        page = _page(items[::-1] if order == "newest" else items, request, lim, cursor,
+        page = _page(urgent.ahead(items[::-1] if order == "newest" else items), request, lim, cursor,
                      {"synthetic": True, "counts": counts})
         svc.approval_previews(p, page["items"])
         page["deciding"] = svc.approval_rights(p, page["items"])

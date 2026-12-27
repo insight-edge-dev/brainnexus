@@ -310,6 +310,8 @@ export type ScheduleRow = ScheduleOut & {
   overlap_policy?: string | null;
   account_id?: string | null;
   last_run_at?: string | null;
+  /** The last time that passed without a start, and why it is or is not made up; null = none was missed. */
+  missed?: { at: string; recorded: boolean; why: string } | null;
   /** Why the schedule is paused: CASCADE:* (automatic; resumes when the cause clears), ESCALATED_*, or none (a human). */
   status_reason?: string | null;
   temporal_state?: string | null;

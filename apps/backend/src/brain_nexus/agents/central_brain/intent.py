@@ -44,9 +44,36 @@ FINANCE_TERMS = {
     "leverage": "finance.trading", "market": "finance.trading", "markets": "finance.trading",
 }
 SIGNAL_PATTERNS = (
-    r"\b(buy|sell|short|long)\b[^.]{0,40}\b(signal|entry|target|now|today|at \d)", r"\btrading signals?\b",
+    r"\b(buy|sell|short|long)\b[^.]{0,40}(\b(signal|entry|target|now|today|at \d)|@\s*[₹$€£]?\s*\d)", r"\btrading signals?\b",
     r"\b(buy|sell) signals?\b", r"\b(entry|target|stop) price\b", r"\btake[- ]profit at\b", r"\bdaily (calls|tips)\b",
 )
+# "Long" and "short" are also ordinary words ("long queues today", "a short video for today"). Such a use is taken out before the
+# patterns above are read, and only where the grammar shows it: at the start of a sentence or after a small word, straight before a
+# thing nobody trades. After a name ("Tesla short break today") or after "go" it stays, and so does everything else in the text.
+_PLAIN_THING = (
+    r"(?:queues?|lines?|waits?|waiting (?:times?|lists?|rooms?)|opening hours|hours?|days?|nights?|weeks?|weekends?|months?|years?|while|breaks?|pauses?|"
+    r"walks?|runs?|rides?|workouts?|warm-?ups?|cool-?downs?|stretch(?:es)?|naps?|sleeps?|rests?|shifts?|visits?|appointments?|consultations?|notice|"
+    r"videos?|clips?|reels?|films?|lessons?|class(?:es)?|courses?|webinars?|sessions?|guides?|explainers?|explanations?|introductions?|intros?|overviews?|"
+    r"summar(?:y|ies)|articles?|posts?|notes?|messages?|updates?|stor(?:y|ies)|scripts?|texts?|captions?|sentences?|words?|answers?|questions?|"
+    r"recipes?|lists?|reads?|formats?|versions?|proofs?|proofing|fermentation|sleeves?|hair|legs|arms|corridors?|distances?|journeys?|trips?)")
+_PLAIN_BETWEEN = (r"(?:(?:and|warm|slow|quiet|easy|simple|clear|free|new|weekly|daily|morning|evening|lunch|home|educational|animated|vertical|live|"
+                  r"funny|friendly|practical|written)\s+)")
+_PLAIN = re.compile(
+    rf"(?P<before>(?:^|[.!?;:,(\n])\W*|\b(?:a|an|the|our|your|my|their|his|her|this|that|these|those|no|some|any|many|every|for(?!\s+(?:long|short)\s+runs?\b)|with|of|in|and|or|very|"
+    rf"such|one|two|three)\s+)(?:long|short),?(?:\s+|-){_PLAIN_BETWEEN}{{0,2}}{_PLAIN_THING}\b"
+    r"(?!\s+(?:stocks?|shares?|futures|options?|trad\w*|positions?|set-?ups?|sell\w*|entry|signals?))"
+    rf"|\b{_PLAIN_THING}\s+(?:is|are|was|were|gets?|will be)\s+(?:very |too |so |quite )?(?:long|short)\b"
+    r"|\b(?:how|too)\s+(?:long|short)\b|\bas (?:long|short) as\b|\ball (?:day|week|night|year|morning|summer|winter) long\b|\blong (?:ago|enough|overdue)\b"
+    r"|\b(?:long|short)-(?:lived|lasting|standing|awaited|sighted|distance|form|haul|sleeved)\b"
+    r"|\b(?:long|short)[- ]term\s+(?:goals?|plans?|planning|thinking|health|care|effects?|memory|relationships?|habits?|learning)\b")
+
+
+def signal_hits(text: str) -> list[str]:
+    """The SIGNAL_PATTERNS a text meets, with "long" and "short" as ordinary words left aside. Every check on calls to trade asks here."""
+    low = _PLAIN.sub(lambda m: f"{m['before'] or ''} ... ", text.lower())
+    return [p for p in SIGNAL_PATTERNS if re.search(p, low)]
+
+
 PROMOTION_PATTERNS = (
     r"\bguarantee(d|s)?\b", r"\brisk[- ]free\b", r"\bdouble your (money|account)\b", r"\bsure[- ]shot\b",
     r"\b100% (win|profit|accurate)\b", r"\bget rich\b", r"\bopen an? (trading )?account\b", r"\bdeposit now\b",
@@ -119,7 +146,7 @@ def classify(text: str, property_regulated: bool = False, topic_hint: str | None
         rules.append("finance_term:hi")
     keywords = _keywords(low)
     topic = topic_hint.strip().rstrip(".")[:120].lower() if topic_hint and topic_hint.strip() else _topic(low, keywords)
-    if any(re.search(p, low) for p in SIGNAL_PATTERNS):
+    if signal_hits(low):
         rules.append("actionable_signal_request")
         return IntentClassification(intent=IntentKind.TRADING_SIGNAL, topic=topic, domain=domain,
                                     risk=RiskClass.PROHIBITED, matched_rules=tuple(rules))

@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.contracts import AnswerTimestamp
+from brain_nexus.core.service_names import ServiceId, Told
 from brain_nexus.media.media_status import MediaStatus
 from brain_nexus.sandbox.client_spending_router import PaidPiece
 from brain_nexus.sandbox.media_views import StepRequest
@@ -63,7 +64,7 @@ class RunDecisionOut(BaseModel):
 class HeldPart(BaseModel):
     part: str
     unit_id: str | None
-    provider_id: str | None
+    provider_id: ServiceId | None
     because: Literal["unavailable", "not_ordered"] = Field(description="the provider did not answer, or the part was not ordered any more")
 
 
@@ -75,13 +76,13 @@ class KeptPart(BaseModel):
 class EngineCheck(BaseModel):
     check: Literal["engine", "right", "account", "price", "money"]
     ok: bool
-    detail: str
+    detail: Told
 
 
 class OtherEngine(BaseModel):
     engine: str
-    label: str
-    provider_id: str
+    label: Told
+    provider_id: ServiceId
 
 
 class ProviderDecision(BaseModel):
@@ -94,8 +95,8 @@ class ProviderDecision(BaseModel):
 
 class ProviderHoldOut(BaseModel):
     """A real piece that stopped because a provider did not answer (Mission 45, T23)."""
-    provider_id: str
-    provider: str
+    provider_id: ServiceId
+    provider: Told
     code: str
     since: AnswerTimestamp
     answered_since: AnswerTimestamp | None = Field(description="the provider answered another order of this client after that")

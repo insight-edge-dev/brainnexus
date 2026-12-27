@@ -49,12 +49,13 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import brand_voice, production_script, role_context, wording
+from brain_nexus.agents.central_brain import brand_voice, production_script, role_context, signal_piece, wording
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
 from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, ModelTaskHeld
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
+from brain_nexus.agents.central_brain.signal_piece import SignalRef
 from brain_nexus.agents.central_brain.skills_analytics import beyond_reporting
 from brain_nexus.connectors import client_spend
 from brain_nexus.core import brand_words, content_strategy, property_gate, work_control
@@ -190,6 +191,8 @@ class ProductionRunCreate(_In):
     wishes: str | None = Field(default=None, max_length=2000)
     # Mission 45 (PROPOSED): an update for a WhatsApp channel that is words and no file; nothing is drawn, spoken or rendered
     text_only: bool = False
+    # Mission 45 (C012, C097): the approved observation this piece is made from; what it says is read from the stored run
+    from_signal: SignalRef | None = None
 
     @model_validator(mode="after")
     def _made_by_pipeline(self) -> "ProductionRunCreate":
@@ -787,6 +790,8 @@ class ProductionCoordinator:
             drop |= {"wishes"}
         if not body.text_only:
             drop |= {"text_only"}
+        if body.from_signal is None:
+            drop |= {"from_signal"}
         if body.studio is None:
             drop |= {"studio"}
         drop |= {k for k in ("design",) if body.design is None} | ({"ai_scope"} if body.ai_scope == "all" else set())
@@ -797,6 +802,11 @@ class ProductionCoordinator:
                 raise ProductionError(409, no["code"], no["message"])
         objective = {"kind": KIND, "version": VERSION, **body.model_dump(mode="json", exclude=drop),
                      **({"test": test} if test else {})}
+        if body.from_signal is not None:
+            try:
+                objective["from_signal"] = signal_piece.for_run(self.svc.db, p.scope.tenant_id, body.brand_id, body.from_signal)
+            except signal_piece.SignalRefused as e:
+                raise ProductionError(404 if e.code == "SIGNAL_NOT_FOUND" else 409, e.code, e.message) from None
         if (objective.get("design") or {}).get("background") == "auto":  # likewise unchanged when it is not asked for
             objective["design"] = {k: v for k, v in objective["design"].items() if k != "background"}
         sha = hashlib.sha256(json.dumps({"actor": p.actor_id, **objective}, sort_keys=True).encode()).hexdigest()
@@ -838,7 +848,8 @@ class ProductionCoordinator:
         self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED, reason=planned)
         row = self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.RUNNING,
                                     reason="production run started")
-        row = self._execute(p, row, {**body.model_dump(mode="json"), **({"test": test} if test else {})}, None)
+        row = self._execute(p, row, {**body.model_dump(mode="json"), **({"test": test} if test else {}),
+                                     **{k: v for k, v in objective.items() if k == "from_signal"}}, None)  # with what it says
         return True, self.view(row)
 
     def _open_paid(self, p: Any, row: dict[str, Any], objective: dict[str, Any], paid: PaidStart) -> dict[str, Any]:
@@ -1521,6 +1532,8 @@ class _Ctx:
                 else str(self.req["topic"]), self.req.get("language"))
             self.st["knowledge"] = role_context.nearest_first(  # Mission 45: approved industry and client knowledge
                 [*self.st["knowledge"], *role_context.facts_for(self)], str(self.req["topic"]))
+            # the approved news an update reports comes first
+            self.st["knowledge"] = [*signal_piece.fact(self.req.get("from_signal")), *self.st["knowledge"]]
         return self.st["knowledge"]
 
     def _is_real(self) -> bool:
@@ -1670,6 +1683,13 @@ class _Ctx:
                                                         "max_items": 3, "knowledge": self._kn()}, "topics")
         if self.req.get("topic_source") == "knowledge":
             return self._knowledge_topic(rec, prov, len(out["ideas"]))
+        if (sig := self.req.get("from_signal")) is not None:
+            from brain_nexus.agents.central_brain import category_knowledge as ck
+
+            if why := signal_piece.ended(self.req):
+                raise _Held(f"{signal_piece.ENDED}: {why}", rec.evidence)
+            ck.record(self.co.svc.db, self.p.scope.tenant_id, self.runner.brand_id, self.runner.out_dir.name, [signal_piece.reference(sig)])
+            rec.evidence["from_signal"] = sig
         rec.evidence["selected_topic"] = self.req["topic"]
         rec.evidence["selection_rule"] = ("deterministic: the requested calendar topic is used; model ideas are "
                                           "advisory alternatives (topic policy is enforced by the calendar)")
