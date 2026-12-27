@@ -84,6 +84,32 @@ test.describe("client and brand must be selected", () => {
     expect(log.calls.filter((c) => pinned(c)).map((c) => c.path)).toEqual([]);
   });
 
+  test("/cockpit: the administrator reads words, not codes, and the money of the real orders", async ({ page }) => {
+    const caps = "A38 platform-analytics capabilities (C062, C079) are not implemented and the spend cap is 0";
+    const m = (measure_id: string, value: number | null, breakdown: unknown[] = []) => ({ measure_id, label: `raw ${measure_id}`, definition: "Central Brain executions", unit: "count", value, status: value === null ? "MISSING" : "MEASURED", missing_reason: value === null ? caps : null, source: "db:policy_impacts+policy_versions", last_seen_at: value ? T : null, breakdown, client_visible: true });
+    const card = (n: number, over: Record<string, unknown> = {}) => ({ card_id: `card-${n}`, kind: "FAILURE", severity: "BLOCKING", title: "W03 run HELD (POLICY_HOLD)", detail: "no admissible, unexpired candidate signal (nothing to queue)", record: { kind: "execution", id: `fx-run-${n}`, workflow_id: "W03" }, basis: "escalation: execution HELD recorded with failure class POLICY_HOLD", required_human_action: "Resolve the hold reason, then resubmit", console_path: "/workflows", authority: "human_decides", performs_action: false, record_at: T, synthetic: true, ...over });
+    const measures = [m("executions_by_workflow_status", 4, [{ workflow_id: "W03", status: "HELD", count: 3 }, { workflow_id: "UNSPECIFIED", status: "CANCELLED", count: 1 }]), m("policy_holds", 0), m("platform_reach", null), m("evidence_gaps", null)];
+    const event = (seq: number, over: Record<string, unknown> = {}) => ({ event_ref: `fx:${seq}`, execution_id: "fx-run-1", workflow_id: "W03", kind: "step", to_status: null, step_id: "s1", role_id: "A03", capability_id: "O03", created_at: T, recorded: true, source: "db:brain_execution_events", ...over });
+    const snap = {
+      brand_id: "fx-brand-a", audience: "founder", window_days: 7, as_of: T, gates: [], measures, exceptions: [], performs_actions: false, published: false, synthetic: true, last_report: null,
+      decision_cards: [card(1), card(2), card(3, { kind: "APPROVAL_PENDING", severity: "ATTENTION", title: "Historical backfill SYNTHETIC_ONLY", detail: "Level sandbox_review, risk standard; source synthetic sandbox approval request", record: { kind: "approval", id: "fx-a" }, basis: "versioned approval record (PENDING)", required_human_action: "Review and decide GO or REJECTED" })],
+      cards_meta: { dropped_without_record: 0, truncated: 0, order_rule: "fixed rule order: BLOCKING" },
+      activity_stream: { stream_status: "VERIFIED", label: "Recorded activity from the execution store", last_seen_at: T, stale_after_s: 86400, items: [event(3, { kind: "transition", to_status: "HELD" }), event(2), event(1)], live_nodes: [], live_telemetry: false, sample: false, synthetic: true, sources: [{ source: "db:brain_executions (W04 results)", readable: true, rows: 0, last_seen_at: null }], stream_sha256: "a".repeat(64) },
+      scope: { audience: "founder", brand_id: "fx-brand-a", decision: "ALLOW", allowed_sections: [], denied_sections: [], reasons: [], requester_roles: [], tenant_wide: true, foreign_brand_rows: 0, enforced_by: "server: authenticated principal + forced RLS + explicit brand predicate on every query", browser_only_security: false, scope_sha256: "a".repeat(64) },
+      client_view: { as_of: T, window_days: 7, measures: measures.slice(2), excluded: ["policy hold rationale"] }, client_view_status: "PREVIEW_NOT_APPROVED", client_view_approval_id: null,
+    };
+    await installM37(page, { ...adminGets(), "work-registry": { workflows: [{ id: "W03", name: "Find topics" }], agents: [], abilities: [], tools: [] } }, (c) => (c.path === "cockpit/snapshot" ? { body: snap } : undefined));
+    await page.goto("/cockpit?tenant=fx-client-a&brand=fx-brand-a");
+    const main = page.getByTestId("cockpit");
+    await expect(page.getByTestId("cockpit-card").first()).toContainText("Find topics: on hold · Run · 2 times");
+    await expect(page.getByTestId("cockpit-card")).toHaveCount(2);
+    await expect(page.getByTestId("measure-platform_reach")).toContainText("Not known");
+    await expect(page.getByTestId("cockpit-workflow-row").nth(1)).toContainText("Stopped by a person");
+    await expect(page.getByTestId("cockpit-stream-row").nth(1)).toContainText("2 times");
+    await expect(page.getByTestId("cockpit-spend")).toContainText("Spent on real AI content");
+    expect(await main.innerText()).not.toMatch(/RLS|db:|spend cap|principal|SYNTHETIC|MISSING|HELD|POLICY_HOLD|\b[AC]\d{2,3}\b|\bW\d{2}\b|sandbox/);
+  });
+
   test("/cockpit: a client administrator with several brands gets the first brand and can switch", async ({ page }) => {
     const brand = (id: string, name: string) => ({ brand_id: id, tenant_id: "fx-client-a", name, voice_summary: null, memory_item_count: 0, synthetic: true });
     const snap = (id: string) => ({

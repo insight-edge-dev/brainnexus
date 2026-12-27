@@ -127,13 +127,22 @@ test("the state of the system is the worst that is known, never green by hope", 
   await with_({ "watchdog/state": watchdog() });
   await expect(seen).toContainText("All services work");
   await with_({ "watchdog/state": watchdog({ open_incidents: [incident] }) });
-  await expect(seen).toContainText("1 open incident");
+  await expect(seen).toContainText("1 incident open");
   await expect(page.getByTestId("pulse-incidents")).toContainText("1 open");
-  await with_({ "watchdog/state": watchdog({ open_incidents: [incident], active_freezes: [{ scope: "global", incident_id: "fx-incident", actions: ["publish"], frozen_at: T }] }) });
-  await expect(seen).toContainText("1 stop in force");
-  await with_({ "watchdog/state": watchdog({ status: "STALE" }) });
+  // every service works again: a record to close, and no page calls it a stop, because it stops nothing
+  await with_({ "watchdog/state": watchdog({ open_incidents: [{ ...incident, service_recovered: true }], active_freezes: [{ scope: "global", incident_id: "fx-incident", actions: ["publish"], frozen_at: T }] }) });
+  await expect(seen).toContainText("1 incident to close");
+  await expect(page.getByTestId("pulse-incidents")).toContainText("1 to close");
+  await expect(page.getByTestId("pulse-stops")).toContainText("None");
+  await seen.click();
+  const meaning = (await page.getByTestId("state-meaning").innerText()).trim();
+  expect(meaning).toContain("switches nothing off");
+  await page.goto("/health");
+  await expect(page.getByTestId("watchdog-freezes")).toHaveText(meaning);
+  await with_({ "watchdog/state": watchdog({ status: "STALE" }), "work/stops": { active: [], recent: [], on_the_server: [{ level: "global", key: "*" }], may_stop: true } });
   await expect(seen).toContainText("Services answer, not watched");
-  await expect(page.getByTestId("pulse-stops")).toContainText("Not known");
+  await expect(page.getByTestId("pulse-incidents")).toContainText("Not known");
+  await expect(page.getByTestId("pulse-stops")).toContainText("1");
 });
 
 test("behind the work: how long somebody waits, services and backup; what nobody measured says so", async ({ page }) => {

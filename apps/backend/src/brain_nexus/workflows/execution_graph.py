@@ -790,11 +790,24 @@ def trigger_facts(run: dict[str, Any], fire: dict[str, Any] | None, client: bool
 
 
 # ---- a Central Brain execution (any registered workflow) ---------------------------------------------------------------
+# Mission 45: a held run a person ended. "held" would say that somebody still has to do something. The SQL of
+# ``executions.py`` and of the cockpit uses the same words.
+PERSON_ENDED = "^PIECE_(STOPPED|EDITED)"
+PERSON_ENDED_SQL = "coalesce(e.result @? '$.stages[*].reason ? (@ like_regex \"^PIECE_(STOPPED|EDITED)\")', false)"
+
+
+def person_ended(row: dict[str, Any]) -> bool:
+    return any(isinstance(s, dict) and re.match(PERSON_ENDED, str(s.get("reason") or ""))
+               for s in (row.get("result") or {}).get("stages") or [])
+
+
 def brain_state(row: dict[str, Any]) -> str:
     st, run = row["status"], (row.get("result") or {}).get("run_status")
     if (row.get("objective") or {}).get("kind") == "production_run_b9c" and st == "RUNNING":
         return {"AWAITING_APPROVAL": "waiting_approval", "AWAITING_REVIEW": "waiting_approval",
                 "AWAITING_EVIDENCE": "waiting_dependency"}.get(run or "", "running")
+    if st == "HELD" and person_ended(row):
+        return "cancelled"
     return {"RECEIVED": "queued", "PLANNED": "queued", "RUNNING": "running", "AWAITING_APPROVAL": "waiting_approval",
             "PREPARED": "completed", "HELD": "held", "DENIED": "failed", "FAILED": "failed",
             "CANCELLED": "cancelled"}.get(st, "held")

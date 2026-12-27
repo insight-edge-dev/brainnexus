@@ -18,6 +18,8 @@ import { providersApi } from "../../lib/providers-client";
 import { pollMs, usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useChosen, usePeriod } from "../../lib/view-choice";
+import { WATCHDOG_MEANS, onlyToClose } from "../../lib/watchdog-words";
+import { workApi } from "../../lib/work-client";
 import { changeOf } from "../../lib/trend";
 import { SectionGate } from "../m41/common";
 import { ContentOverviewPanel } from "../m41/ContentOverviewPanel";
@@ -124,14 +126,16 @@ function Pulse({ d, admin, href }: { d: CommandOverviewOut; admin: boolean; href
   const services = useSandbox(LIVE, admin ? providersApi.health : nothing);
   const checks = useSandbox(LIVE, admin ? loadChecks : nothing);
   const w = watch.data?.available && watch.data.data.status === "OK" ? watch.data.data : null;
-  const open = w?.open_incidents?.length ?? 0, stops = w?.active_freezes?.length ?? 0;
+  const open = w?.open_incidents ?? [];
+  const stopped = useSandbox(LIVE, workApi.stops);
+  const st = stopped.state.data, stops = st ? st.active.length + st.on_the_server.length : 0;
   const loading = watch.status === "loading";
   const tiles: Tile[] = [
     { id: "oldest", href: href(["awaiting_approval"]), tone: d.oldest_waiting_at ? "warn" : "ok", value: d.oldest_waiting_at ? relativeTime(d.oldest_waiting_at) : "Nothing waits", what: d.oldest_waiting_at ? "the oldest open decision" : "for a decision", title: d.oldest_waiting_at ? formatUtc(d.oldest_waiting_at) : undefined },
     { id: "silent", href: href(MAKING), tone: d.now.silent ? "warn" : "ok", value: String(d.now.silent), what: "in production without news for a day" },
     { id: "manual", href: "/automations", tone: d.now.manual ? "warn" : "idle", value: String(d.now.manual), what: d.now.manual === 1 ? "brand in a person's hands" : "brands in a person's hands" },
-    { id: "incidents", href: "/health", tone: w ? (open ? "warn" : "ok") : "idle", value: loading ? "Checking…" : w ? (open ? `${open} open` : "None open") : "Not known", what: w ? "incidents, as the watchdog reports" : "incidents: the watchdog gives no current state" },
-    { id: "stops", href: "/health", tone: w ? (stops ? "bad" : "ok") : "idle", value: loading ? "Checking…" : w ? (stops ? String(stops) : "None") : "Not known", what: "stops in force" },
+    { id: "incidents", href: "/health", tone: w ? (open.length ? (onlyToClose(open) ? "warn" : "bad") : "ok") : "idle", value: loading ? "Checking…" : w ? (open.length ? `${open.length} ${onlyToClose(open) ? "to close" : "open"}` : "None open") : "Not known", what: w ? "incidents, as the watchdog reports" : "incidents: the watchdog gives no current state", title: open.length ? WATCHDOG_MEANS : undefined },
+    { id: "stops", href: admin ? "/platform#stops" : "/automations", tone: st ? (stops ? "bad" : "ok") : "idle", value: stopped.state.status === "loading" ? "Checking…" : st ? (stops ? String(stops) : "None") : "Not known", what: "stops of work by a person" },
   ];
   if (admin) {
     const p = services.state.data?.available ? services.state.data.data.items.filter((x) => x.kind === "real") : null;

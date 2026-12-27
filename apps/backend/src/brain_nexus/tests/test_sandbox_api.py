@@ -131,6 +131,24 @@ def test_audit_chain_valid_and_scope_filtered(client):
     assert all(i["brand_id"] in (None, B1) for i in b["items"])
 
 
+def test_audit_newest_first_starts_with_the_last_event(client):
+    def page(**q):
+        r = client.get("/sandbox/v1/audit", params={"limit": 100, **q}, headers=H_PUB)
+        assert r.status_code == 200 and r.json()["chain_valid"] is True
+        return r.json()
+
+    old, cur = [], None  # every page of the record, the oldest first
+    while True:
+        b = page(**({"cursor": cur} if cur else {}))
+        old += b["items"]
+        cur = b["next_cursor"]
+        if not cur:
+            break
+    new = page(newest_first="true")["items"]
+    assert old and new[0]["chain_index"] >= old[-1]["chain_index"]
+    assert [i["chain_index"] for i in new] == sorted((i["chain_index"] for i in new), reverse=True)
+
+
 def test_approvals_list_and_decision_rules(client, admin_engine):
     appr_id = insert_approval(admin_engine, subject_ref="sandbox:content:test-item",
                               asset_sha256="e" * 64, risk_class="standard", property_id=P_STD,
