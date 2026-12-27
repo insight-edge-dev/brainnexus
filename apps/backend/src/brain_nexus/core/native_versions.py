@@ -46,7 +46,7 @@ FORMATS: dict[tuple[str, str], Format] = {(f.platform, f.key): f for f in (
     Format("youtube", "long_video", "YouTube video", ("title", "description", "tags"), "wide_video"),
     Format("youtube", "community", "YouTube community post", ("text",), note=NO_API))}
 NEEDS = {"picture": "This piece has no finished picture.", "video": "This piece has no finished video.",
-         "vertical_video": "This piece has no upright video of at most 3 minutes.", "wide_video": "This piece has no wide video.",
+         "vertical_video": "This piece has no upright video of at most 3 minutes. From a long video one can be cut in the tab Languages & Shorts.", "wide_video": "This piece has no wide video.",
          "link": "The piece it leads to is not public yet, so there is no link."}
 
 
@@ -183,9 +183,21 @@ def _files(conn: Connection, tenant: str, brand: str, live: Any) -> dict[str, An
             "wide_video": [s for s, (w, h, _) in size.items() if w > h], "thumbnail": part["thumbnail"], "captions": part["captions"]}
 
 
+def _with_cut(conn: Connection, tenant: str, brand: str, content_id: str, run: dict[str, Any], files: dict[str, Any]) -> dict[str, Any]:
+    """The same with the accepted Short that was cut out of this long film: its own upright video, still and captions (C051)."""
+    from brain_nexus.core.content_passport import judged
+    from brain_nexus.core.derived_versions import accepted_cut
+
+    if files["vertical_video"] or not files["wide_video"] or not (cut := accepted_cut(conn, tenant, brand, content_id, judged(run)["key"])):
+        return files
+    return {**files, "vertical_video": [cut["video"]], "cut": {"thumbnail": [cut["poster"]], "captions": [cut["srt"], cut["vtt"]]}}
+
+
 def _use(f: Format, files: dict[str, Any]) -> dict[str, list[str]]:
     """The files a version of this format carries."""
     main = files.get(f.needs or "") or [] if f.needs not in (None, "link") else []
+    if f.needs == "vertical_video" and files.get("cut"):
+        return {"media": main[:1], **files["cut"]}
     if f.needs in ("video", "vertical_video", "wide_video"):
         return {"media": main[:1], "thumbnail": files["thumbnail"] if f.platform == "youtube" else [],
                 "captions": files["captions"] if f.platform == "youtube" else []}
@@ -379,7 +391,7 @@ class NativeVersions(PieceStore):
 
         run = self._run(conn, it)
         piece = CP.of_run(conn, it.tid, run) if run else None
-        files = _files(conn, it.tid, it.brand, piece) if piece else {}
+        files = _with_cut(conn, it.tid, it.brand, it.cid, run, _files(conn, it.tid, it.brand, piece)) if piece and run else {}
         link = related_content.next_step(conn, it.tid, it.brand, it.cid)["link"]
         why = self.may(p)
         out = []
@@ -473,7 +485,7 @@ class NativeVersions(PieceStore):
         src = words or _source(conn, it.tid, run)
         step = related_content.next_step(conn, it.tid, it.brand, it.cid)
         line = related_content.link_line(step["kind"], step["link"], src["language"])
-        use = _use(f, _files(conn, it.tid, it.brand, piece))
+        use = _use(f, _with_cut(conn, it.tid, it.brand, it.cid, run, _files(conn, it.tid, it.brand, piece)))
         if body is None:
             if f.needs == "link" and not line:
                 raise ContentError(409, "FORMAT_NOT_POSSIBLE", NEEDS["link"])

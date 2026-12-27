@@ -4874,6 +4874,18 @@ export interface Cue_Output {
   "start_ms": number;
 }
 
+export interface CutCheck {
+  "key": string;
+  "ok": boolean;
+  "text": string;
+}
+
+export interface CutWindow {
+  "end_ms": number;
+  "key": string;
+  "start_ms": number;
+}
+
 export interface DataRequest {
   "compared_with"?: string;
   "market"?: boolean;
@@ -5084,6 +5096,7 @@ export interface DepartmentCost {
 
 export interface DerivedBody {
   "choices"?: DerivedChoice[];
+  "cut"?: DerivedCut | null;
   "most_seconds"?: number | null;
   "parts"?: DerivedPart[];
   "points"?: number[];
@@ -5098,6 +5111,15 @@ export interface DerivedChoice {
   "heading": string;
   "number": number;
   "seconds": number;
+}
+
+export interface DerivedCut {
+  "checks": CutCheck[];
+  /** video, srt, vtt, poster: content hashes */
+  "files": Record<string, string>;
+  "film_sha256": string;
+  "synthetic": boolean;
+  "windows": CutWindow[];
 }
 
 export interface DerivedDecisionIn {
@@ -10731,13 +10753,14 @@ export interface Pillar {
 
 export interface PipelineOverride {
   "avatar"?: string | null;
-  "broll"?: "picture" | "auto" | "video_1" | null;
+  "broll"?: "picture" | "auto" | "video_1" | "elevenlabs_clip" | null;
   "client_may"?: Record<string, string[]> | null;
   "delivery"?: "steady" | "natural" | "expressive" | null;
   "mode"?: "manual" | "automatic" | null;
   "motion"?: "own" | "auto" | "hyperframes" | null;
   "narration"?: "elevenlabs" | "heygen" | "openai" | "mock" | "none" | null;
   "pace"?: "slower" | "normal" | "faster" | null;
+  "pictures"?: "openai_image" | "elevenlabs_image" | null;
   "presenter"?: "heygen" | "mock" | "none" | null;
   "presenter_audio"?: "provider_tts" | "external_audio_lipsync" | "assembly" | null;
   "presenter_engine"?: "auto" | "avatar_6" | "avatar_3" | null;
@@ -12920,6 +12943,7 @@ export interface PropertyDryRun {
   "checks": PropertyCheck[];
   "client_active": boolean;
   "functions": DryRunFunction[];
+  "open_points"?: string[];
   "property_id": string;
   "ready": boolean;
   "routes": DryRunRoute[];
@@ -12937,7 +12961,9 @@ export interface PropertyEvent {
 
 export interface PropertyGoal {
   "days": number;
+  "due_on"?: string | null;
   "metric": string;
+  "owner"?: string | null;
   "target": number;
   "unit": string;
 }
@@ -13187,7 +13213,7 @@ export interface ProviderCapability {
 export interface ProviderChoice {
   /** HeyGen avatar id that presents */
   "avatar"?: string | null;
-  "broll"?: "picture" | "auto" | "video_1" | null;
+  "broll"?: "picture" | "auto" | "video_1" | "elevenlabs_clip" | null;
   /** setting -> options the client may choose itself (see client_options); avatar, voice_en and voice_hi take ids from /presenters */
   "client_may"?: Record<string, string[]> | null;
   "delivery"?: "steady" | "natural" | "expressive" | null;
@@ -13196,6 +13222,7 @@ export interface ProviderChoice {
   "motion"?: "own" | "auto" | "hyperframes" | null;
   "narration"?: "elevenlabs" | "heygen" | "openai" | "mock" | "none" | null;
   "pace"?: "slower" | "normal" | "faster" | null;
+  "pictures"?: "openai_image" | "elevenlabs_image" | null;
   "presenter"?: "heygen" | "mock" | "none" | null;
   "presenter_audio"?: "provider_tts" | "external_audio_lipsync" | "assembly" | null;
   "presenter_engine"?: "auto" | "avatar_6" | "avatar_3" | null;
@@ -13314,6 +13341,7 @@ export interface ProviderOptionsChoice {
   "motion"?: string | null;
   "narration"?: string | null;
   "pace"?: string | null;
+  "pictures"?: string | null;
   "presenter"?: string | null;
   "presenter_engine"?: string | null;
   "quality"?: string | null;
@@ -13422,6 +13450,7 @@ export interface ProviderSelectionPreview {
   "narration": string;
   "note": string;
   "pace": string;
+  "pictures": string;
   "presenter": string;
   "presenter_audio": string;
   "presenter_engine": string;
@@ -14337,6 +14366,7 @@ export interface ReleaseIn {
 
 export interface ReleaseMissing {
   "code": string;
+  "href"?: string | null;
   "text": string;
 }
 
@@ -16034,6 +16064,10 @@ export interface SharedKnowledgeList {
   "scope": string;
 }
 
+export interface ShortCutIn {
+  "revision": number;
+}
+
 export interface ShortPlanIn {
   /** empty: as many whole points as fit */
   "points"?: number[] | null;
@@ -16939,6 +16973,7 @@ export interface StudioChanges {
   "motion"?: string | null;
   "narration"?: string | null;
   "pace"?: string | null;
+  "pictures"?: string | null;
   "presenter"?: string | null;
   "presenter_audio"?: string | null;
   "presenter_engine"?: string | null;

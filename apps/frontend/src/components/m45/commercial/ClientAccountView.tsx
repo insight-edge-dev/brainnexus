@@ -26,13 +26,15 @@ const CREDITS: Ask = { name: "credits", label: "Credits", kind: "number", check:
 export function ClientAccountView({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
   const load = useCallback(() => commercialApi.subscription(tenantId), [tenantId]);
   const limits = useCallback(() => commercialApi.brandLimits(tenantId), [tenantId]);
+  const clients = useSandbox(mode, commercialApi.clients); // only for the name in the title
+  const name = clients.state.data?.items.find((x) => x.tenant_id === tenantId)?.name;
   const [moved, setMoved] = useState(0); // a paid document or a new period changes credits and documents too
   return (
     <CommercialPage<SubscriptionView>
       mode={mode}
       eyebrow="Commercial"
-      title={`Plan and credits of ${tenantId}`}
-      subtitle="Everything here is recorded with the person and the reason."
+      title={`Plan and credits of ${name ?? "the client"}`}
+      subtitle={<>Everything here is recorded with the person and the reason. Client ID: <code>{tenantId}</code></>}
       load={load}
       loadingLabel="Reading the subscription…"
       actions={

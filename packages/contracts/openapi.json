@@ -31462,6 +31462,54 @@
         "title": "Cue",
         "type": "object"
       },
+      "CutCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "ok",
+          "text"
+        ],
+        "title": "CutCheck",
+        "type": "object"
+      },
+      "CutWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "end_ms": {
+            "title": "End Ms",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "start_ms": {
+            "title": "Start Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "start_ms",
+          "end_ms"
+        ],
+        "title": "CutWindow",
+        "type": "object"
+      },
       "DataRequest": {
         "additionalProperties": false,
         "properties": {
@@ -32724,6 +32772,16 @@
             "title": "Choices",
             "type": "array"
           },
+          "cut": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DerivedCut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "most_seconds": {
             "anyOf": [
               {
@@ -32822,6 +32880,51 @@
           "seconds"
         ],
         "title": "DerivedChoice",
+        "type": "object"
+      },
+      "DerivedCut": {
+        "additionalProperties": false,
+        "description": "A Short that was cut out of the stored film: its files, what was taken and the checks of exactly this file.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CutCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "video, srt, vtt, poster: content hashes",
+            "title": "Files",
+            "type": "object"
+          },
+          "film_sha256": {
+            "title": "Film Sha256",
+            "type": "string"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "type": "boolean"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/CutWindow"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "film_sha256",
+          "windows",
+          "synthetic",
+          "checks"
+        ],
+        "title": "DerivedCut",
         "type": "object"
       },
       "DerivedDecisionIn": {
@@ -68668,7 +68771,8 @@
                 "enum": [
                   "picture",
                   "auto",
-                  "video_1"
+                  "video_1",
+                  "elevenlabs_clip"
                 ],
                 "type": "string"
               },
@@ -68775,6 +68879,21 @@
               }
             ],
             "title": "Pace"
+          },
+          "pictures": {
+            "anyOf": [
+              {
+                "enum": [
+                  "openai_image",
+                  "elevenlabs_image"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pictures"
           },
           "presenter": {
             "anyOf": [
@@ -82174,6 +82293,13 @@
             "title": "Functions",
             "type": "array"
           },
+          "open_points": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Open Points",
+            "type": "array"
+          },
           "property_id": {
             "title": "Property Id",
             "type": "string"
@@ -82262,11 +82388,37 @@
             "title": "Days",
             "type": "integer"
           },
+          "due_on": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
           "metric": {
             "maxLength": 120,
             "minLength": 2,
             "title": "Metric",
             "type": "string"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_.:-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
           },
           "target": {
             "maximum": 1000000000000.0,
@@ -84071,7 +84223,8 @@
                 "enum": [
                   "picture",
                   "auto",
-                  "video_1"
+                  "video_1",
+                  "elevenlabs_clip"
                 ],
                 "type": "string"
               },
@@ -84181,6 +84334,21 @@
               }
             ],
             "title": "Pace"
+          },
+          "pictures": {
+            "anyOf": [
+              {
+                "enum": [
+                  "openai_image",
+                  "elevenlabs_image"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pictures"
           },
           "presenter": {
             "anyOf": [
@@ -84942,6 +85110,18 @@
               }
             ],
             "title": "Pace"
+          },
+          "pictures": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pictures"
           },
           "presenter": {
             "anyOf": [
@@ -85770,6 +85950,10 @@
             "title": "Pace",
             "type": "string"
           },
+          "pictures": {
+            "title": "Pictures",
+            "type": "string"
+          },
           "presenter": {
             "title": "Presenter",
             "type": "string"
@@ -85826,6 +86010,7 @@
           "presenter",
           "presenter_audio",
           "presenter_engine",
+          "pictures",
           "broll",
           "motion",
           "quality",
@@ -91222,6 +91407,17 @@
           "code": {
             "title": "Code",
             "type": "string"
+          },
+          "href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Href"
           },
           "text": {
             "title": "Text",
@@ -102017,6 +102213,21 @@
         "title": "SharedKnowledgeList",
         "type": "object"
       },
+      "ShortCutIn": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "ShortCutIn",
+        "type": "object"
+      },
       "ShortPlanIn": {
         "additionalProperties": false,
         "properties": {
@@ -107848,6 +108059,18 @@
               }
             ],
             "title": "Pace"
+          },
+          "pictures": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pictures"
           },
           "presenter": {
             "anyOf": [
@@ -157501,6 +157724,154 @@
           }
         },
         "summary": "Derived Translate",
+        "tags": [
+          "content"
+        ]
+      }
+    },
+    "/sandbox/v1/content/items/{content_id}/derived/{derived_id}/cut": {
+      "post": {
+        "description": "Cut the planned Short out of the stored film. Nothing is ordered; another person watches and accepts the file.",
+        "operationId": "derived_cut_sandbox_v1_content_items__content_id__derived__derived_id__cut_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "content_id",
+            "required": true,
+            "schema": {
+              "title": "Content Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "derived_id",
+            "required": true,
+            "schema": {
+              "title": "Derived Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShortCutIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DerivedView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Derived Cut",
         "tags": [
           "content"
         ]
