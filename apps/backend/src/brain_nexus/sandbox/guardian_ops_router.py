@@ -17,7 +17,7 @@ from brain_nexus.core import access_refusals
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant, require_platform_admin
 from brain_nexus.core.guardian import alerts as AL
-from brain_nexus.core.guardian import backups, connections, destinations
+from brain_nexus.core.guardian import backups, connections, destinations, unusual
 from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.guardian.checks import Checks, fresh_s
 from brain_nexus.core.guardian.incidents import Incidents
@@ -219,6 +219,28 @@ class LinkSearch(BaseModel):
     read_at: WireTime
 
 
+class LinkHold(BaseModel):
+    code: str
+    text: str
+
+
+class LinkNotice(BaseModel):
+    words: str = Field(description="the notice a person registered for this page")
+    found: Literal["visible", "hidden", "missing", "unknown"] = Field(description="unknown: nobody looked for these words in the last 24 hours")
+
+
+class LinkContent(BaseModel):
+    """What stands on the page. ``holds`` stop a real release; ``unknown`` says what the reading cannot see."""
+
+    state: Literal["ok", "open", "hold", "unknown", "not_asked"]
+    holds: list[LinkHold]
+    found: list[str]
+    unknown: list[str]
+    notice: LinkNotice | None
+    sha256: str | None = Field(description="the digest of the page as it was read")
+    read_at: WireTime | None
+
+
 class GuardianLink(BaseModel):
     url: str
     tenant_id: str
@@ -227,6 +249,7 @@ class GuardianLink(BaseModel):
     may_be_published: bool
     reason: str | None
     search: LinkSearch | None
+    content: LinkContent
     last_check: LinkCheck | None
 
 
@@ -453,7 +476,54 @@ class BackupAnswer(BaseModel):
     text: str
 
 
+class CopyFile(BaseModel):
+    file: str
+    bytes: int
+
+
+class BackupCopy(BaseModel):
+    name: str = Field(description="the time of the backup it holds")
+    sha256: str
+    bytes: int
+    holds: list[CopyFile]
+    revision: str | None
+    made_at: WireTime
+    sent_at: WireTime | None
+    sent_to: int | None
+    keep_until: WireTime | None = Field(description="a date for the person who keeps the destination; nothing is deleted by the application")
+    looked_at: WireTime | None
+    found: bool | None = Field(description="false: at the last look it was missing or changed")
+    returned_at: WireTime | None = Field(description="when a copy was opened with the private key, restored and compared")
+    returned_ok: bool | None
+
+
+class CopyKey(BaseModel):
+    keys: list[str] = Field(description="public keys; the private ones are never known here")
+    recorded_by: str
+    recorded_at: WireTime
+
+
+class CopyDestination(BaseModel):
+    n: int
+    kind: Literal["disk", "s3"]
+    address: str
+    region: str
+    keep_days: int
+    approved_by: str
+    approved_at: WireTime
+    reason: str
+
+
+class BackupAway(BaseModel):
+    key: CopyKey | None
+    destination: CopyDestination | None
+    sending: bool = Field(description="the switch BN_BACKUP_AWAY_SEND")
+    copies: list[BackupCopy]
+    problem: str | None
+
+
 class BackupHealth(BaseModel):
+    away: BackupAway
     backup_at: WireTime | None
     backup_where: str | None
     failed_at: WireTime | None
@@ -643,7 +713,7 @@ class GuardianReads:
             n[a["severity"]] += 1
         with self.db.scoped(operator_tenant()) as conn:
             m = ME.latest(conn, operator_tenant(), fresh_s=fresh_s())
-        return {"checks": self.checks.last_pass(), "measurements": [x for x in m if x["measure"] not in ("check", "check_pass", "endings_pass")],
+        return {"checks": self.checks.last_pass(), "measurements": [x for x in m if x["measure"] not in ("check", "check_pass", "endings_pass") and not x["measure"].startswith(unusual.PREFIX)],
                 "open_alerts": n}
 
     def links(self, p: Principal, tenant_id: str | None) -> dict[str, Any]:
@@ -683,7 +753,7 @@ class GuardianReads:
     def backups(self, p: Principal) -> dict[str, Any]:
         require_platform_admin(p)
         b = backups.read()
-        return {**{k: b[k] for k in ("backup_at", "backup_where", "failed_at", "restore_at", "restore_problems")},
+        return {**{k: b[k] for k in ("backup_at", "backup_where", "failed_at", "restore_at", "restore_problems", "away")},
                 "answers": backups.judge(b, datetime.now().astimezone())}
 
 

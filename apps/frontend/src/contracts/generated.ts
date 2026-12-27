@@ -174,6 +174,33 @@ export interface ActivationPhaseIn {
   "phase": "P0" | "P1" | "P2" | "P3";
 }
 
+export interface ActiveTime {
+  "end": string;
+  "hours": number;
+  "start": string;
+  "visits": number;
+}
+
+export interface ActiveTimes {
+  "basis": "channel" | "platform";
+  "channel_id": string;
+  "days": number;
+  "pieces": number;
+  "plan_slots": string[];
+  "plan_text": string;
+  "platform": string;
+  "since_days": number;
+  "state": "known" | "none" | "too_few";
+  "text": string;
+  "times": ActiveTime[];
+  "timezone": string;
+  "visits": number;
+}
+
+export interface ActiveTimesList {
+  "items": ActiveTimes[];
+}
+
 export interface ActivityEntry {
   "action": string;
   "actor_id": string | null;
@@ -569,6 +596,7 @@ export interface ApprovalItem {
   "subject_ref": string;
   "synthetic"?: true;
   "title": string;
+  "urgent_until"?: UtcTimestamp | null;
   "viewer_is_author"?: boolean | null;
   "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
 }
@@ -954,8 +982,38 @@ export interface BackupAnswer {
   "value": number | null;
 }
 
+export interface BackupAway {
+  "copies": BackupCopy[];
+  "destination": CopyDestination | null;
+  "key": CopyKey | null;
+  "problem": string | null;
+  /** the switch BN_BACKUP_AWAY_SEND */
+  "sending": boolean;
+}
+
+export interface BackupCopy {
+  "bytes": number;
+  /** false: at the last look it was missing or changed */
+  "found": boolean | null;
+  "holds": CopyFile[];
+  /** a date for the person who keeps the destination; nothing is deleted by the application */
+  "keep_until": string | null;
+  "looked_at": string | null;
+  "made_at": string;
+  /** the time of the backup it holds */
+  "name": string;
+  /** when a copy was opened with the private key, restored and compared */
+  "returned_at": string | null;
+  "returned_ok": boolean | null;
+  "revision": string | null;
+  "sent_at": string | null;
+  "sent_to": number | null;
+  "sha256": string;
+}
+
 export interface BackupHealth {
   "answers": Record<string, BackupAnswer>;
+  "away": BackupAway;
   "backup_at": string | null;
   "backup_where": string | null;
   "failed_at": string | null;
@@ -2292,6 +2350,7 @@ export interface ClientContentRequest {
   "details": string | null;
   "format": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
   "format_label": string;
+  "from_signal": RequestSignal | null;
   "language": string | null;
   "request_id": string;
   "requested_by": string;
@@ -2470,6 +2529,11 @@ export interface ClientMessageAddress {
 export interface ClientMessageAddresses {
   "items": ClientMessageAddress[];
   "on": boolean;
+}
+
+export interface ClientName {
+  "name": string;
+  "tenant_id": string;
 }
 
 export interface ClientOut {
@@ -3293,6 +3357,12 @@ export interface ContentFinding {
   "text": string;
 }
 
+export interface ContentFormat {
+  "key": string;
+  "name": string;
+  "platform": string;
+}
+
 export interface ContentHold {
   "reason": string;
   "stage_index": number;
@@ -3626,6 +3696,14 @@ export interface ContentRequestCreated {
   "status": string;
   "synthetic"?: true;
   "workflow_id": string;
+}
+
+export interface ContentRequestFromSignal {
+  "brand_id": string;
+  /** of an answer; a news update is always a text for the channel */
+  "format"?: "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "run_id": string;
+  "signal_id": string;
 }
 
 export interface ContentRequestLine {
@@ -4093,6 +4171,29 @@ export interface ConversionSource {
   "provider": string;
   "provider_account": string;
   "source": string;
+}
+
+export interface CopyDestination {
+  "address": string;
+  "approved_at": string;
+  "approved_by": string;
+  "keep_days": number;
+  "kind": "disk" | "s3";
+  "n": number;
+  "reason": string;
+  "region": string;
+}
+
+export interface CopyFile {
+  "bytes": number;
+  "file": string;
+}
+
+export interface CopyKey {
+  /** public keys; the private ones are never known here */
+  "keys": string[];
+  "recorded_at": string;
+  "recorded_by": string;
 }
 
 export interface CorrectionCloseIn {
@@ -7020,6 +7121,7 @@ export interface GuardianIncidentList {
 
 export interface GuardianLink {
   "brand_id": string;
+  "content": LinkContent;
   "last_check": LinkCheck | null;
   "may_be_published": boolean;
   "reason": string | null;
@@ -9254,6 +9356,29 @@ export interface LinkCheckIn {
   "url": string;
 }
 
+export interface LinkContent {
+  "found": string[];
+  "holds": LinkHold[];
+  "notice": LinkNotice | null;
+  "read_at": string | null;
+  /** the digest of the page as it was read */
+  "sha256": string | null;
+  "state": "ok" | "open" | "hold" | "unknown" | "not_asked";
+  "unknown": string[];
+}
+
+export interface LinkHold {
+  "code": string;
+  "text": string;
+}
+
+export interface LinkNotice {
+  /** unknown: nobody looked for these words in the last 24 hours */
+  "found": "visible" | "hidden" | "missing" | "unknown";
+  /** the notice a person registered for this page */
+  "words": string;
+}
+
 export interface LinkSearch {
   "points": string[];
   "read_at": string;
@@ -9295,6 +9420,11 @@ export interface LoginStartResponse {
   "authorization_url": string;
   "expires_in_s": number;
   "state": string;
+}
+
+export interface LogoIn {
+  "brand_id": string;
+  "reference_id": string;
 }
 
 export interface LogoutResponse {
@@ -11190,6 +11320,13 @@ export interface PaidStartBody {
   "topic"?: string | null;
 }
 
+export interface PartFigures {
+  "gap": string | null;
+  "names": string[];
+  /** null: not a part of a piece */
+  "platform": string | null;
+}
+
 export interface PassOnIn {
   "fence": number;
   "reason": string;
@@ -12665,6 +12802,56 @@ export interface PlaygroundTryHit {
   "version"?: number | null;
 }
 
+export interface Playlist {
+  "about": string;
+  "account_id": string;
+  "active_videos": number;
+  "author_id": string;
+  "created_at": string;
+  "decided_by": string | null;
+  "entry_id": string;
+  "in_force": boolean;
+  "key": string;
+  "practice": boolean;
+  "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
+  "title": string;
+  "videos": PlaylistVideo[];
+}
+
+export interface PlaylistAccount {
+  "account_id": string;
+  "name": string;
+}
+
+export interface PlaylistSuggestion {
+  "account_id": string;
+  "practice": boolean;
+  "title": string;
+  "videos": string[];
+  "why": string;
+}
+
+export interface PlaylistVideo {
+  "account_id": string;
+  "active": boolean;
+  "content_id": string | null;
+  "job_id": string;
+  "link": string | null;
+  "practice": boolean;
+  "title": string;
+  "why_not": string | null;
+}
+
+export interface Playlists {
+  "accounts": PlaylistAccount[];
+  "brand_id": string;
+  "largest": number;
+  "playlists": Playlist[];
+  "smallest": number;
+  "suggestions": PlaylistSuggestion[];
+  "videos": PlaylistVideo[];
+}
+
 export interface PolicyChangeCreate {
   "brand_id": string;
   "kind": "platform_rule" | "license_expiry" | "jurisdiction" | "manual_review";
@@ -12794,11 +12981,27 @@ export interface PollRules {
   "question": number;
 }
 
+export interface PortalLogo {
+  /** false: it stands on a light plate */
+  "on_dark": boolean;
+  /** asks for the file again when the look changed (/portal/look/preview) */
+  "version": number;
+}
+
+export interface PortalLook {
+  "accent_colour": string | null;
+  "button_colour": string | null;
+  "logo": PortalLogo | null;
+  "name": string;
+}
+
 export interface PortalMe {
   "actor_id": string;
   "brand_id": string | null;
   "client_role": "client_admin" | "approver" | "editor" | "client_viewer" | "member" | null;
   "human": boolean;
+  /** how the application looks for the people of this client; null: as always */
+  "look"?: PortalLook | null;
   "notes": string[];
   "operator_tenant_id": string;
   "permissions": string[];
@@ -13167,7 +13370,8 @@ export interface Priority {
   /** what it lacks to be somebody's task */
   "gaps": string[];
   "goal": string;
-  "kind": "step" | "goal" | "launch";
+  /** trial: a held trial of an instruction, only in the list of the platform */
+  "kind": "step" | "goal" | "launch" | "trial";
   "metric": string;
   "owner": string | null;
   "owner_name": string | null;
@@ -13433,6 +13637,7 @@ export interface ProductionRunCreate {
   "automation_id"?: string | null;
   "brand_id": string;
   "design"?: DesignAsk | null;
+  "from_signal"?: SignalRef | null;
   "language"?: "en" | "hi" | null;
   "max_microcredits"?: number | null;
   "min_topic_score"?: number;
@@ -13866,6 +14071,24 @@ export interface PromptRollbackResult {
   "rolled_back_to": string;
   "rolled_back_to_sha256": string;
   "synthetic"?: true;
+}
+
+export interface PromptSpecialist {
+  "asked_30_days": number;
+  "asked_total": number;
+  "last_asked_at": string | null;
+  /** empty for the chief architect, who looks after everything without a specialist */
+  "looks_after": string[];
+  "name": string;
+  "role_id": string;
+}
+
+export interface PromptSpecialists {
+  "advice": SpecialistAdvice[];
+  "available": boolean;
+  "brand_id": string;
+  "can_ask": boolean;
+  "specialists": PromptSpecialist[];
 }
 
 export interface PromptTargetList {
@@ -15416,7 +15639,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin" | "platform_rules";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin" | "platform_rules" | "playlist";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;
@@ -15943,6 +16166,12 @@ export interface ReportedCost {
   "tax_micro": number | null;
 }
 
+export interface RequestSignal {
+  "expires_at": string;
+  "in_force": boolean;
+  "make": "update" | "answer";
+}
+
 export interface RequestedAction {
   "action_id": string;
   "kind": "analysis" | "change_proposal" | "outreach_draft" | "deploy_to_site" | "publish" | "buy_traffic" | "bot_traffic" | "policy_circumvention";
@@ -15991,6 +16220,8 @@ export interface ResearchEventIn {
 export interface ResearchHistory {
   "approved_runs": number;
   "brand_id": string;
+  "can_ask": boolean;
+  "pieces": SignalPiece[];
   "series": HistorySeries[];
   "signals": HistorySignal[];
 }
@@ -16091,6 +16322,103 @@ export interface ResearchSignalsCreate {
   "variant"?: "emerging_signals" | "unanswered_questions" | "predictive_hypotheses" | null;
 }
 
+export interface Reseller {
+  "clients": ResellerClient[];
+  /** the reseller's own client account; its brand assets hold the logo */
+  "home": string | null;
+  "home_tenant_id": string | null;
+  "look": ResellerLook | null;
+  "name": string;
+  "note": string;
+  "recorded_at": UtcTimestamp;
+  "recorded_by": string;
+  "reseller_id": string;
+}
+
+export interface ResellerBoard {
+  "clients": ClientName[];
+  "resellers": Reseller[];
+}
+
+export interface ResellerClient {
+  "assigned_by": string;
+  "assignment_id": string;
+  "client": string;
+  "ended_at": UtcTimestamp | null;
+  "ended_because": string | null;
+  "ended_by": string | null;
+  /** the last day; null: without an end */
+  "ends_on": string | null;
+  "note": string;
+  "starts_on": string;
+  "state": "planned" | "in_force" | "over" | "ended";
+  "tenant_id": string;
+}
+
+export interface ResellerClientEndIn {
+  "note": string;
+}
+
+export interface ResellerClientIn {
+  "ends_on"?: string | null;
+  "note": string;
+  "starts_on": string;
+  "tenant_id": string;
+}
+
+export interface ResellerIn {
+  "home_tenant_id"?: string | null;
+  "name": string;
+  "note": string;
+}
+
+export interface ResellerLogo {
+  "brand_id": string;
+  /** why it is not shown now; null: it is shown */
+  "held_because": string | null;
+  "reference_id": string;
+  "title": string;
+}
+
+export interface ResellerLogoChoice {
+  "brand": string;
+  "brand_id": string;
+  /** why it is not shown now; null: it is shown */
+  "held_because": string | null;
+  "reference_id": string;
+  "title": string;
+}
+
+export interface ResellerLogos {
+  "logos": ResellerLogoChoice[];
+}
+
+export interface ResellerLook {
+  "accent_colour": string | null;
+  "button_colour": string | null;
+  "logo": ResellerLogo | null;
+  "note": string;
+  "recorded_at": UtcTimestamp;
+  "recorded_by": string;
+  /** only recorded: nothing is sent from it */
+  "sender_address": string | null;
+  "sender_name": string | null;
+  "shown_name": string;
+  "version": number;
+}
+
+export interface ResellerLookIn {
+  "accent_colour"?: string | null;
+  "button_colour"?: string | null;
+  /** the version on the page; 0: there was none */
+  "expected_version": number;
+  "logo"?: LogoIn | null;
+  "note": string;
+  "sender_address"?: string | null;
+  "sender_name"?: string | null;
+  "shown_name": string;
+}
+
 export interface ResolvedTemplate {
   "brand_approved": boolean;
   "brand_id": string | null;
@@ -16133,6 +16461,50 @@ export interface ResourceUse {
 
 export interface RestoreIn {
   "expected_latest_version": number;
+}
+
+export interface RestoredDecisionIn {
+  /** where the person looked and what was there */
+  "compared": string;
+  "decision": "release" | "done";
+  /** done, for a post: its number on the platform, which the platform confirms */
+  "platform_ref"?: string | null;
+}
+
+export interface RestoredItem {
+  "account_name": string | null;
+  /** how often it had been sent when the backup was made */
+  "attempts": number | null;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "compared": string | null;
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "file": string | null;
+  "handle": string | null;
+  "held_at": string;
+  "hold_id": string;
+  "kind": "publication" | "account" | "paid_run" | "orders";
+  /** the last post of this account, or the last order of this client, that the backup knows of */
+  "last_known_at": string | null;
+  "most_micro_usd": number | null;
+  "planned_for": string | null;
+  "platform": string | null;
+  "ref": string;
+  "started_at": string | null;
+  "started_by": string | null;
+  /** settled: the post was closed through its own work order */
+  "state": "waiting" | "released" | "done" | "settled";
+  "you_may_decide": boolean;
+}
+
+export interface RestoredList {
+  /** false: this database is a restored copy and post-restore has not run, so nothing goes out at all */
+  "checked": boolean;
+  "earlier": RestoredItem[];
+  /** more than these wait */
+  "more": boolean;
+  "waiting": RestoredItem[];
 }
 
 export interface ResultFinding {
@@ -17492,6 +17864,25 @@ export interface Shot {
   "visual": string;
 }
 
+export interface SignalPiece {
+  "claim": string;
+  "content_id": string | null;
+  "expires_at": string;
+  "make": "update" | "answer";
+  "observed_at": string;
+  "request_state": "SUBMITTED" | "ACCEPTED" | "DECLINED" | "CANCELLED" | null;
+  "run_id": string;
+  "seen_by": string[];
+  "signal_id": string;
+  "topic": string;
+  "why_not": string | null;
+}
+
+export interface SignalRef {
+  "run_id": string;
+  "signal_id": string;
+}
+
 export interface SigningKey {
   "key": string;
   "target_id": string;
@@ -17764,6 +18155,18 @@ export interface SourceUpdate {
   "sandbox_interval_seconds"?: 0 | 30 | 60 | null;
   "status"?: "active" | "paused" | "revoked" | "pending_review" | null;
   "url"?: string | null;
+}
+
+export interface SpecialistAdvice {
+  "asked_at": string;
+  "asked_by": string | null;
+  "chosen_because": string;
+  "execution_id": string;
+  "good": string[];
+  "missing": string[];
+  "problems": string[];
+  "result": "fine" | "could_be_better" | "problem" | "no_answer";
+  "specialist": string;
 }
 
 export interface SpendLimitView {
@@ -20891,7 +21294,12 @@ export interface WorkAbility {
   "agent": string;
   "agent_id": string;
   "asks_a_model": boolean;
+  /** checking roles that wait for the results of its owner; empty: only people check */
+  "checked_by": string[];
   "department": string;
+  "figures": PartFigures[];
+  /** the formats this ability is a part of; empty: work inside the application */
+  "formats": string[];
   "id": string;
   "last_at"?: string | null;
   "name": string;
@@ -21013,6 +21421,7 @@ export interface WorkRegistry {
   "abilities": WorkAbility[];
   "agents": WorkAgent[];
   "brand_id": string;
+  "formats": ContentFormat[];
   "refused_tools": ToolRefusal[];
   "tools": WorkTool[];
   "version": string;

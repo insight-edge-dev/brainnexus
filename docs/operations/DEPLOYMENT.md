@@ -103,7 +103,7 @@ Staging and production use the **same images**. Only `deploy.env` and the secret
 | Environment | Backup | Restore |
 |---|---|---|
 | development | `./dev.sh sandbox backup`: `pg_dump -Fc` plus state file, SHA256SUMS verified, `.local/backups/<UTC>/` | `pg_restore` into a **new** database, verify, then switch. `./dev.sh sandbox reset` only on explicit owner request. |
-| staging/production | Managed PostgreSQL point-in-time recovery, plus a logical `pg_dump -Fc` before every migration. Store it encrypted, off-host, with retention per policy. | Restore into a new instance, run `deploy_db.py status`, `deploy_db.py audit-verify` and **`deploy_db.py post-restore --confirm-restored`** (revokes every session still active in the restored copy, so a revoked session or membership can never come back; FM-7), then repoint `BN_PG_HOST` and restart. Re-apply any kill switch engaged and any provider key revoked after the backup was taken (provider revocation is at the provider, not in the DB). |
+| staging/production | Managed PostgreSQL point-in-time recovery, plus a logical `pg_dump -Fc` before every migration. Store it encrypted, off-host, with retention per policy. | Restore into a new instance, run `deploy_db.py status`, `deploy_db.py audit-verify` and **`deploy_db.py post-restore --confirm-restored`** (revokes every session still active in the restored copy, so a revoked session or membership can never come back, FM-7; holds what may have gone out since the backup, see "After a restore" below), then repoint `BN_PG_HOST` and restart. Re-apply any kill switch engaged and any provider key revoked after the backup was taken (provider revocation is at the provider, not in the DB). |
 
 **Restore drill (B9-6):** `python scripts/restore_verify.py --backup DIR [--expect-status status.json] [--json]`
 (dev: `--latest`). It verifies checksums, restores into a NEW throwaway `--network none` container (never an existing
@@ -141,7 +141,25 @@ Volumes are named `brain-nexus-<env>-*` and are never removed by any command her
 *After a host loss.*
 - Run `python scripts/tombstone_ledger.py restore-local` to rebuild the local file from the off-host copy. It refuses to overwrite an existing file.
 
-*After a restore.*
+*Encrypted copies away from the computer: `BACKUP_AWAY.md` (who decides what, the steps, the return). On a server the job of
+`infra/deploy/backup/` refuses to send until the person, day, region and time of keeping are filled in.*
+
+*After a restore: nothing goes out twice (Mission 45, migration 0112).*
+A backup does not know what was published or paid after it was made. `deploy_db.py post-restore --confirm-restored` therefore holds, in the same transaction that ends the restored sessions:
+- every publication that is not closed (it becomes `RECONCILE_REQUIRED` with the reason `RESTORED`) and every account, because a post made after the backup is in no list;
+- every paid run that has not ended, and all orders with money of each client that can place any. An order that had not left yet counts as sent: its key is never used again, and its outcome is asked for;
+- messages to a client's own system that waited are given up; the next one is about what changes from now on.
+
+The publishing gate and the provider gateway check this right before something leaves. A worker, a schedule or a Temporal workflow that still runs cannot get past it.
+- **Order of work:** restore into a new database, `deploy_db.py migrate`, `deploy_db.py post-restore --confirm-restored`, then start the application and the workers.
+- **If somebody forgets the command:** the copy itself knows that it is one (`restore_state()`), and both checks refuse with `RESTORE_NOT_CHECKED`. This does **not** work for a backup made before migration 0112: `migrate` marks that copy as new. Run `post-restore` before anything else starts.
+- **Another server timeline** (recovery to a point in time, change to a standby) counts as a restore as well: run the command after it.
+- **A copy of the whole disk** leaves no trace in the database. Run the command with `--again`. Without `--again`, a second call for the same restore changes nothing.
+- **Release:** a publisher compares posts and accounts (Workspace, Publishing), a billing approver of the client compares orders (Spending). Each entry is released, or marked as done already, with a name and a sentence on what was compared. The person who started a paid run does not decide about it.
+- **Limit:** the comparison itself is the work of a person. The system does not read the lists of the platforms or the providers for what was made after the backup.
+- Local database: `./dev.sh sandbox restore` does all of this by itself, also for a backup from before 0112. By hand: `./dev.sh sandbox-db hold-restored [--again]`.
+
+*After a restore: tombstones.*
 - `deploy_db.py post-restore --confirm-restored` also verifies the off-host copy strictly:
   - every record must be covered by a signed head;
   - its chain must match the local chain;

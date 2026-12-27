@@ -7,6 +7,7 @@
 import { useCallback, type ReactNode } from "react";
 import type { ContentStoryboard, PieceStoryboard, StoryboardScene } from "../../contracts/generated";
 import { contentApi } from "../../lib/content-client";
+import { humanize } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { clock, presenterText, sceneAt, shotText, summary, timeText, transitionText, treatmentText } from "../../lib/storyboard";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -66,7 +67,7 @@ export function Board({ b, onSeek, now }: { b: PieceStoryboard; onSeek: ((second
       </div>
       <div className="card-body">
         <dl className="sb-direction" data-testid="storyboard-direction">
-          <Fact label="What it should achieve">{w.objective}</Fact>
+          <Fact label="What it should achieve">{w.objective && /^[a-z_]+$/.test(w.objective) ? humanize(w.objective) : w.objective}</Fact>
           <Fact label="Opening line">{w.hook}</Fact>
           <Fact label="Visual idea">{w.visual_concept}</Fact>
           <Fact label="Where it takes place">{w.setting}</Fact>

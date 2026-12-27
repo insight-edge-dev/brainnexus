@@ -38,7 +38,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors import development_mode as dev
-from brain_nexus.core import audit
+from brain_nexus.core import after_restore, audit
 from brain_nexus.core import owner_toggles as ot  # Mission 41 lane H
 from brain_nexus.core import property_gate
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope, require_role
@@ -179,6 +179,10 @@ class PublishGate:
         ).first()
         if killed:
             return PublishOutcome(Decision.DENY, "KILL_SWITCH")
+        # Mission 45 (T081): what was open when a backup was put back waits for a person, whoever asks for it to go out
+        key = req.idempotency_key.split(":")
+        if (why := after_restore.publish_refusal(conn, p.scope.tenant_id, req.route.account_id, key[1] if key[0] == "pub" and len(key) > 1 else None)):
+            return PublishOutcome(Decision.HOLD, why)
         # Mission 41 lane H (QA501-Q03-03): an owner OFF of the client, the brand or this platform refuses delivery.
         # Mission 44: an upload can take long, so an OFF no longer waits for it. The check is made again right before the
         # send and, by the YouTube adapter, before every chunk: an OFF stops an upload until its last chunk.
@@ -346,8 +350,8 @@ class PublishGate:
         # Mission 45: on a server something goes live only from a build that named people cleared for this place.
         if (why := live_refusal(conn, self.settings.env, s.tenant_id, s.brand_id, s.property_id, req.route.platform)):
             return PublishOutcome(Decision.DENY, why)
-        if (why := platform_rules.refusal(conn, s.tenant_id, s.brand_id or "", req.route.platform, req.approval_id)):
-            return PublishOutcome(Decision.HOLD, why)  # Mission 46 (G46-01): the official rules are unknown, too old or changed
+        if (why := platform_rules.release_refusal(conn, s.tenant_id, s.brand_id or "", req.route.platform, req.approval_id, req.destinations)):
+            return PublishOutcome(Decision.HOLD, why)  # Mission 46 (G46-01, T048): the official rules, and the pages it leads to
         if (wait := day_limit.not_now(conn, req)):
             return PublishOutcome(Decision.HOLD, wait)
         from brain_nexus.media import media_status

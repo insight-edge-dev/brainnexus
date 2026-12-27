@@ -49,7 +49,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0102_role_judgements"
+SCHEMA_REVISION = "0112_restore_holds"
 
 
 def run_root(key: str) -> str:
@@ -1035,9 +1035,7 @@ class ContentCenter:
             if run is None:
                 return None
             with brand_claim(conn, run["brand_id"]):
-                named = conn.execute(text("SELECT content_id FROM content_revisions WHERE tenant_id=:t AND new_run_id=:e AND kind IN"
-                                          " ('regeneration', 'manual_edit') LIMIT 1"), {"t": tid, "e": run["execution_id"]}).scalar()
-                named = str(named) if named else content_id_of(conn, tid, run)
+                named = content_id_of(conn, tid, run)
         return named if named != content_id else None
 
     def get(self, p: Principal, content_id: str, *, tenant_id: str | None = None, version: int | None = None
@@ -1358,8 +1356,8 @@ class ContentCenter:
                               "capacity": s["capacity"], "decision": s["decision"],
                               "content_version": int(s["content_version"]), "policy": s["policy"], "note": s["note"],
                               "signed_at": _ts(s["created_at"])} for s in signoffs],
-                "rule": "an independent approver decides; the requester or author is refused (SELF_APPROVAL); a "
-                        "sandbox approval is a rehearsal and never satisfies the release gate"}
+                "rule": "Another person decides: whoever asked for this piece or wrote it cannot approve it. An approval here is a "
+                        "rehearsal and opens no real publication."}
 
     @staticmethod
     def _intent_view(it: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -1491,7 +1489,7 @@ class ContentCenter:
             regen = decide
         else:
             if not p.roles & REGEN_ROLES:
-                regen = no("Needs the publisher or brand_editor role (a regeneration plans a calendar entry).")
+                regen = no("Needs the role Publisher or Editor: a new version also plans its day in the calendar.")
             elif facts.taken_over:
                 regen = no(f"{facts.taken_over} has taken over this piece.")
             elif cur.prun is None:
@@ -1510,7 +1508,7 @@ class ContentCenter:
         elif not cur.arun:
             rt = no("This version was not started by an automation.")
         elif not p.roles & AUTHOR_ROLES:
-            rt = no("Needs the tenant_admin, brand_editor or publisher role.")
+            rt = no("Needs the role Administrator, Editor or Publisher.")
         elif facts.taken_over:
             rt = no(f"{facts.taken_over} has taken over this piece.")
         elif not retry["retryable"]:
@@ -1545,7 +1543,7 @@ class ContentCenter:
         elif not p.human:
             keep = no("A person moves a piece into or out of the archive.")
         elif not p.roles & AUTHOR_ROLES:
-            keep = no("Needs the tenant_admin, brand_editor or publisher role.")
+            keep = no("Needs the role Administrator, Editor or Publisher.")
         else:
             keep = yes
         put = (keep if not keep["allowed"] else no("The piece is already in the archive.") if gone else
@@ -1558,7 +1556,7 @@ class ContentCenter:
         elif outside or is_client(p):
             stop = no("Only the client's own team changes its schedule.")
         elif not p.roles & REGEN_ROLES:
-            stop = no("Needs the publisher or brand_editor role.")
+            stop = no("Needs the role Publisher or Editor.")
         elif p.scope.brand_id != intent["brand_id"]:
             stop = no(f"Needs a membership of the brand {intent['brand_id']}.")
         else:

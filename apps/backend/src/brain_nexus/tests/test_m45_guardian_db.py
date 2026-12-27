@@ -304,6 +304,7 @@ def test_what_a_page_says_to_search_engines_is_shown_and_stops_no_post(c, world,
     assert seen(datetime.now(timezone.utc) + timedelta(hours=40))["state"] == "unknown"  # read too long ago
     page = next(x for x in ok(c.get(f"{G}/links", headers=H(f"{A}:author")))["items"] if x["url"] == LINK)
     assert page["search"]["points"] == seen()["points"] and page["may_be_published"] is True
+    assert page["content"]["state"] == "hold" and "PAGE_NOTICE_NOT_REGISTERED" in [h["code"] for h in page["content"]["holds"]]  # Mission 46: a rehearsal goes on, a real release waits
     net.answers.update({LINK: (200, {}, body.replace(b"/old", b"/offer")), "https://shop.test/robots.txt": (404, {}, b"")})
     links.check_one(A, f"{A}-one", LINK)
     assert (seen()["state"], seen()["points"]) == ("ok", [])
@@ -782,6 +783,19 @@ def test_the_page_of_backups_reads_the_records_of_the_scripts(c, world, monkeypa
 
     assert (out["backup_at"], out["failed_at"], out["restore_at"]) == (wire(ident), wire(bad), wire(rec.stem))
     assert out["answers"]["backup_age"]["state"] == "ok"
+    monkeypatch.delenv("BN_BACKUP_AWAY_SEND", raising=False)
+    nothing = {"key": None, "destination": None, "sending": False, "copies": [], "problem": None}
+    assert ok(c.get(f"{G}/backups", headers=H("one")))["away"] == nothing
+    from brain_nexus.infra import backup_away
+
+    records = backup_away.Records(tmp_path)
+    try:
+        records.add("copy", name=ident, sha256="0" * 64, bytes=10, holds=[{"file": "brain_nexus.dump", "bytes": 4}], revision=None, keys=[])
+        records.add("sent", name=ident, destination=1, sha256="0" * 64, bytes=10, keep_until="2027-03-28T00:00:00Z")
+        copy = ok(c.get(f"{G}/backups", headers=H("one")))["away"]["copies"][0]
+        assert (copy["name"], copy["keep_until"], copy["found"], copy["returned_at"]) == (ident, "2027-03-28T00:00:00.000Z", True, None)
+    finally:
+        records.path.unlink()
     metrics = tmp_path / "metrics"
     metrics.mkdir()
     (metrics / "brain_nexus_backup.prom").write_text(
