@@ -4,7 +4,7 @@
  * when ACTIVE, i.e. approved by a different human sandbox_approver (SELF_REVIEW refused). Nothing is published.
  * Client validation mirrors publishing/registries/store.py `validate`; the backend re-validates everything.
  */
-import type { ChannelGrowth, NextSteps, PlatformRules, RegistryEntryCreate, RegistryEntryList, RegistryEntryView, RegistryReviewCreate, ResultOrigins } from "../contracts/generated";
+import type { ChannelGrowth, NextSteps, PlatformRules, Playlists, RegistryEntryCreate, RegistryEntryList, RegistryEntryView, RegistryReviewCreate, ResultOrigins } from "../contracts/generated";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 
 export type RegistryName = RegistryEntryView["registry"];
@@ -39,6 +39,8 @@ export const stepsApi = { view: (brandId: string) => sandboxGet<NextSteps>(`next
 export const originsApi = { view: (brandId: string) => sandboxGet<ResultOrigins>(`result-origins?${new URLSearchParams({ brand_id: brandId })}`) };
 export const growthApi = { view: (brandId: string) => sandboxGet<ChannelGrowth>(`channel-growth?${new URLSearchParams({ brand_id: brandId })}`) };
 
+/** Playlists of published videos, which of them are still active, and what could belong together. */
+export const playlistsApi = { view: (brandId: string) => sandboxGet<Playlists>(`playlists?${new URLSearchParams({ brand_id: brandId })}`) };
 /** The official rules of each platform: what our AI saw and what two people of the client stand for. */
 export const rulesApi = { view: (brandId: string) => sandboxGet<PlatformRules>(`platform-rules?${new URLSearchParams({ brand_id: brandId })}`) };
 

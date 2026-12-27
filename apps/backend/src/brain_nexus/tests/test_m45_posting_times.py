@@ -139,6 +139,19 @@ def test_practice_keeps_the_gap_without_using_an_attempt(env, admin_engine):  # 
     assert engine.execute(who("publisher"), two)["state"] == "PUBLISHED"
 
 
+def test_what_the_system_sends_itself_lets_an_urgent_post_go_first(env, admin_engine):  # noqa: F811
+    from brain_nexus.publishing.urgent import FIRST
+    from brain_nexus.tests.test_m45_urgent_posts import news
+
+    acc, engine = Y.channel(env, admin_engine, connect=True), env["s"].engine
+    plain, fast = (Y.rehearsal(env, admin_engine, acc)[0]["job_id"] for _ in range(2))
+    news(admin_engine, fast, datetime.now(timezone.utc) + timedelta(hours=1))
+    sent, held = env["mock"].inserted, engine.execute(who("publisher"), plain)
+    assert (held["state"], held["last_code"], held["attempts"]) == ("HELD", FIRST, 0) and env["mock"].inserted == sent
+    assert engine.execute(who("publisher"), fast)["state"] == "PUBLISHED"
+    assert engine.execute(who("publisher"), plain)["state"] == "PUBLISHED"
+
+
 def test_two_sends_at_once_keep_the_gap(env, admin_engine):  # noqa: F811
     acc, engine, before = Y.channel(env, admin_engine, connect=True), env["s"].engine, env["mock"].inserted
     times(admin_engine, acc, 60, platform="youtube")

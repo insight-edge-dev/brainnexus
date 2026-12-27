@@ -174,6 +174,33 @@ export interface ActivationPhaseIn {
   "phase": "P0" | "P1" | "P2" | "P3";
 }
 
+export interface ActiveTime {
+  "end": string;
+  "hours": number;
+  "start": string;
+  "visits": number;
+}
+
+export interface ActiveTimes {
+  "basis": "channel" | "platform";
+  "channel_id": string;
+  "days": number;
+  "pieces": number;
+  "plan_slots": string[];
+  "plan_text": string;
+  "platform": string;
+  "since_days": number;
+  "state": "known" | "none" | "too_few";
+  "text": string;
+  "times": ActiveTime[];
+  "timezone": string;
+  "visits": number;
+}
+
+export interface ActiveTimesList {
+  "items": ActiveTimes[];
+}
+
 export interface ActivityEntry {
   "action": string;
   "actor_id": string | null;
@@ -569,6 +596,7 @@ export interface ApprovalItem {
   "subject_ref": string;
   "synthetic"?: true;
   "title": string;
+  "urgent_until"?: UtcTimestamp | null;
   "viewer_is_author"?: boolean | null;
   "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
 }
@@ -2470,6 +2498,11 @@ export interface ClientMessageAddress {
 export interface ClientMessageAddresses {
   "items": ClientMessageAddress[];
   "on": boolean;
+}
+
+export interface ClientName {
+  "name": string;
+  "tenant_id": string;
 }
 
 export interface ClientOut {
@@ -9297,6 +9330,11 @@ export interface LoginStartResponse {
   "state": string;
 }
 
+export interface LogoIn {
+  "brand_id": string;
+  "reference_id": string;
+}
+
 export interface LogoutResponse {
   "logout_url": string | null;
   "revoked": boolean;
@@ -12665,6 +12703,56 @@ export interface PlaygroundTryHit {
   "version"?: number | null;
 }
 
+export interface Playlist {
+  "about": string;
+  "account_id": string;
+  "active_videos": number;
+  "author_id": string;
+  "created_at": string;
+  "decided_by": string | null;
+  "entry_id": string;
+  "in_force": boolean;
+  "key": string;
+  "practice": boolean;
+  "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
+  "title": string;
+  "videos": PlaylistVideo[];
+}
+
+export interface PlaylistAccount {
+  "account_id": string;
+  "name": string;
+}
+
+export interface PlaylistSuggestion {
+  "account_id": string;
+  "practice": boolean;
+  "title": string;
+  "videos": string[];
+  "why": string;
+}
+
+export interface PlaylistVideo {
+  "account_id": string;
+  "active": boolean;
+  "content_id": string | null;
+  "job_id": string;
+  "link": string | null;
+  "practice": boolean;
+  "title": string;
+  "why_not": string | null;
+}
+
+export interface Playlists {
+  "accounts": PlaylistAccount[];
+  "brand_id": string;
+  "largest": number;
+  "playlists": Playlist[];
+  "smallest": number;
+  "suggestions": PlaylistSuggestion[];
+  "videos": PlaylistVideo[];
+}
+
 export interface PolicyChangeCreate {
   "brand_id": string;
   "kind": "platform_rule" | "license_expiry" | "jurisdiction" | "manual_review";
@@ -12794,11 +12882,27 @@ export interface PollRules {
   "question": number;
 }
 
+export interface PortalLogo {
+  /** false: it stands on a light plate */
+  "on_dark": boolean;
+  /** asks for the file again when the look changed (/portal/look/preview) */
+  "version": number;
+}
+
+export interface PortalLook {
+  "accent_colour": string | null;
+  "button_colour": string | null;
+  "logo": PortalLogo | null;
+  "name": string;
+}
+
 export interface PortalMe {
   "actor_id": string;
   "brand_id": string | null;
   "client_role": "client_admin" | "approver" | "editor" | "client_viewer" | "member" | null;
   "human": boolean;
+  /** how the application looks for the people of this client; null: as always */
+  "look"?: PortalLook | null;
   "notes": string[];
   "operator_tenant_id": string;
   "permissions": string[];
@@ -15416,7 +15520,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin" | "platform_rules";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin" | "platform_rules" | "playlist";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;
@@ -16089,6 +16193,103 @@ export interface ResearchSignalsCreate {
   "sources": (Record<string, unknown>)[];
   "trigger"?: "poll" | "webhook" | "scheduled_release" | "manual_observation";
   "variant"?: "emerging_signals" | "unanswered_questions" | "predictive_hypotheses" | null;
+}
+
+export interface Reseller {
+  "clients": ResellerClient[];
+  /** the reseller's own client account; its brand assets hold the logo */
+  "home": string | null;
+  "home_tenant_id": string | null;
+  "look": ResellerLook | null;
+  "name": string;
+  "note": string;
+  "recorded_at": UtcTimestamp;
+  "recorded_by": string;
+  "reseller_id": string;
+}
+
+export interface ResellerBoard {
+  "clients": ClientName[];
+  "resellers": Reseller[];
+}
+
+export interface ResellerClient {
+  "assigned_by": string;
+  "assignment_id": string;
+  "client": string;
+  "ended_at": UtcTimestamp | null;
+  "ended_because": string | null;
+  "ended_by": string | null;
+  /** the last day; null: without an end */
+  "ends_on": string | null;
+  "note": string;
+  "starts_on": string;
+  "state": "planned" | "in_force" | "over" | "ended";
+  "tenant_id": string;
+}
+
+export interface ResellerClientEndIn {
+  "note": string;
+}
+
+export interface ResellerClientIn {
+  "ends_on"?: string | null;
+  "note": string;
+  "starts_on": string;
+  "tenant_id": string;
+}
+
+export interface ResellerIn {
+  "home_tenant_id"?: string | null;
+  "name": string;
+  "note": string;
+}
+
+export interface ResellerLogo {
+  "brand_id": string;
+  /** why it is not shown now; null: it is shown */
+  "held_because": string | null;
+  "reference_id": string;
+  "title": string;
+}
+
+export interface ResellerLogoChoice {
+  "brand": string;
+  "brand_id": string;
+  /** why it is not shown now; null: it is shown */
+  "held_because": string | null;
+  "reference_id": string;
+  "title": string;
+}
+
+export interface ResellerLogos {
+  "logos": ResellerLogoChoice[];
+}
+
+export interface ResellerLook {
+  "accent_colour": string | null;
+  "button_colour": string | null;
+  "logo": ResellerLogo | null;
+  "note": string;
+  "recorded_at": UtcTimestamp;
+  "recorded_by": string;
+  /** only recorded: nothing is sent from it */
+  "sender_address": string | null;
+  "sender_name": string | null;
+  "shown_name": string;
+  "version": number;
+}
+
+export interface ResellerLookIn {
+  "accent_colour"?: string | null;
+  "button_colour"?: string | null;
+  /** the version on the page; 0: there was none */
+  "expected_version": number;
+  "logo"?: LogoIn | null;
+  "note": string;
+  "sender_address"?: string | null;
+  "sender_name"?: string | null;
+  "shown_name": string;
 }
 
 export interface ResolvedTemplate {

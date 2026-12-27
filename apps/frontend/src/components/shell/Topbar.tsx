@@ -11,6 +11,7 @@ import { OUTSIDE_PAGES } from "../../lib/nav";
 import { findPortalNav, portalKind } from "../../lib/portal";
 import { ModeIndicator } from "../ModeIndicator";
 import { Icon } from "../ui/Icon";
+import { LookBrand, useLook } from "./Look";
 import { QuickFind } from "./QuickFind";
 import { useShellStatus } from "./ShellStatus";
 import { StateBox } from "./StateBox";
@@ -24,6 +25,7 @@ export function Topbar() {
   const pathname = usePathname() ?? "/";
   const { mode, context, auth, refreshAuth, shown } = useShellStatus();
   const kind = portalKind(shown.portal);
+  const look = useLook();
   const found = findPortalNav(kind, pathname);
   const title = found?.entry.label ?? OUTSIDE_PAGES[pathname] ?? "Not found";
   const [signingOut, setSigningOut] = useState(false);
@@ -73,16 +75,20 @@ export function Topbar() {
   return (
     <header className="topbar">
       {/* the browser tab and a screen reader name the open page */}
-      <title>{`${title} · Brain Nexus`}</title>
+      <title>{`${title} · ${look?.name ?? "Brain Nexus"}`}</title>
       <Link href="/" className="brand">
-        <span className="brand-mark">
-          <Icon name="logo" size={21} />
-        </span>
-        <span className="brand-text">
-          <span className="brand-name">BRAIN NEXUS</span>
-          <span className="brand-sub">Synapse OS</span>
-          <span className="sr-only">, to the overview</span>
-        </span>
+        {look ? <LookBrand look={look} /> : (
+          <>
+            <span className="brand-mark">
+              <Icon name="logo" size={21} />
+            </span>
+            <span className="brand-text">
+              <span className="brand-name">BRAIN NEXUS</span>
+              <span className="brand-sub">Synapse OS</span>
+              <span className="sr-only">, to the overview</span>
+            </span>
+          </>
+        )}
       </Link>
       {!kind && OUTSIDE_PAGES[pathname] ? null : <QuickFind />}
       <div className="topbar-right">
