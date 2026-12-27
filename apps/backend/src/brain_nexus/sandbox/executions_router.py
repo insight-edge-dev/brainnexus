@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.contracts import AnswerTimestamp
-from brain_nexus.core.service_names import ServiceId, Told
+from brain_nexus.core.service_names import EngineRef, ServiceId, Told, engine_of
 from brain_nexus.media.media_status import MediaStatus
 from brain_nexus.sandbox.client_spending_router import PaidPiece
 from brain_nexus.sandbox.media_views import StepRequest
@@ -80,14 +80,14 @@ class EngineCheck(BaseModel):
 
 
 class OtherEngine(BaseModel):
-    engine: str
+    engine: EngineRef
     label: Told
     provider_id: ServiceId
 
 
 class ProviderDecision(BaseModel):
     choice: Literal["wait", "other_engine"]
-    engine: str | None
+    engine: EngineRef | None
     by: str
     at: AnswerTimestamp
     checks: list[EngineCheck] = Field(description="what was checked for the other engine when it was chosen")
@@ -415,7 +415,8 @@ def build_executions_router(svc: Any) -> APIRouter:
     def provider_choice(run_id: str, body: ProviderChoiceIn, tenant_id: str | None = None,
                         authorization: str | None = Header(default=None)):
         from brain_nexus.media.provider_hold import ProviderHold
+        from brain_nexus.media.provider_routing import ENGINES
 
-        return call(ProviderHold(svc).decide, svc.principal(authorization), tenant_id, run_id, body.choice, body.engine)
+        return call(ProviderHold(svc).decide, svc.principal(authorization), tenant_id, run_id, body.choice, engine_of(body.engine, (e.key for e in ENGINES)))
 
     return r

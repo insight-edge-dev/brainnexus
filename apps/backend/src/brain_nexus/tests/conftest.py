@@ -122,6 +122,13 @@ def _downgrade_past_0067(real):
                     c.execute(text("DELETE FROM member_access_grants"))
                     c.execute(text("DELETE FROM property_events"))
             eng.dispose()
+        if not str(rev).startswith("0116"):  # test_m45_migration_0116 proves that guard; every way further down passes it first
+            from brain_nexus.tests.m44_support import forget_ai_use
+
+            eng = create_engine(load_settings().admin_dsn(TEST_DB_NAME))
+            with eng.begin() as c:
+                forget_ai_use(c)
+            eng.dispose()
         return real(cfg, rev, *a, **kw)
     return downgrade
 

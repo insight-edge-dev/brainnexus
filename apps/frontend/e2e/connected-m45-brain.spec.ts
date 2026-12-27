@@ -473,6 +473,7 @@ test.describe("Entering what a client knows", () => {
     await card.getByTestId("figures-measure").fill("Bookings");
     await card.getByTestId("figures-source").fill("Shop till");
     await card.getByTestId("figures-proof").fill("bookings.csv");
+    await card.getByTestId("figures-ai").selectOption("allowed");
     await card.getByTestId("figures-lines").fill("2026-11-02, 12,5");
     await expect(card.getByTestId("figures-errors")).toContainText("Line 1");
     await card.getByTestId("figures-lines").fill("Week, Bookings\n2026-11-02, 118\n2026-11-09, 131\n2026-11-16,");
@@ -496,6 +497,7 @@ test.describe("Entering what a client knows", () => {
     await card.getByTestId("demand-on").fill(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
     await card.getByTestId("demand-first").fill("Class bookings");
     await card.getByTestId("demand-first-proof").fill("class-list.pdf");
+    await card.getByTestId("demand-ai").selectOption("allowed");
     await expect(card.getByTestId("demand-alone")).toBeVisible();
     await card.getByTestId("demand-send").click();
     await expect(card.getByTestId("demand-stored")).toContainText("does not count");
@@ -512,6 +514,7 @@ test.describe("Entering what a client knows", () => {
     await card.getByTestId("demand-on").fill(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
     await card.getByTestId("demand-first").fill("A chat");
     await card.getByTestId("demand-first-proof").fill("chat.pdf");
+    await card.getByTestId("demand-ai").selectOption("allowed");
     await card.getByTestId("demand-send").click();
     await expect(card.getByTestId("demand-stored")).toContainText("call to buy or sell");
     await expect(card).not.toContainText("TRADE_CALL");
@@ -522,6 +525,7 @@ test.describe("Entering what a client knows", () => {
     const { calls } = await open(page, "/research", CTX_EDITOR, base, (c) => (c.method !== "POST" ? undefined : n++ ? { body: run({}) } : err(503, "UNAVAILABLE", "The answer was lost")));
     const card = page.getByTestId("enter-figures");
     for (const [id, v] of [["measure", "Bookings"], ["source", "Till"], ["proof", "till.csv"], ["lines", "2026-11, 40"]]) await card.getByTestId(`figures-${id}`).fill(v);
+    await card.getByTestId("figures-ai").selectOption("allowed");
     await card.getByTestId("figures-send").click();
     await expect(card).toContainText("The answer was lost");
     await card.getByTestId("figures-send").click();

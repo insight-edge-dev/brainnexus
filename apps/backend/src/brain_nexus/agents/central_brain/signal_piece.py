@@ -137,6 +137,20 @@ def ended(objective: dict[str, Any] | None, now: str | None = None) -> str | Non
     return f"The news this piece reports ran out on {day(s['expires_at'])}."
 
 
+def taken_back(conn: Any, tenant: str, brand: str, objective: dict[str, Any] | None) -> str | None:
+    """The same for news whose approval was taken back after the piece was made: it is no approved statement any more."""
+    from brain_nexus.memory import revocation
+
+    s = (objective or {}).get("from_signal")
+    if not isinstance(s, dict) or s.get("make") != "update":
+        return None
+    a = conn.execute(text("SELECT a.approval_id, a.decision FROM brain_executions e JOIN approvals a ON a.tenant_id = e.tenant_id AND a.approval_id = e.approval_id"
+                          " WHERE e.tenant_id = :t AND e.brand_id = :b AND e.execution_id = CAST(:r AS uuid)"), {"t": tenant, "b": brand, "r": str(s["run_id"])}).first()
+    if a is None or (a.decision == "GO" and revocation.approval_block(conn, brand, a.approval_id) is None):
+        return None
+    return "The approval of the news this piece reports was taken back."
+
+
 # ---- the request a person sends -------------------------------------------------------------------------------------------------
 def brief(s: dict[str, Any]) -> str:
     """What the request says to the person who answers it and, as a wish about the wording, to the writer."""
@@ -193,4 +207,4 @@ def offers(db: Any, tenant: str, runs: list[dict[str, Any]], now: str) -> list[d
 
 
 __all__ = ["ENDED", "KEY", "SignalRef", "SignalRefused", "brief", "ended", "fact", "find", "for_run", "item_ref", "key", "language",
-           "now_z", "of_key", "of_run", "offers", "reference", "requests", "usable"]
+           "now_z", "of_key", "of_run", "offers", "reference", "requests", "taken_back", "usable"]

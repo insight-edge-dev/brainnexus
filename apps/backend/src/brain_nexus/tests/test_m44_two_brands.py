@@ -162,7 +162,7 @@ def test_knowledge_and_history_are_each_brands_own(c, db, settings):
                    json={"node_ids": [node], "primary_node_id": node}))
         A.ok(c.post(f"{CL}/{T}/brands/{brand}/knowledge-grants", headers=W.h(f"{T}:admin1"),
                     json={"node_id": node, "reason": "its own notes"}), 201)
-        iid = A.ok(c.post(f"{CL}/{T}/client-intelligence", headers=W.h(f"{T}:admin1"), json={
+        iid = A.ok(c.post(f"{CL}/{T}/client-intelligence", headers=W.h(f"{T}:admin1"), json={"ai_use": "allowed",
             "title": title, "content": content, "node_id": node, "source_label": "synthetic notes", "synthetic": True}), 201)["item_id"]
         A.ok(c.post(f"{CL}/{T}/client-intelligence/{iid}/review", headers=W.h(f"{T}:admin2"),
                     json={"decision": "approve", "note": "checked"}))

@@ -80,6 +80,8 @@ jobs:
         with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: apps/frontend/package-lock.json }
       - working-directory: apps/frontend
         run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+      - name: The encryption program of the copies elsewhere (Mission 45)
+        run: sudo apt-get install -y --no-install-recommends age && age --version
       - name: Disposable cluster settings
         run: |
           printf 'POSTGRES_USER=bn_ci_admin\nPOSTGRES_PASSWORD=ci-disposable-not-a-secret\nPOSTGRES_DB=bn_ci_admin\nPOSTGRES_PORT=5432\n' > "$RUNNER_TEMP/ci.env"

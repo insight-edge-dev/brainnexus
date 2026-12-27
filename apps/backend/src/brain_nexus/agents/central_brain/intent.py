@@ -67,10 +67,28 @@ _PLAIN = re.compile(
     r"|\b(?:long|short)-(?:lived|lasting|standing|awaited|sighted|distance|form|haul|sleeved)\b"
     r"|\b(?:long|short)[- ]term\s+(?:goals?|plans?|planning|thinking|health|care|effects?|memory|relationships?|habits?|learning)\b")
 
+# The same words are a call when the sentence names a price level ("short breaks below 22,000 today"), or when a thing that a price can do as
+# well ("a long ride", "a short run") stands beside a traded thing. "A short video on forex for today" stays ordinary.
+_END = re.compile(r"[.!?;।]\s+|\n")
+_LEVEL = re.compile(r"\b(?:entry|targets?|stop[- ]?loss|sl|tp ?\d?|support|resistance)\b[^.?!]{0,12}\d|\b(?:above|below|at|under|over|near|through|crosses|hits)\s*[₹$€£]?\s*\d[\d,]*[\d.]*\d{2}\b"
+                    r"(?!\s*(?:people|patients|members|guests|customers|clients|students|families|years|days|hours|minutes|steps|words|calories|metres|meters|km|kg|grams|loaves|am|pm))")
+_PRICE_MOVES = re.compile(r"\b(?:lines?|breaks?|pauses?|runs?|rides?|sessions?|hours?|days?|nights?|weeks?|weekends?|months?|years?|while|shifts?|trips?|journeys?|distances?|notice)\b")
+_TRADED_WORD = re.compile(r"\b(?:(?:eur|usd|gbp|jpy|chf|aud|nzd|cad|inr|xau|xag|btc|eth)[ /-]?(?:eur|usd|usdt|gbp|jpy|chf|aud|nzd|cad|inr)|xau|xag|btc|bitcoin|ethereum|crypto\w*|"
+                          r"nifty|bank ?nifty|sensex|nasdaq|shares|stocks|futures|forex|crude|support|resistance|gold|silver)\b")
+
 
 def signal_hits(text: str) -> list[str]:
     """The SIGNAL_PATTERNS a text meets, with "long" and "short" as ordinary words left aside. Every check on calls to trade asks here."""
-    low = _PLAIN.sub(lambda m: f"{m['before'] or ''} ... ", text.lower())
+    said = text.lower()
+
+    def ordinary(m: re.Match[str]) -> str:
+        first = max((e.end() for e in _END.finditer(said, 0, m.start("before") if m["before"] else m.start())), default=0)
+        last = _END.search(said, m.end())
+        sentence = said[first:last.start() if last else len(said)]
+        call = _LEVEL.search(sentence) or (_PRICE_MOVES.search(m[0]) and _TRADED_WORD.search(sentence))
+        return m[0] if call else f"{m['before'] or ''} ... "
+
+    low = _PLAIN.sub(ordinary, said)
     return [p for p in SIGNAL_PATTERNS if re.search(p, low)]
 
 
