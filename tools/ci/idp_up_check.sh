@@ -63,7 +63,8 @@ services:
     <<: *tool
     command: ["python", "-c", "import time; time.sleep(86400)"]
     networks: [edge]
-    environment: { CHECK_CLIENT_SECRET: "$csec" }
+    env_file: ["$w/backend.config.env"]  # the same sign-in settings as the API, for its own check of a token
+    environment: { CHECK_CLIENT_SECRET: "$csec", BN_IDP_CLIENT_SECRET_VALUE: "$csec", BN_ENV: staging }
 YML
 } >"$tmp/names.yml"
 
@@ -134,8 +135,13 @@ step "the API accepts these settings under staging rules"
 dc up -d --wait postgres
 one migrate python scripts/deploy_db.py provision >/dev/null
 dc exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$1" -Fc' _ brain_nexus_staging >"$tmp/premigrate/brain_nexus_staging.dump"
-(cd "$tmp/premigrate" && sha256sum ./*.dump | sed 's# \*\?\./#  #' >SHA256SUMS)
+(cd "$tmp/premigrate" && sha256sum ./*.dump | sed 's# [ *]\./#  #' >SHA256SUMS)
 one migrate >/dev/null; step "database migrated"
+nobody="$(dc exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d brain_nexus_staging -c "
+  SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM tenant_memberships), (SELECT count(*) FROM client_team_members),
+         (SELECT count(*) FROM client_invitations), (SELECT count(*) FROM tenants)"' | tr -d '\r')"
+[ "$nobody" = "0|0|0|0|0" ] || fail "a new database is not empty of people and clients: $nobody"
+step "a new database holds no person, no membership, no invitation and no client: no demo account"
 adm() { BN_COMPOSE_PROJECT="$P" BN_DEPLOY_ENV=staging BN_IDP_SECRETS_FILE="$tmp/idp.env" bash "$D/host/idp_admin.example.sh" "$@"; }
 adm database
 dc up -d --wait idp; step "Keycloak healthy: read-only, no capability, database over verified TLS"
@@ -164,6 +170,7 @@ if one "${admin[@]}" --subject other --actor other --confirm-first-admin >/dev/n
 step "first Super Admin made once; the second time refused, also for another person"
 b owner_in
 b no_second_factor
+b tokens
 
 # --- now with e-mail (a restart of the provider: accounts and realm stay)
 printf 'BN_IDP_SMTP_HOST=mailsink\nBN_IDP_SMTP_PORT=2525\nBN_IDP_SMTP_FROM=signin@bn.test\nBN_IDP_SMTP_STARTTLS=false\nBN_IDP_SMTP_AUTH=false\n' >>"$tmp/deploy.env"
@@ -176,6 +183,15 @@ b recover ann client-a; b recover owner platform-operator
 for g in bn-client-editors bn-client-viewers; do
   adm groups ann@bn.test "$g"; adm list >"$tmp/list.txt"; grep -q "^ann@bn.test .*  $g *\$" "$tmp/list.txt" || fail "groups"
 done
+# a member without any group at the provider, and a person with a group who is a member of nothing
+docker exec -i "$(dc ps -q idp)" bash -s <<'IN' >/dev/null
+set -e; export KC_CLI_CLIENT_SECRET="$KC_BOOTSTRAP_ADMIN_CLIENT_SECRET"; k() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kk; }
+k config credentials --server http://localhost:8080 --realm master --client "$KC_BOOTSTRAP_ADMIN_CLIENT_ID" 2>/dev/null
+id="$(k get users -r brain-nexus -q email=ann@bn.test -c | sed -n 's/^\[ *{"id":"\([0-9a-f-]*\)".*/\1/p')"
+for g in $(k get "users/$id/groups" -r brain-nexus -c | tr '{' '\n' | sed -n 's/^"id":"\([0-9a-f-]*\)".*/\1/p'); do k delete "users/$id/groups/$g" -r brain-nexus; done; rm -f /tmp/kk
+IN
+b no_role ann client-a; adm groups ann@bn.test bn-client-viewers
+adm add eve@bn.test bn-client-admins; b by_link eve account; b denied eve client-a NO_MEMBERSHIP; b denied eve platform-operator NO_MEMBERSHIP
 adm disable bea@bn.test; b disabled_only bea; b only_admin bea client-b; b locked_out bea
 adm disable ann@bn.test; b suspend ann client-a; b locked_out ann; adm enable ann@bn.test; b guessing ann
 adm reset-authenticator owner@bn.test; b by_link owner account; b owner_in; b owner_same_person

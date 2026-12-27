@@ -1,8 +1,10 @@
 """B9-6 (DB-free): backup verification, forward-only/lock-timeout guards, restore-drill helpers, supply-chain pins,
 deploy template, and the container-layout import defect (REPO_ROOT IndexError in the image)."""
 
+import ast
 import hashlib
 import importlib.util
+import json
 import os
 import re
 import runpy
@@ -119,6 +121,96 @@ def test_restore_verify_helpers_and_digest_sql_matches_sandbox_status():
     diffs = rv.compare(rep, {"revision": "0017", "tables": {"a": {"rows": 2, "digest": "e"}},
                              "audit_chains": {"t": {"rows": 2, "head": "other"}}})
     assert len(diffs) == 3
+
+
+def test_what_the_database_says_is_utf8_on_every_computer(monkeypatch):
+    """Mission 45: cp1252 (Windows) has no letter for some bytes of Hindi and read others wrongly."""
+    import subprocess
+
+    rv = _load("bn_restore_verify_m45", "restore_verify.py")
+    said = {"rc": 0, "out": "₹ 500 – हिन्दी, Müller".encode(), "err": "Dämon nicht erreichbar".encode("cp1252")}
+    calls = []
+
+    def run(args, **kw):
+        assert not {"text", "encoding", "universal_newlines", "errors"} & set(kw)  # never the computer's own encoding
+        calls.append(args)
+        return subprocess.CompletedProcess(args, said["rc"], said["out"], said["err"])
+
+    monkeypatch.setattr(rv.subprocess, "run", run)
+    r = rv._docker("exec", "x")
+    assert r.stdout == "₹ 500 – हिन्दी, Müller" and r.stderr.startswith("D")
+    assert rv._docker("exec", "x", text=False).stdout == said["out"]
+    assert rv._psql("x", "SELECT 1") == r.stdout and "PGCLIENTENCODING=UTF8" in calls[-1]
+    said["out"] = b"half a letter: \xe0\xa4"
+    with pytest.raises(UnicodeDecodeError):  # data that is not UTF-8 is an error, never a changed text
+        rv._docker("exec", "x")
+    assert rv._docker("logs", "x", check=False).stdout.startswith("half a letter")
+    said["rc"] = 1
+    with pytest.raises(subprocess.CalledProcessError):
+        rv._docker("exec", "x")
+
+
+def test_an_expected_status_is_read_in_the_encoding_it_was_written_in(tmp_path, monkeypatch, capsys):
+    """``sandbox_db.py status --json > status.json`` writes UTF-16 in Windows PowerShell, UTF-8 everywhere else."""
+    rv = _load("bn_restore_verify_m45b", "restore_verify.py")
+    chain = {"t-ü": {"rows": 1, "head": "h", "valid": True, "mode": "hmac", "reason": "ok"}}
+    state = {"revision": "0001", "tables": {"tenants": {"rows": 1, "digest": "d"}}, "audit_chains": chain}
+    monkeypatch.setattr(rv, "restore_and_check", lambda *a, **k: {
+        **state, "container": "c", "tables_without_force_rls": [], "tombstone_ids": []})
+    d = _backup(tmp_path)
+    for encoding in ("utf-8", "utf-8-sig", "utf-16"):
+        f = tmp_path / "status.json"
+        f.write_text(json.dumps(state, ensure_ascii=False), encoding=encoding)
+        assert rv.main(["--backup", str(d), "--expect-status", str(f)]) == 0, encoding
+        assert "VERIFIED" in capsys.readouterr().out
+
+
+def test_the_count_kept_in_the_backup_is_compared_without_being_asked_for(tmp_path, monkeypatch, capsys):
+    """Mission 45 (O47): a restored copy that lacks a row fails; a backup without the count says that nothing was compared."""
+    rv = _load("bn_restore_verify_m45c", "restore_verify.py")
+    state = {"revision": "0001", "tables": {"tenants": {"rows": 2, "digest": "d"}}, "audit_chains": {}}
+    monkeypatch.setattr(rv, "restore_and_check", lambda *a, **k: {
+        **state, "container": "c", "tables_without_force_rls": [], "tombstone_ids": []})
+    (tmp_path / "old").mkdir()
+    old = _backup(tmp_path / "old")
+    assert rv.main(["--backup", str(old), "--json"]) == 0 and json.loads(capsys.readouterr().out)["compared"] is None
+    (old / rv.STATUS_FILE).write_text(json.dumps({**state, "revision": "0002"}), encoding="utf-8")
+    assert rv.main(["--backup", str(old), "--json"]) == 0 and json.loads(capsys.readouterr().out)["compared"] is None  # not in SHA256SUMS
+    for rows, rc in ((2, 0), (3, 2)):
+        d = tmp_path / f"new{rows}"
+        d.mkdir()
+        want = {**state, "tables": {"tenants": {"rows": rows, "digest": "d"}}}
+        d = _backup(d, extra={rv.STATUS_FILE: json.dumps(want).encode()})
+        assert rv.main(["--backup", str(d), "--json"]) == rc
+        out = json.loads(capsys.readouterr().out)
+        assert out["compared"] == {"tables": 1, "rows": rows} and bool(out["problems"]) is bool(rc)
+
+
+def test_both_backup_scripts_count_in_the_snapshot_of_the_dump():
+    lib = (REPO / "infra" / "deploy" / "backup" / "consistent_dump.sh").read_text(encoding="utf-8")
+    rv = _load("bn_restore_verify_m45d", "restore_verify.py")
+    core = rv.DIGEST_SQL.strip().splitlines()[2:-1]  # the same measure on both sides; the first line names its columns there
+    assert "\n".join(core) in lib
+    assert "pg_export_snapshot()" in lib and '--snapshot="$snap"' in lib and "row_security = off" in lib
+    for script in (REPO / "dev.sh", REPO / "infra" / "deploy" / "backup" / "backup.example.sh"):
+        text = script.read_text(encoding="utf-8")
+        assert "consistent_dump " in text and rv.STATUS_FILE in text
+
+
+def test_no_backup_tool_reads_or_writes_in_the_computers_own_encoding():
+    files = [BACKEND / "scripts" / n for n in ("restore_verify.py", "sandbox_db.py", "tombstone_ledger.py", "deploy_db.py")]
+    files += [REPO / "tools" / "ci" / "restore_drill_local.py"]
+    files += [BACKEND / "src" / "brain_nexus" / n for n in
+              ("memory/revocation.py", "memory/revocation_offhost.py", "core/guardian/backups.py", "infra/deploy_safety.py")]
+    for f in files:
+        for call in (n for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))) if isinstance(n, ast.Call)):
+            name = getattr(call.func, "attr", getattr(call.func, "id", ""))
+            given = {k.arg: k.value for k in call.keywords}
+            modes = [a.value for a in call.args if isinstance(a, ast.Constant) and re.fullmatch(r"[rwax]b?", str(a.value))]
+            texts = name in ("read_text", "write_text") or (name == "open" and "b" not in "".join(modes)
+                                                            and getattr(getattr(call.func, "value", None), "id", "") != "os")
+            ran = name in ("run", "Popen", "check_output") and {"text", "universal_newlines"} & set(given)
+            assert "encoding" in given or not (texts or ran), f"{f.name}:{call.lineno}"
 
 
 def test_repo_root_resolves_in_monorepo_and_container_layouts(tmp_path):
