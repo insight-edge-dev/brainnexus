@@ -29,7 +29,7 @@ export function EventKeeping({ mode }: { mode: ApiMode }) {
           <div className="stack" data-testid="keeping" data-days={d.days ?? "none"}>
             <p style={{ margin: 0 }}><strong data-testid="keeping-now">{d.days === null ? "Kept without end" : `Kept for ${d.days} days`}</strong>{d.next ? <span data-testid="keeping-next">. From {formatUtc(d.next.from_at)}: {words(d.next.days)}. Until then you can take it back.</span> : null}</p>
             <p className="small muted" style={{ margin: 0 }}>{d.events ? `${d.events.toLocaleString("en")} events, the oldest from ${formatUtc(d.oldest_at)}.` : "No events yet."}{d.last_text && d.last_at ? ` ${d.last_text} (${formatUtc(d.last_at)})` : ""}</p>
-            <p className="small muted" style={{ margin: 0 }}>Results, decisions, approvals, costs and the audit trail always stay. For a client with a legal hold nothing is removed.</p>
+            <p className="small muted" style={{ margin: 0 }}>Results, decisions, approvals, costs and the audit trail always stay. For a client with a legal hold or an open incident nothing is removed.</p>
             <div><button type="button" className="btn btn-sm" disabled={act.busy} data-testid="keeping-change" onClick={() => (act.reset(), setAsking(true))}>Change the duration</button></div>
             {d.history.length ? (
               <details className="small"><summary>Earlier records</summary>

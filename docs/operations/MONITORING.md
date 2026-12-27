@@ -162,5 +162,6 @@ and workers* and names who decided it. A first or a shorter duration counts afte
 one or "without end" counts at once. The checks of the core worker then remove once a day, in small parts, the technical trail of work
 that ended before the limit (`event_keeping_clear`, migration 0119): which step was taken, started, handed over and ended, and the states
 of picture, sound and film jobs. What always stays: the run with its results, decisions, routing, approvals, costs, orders to providers
-and the audit trail, which also gets a line with the counts. A client with a legal hold loses nothing. The pages of an old run show its
+and the audit trail, which also gets a line with the counts. A client with a legal hold or an incident that is not closed loses nothing; an incident
+of the whole platform, of a channel or of a provider counts for every client. The pages of an old run show its
 results, but no longer when each step was taken. What was removed can come back only from a backup.
