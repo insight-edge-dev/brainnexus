@@ -428,6 +428,8 @@ class YouTubeConnectionStore:
                 self._mark(tenant, c, "needs_reauth", f"REFRESH_{e.code}")
                 raise YouTubeError(409, "ACCOUNT_NEEDS_REAUTH", "Google refused the refresh token (revoked or "
                                    "expired): reconnect the channel") from None
+            if e.code != "TRANSPORT_DISABLED":  # our own switch is no fault of the connection
+                self._mark(tenant, c, "connected", f"REFRESH_{e.code}")  # the watch names it until a renewal works
             raise YouTubeError(502, f"REFRESH_{e.code}", "token refresh failed") from None
         if not REQUIRED_SCOPES <= set(ts.scopes):
             self._mark(tenant, c, "needs_reauth", "SCOPES_REDUCED")
@@ -449,7 +451,8 @@ class YouTubeConnectionStore:
     def _mark(self, tenant: str, c: dict, status: str, code: str) -> None:
         with self.db.scoped(tenant, c["brand_id"]) as conn:
             conn.execute(text("UPDATE youtube_connections SET status=:s, last_health_code=:c, version=version+1,"
-                              " updated_at=now() WHERE connection_id=:i AND status <> 'revoked'"),
+                              " updated_at=now() WHERE connection_id=:i AND status <> 'revoked'"
+                              " AND (:s <> 'connected' OR status = 'connected')"),  # a lost permission stays lost
                          {"s": status, "c": code, "i": c["connection_id"]})
             self._audit(conn, tenant, c["brand_id"], "system:youtube-token", "youtube.connection.unhealthy",
                         c["account_id"], {"connection_id": str(c["connection_id"]), "code": code}, ok=False)

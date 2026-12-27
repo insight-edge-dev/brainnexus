@@ -8,7 +8,7 @@
  */
 import Link from "next/link";
 import { useCallback, useState, type ReactNode } from "react";
-import type { ContentItemList, ContentItemSummary } from "../../contracts/generated";
+import type { ContentItemList, ContentItemSummary, Deciding } from "../../contracts/generated";
 import { LifecycleBadge } from "../m44/LifecycleBadge";
 import { contentApi, contentHref, type ContentStatus } from "../../lib/content-client";
 import { MediaBadge } from "../m44/MediaBadge";
@@ -18,6 +18,7 @@ import { formatLocalTime, formatUtc, humanize, platformLabel, relativeTime } fro
 import { automationsApi } from "../../lib/multiclient-client";
 import { pollMs, usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
+import { whoDecides } from "../../lib/who-decides";
 import { SectionGate } from "../m41/common";
 import { Thumb } from "./ContentItems";
 import { QuickView } from "./QuickView";
@@ -48,7 +49,8 @@ function useItems(status: ContentStatus, limit: number) {
   return useSandbox<ContentItemList>(LIVE, load);
 }
 
-/** What waits for this person: a small picture, what it is, and the way to look at it and decide without leaving the page. */
+/** What waits for a decision: a small picture, what it is, and the way to look at it, and to decide where the server says that
+ * this account may, without leaving the page. */
 function ReviewList({ items, readOnly, onOpen }: { items: ContentItemSummary[]; readOnly: boolean; onOpen: (it: ContentItemSummary) => void }) {
   return (
     <ul className="list">
@@ -64,11 +66,17 @@ function ReviewList({ items, readOnly, onOpen }: { items: ContentItemSummary[]; 
             </span>
             <MediaBadge of={it} />
           </span>
-          <button type="button" className={`btn btn-sm ${readOnly ? "" : "btn-primary"}`} onClick={() => onOpen(it)} data-testid="content-quick">{readOnly ? "Look" : "Review and decide"}<span className="sr-only">: {it.title}</span></button>
+          <button type="button" className={`btn btn-sm ${it.may_decide ? "btn-primary" : ""}`} onClick={() => onOpen(it)} data-testid="content-quick">{it.may_decide ? "Review and decide" : readOnly ? "Look" : "Look at it"}<span className="sr-only">: {it.title}</span></button>
         </li>
       ))}
     </ul>
   );
+}
+
+/** Who decides, for a person who may not: about these pieces at all, or about the ones they made themselves. */
+function WhoDecides({ items, deciding }: { items: ContentItemSummary[]; deciding: Deciding | null }) {
+  const text = !deciding ? null : !deciding.may_decide ? whoDecides(deciding, "your team") : items.some((it) => !it.may_decide) ? "Where it says \"Look at it\", another approver decides: nobody approves a piece of their own." : null;
+  return text ? <p className="card-body small muted" style={{ margin: 0 }} data-testid="who-decides">{text}</p> : null;
 }
 
 /** When a planned piece goes out, in the reader's own time; without a time, why there is none. */
@@ -79,7 +87,7 @@ function Planned({ it, readOnly }: { it: ContentItemSummary; readOnly: boolean }
 
 export type ActivityParts = Record<"review" | "runs" | "requests" | "scheduled" | "published", ReactNode>;
 
-export function ClientActivity({ readOnly, children }: { readOnly: boolean; children: (parts: ActivityParts) => ReactNode }) {
+export function ClientActivity({ readOnly, deciding, children }: { readOnly: boolean; deciding: Deciding | null; children: (parts: ActivityParts) => ReactNode }) {
   const review = useItems("awaiting_approval", 6);
   const scheduled = useItems("scheduled", 5);
   const runs = useSandbox(LIVE, loadRuns);
@@ -91,9 +99,9 @@ export function ClientActivity({ readOnly, children }: { readOnly: boolean; chil
   usePoll(runs.poll, pollMs(false), !!runs.state.data && !quick);
   const parts: ActivityParts = {
     review: (
-      <Section id="activity-review" title={readOnly ? "Waiting for your team's review" : "Waiting for your review"} href="/content?status=awaiting_approval" link="All">
+      <Section id="activity-review" title={readOnly ? "Waiting for your team's review" : deciding?.may_decide ? "Waiting for your review" : "Waiting for an approver"} href="/content?status=awaiting_approval" link="All">
         <SectionGate state={review.state} retry={review.retry} what="Items to review" testId="activity-review-state" rows={1}>
-          {(d) => (d.items.length ? <ReviewList items={d.items} readOnly={readOnly} onOpen={setQuick} /> : <Nothing>Nothing waits for a review.</Nothing>)}
+          {(d) => (d.items.length ? <><ReviewList items={d.items} readOnly={readOnly} onOpen={setQuick} />{readOnly ? null : <WhoDecides items={d.items} deciding={deciding} />}</> : <Nothing>Nothing waits for a review.</Nothing>)}
         </SectionGate>
       </Section>
     ),

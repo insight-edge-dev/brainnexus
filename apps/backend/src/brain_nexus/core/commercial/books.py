@@ -16,7 +16,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.agents.central_brain import usage_meter as um
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, claim, operator_tenant, require_platform_admin, row
-from brain_nexus.core.commercial import orders
+from brain_nexus.core.commercial import orders, second
 from brain_nexus.core.commercial.common import GATEWAY_CURRENCY, MICRO, audit_row, half_up, now_utc, to_micropaisa, words
 from brain_nexus.core.commercial.costs import IST, Orders, window
 from brain_nexus.core.contracts import format_utc
@@ -61,21 +61,29 @@ class Books:
         require_platform_admin(p)
         now = format_utc(now_utc())
         with self._conn() as conn:
-            cards, fx = orders.evidence(conn, "usage_rate_cards"), orders.evidence(conn, "usage_fx_records")
+            claim(conn, operator_tenant(), platform=True)
+            cards, fx = (orders.evidence(conn, t, waiting=True) for t in ("usage_rate_cards", "usage_fx_records"))
+            by, by_fx = (second.states(conn, k, p) for k in ("SUPPLIER_RATE", "EXCHANGE_RATE"))
         meters: set[tuple[str, str, str]] = set()
         for t in self.clients.tenant_ids():
             with self.db.scoped(t) as conn:
                 meters |= {(r[0], r[1], r[2]) for r in conn.execute(text(
                     "SELECT DISTINCT provider_id, meter, unit FROM usage_records WHERE tenant_id=:t AND source='PROVIDER_GATEWAY'"), {"t": t})}
-        used = um.select_fx(fx, GATEWAY_CURRENCY, now)
+        done = ("not_needed", "approved")
+        for c in cards:
+            c["second"] = by[f"{c['provider_id']}:{c['meter']}:{c['version']}"]
+        for f in fx:
+            f["second"] = by_fx[f["fx_id"]]
+        good = [c for c in cards if c["second"]["state"] in done]
+        used = um.select_fx([f for f in fx if f["second"]["state"] in done], GATEWAY_CURRENCY, now)
         cards.sort(key=lambda c: (c["provider_id"], c["meter"], -c["version"]))
         fx.sort(key=lambda f: f["as_of"], reverse=True)
         return {"cards": [{**{k: c[k] for k in ("rate_card_id", "provider_id", "meter", "unit", "version", "currency", "effective_from", "source_ref",
-                                                "recorded_by", "created_at")},
-                           "rate_per_unit": _plain(c["rate_per_unit"]), "example": bool(c["synthetic"]),
-                           "in_force": (um.select_rate(cards, c["provider_id"], c["meter"], now) or {}).get("version") == c["version"]}
+                                                "recorded_by", "created_at", "second")},
+                           "taxes": c["taxes"], "fees": c["fees"], "rate_per_unit": _plain(c["rate_per_unit"]), "example": bool(c["synthetic"]),
+                           "in_force": (um.select_rate(good, c["provider_id"], c["meter"], now) or {}).get("version") == c["version"]}
                           for c in cards],
-                "fx": [{**{k: f[k] for k in ("fx_id", "from_currency", "as_of", "source_ref", "recorded_by", "created_at")}, "rate": _plain(f["rate"]),
+                "fx": [{**{k: f[k] for k in ("fx_id", "from_currency", "as_of", "source_ref", "recorded_by", "created_at", "second")}, "rate": _plain(f["rate"]),
                         "example": bool(f["synthetic"]), "in_force": bool(used and used["fx_id"] == f["fx_id"])} for f in fx],
                 "meters": [{"provider_id": a, "meter": b, "unit": c} for a, b, c in sorted(meters)]}
 
@@ -90,12 +98,14 @@ class Books:
                 raise ClientError(409, "VERSION_CONFLICT", "somebody entered a newer rate; read it first", {"version": last})
             conn.execute(text(
                 "INSERT INTO usage_rate_cards (rate_card_id, tenant_id, provider_id, meter, unit, version, rate_per_unit, currency, effective_from,"
-                " source, source_ref, synthetic, recorded_by) VALUES (:i, :o, :p, :m, :u, :v, CAST(:r AS numeric), :c, :f, :s, :sr, :ex, :a)"),
+                " source, source_ref, synthetic, recorded_by, taxes, fees) VALUES (:i, :o, :p, :m, :u, :v, CAST(:r AS numeric), :c, :f, :s, :sr, :ex, :a,"
+                " :tx, :fe)"),
                 {"i": f"{b['provider_id']}-{b['meter']}", "o": op, "p": b["provider_id"], "m": b["meter"], "u": b["unit"], "v": last + 1,
                  "r": str(b["rate_per_unit"]), "c": b["currency"], "f": b["effective_from"], "s": "SYNTHETIC" if b["example"] else "RECORDED",
-                 "sr": src, "ex": b["example"], "a": p.actor_id})
+                 "sr": src, "ex": b["example"], "a": p.actor_id, "tx": b.get("taxes"), "fe": b.get("fees")})
             audit_row(conn, self.settings, op, p.actor_id, "commercial.rate_added", f"rate:{b['provider_id']}:{b['meter']}",
-                      {"version": last + 1, "rate_per_unit": str(b["rate_per_unit"]), "currency": b["currency"], "source": src, "example": b["example"]})
+                      {"taxes": b.get("taxes"), "fees": b.get("fees"), "version": last + 1, "rate_per_unit": str(b["rate_per_unit"]), "currency": b["currency"], "source": src, "example": b["example"]})
+            second.ask(conn, "SUPPLIER_RATE", f"{b['provider_id']}:{b['meter']}:{last + 1}", p.actor_id)
         return self.rates(p)
 
     def add_fx(self, p: Principal, b: dict[str, Any]) -> dict[str, Any]:
@@ -113,6 +123,7 @@ class Books:
                 raise ClientError(409, "FX_EXISTS", "an exchange rate for this moment is stored already and never changes; enter a later one")
             audit_row(conn, self.settings, op, p.actor_id, "commercial.fx_added", f"fx:{fid}",
                       {"rate": str(b["rate"]), "as_of": at, "source": src, "example": b["example"]})
+            second.ask(conn, "EXCHANGE_RATE", fid, p.actor_id)
         return self.rates(p)
 
     # ---- shared costs --------------------------------------------------------------------------------------------------------
@@ -132,15 +143,18 @@ class Books:
             claim(conn, op, platform=True)
             costs = [row(r) for r in conn.execute(text(
                 "SELECT cost_id, name, category, provider_id, amount_micro, currency, inr_micropaisa, fx_id, period_start, period_end, basis,"
-                " source_ref, example, replaces, reason, recorded_by, recorded_at, EXISTS (SELECT 1 FROM shared_costs n WHERE n.replaces=c.cost_id)"
-                " AS replaced FROM shared_costs c WHERE tenant_id=:o ORDER BY recorded_at DESC LIMIT 200"), {"o": op}).mappings()]
+                f" source_ref, example, replaces, tax_micro, fee_micro, purpose, reason, recorded_by, recorded_at, EXISTS (SELECT 1 FROM shared_costs n WHERE n.replaces=c.cost_id"
+                f" AND {second.counts('SHARED_COST', 'n')}) AS replaced FROM shared_costs c WHERE tenant_id=:o ORDER BY recorded_at DESC LIMIT 200"), {"o": op}).mappings()]
+            by = second.states(conn, "SHARED_COST", p)
+            correcting = {c["replaces"] for c in costs if c["replaces"] and by[str(c["cost_id"])]["state"] == "waiting"}
             shares: dict[str, list[dict[str, Any]]] = {}
             for r in conn.execute(text("SELECT cost_id, client_id, weight, share_micro, share_inr_micropaisa FROM shared_cost_shares WHERE"
                                        " tenant_id=:o ORDER BY client_id"), {"o": op}).mappings():
                 shares.setdefault(str(r["cost_id"]), []).append({
                     "client_id": r["client_id"], "client_name": names.get(r["client_id"], r["client_id"]), "weight": _plain(r["weight"]),
                     "share_micro": int(r["share_micro"]), "share_inr_micropaisa": r["share_inr_micropaisa"]})
-        return {"items": [{**c, "shares": shares.get(str(c["cost_id"]), [])} for c in costs],
+        return {"items": [{**c, "shares": shares.get(str(c["cost_id"]), []), "second": by[str(c["cost_id"])],
+                           "correction_waits": c["cost_id"] in correcting} for c in costs],
                 "clients": [{"tenant_id": k, "name": v} for k, v in names.items()]}
 
     def _weights(self, b: dict[str, Any]) -> dict[str, Decimal]:
@@ -181,19 +195,26 @@ class Books:
             claim(conn, op, platform=True)
             if old is not None:
                 conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"bn-shared-cost:{old}"})
-                if conn.execute(text("SELECT 1 FROM shared_costs c WHERE tenant_id=:o AND cost_id::text=:c AND NOT EXISTS (SELECT 1 FROM shared_costs"
-                                     " n WHERE n.replaces=c.cost_id)"), {"o": op, "c": old}).first() is None:
-                    raise ClientError(409, "ALREADY_REPLACED", "this cost was replaced already, or does not exist")
+                was = conn.execute(text(
+                    f"SELECT {second.counts('SHARED_COST', 'c')} AS counts, EXISTS (SELECT 1 FROM shared_costs n LEFT JOIN price_decisions d ON"
+                    " d.tenant_id = n.tenant_id AND d.kind = 'SHARED_COST' AND d.ref = n.cost_id::text WHERE n.replaces = c.cost_id AND d.outcome IS"
+                    " DISTINCT FROM 'REFUSED') AS corrected FROM shared_costs c WHERE tenant_id=:o AND cost_id::text=:c"),
+                    {"o": op, "c": old}).mappings().first()
+                if was is None or was["corrected"]:
+                    raise ClientError(409, "ALREADY_REPLACED", "this cost was replaced already, its correction waits for a second person, or it does"
+                                      " not exist")
+                if not was["counts"]:
+                    raise ClientError(409, "NOT_COUNTED", "this entry does not count, so there is nothing to correct; enter the cost again")
             fx = None if b["currency"] == "INR" else um.select_fx(orders.evidence(conn, "usage_fx_records"), b["currency"],
                                                                   format_utc(min(end, now_utc())))
             inr = b["amount_micro"] * 100 if b["currency"] == "INR" else to_micropaisa(b["amount_micro"], fx["rate"] if fx else None)
             cid = conn.execute(text(
                 "INSERT INTO shared_costs (tenant_id, name, category, provider_id, amount_micro, currency, inr_micropaisa, fx_id, period_start,"
-                " period_end, basis, source_ref, example, replaces, reason, recorded_by) VALUES (:o, :n, :ca, :p, :a, :c, :inr, :fx, :s, :e, :b, :sr,"
-                " :ex, CAST(:old AS uuid), :w, :by) RETURNING cost_id"),
+                " period_end, basis, source_ref, example, replaces, reason, recorded_by, tax_micro, fee_micro, purpose) VALUES (:o, :n, :ca, :p, :a, :c, :inr,"
+                " :fx, :s, :e, :b, :sr, :ex, CAST(:old AS uuid), :w, :by, :tax, :fee, :pu) RETURNING cost_id"),
                 {"o": op, "n": name, "ca": b["category"], "p": b.get("provider_id"), "a": b["amount_micro"], "c": b["currency"], "inr": inr,
                  "fx": fx["fx_id"] if fx else None, "s": b["period_start"], "e": b["period_end"], "b": b["basis"], "sr": src, "ex": b["example"],
-                 "old": old, "w": why, "by": p.actor_id}).scalar_one()
+                 "old": old, "w": why, "by": p.actor_id, "tax": b.get("tax_micro"), "fee": b.get("fee_micro"), "pu": b.get("purpose")}).scalar_one()
             parts = {k: Decimal(v) for k, v in units.items()}
             money = split(b["amount_micro"], parts) if parts else {}
             rupees = split(inr, parts) if parts and inr is not None else {}
@@ -202,7 +223,9 @@ class Books:
                                   " VALUES (:o, :c, :k, :w, :m, :r)"),
                              {"o": op, "c": cid, "k": k, "w": Decimal(u) / WEIGHT_UNITS, "m": money[k], "r": rupees.get(k)})
             audit_row(conn, self.settings, op, p.actor_id, "commercial.shared_cost_added", f"shared:{cid}",
-                      {"name": name, "amount_micro": b["amount_micro"], "currency": b["currency"], "basis": b["basis"], "replaces": old, "reason": why})
+                      {"name": name, "amount_micro": b["amount_micro"], "currency": b["currency"], "basis": b["basis"], "replaces": old, "reason": why,
+                       "purpose": b.get("purpose"), "tax_micro": b.get("tax_micro"), "fee_micro": b.get("fee_micro")})
+            second.ask(conn, "SHARED_COST", str(cid), p.actor_id)
         return self.shared(p)
 
     # ---- invoices of the suppliers -------------------------------------------------------------------------------------------
@@ -219,6 +242,9 @@ class Books:
                         "amount": None if x.get("amount") is None else str(x["amount"]), "currency": b["currency"],
                         "period_start": format_utc(s), "period_end": format_utc(e)}
                 sha = um.invoice_entry_sha256(line)
+                if x.get("charge"):  # said by a person: a line that turns out to be a tax is another line
+                    line["charge"] = x["charge"]
+                    sha = hashlib.sha256(f"{sha}:{x['charge']}".encode()).hexdigest()
                 stored = conn.execute(text("SELECT entry_sha256 FROM usage_invoice_entries WHERE tenant_id=:o AND provider_id=:provider_id AND"
                                            " invoice_id=:invoice_id AND line_id=:line_id AND revision=:revision"), {"o": op, **line}).scalar()
                 if stored == sha:
@@ -229,10 +255,10 @@ class Books:
                                       f" {b['revision'] + 1}")
                 conn.execute(text(
                     "INSERT INTO usage_invoice_entries (entry_id, tenant_id, provider_id, invoice_id, line_id, revision, meter, quantity, amount,"
-                    " currency, period_start, period_end, source, synthetic, entry_sha256, recorded_by) VALUES (:id, :o, :provider_id, :invoice_id,"
+                    " currency, period_start, period_end, source, synthetic, entry_sha256, recorded_by, charge) VALUES (:id, :o, :provider_id, :invoice_id,"
                     " :line_id, :revision, :meter, CAST(:quantity AS numeric), CAST(:amount AS numeric), :currency, CAST(:period_start AS timestamptz),"
-                    " CAST(:period_end AS timestamptz), :src, :ex, :h, :by)"),
-                    {**line, "id": f"inv-{sha[:24]}", "o": op, "src": "SYNTHETIC" if b["example"] else "RECORDED_EXPORT", "ex": b["example"], "h": sha,
+                    " CAST(:period_end AS timestamptz), :src, :ex, :h, :by, :charge)"),
+                    {"charge": None, **line, "id": f"inv-{sha[:24]}", "o": op, "src": "SYNTHETIC" if b["example"] else "RECORDED_EXPORT", "ex": b["example"], "h": sha,
                      "by": p.actor_id})
                 new += 1
             audit_row(conn, self.settings, op, p.actor_id, "commercial.supplier_invoice_entered", f"supplier-invoice:{b['invoice_id']}",
@@ -263,6 +289,37 @@ class Books:
         return out
 
     @staticmethod
+    def _apart(lines: list[dict[str, Any]]) -> dict[str, int | None]:
+        """The price, the taxes and the payment fees of an invoice, each by itself. ``None``: the invoice names none, or not its amount;
+        that is not zero, and nothing is worked out from a rate of a tax."""
+        out: dict[str, int | None] = {}
+        for k, kinds in (("price", (None, "PRICE")), ("tax", ("TAX",)), ("fee", ("PAYMENT_FEE",))):
+            found = [_micro(x["amount"]) for x in lines if x["charge"] in kinds]
+            out[k] = None if not found or None in found else sum(found)  # type: ignore[arg-type]
+        return out
+
+    def beside_the_price(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
+        """Taxes and payment fees of the invoices that touch the period, per provider and currency; real invoices only."""
+        with self._conn() as conn:
+            claim(conn, operator_tenant(), platform=True)
+            papers = self._papers([x for x in orders.evidence(conn, "usage_invoice_entries") if not x["synthetic"]])
+        sums: dict[tuple[str, str], dict[str, Any]] = {}
+        for p in papers.values():
+            provider, currency, s, e = p["span"]
+            if _time(s) >= end or _time(e) <= start:
+                continue
+            a = self._apart(p["lines"])
+            t = sums.setdefault((provider, currency), {"provider_id": provider, "currency": currency, "invoices": 0, "tax_micro": None, "fee_micro": None,
+                                                       "without_tax": 0, "without_fee": 0})
+            t["invoices"] += 1
+            for k in ("tax", "fee"):
+                if a[k] is None:
+                    t[f"without_{k}"] += 1
+                else:
+                    t[f"{k}_micro"] = (t[f"{k}_micro"] or 0) + a[k]
+        return [sums[k] for k in sorted(sums)]
+
+    @staticmethod
     def _booked(conn: Connection, op: str, provider: str, currency: str, invoices: list[str]) -> int:
         """Differences of these invoices that a person accepted before: they are in the books and are not counted again."""
         return int(conn.execute(text(
@@ -282,7 +339,8 @@ class Books:
             booked = self._booked(conn, op, provider, span[1], same_span)
         lines = [x for i in same_span for x in papers[provider, i]["lines"]]
         cur = span[1]
-        amounts = [_micro(x["amount"]) if x["currency"] == cur else None for x in lines]
+        # taxes and payment fees are no part of what an order costs: only the price is compared with the orders
+        amounts = [_micro(x["amount"]) if x["currency"] == cur else None for x in lines if x["charge"] in (None, "PRICE")]
         invoiced = None if None in amounts else sum(amounts)  # type: ignore[arg-type]
         found = [o["cost"] for o in Orders(self.db, self.settings).all(_time(span[2]), _time(span[3]))
                  if o["provider_id"] == provider and not o["synthetic"] and o["cost"]["class"] != "not_charged"]
@@ -355,7 +413,7 @@ class Books:
                 "revision": 1, "lines": []})
             d["revision"] = max(d["revision"], x["revision"])
             d["lines"].append({"line_id": x["line_id"], "revision": x["revision"], "meter": x["meter"], "quantity": _plain(x["quantity"]),
-                               "amount": _plain(x["amount"])})
+                               "amount": _plain(x["amount"]), "charge": x["charge"]})
         for d in docs.values():
             for x in d["lines"]:
                 x["replaced"] = any(y["line_id"] == x["line_id"] and y["revision"] > x["revision"] for y in d["lines"])
@@ -368,6 +426,7 @@ class Books:
             newest.setdefault(span, str(c["case_id"]))
         for key, d in docs.items():
             d["case_id"] = newest.get(papers[key]["span"])
+            d |= {f"{k}_micro": v for k, v in self._apart(papers[key]["lines"]).items()}
         for c in cases:
             c["open"] = c["latest"] and c["kind"] != "MATCH" and all(x["outcome"] == "ASKED_PROVIDER" for x in c["decisions"])
         return {"invoices": list(docs.values())[::-1], "cases": cases, "waiting": self._waiting(ids, entries), "new_lines": None, "ignored_lines": None}

@@ -38,14 +38,15 @@ _AUTOMATION_SQL = """
 SELECT 'automation' AS kind, r.run_id AS id, r.brand_id, a.name AS title, 'automation' AS workflow,
        r.automation_id::text AS automation_id, r.trigger, NULL::text AS correlation_id, r.created_by AS actor_id,
        CASE r.status WHEN 'queued' THEN 'queued' WHEN 'running' THEN CASE WHEN r.attempt > 1 THEN 'retrying' ELSE 'running' END
-            WHEN 'awaiting_approval' THEN 'waiting_approval' WHEN 'held' THEN 'held' WHEN 'succeeded' THEN 'completed'
+            WHEN 'awaiting_approval' THEN 'waiting_approval'
+            WHEN 'held' THEN CASE WHEN r.error_code = 'PIECE_EDITED' THEN 'cancelled' ELSE 'held' END WHEN 'succeeded' THEN 'completed'
             WHEN 'failed' THEN 'failed' WHEN 'cancelled' THEN 'cancelled' ELSE 'skipped' END AS state,
        r.status AS stored_status, r.error_code, r.attempt, r.created_at,
        coalesce(r.finished_at, r.started_at, r.created_at) AS updated_at, NULL::text AS parent_kind, NULL::text AS parent_id,
        (r.trigger = 'test') AS test_run
   FROM automation_runs r JOIN automations a ON a.automation_id = r.automation_id
  WHERE r.tenant_id = :t"""
-_BRAIN_SQL = """
+_BRAIN_SQL = f"""
 SELECT CASE WHEN e.objective->>'kind' = 'production_run_b9c' THEN 'production' ELSE 'workflow' END AS kind,
        e.execution_id AS id, e.brand_id,
        left(coalesce(e.result->'state'->>'selected_topic', nullif(e.objective->>'topic', ''), nullif(e.objective->>'objective', ''), e.plan->>'workflow_name',
@@ -58,7 +59,8 @@ SELECT CASE WHEN e.objective->>'kind' = 'production_run_b9c' THEN 'production' E
                    CASE e.result->>'run_status' WHEN 'AWAITING_APPROVAL' THEN 'waiting_approval'
                         WHEN 'AWAITING_REVIEW' THEN 'waiting_approval' WHEN 'AWAITING_EVIDENCE' THEN 'waiting_dependency'
                         ELSE 'running' END ELSE 'running' END
-            WHEN 'AWAITING_APPROVAL' THEN 'waiting_approval' WHEN 'PREPARED' THEN 'completed' WHEN 'HELD' THEN 'held'
+            WHEN 'AWAITING_APPROVAL' THEN 'waiting_approval' WHEN 'PREPARED' THEN 'completed'
+            WHEN 'HELD' THEN CASE WHEN {eg.PERSON_ENDED_SQL} THEN 'cancelled' ELSE 'held' END
             WHEN 'DENIED' THEN 'failed' WHEN 'FAILED' THEN 'failed' WHEN 'CANCELLED' THEN 'cancelled' ELSE 'held' END AS state,
        coalesce(e.result->>'run_status', e.status) AS stored_status, e.failure->>'code' AS error_code, 1 AS attempt,
        e.created_at, e.updated_at,

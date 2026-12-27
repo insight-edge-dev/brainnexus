@@ -36,7 +36,6 @@ function WatchdogPanel({ w, canAcknowledge }: { w: WatchdogStateOut; canAcknowle
         </span>{" "}
         {w.reason} · checked {formatUtc(w.checked_at)} · last activity {w.last_activity_at ? formatUtc(w.last_activity_at) : "not reported"} · age{" "}
         {typeof w.age_s === "number" ? `${w.age_s.toFixed(1)} s` : "not reported"} (stale after {countText(w.stale_after_s)} s)
-        {w.frozen === true ? <strong> · FROZEN</strong> : null}
       </p>
       {services.length === 0 ? (
         <EmptyState icon="activity" title="No service heartbeats reported" testId="watchdog-services-empty" />
@@ -149,9 +148,9 @@ function ConnectedHealth() {
                 <dt>Verification</dt>
                 <dd>{a.chain_reason}</dd>
                 <dt>Events loaded</dt>
-                <dd data-testid="audit-loaded">{a.items.length}{a.next_cursor ? " (first page; more exist and are not counted here)" : ""}</dd>
-                <dt>Latest</dt>
-                <dd>{a.items.length ? `${humanize(a.items[a.items.length - 1].event_type)} · ${formatUtc(a.items[a.items.length - 1].created_at)}` : "—"}</dd>
+                <dd data-testid="audit-loaded">{a.items.length}{a.next_cursor ? " (the newest ones; there are older ones)" : ""}</dd>
+                <dt>Latest event</dt>
+                <dd>{a.items.length ? `${humanize(a.items[0].event_type)} · ${formatUtc(a.items[0].created_at)}` : "—"}</dd>
               </dl>
             </div>
           </section>
