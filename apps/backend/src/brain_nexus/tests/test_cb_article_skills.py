@@ -3,9 +3,9 @@ article, reuse of the A16 C038 fact-check, search metadata, technical acceptance
 distribution proposal and approval record, then planning, the full chain through the input builder and finalize
 against a fake brain, and the API summary. Pure tests (no DB, no network, no provider).
 
-W11 gates: unique purpose; no low-value mass pages and evidence-linked claims; compliance-sensitive statements held;
-no keyword stuffing, misleading schema or purchased backlink; indexing never assumed; no duplicate spam or gated
-bait; regulated destination needs human authority. Website publishing stays disabled (scope pending).
+W11 gates: the page has its own purpose; no thin pages in bulk, and claims have evidence; sensitive statements wait;
+no stuffed keywords, false schema or bought links; indexing is not taken for granted; no repeated posts or lures;
+a person decides for a regulated destination. Website publishing stays disabled (scope pending).
 """
 
 from __future__ import annotations

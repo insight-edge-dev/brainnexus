@@ -398,8 +398,10 @@ def check(gw: Any, principal: Any, prepared: dict[str, PreparedSample], *, confi
     facts = (getattr(gw, "account_facts", None) or pa.load)()
     for code, prov, why in pa.problems(facts, list(per_provider), voice_ids=voices):
         miss(code, why, prov)
+    if any(r.operation.value in ("image", "video") for _s, _e, r, _rp in per_provider.get("elevenlabs", ())) and (small := pa.too_small_for_pictures(facts)):
+        miss(small[0], small[2], small[1])
     notes = pa.warnings(facts, voices)
-    if speech := [r for _s, _e, r, replay in per_provider.get("elevenlabs", ()) if not replay]:
+    if speech := [r for _s, _e, r, replay in per_provider.get("elevenlabs", ()) if not replay and r.operation.value == "speech"]:
         from brain_nexus.connectors import speech_credits as sc
 
         with gw.db.scoped(t) as conn:  # all of it before the first order, not half of it after the pictures are paid

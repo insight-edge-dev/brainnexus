@@ -6,7 +6,7 @@
  */
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { humanize, shortId } from "../../lib/format";
+import { formatUtc, humanize, shortId } from "../../lib/format";
 import { withoutCodes } from "../../lib/plain-text";
 import { Icon, type IconName } from "./Icon";
 
@@ -177,7 +177,7 @@ export function RunCard({
             Run <code title={run.execution_id}>{shortId(run.execution_id)}</code> · status {humanize(run.status)}
             {run.created_at ? (
               <>
-                {" "}· recorded <time dateTime={run.created_at}>{run.created_at.replace("T", " ").slice(0, 16)} UTC</time>
+                {" "}· recorded <time dateTime={run.created_at}>{formatUtc(run.created_at)}</time>
               </>
             ) : null}
           </p>

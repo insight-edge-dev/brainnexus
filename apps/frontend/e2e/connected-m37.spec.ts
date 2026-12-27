@@ -49,6 +49,21 @@ test.describe("Super Admin dashboard", () => {
     expect(log.external).toEqual([]);
   });
 
+  test("/platform on a wide screen: seven figures stand in rows of four and three; earlier events unfold", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const ov = structuredClone(OVERVIEW) as unknown as Record<string, unknown[]>;
+    ov.recent_audit = Array.from({ length: 9 }, () => ov.recent_audit[0]);
+    await installM37(page, { ...m37Gets(CTX_ADMIN), "platform/overview": ov });
+    await page.goto("/platform");
+    await expect(page.getByTestId("kpi-clients-total")).toContainText("3");
+    const tops = await page.getByTestId("platform-kpis").locator("> *").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)));
+    expect(tops.filter((t) => t === tops[0])).toHaveLength(4);
+    expect(new Set(tops).size).toBe(2);
+    await expect(page.getByTestId("audit-row").filter({ visible: true })).toHaveCount(6);
+    await page.getByTestId("audit-more").locator("summary").click();
+    await expect(page.getByTestId("audit-row").filter({ visible: true })).toHaveCount(9);
+  });
+
   test("/platform refused for a non-admin principal shows the backend code", async ({ page }) => {
     await installM37(page, m37Gets(CTX_EDITOR), (c) => (c.path === "platform/overview" ? err(403, "PLATFORM_ADMIN_REQUIRED", "role 'platform_admin' required") : undefined));
     await page.goto("/platform");

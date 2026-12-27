@@ -190,11 +190,11 @@ def follows(visit: Visit, kind: str, at: datetime, via: str, job_id: Any) -> Ref
 def undone(visit: Visit, named: str | None, at: datetime, via: str, provider: str, account: str) -> Refusal | None:
     """A result is taken back once, by whoever reported it, by its name (its own key or its number here), and not before it happened."""
     result = visit.get("conversion")
-    if result is None or named not in (str(result["event_id"]), result["provider_event"]):
+    if result is None or named not in (str(result["event_id"]), result["report_key"]):
         return Refusal(409, "ORDER", "a taking-back names the counted result of the same visit")
     if (bad := _mixed(visit, via)) is not None:
         return bad
-    if (result["provider"], result["provider_account"]) != (provider, account):
+    if (result["provider"], result["account_name"]) != (provider, account):
         return Refusal(409, "SOURCE_OF_ANOTHER_JOURNEY", "only the source that reported this result can take it back")
     if (bad := _taken(visit, "reversal")) is not None:
         return bad

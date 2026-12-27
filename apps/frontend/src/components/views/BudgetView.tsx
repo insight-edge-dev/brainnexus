@@ -150,6 +150,10 @@ export function BudgetView({ mode }: { mode: ApiMode }) {
                     <p className="muted" data-testid="budget-wallet-none">
                       {wallet.state.status === "loading" ? "Loading the test credits…" : "Choose a brand to see its test credits."}
                     </p>
+                  ) : w.wallet_of === "client" ? (
+                    <p className="muted" data-testid="budget-wallet-client">
+                      This client has credits of its own, not test credits: see <Link href="/credits">Credits</Link>.
+                    </p>
                   ) : !w.wallet_exists ? (
                     <p className="muted" data-testid="budget-wallet-none">This brand has no test credits yet.</p>
                   ) : (

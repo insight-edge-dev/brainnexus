@@ -10,7 +10,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import type { ExecutionPage } from "../../contracts/generated";
 import { FLOW_STATES, runState } from "../../lib/flow-graph";
 import { KIND_LABEL, STARTED, durationText, executionHref, executionsApi, type ExecutionKind, type HistoryQuery } from "../../lib/executions-client";
-import { formatUtc, humanize, shortId } from "../../lib/format";
+import { formatUtc, humanize, shortId, workTitle } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -200,7 +200,7 @@ function Connected({ mode, own }: { mode: ApiMode; own: boolean }) {
                       <tr key={`${r.kind}-${r.id}`} data-testid="ex-row" data-id={r.id}>
                         <th scope="row">
                           <Link href={executionHref(r.kind, r.id, scope.tenantParam)} className="ex-title">
-                            {r.title}
+                            {workTitle(r.title)}
                           </Link>
                           <div className="small muted">
                             {KIND_LABEL[r.kind]}
@@ -224,7 +224,7 @@ function Connected({ mode, own }: { mode: ApiMode; own: boolean }) {
                         </div></td>
                         <td data-label="Brand">{brandName(r.brand_id)}</td>
                         <td data-label="Started">{formatUtc(r.created_at)}</td>
-                        <td data-label="Duration">{r.duration_ms === null ? "in progress" : durationText(r.duration_ms)}</td>
+                        <td className="nowrap" data-label="Duration">{r.duration_ms === null ? "in progress" : durationText(r.duration_ms)}</td>
                         <td data-label="Result comes from">
                           {r.origin === "real_provider" ? "Real provider" : "Simulated"}
                           {r.published_externally ? <strong> · published</strong> : ""}

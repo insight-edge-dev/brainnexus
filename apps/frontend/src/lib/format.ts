@@ -108,3 +108,23 @@ export function platformLabel(p: string): string {
   };
   return map[p] ?? humanize(p);
 }
+
+const WORK: [RegExp, string][] = [
+  [/^Monitor and verify live signals\b/, "What was noticed is checked"],
+  [/^Ingest historical sources\b/, "Older figures are read in"],
+  [/^Prepare the publication schedule for calendar entry\b/, "Publishing time of a planned piece"],
+];
+/** The title of a task as a person would say it: the subject alone, without the order to the Brain and without codes. */
+export function workTitle(said: string | null | undefined): string {
+  const s = (said ?? "").trim().split("\n")[0];
+  const known = WORK.find(([k]) => k.test(s));
+  if (known) return known[1];
+  return (
+    s
+      .replace(/^Topic: /, "")
+      .replace(/ (Create educational \S+ content explaining|Run the standard content pipeline for) .*$/, "")
+      .replace(/ (for|of) brand [a-z0-9]+(?:[-_][a-z0-9]+)+/g, "")
+      .replace(/ \([a-z]+(?:_[a-z]+)+\)/g, "")
+      .trim() || "Subject not recorded"
+  );
+}
