@@ -37,11 +37,13 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
+from brain_nexus.core.place_names import other_place, places
+
 SEMANTIC_MIN = 0.6
 CONTRADICTION_SUBJECT_MIN = 0.6
 EMBEDDING_MIN = 0.8
 MIN_CONCEPTS = 3  # a semantic match needs >= 3 content concepts + typed values (figures, months) in the claim
-VERSION = "b9.semantic_match.v1"
+VERSION = "b9.semantic_match.v2"  # v2 (Mission 45): a figure of another place than the source's is no match
 
 _STOP = frozenset("the and for with that this from are was were has have had its it's into your you our can will "
                   "but they them their about than then there what when which who how also more most such very each "
@@ -110,11 +112,12 @@ class SemanticResult:
     refuses_lexical: bool  # a refusal the lexical rule cannot see; the pipeline then rejects a lexical match too
     embedding: str  # NOT_USED (no VERIFIED non-synthetic space) | CONFIRMED | REFUSED
     reasons: tuple[str, ...] = field(default=())
+    place_conflict: bool = False  # the figure belongs to another place than the claim names (QA501-Q06-04)
 
     def as_dict(self) -> dict[str, Any]:
         return {"score": self.score, "numbers_match": self.numbers_match, "negation_mismatch": self.negation_mismatch,
                 "direction_conflict": self.direction_conflict, "value_conflict": self.value_conflict,
-                "unit_conflict": self.unit_conflict, "matches": self.matches, "contradicts": self.contradicts,
+                "unit_conflict": self.unit_conflict, "place_conflict": self.place_conflict, "matches": self.matches, "contradicts": self.contradicts,
                 "refuses_lexical": self.refuses_lexical, "embedding": self.embedding, "reasons": list(self.reasons)}
 
 
@@ -221,7 +224,15 @@ def _scoped_negation(claim_concepts: set[str], evidence: str, sentence_negated: 
     return any(overlapping) if overlapping else sentence_negated
 
 
-def _single(claim: str, evidence: str, embed: EmbeddingSimilarity | None, similarity_floor: float) -> SemanticResult:
+def _place_conflict(claim: str, sentence: str, evidence: str) -> str | None:
+    """Why the figure of this sentence belongs to another place. A sentence that names no place has the one of its whole text."""
+    if all(q.unit in ("calendar_year", "calendar_month") for q in quantities(claim)):
+        return None
+    other = other_place(claim, [sentence if places(sentence) else evidence])
+    return f"the figure is for {', '.join(other[1])}, the claim names {', '.join(other[0])}" if other else None
+
+
+def _single(claim: str, evidence: str, embed: EmbeddingSimilarity | None, similarity_floor: float, whole: str) -> SemanticResult:
     cw, cneg, cdir = concepts(claim)
     ew, eneg, edir = concepts(evidence)
     cq, eq = quantities(claim), quantities(evidence)
@@ -241,7 +252,8 @@ def _single(claim: str, evidence: str, embed: EmbeddingSimilarity | None, simila
     # refusal of a lexical match still use the strict reading above: an unrelated denial never becomes support.
     denies = _scoped_negation(ew, claim, cneg) != _scoped_negation(cw, evidence, eneg)
     direction_conflict = bool(cdir and edir and cdir.isdisjoint(edir))
-    reasons: list[str] = []
+    place = _place_conflict(claim, evidence, whole)
+    reasons: list[str] = [place] if place else []
     if negation_mismatch:
         reasons.append("negation mismatch (one side is negated)")
     if direction_conflict:
@@ -253,7 +265,7 @@ def _single(claim: str, evidence: str, embed: EmbeddingSimilarity | None, simila
     if not numbers_match and not (unit_conflict or value_conflict):
         reasons.append("claim figure absent from the evidence")
     ok = (score >= SEMANTIC_MIN and total >= MIN_CONCEPTS and numbers_match and not negation_mismatch
-          and not direction_conflict)
+          and not direction_conflict and not place)
     embedding = "NOT_USED"
     if ok and usable_space(embed):
         try:
@@ -268,16 +280,16 @@ def _single(claim: str, evidence: str, embed: EmbeddingSimilarity | None, simila
     return SemanticResult(score=score, numbers_match=numbers_match, negation_mismatch=negation_mismatch,
                           direction_conflict=direction_conflict, value_conflict=value_conflict,
                           unit_conflict=unit_conflict, matches=ok, contradicts=contradicts,
-                          refuses_lexical=score >= SEMANTIC_MIN and (negation_mismatch or direction_conflict
-                                                                     or unit_conflict),
-                          embedding=embedding, reasons=tuple(reasons))
+                          refuses_lexical=bool(place) or score >= SEMANTIC_MIN and (negation_mismatch or direction_conflict
+                                                                                    or unit_conflict),
+                          embedding=embedding, reasons=tuple(reasons), place_conflict=bool(place))
 
 
 def semantic_match(claim: str, evidence: str, embed: EmbeddingSimilarity | None = None,
                    similarity_floor: float = EMBEDDING_MIN) -> SemanticResult:
     """Claim vs the evidence, sentence by sentence (a negation elsewhere in the evidence does not affect an unrelated
     sentence). A matching sentence wins (highest score); otherwise a contradicting one; otherwise the best score."""
-    results = [_single(claim, s, embed, similarity_floor) for s in _sentences(evidence)[:40]]
+    results = [_single(claim, s, embed, similarity_floor, evidence) for s in _sentences(evidence)[:40]]
     matching = [r for r in results if r.matches]
     if matching:
         return max(matching, key=lambda r: r.score)

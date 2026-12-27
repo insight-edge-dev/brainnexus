@@ -41,6 +41,8 @@ def _claim(**kw):
     ({"sources": [SOURCES[0], {**SOURCES[1], "url": "https://www.milling.example.org/other"}]}, "SOURCES_NOT_INDEPENDENT"),
     ({"statement": "Whole flour has 14 grams of fibre."}, "NUMBER_WITHOUT_SOURCE"),
     ({"kind": "number", "statement": "Whole flour has more fibre."}, "NO_NUMBER"),
+    ({"statement": "Whole flour in India has 12 grams of fibre.", "sources": [SOURCES[0], {**SOURCES[1], "quote": "Whole flour in Japan: 12 grams."}]}, "PLACE_WITHOUT_SOURCE"),
+    ({"statement": "Whole flour in India has 12 grams of fibre.", "sources": [SOURCES[0], {**SOURCES[1], "quote": "Whole flour in Mumbai: 12 grams."}]}, "PLACE_WITHOUT_SOURCE"),
     ({"statement": "Whole flour has 20 percent more fibre.", "calculation": {"expression": "(12-10)/10*100", "result": "21"}}, "CALCULATION_WRONG"),
     ({"statement": "Whole flour has 20 percent more fibre.", "calculation": {"expression": "(18-15)/15*100", "result": "20"}}, "NUMBER_WITHOUT_SOURCE"),
     ({"calculation": {"expression": "().__class__", "result": "1"}}, "CALCULATION_UNREADABLE"),

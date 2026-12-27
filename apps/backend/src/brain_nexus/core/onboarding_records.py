@@ -20,7 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import properties
+from brain_nexus.core import limit_refusals, properties
 from brain_nexus.core.clients import ClientError, ClientStore
 from brain_nexus.core.property_gate import _place
 from brain_nexus.infra.db import Database
@@ -85,6 +85,8 @@ def create(db: Database, settings: Settings, row: dict[str, Any], approver: str)
                            {"property_id": pid, "origin": "onboarding", "execution_id": str(row["execution_id"])}, brand=brand)
             return {"created": True, "property_id": pid, "brand_id": brand, "status": "draft"}
     except ClientError as e:
+        if e.code == limit_refusals.CODE:
+            limit_refusals.note(db, settings, tid, None, approver, "max_brands")
         return {"created": False, "reason": e.message, "code": e.code}
     except IntegrityError:
         return {"created": False, "reason": "a record with this name exists already", "code": "PROPERTY_EXISTS"}

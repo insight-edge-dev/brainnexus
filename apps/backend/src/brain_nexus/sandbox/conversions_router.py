@@ -160,6 +160,36 @@ class ConversionEventRow(_M):
     evidence_ref: str | None
 
 
+class EstimateBefore(_M):
+    """The same rule applied to what was stored four weeks ago, beside what came since."""
+
+    start: str
+    end: str
+    value: int
+    low: int
+    high: int
+    came: int
+    inside: bool
+
+
+class ResultEstimate(_M):
+    """An estimate, not a result (C124). Its numbers are null when there is too little to go by."""
+
+    how: How
+    state: Literal["estimated", "too_few", "too_short"]
+    start: str
+    end: str
+    value: int | None
+    low: int | None
+    high: int | None
+    from_start: str
+    from_end: str
+    results: int = Field(description="counted results it is made from")
+    assumption: str
+    text: str
+    before: EstimateBefore | None = Field(description="null: four weeks ago there was too little for an estimate")
+
+
 class ConversionReport(_M):
     brand_id: str
     start: str
@@ -171,8 +201,7 @@ class ConversionReport(_M):
     opted_out: int = Field(description="visits of the period that asked not to be measured; they are in no other figure")
     events: list[ConversionEventRow]
     totals: list[ConversionFigures]
-    forecast: None
-    forecast_note: str
+    estimates: list[ResultEstimate] = Field(description="the next four weeks, apart from every figure and never added; it does not depend on the period asked for")
 
 
 class JourneyPiece(_M):

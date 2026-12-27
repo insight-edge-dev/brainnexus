@@ -118,7 +118,7 @@ BN_RESTORE_DRILL_DRY_RUN=0 BN_RESTORE_DRILL_AGE_IDENTITY_FILE=<key> bash $D/back
 - **Link checks and alerts to a person (PROPOSED, off):** they need a way out for the core worker. After a security review add
   `topology/compose.guardian-egress.yml` after the workers file, fill in `secrets/guardian.env`, and set the two switches in
   `deploy.env`. Until then every post that carries a link waits, and alerts are seen only in the application.
-- **Real restore:** into a **new** database; `deploy_db.py status`, `audit-verify`, `post-restore --confirm-restored`; all must end with 0 before anyone signs in.
+- **Real restore:** into a **new** database; `deploy_db.py status`, `audit-verify`, `post-restore --confirm-restored`; all must end with 0 before anyone signs in and before a worker starts. Then people release what is held (`DEPLOYMENT.md` §5, "After a restore").
 - **Stop everything for visitors:** `bn stop proxy`. **Stop all automation:** `bn stop worker-core worker-media`. **Stop all:** `bn stop`. Never `down -v`: it deletes the data.
   In the app: Owner switches, and the WhatsApp kill switch. A leaked provider key is revoked at the provider.
 - **Update:** back up, new digests in `deploy.env`, `bn pull`, migrate, `bn up -d --wait`, add a line to `releases.tsv`.

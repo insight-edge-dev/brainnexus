@@ -409,18 +409,20 @@ class PublicPiece(_Out):
     blocked: str | None
 
 
-class PollPlace(_Out):
-    platform: str
-    label: str
-    available: bool
-    reason: str | None
-
-
 class PollRules(_Out):
     question: int
     answer: int
     least: int
     most: int
+
+
+class PollPlace(_Out):
+    platform: str
+    label: str
+    available: bool
+    reason: str | None
+    several: bool = Field(description="people may choose several answers there")
+    rules: PollRules | None
 
 
 class OwnPostsView(_Out):
@@ -431,7 +433,6 @@ class OwnPostsView(_Out):
     most_pages: int
     languages: list[KeyLabel]
     poll_places: list[PollPlace]
-    poll_rules: PollRules
     can_change: bool
     why_not: str | None
 
@@ -457,7 +458,7 @@ class OverviewChangeIn(OverviewParts):
     revision: int = Field(ge=1)
 
 
-class PollIn(_In):
+class PollParts(_In):
     brand_id: str = Field(min_length=1, max_length=128)
     question: str = Field(min_length=1, max_length=500)
     answers: list[str] = Field(min_length=1, max_length=20)
@@ -467,7 +468,11 @@ class PollIn(_In):
     language: Literal["en", "hi"] = "en"
 
 
-class PollChangeIn(PollIn):
+class PollIn(PollParts):
+    platform: Literal["whatsapp", "youtube"] = "whatsapp"
+
+
+class PollChangeIn(PollParts):
     revision: int = Field(ge=1)
 
 
@@ -934,8 +939,8 @@ def build_passport_router(svc: Any) -> APIRouter:
     # ---- posts of their own: the overview of a week, a question to the audience ---------------------------------------------
     P = "/content/posts"
 
-    def parts(body: PollIn | OverviewParts) -> dict[str, Any]:
-        return body.model_dump(mode="json", exclude={"brand_id", "revision", "week"})
+    def parts(body: PollParts | OverviewParts) -> dict[str, Any]:
+        return body.model_dump(mode="json", exclude={"brand_id", "revision", "week", "platform"})
 
     @r.get(P, response_model=OwnPostsView)
     def own_posts(brand_id: str | None = Query(default=None, max_length=128), tenant_id: str | None = None,
@@ -957,7 +962,7 @@ def build_passport_router(svc: Any) -> APIRouter:
     def own_question(body: PollIn, request: Request, authorization: str | None = Header(default=None)):
         """A question to the audience. A person posts it by hand after its approval."""
         p = who(authorization)
-        return posted(svc, p, request, body, OwnPostsView, lambda: own.question(p, body.brand_id, parts(body)))
+        return posted(svc, p, request, body, OwnPostsView, lambda: own.question(p, body.brand_id, body.platform, parts(body)))
 
     @r.post(P + "/question/{post_id}", response_model=OwnPostsView)
     def own_question_change(post_id: str, body: PollChangeIn, request: Request, authorization: str | None = Header(default=None)):

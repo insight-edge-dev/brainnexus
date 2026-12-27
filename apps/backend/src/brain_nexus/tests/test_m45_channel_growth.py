@@ -78,6 +78,37 @@ def test_a_figure_keeps_its_periods_and_an_unknown_one_is_never_zero():
     assert [(x["days"], len(x["points"]), x["change"]) for x in views] == [(7, 2, None), (28, 1, None)]  # a week is not compared with a month
 
 
+def test_a_region_is_a_line_of_its_own():
+    one, two = "2026-12-08T00:00:00.000Z", "2026-12-15T00:00:00.000Z"
+    got = {s["region"]: s for s in channel_growth.series([
+        fact(500, two), fact(450, one), {**fact(200, two), "region": "IN"}, {**fact(180, one), "region": "IN"}, {**fact(None, two), "region": "AE"}])}
+    assert set(got) == {None, "IN", "AE"} and (got[None]["change"], got["IN"]["change"], got["AE"]["change"]) == (50, 20, None)
+    assert got[None]["points"][-1]["value"] == 500 and got["AE"]["points"][-1]["reason"]  # not 500 minus 200
+
+
+def test_a_figure_of_a_region_needs_the_same_approval_and_leaves_the_rest_unknown(http):  # noqa: F811
+    ch, week = f"{B}-whatsapp-2", {"window_start_at": "2026-12-01T00:00:00.000Z", "window_end_at": "2026-12-08T00:00:00.000Z"}
+
+    def ask(**kw):
+        return http.post("/sandbox/v1/analytics/metrics", headers=H("ed"), json={
+            **week, "observations": [obs(f"r-{uuid.uuid4().hex[:8]}", v, channel_id=ch, metric="followers", **{**kw, "region": r}) for r, v in (("IN", 200), ("IN-MH", 90), ("AE", None))]})
+
+    for bad in ("India", "in", "IN-", "", "91"):
+        r = http.post("/sandbox/v1/analytics/metrics", headers=H("ed"), json={**week, "observations": [obs(f"r-{uuid.uuid4().hex[:8]}", 1, channel_id=ch, region=bad)]})
+        assert r.status_code == 422, (bad, r.text)
+    r = ask()
+    assert r.status_code == 202, r.text
+    assert not r.json()["report"]["conflicts"]  # three regions are no contradiction
+    of = lambda: next(x for x in growth(http)["channels"] if x["channel_id"] == ch)  # noqa: E731
+    assert of()["series"] == []
+    waiting = next(a for a in http.get("/sandbox/v1/approvals", headers=H("ap")).json()["items"] if a["approval_id"] == r.json()["approval_id"])
+    ok = http.post(f"/sandbox/v1/approvals/{waiting['approval_id']}/decision", headers=H("ap"), json={"decision": "approve", "asset_hash": waiting["asset_hash"], "note": "checked"})
+    assert ok.status_code == 200, ok.text
+    assert {s["region"]: s["points"][0]["value"] for s in of()["series"]} == {"IN": 200, "IN-MH": 90, "AE": None}
+    assert "followers" in of()["unknown"]  # how many the whole channel has is still not known
+    assert not any(x["series"] for x in growth(http, "ed2")["channels"])
+
+
 def test_only_approved_figures_of_the_own_brand_are_shown(http):  # noqa: F811
     ch = f"{B}-whatsapp-3"
     r = http.post("/sandbox/v1/analytics/metrics", headers=H("ed"), json={

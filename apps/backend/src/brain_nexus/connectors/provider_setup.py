@@ -40,6 +40,23 @@ def provider_config_path(environ: Mapping[str, str] | None = None) -> Path:
     return _resolve_path(env.get(PROVIDER_CONFIG_ENV) or DEFAULT_PROVIDER_CONFIG)
 
 
+def in_force(gw):
+    """``gw``, or a new one when a person changed the prices or models since it was made (Mission 45): a program that runs for weeks would
+    otherwise refuse every order as "prices changed", also after the budget was approved again. A file that cannot be read changes
+    nothing: the old gateway keeps the old prices, and no approval of the new ones fits it."""
+    import hashlib
+
+    if os.environ.get("BN_ENV", "dev") == "test":
+        return gw
+    try:
+        now = hashlib.sha256(provider_config_path().read_bytes()).hexdigest()
+        if now == gw.provider_config_sha256:
+            return gw
+        return configure_gateway(type(gw)(gw.db, gw.settings, worker_id=gw.worker_id))
+    except (OSError, ValueError):  # a file that is gone, or not (yet) a valid one
+        return gw
+
+
 def configure_gateway(gw, environ: Mapping[str, str] | None = None, *, audio_source=None):
     """Apply local settings, routes, rates and the OpenAI factory to ``gw``. Returns ``gw``. Never under BN_ENV=test.
     ``audio_source`` (sha256 -> bytes, MIME type): the brand's stored narration an avatar clip may be lip-synced to."""

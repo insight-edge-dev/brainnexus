@@ -272,6 +272,7 @@ function UsageRun({ r }: { r: UsageRunResult }) {
         <Opt label="Known part of total (INR)" value={r.known_total_inr == null ? null : <Amount value={r.known_total_inr} />} />
         <Opt label="Cost DNA reconciled" value={yesNo(r.cost_dna_reconciled)} />
         <Opt label="Allocation" value={r.allocation_decision ? `${humanize(r.allocation_decision)}${r.allocation_balanced == null ? "" : r.allocation_balanced ? " · balanced" : " · not balanced"}` : null} />
+        <Opt label="Shared by" value={r.allocation_basis_from === "stored_size" ? `what each brand stored${r.allocation_basis_measured_at ? ` (${formatUtc(r.allocation_basis_measured_at)})` : ""}` : r.allocation_basis_from === "supplied" ? "weights somebody typed" : null} testId="w29-basis" />
         <Opt label="Other brands" value={r.others_redacted ? "redacted (outside your scope)" : null} />
         <dt>Committed</dt>
         <dd data-testid="w29-committed">spend committed: {r.spend_committed ? "yes" : "no"} · published: {r.published ? "yes" : "no"}</dd>

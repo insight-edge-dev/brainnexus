@@ -2,7 +2,8 @@
 
 A person enters one statement with at least two independent sources, the words of each source, and for a figure the
 calculation. Code checks what code can check: the sources come from different publishers, every number of the statement is
-in the words of a source or is the result of the calculation, and the calculation is done again. Another person reads it
+in the words of a source or is the result of the calculation, a figure is not taken from another place than the statement names, and the
+calculation is done again. Another person reads it
 against the sources; a regulated statement needs a second confirmation by a third person, a country and an end date.
 
 The statement lives as a brand memory chunk (``source_ref`` ``claim:<id>``), so the Central Brain finds it like all other
@@ -27,6 +28,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, row
+from brain_nexus.core.place_names import other_place
 from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, is_self_decision
 from brain_nexus.core.taxonomy import audit_event
@@ -95,6 +97,9 @@ def check(body: dict[str, Any], now: datetime) -> None:
     if missing:
         raise ClientError(422, "NUMBER_WITHOUT_SOURCE", "no source mentions these numbers, and the calculation does not give them: "
                           + ", ".join(f"{n:f}" for n in sorted(missing)))
+    if numbers(said) and (other := other_place(said, [f"{s['title']}. {s['quote']}" for s in sources])):
+        raise ClientError(422, "PLACE_WITHOUT_SOURCE", f"the statement gives a figure for {', '.join(other[0])}, but the sources speak about "
+                          f"{', '.join(other[1])}")
     if body["kind"] == "number" and not numbers(said):
         raise ClientError(422, "NO_NUMBER", "a figure needs a number in the statement")
     end = body.get("expires_at")

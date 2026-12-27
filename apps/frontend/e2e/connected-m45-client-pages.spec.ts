@@ -113,3 +113,13 @@ test("the runs of every kind are asked for the chosen client, and none can be st
   }
   expect(log.calls.filter((c) => c.path.endsWith("/runs") && c.method !== "GET")).toEqual([]);
 });
+
+test("the order of the steps on the strategy page is asked for the chosen client only", async ({ page }) => {
+  const list = { as_of: "2026-12-27", more: 0, brands_without_steps: 1, incomplete: 0, items: [] };
+  const log = await installM37(page, { ...gets(), "clients/fx-client-a": client(), "content-strategy/priorities": list });
+  await page.goto("/workspace/strategy?tenant=fx-client-a&brand=fx-brand-b");
+  await expect(page.getByTestId("priorities")).toContainText("1 brand has no approved steps");
+  const asked = log.calls.filter((c) => c.path === "content-strategy/priorities").map((c) => new URLSearchParams(c.search).get("tenant_id"));
+  expect(asked.length).toBeGreaterThan(0);
+  expect(new Set(asked)).toEqual(new Set(["fx-client-a"])); // before the client was known the page asked for the operator's own brands and was refused
+});

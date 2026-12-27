@@ -1,6 +1,6 @@
 /** Mission 45: what is measured, what ends soon, what waits and what warns (/sandbox/v1/guardian). No keys, no content of a client. */
 import type {
-  BackupHealth, BalanceIn, BalanceStatement, BalanceStatementList, EndingList, EndItem, EndReportIn, GuardianAlertDetail, GuardianAlertList, GuardianConnectionList, GuardianLink, GuardianLinkList, GuardianOverview, GuardianPass, OpenOrderList, SettledOrder, SettleIn,
+  BackupHealth, BalanceIn, BalanceStatement, BalanceStatementList, ConnectorRecordIn, ConnectorReviewIn, ConnectorState, ConnectorStateList, ConnectorStopIn, EndingList, EndItem, EndReportIn, GuardianAlertDetail, GuardianAlertList, GuardianConnectionList, GuardianLink, GuardianLinkList, GuardianOverview, GuardianPass, OpenOrderList, SettledOrder, SettleIn,
   LinkCheckIn, PriorityIn, PriorityOut, ProviderErrorList, ProviderHealth, ProviderPlan, ProviderPlanIn, ProviderPlanTestIn, QueueView, Receiver, ReceiverChangeIn, ReceiverDelivery, ReceiverIn, ReceiverList, RefusedRequestList, Renewal, RenewalChangeIn, RenewalDetail,
   RenewalIn, RenewalList, RenewalProofIn, RenewalRetireIn,
 } from "../contracts/generated";
@@ -13,6 +13,9 @@ registerErrorText({
   RETIRED: "This entry is out of use.",
   ALREADY_THERE: "There is an entry with this name already.",
   CHECKS_OFF: "Checks of outside addresses are switched off on this computer.",
+  ALREADY_WAITING: "A record of this connector waits for the second person already.",
+  NOTHING_TO_STOP: "No record of this connector counts or waits.",
+  CONNECTOR_RECORD_ENDED: "The last day of this record is over. Record it again.",
   PLAN_UNCHANGED: "This plan is on record already. Tick the box if only its conditions changed.",
   NOT_WAITING: "This run does not wait any more.",
   DEPENDENCY_RAN_OUT: "Something this work depends on ran out and its renewal is not recorded.",
@@ -20,6 +23,8 @@ registerErrorText({
   RIGHTS_ENDED: "The right to a file in this post is still over. Record its renewal in the media library first.",
   RIGHTS_UNREADABLE: "The record of where a file in this post comes from cannot be read. Add the file again.",
   SECOND_PERSON_REQUIRED: "Another person has to confirm this, not the one who reported it.",
+  PAGE_CHANGED: "The page was read again and is not the one you looked at. Look at it once more.",
+  FORM_ON_PAGE: "The reading found a form on this page. Try it and say what happened.",
   DESTINATION_NOT_CHECKED: "A link in this post was not checked in the last 24 hours.",
 });
 
@@ -50,6 +55,10 @@ export const guardianApi = {
   settleOrder: (id: string, b: SettleIn) => send<SettledOrder>(`open-orders/${seg(id)}/settle`, b),
   balance: (b: BalanceIn) => send<BalanceStatement>("balances", b),
   statements: (provider: string) => sandboxGet<BalanceStatementList>(`guardian/balances/${seg(provider)}`),
+  connectors: () => sandboxGet<ConnectorStateList>("guardian/connectors"),
+  recordConnector: (key: string, b: ConnectorRecordIn) => send<ConnectorState>(`connectors/${seg(key)}/records`, b),
+  reviewConnector: (key: string, b: ConnectorReviewIn) => send<ConnectorState>(`connectors/${seg(key)}/review`, b),
+  stopConnector: (key: string, b: ConnectorStopIn) => send<ConnectorState>(`connectors/${seg(key)}/stop`, b),
   statePlan: (b: ProviderPlanIn) => send<ProviderPlan>("plans", b),
   testPlan: (provider: string, b: ProviderPlanTestIn) => send<ProviderPlan>(`plans/${seg(provider)}/test`, b),
   backups: () => sandboxGet<BackupHealth>("guardian/backups"),

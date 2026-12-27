@@ -17,6 +17,7 @@ BRANDS = {"blue": {"primary": "#17385B", "secondary": "#3E7CB1", "accent": "#D09
 PAL = derive_palette(BRANDS["blue"], "brand_dark")
 BOXES = ((960, 430, 1.0), (904, 603, 1.0), (960, 850, 1.0), (1080, 1300, 1.0), (1080, 900, 1.0), (1760, 800, 1.0), (640, 600, 0.667))
 TRADING = {k for k, d in D.KINDS.items() if d.categories}
+SIDES = [*D.KINDS, *(f"{k}:{side}" for k, side in D.OTHER_SIDE.items())]  # every picture, also the second one of a kind
 NS = "{http://www.w3.org/2000/svg}"
 
 
@@ -24,8 +25,14 @@ def _texts(svg: str) -> list[str]:
     return [t.text or "" for t in ET.fromstring(svg).iter(f"{NS}text")]
 
 
+def _own(kind: str) -> tuple[str, dict[str, object]]:
+    key, _, side = kind.partition(":")
+    return key, {"side": side} if side else {}
+
+
 def _draw(kind: str, w: int = 1080, h: int = 1100, u: float = 1.0, *, dark: bool = True, lang: str = "en", **params: object):
-    return D.render(kind, PAL, w, h, unit_px=u, dark=dark, params=params or None, language=lang)
+    key, own = _own(kind)
+    return D.render(key, PAL, w, h, unit_px=u, dark=dark, params={**own, **params} or None, language=lang)
 
 
 def test_the_catalogue_names_every_kind_the_scenes_need():
@@ -36,25 +43,26 @@ def test_the_catalogue_names_every_kind_the_scenes_need():
         assert d.key == key and d.label and d.tags and d.keywords and d.shapes and len(key) <= 40
 
 
-@pytest.mark.parametrize("kind", list(D.KINDS))
+@pytest.mark.parametrize("kind", SIDES)
 @pytest.mark.parametrize("lang", ["en", "hi"])
 def test_every_kind_is_valid_marked_and_repeatable_in_every_box(kind: str, lang: str):
+    key, own = _own(kind)
     for w, h, u in BOXES:
         for brand in BRANDS.values():
             for dark in (True, False):
                 pal = derive_palette(brand, "brand_dark" if dark else "brand_light")
-                p = {"thumb": True} if w in (640, 904, 960) else None
-                r = D.render(kind, pal, w, h, unit_px=u, dark=dark, params=p, language=lang)
+                p = {**own, "thumb": w in (640, 904, 960)}
+                r = D.render(key, pal, w, h, unit_px=u, dark=dark, params=p, language=lang)
                 root = ET.fromstring(r.svg)
                 assert root.get("viewBox") == f"0 0 {w} {h}"
                 assert "NaN" not in r.svg and "nan" not in r.svg.lower().split() and "<filter" not in r.svg
-                assert r.svg == D.render(kind, pal, w, h, unit_px=u, dark=dark, params=p, language=lang).svg
+                assert r.svg == D.render(key, pal, w, h, unit_px=u, dark=dark, params=p, language=lang).svg
                 mark = {"en": "Illustrative", "hi": "केवल उदाहरण"}[lang]
-                assert (mark in _texts(r.svg)) == D.KINDS[kind].invented
-                assert r.kind == f"diagram:{kind}" and r.end_labels
+                assert (mark in _texts(r.svg)) == D.KINDS[key].invented
+                assert r.kind == f"diagram:{key}" and r.end_labels
 
 
-@pytest.mark.parametrize("kind", list(D.KINDS))
+@pytest.mark.parametrize("kind", SIDES)
 def test_words_are_large_and_ids_do_not_clash(kind: str):
     svg = _draw(kind).svg
     sizes = {t.text: float(re.search(r"font-size:([\d.]+)px", t.get("style"))[1]) for t in ET.fromstring(svg).iter(f"{NS}text")
@@ -65,7 +73,7 @@ def test_words_are_large_and_ids_do_not_clash(kind: str):
     assert not set(ids) & set(re.findall(r' id="([^"]+)"', _draw(kind, 1080, 1000).svg))  # two on one page stay apart
 
 
-@pytest.mark.parametrize("kind", list(D.KINDS))
+@pytest.mark.parametrize("kind", SIDES)
 def test_the_build_up_keeps_going_and_ends_complete(kind: str):
     svg = _draw(kind).svg
     spans = [(float(a), float(b)) for a, b in re.findall(r'data-at="(-?[\d.]+)" data-end="(-?[\d.]+)"', svg)]
@@ -90,7 +98,7 @@ def test_words_have_contrast_on_both_grounds():
 
 
 def test_a_box_in_which_nothing_can_be_read_is_refused():
-    for kind in D.KINDS:
+    for kind in SIDES:
         for w, h in ((980, 130), (980, 280), (300, 900)):
             with pytest.raises(D.DiagramError):
                 _draw(kind, w, h)
@@ -107,11 +115,12 @@ def test_the_planned_loss_is_named_only_where_it_has_room():
 def test_no_word_touches_another_or_leaves_its_picture(tmp_path, lang: str):
     fonts, pages = F.resolve(), []
     for w, h, u in BOXES[:3] if lang == "en" else BOXES[:1]:
-        for kind in D.KINDS:
-            svg = D.render(kind, PAL, w, h, unit_px=u, dark=True, params={"thumb": True} if w in (640, 904, 960) else None, language=lang).svg
+        for kind in SIDES:
+            svg = _draw(kind, w, h, u, lang=lang, thumb=w in (640, 904, 960)).svg
             page = (f"<!DOCTYPE html><html><head><meta charset=utf-8><style>{fonts.css(hindi=lang == 'hi')} *{{margin:0}} .chart svg{{display:block}}"
                     f"</style></head><body><div class=chart data-layer=chart>{svg}</div><script>{H._SCRIPT}</script></body></html>")
-            pages.append(RD.Page(f"{kind}_{w}_{h}", page, w, h, [RD.Shot(f"{kind}_{w}_{h}")]))
+            name = f"{kind}_{w}_{h}".replace(":", "_")
+            pages.append(RD.Page(name, page, w, h, [RD.Shot(name)]))
     res = RD.render_pages(pages, tmp_path)
     assert {k: v.metrics["chart_collisions"] for k, v in res.items() if v.metrics["chart_collisions"]} == {}
 
@@ -124,8 +133,8 @@ def test_no_picture_ever_stands_still(tmp_path):
 
     steps = [i / 20 for i in range(21)]  # a scene of 8 s: a picture every 0.4 s
     pages = []
-    for kind in D.KINDS:
-        svg = D.render(kind, PAL, 480, 430, unit_px=0.5, dark=True, params={"thumb": True}).svg
+    for kind in (k.replace(":", "_") for k in SIDES):
+        svg = _draw(next(k for k in SIDES if k.replace(":", "_") == kind), 480, 430, 0.5, thumb=True).svg
         page = (f"<!DOCTYPE html><html><head><meta charset=utf-8><style>*{{margin:0}} body{{background:{PAL.background}}} .chart svg{{display:block}}"
                 f"</style></head><body><div class=chart data-layer=chart>{svg}</div><script>{H._SCRIPT}</script></body></html>")
         pages.append(RD.Page(kind, page, 480, 430, [RD.Shot(f"{kind}_{i}", progress=p) for i, p in enumerate(steps)]))
@@ -213,7 +222,7 @@ def test_all_trading_pictures_of_a_piece_tell_one_example(risk: int, times: int,
 
 
 @pytest.mark.parametrize("lang", ["en", "hi"])
-@pytest.mark.parametrize("kind", list(D.KINDS))
+@pytest.mark.parametrize("kind", SIDES)
 def test_no_small_word_in_a_low_picture(kind: str, lang: str):
     for w, h, p in ((960, 430, {"thumb": True}), (904, 603, {"thumb": True}), (904, 603, {})):
         for t in ET.fromstring(_draw(kind, w, h, lang=lang, **p).svg).iter(f"{NS}text"):
