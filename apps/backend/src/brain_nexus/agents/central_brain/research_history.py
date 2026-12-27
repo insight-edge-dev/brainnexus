@@ -23,14 +23,18 @@ from brain_nexus.agents.central_brain.trade_calls import is_trade_call
 MAX_RUNS = 100
 MAX_KEPT = 1000
 _APPROVED = text(
-    "SELECT e.execution_id, e.spec_workflow_id AS workflow, e.result, e.created_at FROM brain_executions e JOIN approvals a ON a.tenant_id = e.tenant_id AND"
+    "SELECT e.execution_id, e.approval_id, e.spec_workflow_id AS workflow, e.result, e.created_at FROM brain_executions e JOIN approvals a ON a.tenant_id = e.tenant_id AND"
     " a.brand_id = e.brand_id AND a.approval_id = e.approval_id AND a.decision = 'GO' WHERE e.tenant_id = :t AND e.brand_id = :b AND e.spec_workflow_id = :w"
     " AND e.objective -> 'research' ->> 'workflow' = :w AND (CAST(:r AS uuid) IS NULL OR e.execution_id = CAST(:r AS uuid)) ORDER BY e.created_at DESC, e.execution_id LIMIT :n")
 
 
 def approved_runs(db: Any, tenant: str, brand: str, workflow: str, run_id: str | None = None) -> list[dict[str, Any]]:
     with db.scoped(tenant, brand) as conn:
-        return [dict(r) for r in conn.execute(_APPROVED, {"t": tenant, "b": brand, "w": workflow, "n": MAX_RUNS, "r": run_id}).mappings()]
+        return approved_in(conn, tenant, brand, workflow, run_id)
+
+
+def approved_in(conn: Any, tenant: str, brand: str, workflow: str, run_id: str | None = None) -> list[dict[str, Any]]:
+    return [dict(r) for r in conn.execute(_APPROVED, {"t": tenant, "b": brand, "w": workflow, "n": MAX_RUNS, "r": run_id}).mappings()]
 
 
 def period_key(x: Any) -> tuple[str, ...]:

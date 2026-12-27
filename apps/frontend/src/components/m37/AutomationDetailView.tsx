@@ -463,6 +463,11 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
                     {describeSpec(s.kind, s.spec)} · next {s.next_run_at ? formatUtc(s.next_run_at) : NOT_REPORTED} · if a time was missed: {s.missed_policy ? humanize(s.missed_policy).toLowerCase() : NOT_REPORTED}
                     {s.account_id ? ` · ${s.account_id}` : ""}
                   </div>
+                  {s.missed ? (
+                    <div className="cell-sub" data-testid="sched-missed" data-recorded={String(s.missed.recorded)}>
+                      The last one was missed. It was due {formatUtc(s.missed.at)}. {s.missed.why}
+                    </div>
+                  ) : null}
                   {s.status === "paused" && pauseCauseText(s.status_reason) ? (
                     <div className="cell-sub" data-testid="sched-cause" data-reason={s.status_reason ?? ""}>
                       {pauseCauseText(s.status_reason)}

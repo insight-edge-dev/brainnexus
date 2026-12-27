@@ -30,6 +30,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, row
+from brain_nexus.core.separation import is_same_person
 from brain_nexus.core.taxonomy import audit_event, uuid_or_422
 from brain_nexus.memory.learning_center import APPROVER_ROLES, PROPOSER_ROLES
 
@@ -273,7 +274,7 @@ class Experiments:
             plan, ev = self._load(conn, experiment_id)
             if ev:
                 raise ClientError(409, "INVALID_STATE", FIXED)
-            if plan["created_by"] == p.actor_id:
+            if is_same_person(conn, tenant, p, plan["created_by"]):
                 raise ClientError(403, "SECOND_PERSON_REQUIRED", "Another person has to approve the plan.")
             self._event(conn, p, plan, "approved", body["note"])
         return self._after(tenant, brand, experiment_id)

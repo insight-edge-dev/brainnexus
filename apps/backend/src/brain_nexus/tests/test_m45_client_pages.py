@@ -21,6 +21,7 @@ PAGES = ("calendar", "intelligence", "research", "articles", "benchmark", "credi
          "security", "content-requests", "brain/executions", "creative/ratings", "creative/references", "registries",
          "conversions", "next-steps", "channel-growth", "result-origins", "playlists", "platform-rules", "seo-diagnostics",
          "journeys", "subscriptions", "tenancy", "monitoring", "certification", "launch-readiness")
+WHOLE_CLIENT = {f"{V1}usage/basis/stored-size"}  # speaks about every brand of the client: a look at one brand is refused
 MARK = "Platform administrators only: read this client"
 
 
@@ -54,6 +55,9 @@ def test_the_administrator_sees_what_the_clients_own_editor_sees(api, brand, db,
         mine = c.get(path, headers=h("editor"), params={"brand_id": b})
         before = len(reads(db))
         r = c.get(path, headers=h("super"), params=q)
+        if path in WHOLE_CLIENT:
+            assert mine.status_code == 200 and no(r) == (403, "SCOPE_DENIED") and "bytes" not in r.text, path
+            continue
         assert r.status_code == mine.status_code and r.status_code in (200, 404, 422), (path, mine.text[:200], r.text[:200])
         if r.status_code == 422:  # the route needs a further parameter; that is answered before the client is looked at
             continue
