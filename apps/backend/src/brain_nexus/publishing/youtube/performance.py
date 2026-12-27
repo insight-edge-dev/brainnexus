@@ -33,6 +33,7 @@ from brain_nexus.publishing.progress import called_back
 from brain_nexus.publishing.progress import private as hidden
 from brain_nexus.publishing.youtube.analytics import ANALYTICS_METRICS, LIVE, SNAKE, YouTubeAnalytics, state_of
 from brain_nexus.publishing.youtube.connections import YouTubeError
+from brain_nexus.publishing.youtube.weak_part import weak
 
 WINDOWS = (7, 28)
 CHANCE = 0.05  # a difference that chance makes more often than this is not named
@@ -173,7 +174,9 @@ class PiecePerformance:
         zone = conn.execute(text("SELECT timezone FROM channel_schedule_config WHERE tenant_id=:t AND channel_id=:a AND platform='youtube'"),
                             {"t": tenant, "a": account_id}).scalar()
         rows = [dict(r) for r in conn.execute(text(
-            "SELECT j.job_id, j.brand_id, j.approval_id, j.format, j.synthetic, j.platform_ref, j.receipt, j.content->>'title' AS title, j.content->>'language' AS language,"
+            "SELECT j.job_id, j.brand_id, j.approval_id, j.format, j.synthetic, j.asset_sha256, j.content_version, j.content->>'media_sha256' AS file, j.content->>'thumbnail_sha256'"
+            " AS cover, (SELECT x.result->'state'->'script'->>'hook' FROM brain_executions x WHERE x.tenant_id = j.tenant_id AND x.brand_id = j.brand_id AND x.approval_id ="
+            " j.approval_id LIMIT 1) AS opening, j.platform_ref, j.receipt, j.content->>'title' AS title, j.content->>'language' AS language,"
             " (SELECT m.duration_ms FROM media_assets m WHERE m.tenant_id = j.tenant_id AND m.sha256 = j.content->>'media_sha256' AND m.duration_ms IS NOT NULL"
             "  LIMIT 1) AS ms, (SELECT min(e.created_at) FROM publication_job_events e WHERE e.job_id = j.job_id AND e.state = 'PUBLISHED') AS first_out"
             " FROM publication_jobs j WHERE j.tenant_id=:t AND j.account_id=:a AND j.platform='youtube' AND j.state='PUBLISHED'"
@@ -204,7 +207,8 @@ class PiecePerformance:
             out.append({
                 "job_id": str(r["job_id"]), "approval_id": str(r["approval_id"]) if r["approval_id"] else None, "video_id": r["platform_ref"], "title": r["title"],
                 "format": r["format"], "language": r["language"], "seconds": seconds, "synthetic": r["synthetic"], "published_at": format_utc(at),
-                "local": at.astimezone(ZoneInfo(zone or "UTC")), "period_start": first.isoformat(), "period_end": last.isoformat(), "state": state,
+                "local": at.astimezone(ZoneInfo(zone or "UTC")),
+                "version": {"number": r["content_version"], "sha256": r["asset_sha256"], "file_sha256": r["file"], "cover_sha256": r["cover"], "opening": r["opening"]}, "period_start": first.isoformat(), "period_end": last.isoformat(), "state": state,
                 "state_text": STATES[state], "metrics": {k: ((s["metrics"] or {}).get(k) if got else None) for k in METRICS},
                 "fetched_at": format_utc(s["created_at"]) if got else None, "age": state_of(s["created_at"], s["live"], now) if got else None})
         in_context(out)
@@ -223,8 +227,10 @@ class PiecePerformance:
             pieces, zone = self._pieces(conn, p.scope.tenant_id, account_id, days)
             meant = {k.partition(":")[2]: e["value"] for k, e in current(conn, p.scope.tenant_id, brand, "metric").items() if k.startswith("youtube:")}
             who = next_person(conn, p, account_id)
+        for x in pieces:  # which part of which version a weak figure speaks about; a client account sees the figures only
+            x["weak"] = None if is_client(p) else weak(x, account_id=account_id, brand_id=brand, days=days)
         return {"account_id": account_id, "days": days, "enough": ENOUGH, "timezone": zone or "UTC", "timezone_set": zone is not None,
-                "synthetic": any(x["synthetic"] for x in pieces), "definitions": meant, "pieces": [{k: v for k, v in x.items() if k != "local"} for x in pieces],
+                "synthetic": any(x["synthetic"] for x in pieces), "definitions": meant, "pieces": [{k: v for k, v in x.items() if k not in ("local", "version")} for x in pieces],
                 "differences": differences(pieces), "next_person": who, "waiting": sum(x["state"] == "not_fetched" for x in pieces)}
 
     def fetch(self, p: Principal, account_id: str, days: int) -> dict[str, Any]:

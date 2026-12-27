@@ -74,7 +74,7 @@ class KeptPart(BaseModel):
 
 
 class EngineCheck(BaseModel):
-    check: Literal["engine", "right", "account", "price", "money"]
+    check: Literal["engine", "right", "account", "price", "money", "words"]
     ok: bool
     detail: Told
 

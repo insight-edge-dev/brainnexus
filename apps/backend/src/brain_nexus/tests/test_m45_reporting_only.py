@@ -33,6 +33,13 @@ def test_the_name_of_the_platform_is_read_without_regard_to_case_and_spaces():
     assert beyond_reporting(rows) == rows[2:]
 
 
+def test_a_figure_of_one_region_is_shown_and_never_speaks_for_the_channel():
+    whole, part = fact("whatsapp", 100), {**fact("whatsapp", 40), "region": "IN"}
+    assert beyond_reporting([whole, part]) == [whole]
+    said = so.source_refusals(so.SourceRef(**source(part)), "user:analyst")
+    assert len(said) == 1 and "single region" in said[0]
+
+
 def test_a_recommendation_sees_only_the_figures_that_may_leave_the_report():
     mixed = source(fact("telegram", 900), fact("whatsapp", 100))
     assert [f["platform"] for f in mixed["facts"]] == ["whatsapp"]

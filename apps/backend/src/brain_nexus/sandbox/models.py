@@ -2406,6 +2406,24 @@ class UsageRunCreate(RequestModel):
     trace_task_id: Annotated[str, Field(min_length=1, max_length=120)] | None = None
     trace_asset_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
     allocation_basis: Annotated[list[UsageAllocationWeight], Field(max_length=20)] = []
+    basis_from: Literal["supplied", "stored_size"] = Field(default="supplied", description="Mission 45: stored_size: the server"
+                                                           " measures the stored files of every brand itself; send no weights then")
+
+
+class UsageStoredSizeBrand(ResponseModel):
+    brand_id: str
+    brand_name: str
+    files: int
+    bytes: int
+    share_percent: float | None = Field(description="share of everything the client stores; null: nothing is stored")
+
+
+class UsageStoredSizeOut(ResponseModel):
+    """What each brand of the client stores now: a basis W29 can share a cost by."""
+
+    measured_at: str
+    total_bytes: int
+    brands: list[UsageStoredSizeBrand]
 
 
 class UsageShareOut(ResponseModel):
@@ -2449,6 +2467,8 @@ class UsageRunResult(ResponseModel):
     cost_dna_reconciled: bool | None = None
     allocation_decision: str | None = None
     allocation_balanced: bool | None = None
+    allocation_basis_from: Literal["supplied", "stored_size"] | None = Field(default=None, description="null: nothing was shared")
+    allocation_basis_measured_at: str | None = None
     shares: list[UsageShareOut] = []
     others_redacted: bool | None = None
     escalations: list[UsageEscalationOut] = []
@@ -2681,6 +2701,8 @@ class AnalyticsAttributionCreate(RequestModel):
     comparison_window_end_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
     events: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     observations: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    from_records: bool = Field(default=False, description="Mission 45: the server reads the stored visits and results of the brand in both"
+                                                          " windows itself; send no events and no observations then")
     note: str | None = Field(default=None, min_length=3, max_length=500)
     # Mission 40 recovery S6B: ``link_tag_validation`` runs step 1 as A36 C122 (link tags verified through ACTIVE
     # link-rule entries; tracking identifiers rejected); None keeps the default plan. Mission 41 S7:
@@ -2720,6 +2742,7 @@ class AnalyticsRunResult(ResponseModel):
     proposal_id: str | None = None
     proposal_status: str | None = None
     source_execution_ids: list[str] = []
+    from_records: bool = False
     approval_level: str | None = None
     payload: str | None = None
     report: dict[str, Any] | None = None

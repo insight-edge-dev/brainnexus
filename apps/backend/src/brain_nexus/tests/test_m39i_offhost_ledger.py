@@ -365,13 +365,14 @@ def test_deploy_db_post_restore_verifies_the_offhost_copy_and_fails_closed(
             def cursor(self):
                 return contextlib.nullcontext(object())
 
-            def commit(self):
-                pass
+            def transaction(self):
+                return contextlib.nullcontext()
 
         yield _Conn()
 
     monkeypatch.setattr(mod.bootstrap, "_admin_conn", _admin)
     monkeypatch.setattr(mod.deploy_safety, "revoke_restored_sessions", lambda cur: {})
+    monkeypatch.setattr(mod.after_restore, "hold", lambda cur, again: {"status": "HELD"})  # test_m45_after_restore
     monkeypatch.setenv(rv.LEDGER_ENV, str(tmp_path / "local.jsonl"))
     monkeypatch.setenv("BN_TOMBSTONE_OFFHOST_BACKEND", "dir")
     monkeypatch.setenv("BN_TOMBSTONE_OFFHOST_DIR", str(tmp_path / "offhost"))

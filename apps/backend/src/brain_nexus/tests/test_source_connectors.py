@@ -42,6 +42,15 @@ def test_real_connector_stays_disabled_even_with_an_approved_gateway_entry(monke
         g._adapter(sc.CONNECTORS["news_feed_api"])
 
 
+def test_an_approved_connector_with_its_adapter_waits_for_its_record(monkeypatch):
+    monkeypatch.setitem(sc.DEFAULT_REGISTRY, "news_feed_api", ProviderSpec("news_feed_api", "real", "APPROVED", "rc-test", 1))
+    adapter = {"news_feed_api": sc.SyntheticFixtureAdapter()}
+    gate = lambda record: sc.SourceConnectorGateway(real_adapters=adapter, record=record).admit("news_feed_api", "api")  # noqa: E731
+    assert gate(None).code == "CONNECTOR_NOT_APPROVED"
+    assert gate(lambda key, act: ("CONNECTOR_RECORD_ENDED", f"{key} {act}")).reason == "news_feed_api read"
+    assert gate(lambda key, act: None).admitted
+
+
 def test_scraping_and_rank_checks_are_never_admitted():
     g = sc.SourceConnectorGateway()
     for method in sc.FORBIDDEN_METHODS:

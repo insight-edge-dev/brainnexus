@@ -288,7 +288,8 @@ class Corrections(PieceStore):
                 now = datetime.now(timezone.utc)
                 if observed_at is None or observed_at.tzinfo is None:
                     raise ContentError(422, "OBSERVATION_MISSING", "Write when you saw on the platform that it is gone or changed.")
-                if observed_at > now + timedelta(minutes=5) or observed_at < c["opened_at"]:
+                # the page gives whole minutes, and the clock of a person is not the one of the database
+                if observed_at > now + timedelta(minutes=5) or observed_at < c["opened_at"] - timedelta(minutes=2):
                     raise ContentError(422, "OBSERVATION_TIME", "The time must be after the mistake was recorded and not in the future.")
                 if len(proof) < 3:
                     raise ContentError(422, "EVIDENCE_MISSING", "Write where the proof is kept, for example the name of a screenshot or a link.")

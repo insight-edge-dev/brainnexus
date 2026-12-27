@@ -261,7 +261,8 @@ def test_from_the_long_film_to_an_upright_version_with_its_own_approval(c, db, a
     (n,) = S.call(c, "maker", f"{native}/{n['native_id']}/ask", {"revision": 1})["versions"]
     a = n["approval"]
     S.call(c, "approver", f"approvals/{a['approval_id']}/decision",
-           {"decision": "approve", "asset_hash": a["asset_hash"], "content_version": 1, "for_publication": True, "passport_sha256": n["passport_sha256"]})
+           {"decision": "approve", "asset_hash": a["asset_hash"], "content_version": 1, "for_publication": True, "passport_sha256": n["passport_sha256"],
+            "confirmed_checks": ["picture"]})  # somebody listened to it
     (n,) = S.call(c, "maker", native)["versions"]
     assert (n["approval"]["decision"], n["approval"]["for_publication"]) == ("GO", True)
     # other words of the piece: the cut belongs to the old ones and no new version takes it

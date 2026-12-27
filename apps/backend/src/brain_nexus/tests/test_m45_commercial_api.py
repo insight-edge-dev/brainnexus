@@ -516,6 +516,21 @@ def test_a_client_takes_its_data_along_without_secrets_or_costs(c, world, admin_
     assert any(not x["read_only"] for x in log)  # what the platform's people changed for this client
 
 
+def test_a_look_is_no_change_and_many_looks_never_hide_a_change(c, world, db, settings):
+    from brain_nexus.core.clients import ClientStore
+    from brain_nexus.core.commercial.privacy import Privacy
+
+    by = Principal(actor_id="m45cx-padmin", roles=frozenset({"platform_admin"}), human=True, scope=Scope(tenant_id=OP, brand_id=None, property_id=None))
+    for what in ("platform.content.media_accessed", "platform.content.viewed", "platform.client_page.read", "client.knowledge.asked"):
+        ClientStore(db, settings)._audit_platform_read(by, what, {"client": A})
+    log = ok(c.get(f"{MY}/my-data/support-log", headers=H(f"{A}:admin")))
+    assert [x["what"] for x in log["items"][:4]] == ["asked your knowledge a question", "read a page of your organization", "content viewed", "opened a file of a piece"]
+    assert all(x["read_only"] for x in log["items"][:4]) and log["limit"] == 100
+    own = Principal(actor_id=f"{A}-admin", roles=frozenset({"tenant_admin"}), human=True, scope=Scope(tenant_id=A, brand_id=None, property_id=None))
+    few = Privacy(db, settings).support_log(own, limit=1)["items"]
+    assert [x["read_only"] for x in few] == [True, False]  # the newest look, and the newest change although it is older
+
+
 def test_every_file_of_the_export_is_named_with_its_licence(c, world, admin_engine):
     """What the client gave is always handed out; material of somebody else only with a licence that is cleared today."""
     import os

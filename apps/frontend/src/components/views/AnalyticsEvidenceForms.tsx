@@ -136,16 +136,17 @@ export function AttributionForm({ brandId, offline, actorId, onDone }: FormProps
   const [compStart, setCompStart] = useState("");
   const [compEnd, setCompEnd] = useState("");
   const [events, setEvents] = useState<Row[]>([eventRow(0)]);
+  const [fromRecords, setFromRecords] = useState(false);
   const [note, setNote] = useState("");
   const s = useSubmit(analyticsApi.submitAttribution, onDone);
-  const draft = { brandId, trigger, variant: variant.value, start, end, compStart, compEnd, events, note };
+  const draft = { brandId, trigger, variant: variant.value, start, end, compStart, compEnd, events, note, fromRecords };
   const errors = attributionErrors(draft);
   return (
     <section className="card" data-testid="w17-form">
       <div className="card-head">
         <div>
-          <h2>Submit first-party events</h2>
-          <p>Manual evidence or test events only (the website scope is PENDING). Events carry no identity; attribution is correlation, not causation.</p>
+          <h2>Attribution report</h2>
+          <p>Made from the visits and results already stored for this brand, or from events typed here (manual evidence or test events). Events carry no identity; attribution is correlation, not causation.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -167,13 +168,22 @@ export function AttributionForm({ brandId, offline, actorId, onDone }: FormProps
           <Field id={`${id}-cs`} label="Comparison window start (UTC, optional)" value={compStart} onChange={setCompStart} />
           <Field id={`${id}-ce`} label="Comparison window end (UTC, optional)" value={compEnd} onChange={setCompEnd} />
         </div>
-        <RowEditor title="First-party events" noun="Event" fields={EVENT_FIELDS} rows={events} onChange={setEvents} makeRow={eventRow} max={200} testId="w17-events" />
+        <label className="row small" style={{ gap: "0.35rem" }}>
+          <input type="checkbox" checked={fromRecords} onChange={(e) => setFromRecords(e.target.checked)} data-testid="w17-from-records" /> Use the stored visits and results of this brand
+        </label>
+        {fromRecords ? (
+          <p className="small muted" data-testid="w17-records-note">
+            The server reads the stored visits and results of both windows itself. Signed reports, entries by hand and practice data stay apart in the report.
+          </p>
+        ) : (
+          <RowEditor title="First-party events" noun="Event" fields={EVENT_FIELDS} rows={events} onChange={setEvents} makeRow={eventRow} max={200} testId="w17-events" />
+        )}
         <Field id={`${id}-note`} label="Attribution note (optional; treated as data)" value={note} onChange={setNote} maxLength={500} />
         <FormErrors errors={errors} testId="w17-form-errors" />
         <RequesterNotice actorId={actorId} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={offline || s.busy || errors.length > 0} onClick={() => s.submit(attributionBody(draft))} data-testid="w17-submit">
-            <Icon name="analytics" size={14} /> {s.busy ? "Submitting…" : "Submit events"}
+            <Icon name="analytics" size={14} /> {s.busy ? "Submitting…" : fromRecords ? "Make the report" : "Submit events"}
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}

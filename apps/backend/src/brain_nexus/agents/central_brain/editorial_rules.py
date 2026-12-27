@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from brain_nexus.agents.central_brain.compliance import CTA_PATTERNS, FINANCE_DISCLAIMER, LINK, split_sentences
+from brain_nexus.publishing.platforms.hashtags import promise
 
 Severity = Literal["BLOCK", "HOLD", "INFO"]
 
@@ -210,6 +211,8 @@ def check_copy(text: str, voice: BrandVoice, channel: str, *, title: str | None 
         tags = len(re.findall(r"(?<!\w)#\w+", text))
         if fmt.max_hashtags is not None and tags > fmt.max_hashtags:
             out.append(EditorialFinding("format.hashtags", "HOLD", f"{tags} > {fmt.max_hashtags} hashtags"))
+        if said := promise(text):
+            out.append(EditorialFinding("format.hashtag_promise", "HOLD", f"says that a hashtag brings reach: {said[:160]!r}"))
         if not fmt.links_allowed and LINK.search(text):
             out.append(EditorialFinding("format.link_not_allowed", "HOLD", "links are not allowed in this format"))
     if financial:

@@ -22,7 +22,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import row
 from brain_nexus.core.content_items import FORMAT_LABELS, ContentError
 from brain_nexus.core.piece_store import NATIVE_ID, PieceStore, runs_of, uid
-from brain_nexus.publishing.platforms import formats
+from brain_nexus.publishing.platforms import formats, hashtags
 from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS, ENABLED
 
 
@@ -47,7 +47,8 @@ FORMATS: dict[tuple[str, str], Format] = {(f.platform, f.key): f for f in (
     Format("whatsapp", "roundup", "WhatsApp weekly overview", ("text",), note=NO_API, own=True),
     Format("youtube", "short", "YouTube Short", ("title", "description", "tags"), "vertical_video"),
     Format("youtube", "long_video", "YouTube video", ("title", "description", "tags"), "wide_video"),
-    Format("youtube", "community", "YouTube community post", ("text",), note=NO_API))}
+    Format("youtube", "community", "YouTube community post", ("text",), note=NO_API),
+    Format("youtube", "poll", "YouTube community poll", ("poll_question", "poll_options"), note=NO_API))}
 NEEDS = {"picture": "This piece has no finished picture.", "video": "This piece has no finished video.",
          "vertical_video": "This piece has no upright video of at most 3 minutes. From a long video one can be cut in the tab Languages & Shorts.", "wide_video": "This piece has no wide video.",
          "link": "The piece it leads to is not public yet, so there is no link."}
@@ -71,10 +72,10 @@ class Settings(BaseModel):
     @field_validator("tags")
     @classmethod
     def _tags(cls, v: list[str]) -> list[str]:
-        v = [t.strip().lstrip("#") for t in v if t.strip().lstrip("#")]
+        v = hashtags.once(v)
         if any(len(t) > 100 or "<" in t or ">" in t for t in v):
             raise ValueError("a tag is at most 100 characters without < and >")
-        return list(dict.fromkeys(v))
+        return v
 
 
 class Body(BaseModel):
@@ -93,6 +94,8 @@ class Body(BaseModel):
 def wrong_words(platform: str, w: dict[str, Any]) -> list[str]:
     """Why these words do not fit the platform, one sentence each. Only verified limits are applied."""
     out = []
+    if said := next((x for f in ("title", "description", "text") if (x := hashtags.promise(str(w.get(f) or "")))), None):
+        out.append(f"“{said[:120]}” says that a hashtag brings reach. No platform says so. Take the sentence out.")
     for f, name in (("title", "The title"), ("description", "The text under the video")):
         lim, v = formats.LIMIT.get((platform, f)), str(w.get(f) or "")
         if lim and lim.value and len(v) > lim.value:
@@ -106,7 +109,7 @@ def wrong_words(platform: str, w: dict[str, Any]) -> list[str]:
     if tags and lim and lim.value and formats._tags_len(tags) > lim.value:
         out.append(f"The tags are longer than {lim.value} characters together.")
     if w.get("poll_options") is not None and w.get("poll_question") is not None:
-        out += own_posts.poll_problems(w)
+        out += own_posts.poll_problems(w, platform)
     return out
 
 
@@ -139,6 +142,9 @@ def adapt(f: Format, src: dict[str, Any], s: Settings, link_line: str | None) ->
         rows = [head, src["hook"], src["key_message"], "\n".join(lines(full)), src["closing"], link_line, s.footer, src["notice"], src["ai"]]
         return "\n\n".join(str(x) for x in rows if x)
     head = (f"*{title}*" if f.platform == "whatsapp" and s.bold_title else title) if "text" in f.fields else None
+    if f.key == "short":  # the video itself says the points; under it stand what it is about and the notices
+        rows = [src["key_message"] or src["hook"], "\n".join(lines(False)), s.footer, src["notice"], src["ai"]]
+        return Body(title=title, description="\n\n".join(str(x) for x in rows if x), tags=s.tags).model_dump()
     full = s.points == "full" and len(whole(True, head)) <= most
     out: dict[str, Any] = {}
     if "text" in f.fields:
@@ -146,7 +152,7 @@ def adapt(f: Format, src: dict[str, Any], s: Settings, link_line: str | None) ->
     if "description" in f.fields:
         out |= {"title": title, "description": whole(full, None), "tags": s.tags}
     if "poll_question" in f.fields:
-        out["poll_question"], out["poll_options"] = own_posts.draft([p["heading"] for p in points], src["language"])
+        out["poll_question"], out["poll_options"] = own_posts.draft([p["heading"] for p in points], src["language"], f.platform)
     return Body.model_validate(out).model_dump()
 
 
@@ -226,6 +232,10 @@ def latest(conn: Connection, tenant: str, native_id: Any, revision: int | None =
     return dict(r) if r else None
 
 
+def related_note(link: str) -> str:
+    return f"Under a Short a link cannot be clicked. Set its related video by hand: {link}"
+
+
 def subject(n: dict[str, Any]) -> str:
     return f"native:{n['native_id']}:{n['revision']}"
 
@@ -267,7 +277,7 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
     part = {c["key"]: c for c in piece.components}
     said = "\n".join(str(body.get(k) or "") for k in ("text", "description"))
     ai = src["ai"] if src["ai"] and src["ai"] in said else None
-    link = body.get("link")
+    link, by_hand = body.get("link"), body.get("related_by_hand")
     rights = {s: rights_records.effective(conn, tenant, brand, s) for s in [*use["media"], *use["thumbnail"]]}
     dest = {"platform": f.platform, "format": f.key, "account_id": None, "channel_id": None}
     words = {k: body.get(k) for k in ("text", "poll_question", "poll_options") if body.get(k)}
@@ -285,7 +295,7 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
                                 for s, r in rights.items()} or None, CP._rights(rights, f.platform),
                      files=[{"sha256": s, "status": r["status"], "uses": r["uses"], "expires_at": r["expires_at"]} for s, r in rights.items()]),
         CP.component("ai_disclosure", ai, ai or "The text has no note that it was made with AI"),
-        CP.component("cta", {"link": link} if link else None, link or "None", link=link),
+        CP.component("cta", {"link": link} if link else {"related": by_hand} if by_hand else None, link or (related_note(by_hand) if by_hand else "None"), link=link),
         CP.component("destination", dest, f.label, **dest)]
     out = CP.Live(f"nv-{n['native_id']}", f.platform, f.key, brand, n["property_id"], str(n["source_run_id"]), parts, ended=piece.ended)
     was = {c["key"]: c for c in piece.checks}
@@ -299,7 +309,9 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
         facts["reasons"] if facts["state"] != "pass" else [])) if edited and facts["state"] != "fail" else facts)
     checks.append(CP.check("words", "fail", "The words are sample text of a practice run.") if src["sample"] else CP.check(
         "words", "pass", "The words come from the finished piece."))
-    checks.append(was["picture"] if use["media"] else CP.check("picture", "pass", "This version is text only."))
+    silent_picture = f.needs == "picture" and was["picture"]["reasons"] == [CP.LISTEN]  # only the still is used: nothing to listen to
+    checks.append(CP.check("picture", "pass", "This version is text only.") if not use["media"] else CP.check(
+        "picture", "pass", "The automatic checks found nothing, and a picture has no voice.") if silent_picture else was["picture"])
     checks.append(CP.check("technical", "fail", NEEDS[f.needs]) if f.needs and f.needs != "link" and not use["media"] else CP.check(
         "technical", "pass", "Every file of this format is there.") if use["media"] else CP.check("technical", "pass", "No file is needed."))
     bad = problems(f, body, settings)
@@ -319,7 +331,7 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
                 conn, tenant, brand, n["content_id"]) or corrections.open_for(conn, tenant, brand, out.content_id) else None)
     again = None if stop else corrections.look_again(conn, tenant, conn.execute(text("SELECT approval_id FROM approvals WHERE tenant_id = :t AND subject_ref = :s"),
                                                                                  {"t": tenant, "s": subject(n)}).scalar())
-    look = [x for x in (again, own_posts.LOOK if f.key == "poll" else None) if x]
+    look = [x for x in (again, own_posts.LOOK[f.platform] if f.key == "poll" else None) if x]
     checks.append(CP.check("delivery", "fail", stop) if stop else CP.check("delivery", "open", *look) if look else CP.check("delivery", "pass", f.note or "Nothing is in the way."))
     out.checks = checks
     return out
@@ -451,7 +463,7 @@ class NativeVersions(PieceStore):
         body = n["body"]
         return {"native_id": f"nv-{n['native_id']}", "revision": n["revision"], "platform": f.platform, "format": f.key, "label": f.label,
                 "body": Body(**{k: body[k] for k in Body.model_fields if k in body}).model_dump(), "fields": list(f.fields), "files": body.get("files") or {}, "language": body.get("language"),
-                "link": body.get("link"), "note": f.note, "withdrawn": n["withdrawn"], "created_by": n["created_by"],
+                "link": body.get("link"), "note": related_note(body["related_by_hand"]) if body.get("related_by_hand") else f.note, "withdrawn": n["withdrawn"], "created_by": n["created_by"],
                 "created_at": row(n)["created_at"], "settings_from": n["profile_ref"], "checks": now.checks, "passport_sha256": now.sha256,
                 "changed_after_approval": bool(have and have["passport_sha256"] != now.sha256),
                 "approval": {"approval_id": str(a["approval_id"]), "decision": a["decision"], "approver_id": a["approver_id"],
@@ -516,8 +528,9 @@ class NativeVersions(PieceStore):
                 raise ContentError(409, "FORMAT_NOT_POSSIBLE", NEEDS["link"])
             if f.needs and f.needs != "link" and not use["media"]:
                 raise ContentError(409, "FORMAT_NOT_POSSIBLE", NEEDS[f.needs])
+            related = {"related_by_hand": step["link"]} if f.key == "short" and step["link"] else {}
             line = None if f.key == "short" else line  # no clickable link under a Short
-            body = {**adapt(f, src, s, line), "link": step["link"] if line else None, "link_line": line, "files": use, **({"language": words["language"]} if words else {})}
+            body = {**adapt(f, src, s, line), "link": step["link"] if line else None, "link_line": line, "files": use, **related, **({"language": words["language"]} if words else {})}
         c = corrections.open_for(conn, it.tid, it.brand, it.cid) or corrections.open_for(conn, it.tid, it.brand, f"nv-{native_id}")
         conn.execute(text(
             "INSERT INTO native_versions (native_id, revision, tenant_id, brand_id, property_id, content_id, content_version, source_run_id,"
@@ -546,6 +559,8 @@ class NativeVersions(PieceStore):
             if n["withdrawn"]:
                 raise ContentError(409, "WITHDRAWN", "This version was withdrawn. Make it again.")
             new = {**n["body"], **{k: body[k] for k in f.fields if k in body}}
+            new |= {k: hashtags.without_repeats(new[k]) for k in ("text", "description") if k in body and new.get(k)}
+            new |= {"tags": hashtags.once(new["tags"])} if new.get("tags") else {}
             if new == n["body"]:
                 raise ContentError(409, "NOTHING_CHANGED", "Nothing changed.")
             if bad := problems(f, new, profile(conn, it.tid, it.brand, n["property_id"], f.platform, f.key)[0]):

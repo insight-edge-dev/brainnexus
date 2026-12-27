@@ -4,7 +4,7 @@
 evidence reference) or explicitly ``synthetic`` ones: entitlement -> raw records (parser errors, replays and
 unauthorized channels quarantined; missing stays MISSING) -> versioned facts -> quality verdict -> snapshot and
 lineage -> per-platform view. ``POST /attribution`` (W17) takes first-party events (manual evidence or synthetic
-only: the website scope is PENDING) -> accepted/rejected -> event facts (replays ignored) -> funnel -> attribution
+only: the website scope is PENDING; with ``from_records`` the server reads the stored visits and results) -> accepted/rejected -> event facts (replays ignored) -> funnel -> attribution
 with confidence and evidence -> outcome report. No usable evidence -> HELD with an explicit "insufficient
 evidence" result. ``POST /optimizations`` (W18) names W16/W17 executions a human approved (GO of the exact report
 hash) and ends with a PENDING optimization proposal; even after GO it is recorded only, never applied.
@@ -27,6 +27,8 @@ from sqlalchemy import text
 from brain_nexus.agents.central_brain.contracts import AnalyticsParams
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.clients import ClientError
+from brain_nexus.publishing import stored_results
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -54,7 +56,7 @@ def analytics_summary(view: dict[str, Any], decision: str | None = None,
             "proposal_id": res.get("proposal_id"),
             "proposal_status": (decision or "PENDING") if res.get("kind") == "optimization_proposal" else None,
             "source_execution_ids": list(res.get("source_execution_ids") or a.get("source_execution_ids") or []),
-            "approval_level": res.get("approval_level"), "payload": res.get("payload"),
+            "from_records": bool(a.get("from_records")), "approval_level": res.get("approval_level"), "payload": res.get("payload"),
             "report": {k: res.get(k) for k in REPORT_KEYS.get(wf or "", ())} if res else None,
             "created_at": view.get("created_at"),
             # Batch 5 lane D: the deciding approver, only once the approval is decided (never the requester)
@@ -105,8 +107,18 @@ def build_analytics_router(svc: SandboxService) -> APIRouter:
         if not (p.roles & WRITE_ROLES):
             raise SandboxError(403, "FORBIDDEN", "analytics runs need the publisher or brand_editor role")
         b = brand_of(p, body.brand_id)
+        given = body.model_dump(exclude={"brand_id"})
+        if given.get("from_records"):
+            if given["events"] or given["observations"]:
+                raise SandboxError(422, "VALIDATION_FAILED", "from_records reads the events itself: send none")
+            try:
+                given["events"] = stored_results.events(
+                    svc.db, p.scope.tenant_id, b, (body.window_start_at, body.window_end_at),
+                    (body.comparison_window_start_at, body.comparison_window_end_at) if body.comparison_window_start_at else None)
+            except ClientError as e:
+                raise SandboxError(e.status, e.code, e.message) from None
         try:
-            params = AnalyticsParams(workflow=workflow, **body.model_dump(exclude={"brand_id"}))
+            params = AnalyticsParams(workflow=workflow, **given)
         except ValidationError as e:
             raise SandboxError(422, "VALIDATION_FAILED", "; ".join(
                 f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}" for err in e.errors()[:5])) from e

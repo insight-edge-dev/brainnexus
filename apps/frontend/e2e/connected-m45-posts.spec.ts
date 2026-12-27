@@ -26,9 +26,9 @@ const piece = (content_id: string, title: string, day: string, o = {}) => ({ con
 const view = (o: Partial<OwnPostsView> = {}): OwnPostsView => ({
   brand_id: "fx-brand-a", can_change: true, why_not: null, languages: [{ key: "en", label: "English" }, { key: "hi", label: "Hindi" }], posts: [],
   pieces: [piece(ONE, "Set the limit first", "2026-12-23"), piece(TWO, "Look every week", "2026-12-22", { blocked: "A correction is open for it." }), piece(OLD, "The basics", "2026-11-03")],
-  poll_places: [{ platform: "whatsapp", label: "WhatsApp Channels", available: true, reason: null }, { platform: "youtube", label: "YouTube", available: false, reason: "Not here." }],
+  poll_places: [{ platform: "whatsapp", label: "WhatsApp Channels", available: true, reason: null, several: true, rules: { question: 150, answer: 80, least: 2, most: 12 } }, { platform: "youtube", label: "YouTube", available: true, reason: null, several: false, rules: { question: 150, answer: 65, least: 2, most: 4 } }, { platform: "x", label: "X", available: false, reason: "Not here.", several: false, rules: null }],
   pages: [{ url: "https://example.test/start", purpose: "First steps", languages: null }, { url: "https://example.test/hindi", purpose: "Hindi only", languages: ["hi"] }], most_pages: 3,
-  poll_rules: { question: 150, answer: 80, least: 2, most: 12 }, ...o,
+  ...o,
 });
 
 async function sizes(page: Page, name: string) {
@@ -92,14 +92,20 @@ test("a question that asks for something personal is refused in words, and nothi
   await page.getByTestId("own-question").fill("What is your income?");
   await expect(page.getByTestId("own-question-save")).toBeDisabled();
   await page.getByTestId("own-answers").fill("Size\nSpreads\n");
-  await expect(page.getByTestId("own-question-places")).toContainText("Not for YouTube");
+  await expect(page.getByTestId("own-question-places")).toContainText("Not made for X.");
+  await page.getByTestId("own-where").selectOption("youtube"); // its own limits: four answers, and one choice
+  await expect(page.getByRole("checkbox", { name: /several answers/ })).toHaveCount(0);
+  await page.getByTestId("own-answers").fill("One\nTwo\nThree\nFour\nFive");
+  await expect(page.getByTestId("own-question-save")).toBeDisabled();
+  await expect(page.getByTestId("own-question-form")).toContainText("Give 2 to 4 answers.");
+  await page.getByTestId("own-answers").fill("Size\nSpreads\n");
   await page.getByTestId("own-question-save").click();
   await expect(page.getByTestId("own-posts")).toContainText("never about the person");
   await page.getByTestId("own-question").fill("Which topic next?");
   await sizes(page, "question-form");
   await page.getByTestId("own-question-save").click();
   await expect(page.getByTestId("own-question-notes")).toContainText("the application cannot end it");
-  expect(posts(log.calls, "content/posts/question")[1].body).toEqual({ brand_id: "fx-brand-a", question: "Which topic next?", answers: ["Size", "Spreads"], purpose: "Topics of January.", ends_on: null, multiple: false, language: "en" });
+  expect(posts(log.calls, "content/posts/question")[1].body).toEqual({ brand_id: "fx-brand-a", platform: "youtube", question: "Which topic next?", answers: ["Size", "Spreads"], purpose: "Topics of January.", ends_on: null, multiple: false, language: "en" });
 });
 
 test("who may only read sees no button and the reason", async ({ page }) => {

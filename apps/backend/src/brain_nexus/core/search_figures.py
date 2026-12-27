@@ -24,6 +24,7 @@ from brain_nexus.connectors.egress import EgressFetcher, db_kill_switch, load_po
 from brain_nexus.connectors.provider_gateway import APPROVED_DECISIONS, DEFAULT_REGISTRY
 from brain_nexus.connectors.search_sources import COUNTRIES, SOURCES, Ask, GoogleAdapter, Row, Source, SourceProblem, clean_subject, own_page, read_export
 from brain_nexus.connectors.source_connectors import FetchRequest, SourceConnectorGateway
+from brain_nexus.core import connector_records as CR
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import row
 from brain_nexus.core.content_items import ContentError
@@ -64,7 +65,7 @@ class SearchFigures(PieceStore):
     def _fetcher(self) -> EgressFetcher:
         if self.ways.fetcher:
             return self.ways.fetcher(self.db)
-        return EgressFetcher(load_policies(), kill_switch=db_kill_switch(self.db))
+        return EgressFetcher(load_policies(), kill_switch=db_kill_switch(self.db), record=CR.asker(self.db))
 
     def _access(self, s: Source, tid: str, brand: str) -> dict[str, str]:
         found = self.ways.resolver or NoVaultResolver()
@@ -81,6 +82,8 @@ class SearchFigures(PieceStore):
         policy = f.policies.get(s.key)
         return [
             {"what": "The owner of this installation has approved the connection.", "who": "The owner", "ok": spec is not None and spec.decision in APPROVED_DECISIONS},
+            {"what": "An approved record says what this connection may read, under which terms and until when.", "who": "Two platform administrators",
+             "ok": CR.asker(self.db)(s.key, "read") is None},
             {"what": "Requests to the internet are switched on for connectors.", "who": "The person who runs this installation", "ok": f._enabled()},
             {"what": f"{s.host} is on the list of allowed addresses.", "who": "The person who runs this installation",
              "ok": bool(policy and policy.allowed(s.host, brand))},
@@ -335,7 +338,8 @@ class SearchFigures(PieceStore):
             fetcher = self._fetcher()
             for ask in asks:
                 adapter = GoogleAdapter(s.key, c["site"], ask, access, fetcher, brand_id=brand, seen=now.date())
-                gate = SourceConnectorGateway(registry=self.ways.registry if self.ways.registry is not None else DEFAULT_REGISTRY, real_adapters={s.key: adapter})
+                gate = SourceConnectorGateway(registry=self.ways.registry if self.ways.registry is not None else DEFAULT_REGISTRY, real_adapters={s.key: adapter},
+                                              record=CR.asker(self.db))
                 window = (ask.day or now.date()).isoformat()
                 r = gate.fetch(FetchRequest(connector_id=s.key, source_id=str(c["connection_id"]), method="api", window_start_at=window, window_end_at=window), max_attempts=1)
                 asked, synthetic = asked + 1, synthetic or adapter.synthetic

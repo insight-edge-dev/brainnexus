@@ -245,3 +245,35 @@ def test_reading_the_targets_needs_a_member_of_the_brand(client):
 
     assert client.get(f"{PR}/targets").status_code == 401
     assert client.get(f"{PR}/targets", headers=H1, params={"brand_id": BW}).status_code == 403
+
+
+def test_one_step_asks_once_what_a_person_said_and_the_next_step_asks_again(db, admin_engine):
+    from sqlalchemy import event
+
+    from brain_nexus.agents.central_brain import role_examples as X
+    from brain_nexus.core import role_judgements as J
+    from brain_nexus.core.clients import operator_tenant
+
+    asked: list[str] = []
+
+    def look(_c, _cur, sql, *_):
+        if "FROM role_judgements" in sql:
+            asked.append(sql)
+
+    event.listen(db.engine, "before_cursor_execute", look)
+    try:
+        with J.one_step():
+            assert "A15" not in J.withheld(db) and "A15" not in J.withheld(db) and len(asked) == 1
+        with admin_engine.begin() as c:  # as if another program recorded it
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            c.execute(text("INSERT INTO role_judgements (judgement_id, tenant_id, role_id, example_sha256, good_is_right, bad_is_wrong, verdict, finding,"
+                           " person_name, evidence_ref, independent, recorded_by) VALUES (gen_random_uuid(), :t, 'A15', :s, false, true, 'with_changes',"
+                           " 'made up for this test', 'Test Person', 'a note', true, 'x')"), {"t": operator_tenant(), "s": X.digest("A15")})
+        with J.one_step():
+            assert "A15" in J.withheld(db) and len(asked) == 2
+        assert "A15" in J.withheld(db) and "A15" in J.withheld(db) and len(asked) == 4  # outside a step nothing is kept
+    finally:
+        event.remove(db.engine, "before_cursor_execute", look)
+        with admin_engine.begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            c.execute(text("DELETE FROM role_judgements WHERE person_name = 'Test Person'"))

@@ -18,6 +18,8 @@ RLS_EXEMPT = {
     "alembic_version": ("migration bookkeeping (schema revision only); no tenant data", set()),
     "kill_switches": ("operator-wide fail-closed switches (global/tenant/brand/provider/platform/worker); the app may only "
                       "READ them, changes are owner/operator actions", {"SELECT"}),
+    # Mission 45 (0112): when this database was made or put back; no client data. Read only through restore_state().
+    "restore_marks": ("marks of the database itself (made here, or put back from a backup)", set()),
 }
 # Reviewed policies that legitimately do not use the tenant predicate (0013 identity). Value: (cmd, roles that the
 # policy applies to, a fragment that must be in USING). Anything else without the tenant predicate fails.
