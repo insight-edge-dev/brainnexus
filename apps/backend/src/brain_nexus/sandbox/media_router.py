@@ -53,6 +53,7 @@ from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxSer
 from brain_nexus.media import asset_roles, asset_scope  # Mission 43, 45
 from brain_nexus.media.voice_direction import Direction
 from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
+from brain_nexus.media.library import still_stored  # Mission 45
 from brain_nexus.media import rights_records  # Mission 42
 from brain_nexus.media import s3_store  # Batch 8 lane C
 from brain_nexus.media import artifacts as media_artifacts  # Mission 41 lane B: authorized reads
@@ -854,7 +855,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             reader_for=lambda pid: readers[pid][0] if pid in readers else None,
             ingest=lambda job, got: pv.reconcile_ingest(ctx, job["provider_id"],
                                                         ingest_readers.get(job["provider_id"]))(job, got),
-            consent_check=vjobs.consent_checker(pv.load_consents_safe("heygen", None)), actor_id=p.actor_id)
+            consent_check=vjobs.consent_checker(pv.consents_for(svc.db, p.scope.tenant_id, b, "heygen")), actor_id=p.actor_id)
         return presenter_words(p, {**out, "provider_reads": "ENABLED" if readers else "DISABLED"})
 
     @r.get("/video/presenter/jobs/{job_id}", response_model=PM.PresenterJobDetail)
@@ -968,9 +969,15 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(404, "NOT_FOUND", "asset is not registered in this brand")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:  # Mission 42: the human rights decisions as they stand now
             eff = rights_records.effective(conn, p.scope.tenant_id, b, sha)
+        purge = "PURGED_BY_OPERATOR" if a["state"] == "PURGED" else "OWNER_OPERATION_PENDING"
+        if a["state"] == "PURGED" and not a["storage_object"]:  # called purged only when the file is gone
+            try:
+                purge = "FILE_STILL_STORED" if still_stored(store(), p.scope.tenant_id, b, sha) else purge
+            except SandboxError:
+                purge = "STORAGE_NOT_CHECKED"
         return {"asset": a, "history": registry().history(p.scope.tenant_id, b, sha),
                 "publish": media_lifecycle.publish_eligibility(a, rights=eff),
-                "physical_purge": "PURGED_BY_OPERATOR" if a["state"] == "PURGED" else "OWNER_OPERATION_PENDING",
+                "physical_purge": purge,
                 "synthetic": True}
 
     @r.get("/lifecycle", response_model=M.LifecycleListResponse)

@@ -10,6 +10,8 @@ and the case is reported at read time as ``AUTHOR_UNKNOWN`` (owner decision pend
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from dataclasses import replace
 from typing import Any
 
 SELF_APPROVAL = "SELF_APPROVAL"
@@ -39,6 +41,32 @@ def is_same_person(conn: Any, tenant_id: str, p: Any, *others: str | None) -> bo
     return any(human_key(conn, tenant_id, o) == me for o in ids)
 
 
+def own_accounts(conn: Any, tenant_id: str, p: Any, others: Iterable[str | None]) -> frozenset[str]:
+    """Which of ``others`` are this person: ``is_same_person`` for a whole page with one question to the database."""
+    from sqlalchemy import text
+
+    ids = {o for o in others if o}
+    if not ids:
+        return frozenset()
+    users = {a: str(u) for a, u in conn.execute(text(
+        "SELECT DISTINCT ON (actor_id) actor_id, user_id FROM tenant_memberships WHERE tenant_id=:t AND actor_id = ANY(:i)"
+        " ORDER BY actor_id, created_at"), {"t": tenant_id, "i": sorted(ids | {p.actor_id})}) if u}
+    me = getattr(p, "user_id", None) or users.get(p.actor_id)
+    return frozenset(o for o in ids if o == p.actor_id or (me is not None and users.get(o) == str(me)))
+
+
+def signed_in(db: Any, p: Any) -> Any:
+    """The same person with the sign-in their own team list knows, when the session does not name it: an account of the platform
+    is not in the list of the client it decides about, so a comparison there would not find it."""
+    from brain_nexus.core.approval_decision import human_key
+
+    if getattr(p, "user_id", None):
+        return p
+    with db.scoped(p.scope.tenant_id) as conn:
+        key = human_key(conn, p.scope.tenant_id, p.actor_id) or ""
+    return replace(p, user_id=key.removeprefix("user:")) if key.startswith("user:") else p
+
+
 def separation_state(author_id: str | None, approver_id: str | None) -> str:
     """Read-time view of a stored approval row."""
     if not author_id:
@@ -49,4 +77,4 @@ def separation_state(author_id: str | None, approver_id: str | None) -> str:
 
 
 __all__ = ["SELF_APPROVAL", "SELF_APPROVAL_MESSAGE", "SOD_OK", "SOD_VIOLATED_LEGACY", "SOD_AUTHOR_UNKNOWN",
-           "is_same_person", "is_self_decision", "separation_state"]
+           "is_same_person", "is_self_decision", "own_accounts", "separation_state", "signed_in"]

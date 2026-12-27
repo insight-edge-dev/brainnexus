@@ -8,7 +8,8 @@ from and into, its retention state, legal hold and use by content, and the uploa
 * A size that nothing recorded is ``None`` ("not reported"), never zero.
 * ``reconcile_working`` compares records with the files on local storage. It repairs nothing by itself.
 * ``purge_local`` physically removes ONE local file: only after ``PURGE_PENDING``, only by a person, never while a legal
-  hold exists. A managed (Cloudinary) object is removed only by the operator command (``cloudinary_ops.purge``).
+  hold exists. The record is written first, the file goes second: when it cannot be removed (somebody has it open), the call
+  says so, ``still_stored`` finds it, and the same call removes it later. A managed (Cloudinary) object is removed only by the operator command (``cloudinary_ops.purge``).
 """
 
 from __future__ import annotations
@@ -40,6 +41,11 @@ _MANAGED = "x.storage_object IS NOT NULL"
 
 def _tier(a: dict[str, Any]) -> str:
     return "MANAGED" if a["storage_object"] else "WORKING"
+
+
+def still_stored(store: Any, tenant: str, brand: str, sha: str) -> bool:
+    """A working file whose record says "purged" and which is still there: its removal is not finished."""
+    return bool(getattr(store, "working", store).left(tenant, brand, sha))
 
 
 class MediaLibrary:
@@ -332,11 +338,20 @@ class MediaLibrary:
                                                         "command (./dev.sh cloudinary purge)")
         if a["on_hold"]:
             raise LifecycleError(409, "LEGAL_HOLD", "the asset is on legal hold")
-        if a["state"] != "PURGE_PENDING":
+        if a["state"] == "PURGED" and still_stored(store, tenant, brand, sha):
+            out = a  # recorded before, but the file could not be removed then: only the file is left to do
+        elif a["state"] != "PURGE_PENDING":
             raise LifecycleError(409, "ILLEGAL_TRANSITION", f"purge needs PURGE_PENDING (state {a['state']})")
-        # the event first: the guard decides under its lock, so a hold placed meanwhile keeps the file
-        out = self.registry.record_purged(tenant, brand, sha, actor_id=actor_id, reason=reason)
-        getattr(store, "working", store).delete(tenant, brand, sha)
+        else:
+            # the event first: the guard decides under its lock, so a hold placed meanwhile keeps the file
+            out = self.registry.record_purged(tenant, brand, sha, actor_id=actor_id, reason=reason)
+        try:
+            getattr(store, "working", store).delete(tenant, brand, sha)
+        except OSError:
+            pass  # what counts is whether it is gone
+        if still_stored(store, tenant, brand, sha):
+            raise LifecycleError(503, "FILE_NOT_REMOVED", "The file could not be removed; another program may have it open. It is still stored, and nobody"
+                                                          " can open it here any more. Remove it again in a moment.")
         return out
 
 
@@ -381,4 +396,4 @@ def store_health(build: Any, tenant: str) -> dict[str, Any]:
     return out
 
 
-__all__ = ["KINDS", "SORTS", "AssetNotFound", "MediaLibrary", "store_health"]
+__all__ = ["KINDS", "SORTS", "AssetNotFound", "MediaLibrary", "still_stored", "store_health"]

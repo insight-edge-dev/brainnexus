@@ -3,6 +3,7 @@
  * knowledge of one client. What a person may do comes with every answer (`may_feed`, `may`), the backend decides.
  */
 import type {
+  AiUseDecision, AiUseDecisionIn, AiUseOverview, AiUseSource,
   CompetitorBook,
   GuideIn, GuideProposal,
   LibraryConsequence,
@@ -37,6 +38,8 @@ export function libraryApi(owner: Owner) {
   return {
     list: (f: Record<string, string | number | null | undefined>) => sandboxGet<LibraryEntries>(`${base}${qs(f)}`),
     feed: (body: LibraryFeedIn, key: string) => sandboxPost<LibraryFed>(base, body, key),
+    aiUse: (state: AiUseSource["ai_use"]) => sandboxGet<AiUseOverview>(`${base}/ai-use${qs({ state })}`),
+    decideAiUse: (body: AiUseDecisionIn, key: string) => sandboxPost<AiUseDecision>(`${base}/ai-use`, body, key),
     guides: () => sandboxGet<SubjectGuides>(`${base}/guides`),
     guideProposal: (id: string) => sandboxGet<GuideProposal>(at(id, "/guide-proposal")),
     saveGuide: (body: GuideIn, key: string) => sandboxPost<LibraryFed>(`${base}/guides`, body, key),
@@ -135,6 +138,17 @@ export const BASIS_TEXT: Record<LibraryEntry["permission_basis"], string> = {
   open_license: "It has an open licence",
   public_api_terms: "The terms of a public service allow it",
 };
+
+/** May AI read it: the word, the tone and what it means. */
+export const AI_USE_TEXT: Record<AiUseSource["ai_use"], [string, Tone, string]> = {
+  unknown: ["Not decided", "warn", "AI does not read it until somebody says so."],
+  allowed: ["AI may read it", "ok", "AI may read it."],
+  refused: ["AI may not read it", "", "AI does not read it. People still see it."],
+};
+export interface AiUseAnswer { answer: "" | "allowed" | "refused"; note: string }
+export const NO_AI_ANSWER: AiUseAnswer = { answer: "", note: "" };
+/** What a form sends. An open question is not sent at all: the backend keeps it as not decided. */
+export const aiUseBody = (v: AiUseAnswer): { ai_use?: "allowed" | "refused"; ai_use_note?: string } => (v.answer ? { ai_use: v.answer, ...(v.note.trim() ? { ai_use_note: v.note.trim() } : {}) } : {});
 export const basesFor = (owner: Owner) => (Object.keys(BASIS_TEXT) as LibraryEntry["permission_basis"][]).filter((b) => owner !== null || b !== "client_supplied");
 
 export const extensionOf = (name: string) => (name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "");
