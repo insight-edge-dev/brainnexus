@@ -5,7 +5,7 @@
  * draft when it is given, so the page can be left at any time and goes on where it was. Used on /onboarding and in the
  * workspace under Properties.
  */
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import type { ClientLaunch, PropertyIn } from "../../contracts/generated";
 import { brandIdOf, launchApi } from "../../lib/launch-client";
 import type { ApiMode } from "../../lib/mode";
@@ -22,10 +22,12 @@ import { PropertyBadge, PropertySteps } from "./PropertySteps";
 import { ExportButton } from "./ExportButton";
 
 /** Give it the client as `key`: what is open belongs to one client. */
-export function LaunchBoard({ mode, scope, withForm = false }: { mode: ApiMode; scope: WorkspaceScope; withForm?: boolean }) {
+export function LaunchBoard({ mode, scope, withForm = false, accessChanges = 0 }: { mode: ApiMode; scope: WorkspaceScope; withForm?: boolean; accessChanges?: number }) {
   const tid = scope.tenantId as string;
   const load = useCallback(() => launchApi.launch(tid), [tid]);
   const got = useSandbox<ClientLaunch>(mode, load);
+  const { refresh } = got;
+  useEffect(() => { if (accessChanges) refresh(); }, [accessChanges, refresh]); // somebody's access can close an open point
   const [picked, setPicked] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null); // "brand", or the brand a property is added to
   const [archived, setArchived] = useState(false);
@@ -105,7 +107,7 @@ export function LaunchBoard({ mode, scope, withForm = false }: { mode: ApiMode; 
           <ActionStatus a={a} testId="launch" />
         </div>
       </section>
-      {current ? <PropertySteps key={current} mode={mode} tid={tid} propertyId={current} tenantParam={scope.tenantParam} actorId={scope.actorId} onChanged={got.refresh} /> : props.length ? <p className="muted" data-testid="pick-one">Choose a property above to see or change it.</p> : null}
+      {current ? <PropertySteps key={current} mode={mode} tid={tid} propertyId={current} tenantParam={scope.tenantParam} actorId={scope.actorId} accessChanges={accessChanges} onChanged={got.refresh} /> : props.length ? <p className="muted" data-testid="pick-one">Choose a property above to see or change it.</p> : null}
       {withForm && scope.brandId ? (
         <section className="card card-pad stack" aria-labelledby="form-h">
           <h2 id="form-h">Or answer one form and have it checked</h2>

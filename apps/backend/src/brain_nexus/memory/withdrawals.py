@@ -16,6 +16,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.core import ai_use
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import (
     ClientError,
@@ -25,7 +26,7 @@ from brain_nexus.core.clients import (
     require_platform_admin,
     row,
 )
-from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, own_accounts
 from brain_nexus.core.taxonomy import audit_both, audit_event, uuid_or_422
 from brain_nexus.memory import revocation
 
@@ -65,6 +66,22 @@ def hold_item(conn: Connection, settings: Any, *, level: str, item_id: str, tena
             held += n
     claim(conn, tenant, platform=level == "shared")
     return entries, held
+
+
+def take_back_copies(conn: Connection, settings: Any, *, tenant: str, item_ids: Iterable[str]) -> list[dict[str, Any]]:
+    """A client withdrew or deleted texts it had shared: their anonymised copies end for every client, with the pieces made from them. Other
+    clients read these records, so they name neither the client nor its person or reason. Returns the ledger entries."""
+    entries: list[dict[str, Any]] = []
+    op, why = operator_tenant(), "the client that shared this text took it back"
+    for copy in [x for i in item_ids for x in ai_use.copies_of(conn, tenant, "item_id", i)]:
+        claim(conn, op, platform=True)
+        if conn.execute(text("UPDATE shared_knowledge_items SET status = 'revoked', revoked_by = :a, revoked_at = now(), revoke_reason = :r WHERE"
+                             " item_id = :i AND status <> 'revoked' RETURNING item_id"), {"a": ai_use.CLIENT_SAID, "r": why, "i": copy}).first():
+            audit_event(conn, settings, tenant=op, actor=ai_use.CLIENT_SAID, event_type="platform.knowledge.shared_revoked", ref=copy,
+                        detail={"item_id": copy, "reason": why})
+            entries += hold_item(conn, settings, level="shared", item_id=copy, tenant=op, actor_id=ai_use.CLIENT_SAID, reason=why)[0]
+        claim(conn, tenant)
+    return entries
 
 
 def hold_grant(conn: Connection, settings: Any, *, tenant: str, brand: str, grant_id: str, actor_id: str,
@@ -149,6 +166,7 @@ def listing(db: Any, p: Principal, brand_id: str, *, limit: int = 100) -> list[d
             " r.reviewer_id AS released_by, r.created_at AS released_at FROM revocation_tombstones t"
             " LEFT JOIN revocation_reinstatements r ON r.tombstone_id = t.tombstone_id WHERE t.brand_id = :b"
             " ORDER BY t.created_at DESC, t.tombstone_id LIMIT :n"), {"b": brand_id, "n": max(1, min(limit, 200))}).mappings()]
+        mine = own_accounts(conn, p.scope.tenant_id, p, {r["actor_id"] for r in rows})
         for r in rows:
             q = _NAME.get(r["subject_kind"])
             r["title"] = conn.execute(text(q), {"b": brand_id, "s": r["subject_id"]} if ":b" in q
@@ -164,7 +182,7 @@ def listing(db: Any, p: Principal, brand_id: str, *, limit: int = 100) -> list[d
                 {"i": r["tombstone_id"]}).scalar_one()
             r["can_release"] = (r["released_by"] is None and r["subject_kind"] in revocation.REINSTATABLE - {"claim_challenge"}
                                 and not r["subject_id"].startswith(revocation.RIGHT)
-                                and p.human and "brand_editor" in p.roles and r["actor_id"] != p.actor_id)
+                                and p.human and "brand_editor" in p.roles and r["actor_id"] not in mine)
     return rows
 
 
@@ -182,4 +200,4 @@ def not_a_doubt(db: Any, p: Principal, brand_id: str, tombstone_id: Any) -> None
             raise ClientError(409, "ANSWER_THE_CLAIM", "somebody doubts this claim; answer it on the page of the claims")
 
 
-__all__ = ["EVENTS", "hold_grant", "hold_item", "listing", "not_a_doubt", "publish", "restore_item"]
+__all__ = ["EVENTS", "hold_grant", "hold_item", "listing", "not_a_doubt", "publish", "restore_item", "take_back_copies"]

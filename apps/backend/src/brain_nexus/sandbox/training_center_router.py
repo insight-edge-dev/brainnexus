@@ -34,6 +34,7 @@ class CenterDocuments(_Out):
     not_ready: int
     to_approve: int
     failed: int
+    ai_undecided: int  # in use, but nobody said yet whether AI may read it: AI does not
     changed_at: str | None
 
 
