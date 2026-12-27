@@ -138,8 +138,9 @@ class ReferencesOut(BaseModel):
 
 def build_creative_references_router(svc: Any) -> APIRouter:
     from brain_nexus.core.clients import BRAND_REQUIRED
-    from brain_nexus.media import artifacts, media_jobs
+    from brain_nexus.media import artifacts, asset_scope, media_jobs
     from brain_nexus.media.inspect import inspect_bytes
+    from brain_nexus.media.lifecycle import MediaAssetRegistry
     from brain_nexus.media.store import AssetCorrupted, AssetNotFound, MediaStoreError
     from brain_nexus.sandbox.media_router import WRITE_ROLES as MEDIA_WRITE_ROLES
     from brain_nexus.sandbox.multiclient_router import STANDARD_ERRORS
@@ -264,6 +265,9 @@ def build_creative_references_router(svc: Any) -> APIRouter:
                 raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", "no place to store files is set up")
             rec = st.put(t, b, png, Provenance(source="manual_upload", recorded_by=p.actor_id), label="brand logo")
             media_jobs.register_outputs(svc.db, st, t, b, [rec.sha256], actor_id=p.actor_id, actor_human=True, roles={rec.sha256: "logo"})
+            own = MediaAssetRegistry(svc.db).get(t, b, rec.sha256)
+            with svc.db.scoped(t, b) as conn:  # the logo is the brand's, on every page and channel
+                asset_scope.name(conn, t, b, own["asset_id"], None, by=p.actor_id)  # type: ignore[index]
         except (MediaStoreError, ValueError) as e:
             raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", "the logo could not be stored") from e
         row = call(refs.add, t, b, kind="logo", variant=variant, title={"any": "Logo", "on_dark": "Logo for dark pages", "on_light": "Logo for light pages"}[variant],

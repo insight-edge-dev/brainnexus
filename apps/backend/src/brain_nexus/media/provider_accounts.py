@@ -37,6 +37,7 @@ from brain_nexus.media import voice_ends as ve
 ENV = "BN_PROVIDER_ACCOUNTS"
 MAX_AGE = timedelta(days=7)
 UNPAID = frozenset({"free", "trial"})
+NO_PICTURES = frozenset({"free", "trial", "starter", "creator"})  # ElevenLabs makes pictures and clips from the Pro plan on
 NOT_IN_FORCE = frozenset({"free", "free_disabled", "trialing", "incomplete", "past_due"})
 _ID = r"^[A-Za-z0-9_-]{1,128}$"
 
@@ -306,6 +307,13 @@ def warnings(facts: AccountFacts | None, voice_ids: Sequence[str]) -> list[str]:
     """Voices of a plan that are going to end: said before anybody pays, no reason to refuse yet."""
     rows = {v.voice_id: v for v in (facts.elevenlabs.voices.values() if facts and facts.elevenlabs else ())}
     return [f"{rows[x].name or x}: {end.note}" for x in dict.fromkeys(voice_ids) if x in rows and (end := end_of(rows[x], facts))]
+
+
+def too_small_for_pictures(facts: AccountFacts | None) -> tuple[str, str, str] | None:
+    """Pictures and clips of ElevenLabs need a higher plan than speech; a plan nobody read is named by ``problems``."""
+    plan = facts.elevenlabs.plan if facts and facts.elevenlabs else None
+    return ("PLAN_WITHOUT_PICTURES", "elevenlabs", f"pictures and clips by ElevenLabs need its Pro plan or a higher one; this account is on {plan!r}"
+            ) if plan in NO_PICTURES else None
 
 
 def problems(facts: AccountFacts | None, providers: Sequence[str], *, voice_ids: Sequence[str] = (),

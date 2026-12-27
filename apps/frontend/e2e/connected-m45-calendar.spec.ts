@@ -48,7 +48,7 @@ async function calendar(page: Page, query = `?day=${DAY}`, ctx: Parameters<typeo
       const near = q.get("slot_local") === "09:45" && q.get("planned_date") === DAY;
       return { body: { channel_id: q.get("channel_id"), timezone: q.get("timezone") ?? "UTC", scheduled_at_utc: `${q.get("planned_date")}T${q.get("slot_local")}:00.000Z`, notes: [], past: false, min_gap_minutes: 60, taken: false, conflicts: near ? [{ entry_id: "fx-b", topic: "Topic fx-b", planned_date: DAY, slot_local: "09:30", timezone: "UTC", minutes: 15 }] : [] } };
     }
-    if (c.path === "calendar/config") return { body: { items: [channel("fx-wa", "whatsapp"), channel("fx-yt", "youtube")], synthetic: true } };
+    if (c.path === "calendar/config") return { body: { items: [{ ...channel("fx-wa", "whatsapp"), label: "Fixture WhatsApp channel with a long name" }, channel("fx-yt", "youtube")], synthetic: true } };
     const e = ENTRIES.find((x) => c.path === `calendar/entries/${x.entry_id}`);
     return e ? { body: { entry: e, events: [], schedules: [], synthetic: true } } : { body: { items: [], next_cursor: null, synthetic: true } };
   });
@@ -61,6 +61,8 @@ const topics = (page: Page) => page.getByTestId("calendar-entry").allTextContent
 test("week, month and list show the same stored entries, and a reload keeps what was chosen", async ({ page }) => {
   await calendar(page);
   await expect(page.getByTestId("calendar-entry")).toHaveCount(4);
+  for (const name of await page.getByTestId("calendar-channel-row").locator("th").all())
+    expect(await name.evaluate((th) => th.firstElementChild!.getBoundingClientRect().right <= th.getBoundingClientRect().right)).toBe(true); // it does not run into the first day
   await page.getByTestId("calendar-list-tab").click();
   await expect(page.getByTestId("calendar-list").getByTestId("calendar-entry")).toHaveCount(5);
   await page.getByTestId("calendar-filter-show").selectOption("out");
@@ -145,7 +147,20 @@ test("quiet hours: saved with the posting times of the channel, shown, and a ref
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(table).toContainText("22:00–07:00");
   await expect(page.getByTestId("config-quiet-from")).toHaveCount(0);
-  expect(log.calls.filter((c) => c.path === "calendar/config/fx-wa").at(-1)?.body).toMatchObject({ quiet_from: "22:00", quiet_to: "07:00", min_gap_minutes: 60 });
+  const sent = () => log.calls.filter((c) => c.path === "calendar/config/fx-wa").at(-1)?.body;
+  expect(sent()).toMatchObject({ quiet_from: "22:00", quiet_to: "07:00", min_gap_minutes: 60 });
+  // another change keeps them; emptying both fields is sent as empty, not left out
+  await table.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Posts per week (0–21)").fill("4");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByTestId("config-quiet-from")).toHaveCount(0);
+  expect(sent()).toMatchObject({ posts_per_week: 4, quiet_from: "22:00", quiet_to: "07:00" });
+  await table.getByRole("button", { name: "Edit" }).click();
+  await page.getByTestId("config-quiet-from").fill("");
+  await page.getByTestId("config-quiet-to").fill("");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(table).toContainText("none");
+  expect(sent()).toMatchObject({ quiet_from: null, quiet_to: null });
 });
 
 test("publications: one whose approval ended says what a person has to do and leads to the piece", async ({ page }) => {
@@ -257,6 +272,36 @@ test("every view fits every width, and works with the keyboard", async ({ page }
   await expect(page.getByTestId("calendar-detail")).toBeVisible();
   await page.getByTestId("move-button").click();
   if (SHOTS) await page.getByTestId("calendar-detail").screenshot({ path: `${SHOTS}/calendar-detail-390.png` });
+});
+
+test("on a phone the week comes first and the parts below it are one line each until they are opened", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await calendar(page);
+  await expect(page.getByTestId("calendar-grid")).toBeVisible();
+  const parts = [["fold-plan", "calendar-plan"], ["fold-add", "calendar-add-entry"], ["fold-frequency", "calendar-config"], ["fold-limits", "format-limits"]] as const;
+  for (const [, inside] of parts) await expect(page.getByTestId(inside)).toBeHidden();
+  const height = () => page.evaluate(() => document.documentElement.scrollHeight);
+  const closed = await height();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/calendar-folded-390.png`, fullPage: true });
+  await usable(page, "calendar on a phone, folded");
+  for (const [fold, inside] of parts) {
+    await page.getByTestId(fold).locator("> summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId(inside)).toBeVisible();
+  }
+  expect(await height()).toBeGreaterThan(closed * 1.4);
+  // what was opened and typed is still there when the phone is turned, and on a wide screen nothing is folded
+  await page.getByTestId("calendar-add-entry").getByLabel("Topic").fill("A topic I am writing");
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId("calendar-add-entry").getByLabel("Topic")).toHaveValue("A topic I am writing");
+  await expect(page.getByTestId("calendar-add-entry")).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  for (const [fold, inside] of parts) {
+    await expect(page.getByTestId(inside)).toBeVisible();
+    await expect(page.getByTestId(fold).locator("> summary")).toBeHidden();
+  }
 });
 
 test("a piece that needs a person again stands under what needs attention, never under scheduled", () => {

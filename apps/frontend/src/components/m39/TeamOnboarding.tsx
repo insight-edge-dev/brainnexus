@@ -38,19 +38,19 @@ export function parseAccountIds(v: string): { ids: string[] | null; error: strin
     .filter(Boolean);
   if (!parts.length) return { ids: null, error: null };
   const bad = parts.find((x) => !ACCOUNT_ID.test(x));
-  if (bad) return { ids: null, error: `Account scope: "${bad}" is not an account id` };
-  if (parts.length > 50) return { ids: null, error: "Account scope: at most 50 accounts" };
+  if (bad) return { ids: null, error: `Accounts: "${bad}" is not the ID of an account` };
+  if (parts.length > 50) return { ids: null, error: "Accounts: at most 50" };
   return { ids: [...new Set(parts)], error: null };
 }
 
 export function invitationErrors(v: { actor: string; name: string; roles: string[]; brand: string; email: string; subject: string; ttl: string; accounts: string }): string[] {
   const e: string[] = [];
-  if (!SAFE_ACTOR.test(v.actor.trim())) e.push("Actor id: 3–128 letters, digits or . _ : @ -");
-  if (!v.name.trim()) e.push("Display name: required");
+  if (!SAFE_ACTOR.test(v.actor.trim())) e.push("User ID: 3 to 128 letters, digits or . _ : @ -");
+  if (!v.name.trim()) e.push("Name: write how the person is called");
   if (v.roles.length === 0) e.push("Roles: choose at least one");
   if (v.roles.includes("tenant_admin") && v.brand) e.push("An administrator is there for the whole client: choose All brands");
-  if (v.email.trim() && !EMAIL.test(v.email.trim())) e.push("Email: not an email address");
-  if (!v.email.trim() && !v.subject.trim()) e.push("Identity: give the invitee's verified email or their identity-provider subject");
+  if (v.email.trim() && !EMAIL.test(v.email.trim())) e.push("Email: this is not an email address");
+  if (!v.email.trim() && !v.subject.trim()) e.push("Identity: write the email address the person signs in with");
   if (v.ttl.trim()) {
     const n = Number(v.ttl);
     if (!Number.isInteger(n) || n < TTL_MIN_H || n > TTL_MAX_H) e.push(`Expiry: a whole number of hours from ${TTL_MIN_H} to ${TTL_MAX_H}`);
@@ -76,7 +76,7 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
       <div className="card-head">
         <div>
           <h2 id="inv-h">Invitations</h2>
-          <p>Single-use links bound to the invitee&apos;s identity. The person signs in with the identity provider; nothing grants access before that.</p>
+          <p>A link works once and only for the invited person. Nobody has access before signing in with it.</p>
         </div>
         <div className="field" style={{ minWidth: 160 }}>
           <label htmlFor={sid}>Status</label>
@@ -95,7 +95,7 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
         <SectionState state={list.state} retry={list.retry} what="Invitations" contract="GET /sandbox/v1/clients/{tenant_id}/invitations" testId="inv-state">
           {(d) =>
             d.items.length === 0 ? (
-              <EmptyState title="No invitations reported" testId="inv-empty" />
+              <EmptyState title={status ? "No invitation with this status" : "No invitation yet"} testId="inv-empty" />
             ) : (
               <div className="table-wrap">
                 <table data-testid="inv-table">
@@ -116,7 +116,7 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
                         <td>
                           <div className="cell-title">{i.display_name}</div>
                           <div className="cell-sub">
-                            <code>{i.actor_id}</code> · {i.email_normalized ?? (i.subject_binding ? "subject-bound" : "no identity binding")}
+                            <code>{i.actor_id}</code> · {i.email_normalized ?? (i.subject_binding ? "bound to an ID of the sign-in service" : "not bound to a person")}
                           </div>
                         </td>
                         <td className="small">
@@ -281,24 +281,26 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
       <h3 id={`${id}-h`}>Invite a person</h3>
       <div className="form-grid">
         <div className="field">
-          <label htmlFor={`${id}-a`}>Actor id</label>
-          <input id={`${id}-a`} className="input" data-testid="inv-actor" value={actor} maxLength={128} onChange={(e) => setActor(e.target.value)} />
+          <label htmlFor={`${id}-a`}>User ID</label>
+          <input id={`${id}-a`} className="input" data-testid="inv-actor" value={actor} maxLength={128} onChange={(e) => setActor(e.target.value)} aria-describedby={`${id}-a-h`} />
+          <span id={`${id}-a-h`} className="field-hint">You choose it, for example asha.verma. Records keep it, so it stays the same.</span>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-n`}>Display name</label>
+          <label htmlFor={`${id}-n`}>Name</label>
           <input id={`${id}-n`} className="input" data-testid="inv-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor={`${id}-e`}>Verified email</label>
+          <label htmlFor={`${id}-e`}>Email the person signs in with</label>
           <input id={`${id}-e`} className="input" type="email" autoComplete="off" data-testid="inv-email" value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} aria-describedby={`${id}-e-h`} />
-          <span id={`${id}-e-h`} className="field-hint">The identity provider must assert this email as verified (exact match, no aliases).</span>
+          <span id={`${id}-e-h`} className="field-hint">It must be exactly the confirmed address of the account they sign in with, not a second address.</span>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-s`}>Identity-provider subject (optional)</label>
-          <input id={`${id}-s`} className="input" autoComplete="off" data-testid="inv-subject" value={subject} maxLength={255} onChange={(e) => setSubject(e.target.value)} />
+          <label htmlFor={`${id}-s`}>ID in the sign-in service (optional)</label>
+          <input id={`${id}-s`} className="input" autoComplete="off" data-testid="inv-subject" value={subject} maxLength={255} onChange={(e) => setSubject(e.target.value)} aria-describedby={`${id}-s-h`} />
+          <span id={`${id}-s-h`} className="field-hint">Only when you know it; the email address is enough.</span>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-b`}>Brand scope</label>
+          <label htmlFor={`${id}-b`}>Brands the person sees</label>
           <select id={`${id}-b`} className="select" data-testid="inv-brand" value={brand} onChange={(e) => setBrand(e.target.value)}>
             <option value="">Every brand of the organization</option>
             <option value={CHOOSE}>None yet: I choose the brands afterwards</option>
@@ -310,12 +312,12 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
           </select>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-x`}>Account scope (optional)</label>
+          <label htmlFor={`${id}-x`}>Only these accounts (optional)</label>
           <input id={`${id}-x`} className="input" data-testid="inv-accounts" value={accounts} placeholder="all accounts" onChange={(e) => setAccounts(e.target.value)} aria-describedby={`${id}-x-h`} />
-          <span id={`${id}-x-h`} className="field-hint">Account ids separated by commas; empty = every account in the scope. It only ever narrows.</span>
+          <span id={`${id}-x-h`} className="field-hint">IDs of accounts, separated by commas. Empty means every account of the brands above.</span>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-t`}>Expires after (hours)</label>
+          <label htmlFor={`${id}-t`}>The link works for (hours)</label>
           <input id={`${id}-t`} className="input" inputMode="numeric" data-testid="inv-ttl" value={ttl} placeholder="72" onChange={(e) => setTtl(e.target.value)} />
         </div>
       </div>
@@ -328,7 +330,7 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
             </label>
           ))}
         </div>
-        <span className="field-hint">Effective roles are the identity provider&apos;s roles AND these; privileged roles need MFA. financial_reviewer signs regulated content.</span>
+        <span className="field-hint">A role counts only when the sign-in service gives it to the person too. Administrators, approvers, billing approvers and financial reviewers need a second factor to sign in. The financial reviewer signs content under financial rules.</span>
       </fieldset>
       {errs.length ? (
         <ul className="muted small" data-testid="inv-errors">
@@ -418,7 +420,7 @@ function MemberEvents({ tid, actorId }: { tid: string; actorId: string }) {
       {(d) =>
         d.items.length === 0 ? (
           <p className="small muted" data-testid="team-events-empty">
-            No lifecycle events reported.
+            Nothing has changed for this person yet.
           </p>
         ) : (
           <ol className="list small" data-testid="team-events">
@@ -442,8 +444,8 @@ function MemberEvents({ tid, actorId }: { tid: string; actorId: string }) {
 export function AccountScopeNote() {
   return (
     <Notice tone="info">
-      Brand and account scope only ever narrow access: an account-scoped member sees and acts only on the listed accounts (publishing accounts and automations); the system
-      re-checks every request.
+      Brands and accounts chosen for a person only take access away: with accounts chosen, the person sees and uses those accounts and automations and no other. Every request is
+      checked again.
     </Notice>
   );
 }

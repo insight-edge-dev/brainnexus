@@ -240,14 +240,16 @@ function Canvas({ nodes, edges, label, selected = null, onSelect, editable = fal
     focus.current = ["running", "retrying", "failed", "held", "waiting_approval"].map((s) => nodes.find((n) => n.state === s)?.id).find(Boolean) ?? nodes[0]?.id;
   });
 
+  const opened = useRef(shape);
   // Fit when the graph itself changes; a poll that only changes states must not move the person's view.
   useEffect(() => {
+    if (shape !== opened.current) opened.current = "";
     const t = window.setTimeout(async () => {
       await flow.fitView({ padding: "4%", maxZoom: 1.1 });
       // too much for one readable screen: start at the step that needs attention; the overview map shows the rest.
-      // Not while editing: every added step would throw the person back to the first one.
+      // In the editor only on opening: an added step must not throw the person back to the first one.
       const first = focus.current;
-      if (!editable && flow.getZoom() < 0.45 && first) void flow.fitView({ nodes: [{ id: first }], minZoom: 0.7, maxZoom: 0.7 });
+      if ((!editable || shape === opened.current) && flow.getZoom() < 0.45 && first) void flow.fitView({ nodes: [{ id: first }], minZoom: 0.7, maxZoom: 0.7 });
     }, 30);
     return () => window.clearTimeout(t);
   }, [flow, shape, size, stored, editable]);

@@ -12,8 +12,7 @@ request. Six (role, capability) handlers in the spec's order:
 | 5 | A65 Lifecycle Manager | O65 | deployment and scaling record |
 | 6 | A45 Systems Operations Agent | C045 (W22 variant) | capacity and stability report |
 
-Rules (deterministic code, never an LLM), from the W22 step gates, the exceptions ("short spike -> queue and
-monitor; quota/RAM exhausted -> backpressure; failed scenario -> refuse production activation") and the
+Rules (deterministic code, never an LLM), from the W22 step gates, the exceptions (short peak, used-up quota, failed test) and the
 BUILD-O61..O65 entries:
 
 * No count-based scaling without evidence: a scaling recommendation needs at least ``MIN_WINDOWS`` valid
@@ -22,7 +21,7 @@ BUILD-O61..O65 entries:
 * Prefer reuse; a role definition is not a running process: a capacity problem is solved with workers of the
   same role, never with a new role; a proposed role that an existing role already covers is a rejected
   duplicate. Unknown capabilities, tools, dependencies or workflows block the proposal (nothing is invented).
-* No secret embedding or privilege escalation: tools outside the allowlist of the reused capabilities' owners
+* No secret inside and no wider rights: tools outside the allowlist of the reused capabilities' owners
   are denied; credentials, production access, wider memory scope or authority above the owners' are refused.
 * The evaluation is independent of the builder and the proposer, works on the immutable candidate hash with
   fixtures only, and refuses (HELD) a candidate with any critical defect.
@@ -70,13 +69,13 @@ SANDBOX_MAX_WORKERS = 16  # sandbox envelope ceiling for any one pool (never rai
 FACTORY_CAPABILITIES = frozenset({"O61", "O62", "O63", "O64", "O65"})
 SECRET_LIKE = re.compile(r"(sk-[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"
                          r"\b(?:password|passwd|api[_-]?key|secret|bearer|token)\s*[:=]\s*\S+)", re.IGNORECASE)
-W22_GATES = ("No count-based scaling without evidence; account quotas honored.",
-             "Prefer reuse; role definitions != running processes.",
-             "No secret embedding or privilege escalation.",
-             "No production credentials, side effects or unsafe publishing.",
-             "Scale-up/down hysteresis; cool-down; hard concurrency and quotas; human approval for new role / "
-             "expanded authority.",
-             "No indefinite worker spawning; no unbounded budget or unconstrained recursive creation.")
+W22_GATES = ("More workers only with measured evidence and within the account quotas.",
+             "Reuse comes first; a role is not a running process.",
+             "No built-in secrets and no additional rights.",
+             "No production access, no outside effects, no unsafe publishing.",
+             "Growing and shrinking wait between steps and stay under fixed limits; a person approves a new role "
+             "or wider authority.",
+             "Workers and budgets have an upper limit, and agents do not create agents endlessly.")
 NOT_A_CLAIM = "Sandbox projection from caller-supplied telemetry: not a production capacity claim."
 
 

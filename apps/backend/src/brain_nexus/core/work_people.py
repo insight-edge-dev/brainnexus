@@ -94,6 +94,8 @@ class Assignments:
             table, col = "guardian_alerts", "alert_id"
         elif kind == "approval":
             table, col = "approvals", "approval_id"
+        elif kind == "task" and ref.startswith("launch:"):  # the whole launch of a property has one person
+            table, col, ref = "properties", "property_id", ref.removeprefix("launch:")
         elif kind == "task":
             table, col = "context_handoffs", "task_id"
         else:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -117,9 +118,13 @@ class BrainStore:
             return self._locked(conn, execution_id)
 
     def record(self, tenant_id: str, brand_id: str, execution_id: str, kind: str, payload: dict, *,
-               step_view: dict | None = None, audit_type: str | None = None, **cols: Any) -> None:
+               step_view: dict | None = None, audit_type: str | None = None,
+               also: Callable[[Connection], dict] | None = None, **cols: Any) -> None:
+        """``also`` runs in the same transaction; what it returns is part of the record."""
         with self.db.scoped(tenant_id, brand_id) as conn:
             row = self._locked(conn, execution_id)
+            if also is not None:
+                payload.update(also(conn))
             self._event(conn, row, kind, payload, **cols)
             if step_view is not None:
                 steps = [s for s in (row["steps"] or []) if s.get("step_id") != step_view["step_id"]]

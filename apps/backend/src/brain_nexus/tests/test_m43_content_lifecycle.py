@@ -122,3 +122,15 @@ def test_an_approved_automated_item_continues_by_itself():
 def test_a_rejection_says_what_the_approver_wrote():
     v, _ = life(16, approval="REJECTED", decision_note="vary the exercise shown")
     assert v["stopped"] == "rejected" and v["reason"].endswith("rejected this version: vary the exercise shown")
+
+
+def test_every_phase_that_has_not_begun_says_what_it_waits_for():
+    v, _ = life(5, "RUNNING", approval=None)
+    waiting = {p["key"]: p["note"] for p in v["phases"] if p["state"] == "not_started"}
+    assert waiting["rendering"] == "waits for the script, the pictures and the voice" and all(waiting.values())
+    v, _ = life(15, approval="PENDING")
+    assert next(p["note"] for p in v["phases"] if p["key"] == "awaiting_approval") == v["required_action"]
+    v, _ = life(5, "FAILED", "the writer failed", run_status="FAILED", exec_status="FAILED")
+    assert {p["note"] for p in v["phases"] if p["state"] == "not_started"} == {"not reached: the piece stopped at Generating"}
+    v = of_request({"state": "CANCELLED", "decision_note": None}, T0, T1)
+    assert v["phases"][1]["note"] == "not reached: the piece stopped at Requested"

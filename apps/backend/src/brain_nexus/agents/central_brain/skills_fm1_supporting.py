@@ -144,10 +144,9 @@ def _overlap(a: str, b: str) -> bool:
 
 
 def competitor_reference_study(rt: StepRuntime, inp: CompetitorStudyInput) -> HandlerResult:
-    """C010: execution "Document angles and formats with source context, not verbatim reuse"; validation "Restrict
-    collection/storage and AI use by platform terms"; A07 failure "Flag inaccessible data; request permitted manual
-    observation; discard content with unclear rights"; acceptance "Every gap tied to evidence and an original proposed
-    angle", "no private competitor analytics inferred"."""
+    """C010: notes angles and formats with their source, copies nothing, and respects the terms of the platform for
+    collecting, storing and AI use. Closed data is reported, unclear rights drop the item. Each gap has evidence and an own
+    new angle; private figures of competitors are not guessed."""
     rt.use_tool("coverage classifier")
     metric = Metric(name="identified original gaps addressed", status="UNAVAILABLE",
                     reason="needs published placements (live publishing OFF); never a fabricated zero")
@@ -271,9 +270,8 @@ def _check_title(title: str, vocab: set[str]) -> tuple[list[str], list[str]]:
 
 
 def title_packaging(rt: StepRuntime, inp: TitlePackagingInput) -> HandlerResult:
-    """C055: execution "Draft accurate concise title; select native metadata"; validation "Verify no misleading
-    outcome, keyword stuffing or fake urgency"; metric "Impression CTR and query discovery as exposed" (UNAVAILABLE:
-    no native analytics is authorized). A30 authority: L1 propose; a controlled publication change needs approval."""
+    """C055: a short, true title and fitting metadata, without false promises, stuffing or pressure. The figures of the
+    platform are UNAVAILABLE (no native analytics is authorized). Proposal only: a change to published work needs approval."""
     rt.use_tool("metadata experiments")
     vocab = _tokens(inp.topic) | {t for p in inp.candidate_phrases for t in _tokens(p)} | TEMPLATE_WORDS
     drafts: list[tuple[str, str]] = [(t.strip(), "candidate") for t in inp.candidate_titles if t.strip()]
@@ -358,11 +356,9 @@ def _series(titles: tuple[str, ...]) -> list[SeriesCandidate]:
 
 def _channel_promise(cap: Literal["C061", "C095"], tool: str):
     def handler(rt: StepRuntime, inp: ChannelPromiseInput) -> HandlerResult:
-        """C095 execution "Set clear value proposition, schedule promise and eligible profile metadata", validation
-        "Check directory/search eligibility, ownership and current feature support"; C061 execution "Organize channel
-        layout, description, eligible links, series naming", validation "Check branding, transparent affiliations,
-        channel eligibility". A31 acceptance "Every growth action has user benefit and permission"; authority
-        "no unsolicited outreach or deceptive engagement". Proposal only: nothing is applied to a channel."""
+        """C095: what the channel offers, how often it posts, and its profile, after a check of directory, owner and
+        features. C061: order, description, links and names of the channel, with honest branding and open affiliations.
+        Growth must help the reader and be permitted. Proposal only: nothing is applied to a channel."""
         rt.use_tool(tool)
         findings: list[Finding] = []
         for text in tuple(inp.candidate_copy) + tuple(inp.brand_guidelines or ()):

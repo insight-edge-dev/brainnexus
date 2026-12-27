@@ -27,6 +27,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.core import step_leases
 from brain_nexus.core.contracts import format_utc
 
 VERSION = "0.1.0-proposed"
@@ -54,7 +55,7 @@ SOURCES: dict[str, dict[str, str]] = {
         "target_properties": "brain_executions.property_id, else properties of the brand",
         "constraints": "the opportunity's risk and the dossier's claim status and next action"},
     "K05": {
-        "opportunity_id": "the calendar entry of the asset's run", "property_id": "brain_executions.property_id, approvals.property_id",
+        "opportunity_id": "the calendar entry of the asset's run", "property_id": "media_asset_scopes.property_id, else brain_executions and approvals",
         "platform_account_id": "publication_jobs.account_id", "context_version": "brain_executions.plan.context_version",
         "variant_id": "provider_request_links.brief_id", "component_ids": "provider_request_links of the same run",
         "artifact_refs": "media_assets.storage_key, media_storage_objects", "approval_refs": "approvals.asset_sha256",
@@ -438,8 +439,9 @@ def _k05(q: Ask) -> Iterator[Record]:
         no_run = "the file is not tied to a production run"
         r.put("opportunity_id", _opportunity(q, _entry_of(q, run_id)), "the piece did not start from a recorded opportunity"
               if run else no_run)
-        r.put("property_id", (run or {}).get("property_id") or next((x["property_id"] for x in apps if x["property_id"]), None),
-              "the file belongs to the whole brand" if run or apps else no_run)
+        own = _one(q.c, "SELECT property_id FROM media_asset_scopes WHERE asset_id = CAST(:i AS uuid) ORDER BY seq DESC", i=a["asset_id"])
+        r.put("property_id", own["property_id"] if own else (run or {}).get("property_id") or next((x["property_id"] for x in apps if x["property_id"]), None),
+              "the file belongs to the whole brand" if own or run or apps else no_run)
         r.put("platform_account_id", (pub or {}).get("account_id"), "nothing was prepared for an account with this file")
         r.put("context_version", ((run or {}).get("plan") or {}).get("context_version"), no_run if not run else
               "the run has no pinned context")
@@ -486,7 +488,7 @@ def _k06(q: Ask) -> Iterator[Record]:
         plan = run["plan"] or {}
         done = {s["step_id"]: s for s in run["steps"] or []}
         log = _all(q.c, "SELECT step_id, kind, payload, created_at FROM brain_execution_events WHERE execution_id = CAST(:e AS uuid)"
-                        " AND kind IN ('step_started', 'step_leased') ORDER BY seq", e=run["execution_id"])
+                        " AND kind IN ('step_started', 'step_leased', 'step') ORDER BY seq", e=run["execution_id"])
         began = {e["step_id"]: e for e in log if e["kind"] == "step_started"}  # the last one of each step
         taken = {e["step_id"]: e for e in log if e["kind"] == "step_leased"}
         entry = _entry_of(q, run["execution_id"]) or (_one(
@@ -503,9 +505,16 @@ def _k06(q: Ask) -> Iterator[Record]:
                 "role_id": p["role_id"], "worker_id": None, "lease_fence": (s or {}).get("attempt"),
                 "context_version": plan.get("context_version")}, run["synthetic"])
             state = _state(run, s, p["step_id"] in began, p, p["step_id"] in taken)
+            lease = step_leases.lease([e for e in log if e["step_id"] == p["step_id"]], timeout_s=p["timeout_s"], run_status=run["status"])
+            if s is None and lease.state == "expired" and state in ("running", "leased"):  # its worker brought nothing in its time
+                state = "retry_wait" if (lease.attempt or 1) < int(p["max_attempts"] or 1) else "dead_letter"
+            if s is None and lease.attempt:
+                r.found["lease_fence"] = lease.attempt
             r.found["state"] = state
-            held = began.get(p["step_id"]) or taken.get(p["step_id"]) or {}
-            r.put("worker_id", (held.get("payload") or {}).get("worker_id"), "the step was recorded before its worker was kept"
+            gone = s is None and lease.state in ("expired", "lost")
+            held = {} if gone else began.get(p["step_id"]) or taken.get(p["step_id"]) or {}
+            r.put("worker_id", (held.get("payload") or {}).get("worker_id"), "its worker brought no result and lost the step" if gone
+                  else "the step was recorded before its worker was kept"
                   if held or s else "no worker has taken it")
             at = held.get("created_at") if s is None else s.get("started_at")
             r.put("lease_until", format_utc(datetime.fromisoformat(at.replace("Z", "+00:00")) + timedelta(seconds=p["timeout_s"]))
