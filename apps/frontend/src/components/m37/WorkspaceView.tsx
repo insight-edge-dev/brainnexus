@@ -46,7 +46,7 @@ import {
   type KnowledgeItem,
 } from "../../lib/multiclient-client";
 import { platformsApi } from "../../lib/platforms-client";
-import { formatUtc, humanize, shortId } from "../../lib/format";
+import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { countText, flagText, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -508,7 +508,7 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
             ) : (
               <>
                 <div className="table-wrap">
-                  <table data-testid="acc-table">
+                  <table className="data-table" data-testid="acc-table">
                     <thead>
                       <tr>
                         <th scope="col">Account</th>
@@ -529,18 +529,20 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
                               {a.handle} · <code>{a.account_id}</code>
                             </div>
                           </td>
-                          <td>
-                            {a.platform}
+                          <td data-label="Platform">
                             <div>
-                              <PlatformStateBadge state={a.platform_state} />
+                              {platformLabel(a.platform)}
+                              <div>
+                                <PlatformStateBadge state={a.platform_state} />
+                              </div>
                             </div>
                           </td>
-                          <td>
+                          <td data-label="Status"><div>
                             <StatusBadge value={a.status} label={accountStatusLabel(a.status)} />
                             <div className="cell-sub">{SIGNED_IN[a.authorization_state] ?? humanize(a.authorization_state)} · posting for real {flagText(a.live_enabled)}</div>
                             {a.status_reason ? <div className="cell-sub">{a.status_reason}</div> : null}
-                          </td>
-                          <td>{a.credential_configured ? <span className="badge badge-ok">its place is stored</span> : <span className="badge badge-neutral">not stored</span>}</td>
+                          </div></td>
+                          <td data-label="Key">{a.credential_configured ? <span className="badge badge-ok">its place is stored</span> : <span className="badge badge-neutral">not stored</span>}</td>
                           <td>
                             <div className="btn-row">
                               <button type="button" className="btn btn-sm" data-testid="acc-edit" disabled={!!block || a.status === "archived"} onClick={() => (act.reset(), setEditing(a))}>
