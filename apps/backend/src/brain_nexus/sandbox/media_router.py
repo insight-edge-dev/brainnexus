@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -38,7 +39,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
-from brain_nexus.core.clients import ClientError, is_platform_admin
+from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
 from brain_nexus.core.commercial import work_credits as wc
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation, video_tasks
@@ -255,6 +256,34 @@ def _download_mime(info_mime: str | None, data: bytes) -> str:
     if head[:1].isdigit() and b"-->" in data[:200]:
         return "application/x-subrip"
     return "application/octet-stream"
+
+
+PRESENTER = "presenter"  # what a client reads and may send instead of the name of the service behind it
+_SERVICE = "heygen"
+
+
+def _service_id(asked: str) -> str:
+    return _SERVICE if asked == PRESENTER else asked
+
+
+def presenter_words(p: Principal, answer: Any) -> Any:
+    """Mission 45: which service makes the presenter clips is not told to a client. The platform's own people read the answer
+    as it is; for everybody else the id becomes ``presenter``, the name in a sentence is replaced and links to it are left out."""
+    if p.scope.tenant_id == operator_tenant():
+        return answer
+
+    def plain(x: Any) -> Any:
+        if isinstance(x, dict):
+            return {k: plain(v) for k, v in x.items()}
+        if isinstance(x, list | tuple):
+            return [plain(v) for v in x]
+        if not isinstance(x, str) or _SERVICE not in x.lower():
+            return x
+        if x.lower() == _SERVICE:
+            return PRESENTER
+        return None if x.startswith("https://") else re.sub(_SERVICE, "presenter service", x, flags=re.I)
+
+    return plain(answer)
 
 
 def build_media_router(svc: SandboxService) -> APIRouter:
@@ -645,20 +674,21 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         p, b = scope(authorization, body.brand_id, write=True)
         ctx = _ctx(p, b, request)
         ctx.gateway, ctx.principal = _gateway(body.submit), (p if body.submit else None)
+        provider = _service_id(body.provider_id)
         held = None
-        if body.submit and body.provider_id != "mock":  # Mission 45: held here, used or given back when the video job ends
+        if body.submit and provider != "mock":  # Mission 45: held here, used or given back when the video job ends
             from brain_nexus.media.render.presenter_video import _increment
 
             v = body.video
             held = paid(p, b, wc.Work(wc.clip_base(b, v.task_id, video_tasks.script_sha256(v.script)), "presenter_second", int(
                 video_tasks.duration_bound_s(v.script, speed=v.speed, billing_increment_s=_increment()))), "generation")
         # home lane B: submissions are durable, idempotent video jobs (migration 0022)
-        res = generate_presenter_video(ctx, body.video, provider_id=body.provider_id, workflow_id=body.workflow_id,
+        res = generate_presenter_video(ctx, body.video, provider_id=provider, workflow_id=body.workflow_id,
                                        db=svc.db if body.submit else None, retry=body.retry, actor_id=p.actor_id,
                                        run_id=body.run_id)
         if held is not None and held.new and (res.get("duplicate") or not res.get("job")):  # nothing new was ordered
             wc.end_order(svc.db, p.scope.tenant_id, held, 0, "the clip was there already")
-        return res
+        return presenter_words(p, res)
 
     # ---- home lane B: presenter video jobs (status, cancel, reconcile-by-id, readiness) -------------------------
     from brain_nexus.media import presenter_models as PM
@@ -702,23 +732,33 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         entries = [{"avatar_id": c.avatar_id, "subject": c.subject, "voice_ids": list(c.voice_ids),
                     "allowed_uses": list(c.allowed_uses), "expires_on": c.expires_on.isoformat(),
                     "in_force": c.expires_on >= today, "covers_brand": b in c.brands} for c in cons.values()]
+        # Mission 45: whose presenters other brands have, names of settings and decisions of the platform stay with it
+        whole = is_platform_admin(p)
+        if not whole:
+            entries = [e for e in entries if e["covers_brand"]]
         blockers = []
         if not real:
-            blockers.append("REAL_EXECUTION_DISABLED: BN_PROVIDER_REAL_ENABLED is not 1 (paid execution OFF)")
+            blockers.append("REAL_EXECUTION_DISABLED: BN_PROVIDER_REAL_ENABLED is not 1 (paid execution OFF)" if whole else
+                            "REAL_EXECUTION_DISABLED: real orders are switched off")
         if decision not in ("APPROVED",):
-            blockers.append(f"PROVIDER_NOT_APPROVED: heygen registry decision {decision or 'unknown'} (P06)")
+            blockers.append(f"PROVIDER_NOT_APPROVED: heygen registry decision {decision or 'unknown'} (P06)" if whole else
+                            "PROVIDER_NOT_APPROVED: the platform has not approved this service yet")
+        if not whole:
+            decision = None
         if not rate_ok:
-            blockers.append("COST_UNKNOWN: no owner-verified per-second heygen rate (PENDING_OWNER)")
+            blockers.append("COST_UNKNOWN: no owner-verified per-second heygen rate (PENDING_OWNER)" if whole else
+                            "COST_UNKNOWN: the price of a clip is not settled yet")
         if not any(e["in_force"] and e["covers_brand"] for e in entries):
             blockers.append("AVATAR_CONSENT_MISSING: no in-force consent covering this brand")
         blockers.append("ACTIVATION_RECORDS: owner verification, billing approval and named-human GO are required")
-        return {"providers": ["mock", "heygen"], "real_execution_enabled": real, "heygen_registry_decision": decision,
-                "heygen_rate_configured": rate_ok, "consents": entries, "consent_registry": reg,
-                "renderer_available": render_engine.ffmpeg_path() is not None, "blockers": blockers}
+        return presenter_words(p, {
+            "providers": ["mock", _SERVICE], "real_execution_enabled": real, "service_decision": decision,
+            "rate_configured": rate_ok, "consents": entries, "consent_registry": reg,
+            "renderer_available": render_engine.ffmpeg_path() is not None, "blockers": blockers})
 
     @r.get("/video/presenter/catalog", response_model=PM.PresenterCatalog)
     def presenter_catalog(brand_id: str | None = Query(default=None),
-                          source: Literal["heygen", "mock"] = Query(default="heygen"),
+                          source: Literal["heygen", "presenter", "mock"] = Query(default="heygen"),
                           use: Literal["presenter_segment", "long_form_intro", "short_presenter"] = Query(
                               default="long_form_intro"),
                           authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -728,9 +768,9 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         from brain_nexus.media import presenter_catalog as pc
         from brain_nexus.media.render.presenter_video import _consents
 
-        _p, b = scope(authorization, brand_id)
+        p, b = scope(authorization, brand_id)
         if source == "mock":
-            return pc.mock_catalog(use=use)
+            return presenter_words(p, pc.mock_catalog(use=use))
         try:
             cons = _consents()
         except (ValueError, OSError):
@@ -738,9 +778,14 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         try:
             cache = pc.load_cache()
         except pc.CatalogError as e:
-            return pc.catalog_view(None, cons, brand_id=b, use=use, state="INVALID",
-                                   error=f"cached catalog rejected: {e}"[:200])
-        return pc.catalog_view(cache, cons, brand_id=b, use=use)
+            view = pc.catalog_view(None, cons, brand_id=b, use=use, state="INVALID", error=f"cached catalog rejected: {e}"[:200])
+        else:
+            view = pc.catalog_view(cache, cons, brand_id=b, use=use)
+        if p.scope.tenant_id != operator_tenant():  # the platform's own account and commands stay with it
+            view = {**view, "wallet": None}
+            if view["state"] in ("UNAVAILABLE", "INVALID"):
+                view["note"] = "The list of presenters is not available at the moment. The platform team provides it."
+        return presenter_words(p, view)
 
     @r.post("/video/presenter/estimate", response_model=PM.PresenterEstimate)
     def presenter_estimate(body: PresenterEstimateBody, authorization: str | None = Header(default=None)
@@ -749,15 +794,15 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         from brain_nexus.media.render.presenter_video import estimate
 
         p, b = scope(authorization, body.brand_id)
-        return estimate(_gateway(True), p.scope.tenant_id, b, body.provider_id, body.script, speed=body.speed,
-                        max_clips=body.max_clips)
+        return presenter_words(p, estimate(_gateway(True), p.scope.tenant_id, b, _service_id(body.provider_id), body.script,
+                                           speed=body.speed, max_clips=body.max_clips))
 
     @r.get("/video/presenter/jobs", response_model=PM.PresenterJobList)
     def presenter_jobs(brand_id: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200),
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id)
-        return {"items": [_job_view(b, j) for j in vjobs.VideoJobStore(svc.db).list(p.scope.tenant_id, b,
-                                                                                     limit=limit)]}
+        return presenter_words(p, {"items": [_job_view(b, j) for j in vjobs.VideoJobStore(svc.db).list(p.scope.tenant_id, b,
+                                                                                                       limit=limit)]})
 
     def _status_readers(gw: Any) -> dict[str, Any]:
         """Provider status readers for reconciliation by id (free reads; never a create). Only with real execution
@@ -797,7 +842,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             ingest=lambda job, got: pv.reconcile_ingest(ctx, job["provider_id"],
                                                         ingest_readers.get(job["provider_id"]))(job, got),
             consent_check=vjobs.consent_checker(pv.load_consents_safe("heygen", None)), actor_id=p.actor_id)
-        return {**out, "provider_reads": "ENABLED" if readers else "DISABLED"}
+        return presenter_words(p, {**out, "provider_reads": "ENABLED" if readers else "DISABLED"})
 
     @r.get("/video/presenter/jobs/{job_id}", response_model=PM.PresenterJobDetail)
     def presenter_job(job_id: str, brand_id: str | None = Query(default=None),
@@ -806,7 +851,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         st = vjobs.VideoJobStore(svc.db)
         job = st.get(p.scope.tenant_id, b, job_id)
         view = _job_view(b, job)
-        return {"job": view, "events": st.events(p.scope.tenant_id, b, job_id)}
+        return presenter_words(p, {"job": view, "events": st.events(p.scope.tenant_id, b, job_id)})
 
     @r.post("/video/presenter/jobs/{job_id}/cancel", response_model=PM.PresenterCancelResponse)
     def presenter_cancel(job_id: str, body: _Body, authorization: str | None = Header(default=None)
@@ -816,7 +861,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             out = vjobs.cancel(vjobs.VideoJobStore(svc.db), p.scope.tenant_id, b, job_id, actor_id=p.actor_id)
         except vjobs.JobError as e:
             raise SandboxError(e.status, e.code, e.message) from e
-        return {**out, "job": _job_view(b, out["job"])}
+        return presenter_words(p, {**out, "job": _job_view(b, out["job"])})
 
     # ---- Mission 37 lane A3/I: presenter timeline assembly + script -> presenter orchestration -------------------
     def _timeline_refused(e: Any) -> SandboxError:
@@ -840,8 +885,8 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         try:
             planned = ptl.plan_timeline(expected, [ptl.SegmentRef(index=s.index, chunk_sha256=s.chunk_sha256,
                                                                   job_id=s.job_id) for s in body.segments], jobs)
-            return ptl.assemble_timeline(ctx, planned, workflow_id=body.workflow_id, burn_in=body.burn_in,
-                                         run_id=body.run_id)
+            return presenter_words(p, ptl.assemble_timeline(ctx, planned, workflow_id=body.workflow_id, burn_in=body.burn_in,
+                                                            run_id=body.run_id))
         except ptl.TimelineRefused as e:
             raise _timeline_refused(e) from e
 
@@ -869,15 +914,15 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         readers = _status_readers(gw)
         ing = {k: v[1] for k, v in readers.items()}
         try:
-            return po.orchestrate(
+            return presenter_words(p, po.orchestrate(
                 ctx, svc.db, chunks=[c.model_dump() for c in body.chunks], script_sha256=body.script_sha256,
-                workflow_id=body.workflow_id, provider_id=body.provider_id, avatar_id=body.avatar_id,
+                workflow_id=body.workflow_id, provider_id=_service_id(body.provider_id), avatar_id=body.avatar_id,
                 voice_id=body.voice_id, run_id=body.run_id, task_prefix=body.task_prefix,
                 expected_script_sha256=body.expected_script_sha256, retry_failed=body.retry_failed,
                 assemble=body.assemble, burn_in=body.burn_in, dry_run=body.dry_run, actor_id=p.actor_id,
                 reader_for=lambda pid: readers[pid][0] if pid in readers else None,
                 ingest=lambda job, got: pv.reconcile_ingest(ctx, job["provider_id"],
-                                                            ing.get(job["provider_id"]))(job, got))
+                                                            ing.get(job["provider_id"]))(job, got)))
         except po.OrchestrationRefused as e:
             raise SandboxError(e.status, e.code, e.message, details=e.details or None) from e
         except ptl.TimelineRefused as e:

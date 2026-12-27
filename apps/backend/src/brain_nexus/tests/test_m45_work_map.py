@@ -79,7 +79,7 @@ def piece(c):
 
 def test_the_path_goes_from_all_clients_to_one_piece(c, piece):
     top = see(c, "padmin")
-    assert [x["level"] for x in top["path"]] == ["agency"] and top["below"] == "client" and OP not in str(top["children"])
+    assert [x["level"] for x in top["path"]] == ["agency"] and top["below"] == "client" and OP not in {x["id"] for x in top["children"]}
     assert top["platforms"] and top["plan"] is None
     mine = child(top, T1)
     assert mine["counts"]["decision"] >= 1 and mine["last_news"]
@@ -108,8 +108,11 @@ UNREAD = re.compile(r"\.steps\[\d+\]\.output\b|\.result\.(counts|invariants|ai|w
 def test_the_list_of_runs_can_be_read_when_it_holds_a_made_piece(c, piece):
     got = ok(c.get("/sandbox/v1/brain/executions?limit=50", headers=H("author")))
     run = next(x for x in got["items"] if x["execution_id"] == piece.removeprefix("pr-"))
-    assert run["result"]["stages"] and "state" not in run["result"]  # what it keeps to be resumed is not for a page
+    assert run["result"] is None and run["steps"] == [] and run["status"]  # a line of the list is light; the record has it all
     assert [e for e in wire_errors(got) if not UNREAD.search(e.split(":")[0])] == []
+    one = ok(c.get(f"/sandbox/v1/brain/executions/{run['execution_id']}", headers=H("author")))
+    assert one["result"]["stages"] and "state" not in one["result"]  # what it keeps to be resumed is not for a page
+    assert [e for e in wire_errors({**got, "items": [one]}) if not UNREAD.search(e.split(":")[0])] == []
 
 
 def test_a_client_sees_its_own_part_only(c, piece):

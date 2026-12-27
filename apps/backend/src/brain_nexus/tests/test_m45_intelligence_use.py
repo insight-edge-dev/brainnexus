@@ -205,6 +205,8 @@ def test_journey_f_a_correction_becomes_guidance_only_after_two_people(c, db):
     after = produce(c, TWO, "Bread oven steam")
     assert formal in words(db, TWO, after)
     assert any(g["ref"].startswith(f"learning:brand:{p['proposal_id']}") for x in passports(c, TWO, after)["items"] for g in x["learning"])
+    used = [o for x in passports(c, TWO, after)["items"] for o in x["own"]]
+    assert used and all(o["now"] == "in_use" and o["title"] for o in used)  # the learning is no memory entry that "is gone"
     assert not [g for x in passports(c, ONE, produce(c, ONE, "Bread oven steam"))["items"] for g in x["learning"]]  # another client learns nothing from it
     now = A.ok(c.get(f"{V1}/learning/insights", headers=h(TWO), params={"brand_id": brand}))["insights"]
     assert next(x for x in now if x["key"] == i["key"])["proposal_status"] == "ACTIVE"

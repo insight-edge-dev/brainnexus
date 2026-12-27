@@ -45,6 +45,7 @@ import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { OwnRecordsOnly } from "../ClientReadGate";
 import { ScopeRequired } from "../ScopeRequired";
+import { bytesText, rightsWord, storedName } from "../../lib/media-library-client";
 import { downloadName } from "../../lib/media-status";
 import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
@@ -207,8 +208,8 @@ function AssetDetail({ a, brand, offline }: { a: StoredAsset; brand: string; off
       <MediaPreview a={a} brand={brand} offline={offline} />
       <AssetLifecycle sha={a.sha256} brand={brand} offline={offline} />
       <dl className="kv">
-        <dt>Label</dt>
-        <dd>{a.label || "None"}</dd>
+        <dt>Stored name</dt>
+        <dd>{a.label || "None"} · <code title={a.sha256}>{shortId(a.sha256, 12)}</code></dd>
         <dt>Format / MIME</dt>
         <dd>
           {i.format} / {i.mime_type ?? "Not read"} ({i.kind})
@@ -535,22 +536,37 @@ function StorageCard({ mode, brand }: { mode: ApiMode; brand: string }) {
   );
 }
 
+const PAGE = 25;
+const KINDS: Record<string, string> = { "": "All files", image: "Pictures", video: "Videos", audio: "Sound", other: "Texts and records" };
+
 function Library({ r, brand, offline }: { r: StoreResult<CreativeAssetList>; brand: string; offline: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [kind, setKind] = useState("");
+  const [shown, setShown] = useState(PAGE);
+  const kid = useId();
+  const kindOf = (a: StoredAsset) => (["image", "video", "audio"].includes(a.info.kind) ? a.info.kind : "other");
   return (
-    <StoreState r={r} what="The media library API" contract={C.assets} testId="media-unavailable">
+    <StoreState r={r} what="The media library" contract={C.assets} testId="media-unavailable">
       {(l) =>
         l.items.length === 0 ? (
-          <EmptyState icon="box" title="No media assets yet" testId="media-empty">
-            Assets appear here once stored in the brand&apos;s local media store.
+          <EmptyState icon="box" title="No file yet" testId="media-empty">
+            Files appear here as soon as something is made or added for this brand.
           </EmptyState>
         ) : (
           <div className="stack">
-            {l.items.map((a) => (
+            <div className="row" style={{ alignItems: "end", gap: 12 }}>
+              <div className="field">
+                <label htmlFor={kid}>Kind of file</label>
+                <select id={kid} className="select" data-testid="media-kind" value={kind} onChange={(e) => { setKind(e.target.value); setShown(PAGE); }}>
+                  {Object.entries(KINDS).map(([k, text]) => <option key={k} value={k}>{text} ({l.items.filter((a) => !k || kindOf(a) === k).length})</option>)}
+                </select>
+              </div>
+            </div>
+            {l.items.filter((a) => !kind || kindOf(a) === kind).slice(0, shown).map((a) => (
               <div key={a.sha256} className="stack" data-testid="media-asset" data-sha={a.sha256} data-kind={a.info.kind}>
                 <div className="row" style={{ justifyContent: "space-between", gap: 12 }}>
                   <span>
-                    <code title={a.sha256}>{shortId(a.sha256, 12)}</code> {a.label || "(no label)"} · {a.info.format} · {formatInt(a.byte_size)} bytes · licence {a.provenance.license_status}
+                    <strong>{storedName(a.label)}</strong> <span className="muted small">{[a.info.format === "unknown" ? null : a.info.format, bytesText(a.byte_size), rightsWord(a.provenance.license_status)].filter(Boolean).join(" · ")}</span>
                   </span>
                   <button type="button" className="btn btn-sm" onClick={() => setOpen(open === a.sha256 ? null : a.sha256)} data-testid="media-asset-toggle" aria-expanded={open === a.sha256}>
                     {open === a.sha256 ? "Hide details" : "Show details"}
@@ -559,6 +575,11 @@ function Library({ r, brand, offline }: { r: StoreResult<CreativeAssetList>; bra
                 {open === a.sha256 ? <AssetDetail a={a} brand={brand} offline={offline} /> : null}
               </div>
             ))}
+            {l.items.filter((a) => !kind || kindOf(a) === kind).length > shown ? (
+              <div>
+                <button type="button" className="btn btn-sm" data-testid="media-more" onClick={() => setShown(shown + PAGE)}>Show {PAGE} more</button>
+              </div>
+            ) : null}
           </div>
         )
       }

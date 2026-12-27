@@ -191,7 +191,8 @@ def cost(o: dict[str, Any], s: dict[str, Any] | None) -> tuple[str, int | None]:
     if not_charged(o):
         return "not_charged", 0
     if o["state"] == "RECONCILED":
-        return ("unknown", None) if o["cost_microcredits"] is None else ("reconciled", int(o["cost_microcredits"]))
+        return ("unknown", None) if o["cost_microcredits"] is None else (
+            "estimated" if s.get("status") == "ESTIMATED" else "reconciled", int(o["cost_microcredits"]))
     if o["state"] == "SUCCEEDED" and o["cost_microcredits"] is not None:
         return ("measured" if s.get("status") == "KNOWN" else "estimated"), int(o["cost_microcredits"])
     return ("unknown", None) if s.get("estimate") is None else ("estimated", int(s["estimate"]))
@@ -226,7 +227,8 @@ def lock_prices(conn: Connection, *found: dict[str, Any]) -> None:
     todo = []
     for o in found:
         klass, kinds = cost(o, staging.get(o["idempotency_key"]))[0], have.get(str(o["request_id"]), set())
-        by_rate = klass in ("estimated", "unknown") and "RATE" not in kinds
+        # an order that is still on its way has no figures to price yet; it gets its lock when it has ended
+        by_rate = klass in ("estimated", "unknown") and "RATE" not in kinds and o["state"] in OUTCOME
         if klass not in ("simulated", "not_charged") and ("FX" not in kinds or by_rate):
             todo.append((o, by_rate, "FX" not in kinds))
     if not todo:

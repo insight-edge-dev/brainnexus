@@ -235,7 +235,7 @@ export const PROVIDERS = {
   synthetic: true,
 };
 
-export const PRESENTER = { blockers: ["REAL_EXECUTION_DISABLED", "CONSENT_REGISTRY_ABSENT"], consent_registry: "ABSENT", consents: [], heygen_rate_configured: false, heygen_registry_decision: "SCOPE_AFTER_APPROVAL", providers: ["mock", "heygen"], publish: "BLOCKED", real_execution_enabled: false, renderer_available: true, synthetic: true };
+export const PRESENTER = { blockers: ["REAL_EXECUTION_DISABLED", "CONSENT_REGISTRY_ABSENT"], consent_registry: "ABSENT", consents: [], rate_configured: false, service_decision: "SCOPE_AFTER_APPROVAL", providers: ["mock", "heygen"], publish: "BLOCKED", real_execution_enabled: false, renderer_available: true, synthetic: true };
 
 export const EL_READINESS = {
   provider: "elevenlabs",

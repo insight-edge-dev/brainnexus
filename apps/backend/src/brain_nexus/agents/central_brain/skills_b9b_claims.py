@@ -1,10 +1,9 @@
 """W11 step 3 format variant ``claim_ledger``: A16 C019 Source claim ledger (Batch 9 lane 2; sandbox, pre-T00).
 
 RC4 ``capabilities[C019]`` (Cross-platform, owner A16; ``roleMappings`` (A16, C019, W06|W11); W11 step 3 owner A16):
-inputs "Draft and verified source dossier"; execution "Map material claims to references, dates, caveats and approved
-wording"; validation "Hold conflicting or unsupported claims"; metric "Claim verification coverage; corrections. If
-unsupported or permission absent, mark unavailable". Technology: local "Claim ledger, exact numeric checks", fallback
-"Human source review".
+it takes a draft and
+its checked sources, links each important claim to its source with date, limits and approved wording, and holds what is
+disputed or unproven. Its metric is UNAVAILABLE without permission. It works locally; a person is the fallback.
 
 Routing (B6 decision kept): the W11 step-3 output stays produced by C038 by default; C019 runs only for an article
 request whose format is ``claim_ledger`` (planner pin), with exactly the inputs C038 receives (``VARIANT_DEFAULTS``)

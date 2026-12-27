@@ -35,7 +35,7 @@ from brain_nexus.core.clients import ClientError
 from brain_nexus.core.commercial import work_credits as wc
 from brain_nexus.media import media_jobs as mj
 from brain_nexus.media.render import remote
-from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, platform_only
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 
@@ -251,7 +251,7 @@ def build_media_jobs_router(svc: SandboxService) -> APIRouter:
 
     @r.get("/workers", response_model=MediaWorkersOut)
     def workers(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        svc.principal(authorization)
+        platform_only(svc.principal(authorization), "the workers of the platform are kept by the platform team")
         import asyncio
 
         from brain_nexus.config.settings import load_worker_config

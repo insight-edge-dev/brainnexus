@@ -4,9 +4,9 @@ Status: **proposal for L00 + independent review**. Bible references are to the f
 
 ## 1. What the Bible fixes (T01 / T02 / P12 / master spec)
 
-- **T01 Technology lock:** "Use existing compatible runtime first; default Python 3.12, FastAPI/Pydantic 2, PostgreSQL 16 + pgvector, durable Temporal or existing equivalent, Docker Compose, FFmpeg. Pin exact verified packages/image digests… OpenAI primary; benchmark offline; optional providers disabled." Acceptance: clean-host lockfile build, SBOM, license and vulnerability review.
-- **T02 module layout:** `core, agents, prompt_registry, workflows, memory, connectors, media, publishing, analytics, web, infra, tests, config`; separate test/dev/prod, required CI checks, protected release branch.
-- **P12 LangChain + LangGraph:** "Use direct SDK or LangGraph for bounded agent workflows where useful. Existing durable workflow engine/Temporal is **sole durable scheduler/state authority**; no double orchestration or competing job ownership."
+- **T01 Technology lock:** keep a compatible runtime that exists; otherwise Python 3.12, FastAPI, Pydantic 2, PostgreSQL 16 with pgvector, Temporal, Docker Compose, FFmpeg, all pinned to checked versions. OpenAI is the main provider, others stay off. Acceptance: clean-host lockfile build, SBOM, license and vulnerability review.
+- **T02 module layout:** the module list in `AGENTS.md` (Bible T02); separate test/dev/prod, required CI checks, protected release branch.
+- **P12 LangChain + LangGraph:** call the SDK directly, or use LangGraph for small bounded agent graphs. Temporal alone schedules durable work and owns its state.
 - Tool catalogue: PostgreSQL/pgvector, FastAPI/Pydantic, Temporal, **Valkey optional when cache justified**, FFmpeg/FFprobe, Pillow/ImageMagick, Faster Whisper, Polars/DuckDB/Parquet, Playwright only when permitted, S3-compatible storage, OpenTelemetry/Prometheus/Grafana/Loki, Pytest, Promptfoo.
 - **T13:** three servers CORE 12 GB / DATA 32 GB / MEDIA 64 GB; private mesh, TLS ingress, secret vault.
 - **T05:** PostgreSQL with forced RLS, per-brand memory by default; SQLite permitted only as dev sandbox.

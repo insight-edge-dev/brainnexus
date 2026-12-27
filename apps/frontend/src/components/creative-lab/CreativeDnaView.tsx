@@ -72,14 +72,14 @@ function Library({ brand, lib, onAnalyzed }: { brand: string; lib: CreativeLabDn
       <div className="notice info" data-testid="creative-dna-rules">
         <Icon name="lock" size={16} />
         <div>
-          Stored per profile: vocabulary values, derived numbers and salted shingle hashes only. No text, URL, colour, logo or media of a reference is kept or shown, and briefs are
-          checked against the hashes so no reference text is copied. Analyzer <code>{lib.analyzer}</code>; fetch: {lib.fetch ?? NOT_REPORTED}.
+          Of a reference only general traits, figures and fingerprints of its text are kept. No text, address, colour, logo, picture or sound of it is stored or shown. Every brief is
+          compared with the fingerprints, so nothing is copied.
         </div>
       </div>
       <OwnRecordsOnly><Analyze brand={brand} onAnalyzed={onAnalyzed} /></OwnRecordsOnly>
-      <Card title="Insights informing briefs" sub="From ACTIVE profiles only (a revoked source or reference never informs a brief)." testId="creative-dna-hints">
+      <Card title="Insights informing briefs" sub="Only from profiles that are in use. A reference that was withdrawn is never used." testId="creative-dna-hints">
         {lib.active === 0 ? (
-          <p className="small muted">No ACTIVE profile: briefs are planned without Creative DNA hints.</p>
+          <p className="small muted">No profile is in use, so briefs are planned without these hints.</p>
         ) : (
           <dl className="kv">
             <Field label="Preferred layout families">{fams && fams.length ? fams.map((f) => f.replace(/_/g, " ")).join(", ") : "none"}</Field>
@@ -155,7 +155,7 @@ function Profile({ p, dimensions }: { p: Record<string, unknown>; dimensions: st
           </Field>
           <Field label="Fields used">{Array.isArray(prov.fields_used) && prov.fields_used.length ? prov.fields_used.map(txt).join(", ") : "none"}</Field>
           <Field label="Stored">{txt(prov.stored)}</Field>
-          <Field label="Copy check">{typeof p.text_fingerprint_size === "number" ? `${p.text_fingerprint_size} salted shingle hashes (never text)` : NOT_REPORTED}</Field>
+          <Field label="Copy check">{typeof p.text_fingerprint_size === "number" ? `${p.text_fingerprint_size} fingerprints (never text)` : NOT_REPORTED}</Field>
           <Field label="Analysis digest">
             <code>{txt(p.analysis_sha256)}</code>
           </Field>

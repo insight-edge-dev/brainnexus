@@ -1,0 +1,77 @@
+{
+  "about": "Reviewed exceptions of confidential_scan.py. Each entry names a file, how many phrases are accepted in it and why. More phrases than that fail the check. The passages themselves are never written here.",
+  "allowed": {
+    "AGENTS.md": {
+      "phrases": 4,
+      "reason": "list of the source folders of this repository"
+    },
+    "apps/backend/scripts/heygen_tool.py": {
+      "phrases": 1,
+      "reason": "address of a public help page of the supplier"
+    },
+    "apps/backend/src/brain_nexus/connectors/safe_parse.py": {
+      "phrases": 3,
+      "reason": "list of standard HTML element names from the public HTML standard"
+    },
+    "apps/backend/src/brain_nexus/core/rc4_contracts.py": {
+      "phrases": 58,
+      "reason": "names of contract fields and states; the application has to use the same names"
+    },
+    "apps/backend/src/brain_nexus/prompt_registry/data/registry_snapshot.json": {
+      "phrases": 1,
+      "reason": "names of the tools one role may use; the authority check compares these names"
+    },
+    "apps/frontend/src/contracts/validate.ts": {
+      "phrases": 7,
+      "reason": "names of the envelope fields checked by the web application"
+    },
+    "docs/approvals/T00_APPROVAL_PACKAGE.md": {
+      "phrases": 1,
+      "reason": "field names of the intake form"
+    },
+    "docs/h0/H0_READINESS_REPORT.md": {
+      "phrases": 1,
+      "reason": "counted totals, no wording"
+    },
+    "docs/h0/RELEASE_VERIFICATION.md": {
+      "phrases": 5,
+      "reason": "counted totals (tickets, roles, capabilities and so on), no wording"
+    },
+    "docs/h0/SPEC_COUNTS_VERIFIED.json": {
+      "phrases": 1,
+      "reason": "counted totals with their key names, no wording"
+    },
+    "docs/h0/intake/assignments.example.json": {
+      "phrases": 13,
+      "reason": "empty example form: field names with null values"
+    },
+    "docs/prompts/DEVELOPER_1_PROMPTS.md": {
+      "phrases": 4,
+      "reason": "list of the source folders of this repository"
+    },
+    "packages/contracts/openapi.json": {
+      "phrases": 7,
+      "reason": "generated API description: names of the envelope fields"
+    },
+    "packages/schemas/k01_envelope.schema.json": {
+      "phrases": 7,
+      "reason": "generated schema: names of the envelope fields"
+    },
+    "packages/schemas/rc4_contract_field_map.json": {
+      "phrases": 4,
+      "reason": "generated list of contract field names; names only, no descriptions"
+    },
+    "tools/h0/build_h0_intake.py": {
+      "phrases": 7,
+      "reason": "field names of the intake form"
+    },
+    "tools/h0/build_spec_inventory.py": {
+      "phrases": 6,
+      "reason": "file names the inventory tool has to open"
+    },
+    "tools/h0/replay_rc4_stages.py": {
+      "phrases": 13,
+      "reason": "commands and file names the replay tool has to start"
+    }
+  }
+}

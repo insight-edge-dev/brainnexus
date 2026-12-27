@@ -22,6 +22,7 @@ import { OwnRecordsOnly } from "../ClientReadGate";
 import { JourneyResults } from "../m44/JourneyResults";
 import { ConnectionError } from "../ConnectionError";
 import { ChannelFigures } from "../m45/ChannelFigures";
+import { LookBacks } from "../m45/LookBacks";
 import { PeriodResults } from "../m45/PeriodResults";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -237,7 +238,8 @@ export function AnalyticsView({ mode, part = false }: { mode: ApiMode; part?: bo
         {offline && <OfflineSampleNotice what="analytics runs" />}
         <BrandSelect id="analytics-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
         {!offline && brand && !part ? <OwnRecordsOnly><ChannelFigures key={brand} mode={mode} brandId={brand} /></OwnRecordsOnly> : null}
-        {!offline && brand && !part ? <OwnRecordsOnly><JourneyResults key={brand} brandId={brand} /></OwnRecordsOnly> : null}
+        {!offline && brand && !part ? <JourneyResults key={brand} brandId={brand} /> : null}
+        {!offline && brand && !part ? <OwnRecordsOnly><LookBacks key={brand} brandId={brand} /></OwnRecordsOnly> : null}
         <Group testId="analytics-w16" title="Performance metrics" note="Per platform and channel, with the source of every figure. What is missing or does not agree is named.">
           <ByHand summary="Enter figures by hand">
             <MetricsForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
