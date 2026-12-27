@@ -137,6 +137,11 @@ test("quiet hours: saved with the posting times of the channel, shown, and a ref
   await expect(table).toContainText("none"); // nothing was stored
   await page.getByTestId("config-quiet-from").fill("22:00");
   await page.getByTestId("config-quiet-to").fill("07:00");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `quiet hours at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await page.locator(".card", { has: table }).screenshot({ path: `${SHOTS}/quiet-hours-${width}.png` });
+  }
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(table).toContainText("22:00–07:00");
   await expect(page.getByTestId("config-quiet-from")).toHaveCount(0);
@@ -243,7 +248,7 @@ test("every view fits every width, and works with the keyboard", async ({ page }
         expect(await page.locator(".week-grid").evaluate((e) => e.scrollWidth - e.clientWidth), `week at ${width}`).toBeLessThanOrEqual(1);
       if (width === 390) // the posting frequency: one card per channel, nothing cut off
         expect(await page.locator(".table-wrap", { has: page.getByTestId("calendar-config") }).evaluate((e) => e.scrollWidth - e.clientWidth), "posting frequency").toBeLessThanOrEqual(1);
-      if (SHOTS && [1920, 1366, 768, 390].includes(width)) await page.screenshot({ path: `${SHOTS}/calendar-${view}-${width}.png`, fullPage: true });
+      if (SHOTS && [1920, 1440, 1366, 768, 390].includes(width)) await page.screenshot({ path: `${SHOTS}/calendar-${view}-${width}.png`, fullPage: true });
     }
     await usable(page, `calendar, ${view}`);
   }

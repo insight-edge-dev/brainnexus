@@ -471,13 +471,24 @@ def test_the_camera_never_pushes_an_object_out_of_the_picture_or_into_the_words(
         assert left - 20 <= closest <= w
 
 
-def test_after_a_presenter_only_the_last_card_shows_a_drawn_object(monkeypatch):
+def test_drawn_objects_stand_beside_a_presenter_but_never_beside_photographs(monkeypatch):
     b = brief()
     media = SimpleNamespace(clips=(), of=lambda role: {b.units[0].unit_id: 1} if role == "presenter" else {})
     monkeypatch.setattr(ED, "has_picture", lambda *_a: False)
-    assert ED._only_drawn(b, media, card=True) and not ED._only_drawn(b, media)
+    assert ED._only_drawn(b, media) and not set(ED.DRAWN) & set(D.FACE)  # a page with the person carries no drawing
+    assert not ED._only_drawn(b, SimpleNamespace(clips=("clip",), of=media.of))
     monkeypatch.setattr(ED, "has_picture", lambda *_a: True)
-    assert not ED._only_drawn(b, media, card=True)  # beside photographs a drawing would be a second style
+    assert not ED._only_drawn(b, media)
+
+
+def test_the_lit_line_of_a_place_runs_below_a_diagram_and_its_light_has_no_hard_edge():
+    for w, h in ((1080, 1920), (1080, 1350), (1920, 1080)):
+        svg = ST.environment("finance_education", DARK, w, h, True, 3, True, "level")
+        line = [float(y) for y in re.findall(r'<rect x="0" y="([\d.]+)" width="%d" height="[\d.]+" fill="#\w+" opacity="0.8' % w, svg)]
+        assert len(line) == 1 and (line[0] > 0.6 * h if h > 1.4 * w else line[0] > 0.5 * h)
+        band = float(re.search(r'height="([\d.]+)" fill="#\w+" opacity="0.42" filter="url\(#\w+3\)"', svg)[1])
+        blur, room = re.search(r'3" x="-20%" y="-(\d+)%"[^>]*><feGaussianBlur stdDeviation="([\d.]+)"', svg).groups()[::-1]
+        assert float(room) / 100 * band >= 3 * float(blur)
 
 
 @pytest.mark.parametrize("thumb", [False, True])

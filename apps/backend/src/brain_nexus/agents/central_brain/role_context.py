@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -23,6 +24,7 @@ from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import role_needs, wording
 from brain_nexus.agents.central_brain.prompt_release import TARGET_OF, TITLES
+from brain_nexus.agents.central_brain.intent import STOPWORDS
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.memory.embeddings import normalize
@@ -93,11 +95,11 @@ def _rules(conn: Any, tenant: str, brand: str) -> dict[str, Any] | None:
 def gather(db: Any, settings: Any, tenant: str, brand: str, role_id: str, question: str, *, language: str | None = None,
            run_id: str | None = None, skip: tuple[str, ...] = ()) -> dict[str, Any]:
     """Everything on the role's list that is stored for this brand; ``missing`` names what is on the list and not there."""
-    from brain_nexus.memory import active_learning
+    from brain_nexus.memory import active_learning, brand_planning
 
     need, question = role_needs.of(role_id), " ".join(str(question or "").split())[:1000]
     out: dict[str, Any] = {"role_id": role_id, "fetched_at": datetime.now(timezone.utc).isoformat(), "question_sha256": sha(question),
-                           "needs": list(need.sources), "entries": [], "market": [], "learning": [], "guidance": [], "results": [], "voice": None,
+                           "needs": list(need.sources), "entries": [], "market": [], "learning": [], "guidance": [], "results": [], "plans": [], "voice": None,
                            "rules": None, "access": {"read_as": f"agent:{role_id}", "tenant_id": tenant, "brand_id": brand, "grants": [], "niches": []}}
     levels = tuple(role_needs.KNOWLEDGE[s] for s in need.sources if s in role_needs.KNOWLEDGE and s not in skip)
     if levels and question:
@@ -114,11 +116,13 @@ def gather(db: Any, settings: Any, tenant: str, brand: str, role_id: str, questi
     if "results" in need.sources:
         out["results"] = [{"run_id": x["run_id"], "report_id": x["report_id"], "topic": x["topic"], "metrics": x["metrics"]}
                           for x in active_learning.measured(db, tenant, brand, exclude_run=run_id)["pieces"][:MOST]]
+    if "plans" in need.sources and question:
+        out["plans"] = brand_planning.for_topic(brand_planning.approved(db, tenant, brand, language), question)
     with db.scoped(tenant, brand) as conn:
         out["voice"] = _voice(conn, tenant, brand) if "voice" in need.sources else None
         out["rules"] = _rules(conn, tenant, brand) if "rules" in need.sources else None
     have = {**{s: any(e["level"] == lv for e in out["entries"]) for s, lv in role_needs.KNOWLEDGE.items()},
-            **{k: bool(out[k]) for k in ("voice", "market", "learning", "results", "rules")}}
+            **{k: bool(out[k]) for k in ("voice", "market", "learning", "results", "rules", "plans")}}
     out["missing"] = [s for s in need.sources if not have[s] and s not in skip]
     return out
 
@@ -151,6 +155,9 @@ def for_stage(db: Any, settings: Any, tenant: str, brand: str, role_id: str, inp
     if ctx["market"] and "signals" in inp:  # what was observed replaces the practice signal
         inp = {**inp, "signals": [{"item_id": m["ref"], "text": m["text"]} for m in ctx["market"]]}
         ctx["market_given"] = True
+    if ctx["plans"] and "signals" in inp:  # what people planned and approved, beside what was observed
+        inp = {**inp, "signals": [*(inp["signals"] or []), *({"item_id": x["ref"], "text": f"Approved plan of the brand: {x['says']}."} for x in ctx["plans"][:5])][:SLOT]}
+        ctx["plans_given"] = True
     return inp, ctx
 
 
@@ -234,6 +241,18 @@ def facts_for(run: Any, role_id: str = "A15", most: int = 4) -> list[dict[str, s
             for e in approved_for(ctx, run.st.get("knowledge") or [], most) if e["level"] != "brand"]
 
 
+def nearest_first(points: list[dict[str, Any]], topic: str | None) -> list[dict[str, Any]]:
+    """An entry the client fed itself leads when it meets more words of the subject than every note of the brand does; all others keep
+    their order. A step reads only the first few points: a document about exactly this subject must not stand behind general notes."""
+    words = {w for w in re.findall(r"\w+", (topic or "").lower()) if len(w) >= 4} - STOPWORDS
+    own = [str(k.get("source_ref") or "") for k in points]
+    fed, industry = [s.startswith("client knowledge:") for s in own], [s.startswith("shared knowledge:") for s in own]
+    met = [len(words & set(re.findall(r"\w+", f"{k.get('title') or ''} {k.get('content') or k.get('text') or ''}".lower()))) for k in points]
+    best = max((n for n, f, i in zip(met, fed, industry) if not (f or i)), default=0)
+    lead = sorted((i for i, f in enumerate(fed) if f and met[i] > best), key=lambda i: -met[i])
+    return [points[i] for i in lead] + [k for i, k in enumerate(points) if i not in lead]
+
+
 def brief(ctx: dict[str, Any]) -> dict[str, Any]:
     """For the record of the stage itself: counts and what is missing; the whole is in ``run_contexts``."""
     return {"role_id": ctx["role_id"], "fetched_at": ctx["fetched_at"], "given": len(ctx.get("given") or ()), "found": len(ctx["entries"]),
@@ -252,6 +271,8 @@ def passport(ctx: dict[str, Any], *, task: str, output: Any, prompt: dict[str, A
                                        "search", "left_out", "screened", "ranking")},
             "task": task, "entries": entries, "own": ctx.get("own") or [], "guidance": len(ctx["guidance"]),
             "market": [{"ref": m["ref"], "kind": m["kind"], "synthetic": m["synthetic"], "use": "given" if ctx.get("market_given") else "found"} for m in ctx["market"]],
+            "plans": [{**{k: x[k] for k in ("ref", "kind", "title", "says", "source", "approved_by")}, "use": "given" if ctx.get("plans_given") else "found"}
+                      for x in ctx.get("plans") or []],
             "prompt": prompt, "workflow": workflow}
 
 
@@ -284,5 +305,5 @@ def references(ctx: dict[str, Any], body: dict[str, Any], *, step: str, capabili
             for e in ctx["entries"] if use[e["ref"]] != "found"]
 
 
-__all__ = ["agent", "approved_for", "brief", "facts_for", "find", "for_stage", "gather", "keep", "keep_stage", "of_stage", "passport", "question_of",
+__all__ = ["agent", "approved_for", "brief", "facts_for", "find", "for_stage", "gather", "keep", "keep_stage", "nearest_first", "of_stage", "passport", "question_of",
            "references", "sha"]

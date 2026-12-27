@@ -17,6 +17,14 @@ import type {
   PromptDraft,
   PromptDraftIn,
   PromptDraftList,
+  PromptTestIn,
+  PromptTrial,
+  PromptTrialDecisionIn,
+  PromptTrialIn,
+  PromptTrialList,
+  PromptTrialNoteIn,
+  PromptTrialPiece,
+  PromptVersionTest,
 } from "../contracts/generated";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 
@@ -35,9 +43,29 @@ export const intelApi = {
   sendDraft: (id: string, of: PromptBrandIn, key: string) => sandboxPost<PromptDraft>(`prompts/drafts/${seg(id)}/send`, of, key),
   dropDraft: (id: string, of: PromptBrandIn, reason: string, key: string) => sandboxPost<PromptDraft>(`prompts/drafts/${seg(id)}/set-aside`, { ...of, reason }, key),
   compare: (brand: string, roleId: string, capabilityId: string, tenant?: string | null) => sandboxGet<PromptComparison>(`prompts/versions/compare${q(brand, tenant, { role_id: roleId, capability_id: capabilityId })}`),
+  trials: (brand: string, tenant?: string | null) => sandboxGet<PromptTrialList>(`prompts/trials${q(brand, tenant)}`),
+  startTrial: (body: PromptTrialIn, key: string) => sandboxPost<PromptTrial>("prompts/trials", body, key),
+  trialStep: (id: string, what: "stop" | "propose", body: PromptTrialNoteIn, key: string) => sandboxPost<PromptTrial>(`prompts/trials/${seg(id)}/${what}`, body, key),
+  trialDecision: (id: string, body: PromptTrialDecisionIn, key: string) => sandboxPost<PromptTrial>(`prompts/trials/${seg(id)}/decision`, body, key),
+  testVersion: (executionId: string, body: PromptTestIn, key: string) => sandboxPost<PromptVersionTest>(`prompts/versions/${seg(executionId)}/test`, body, key),
 };
 
 export type Tone = "ok" | "warn" | "bad" | "idle";
+
+export const TRIAL_STATE: Record<PromptTrial["state"], { text: string; tone: Tone }> = {
+  running: { text: "Running", tone: "ok" },
+  stopped: { text: "Stopped", tone: "idle" },
+  proposed: { text: "Proposed", tone: "warn" },
+  accepted: { text: "Accepted", tone: "ok" },
+  declined: { text: "Declined", tone: "idle" },
+};
+export const PIECE_DECISION: Record<PromptTrialPiece["decision"], string> = {
+  open: "no decision yet",
+  approved: "approved as written",
+  refused: "refused",
+  changed: "changed by a person",
+  taken_back: "approval taken back",
+};
 
 export const USE_TEXT: Record<PassportEntry["use"], string> = {
   named: "The result refers to it",
