@@ -167,13 +167,18 @@ def as_learning(s: Mapping[str, Any]) -> dict[str, Any]:
 MANY, NEAR = 3, timedelta(days=6)  # PROPOSED: so many steps of one person within a week are named as a conflict
 
 
+def must_have(payload: Mapping[str, Any]) -> list[str]:
+    """Without these nobody is asked to approve: for every goal a step (it names the person, the day and the measure), and what the
+    plan takes for granted."""
+    steps = payload.get("steps") or []
+    out = [f"Nobody does anything for the goal \u201c{g}\u201d yet." for g in payload["goals"] if all(s["goal"] != g for s in steps)]
+    return out if payload.get("assumptions") else [*out, "Nobody has written what the plan assumes."]
+
+
 def step_gaps(payload: Mapping[str, Any]) -> list[str]:
     """What the plan leaves open. It is said to whoever writes and whoever decides; nothing is filled in for them."""
     steps = payload.get("steps") or []
-    out = [f"Nobody does anything for the goal \u201c{g}\u201d yet." for g in payload["goals"] if all(s["goal"] != g for s in steps)]
-    if steps and not payload.get("assumptions"):
-        out.append("Nobody has written what the plan assumes.")
-    return out + [f"\u201c{s['title']}\u201d is measured without a target." for s in steps if s.get("target") is None]
+    return must_have(payload) + [f"\u201c{s['title']}\u201d is measured without a target." for s in steps if s.get("target") is None]
 
 
 def steps_of(conn: Connection, tenant: str, brand: str, strategy: Mapping[str, Any], today: date) -> list[dict[str, Any]]:
@@ -197,8 +202,25 @@ def steps_of(conn: Connection, tenant: str, brand: str, strategy: Mapping[str, A
     return out
 
 
+def same_work(a: str, b: str) -> bool:
+    """Two titles for one piece of work: the one says everything the other says, and hardly more."""
+    from brain_nexus.memory import search
+
+    there, back = (search.Query.of(x).rate([{"title": y, "content": ""}])[0].relevance for x, y in ((a, b), (b, a)))
+    return max(there, back) >= 0.9 and min(there, back) >= search.GROUNDS  # PROPOSED values
+
+
 def crowded(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Adds the conflict of one person with many steps in the same week, over all brands of the client that are shown."""
+    """Adds two conflicts, over all brands of the client that are shown: one person with many steps in the same week, and two people with
+    the same work for one brand."""
+    for n, s in enumerate(steps):
+        for x in steps[n + 1:]:
+            if ((s["tenant_id"], s["brand_id"]) == (x["tenant_id"], x["brand_id"]) and s["owner"] and x["owner"] and s["owner"] != x["owner"]
+                    and {s.get("kind", "step"), x.get("kind", "step")} == {"step"} and same_work(s["title"], x["title"])):
+                for a, b in ((s, x), (x, s)):
+                    a["conflicts"].append({"text": f"This looks like the same work as \u201c{b['title']}\u201d of {b['owner_name']}. Decide who does it alone.",
+                                           "evidence": f"the steps of version {b['strategy_version']}"})
+    steps, everything = [s for s in steps if s["owner"] and s["due"]], steps
     for s in steps:
         d = date.fromisoformat(s["due"])
         near = [x for x in steps if (x["tenant_id"], x["owner"]) == (s["tenant_id"], s["owner"]) and d <= date.fromisoformat(x["due"]) <= d + NEAR]
@@ -207,7 +229,7 @@ def crowded(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if not any(c["evidence"].startswith("the steps due") for c in x["conflicts"]):
                     x["conflicts"].append({"text": f"{x['owner_name']} has {len(near)} steps within one week. Decide which one comes first.",
                                            "evidence": "the steps due from " + d.isoformat() + ": " + "; ".join(y["title"] for y in near)})
-    return steps
+    return everything
 
 
 # ==== versions ========================================================================================================
@@ -276,27 +298,6 @@ class ContentStrategies:
                 "can_write": self.may_write(p), "next_steps": steps, "team": team,
                 "note": f"Version {now['version']} is in force: planning, calendar and scripts follow it." if now else
                         "No approved strategy is in force: planning uses the brand's knowledge and approved learning only."}
-
-    def priorities(self, p: Principal) -> dict[str, Any]:
-        """For the platform administrator: the approved steps of every client in one order, with who, for what and what stands against
-        them. Nothing is decided here: an approved version, a stop and a conflict are only shown."""
-        from brain_nexus.core.clients import ClientStore
-
-        require_platform_admin(p)
-        today, out, without = datetime.now(timezone.utc).date(), [], 0
-        for c in ClientStore(self.db, self.settings).list_clients(p, limit=200)["items"]:
-            if c["status"] == "archived":
-                continue
-            mine: list[dict[str, Any]] = []
-            with self.db.scoped(c["tenant_id"]) as conn:
-                for b in conn.execute(text("SELECT brand_id, name FROM brands WHERE tenant_id = :t ORDER BY name"), {"t": c["tenant_id"]}).mappings().all():
-                    now = in_force(conn, c["tenant_id"], b["brand_id"])
-                    got = steps_of(conn, c["tenant_id"], b["brand_id"], now, today) if now else []
-                    without += not got
-                    mine += [{**s, "client_name": c["display_name"] or c["name"], "brand_name": b["name"]} for s in got]
-            out += crowded(mine)
-        out.sort(key=lambda s: (s["due"], s["rank"], s["client_name"], s["title"]))
-        return {"as_of": today.isoformat(), "items": out[:200], "more": max(0, len(out) - 200), "brands_without_steps": without}
 
     def platform_list(self, p: Principal) -> list[dict[str, Any]]:
         """For the platform administrator: every client's brands and where their strategy stands."""
@@ -385,6 +386,8 @@ class ContentStrategies:
                               " AND valid_from IS NULL AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)"),
                          {"i": self._locked(conn, brand, strategy_id)["strategy_id"]})
             r = self._locked(conn, brand, strategy_id)
+            if r["status"] == "DRAFT" and (lacks := must_have(r["payload"])):
+                raise ClientError(409, "STRATEGY_INCOMPLETE", lacks[0], {"gaps": lacks})
             first, last = r["valid_from"] or datetime.now(timezone.utc).date(), r["valid_to"]
             for s in (r["payload"].get("steps") or []) if r["status"] == "DRAFT" else []:
                 if not first <= date.fromisoformat(s["due"]) <= (last or date.max):

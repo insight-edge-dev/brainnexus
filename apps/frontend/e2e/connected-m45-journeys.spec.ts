@@ -5,7 +5,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
 import { baseFixtures } from "./fixtures/connected-backend";
-import { CTX_EDITOR, CTX_VIEWER, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
+import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
 
 const JOB = "11111111-2222-4333-8444-555555555555";
 const PAGE = "https://shop.example/course";
@@ -17,14 +17,15 @@ const REPORT = {
   brand_id: "fx-brand-1", start: "2026-11-28", end: "2026-12-27", forecast: null, forecast_note: "No forecast is made. An estimate would be shown apart and never added here.",
   totals: [total("reported", 12, 3, 1), total("by_hand", 2, 1), total("practice", 5, 0)],
   journeys: [
-    { journey: "course", name: "Course page", platform: "whatsapp", job_id: JOB, piece: "Three budgeting rules (fixture)", destination: PAGE, source: "shop-site", expires_on: "2027-01-31", practice: false, stopped: null, qualified: [{ how: "reported", definition: "def-2", visits: 4 }, { how: "reported", definition: "def-1", visits: 1 }], figures: [{ ...total("reported", 12, 3, 1), last_at: T }] },
-    { journey: "old", name: "Old page", platform: "youtube", job_id: JOB, piece: "Fixture short", destination: PAGE, source: null, expires_on: "2026-12-01", practice: true, stopped: "the journey has ended", qualified: [], figures: [] },
+    { journey: "course", name: "Course page", platform: "whatsapp", job_id: JOB, piece: "Three budgeting rules (fixture)", destination: PAGE, source: "shop-site", expires_on: "2027-01-31", practice: false, stopped: null, paths: [{ how: "reported", visits: 9, pages: [{ page: "https://shop.example/lesson", visits: 9 }], moves: [{ came_from: PAGE, page: "https://shop.example/lesson", visits: 8 }], rare: 2 }], qualified: [{ how: "reported", definition: "def-2", visits: 4 }, { how: "reported", definition: "def-1", visits: 1 }], figures: [{ ...total("reported", 12, 3, 1), last_at: T }] },
+    { journey: "old", name: "Old page", platform: "youtube", job_id: JOB, piece: "Fixture short", destination: PAGE, source: null, expires_on: "2026-12-01", practice: true, stopped: "the journey has ended", paths: [], qualified: [], figures: [] },
   ],
   sources: [{ source: "shop-site", provider: "own-website", provider_account: "shop.example", destination: PAGE, key_ref: "BN_CALLBACK_KEY_SHOP", key_present: false }],
   definitions: [
     { definition: "def-2", label: "Read the page", meaning: "Open for one minute.", recorded_at: T, in_force: true },
     { definition: "def-1", label: "Opened the page", meaning: "Open for ten seconds.", recorded_at: "2026-12-01T09:00:00.000Z", in_force: false },
   ],
+  opted_out: 1,
   unknown: {
     reported: 1, by_hand: 1, taken_back: 1,
     items: [
@@ -80,6 +81,42 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
   await usable(page, "journeys");
 });
 
+test("the way through the pages is a sum of visits, and never says who came back", async ({ page }) => {
+  await analytics(page, CTX_EDITOR, REPORT);
+  const path = page.getByTestId("journey-path"); // the second journey has none
+  await expect(path.locator("summary")).toHaveText("Reported by the website: 9 visits went on to another page");
+  await expect(path.getByTestId("journey-path-page")).toBeHidden();
+  await path.locator("summary").click();
+  await expect(path.getByTestId("journey-path-page")).toHaveText("shop.example/lesson: 9 visits");
+  await expect(path.getByTestId("journey-path-move")).toHaveText("shop.example/course → shop.example/lesson: 8 visits");
+  await expect(path).toContainText("2 pages opened by fewer than 5 visits are not listed.");
+  await expect(path).toContainText("Whether somebody came back is not known.");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `paths at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await page.getByTestId("journey-row").first().screenshot({ path: `${SHOTS}/journey-path-${width}.png` });
+  }
+  await usable(page, "the way through the pages");
+});
+
+test("a consent covers the pages of a visit only when somebody says so", async ({ page }) => {
+  const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "brand-policy": policy, "registries/consent/entries": { items: [], next_cursor: null } }, (c) =>
+    c.method === "GET" && /polic/.test(c.path) ? { body: policy } : undefined,
+  );
+  await page.goto("/policy");
+  for (const [k, x] of [["subject", "website-visitors"], ["basis", "consent banner"], ["purpose", "measuring results"]]) await page.getByTestId(`registry-${k}`).fill(x);
+  await expect(page.getByTestId("registry-consent-pages")).not.toBeChecked();
+  await page.getByTestId("registry-submit").click();
+  await expect.poll(() => posts(log.calls, "registries/consent/entries").length).toBe(1);
+  await page.getByTestId("registry-consent-pages").check();
+  await page.getByTestId("registry-submit").click();
+  await expect.poll(() => posts(log.calls, "registries/consent/entries").length).toBe(2);
+  expect(posts(log.calls, "registries/consent/entries").map((x) => (x.body as { value: unknown }).value)).toEqual([
+    { basis: "consent banner", purpose: "measuring results" }, { basis: "consent banner", purpose: "measuring results", pages: true },
+  ]);
+});
+
 test("by hand: a result belongs to a click that is still open; a person never types the code of a visit", async ({ page }) => {
   const log = await analytics(page, CTX_EDITOR, REPORT, (c) => (c.path === "conversions/events" ? { body: { event_id: JOB, kind: "conversion", counted: true, duplicate: false, practice: false, origin: "known" } } : undefined));
   await page.getByTestId("journey-record").locator("summary").click();
@@ -92,6 +129,25 @@ test("by hand: a result belongs to a click that is still open; a person never ty
   await page.getByTestId("journey-record-go").click();
   await expect(page.getByTestId("journey-record-done")).toContainText("Recorded and counted once.");
   expect(posts(log.calls, "conversions/events")[0].body).toMatchObject({ journey: "course", visit: "visit-one", kind: "conversion", evidence_ref: "shop export, week 52", reverses: null });
+});
+
+test("a visitor who does not want to be measured: said once, stored by a person for one visit, shown as a number only", async ({ page }) => {
+  const log = await analytics(page, CTX_EDITOR, REPORT, (c) => (c.method === "POST" && c.path === "conversions/events" ? { body: { event_id: "o-1", kind: "opt_out", counted: false, duplicate: false, practice: false, origin: "known" } } : undefined));
+  await expect(page.getByTestId("journey-opted-out")).toHaveText("1 visit asked not to be measured in this period. It is in none of the figures.");
+  await page.getByTestId("journey-record").locator("summary").click();
+  await page.getByTestId("journey-record-kind").selectOption("opt_out");
+  await expect(page.getByTestId("journey-record-before").locator("option")).toHaveCount(3); // both visits, also the one with a result
+  await page.getByTestId("journey-record-at").fill("2026-12-27T10:00");
+  await page.getByTestId("journey-record-evidence").fill("letter of 27 December");
+  await expect(page.getByTestId("journey-record-go")).toBeDisabled(); // not before a visit is chosen
+  await page.getByTestId("journey-record-before").selectOption("e-2");
+  await page.getByTestId("journey-record-go").click();
+  await expect(page.getByTestId("journey-record-done")).toContainText("in no figure any more");
+  expect(posts(log.calls, "conversions/events")[0].body).toMatchObject({ kind: "opt_out", journey: "course", visit: "visit-two", reverses: null, definition: null });
+  if (SHOTS) for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByTestId("journey-results").screenshot({ path: `${SHOTS}/visit-opt-out-${width}.png` });
+  }
 });
 
 test("by hand: a result of unknown origin names no piece, and a qualified visit names its definition", async ({ page }) => {
@@ -376,7 +432,10 @@ test("how a channel develops: an unknown figure is never 0, a click is no follow
   await expect(box.getByTestId("growth-last")).toContainText("1,225 on 2026-12-20. -15 since 2026-12-13. Why is not known from this figure.");
   await expect(box.getByTestId("growth-unknown")).toContainText("Nobody has entered: reach, votes in polls. That is unknown, not 0.");
   await expect(box.getByTestId("growth-channel").locator("option")).toHaveCount(1); // a channel without a figure is not offered
+  await expect(box.getByTestId("trend-point")).toHaveCount(0); // days beside each other make a line
   await box.getByTestId("growth-line").selectOption({ label: "People who left, per 7 days" });
+  await expect(box.getByTestId("trend-point")).toHaveText(/^12 2026-12-\d\d$/); // the only known day stands as a point with its value
+  await expect(box.locator(".chart")).toHaveAttribute("aria-label", /Only 2026-12-\d\d is known: 12\./);
   await expect(box.getByTestId("growth-last")).toContainText("Not known on 2026-12-13: not shown for this channel.");
   await expect(box.getByTestId("invitation")).toContainText("invites to Fixture channel");
   await expect(box.getByTestId("invitation")).toContainText("Not measured");
@@ -423,6 +482,34 @@ test("an invitation to a channel names the channel and its page", async ({ page 
   await row.getByTestId("next-step-save").click();
   await expect(row.getByTestId("next-step-form")).toHaveCount(0);
   expect(posts(log.calls, "registries/next_step/entries")[0].body).toMatchObject({ subject_key: "pr-1", value: { purpose: "follow", account_id: "acc-1", destination: "https://whatsapp.com/channel/fixture" } });
+});
+
+for (const [who, ctx] of [["a person with rights elsewhere", CTX_EDITOR], ["a platform administrator", CTX_ADMIN]] as const)
+test(`reading another client as ${who}: results, channels and next steps are shown for that client, and nothing there can be changed`, async ({ page }) => {
+  const ORIGINS = { brand_id: "fx-brand-1", pieces: [{ job_id: JOB, platform: "whatsapp", title: "Course page (fixture)", went_out_at: "2026-01-01T00:00:00.000Z" }], words: [], found_later: [] };
+  const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, conversions: REPORT, "conversions/learning": LEARNING, "next-steps": STEPS, "channel-growth": GROWTH, "result-origins": ORIGINS, "registries/discovery/entries": { items: [LOOK("l-1", {})] }, accounts: { items: [ACCOUNT], total: 1, limit: 100, offset: 0 }, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } });
+  await page.goto("/analytics?tenant=fx-client-a&brand=fx-brand-1");
+  await expect(page.locator('[data-testid=journey-total][data-how="reported"]')).toContainText("12 clicks");
+  for (const id of ["next-steps", "channel-growth", "channel-found", "journey-unknown"]) await page.getByTestId(id).locator("> summary").click();
+  await expect(page.getByTestId("next-step").first()).toBeVisible();
+  await expect(page.getByTestId("audience")).toBeVisible();
+  await expect(page.getByTestId("channel-found-note")).toHaveCount(1);
+  await expect(page.getByTestId("journey-unknown-row").first()).toBeVisible();
+  await expect(page.getByTestId("journey-learning-finding")).toContainText("Stop loss basics");
+  // this account could write for its own client; here there is no form and no button that stores something
+  for (const id of ["journey-record", "journey-learning-propose", "origin-edit", "next-step-edit", "next-step-approve", "audience-edit", "audience-approve", "audience-tired", "channel-found-form", "channel-found-approve"])
+    await expect(page.getByTestId(id), id).toHaveCount(0);
+  for (const path of ["conversions", "conversions/learning", "next-steps", "channel-growth", "result-origins", "registries/discovery/entries"]) {
+    const calls = log.calls.filter((c) => c.path === path);
+    expect(calls.length, path).toBeGreaterThan(0);
+    for (const c of calls) expect([c.method, new URLSearchParams(c.search).get("tenant_id"), new URLSearchParams(c.search).get("brand_id")], path).toEqual(["GET", "fx-client-a", "fx-brand-1"]);
+  }
+  expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `client read at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/client-read-${ctx === CTX_ADMIN ? "admin" : "other"}-${width}.png`, fullPage: true });
+  }
 });
 
 test("a read-only account is not offered what each piece asks for", async ({ page }) => {

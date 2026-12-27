@@ -35,6 +35,7 @@ export interface LibraryFilters {
   held?: string;
   origin?: string;
   release?: string;
+  unnamed?: string;
   q?: string;
   sort?: string;
   limit: number;
@@ -62,6 +63,7 @@ export const mediaLibraryApi = {
   runUploads: (brand: string) => change<LibraryUploadRun>(`${BASE}/uploads/run`, { brand_id: brand }),
   registerFound: (brand: string) => change<LibraryRegistered>(`${BASE}/register-found`, { brand_id: brand }),
   reusable: (brand: string, sha: string) => change<LibraryAssetDetail>(`${asset(sha)}/reusable`, { brand_id: brand }),
+  madeFor: (brand: string, sha: string, property: string | null) => change<LibraryAssetDetail>(`${asset(sha)}/made-for`, { brand_id: brand, property_id: property }),
   retryUpload: (brand: string, sha: string) => change<LibraryAssetDetail>(`${asset(sha)}/retry-upload`, { brand_id: brand }),
   hold: (brand: string, sha: string, action: "PLACE" | "RELEASE", reason: string) => change<LibraryAssetDetail>(`${asset(sha)}/hold`, { brand_id: brand, action, reason }),
   purge: (body: LibraryPurgeIn, sha: string) => change<LibraryAssetDetail>(`${asset(sha)}/purge`, body),
@@ -124,6 +126,11 @@ export function tierText(a: Pick<LibraryAsset, "tier" | "final_deliverable" | "u
   if (a.upload && a.upload.state !== "STORED") return a.upload.state === "QUEUED" ? "Local, upload queued" : "Local, upload not complete";
   return a.final_deliverable ? "Local (finished file)" : "Local (working file)";
 }
+
+/** For which page or channel a file was made; a file nobody has named says so. */
+export const placeText = (m: LibraryAsset["made_for"]): string => (!m ? "Page or channel not named" : m.property_id ? (m.property_name ?? m.property_id) : "The whole brand");
+const BASIS = { work: "named by the work that made it", only_property: "the only one of this brand", made_from: "named by the files it was made from", person: "named by" } as const;
+export const basisText = (m: NonNullable<LibraryAsset["made_for"]>): string => (m.basis === "person" ? `${BASIS.person} ${m.named_by}` : BASIS[m.basis]);
 
 export const LIBRARY_ERROR_TEXT: Record<string, string> = {
   ASSET_IN_USE: "Current content uses this file. Cancel or replace that content first.",

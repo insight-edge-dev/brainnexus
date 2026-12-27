@@ -200,33 +200,45 @@ class CalendarStore:
         return out
 
     def set_config(self, tenant_id: str, brand_id: str, actor: str, channel: dict[str, Any], *, tz: str,
-                   posts_per_week: int, slots: list[str], min_gap_minutes: int, correlation_id: str,
-                   quiet_from: str | None = None, quiet_to: str | None = None) -> None:
-        from brain_nexus.publishing.day_limit import in_quiet
-
+                   posts_per_week: int, slots: list[str], correlation_id: str, **sent: Any) -> None:
+        """``sent``: ``min_gap_minutes``, ``quiet_from`` and ``quiet_to``, as far as the request names them. What it does not name stays as it
+        is stored; quiet hours end only when they are sent as empty (None)."""
         check_timezone(tz)
-        if (quiet_from is None) != (quiet_to is None) or quiet_from is not None and quiet_from == quiet_to or any(
-                q is not None and not SLOT.match(q) for q in (quiet_from, quiet_to)):
-            raise CalendarError(422, "VALIDATION_FAILED", "quiet hours have a first and a last time (HH:MM) that differ, or neither")
-        if (bad := [s for s in slots if in_quiet(s, quiet_from, quiet_to)]):
-            raise CalendarError(422, "SLOT_IN_QUIET_HOURS", f"the posting time {', '.join(bad)} is in the quiet hours")
         if not slots or len(slots) > 6 or any(not SLOT.match(s) for s in slots) or len(set(slots)) != len(slots):
             raise CalendarError(422, "VALIDATION_FAILED", "slots: 1-6 distinct HH:MM values")
         if not 0 <= posts_per_week <= 21:
             raise CalendarError(422, "VALIDATION_FAILED", "posts_per_week must be 0..21")
         with self.db.scoped(tenant_id, brand_id) as conn:
-            conn.execute(text(
-                "INSERT INTO channel_schedule_config (tenant_id, brand_id, channel_id, platform, timezone, posts_per_week,"
-                " slots, min_gap_minutes, quiet_from, quiet_to, updated_by) VALUES (:t, :b, :c, :p, :tz, :n, :s, :g, :qf, :qt, :a)"
-                " ON CONFLICT (tenant_id, brand_id, channel_id) DO UPDATE SET timezone=:tz, posts_per_week=:n,"
-                " slots=:s, min_gap_minutes=:g, quiet_from=:qf, quiet_to=:qt, updated_by=:a, updated_at=now()"),
-                {"t": tenant_id, "b": brand_id, "c": channel["channel_id"], "p": channel["platform"], "tz": tz,
-                 "n": posts_per_week, "s": sorted(slots), "g": min_gap_minutes, "a": actor,
-                 "qf": quiet_from, "qt": quiet_to})
-            self._event(conn, tenant_id, brand_id, actor, "config_updated",
-                        {"channel_id": channel["channel_id"], "timezone": tz, "posts_per_week": posts_per_week,
-                         "slots": sorted(slots), "min_gap_minutes": min_gap_minutes, "quiet_from": quiet_from,
-                         "quiet_to": quiet_to}, correlation_id=correlation_id)
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('channel-config:' || :k))"), {"k": f"{tenant_id}/{brand_id}/{channel['channel_id']}"})
+            stored = conn.execute(text("SELECT min_gap_minutes, quiet_from, quiet_to FROM channel_schedule_config WHERE tenant_id=:t AND"
+                                       " brand_id=:b AND channel_id=:c"),
+                                  {"t": tenant_id, "b": brand_id, "c": channel["channel_id"]}).mappings().first()
+            whole = {"min_gap_minutes": DEFAULT_MIN_GAP_MINUTES, "quiet_from": None, "quiet_to": None, **(stored or {}), **sent}
+            self._write_config(conn, tenant_id, brand_id, actor, channel, tz=tz, posts_per_week=posts_per_week, slots=slots,
+                               correlation_id=correlation_id, **whole)
+
+    def _write_config(self, conn: Connection, tenant_id: str, brand_id: str, actor: str, channel: dict[str, Any], *, tz: str,
+                      posts_per_week: int, slots: list[str], min_gap_minutes: int, correlation_id: str,
+                      quiet_from: str | None, quiet_to: str | None) -> None:
+        from brain_nexus.publishing.day_limit import in_quiet
+
+        if (quiet_from is None) != (quiet_to is None) or quiet_from is not None and quiet_from == quiet_to or any(
+                q is not None and not SLOT.match(q) for q in (quiet_from, quiet_to)):
+            raise CalendarError(422, "VALIDATION_FAILED", "quiet hours have a first and a last time (HH:MM) that differ, or neither")
+        if (bad := [s for s in slots if in_quiet(s, quiet_from, quiet_to)]):
+            raise CalendarError(422, "SLOT_IN_QUIET_HOURS", f"the posting time {', '.join(bad)} is in the quiet hours")
+        conn.execute(text(
+            "INSERT INTO channel_schedule_config (tenant_id, brand_id, channel_id, platform, timezone, posts_per_week,"
+            " slots, min_gap_minutes, quiet_from, quiet_to, updated_by) VALUES (:t, :b, :c, :p, :tz, :n, :s, :g, :qf, :qt, :a)"
+            " ON CONFLICT (tenant_id, brand_id, channel_id) DO UPDATE SET timezone=:tz, posts_per_week=:n,"
+            " slots=:s, min_gap_minutes=:g, quiet_from=:qf, quiet_to=:qt, updated_by=:a, updated_at=now()"),
+            {"t": tenant_id, "b": brand_id, "c": channel["channel_id"], "p": channel["platform"], "tz": tz,
+             "n": posts_per_week, "s": sorted(slots), "g": min_gap_minutes, "a": actor,
+             "qf": quiet_from, "qt": quiet_to})
+        self._event(conn, tenant_id, brand_id, actor, "config_updated",
+                    {"channel_id": channel["channel_id"], "timezone": tz, "posts_per_week": posts_per_week,
+                     "slots": sorted(slots), "min_gap_minutes": min_gap_minutes, "quiet_from": quiet_from,
+                     "quiet_to": quiet_to}, correlation_id=correlation_id)
 
     # ---- entries --------------------------------------------------------------------------------
     def list_entries(self, tenant_id: str, brand_id: str | None, *, start: date | None = None,

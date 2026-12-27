@@ -1,10 +1,11 @@
 "use client";
 
 /** Mission 45: who does what for which goal, until when. The steps belong to the approved content strategy: a change is a new version
- *  that another person approves. The Super Admin sees the steps of all clients in one order; nothing is decided here. */
+ *  that another person approves. One list shows them in one order with the goals of the properties and the launches that are still open, for all clients
+ *  or for the own brands; nothing is decided here. */
 import Link from "next/link";
-import { useState } from "react";
-import type { PlanPerson, PlanStep, Priorities, PriorityStep, Step } from "../../contracts/generated";
+import { useCallback, useState } from "react";
+import type { PlanPerson, PlanStep, Priorities, Priority, Step } from "../../contracts/generated";
 import { METRICS, lines, strategyApi } from "../../lib/content-strategy";
 import { humanize } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
@@ -13,23 +14,31 @@ import { SectionGate } from "../m41/common";
 import { ToneBadge } from "../m41ld/common";
 import { EmptyState } from "../ui/primitives";
 
-const STATE = { late: ["bad", "Late"], this_week: ["warn", "This week"], later: ["idle", "Later"], stopped: ["bad", "Stopped"] } as const;
+const STATE = { open: ["warn", "Not complete"], late: ["bad", "Late"], this_week: ["warn", "This week"], later: ["idle", "Later"], stopped: ["bad", "Stopped"] } as const;
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-function StepRow({ x, where }: { x: PlanStep; where?: { client: string; brand: string } }) {
+const KIND = { step: "Step of the strategy", goal: "Goal", launch: "Launch" } as const;
+const pageOf = (x: Priority) => `${x.kind === "step" ? "/workspace/strategy" : "/onboarding"}?tenant=${encodeURIComponent(x.tenant_id)}&brand=${encodeURIComponent(x.brand_id)}`;
+const measure = (x: PlanStep | Priority) => (x.metric === "open points" ? "Done when no point is open." : `Measured by ${humanize(x.metric).toLowerCase()}${x.target === null ? ", no target" : `, target ${x.target}${"unit" in x && x.unit ? ` ${x.unit}` : ""}`}.`);
+
+function StepRow({ x, all }: { x: PlanStep | Priority; all?: { clients: boolean } }) {
+  const p = all && "kind" in x ? x : null;
   return (
-    <li className="list-row" data-testid="plan-step" data-state={x.state} style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
+    <li className="list-row" data-testid="plan-step" data-state={x.state} style={{ alignItems: "flex-start" }}>
+      <div className="grow" style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 12, minWidth: 0 }}>
       <ToneBadge tone={STATE[x.state][0]}>{STATE[x.state][1]}</ToneBadge>
-      <div className="grow" style={{ minWidth: 220 }}>
+      <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div className="list-title" style={{ whiteSpace: "normal" }}>{x.title}</div>
         <div className="list-sub" style={{ whiteSpace: "normal" }}>
-          {where ? `${where.client}, ${where.brand}. ` : ""}{x.owner_name}, until {day(x.due)}. For: {x.goal}. Measured by {humanize(x.metric).toLowerCase()}{x.target === null ? ", no target" : `, target ${x.target}`}.
+          {p ? `${KIND[p.kind]}. ${all?.clients ? `${p.client_name}, ` : ""}${p.brand_name}. ` : ""}{x.owner_name ?? "Nobody yet"}, {x.due ? `until ${day(x.due)}` : "no date"}. {p?.kind === "launch" ? "" : "For: "}{x.goal}. {measure(x)}
         </div>
+        {p?.gaps.map((g) => <div key={g} className="small" data-testid="plan-gap"><strong>{g}</strong></div>)}
         {x.conflicts.map((c) => (
           <div key={c.text} className="small" data-testid="plan-conflict"><strong>{c.text}</strong> <span className="muted">Seen in {c.evidence}.</span></div>
         ))}
       </div>
-      {where ? <Link className="btn btn-sm" href={`/workspace/strategy?tenant=${encodeURIComponent(x.tenant_id)}&brand=${encodeURIComponent(x.brand_id)}`} aria-label={`Open the strategy of ${where.brand}`}>Open</Link> : null}
+      </div>
+      {p ? <Link className="btn btn-sm" href={pageOf(p)} aria-label={`Open: ${p.title}, ${p.brand_name}`}>Open</Link> : null}
     </li>
   );
 }
@@ -48,17 +57,20 @@ export function PlanSteps({ items }: { items: PlanStep[] }) {
   );
 }
 
-export function PrioritiesCard({ mode }: { mode: ApiMode }) {
-  const r = useSandbox<Priorities>(mode, strategyApi.priorities);
+/** With `own` the list has the brands of one client (null: the client of the person who is signed in); without it, all clients. */
+export function PrioritiesCard({ mode, own }: { mode: ApiMode; own?: { tenant: string | null } }) {
+  const tenant = own?.tenant ?? null, clients = !own;
+  const load = useCallback(() => (clients ? strategyApi.priorities() : strategyApi.ownPriorities(tenant)), [clients, tenant]);
+  const r = useSandbox<Priorities>(mode, load);
   return (
     <section className="card card-pad stack" data-testid="priorities" aria-labelledby="priorities-title">
-      <h2 id="priorities-title" style={{ margin: 0 }}>Next steps of all clients</h2>
-      <SectionGate state={r.state} retry={r.retry} what="The next steps" testId="priorities-state" rows={2}>
+      <h2 id="priorities-title" style={{ margin: 0 }}>{clients ? "What comes first, over all clients" : "What comes first, over all brands"}</h2>
+      <SectionGate state={r.state} retry={r.retry} what="The list" testId="priorities-state" rows={2}>
         {(d) => (
           <>
-            {d.items.length ? <ul className="list">{d.items.map((x: PriorityStep) => <StepRow key={`${x.brand_id}|${x.title}`} x={x} where={{ client: x.client_name, brand: x.brand_name }} />)}</ul>
-              : <EmptyState icon="check" title="No approved strategy names a step yet" />}
-            <p className="small muted" style={{ margin: 0 }}>{d.more ? `${d.more} later steps are not shown. ` : ""}{d.brands_without_steps} {d.brands_without_steps === 1 ? "brand has" : "brands have"} no approved steps.</p>
+            {d.items.length ? <ul className="list">{d.items.map((x: Priority) => <StepRow key={`${x.brand_id}|${x.kind}|${x.property_id}|${x.title}`} x={x} all={{ clients }} />)}</ul>
+              : <EmptyState icon="check" title="No step, no goal and no open launch yet" />}
+            <p className="small muted" style={{ margin: 0 }}>{d.incomplete ? `${d.incomplete} without a person or a date ${d.incomplete === 1 ? "stands" : "stand"} at the top. ` : ""}{d.more ? `${d.more} later entries are not shown. ` : ""}{d.brands_without_steps} {d.brands_without_steps === 1 ? "brand has" : "brands have"} no approved steps.</p>
           </>
         )}
       </SectionGate>

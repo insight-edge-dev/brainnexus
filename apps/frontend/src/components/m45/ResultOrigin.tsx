@@ -10,6 +10,7 @@ import { formatUtc, platformLabel } from "../../lib/format";
 import { originsApi, registriesApi } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
+import { useClientRead } from "../ClientReadGate";
 import { newKey, useActorRoles } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { RegistryReview } from "./RegistryReview";
@@ -23,6 +24,7 @@ type Origins = ReturnType<typeof useOrigins>;
 
 export function OriginOf({ o, result, at, brandId }: { o: Origins; result: string; at: string; brandId: string }) {
   const act = useAction();
+  const reading = useClientRead();
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ job: "", basis: "" });
   if (!o.data) return null;
@@ -49,7 +51,7 @@ export function OriginOf({ o, result, at, brandId }: { o: Origins; result: strin
         </span>
       ) : null}
       {e?.status === "PENDING_REVIEW" ? <RegistryReview registry="origin" brandId={brandId} entry={e} roles={o.roles} onDone={o.refresh} testId="origin" /> : null}
-      {block ? null : open ? (
+      {reading || block ? null : open ? (
         <form className="stack" data-testid="origin-form" onSubmit={(x) => { x.preventDefault(); if (!missing && !act.busy) send("RECORD"); }}>
           <label className="field">
             <span>The piece it came from</span>
@@ -78,12 +80,13 @@ export function OriginOf({ o, result, at, brandId }: { o: Origins; result: strin
 
 /** The results people joined to a piece afterwards, beside the counted ones and never added to them. */
 export function FoundLater({ o }: { o: Origins }) {
+  const reading = useClientRead();
   if (o.error) return <ActionError error={o.error} testId="origins-error" />;
   if (!o.data) return <p className="small muted" role="status">Loading what was found out later…</p>;
   const block = roleBlock(o.roles, ROLE_REQUIREMENTS.registryAuthor);
   return (
     <>
-      <RoleNote reason={block} testId="origin-role" />
+      {reading ? null : <RoleNote reason={block} testId="origin-role" />}
       {o.data.found_later.length ? (
         <p className="small" style={{ margin: 0 }} data-testid="found-later">
           Found later: {o.data.found_later.map((x) => `“${x.piece ?? x.job_id}” ${x.results} ${x.results === 1 ? "result" : "results"}`).join(", ")}. A person said this and another one approved it; it is not added to the counted results.

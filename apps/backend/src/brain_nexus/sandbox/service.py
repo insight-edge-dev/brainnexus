@@ -31,6 +31,7 @@ from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_m
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
+from brain_nexus.publishing import urgent
 from brain_nexus.sandbox.api_state import ApiState
 from brain_nexus.sandbox.models import (
     AgentItem,
@@ -480,6 +481,9 @@ class SandboxService:
                 item["viewer_is_author"] = is_self_decision(r["author_id"], p.actor_id)  # Batch 4 lane A
                 out.append(item)
             approval_subjects.groups(conn, p.scope.tenant_id, out)  # Mission 44: what each one is about
+            ends = urgent.until(conn, p.scope.tenant_id, [i["approval_id"] for i in out if i["decision"] == "PENDING"])
+        for i in out:
+            i["urgent_until"] = ends.get(i["approval_id"])
         return out
 
     def approval_rights(self, p: Principal, items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -776,20 +780,30 @@ class SandboxService:
                 })
         return out
 
-    def content_requests(self, p: Principal) -> list[dict[str, Any]]:
-        out = []
-        for r in self.state.all("request", p.scope.tenant_id, p.scope.brand_id):
-            if p.scope.brand_id is not None and r["brand_id"] != p.scope.brand_id:
-                continue
-            if not self._granted(p, r["brand_id"], r["property_id"]):
-                continue
-            out.append({k: v for k, v in r.items() if k not in {"tenant_id"}})
-        return out
+    DECIDED = {"GO": "APPROVED", "REJECTED": "REJECTED", "REVOKED": "WITHDRAWN"}
+
+    def content_requests(self, p: Principal, limit: int, offset: int) -> dict[str, Any]:
+        """Lines of a list; ``content_request`` has the draft and everything else of one."""
+        lines, total = self.state.request_lines(p.scope.tenant_id, p.scope.brand_id, p.brands, p.properties, limit, offset)
+        items = []
+        for r in lines:
+            decided = self.DECIDED.get(r.pop("decision") or "")
+            items.append({**r, "engine": r["engine"] or "sandbox_workflow",
+                          "status": decided if decided and r["status"] == "APPROVAL_PENDING" else r["status"]})
+        return {"items": items, "total": total, "next_cursor": str(offset + limit) if offset + limit < total else None, "synthetic": True}
 
     def content_request(self, p: Principal, request_id: str) -> dict[str, Any]:
         rec = self._record(p, "request", request_id, "content request")
         self._require_scope(p, rec["tenant_id"], rec["brand_id"], rec["property_id"])
-        return {k: v for k, v in rec.items() if k not in {"tenant_id"}}
+        out = {k: v for k, v in rec.items() if k not in {"tenant_id"}}
+        if out.get("approval"):  # the record keeps the moment of the order; a person may have decided since
+            with self.db.scoped(rec["tenant_id"], rec["brand_id"]) as conn:
+                now = conn.execute(text("SELECT decision FROM approvals WHERE approval_id = CAST(:a AS uuid)"), {"a": out["approval"]["approval_id"]}).scalar()
+            if (decided := self.DECIDED.get(now or "")) is not None:
+                out["approval"] = {**out["approval"], "status": decided}
+                if out["status"] == "APPROVAL_PENDING":
+                    out["status"] = decided
+        return out
 
     def require_client_executable(self, tenant_id: str, brand_id: str | None = None, *, new_work: bool = True) -> None:
         """Mission 37: a suspended / archived / onboarding client starts no new execution (history stays readable)."""

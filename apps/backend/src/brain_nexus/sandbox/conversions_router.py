@@ -20,13 +20,14 @@ import hashlib
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
 from brain_nexus.core import audit
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.contracts import EventStatus
 from brain_nexus.memory.learning_center import LearningCenter
@@ -36,6 +37,8 @@ from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxSer
 
 MAX_BODY = 4096
 Kind = Literal["click", "qualified", "conversion", "reversal"]
+Report = Literal["click", "qualified", "conversion", "reversal", "opt_out"]
+Kept = Literal["click", "qualified", "conversion", "reversal", "opt_out", "page"]
 How = Literal["reported", "by_hand", "practice"]
 
 
@@ -86,6 +89,27 @@ class UnknownResults(_M):
     items: list[UnknownResult]
 
 
+class PageVisits(_M):
+    page: str
+    visits: int
+
+
+class PageMove(_M):
+    came_from: str
+    page: str
+    visits: int
+
+
+class JourneyPath(_M):
+    """The registered pages that visits opened after the page of the journey, as sums."""
+
+    how: Literal["reported", "practice"]
+    visits: int = Field(description="visits that went on to another registered page")
+    pages: list[PageVisits]
+    moves: list[PageMove]
+    rare: int = Field(description="pages that too few visits opened to be listed")
+
+
 class ConversionJourney(_M):
     journey: str
     name: str
@@ -97,6 +121,7 @@ class ConversionJourney(_M):
     expires_on: str
     practice: bool
     stopped: str | None
+    paths: list[JourneyPath]
     qualified: list[QualifiedVisits]
     figures: list[ConversionFigures]
 
@@ -129,6 +154,7 @@ class ConversionReport(_M):
     sources: list[ConversionSource]
     definitions: list[VisitDefinition]
     unknown: UnknownResults
+    opted_out: int = Field(description="visits of the period that asked not to be measured; they are in no other figure")
     events: list[ConversionEventRow]
     totals: list[ConversionFigures]
     forecast: None
@@ -159,7 +185,7 @@ class ConversionEventBody(_M):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
     journey: str | None = Field(default=None, min_length=3, max_length=60, description="empty: a result of which nobody knows the piece")
     visit: str | None = Field(default=None, min_length=8, max_length=64)
-    kind: Kind
+    kind: Report
     occurred_at: datetime
     evidence_ref: str = Field(min_length=3, max_length=300)
     reverses: str | None = Field(default=None, min_length=1, max_length=200)
@@ -168,7 +194,7 @@ class ConversionEventBody(_M):
 
 class ConversionAck(_M):
     event_id: str
-    kind: Kind
+    kind: Kept
     counted: bool
     duplicate: bool
     practice: bool
@@ -251,7 +277,7 @@ def build_conversions_router(svc: SandboxService) -> APIRouter:
         with svc.db.scoped(tenant, brand) as conn:
             audit.append(conn, svc.settings.audit_hmac_key, svc.settings.audit_key_id, env, detail)
 
-    @r.get("/conversions", response_model=ConversionReport)
+    @r.get("/conversions", response_model=ConversionReport, dependencies=[Depends(client_scope)])
     def report(brand_id: str | None = None, start: date | None = None, end: date | None = None,
                authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
@@ -259,25 +285,25 @@ def build_conversions_router(svc: SandboxService) -> APIRouter:
         last = end or datetime.now(timezone.utc).date()
         return call(store.report, p.scope.tenant_id, b, start or last - timedelta(days=29), last)
 
-    @r.get("/conversions/choices", response_model=JourneyChoices)
+    @r.get("/conversions/choices", response_model=JourneyChoices, dependencies=[Depends(client_scope)])
     def choices(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         return call(store.choices, p.scope.tenant_id, brand_of(p, brand_id))
 
-    @r.get("/conversions/learning", response_model=ResultLearningView)
+    @r.get("/conversions/learning", response_model=ResultLearningView, dependencies=[Depends(client_scope)])
     def suggestions(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """Which piece stands out by its visits and results, by a fixed rule. Nothing is written."""
         p = svc.principal(authorization)
         return learned(learning.view, p, brand_of(p, brand_id))
 
-    @r.post("/conversions/learning", response_model=ResultProposal)
+    @r.post("/conversions/learning", response_model=ResultProposal, dependencies=[Depends(client_scope)])
     def suggest(body: ResultProposeIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """One finding as a proposal in the Learning Center. The same piece gives one proposal, whatever became of it."""
         p = svc.principal(authorization)
         got, _new = learned(learning.propose, p, brand_id=brand_of(p, body.brand_id), job_id=body.job_id, how=body.how, note=body.note)
         return {"proposal_id": str(got["proposal_id"]), "status": got["status"]}
 
-    @r.post("/conversions/events", response_model=ConversionAck)
+    @r.post("/conversions/events", response_model=ConversionAck, dependencies=[Depends(client_scope)])
     def event(body: ConversionEventBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """No key of the request is needed: the same event a second time counts nothing and says so."""
         p = svc.principal(authorization)

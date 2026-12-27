@@ -74,7 +74,7 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         if value:
             raise RegistryError(422, "VALIDATION_FAILED", "a revocation carries no value")
         return {}
-    allowed = {"consent": {"basis", "purpose"}, "destination": {"regulated", "purpose", "languages", "platforms", "replacement"}, "link_rule": {"links_allowed"},
+    allowed = {"consent": {"basis", "purpose", "pages"}, "destination": {"regulated", "purpose", "languages", "platforms", "replacement"}, "link_rule": {"links_allowed"},
                "callback_source": {"provider", "provider_account", "destination", "key_ref"},
                "journey": {"name", "job_id", "destination", "source", "consent", "expires_on"},
                "metric": {"label", "unit", "counts", "window", "source_url", "numerator", "denominator", "refresh", "split_by", "permission"},
@@ -108,7 +108,9 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         out = {k: value.get(k) for k in ("basis", "purpose")}
         if not all(isinstance(v, str) and 3 <= len(v.strip()) <= 200 for v in out.values()):
             raise RegistryError(422, "VALIDATION_FAILED", "consent needs a basis and a purpose (3-200 characters)")
-        return {k: v.strip() for k, v in out.items()}
+        if not isinstance(value.get("pages", False), bool):
+            raise RegistryError(422, "VALIDATION_FAILED", "pages is a boolean: the consent also covers which registered pages one visit opens")
+        return {**{k: v.strip() for k, v in out.items()}, **({"pages": True} if value.get("pages") else {})}
     if registry == "destination":
         reg = value.get("regulated", False)
         if not isinstance(reg, bool):

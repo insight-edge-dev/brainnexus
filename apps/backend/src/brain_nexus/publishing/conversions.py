@@ -16,6 +16,10 @@ reports what happens there, and the recorded consent to measure it. A person rec
 * Events of a piece that only the stand-in "published" are practice and never add to the real figures.
 * A result that names no journey, or a name nobody ever recorded, has an unknown origin: it is stored apart (``unknown_results``),
   listed, and never counted for a piece. What is known and does not hold (ended, withdrawn, no consent) stays refused.
+* A visit can ask not to be measured (``opt_out``; C126): the page reports it, or a person records it. From then on none of its events is
+  shown or counted anywhere (all readers use the view ``counted_visits``) and nothing new of it is accepted. It is never too late for that.
+* Which registered pages a visit opens (``page``; C127) is kept apart from the counted events, only where the consent names it, and shown as
+  sums (``page_path``).
 * A visit is qualified only under a definition that a person recorded and another one approved. The event names that definition;
   under a new one the count starts again, and figures of two definitions are never added.
 """
@@ -39,13 +43,14 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import destinations, made_public, progress
+from brain_nexus.publishing import destinations, made_public, page_path, progress
 from brain_nexus.publishing import result_rules as rules
 
 KEY_REF = re.compile(r"BN_CALLBACK_KEY_[A-Z0-9_]{1,40}")
 VISIT = re.compile(r"(?!\+?[0-9_-]+$)[A-Za-z0-9_-]{8,64}")  # a code with letters: never a telephone or card number
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{2,59}")  # as a journey is called
 KINDS = tuple(rules.STEPS)
+OPT_OUT = "opt_out"  # no step of a visit: it ends the measuring of it
 QUALIFIED = "qualified-visit"  # the one subject of the registry ``visit_rule``
 WRITERS = frozenset({"publisher", "brand_editor"})
 MAX_AGE = rules.MAX_AGE  # per kind; the reason is written there
@@ -187,17 +192,22 @@ class Conversions:
             at = datetime.fromisoformat(str(e["occurred_at"]).replace("Z", "+00:00"))
         except (UnicodeDecodeError, ValueError, KeyError, TypeError):
             raise ConversionError(400, "EVENT_INVALID", "the report is not a valid event") from None
-        fields = FIELDS | ({"definition"} if e.get("kind") == "qualified" else set())
+        page, step = e.get("page"), e.pop("step", None) if e.get("kind") == page_path.KIND else None
+        fields = FIELDS | ({"definition"} if e.get("kind") == "qualified" else {"page"} if e.get("kind") == page_path.KIND else set())
         free = {"reverses", "journey", "visit"}
+        if e.get("kind") == page_path.KIND and type(step) is not int:
+            raise ConversionError(400, "EVENT_INVALID", "a page has its number within the visit: step, from 1")
         if set(e) != fields or not all(isinstance(e[k], str) for k in fields - free) or not all(isinstance(e[k], (str, type(None))) for k in free):
             raise ConversionError(400, "EVENT_INVALID", f"an event has exactly these fields: {', '.join(sorted(FIELDS))};"
-                                  " a qualified visit also its definition")
-        if active is None and e["kind"] != "reversal":
-            raise ConversionError(409, "SOURCE_ENDED", "this source was withdrawn: it can only take back a result that was counted")
+                                  " a qualified visit also its definition, a page also page and step")
+        if active is None and e["kind"] not in ("reversal", OPT_OUT):
+            raise ConversionError(409, "SOURCE_ENDED", "this source was withdrawn: it can only take back a result that was counted, or report that a"
+                                  " visit asked not to be measured")
         v = src["value"]
         return self._store(tenant, brand, journey=e["journey"], visit=e["visit"], kind=e["kind"], at=at, reverses=e["reverses"],
                            via="callback", source=source, provider=v["provider"], account=v["provider_account"],
-                           key=e["event_id"], by=f"source:{source}", proof=None, definition=e.get("definition"))
+                           key=e["event_id"], by=f"source:{source}", proof=None, definition=e.get("definition"),
+                           page=(page, step) if page is not None and step is not None else None)
 
     def record(self, p: Principal, brand: str, *, journey: str | None, visit: str | None, kind: str, occurred_at: datetime,
                evidence_ref: str, reverses: str | None = None, definition: str | None = None) -> dict[str, Any]:
@@ -215,30 +225,47 @@ class Conversions:
 
     def _store(self, tenant: str, brand: str, *, journey: str | None, visit: str | None, kind: str, at: datetime, reverses: str | None,
                via: str, source: str | None, provider: str, account: str, key: str, by: str, proof: str | None,
-               definition: str | None = None) -> dict[str, Any]:
+               definition: str | None = None, page: tuple[str, int] | None = None) -> dict[str, Any]:
         now = self.clock()
         if journey is not None and not NAME.fullmatch(journey):
             raise ConversionError(422, "EVENT_INVALID", "a journey is named as it was recorded; without one, leave the name empty")
-        _must(rules.fields(kind, reverses=reverses, definition=definition))
+        if kind == OPT_OUT:
+            if journey is None or visit is None or reverses or definition:
+                raise ConversionError(422, "EVENT_INVALID", "a visit that asks not to be measured names its journey and its code, and nothing else")
+        elif kind == page_path.KIND:
+            if page is None or journey is None or visit is None or reverses:  # only a website reports pages: people see none
+                raise ConversionError(422, "EVENT_INVALID", "the website reports a page with its journey, its visit and its place in it")
+        else:
+            _must(rules.fields(kind, reverses=reverses, definition=definition))
         fits = visit is not None and VISIT.fullmatch(visit) or visit is None and journey is None
         if not fits or not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,200}", key) or at.tzinfo is None:
             raise ConversionError(422, "EVENT_INVALID", "an event needs its key, a time with its zone and the code of the visit: 8 to 64"
                                   " letters and digits, never a number of a person")
         sha = hashlib.sha256(json.dumps([journey, visit, kind, format_utc(at), reverses, proof, *([definition] if definition else [])]
                                         ).encode()).hexdigest()
+        if page is not None:
+            sha = page_path.sha(str(journey), str(visit), page[0], page[1], at)
         try:
             with self.db.scoped(tenant, brand) as conn:
                 conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('event:' || :k))"), {"k": f"{provider}/{account}/{key}"})
                 if (earlier := self._earlier(conn, provider, account, key)) is not None:
                     _must(rules.repeated(earlier["body_sha256"], sha))
                     return _ack(earlier["id"], kind, practice=earlier["synthetic"], origin=earlier["origin"], duplicate=True)
+                if kind == OPT_OUT:
+                    return self._opt_out(conn, tenant, brand, journey=str(journey), visit=str(visit), at=at, via=via, source=source, provider=provider,
+                                         account=account, key=key, by=by, proof=proof, sha=sha, now=now)
                 if _origin_unknown(conn, tenant, brand, journey, kind):
                     return self._apart(conn, tenant, brand, reported_as=journey, kind=kind, at=at, reverses=reverses, via=via, provider=provider,
                                        account=account, key=key, by=by, proof=proof, sha=sha, now=now)
                 if journey is None:
                     raise ConversionError(422, "EVENT_INVALID", "only a result can come without its journey")
                 conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('visit:' || :k))"), {"k": f"{tenant}/{brand}/{journey}/{visit}"})
+                if self._opted_out(conn, tenant, brand, journey, str(visit)) is not None:
+                    raise ConversionError(409, "VISIT_OPTED_OUT", "this visit asked not to be measured; nothing about it is stored any more")
                 seen = self._visit(conn, tenant, brand, journey, str(visit))
+                if page is not None:
+                    return self._page(conn, tenant, brand, journey=journey, visit=str(visit), page=page, seen=seen, at=at, via=via, source=source,
+                                      provider=provider, account=account, key=key, by=by, sha=sha, now=now)
                 if rules.STEPS[kind].after == "conversion":
                     facts = self._take_back(seen, at, reverses, via, provider, account, now)
                 else:
@@ -264,6 +291,8 @@ class Conversions:
         r = conn.execute(text(
             "SELECT event_id AS id, body_sha256, synthetic, 'known' AS origin FROM visit_events WHERE provider=:p AND account_name=:a AND"
             " report_key=:k UNION ALL SELECT result_id, body_sha256, false, 'unknown' FROM unknown_results WHERE provider=:p AND"
+            " account_name=:a AND report_key=:k UNION ALL SELECT opt_out_id, body_sha256, false, 'known' FROM visit_opt_outs WHERE provider=:p AND"
+            " account_name=:a AND report_key=:k UNION ALL SELECT page_event_id, body_sha256, synthetic, 'known' FROM visit_pages WHERE provider=:p AND"
             " account_name=:a AND report_key=:k LIMIT 1"), {"p": provider, "a": account, "k": key}).mappings().first()
         return dict(r) if r else None
 
@@ -273,6 +302,60 @@ class Conversions:
         rows = conn.execute(text("SELECT * FROM visit_events WHERE tenant_id=:t AND brand_id=:b AND journey=:j AND visit=:v"),
                             {"t": tenant, "b": brand, "j": journey, "v": visit}).mappings()
         return {r["kind"]: dict(r) for r in rows}
+
+    @staticmethod
+    def _opted_out(conn: Connection, tenant: str, brand: str, journey: str, visit: str) -> Any:
+        return conn.execute(text("SELECT opt_out_id FROM visit_opt_outs WHERE tenant_id=:t AND brand_id=:b AND journey=:j AND visit=:v"),
+                            {"t": tenant, "b": brand, "j": journey, "v": visit}).scalar()
+
+    def _opt_out(self, conn: Connection, tenant: str, brand: str, *, journey: str, visit: str, at: datetime, via: str, source: str | None,
+                 provider: str, account: str, key: str, by: str, proof: str | None, sha: str, now: datetime) -> dict[str, Any]:
+        """The visit is not measured any more. It only takes figures away, so it is accepted whatever became of the journey, its source or its
+        consent, however late, and also before the first event of the visit."""
+        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('visit:' || :k))"), {"k": f"{tenant}/{brand}/{journey}/{visit}"})
+        entry = kept(conn, tenant, brand, "journey", journey)
+        if entry is None:
+            raise ConversionError(404, "JOURNEY_NOT_REGISTERED", "no approved journey has this name")
+        seen = self._visit(conn, tenant, brand, journey, visit)
+        if via == "callback" and entry["value"].get("source") != source and not any(
+                (e["provider"], e["account_name"]) == (provider, account) for e in seen.values()):
+            raise ConversionError(409, "SOURCE_OF_ANOTHER_JOURNEY", "this source does not report for this journey")
+        if via == "person" and not seen:
+            raise ConversionError(409, "ORDER", "no event of this visit is recorded")
+        if at > now + timedelta(seconds=SKEW_S):
+            raise ConversionError(422, "EVENT_TIME", "this time is in the future")
+        practice = any(e["synthetic"] for e in seen.values())
+        if (done := self._opted_out(conn, tenant, brand, journey, visit)) is not None:
+            return _ack(done, OPT_OUT, practice=practice, origin="known", duplicate=True)
+        oid = uuid.uuid4()
+        conn.execute(text(
+            "INSERT INTO visit_opt_outs (opt_out_id, tenant_id, brand_id, journey, visit, recorded_via, provider, account_name, report_key,"
+            " occurred_at, recorded_by, evidence_ref, body_sha256) VALUES (:i, :t, :b, :j, :v, :via, :p, :a, :k, :at, :by, :ev, :sha)"),
+            {"i": oid, "t": tenant, "b": brand, "j": journey, "v": visit, "via": via, "p": provider, "a": account, "k": key, "at": at,
+             "by": by, "ev": proof, "sha": sha})
+        return _ack(oid, OPT_OUT, practice=practice, origin="known")
+
+    @staticmethod
+    def _page(conn: Connection, tenant: str, brand: str, *, journey: str, visit: str, page: tuple[str, int], seen: rules.Visit, at: datetime, via: str,
+              source: str | None, provider: str, account: str, key: str, by: str, sha: str, now: datetime) -> dict[str, Any]:
+        """One registered page that the visit opened. The journey, its consent and its source hold now, as for every new event."""
+        entry = current(conn, tenant, brand, "journey").get(journey)
+        if entry is None:
+            raise ConversionError(404, "JOURNEY_NOT_REGISTERED", "no approved journey has this name")
+        v = entry["value"]
+        ground = _ground(conn, tenant, brand, v)
+        if (bad := rules.fault(v, ground, now.astimezone(timezone.utc).date())) is not None:
+            raise ConversionError(409, *bad)
+        _must(rules.reporter(v, via, source))
+        _must(rules.timing("click", at, now, ground.public_since))
+        _must(page_path.refusal(page[0], page[1], at, landing=v["destination"], job_id=v["job_id"], click=seen.get("click"), consent=ground.consent,
+                                known=destinations.active(conn, tenant, brand), used=page_path.used(conn, tenant, brand, journey, visit)))
+        assert ground.consent is not None  # refusal() asked for it
+        eid = uuid.uuid4()
+        page_path.store(conn, {"id": eid, "t": tenant, "b": brand, "j": journey, "entry": entry["entry_id"], "v": visit, "step": page[1],
+                               "landing": v["destination"], "page": page[0], "at": at, "consent": str(ground.consent["entry_id"]),
+                               "synthetic": ground.practice, "p": provider, "a": account, "k": key, "by": by, "sha": sha})
+        return _ack(eid, page_path.KIND, practice=ground.practice, origin="known", counted=True)
 
     def _apart(self, conn: Connection, tenant: str, brand: str, *, reported_as: str | None, kind: str, at: datetime, reverses: str | None,
                via: str, provider: str, account: str, key: str, by: str, proof: str | None, sha: str, now: datetime) -> dict[str, Any]:
@@ -339,12 +422,12 @@ class Conversions:
                 "SELECT e.journey, CASE WHEN e.synthetic THEN 'practice' WHEN e.recorded_via='person' THEN 'by_hand' ELSE"
                 " 'reported' END AS how, count(*) FILTER (WHERE e.kind='click') AS clicks, count(*) FILTER (WHERE"
                 " e.kind='conversion') AS conversions, count(*) FILTER (WHERE e.kind='conversion' AND EXISTS (SELECT 1 FROM"
-                " visit_events r WHERE r.takes_back = e.event_id)) AS taken_back, max(e.occurred_at) AS last_at FROM"
-                " visit_events e WHERE e.tenant_id=:t AND e.brand_id=:b AND e.occurred_at >= :s AND e.occurred_at < :e"
+                " counted_visits r WHERE r.takes_back = e.event_id)) AS taken_back, max(e.occurred_at) AS last_at FROM"
+                " counted_visits e WHERE e.tenant_id=:t AND e.brand_id=:b AND e.occurred_at >= :s AND e.occurred_at < :e"
                 " GROUP BY 1, 2"), a).mappings()}
             under = [dict(r) for r in conn.execute(text(  # per definition: never one sum over two meanings
                 "SELECT e.journey, CASE WHEN e.synthetic THEN 'practice' WHEN e.recorded_via='person' THEN 'by_hand' ELSE 'reported' END AS how,"
-                " e.definition_id::text AS definition, count(*) AS visits FROM visit_events e WHERE e.tenant_id=:t AND e.brand_id=:b AND"
+                " e.definition_id::text AS definition, count(*) AS visits FROM counted_visits e WHERE e.tenant_id=:t AND e.brand_id=:b AND"
                 " e.kind='qualified' AND e.occurred_at >= :s AND e.occurred_at < :e GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"), a).mappings()]
             rule = current(conn, tenant, brand, "visit_rule").get(QUALIFIED)
             now_in_force = str(rule["entry_id"]) if rule else None
@@ -354,13 +437,15 @@ class Conversions:
                           " entry_id = ANY(CAST(:ids AS uuid[])) ORDER BY created_at DESC, entry_id"),
                           {**a, "ids": sorted({x["definition"] for x in under} | ({now_in_force} if now_in_force else set()))}).mappings()]
             unknown = self._unknown(conn, a)
+            opted_out = conn.execute(text("SELECT count(*) FROM visit_opt_outs WHERE tenant_id=:t AND brand_id=:b AND occurred_at >= :s AND"
+                                          " occurred_at < :e"), a).scalar_one()
             journeys = current(conn, tenant, brand, "journey")
             for name in {j for j, _ in figures} - set(journeys):  # ended or withdrawn: what was counted stays visible
-                r = conn.execute(text("SELECT e.value FROM visit_events c JOIN registry_entries e ON e.entry_id ="
+                r = conn.execute(text("SELECT e.value FROM counted_visits c JOIN registry_entries e ON e.entry_id ="
                                       " c.journey_entry_id WHERE c.tenant_id=:t AND c.brand_id=:b AND c.journey=:j LIMIT 1"),
                                  {**a, "j": name}).mappings().one()
                 journeys[name] = {"value": r["value"], "ended": True}
-            rows = []
+            rows, paths = [], page_path.sums(conn, tenant, brand, a["s"], a["e"])
             for name, j in sorted(journeys.items()):
                 v, job = j["value"], _job(conn, tenant, brand, j["value"]["job_id"])
                 bad = ("JOURNEY_WITHDRAWN", "this journey was withdrawn or replaced") if j.get("ended") else refusal(
@@ -368,6 +453,7 @@ class Conversions:
                 rows.append({"journey": name, "name": v["name"], "platform": job["platform"], "job_id": v["job_id"],
                              "piece": _title(job), "destination": v["destination"], "source": v.get("source"),
                              "expires_on": v["expires_on"], "practice": _practice(job), "stopped": bad and bad[1],
+                             "paths": paths.get(name, []),
                              "qualified": [{k: x[k] for k in ("how", "definition", "visits")} for x in under if x["journey"] == name],
                              "figures": [self._figures(how, figures[(name, how)]) for how in ("reported", "by_hand", "practice")
                                          if (name, how) in figures]})
@@ -377,12 +463,12 @@ class Conversions:
                        for k, s in sorted(current(conn, tenant, brand, "callback_source").items())]
             events = [{**dict(r), "event_id": str(r["event_id"]), "occurred_at": format_utc(r["occurred_at"])} for r in conn.execute(text(
                 "SELECT event_id, journey, visit, kind, occurred_at, recorded_via, synthetic AS practice, evidence_ref FROM"
-                " visit_events WHERE tenant_id=:t AND brand_id=:b AND occurred_at >= :s AND occurred_at < :e"
+                " counted_visits WHERE tenant_id=:t AND brand_id=:b AND occurred_at >= :s AND occurred_at < :e"
                 " ORDER BY occurred_at DESC, event_id LIMIT 50"), a).mappings()]
         total = {how: {k: sum(int(r[k]) for (_, h), r in figures.items() if h == how) for k in ("clicks", "conversions", "taken_back")}
                  for how in ("reported", "by_hand", "practice")}
         return {"brand_id": brand, "start": start.isoformat(), "end": end.isoformat(), "journeys": rows, "sources": sources,
-                "definitions": rules, "unknown": unknown, "events": events,
+                "definitions": rules, "unknown": unknown, "opted_out": int(opted_out), "events": events,
                 "totals": [self._figures(how, {**n, "last_at": None}) for how, n in total.items()],
                 "forecast": None, "forecast_note": "No forecast is made. An estimate would be shown apart and never added here."}
 

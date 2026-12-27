@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from brain_nexus.core.build_info import running_build
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.publishing import urgent
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.models import ApprovalDecisionRequest, BrainObjectiveCreate, ContentRequestCreate
 from brain_nexus.sandbox.service import SandboxError, SandboxService
@@ -116,7 +117,7 @@ def build_router(svc: SandboxService) -> APIRouter:
                       ("pending", "PENDING"), ("approved", "GO"), ("rejected", "REJECTED"), ("revoked", "REVOKED"))}}
         items = [i for i in items if decision is None or i["decision"] == decision]
         lim = _int_param(limit, "limit", 50, 1, 100)
-        page = _page(items[::-1] if order == "newest" else items, request, lim, cursor,
+        page = _page(urgent.ahead(items[::-1] if order == "newest" else items), request, lim, cursor,
                      {"synthetic": True, "counts": counts})
         svc.approval_previews(p, page["items"])
         page["deciding"] = svc.approval_rights(p, page["items"])
@@ -182,12 +183,10 @@ def build_router(svc: SandboxService) -> APIRouter:
         return _page(items, request, lim, cursor, {"synthetic": True})
 
     @r.get("/content-requests", response_model=m.ContentRequestList, dependencies=[Depends(client_scope)])
-    def list_content_requests(request: Request, limit: str | None = None, cursor: str | None = None,
+    def list_content_requests(limit: str | None = None, cursor: str | None = None,
                               authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        items = svc.content_requests(p)
-        lim = _int_param(limit, "limit", 50, 1, 100)
-        return _page(items, request, lim, cursor, {"synthetic": True})
+        return svc.content_requests(p, _int_param(limit, "limit", 50, 1, 100), _int_param(cursor, "cursor", 0, 0, 10**9))
 
     @r.get("/content-requests/{request_id}", response_model=m.ContentRequestOut, dependencies=[Depends(client_scope)])
     def get_content_request(request_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
