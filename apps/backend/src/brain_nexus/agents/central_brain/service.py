@@ -120,6 +120,19 @@ class CentralBrain:
     limits: ExecutionLimits = field(default_factory=ExecutionLimits)
     worker_id: str = "central-brain-sandbox-in-api"
 
+    @property
+    def gateway(self) -> ProviderGateway:
+        """With the prices and models in force now (Mission 45): whoever asks, a production, a page or a test order, never works
+        with the list this program happened to start with."""
+        from brain_nexus.connectors.provider_setup import in_force
+
+        self._gateway = in_force(self._gateway)
+        return self._gateway
+
+    @gateway.setter
+    def gateway(self, gw: ProviderGateway) -> None:
+        self._gateway = gw
+
     def __post_init__(self) -> None:
         self.gateway = ProviderGateway(self.db, self.settings, worker_id=self.worker_id)
         # Batch 5 integration: local (git-ignored) routes, rates and the OpenAI factory; registration only, the

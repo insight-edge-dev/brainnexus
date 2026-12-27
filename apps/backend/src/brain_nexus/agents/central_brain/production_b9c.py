@@ -976,14 +976,13 @@ class ProductionCoordinator:
             code, full = api.get(f"/sandbox/v1/brain/executions/{st['run']['execution_id']}", who)
             if code == 200:
                 st["full"] = full
-        from brain_nexus.connectors.provider_setup import in_force
         from brain_nexus.media.piece_limits import SCRIPTS
 
         asks: dict[str, Any] = {}
         most = req.get("max_microcredits")
         if req.get("ai_scope") == "script":  # the run's ceiling pays for its media too: the words get their own part of it
             asks, most = {"tasks": frozenset({"script"})}, min(int(most or 0), SCRIPTS * 100_000) or None
-        gateway = in_force(self.svc.brain.gateway)
+        gateway = self.svc.brain.gateway
         if st.get("paid"):  # Mission 45: only the client's own money pays for the orders of this run
             gateway = client_spend.for_run(gateway, rid)
         ai = self.ai_factory(gateway, self._orders_as(p, row, req), _scope(p, row), run_id=rid,
@@ -2612,12 +2611,12 @@ def _presenter_identity(ctx: Any) -> tuple[str, str, str]:
     if getattr(ctx.ai, "requested_mode", "mock") != "real":
         return "mock", video_tasks.MOCK_AVATAR, video_tasks.MOCK_VOICE
     use = "short_presenter" if ctx.spec.key == "shorts" else "long_form_intro"
-    cons = pv.load_consents_safe("heygen", None)
+    cons = pv.consents_for(ctx.co.svc.db, ctx.p.scope.tenant_id, ctx.runner.brand_id, "heygen")
     who = studio_choice(ctx.co.svc, ctx.p, ctx.runner.out_dir.name, ctx.req)
     if who is not None and who["avatar_provider"] == "heygen":
         c = cons.get(who["avatar_id"])
         return "heygen", who["avatar_id"], sorted(c.voice_ids)[0] if c and c.voice_ids else "no-approved-voice"
-    for aid in sorted(cons):
+    for aid in sorted(set(cons) & set(pv.load_consents_safe("heygen", None))):  # unasked only a presenter of the owner's registry
         c = cons[aid]
         if ctx.runner.brand_id in c.brands and use in c.allowed_uses and c.voice_ids:
             return "heygen", aid, sorted(c.voice_ids)[0]
@@ -2694,7 +2693,7 @@ def presenter_pipeline_b(ctx: Any, evidence: dict[str, Any]) -> None:
 
         if minors.among(ctx.co.svc.db, (avatar,)):
             return [f"{minors.CODE}: {minors.SAY}"]
-        cons = pv.load_consents_safe(provider, None)
+        cons = pv.consents_for(ctx.co.svc.db, ctx.p.scope.tenant_id, ctx.runner.brand_id, provider)
         return [f"segment {it['index']}: {prob[0]}" for it in items
                 if (prob := video_tasks.consent_problem(it["task"], ctx.runner.brand_id, cons)) is not None]
 
