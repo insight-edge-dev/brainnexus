@@ -300,6 +300,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.role_changes_router import build_role_changes_router  # Mission 45
 
     app.include_router(build_role_changes_router(sandbox))  # /sandbox/v1/platform/role-changes
+    from brain_nexus.sandbox.resellers_router import build_resellers_router  # Mission 45
+
+    app.include_router(build_resellers_router(sandbox))  # /sandbox/v1/platform/resellers + /portal/look/preview
     from brain_nexus.sandbox.passport_router import build_passport_router
 
     app.include_router(build_passport_router(sandbox))  # /sandbox/v1/content/items/{id}/passport|related|native, corrections, /quality
@@ -395,7 +398,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.publishing_router import build_publishing_routers  # Mission 39 lane YT
     for _r in build_publishing_routers(sandbox):  # /sandbox/v1/publishing (engine) + /sandbox/v1/youtube
         app.include_router(_r)
+    from brain_nexus.sandbox.after_restore_router import build_after_restore_router
     from brain_nexus.sandbox.guardian_ops_router import build_guardian_ops_router  # Mission 45 (T09, T20 to T28)
+    app.include_router(build_after_restore_router(sandbox))  # /sandbox/v1/after-restore: what a person compares after a restore
     app.include_router(build_guardian_ops_router(sandbox))  # /sandbox/v1/guardian: measured, stored, enforced
     from brain_nexus.sandbox.release_router import build_release_router  # Mission 45: named people, checks, one trial
     app.include_router(build_release_router(sandbox))

@@ -274,6 +274,7 @@ class ApprovalItem(ResponseModel):
     about: ApprovalAbout | None = None
     # Mission 45: why the caller cannot decide about an open approval (``approval_decision.why_not``); null: they may
     why_not: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = "ROLE"
+    urgent_until: UtcTimestamp | None = None  # Mission 45 (C097): an open approval of approved news, and the end of that news
     synthetic: Literal[True] = True
 
 
@@ -557,6 +558,34 @@ class ChannelConfigItem(ResponseModel):
 class ChannelConfigList(ResponseModel):
     items: list[ChannelConfigItem]
     synthetic: Literal[True] = True
+
+
+class ActiveTime(ResponseModel):
+    start: str
+    end: str
+    hours: int
+    visits: int
+
+
+class ActiveTimes(ResponseModel):
+    """At which times of the day readers opened the links of published pieces, on the clock of the channel."""
+    channel_id: str
+    platform: str
+    timezone: str
+    state: Literal["known", "none", "too_few"]
+    basis: Literal["channel", "platform"]
+    since_days: int
+    visits: int
+    days: int
+    pieces: int
+    times: list[ActiveTime]
+    text: str
+    plan_slots: list[str]
+    plan_text: str
+
+
+class ActiveTimesList(ResponseModel):
+    items: list[ActiveTimes]
 
 
 class CalendarEntryOut(ResponseModel):
