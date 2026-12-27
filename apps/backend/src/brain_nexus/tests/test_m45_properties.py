@@ -476,7 +476,7 @@ def test_the_publishing_gate_obeys_the_switch_and_the_way(c, world, settings, db
     acc = world["account"]["account_id"]
     gate = PublishGate(db, settings)
     who = Principal(actor_id=f"{A}-author", roles=frozenset({"publisher"}), human=True, scope=Scope(tenant_id=A, brand_id=ONE, property_id=None))
-    req = PublishRequest.model_construct(asset_sha256="a" * 64, approval_id=None, route=Route(
+    req = PublishRequest.model_construct(asset_sha256="a" * 64, approval_id=None, idempotency_key="k", route=Route(
         scope=Scope(tenant_id=A, brand_id=ONE, property_id=MAIN), platform="whatsapp", account_id=acc, format="whatsapp_text"))
 
     def code():

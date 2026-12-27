@@ -128,6 +128,7 @@ function AttributionRun({ r }: { r: AnalyticsRunResult }) {
       stepsFallback={NO_STEPS}
     >
       <RunMeta r={r} />
+      <p className="small" data-testid="w17-basis">{r.from_records ? "Based on the stored visits and results." : "Based on events somebody typed."}</p>
       {report ? <AttributionReport report={report} /> : <p className="muted">No report was recorded for this run.</p>}
     </RunCard>
   );

@@ -78,7 +78,7 @@ function Posts({ mode }: { mode: ApiMode }) {
                       {form === "overview" ? (
                         <OverviewForm d={d} busy={a.busy} onCancel={() => setForm("")} onSave={(b) => act(() => postsApi.overview({ brand_id: d.brand_id, ...b }), "Made. Read it, then ask for approval.", () => setForm(""))} />
                       ) : (
-                        <QuestionForm d={d} busy={a.busy} onCancel={() => setForm("")} onSave={(b) => act(() => postsApi.question({ brand_id: d.brand_id, ...b }), "Saved. Read it, then ask for approval.", () => setForm(""))} />
+                        <QuestionForm d={d} busy={a.busy} onCancel={() => setForm("")} onSave={(b, platform) => act(() => postsApi.question({ brand_id: d.brand_id, platform, ...b }), "Saved. Read it, then ask for approval.", () => setForm(""))} />
                       )}
                     </div>
                   ) : null}
@@ -244,12 +244,15 @@ function OverviewForm({ d, have, busy, onSave, onCancel }: { d: View; have?: Own
   );
 }
 
-function QuestionForm({ d, have, busy, onSave, onCancel }: { d: View; have?: OwnPost; busy: boolean; onSave: (b: Omit<PollIn, "brand_id">) => void; onCancel: () => void }) {
+function QuestionForm({ d, have, busy, onSave, onCancel }: { d: View; have?: OwnPost; busy: boolean; onSave: (b: Omit<PollIn, "brand_id" | "platform">, platform: PollIn["platform"]) => void; onCancel: () => void }) {
   const id = useId();
-  const r = d.poll_rules;
+  const places = d.poll_places.filter((x) => x.available && x.rules);
+  const [where, setWhere] = useState(have?.platform ?? places[0]?.platform ?? "whatsapp");
+  const place = places.find((x) => x.platform === where);
+  const r = place?.rules ?? { question: 0, answer: 0, least: 0, most: 0 };
   const [b, setB] = useState({ question: have?.body.poll_question ?? "", answers: (have?.body.poll_options ?? []).join("\n"), purpose: have?.purpose ?? "", ends_on: have?.poll_ends_on ?? "", multiple: have?.poll_multiple ?? false, language: have?.language ?? "en" });
   const answers = b.answers.split("\n").map((x) => x.trim()).filter(Boolean);
-  const missing = b.purpose.trim().length < 5 ? "Say what you want to learn." : !b.question.trim() ? "Write the question." : answers.length < r.least ? `Give ${r.least} to ${r.most} answers.` : null;
+  const missing = b.purpose.trim().length < 5 ? "Say what you want to learn." : !b.question.trim() ? "Write the question." : answers.length < r.least || answers.length > r.most ? `Give ${r.least} to ${r.most} answers.` : answers.some((x) => x.length > r.answer) ? `An answer has at most ${r.answer} characters.` : null;
   const off = d.poll_places.filter((x) => !x.available);
   return (
     <form
@@ -257,9 +260,17 @@ function QuestionForm({ d, have, busy, onSave, onCancel }: { d: View; have?: Own
       data-testid="own-question-form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!missing) onSave({ question: b.question.trim(), answers, purpose: b.purpose.trim(), ends_on: b.ends_on || null, multiple: b.multiple, language: b.language as PollIn["language"] });
+        if (!missing) onSave({ question: b.question.trim(), answers, purpose: b.purpose.trim(), ends_on: b.ends_on || null, multiple: b.multiple && !!place?.several, language: b.language as PollIn["language"] }, where as PollIn["platform"]);
       }}
     >
+      {have ? null : (
+        <div className="field">
+          <label htmlFor={`${id}-w`}>Where a person posts it</label>
+          <select id={`${id}-w`} className="select" value={where} onChange={(e) => setWhere(e.target.value)} data-testid="own-where">
+            {places.map((x) => <option key={x.platform} value={x.platform}>{x.label}</option>)}
+          </select>
+        </div>
+      )}
       <div className="field">
         <label htmlFor={`${id}-p`}>What do you want to learn? (not published)</label>
         <input id={`${id}-p`} className="input" maxLength={500} value={b.purpose} onChange={(e) => setB({ ...b, purpose: e.target.value })} data-testid="own-purpose" />
@@ -286,11 +297,15 @@ function QuestionForm({ d, have, busy, onSave, onCancel }: { d: View; have?: Own
           </select>
         </div>
       </div>
-      <label className="row small" style={{ gap: "0.4rem" }}>
-        <input type="checkbox" checked={b.multiple} onChange={(e) => setB({ ...b, multiple: e.target.checked })} /> People may choose several answers
-      </label>
+      {place?.several ? (
+        <label className="row small" style={{ gap: "0.4rem" }}>
+          <input type="checkbox" checked={b.multiple} onChange={(e) => setB({ ...b, multiple: e.target.checked })} /> People may choose several answers
+        </label>
+      ) : (
+        <p className="small muted" style={{ margin: 0 }}>People choose one answer there.</p>
+      )}
       <p className="small muted" style={{ margin: 0 }} data-testid="own-question-places">
-        For {d.poll_places.filter((x) => x.available).map((x) => x.label).join(", ")}. A person posts it and closes it there. {off.length ? `Not for ${off.map((x) => x.label).join(", ")}: questions are made for WhatsApp channels only.` : ""}
+        A person posts it on {place?.label ?? "the platform"} and closes it there. {off.length ? `Not made for ${off.map((x) => x.label).join(", ")}.` : ""}
       </p>
       <Buttons busy={busy} missing={missing} label={have ? "Save as a new revision" : "Save the question"} onCancel={onCancel} testId="own-question-save" />
     </form>

@@ -190,6 +190,18 @@ def test_c019_holds_unsupported_conflicting_and_dropped_caveats():
         _c019(text, [], [], author_role="A16")
 
 
+@pytest.mark.parametrize("said,verdict", [("Inflation in India rose to 5% in March 2024.", "UNVERIFIED"), ("Inflation in Japan rose to 5% in March 2024.", "SUPPORTED")])
+def test_a_figure_of_another_place_is_held(said, verdict):
+    """Every number and almost every word is in the source, but it speaks about another country (QA501-Q06-04)."""
+    source = "Inflation in Japan rose to 5% in March 2024."
+    lexical, same_numbers = match(said, source)
+    assert lexical >= 0.5 and same_numbers  # the words alone would let it pass
+    hr, rows = _c019(said, [(said, ["k-jp"])], [("k-jp", source)])
+    r = rows[said[:30]]
+    assert (r["verdict"], r["decision"]) == (verdict, "MAPPED" if verdict == "SUPPORTED" else "HOLD")
+    assert (hr.status is ResultStatus.HELD) == (verdict != "SUPPORTED")
+
+
 def test_c019_routes_only_for_claim_ledger_format():
     from brain_nexus.tests import test_cb_article_skills as at
 

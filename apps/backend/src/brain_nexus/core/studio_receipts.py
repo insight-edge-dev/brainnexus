@@ -19,6 +19,7 @@ from brain_nexus.core import selection_costs as costs
 from brain_nexus.core import selection_files as files
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import row
+from brain_nexus.core.commercial.common import now_utc
 from brain_nexus.core.content_items import FORMAT_LABELS, ContentError
 from brain_nexus.core.piece_store import PieceStore, uid
 from brain_nexus.core.separation import is_same_person
@@ -97,12 +98,13 @@ class StudioReceipts(PieceStore):
         c, sha = files.read(raw)
         if c.client != tid:
             raise ContentError(403, "OTHER_CLIENT", "This file belongs to another client. It cannot be read in here.")
+        old = files.age(c.when(), now_utc())
         known = ContentError(409, "FILE_KNOWN", "This file was read in already. It is in the list below.")
         with self.db.scoped(tid) as conn:
             if conn.execute(text("SELECT 1 FROM studio_receipts WHERE tenant_id = :t AND receipt_id = :i"), {"t": tid, "i": c.file_id}).first():
                 raise known
             now = costs.calculate(conn, tid, c.choice)
-            differs = costs.difference(c.costs.total_paisa, c.prices.model_dump(), now)
+            differs = old + costs.difference(c.costs.total_paisa, c.prices.model_dump(), now)
             draft = {"format": files.FORMAT, "version": files.VERSION, "choice": c.choice.model_dump(), "costs": now, "difference": differs}
             new = conn.execute(text(
                 "INSERT INTO studio_receipts (tenant_id, receipt_id, reference, receipt_sha256, receipt, draft, issued_at, imported_by) VALUES"

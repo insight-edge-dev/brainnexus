@@ -88,7 +88,7 @@ def _beside_thing(s: PageSpec) -> bool:
 
 
 def quiet_w(s: PageSpec, w: float) -> float:
-    return min(w, 400 * _u(s)) if _beside_thing(s) else w
+    return min(w, 540 * _u(s)) if _beside_thing(s) else w
 
 
 def quiet_h(s: PageSpec, w: float) -> float:

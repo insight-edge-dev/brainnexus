@@ -591,6 +591,8 @@ restore_sandbox() { # TS --confirm bn_sandbox_dev
     sandbox_db put-back "$aside" && die "the backup could not be put back; the database is what it was before"
     die "the backup could not be put back; the data is safe in $aside: ./dev.sh sandbox-db put-back $aside"
   fi
+  # T081: what went out after this backup is not in it; everything that waits is held until a person compared it (an older backup is migrated first)
+  sandbox_db hold-restored || die "the backup is back, but what may have gone out since is NOT held: do not start anything. Once more: ./dev.sh sandbox-db hold-restored. Back again: ./dev.sh sandbox-db put-back $aside"
   if [ -f "$dir/sandbox_state.json" ]; then
     keep="${STATE_FILE%.json}.${aside#"${SANDBOX_DB}"_}.json"
     [ ! -f "$STATE_FILE" ] || cp -p "$STATE_FILE" "$keep"

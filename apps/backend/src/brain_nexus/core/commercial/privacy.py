@@ -85,7 +85,9 @@ NOT_REACHED = ("Backups made before: they end with their own retention period. A
 READS = {"platform.client.viewed": "opened the page of your organization", "platform.client_page.read": "read a page of your organization",
          "platform.media_library.read": "looked at your files", "platform.executions.viewed": "looked at how a piece was made",
          "platform.taxonomy.client_viewed": "looked at your topics", "platform.taxonomy.brand_viewed": "looked at the topics of a brand",
-         "commercial.costs_viewed": "looked at the orders made for you"}
+         "commercial.costs_viewed": "looked at the orders made for you", "platform.content.media_accessed": "opened a file of a piece",
+         "client.knowledge.asked": "asked your knowledge a question"}
+READING = ("viewed", "read", "listed", "media_accessed", r"knowledge\.asked")  # how the record of a mere look ends
 
 
 def _clean(v: Any) -> Any:
@@ -286,14 +288,17 @@ class Privacy:
             self._change(conn, p, t, request_id, "deletion_withdrawn", ("requested", "approved"), {}, state="withdrawn")
         return self.mine(p)
 
-    def support_log(self, p: Principal, *, limit: int = 200) -> dict[str, Any]:
-        """Who of the platform opened or changed something of this client. The operator's chain holds every such event."""
+    def support_log(self, p: Principal, *, limit: int = 100) -> dict[str, Any]:
+        """Who of the platform opened or changed something of this client. The operator's chain holds every such event. The last ``limit``
+        changes and the last ``limit`` looks: many looks never push a change out of the list."""
         t = self._admin(p)
         with self.db.scoped(operator_tenant()) as conn:
             got = conn.execute(text(
-                "SELECT event->'envelope'->>'event_type' AS what, created_at, event->'detail'->>'reason' AS reason FROM audit_log WHERE tenant_id=:o AND"
-                " event->'detail'->>'client' = :t ORDER BY chain_index DESC LIMIT :n"), {"o": operator_tenant(), "t": t, "n": limit}).all()
-        items = [{"at": row({"x": r.created_at})["x"], "read_only": r.what.endswith(("viewed", "read", "listed")),
+                "SELECT what, created_at, reason FROM (SELECT *, row_number() OVER (PARTITION BY what ~ :looks ORDER BY chain_index DESC) AS nth FROM (SELECT"
+                " event->'envelope'->>'event_type' AS what, created_at, event->'detail'->>'reason' AS reason, chain_index FROM audit_log WHERE tenant_id=:o AND"
+                " event->'detail'->>'client' = :t) e) x WHERE nth <= :n ORDER BY chain_index DESC"),
+                {"o": operator_tenant(), "t": t, "n": limit, "looks": f"({'|'.join(READING)})$"}).all()
+        items = [{"at": row({"x": r.created_at})["x"], "read_only": re.search(f"({'|'.join(READING)})$", r.what) is not None,
                   "what": READS.get(r.what) or " ".join(r.what.split(".")[-2:]).replace("_", " "), "reason": (r.reason or None)} for r in got]
         return {"items": items, "limit": limit}
 

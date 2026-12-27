@@ -145,7 +145,8 @@ def drafts(c, world, db) -> dict[str, dict]:
     for b in THREE:
         change(c, b, "PUT", "/switches", switches={"content": True, "research": True}, reason="agreed")
         change(c, b, "POST", "/status", step="request", reason="agreed")
-        assert change(c, b, "POST", "/status", who="boss", step="activate", reason="agreed")["status"] == "active"
+        assert change(c, b, "POST", "/status", who="boss", step="activate", reason="agreed",
+                      confirms_who_runs_it=True)["status"] == "active"  # the generic brand says in a sentence who runs it; a person confirms that
         run = ok(c.post("/sandbox/v1/production/runs", headers=h(f"{b}:author"), json={
             "brand_id": b, "property_id": f"{b}-main", "pipeline": "whatsapp", "topic": TOPIC}), 202)
         eid = next(s for s in run["stages"] if s["key"] == "agent_delegation")["evidence"].get("execution_id")

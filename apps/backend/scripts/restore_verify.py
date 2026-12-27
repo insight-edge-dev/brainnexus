@@ -57,7 +57,7 @@ LATERAL query_to_xml(format(
 WHERE ns.nspname = 'public' AND c.relkind = 'r'
 ORDER BY 1
 """
-RLS_EXEMPT = {"alembic_version", "kill_switches"}  # mirrors test_b96_rls_catalog.RLS_EXEMPT
+RLS_EXEMPT = {"alembic_version", "kill_switches", "restore_marks"}  # mirrors test_b96_rls_catalog.RLS_EXEMPT
 _ROLE_RE = re.compile(r'(?:OWNER TO|GRANT [^;]*? TO|REVOKE [^;]*? FROM|CREATE POLICY [^;]*? TO|SET ROLE)\s+"?([a-z_][a-z0-9_]*)"?')
 _RESERVED_ROLES = {"public", "current_user", "session_user", "current_role", SUPERUSER}
 

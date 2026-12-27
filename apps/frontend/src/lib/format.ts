@@ -79,6 +79,12 @@ export function parseSubject(subject: string): { title: string; category: string
   return { title: subject, category: null };
 }
 
+/** The English name of a country, and for a part of it the code beside it: IN → India, IN-MH → India (IN-MH). */
+export function regionName(code: string): string {
+  const country = new Intl.DisplayNames(["en"], { type: "region" }).of(code.slice(0, 2)) ?? code;
+  return code.length > 2 ? `${country} (${code})` : country;
+}
+
 export function humanize(s: string | null | undefined): string {
   if (!s) return "—";
   return s

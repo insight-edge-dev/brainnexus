@@ -107,9 +107,34 @@ def test_the_link_reaches_the_words_the_job_and_the_passport(c, db, admin_engine
     v = wrong(c, post, remedy="withdraw", right=None)
     (place,) = [i for i in v["items"] if i["kind"] == "published"]
     S.call(c, "maker", f"content/corrections/{v['correction_id']}/items/{place['item_id']}",
-           {"note": "I deleted it.", "observed_at": datetime.now(timezone.utc).isoformat(), "evidence": "screenshot-3.png"})
+           {"note": "I deleted it.", "observed_at": datetime.now(timezone.utc).replace(second=0, microsecond=0).isoformat(), "evidence": "screenshot-3.png"})
     # the other piece is not public any more: nobody may post the dead link
     assert usable(db, long["approval"]) == "PASSPORT_CHANGED"
+
+
+def test_one_subject_is_told_in_two_ways_with_the_next_step_each_platform_allows(c, admin_engine):
+    """TR03-02: a Short and a channel update from the same approved words, and neither is a copy of the other."""
+    short, long = pair(admin_engine)
+    accepted(c, short, long)
+    S.job(admin_engine, long)
+    path = f"content/items/{short['id']}/native"
+    S.call(c, "maker", path, {"platform": "youtube", "format": "short"})
+    v = S.call(c, "maker", path, {"platform": "whatsapp", "format": "text"})
+    yt, wa = ({x["format"]: x for x in v["versions"]}[k] for k in ("short", "text"))
+    s = short["script"]
+    # what differs is what is told, not only how it stands: the update explains the points, the video says them itself
+    assert all(p["text"] in wa["body"]["text"] and p["text"] not in yt["body"]["description"] and p["heading"] in yt["body"]["description"] for p in s["points"])
+    assert s["hook"] in wa["body"]["text"] and s["hook"] not in yt["body"]["description"]
+    assert yt["body"]["title"] == s["title"] and wa["body"]["title"] is None and yt["files"]["media"] and not wa["files"]["media"]
+    assert all(s["notice"] in x and "AI" in x for x in (wa["body"]["text"], yt["body"]["description"]))  # what must be said is said in both
+    # the next step: a link in the update; under a Short nobody can click one, so a person sets the related video
+    assert LINK in wa["body"]["text"] and wa["link"] == LINK
+    assert LINK not in yt["body"]["description"] and yt["link"] is None and yt["note"].endswith(LINK) and "by hand" in yt["note"]
+    # each keeps its own limits
+    limit = {(f["platform"], f["format"]): {x["field"]: x["value"] for x in f["limits"]} for f in v["formats"]}
+    assert limit[("youtube", "short")]["title"] == 100 and limit[("youtube", "short")]["short_duration"] == 180 and "title" not in limit[("whatsapp", "text")]
+    S.call(c, "maker", f"{path}/{yt['native_id']}/edit", {"revision": 1, "body": {"title": "x" * 101}}, code=422, error="DOES_NOT_FIT")
+    assert all({k["key"]: k["state"] for k in x["checks"]}["facts"] == "pass" for x in (yt, wa))  # both are still the approved words
 
 
 def test_a_link_that_becomes_possible_later_is_offered_and_changes_nothing_by_itself(c, db, admin_engine):

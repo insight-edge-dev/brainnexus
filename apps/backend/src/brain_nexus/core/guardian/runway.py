@@ -138,12 +138,14 @@ class Runway:
             into.first_at = x[4] if into.first_at is None else min(into.first_at, x[4])
 
     def read(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        from brain_nexus.media import provider_accounts
+
         at, op = now or datetime.now(timezone.utc), operator_tenant()
         with self.db.scoped(op) as conn:
             stated = {r["provider_id"]: dict(r) for r in conn.execute(text(
                 "SELECT DISTINCT ON (provider_id) * FROM guardian_balances WHERE tenant_id=:t ORDER BY provider_id, as_of DESC,"
                 " seq DESC"), {"t": op}).mappings()}
-            told = speech_credits.balance(conn)
+            told = speech_credits.balance(conn, provider_accounts.load())  # a reading in the account file counts like one in the database
         out = []
         for provider in dict.fromkeys([*PROVIDERS, *stated]):
             unit = self.unit(provider)

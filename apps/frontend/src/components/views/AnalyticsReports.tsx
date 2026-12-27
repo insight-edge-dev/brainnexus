@@ -9,7 +9,7 @@
  */
 import type { ReactNode } from "react";
 import type { AnalyticsRunResult } from "../../contracts/generated";
-import { humanize, platformLabel, shortId } from "../../lib/format";
+import { humanize, platformLabel, regionName, shortId } from "../../lib/format";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ItemList } from "../ui/workflow";
 
@@ -221,7 +221,7 @@ export function MetricReport({ report }: { report: Rec }) {
                 return [
                   <span key="m" className="cell-title">
                     {txt(m.metric)}
-                    <span className="cell-sub">v{txt(m.version)}</span>
+                    <span className="cell-sub">v{txt(m.version)}{typeof m.region === "string" ? ` · only ${regionName(m.region)}` : ""}</span>
                   </span>,
                   <MetricValue key="v" value={m.value} unit={m.unit} status={m.status} reason={m.missing_reason} />,
                   humanize(String(m.measure_class ?? "")),

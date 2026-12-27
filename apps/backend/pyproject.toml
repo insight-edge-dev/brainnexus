@@ -29,6 +29,8 @@ dev = ["pytest==9.2.0", "httpx==0.29.0", "imageio-ffmpeg==0.8.2"]
 package = false
 # ADR-0014 (PROPOSED): prefer releases >= 14 days old
 exclude-newer = "2026-12-04T00:00:00Z"
+# orjson has open advisories and no corrected release: it is not installed. src/orjson.py answers the one import of it
+exclude-dependencies = ["orjson"]
 
 [tool.pytest.ini_options]
 testpaths = ["src/brain_nexus/tests"]

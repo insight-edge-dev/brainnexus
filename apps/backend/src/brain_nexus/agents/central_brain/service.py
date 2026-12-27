@@ -56,7 +56,7 @@ from brain_nexus.agents.central_brain.store import BrainStore
 from brain_nexus.agents.handoff.repository import HandoffStore
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
-from brain_nexus.core import brand_places, engine_change, property_gate, resource_use, step_leases, takeover
+from brain_nexus.core import brand_places, engine_change, property_gate, resource_use, role_judgements, step_leases, takeover
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, Scope
 from brain_nexus.core.policy import PolicyStore
@@ -549,8 +549,9 @@ class CentralBrain:
         row = self._row(tenant_id, brand_id, execution_id, events=False)
         token = wording.LANGUAGE.set((row.get("objective") or {}).get("language"))  # Mission 44: the wording of this step
         try:
-            return self._execute_step_of(row, execution_id, tenant_id, brand_id, step_id, plan_sha256, prior, attempt,
-                                         inject)
+            with role_judgements.one_step():  # Mission 45: asked once for the step's record and its model
+                return self._execute_step_of(row, execution_id, tenant_id, brand_id, step_id, plan_sha256, prior, attempt,
+                                             inject)
         finally:
             wording.LANGUAGE.reset(token)
 

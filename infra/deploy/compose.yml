@@ -52,7 +52,7 @@ x-backend-env: &backend-env
   # set); the off-host copy (BN_TOMBSTONE_OFFHOST_*) is configured in the backend config/secrets files. Production
   # config check refuses a deployment without both (config/hardening.py).
   BN_TOMBSTONE_LEDGER_PATH: /var/lib/brainnexus/tombstones/ledger.jsonl
-  # FM-7: third-party tracing exporters stay off (external request; orjson PYSEC-2026-4403..4406). The backend also
+  # FM-7: third-party tracing exporters stay off (an external request). The backend also
   # refuses to start if any tracing flag or credential is set (config.settings.refuse_external_tracing).
   LANGSMITH_TRACING: "false"
   LANGCHAIN_TRACING_V2: "false"

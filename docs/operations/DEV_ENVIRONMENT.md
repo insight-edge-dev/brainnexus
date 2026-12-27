@@ -25,6 +25,7 @@ client: no secret). The JSON values are not shell-quoted, so **never `source` th
 installs them from the lockfile (the frontend is not touched). `./dev.sh sandbox restore TS --confirm bn_sandbox_dev` puts a backup
 back after `./dev.sh stop`; the present database keeps all its rows as `bn_sandbox_dev_kept_<time>`, the state file is kept next to it,
 and `./dev.sh sandbox-db put-back bn_sandbox_dev_kept_<time>` turns it around. Nothing is dropped.
+Both hold what may have gone out in the meantime (posts, accounts, orders with money) until a person compared it: `DEPLOYMENT.md` §5, "After a restore".
 
 ## 2. Local Temporal workers
 ```bash
