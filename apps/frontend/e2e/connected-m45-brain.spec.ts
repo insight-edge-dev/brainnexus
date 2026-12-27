@@ -72,7 +72,9 @@ const WORK: WorkRegistry = {
     { id: "A15", name: "Writer", department: "Editorial", state: "works", state_text: "Works", runs: 3, last_at: T, may_decide: "drafts only", tools: ["draft authoring"], waits_for: ["A28"], waited_for_by: [], abilities: ["C021"], workflows: ["W09"], mission: "Writes the words of one piece.", gets: ["an approved brief"], gives: ["a draft"], in_charge: "Editorial lead", tests: 2, group: "approved", own_steps_in: ["W09"], advises_in: [], used_text: "One workflow." },
     { id: "A28", name: "Channel agent", department: "Channels", state: "not_built", state_text: "Not built yet", runs: 0, last_at: null, may_decide: "nothing", tools: [], waits_for: [], waited_for_by: ["A15"], abilities: [], workflows: ["W09"], mission: "Prepares a piece for one channel.", gets: ["an approved piece"], gives: ["a package for the channel"], in_charge: "Channel lead", tests: 1, group: "added", own_steps_in: [], advises_in: ["W09"], used_text: "Used by no workflow. A person can ask it for advice on a finished run; its answer changes nothing by itself." },
   ],
-  abilities: [{ id: "C021", name: "Script", platform: "Cross-platform", department: "Editorial", agent_id: "A15", agent: "Writer", state: "works", state_text: "Works", runs: 3, last_at: T, priority: "P1", workflows: ["W09"], tools: ["draft authoring"], versions: ["1.2.0"], tests: 4, asks_a_model: true }],
+  abilities: [{ id: "C021", name: "Script", platform: "Cross-platform", department: "Editorial", agent_id: "A15", agent: "Writer", state: "works", state_text: "Works", runs: 3, last_at: T, priority: "P1", workflows: ["W09"], tools: ["draft authoring"], versions: ["1.2.0"], tests: 4, asks_a_model: true, formats: ["short", "article"], checked_by: ["A16"], figures: [{ platform: "YouTube", names: ["Average time watched"], gap: null }, { platform: "Google / Search", names: [], gap: "This platform reports no figure that fits this part." }] },
+    { id: "C058", name: "Chapters", platform: "YouTube", department: "Editorial", agent_id: "A15", agent: "Writer", state: "works", state_text: "Works", runs: 0, last_at: null, priority: "P1", workflows: ["W09"], tools: [], versions: ["1.0.0"], tests: 2, asks_a_model: false, formats: ["long"], checked_by: [], figures: [{ platform: "YouTube", names: [], gap: "No platform reports a figure for this part alone." }] }],
+  formats: [{ key: "short", platform: "YouTube", name: "Short" }, { key: "long", platform: "YouTube", name: "Long video" }, { key: "article", platform: "Google / Search", name: "Article or page" }],
   tools: [{ name: "draft authoring", agents: ["Writer"], used_by: ["Script"] }],
   refused_tools: [{ execution_id: EXEC, workflow_id: "W09", message: "tool 'payment' is not in the step allowlist", at: T }],
 };
@@ -165,6 +167,23 @@ test.describe("How the work runs", () => {
     await expect(page.getByTestId("work-row")).toHaveCount(1);
     await expect(page.getByTestId("work-row")).toContainText("1 of 2");
     await expect(page.locator("main")).not.toContainText(/\b[ACW]\d{2,3}\b/); // the reference number is in the details only
+    const wide = page.viewportSize()!;
+    await page.setViewportSize({ width: 820, height: 900 });
+    // on a tablet a name is not broken inside its words: every word stands on one line
+    const broken = await page.getByTestId("work-row").locator("th").first().evaluate((th) => {
+      const out: string[] = [], walk = document.createTreeWalker(th, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode())
+        for (const w of (n.textContent ?? "").matchAll(/\S+/g)) {
+          const r = document.createRange();
+          r.setStart(n, w.index);
+          r.setEnd(n, w.index + w[0].length);
+          if (new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size > 1) out.push(w[0]);
+        }
+      return out;
+    });
+    expect(broken).toEqual([]);
+    expect((await page.getByTestId("work-row").locator("th").first().boundingBox())!.width).toBeGreaterThanOrEqual(130);
+    await page.setViewportSize(wide);
     await page.getByTestId("work-open").click();
     await expect(page.getByTestId("work-steps").locator("li")).toHaveCount(2);
     await expect(page.getByTestId("work-drawer")).toContainText("Reference");
@@ -186,6 +205,35 @@ test.describe("How the work runs", () => {
     await expect(page.getByTestId("work-drawer")).toHaveCount(0);
     await page.getByTestId("work-kind-tools").click();
     await expect(page.getByTestId("work-refused")).toContainText("Short video: tool 'payment'");
+  });
+
+  test("the parts of a piece per platform and format, with their owner, and in words where there is no figure", async ({ page }) => {
+    await open(page, "/intelligence/work");
+    await page.getByTestId("work-kind-abilities").click();
+    await expect(page.getByTestId("work-row")).toHaveCount(2);
+    await expect(page.getByTestId("work-format")).toHaveCount(0); // a format belongs to a platform
+    await page.getByTestId("work-platform").selectOption("YouTube");
+    await expect(page.getByTestId("work-row")).toHaveCount(2); // the part for every platform is one of YouTube too
+    await expect(page.getByTestId("work-format").locator("option")).toHaveText(["Every format", "Short", "Long video"]);
+    await page.getByTestId("work-format").selectOption("long");
+    await expect(page.getByTestId("work-row")).toHaveCount(1);
+    await expect(page.getByTestId("work-row")).toContainText("Chapters");
+    await expect(page.getByTestId("work-row")).toContainText("No figure. No platform reports a figure for this part alone.");
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      if (process.env.BN_E2E_SHOTS) await page.screenshot({ path: `${process.env.BN_E2E_SHOTS}/parts-${width}.png`, fullPage: true });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    await page.getByTestId("work-platform").selectOption("Google / Search"); // the format of the platform before is dropped
+    await expect(page.getByTestId("work-row")).toContainText("Script");
+    await expect(page.getByTestId("work-row")).toContainText("This platform reports no figure that fits this part.");
+    await page.getByTestId("work-open").click();
+    const drawer = page.getByTestId("work-drawer");
+    await expect(drawer).toContainText("Done by");
+    await expect(drawer).toContainText("an approved brief"); // what the role gets
+    await expect(drawer.getByTestId("work-figures").locator("li")).toHaveText(["YouTube: Average time watched", "Google / Search: none. This platform reports no figure that fits this part."]);
+    await expect(drawer).toContainText("it does not prove what one part did");
+    if (process.env.BN_E2E_SHOTS) await page.screenshot({ path: `${process.env.BN_E2E_SHOTS}/part-390.png` });
   });
 
   test("each role has a good and a bad example, and nobody judged it until a person did", async ({ page }) => {
@@ -473,7 +521,7 @@ test.describe("What an agent was given for one piece", () => {
 
   test("a client viewer is told that this is for the team, and an old run says that it has no record", async ({ page }) => {
     await open(page, `/intelligence/why?execution_id=${EXEC}`, CTX_VIEWER, {}, (c) => (c.path.endsWith("/contexts") ? err(403, "FORBIDDEN", "not for this role") : undefined));
-    await expect(page.getByTestId("passports-error")).toContainText("Only the team of Brain Nexus");
+    await expect(page.getByTestId("passports-error")).toContainText("Only the team of the platform");
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await open(page, `/intelligence/why?execution_id=${EXEC}`, CTX_EDITOR, { [`executions/${EXEC}/contexts`]: { brand_id: BR, execution_id: EXEC, items: [] } });
     await expect(page.getByTestId("passports-empty")).toBeVisible();

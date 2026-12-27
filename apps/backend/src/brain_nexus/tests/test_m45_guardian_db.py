@@ -304,6 +304,7 @@ def test_what_a_page_says_to_search_engines_is_shown_and_stops_no_post(c, world,
     assert seen(datetime.now(timezone.utc) + timedelta(hours=40))["state"] == "unknown"  # read too long ago
     page = next(x for x in ok(c.get(f"{G}/links", headers=H(f"{A}:author")))["items"] if x["url"] == LINK)
     assert page["search"]["points"] == seen()["points"] and page["may_be_published"] is True
+    assert page["content"]["state"] == "hold" and "PAGE_NOTICE_NOT_REGISTERED" in [h["code"] for h in page["content"]["holds"]]  # Mission 46: a rehearsal goes on, a real release waits
     net.answers.update({LINK: (200, {}, body.replace(b"/old", b"/offer")), "https://shop.test/robots.txt": (404, {}, b"")})
     links.check_one(A, f"{A}-one", LINK)
     assert (seen()["state"], seen()["points"]) == ("ok", [])

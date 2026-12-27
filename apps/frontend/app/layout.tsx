@@ -6,6 +6,7 @@ import { SyntheticLabel } from "../src/components/SyntheticLabel";
 import { PortalGuard } from "../src/components/m41/PortalGuard";
 import { OldBanner } from "../src/components/m45/OldBanner";
 import { StopBanner } from "../src/components/m45/WorkStops";
+import { FooterName } from "../src/components/shell/Look";
 import { PageTabs } from "../src/components/shell/PageTabs";
 import { ScrollAreas } from "../src/components/shell/ScrollAreas";
 import { ShellStatusProvider } from "../src/components/shell/ShellStatus";
@@ -58,7 +59,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                     </p>
                   </>
                 ) : (
-                  <p>Brain Nexus · Every file and every piece of content says itself whether it is a TEST FIXTURE or REAL AI GENERATED.</p>
+                  <p><FooterName /> · Every file and every piece of content says itself whether it is a TEST FIXTURE or REAL AI GENERATED.</p>
                 )}
               </footer>
             </div>

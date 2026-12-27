@@ -116,6 +116,28 @@ test("approvals and the published list: a rehearsal is named so and never reads 
   await says(badge(page.getByTestId("published-row")), "REAL_AI_GENERATED", "APPROVED_FOR_PUBLICATION");
 });
 
+test("approvals: approved news says until when it is true, and stays in the order of the server", async ({ page }) => {
+  const base = baseFixtures().approvals as { items: Record<string, unknown>[] };
+  const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  const items = [
+    { ...base.items[0], approval_id: "fx-urgent", display_title: "The exchange is closed on Monday", urgent_until: at(3) },
+    { ...base.items[0], approval_id: "fx-over", display_title: "Yesterday's news", urgent_until: at(-3) },
+    { ...base.items[0], approval_id: "fx-plain", display_title: "Three budgeting rules", urgent_until: null },
+  ];
+  await installM37(page, { ...m41Gets("editor"), approvals: { ...base, items, next_cursor: null, counts: null } });
+  await page.goto("/approvals");
+  const rows = page.getByTestId("approval-row");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0).getByTestId("approval-urgent")).toContainText("Urgent, true until");
+  await expect(rows.nth(1).getByTestId("approval-urgent")).toContainText("Its news ran out on");
+  await expect(rows.nth(2).getByTestId("approval-urgent")).toHaveCount(0);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    if (process.env.BN_E2E_SHOTS) await page.screenshot({ path: `${process.env.BN_E2E_SHOTS}/approvals-urgent-${width}.png`, fullPage: true });
+  }
+});
+
 test("media library: badge on every file, download name, both filters", async ({ page }) => {
   const asset = (sha: string, media_status: unknown) => ({
     asset_id: `fx-${sha.slice(0, 4)}`, asset_role: "final_video", brand_id: "fx-brand-a", byte_size: 1024, content: null, created_at: T, duration_ms: null, expired_by_date: false, expires_at: T, final_deliverable: true, height: 1080,
@@ -148,6 +170,7 @@ test("calendar: an entry with files shows what they are", async ({ page }) => {
   };
   await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands }, (c) => {
     if (c.method !== "GET" || !c.path.startsWith("calendar/")) return undefined;
+    if (c.path === "calendar/active-times") return { body: { items: [] } };
     if (c.path === "calendar/entries") return { body: { items: [entry], counts: { planned: 1 }, next_cursor: null, synthetic: true } };
     if (c.path === "calendar/entries/fx-entry-1") return { body: { entry, events: [], schedules: [], synthetic: true } };
     return { body: { items: [{ channel_id: "fx-ch", brand_id: "fx-brand-1", platform: "whatsapp", label: "Fixture channel", posts_per_day: 1, timezone: "UTC", slots: ["09:00"], min_gap_minutes: 60, active: true, version: 1, updated_at: T, synthetic: true }], synthetic: true } };

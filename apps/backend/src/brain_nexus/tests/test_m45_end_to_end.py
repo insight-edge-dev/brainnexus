@@ -47,6 +47,7 @@ from brain_nexus.tests.test_m41_le_benchmark_live_db import (  # noqa: F401 - fi
 from brain_nexus.tests.test_m44_activate_benchmark import desk  # noqa: F401 - fixture
 from brain_nexus.tests.test_m44_generation_worker_db import client  # noqa: F401 - fixture
 from brain_nexus.tests.test_m44_real_benchmark_db import owner  # noqa: F401 - fixture
+from brain_nexus.tests.test_m45_guardian_unit import NOTICE
 from brain_nexus.tests.test_m45_guardian_unit import PAGE as PAGE_ANSWER
 from brain_nexus.tests.test_m45_guardian_unit import Page, public
 
@@ -245,7 +246,7 @@ def test_one_client_from_its_first_record_to_what_it_learned(x, told, settings, 
     monkeypatch.setenv(GD.ENABLED_ENV, "1")
     monkeypatch.setattr(Page, "certificate_ends_at", datetime.now(timezone.utc) + timedelta(days=60))
     call, b, ed, ap = x.world.call, x.b, f"{x.b}:editor", f"{x.b}:approver"
-    registered(x, "destination", PAGE, {"regulated": False})
+    registered(x, "destination", PAGE, {"regulated": False, "notice": NOTICE})
     x.allow()
 
     # ---- request and first real piece

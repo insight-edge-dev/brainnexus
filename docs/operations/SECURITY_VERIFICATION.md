@@ -24,7 +24,7 @@ Machine checks, not independent review. Nothing was deployed, pushed or logged i
 ## Supply chain
 - CI actions pinned to commit SHAs (checkout v4.4.0 `11d5960a…`, setup-python v5.6.0 `a26af69b…`, setup-node v4.4.0 `49933ea5…`; GitHub API tag refs, lightweight tags). Newer majors (v7) exist: upgrade deliberately.
 - Advisory lookup (deps.dev v3 + OSV, GET by public package name/version, 2026-12-20): direct runtime deps (12 PyPI, 3 npm) and key transitive (starlette, h11, httpx, httpcore, protobuf, urllib3, requests, pyyaml, langsmith): **no advisory**.
-- **Open finding:** `orjson 3.13.0` (transitive via `langsmith` / `langgraph-sdk`; not imported by BRAIN NEXUS code): PYSEC-2026-4403/4404/4405/4406 (key collision, heap overflows in `dumps`, use-after-free in `loads`); OSV lists **no fixed release**. Action: upgrade as soon as a fixed release exists (dependency change needs a reviewed PR); keep LangSmith tracing off. Full transitive `pip-audit`/`npm audit` remain the CI `dependencies` job (needs `BN_PIP_AUDIT_VERSION`).
+- **Closed 2026-12-28 (package removed, see the orjson section):** `orjson 3.13.0` (transitive via `langsmith` / `langgraph-sdk`; not imported by BRAIN NEXUS code): PYSEC-2026-4403/4404/4405/4406 (key collision, heap overflows in `dumps`, use-after-free in `loads`); OSV lists **no fixed release**. Action: upgrade as soon as a fixed release exists (dependency change needs a reviewed PR); keep LangSmith tracing off. Full transitive `pip-audit`/`npm audit` remain the CI `dependencies` job (needs `BN_PIP_AUDIT_VERSION`).
 
 # FM-7 update (2026-12-21; sandbox, pre-T00)
 
@@ -82,6 +82,25 @@ published); alpine was not adopted (3 fixable HIGH today and musl). Refresh the 
 Rollback: restore the previous `ARG NODE_IMAGE` (bookworm digest) and the runtime stage from git history.
 
 ## orjson PYSEC-2026-4403..4406 (verified from OSV + Trail of Bits advisory, 2026-12-21)
+
+**2026-12-28: `orjson` is not installed any more, and nothing takes its place in the lock.** No corrected release exists (PyPI, OSV).
+- **Who asked for it:** `langgraph-sdk`, the client of a remote LangGraph server, imports it when it is loaded; `langgraph` loads
+  that client for one type only and we never call it. `langsmith` uses it if it is there and has its own `json` way if not.
+- **What was done:** `exclude-dependencies = ["orjson"]` in `apps/backend/pyproject.toml`; `src/orjson.py` answers the import with
+  Python's own `json`. The lock lost this one package; no other version changed. The four reviewed advisories are off the list.
+- **Proof:** `test_fm7_security.py` (not locked, not installed, a graph runs, the stand-in answers like `json`),
+  `tools/ci/backend_image_smoke.sh` (not in the image).
+- **Why not the fork `meteorjson` 3.13.0:** its origin is sound. The publisher is the organisation `trailofbits` on PyPI; the attestations
+  of the source archive and of the Linux and Windows files were verified against `github.com/trailofbits/meteorjson`; the archive equals
+  the tag `v3.13.0` except for packed build files; the licence texts are those of `orjson`; Trail of Bits names the fork in its notice
+  of 2026-12-10. But its own page lists three published advisories of medium severity without a corrected release
+  (GHSA-qqhf-38q8-r27p, GHSA-qrww-563p-hxwh, GHSA-42ff-wvjr-wm4m; not in OSV, so `pip-audit` is silent), and support ends on
+  2027-05-31.
+- **Afterwards:** no expiry date. At each update of `langgraph`: if `langgraph-sdk` no longer needs `orjson`, delete the stand-in and
+  the exclusion; if it needs `meteorjson` (from 0.4.16), decide again with the list above.
+
+What stood here before (2026-12-21):
+
 Affected 2.0.10 … 3.13.0 (latest); **no fixed upstream release** (maintainer unresponsive). Pulled in by
 `langgraph-sdk` (hard import; `langgraph.runtime` imports it, so orjson cannot simply be excluded: simulated absence
 breaks `import langgraph.graph`) and `langsmith` (optional, has a json fallback). BRAIN NEXUS code never imports
