@@ -46,6 +46,7 @@ from brain_nexus.core import brand_basics
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import format_utc, utc_now_ms
+from brain_nexus.core.service_names import ServiceId
 from brain_nexus.media import asset_roles
 from brain_nexus.media.creative.brief import Background, SceneDirection
 from brain_nexus.media.creative.dataset import DataRequest
@@ -177,8 +178,8 @@ class CreativeLabProviderAsset(BaseModel):
     height: int | None = None
     duration_ms: int | None = None
     label: str
-    provider_id: str
-    model_id: str | None = None
+    provider_id: ServiceId
+    model_id: ServiceId | None = None
     receipt: str  # the recorded successful provider request
     license_status: str  # as stored: a provider licence is UNKNOWN; the human decision is ``rights``
     rights: Literal["UNDECIDED", "CLEARED", "RESTRICTED", "REVOKED"]

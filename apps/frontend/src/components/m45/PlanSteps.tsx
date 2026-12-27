@@ -19,8 +19,9 @@ import { QuestionsPart, day } from "./PlanRecords";
 
 const STATE = { open: ["warn", "Not complete"], late: ["bad", "Late"], this_week: ["warn", "This week"], later: ["idle", "Later"], stopped: ["bad", "Stopped"], done: ["ok", "Done"] } as const;
 
-const KIND = { step: "Step of the strategy", goal: "Goal", launch: "Launch" } as const;
-const pageOf = (x: Priority) => `${x.kind === "step" ? "/workspace/strategy" : "/onboarding"}?tenant=${encodeURIComponent(x.tenant_id)}&brand=${encodeURIComponent(x.brand_id)}`;
+const KIND = { step: "Step of the strategy", goal: "Goal", launch: "Launch", trial: "Trial of an instruction" } as const;
+const PAGE = { step: "/workspace/strategy", goal: "/onboarding", launch: "/onboarding", trial: "/prompts" } as const;
+const pageOf = (x: Priority) => `${PAGE[x.kind]}?tenant=${encodeURIComponent(x.tenant_id)}&brand=${encodeURIComponent(x.brand_id)}`;
 const measure = (x: PlanStep | Priority) => (x.metric === "open points" ? "Done when no point is open." : `Measured by ${humanize(x.metric).toLowerCase()}${x.target === null ? ", no target" : `, target ${x.target}${"unit" in x && x.unit ? ` ${x.unit}` : ""}`}.`);
 
 function StepRow({ x, all, onMark }: { x: PlanStep | Priority; all?: { clients: boolean }; onMark?: (x: PlanStep) => void }) {
@@ -29,11 +30,12 @@ function StepRow({ x, all, onMark }: { x: PlanStep | Priority; all?: { clients: 
   return (
     <li className="list-row" data-testid="plan-step" data-state={x.state} style={{ alignItems: "flex-start" }}>
       <div className="grow" style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 12, minWidth: 0 }}>
-      <ToneBadge tone={STATE[x.state][0]}>{STATE[x.state][1]}</ToneBadge>
+      {p?.kind === "trial" ? <ToneBadge tone="bad">Held</ToneBadge> : <ToneBadge tone={STATE[x.state][0]}>{STATE[x.state][1]}</ToneBadge>}
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div className="list-title" style={{ whiteSpace: "normal" }}>{x.title}</div>
         <div className="list-sub" style={{ whiteSpace: "normal" }}>
-          {p ? `${KIND[p.kind]}. ${all?.clients ? `${p.client_name}, ` : ""}${p.brand_name}. ` : ""}{x.owner_name ?? "Nobody yet"}, {x.due ? `until ${day(x.due)}` : "no date"}. {p?.kind === "launch" ? "" : "For: "}{x.goal}. {measure(x)}
+          {p ? `${KIND[p.kind]}. ${all?.clients ? `${p.client_name}, ` : ""}${p.brand_name}. ` : ""}
+          {p?.kind === "trial" ? x.goal : <>{x.owner_name ?? "Nobody yet"}, {x.due ? `until ${day(x.due)}` : "no date"}. {p?.kind === "launch" ? "" : "For: "}{x.goal}. {measure(x)}</>}
         </div>
         {p?.gaps.map((g) => <div key={g} className="small" data-testid="plan-gap"><strong>{g}</strong></div>)}
         {x.waits_for.length ? <div className="small" data-testid="plan-waits">Waits for {x.waits_for.map((w) => `“${w}”`).join(", ")}.</div> : null}

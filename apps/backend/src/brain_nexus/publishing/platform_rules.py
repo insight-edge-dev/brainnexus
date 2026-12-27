@@ -9,14 +9,15 @@ Two topics per platform: what may be posted, and how posts may be made and sent.
 
 A real release by hand and a send of the system itself need both topics of the platform: approved, not older than ``MAX_DAYS`` days
 (or than the earlier last day the record names), and not changed after the piece was approved. A rehearsal that starts by hand is not
-asked: it publishes nothing. The permission of the real account is a separate matter (``property_routes``) and is not replaced by this.
+asked: it publishes nothing. The same gate asks what stands on the pages the piece leads to (``core.guardian.page_content``): one gate
+for everything a real release needs besides the approval. The permission of the real account is a separate matter (``property_routes``) and is not replaced by this.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -26,6 +27,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import Connection, text
 
 from brain_nexus.core.contracts import PublishRequest, format_utc
+from brain_nexus.core.guardian import page_content
 from brain_nexus.publishing import day_limit
 from brain_nexus.publishing.registries.growth import words
 
@@ -45,6 +47,7 @@ UNKNOWN, TOO_OLD, CHANGED = "PLATFORM_RULES_UNKNOWN", "PLATFORM_RULES_TOO_OLD", 
 SENTENCE = {UNKNOWN: "nobody has recorded and approved what the official rules of this platform ask for, so nothing goes out for real",
             TOO_OLD: "the last look at the official rules of this platform is too old; somebody has to read them again first",
             CHANGED: "what the official rules of this platform ask for changed after this piece was approved; it has to be approved again"}
+REAL_SENTENCE = {**SENTENCE, **page_content.SENTENCE}
 SHA = re.compile(r"[0-9a-f]{64}")
 
 
@@ -140,12 +143,17 @@ def refusal(conn: Connection, tenant: str, brand: str, platform: str, approval: 
     return next((c for c in (UNKNOWN, TOO_OLD, CHANGED) if c in codes), None)
 
 
+def release_refusal(conn: Connection, tenant: str, brand: str, platform: str, approval: Any, links: Iterable[str]) -> str | None:
+    """Why this piece may not go out for real: the rules of the platform, then the pages it leads to. ``REAL_SENTENCE`` says it."""
+    return refusal(conn, tenant, brand, platform, approval) or page_content.refusal(conn, tenant, brand, links)
+
+
 def automatic_refusal(conn: Connection, req: PublishRequest) -> str | None:
     """Asked for every send of the system itself on a way out registered as automatic, like ``day_limit.unknown``."""
     s, r = req.route.scope, req.route
     if r.format not in day_limit.automatic_formats(conn, s.tenant_id, r.account_id):
         return None
-    return refusal(conn, s.tenant_id, s.brand_id or "", r.platform, req.approval_id)
+    return release_refusal(conn, s.tenant_id, s.brand_id or "", r.platform, req.approval_id, req.destinations)
 
 
 def view(db: Any, tenant: str, brand: str) -> dict[str, Any]:
@@ -170,5 +178,5 @@ def view(db: Any, tenant: str, brand: str) -> dict[str, Any]:
     return {"brand_id": brand, "max_days": MAX_DAYS, "items": items}
 
 
-__all__ = ["CHANGED", "HOSTS", "MAX_DAYS", "REGISTRY", "SENTENCE", "TOO_OLD", "TOPICS", "UNKNOWN", "automatic_refusal", "entries", "refusal", "seen", "state",
+__all__ = ["CHANGED", "HOSTS", "MAX_DAYS", "REAL_SENTENCE", "REGISTRY", "SENTENCE", "TOO_OLD", "TOPICS", "UNKNOWN", "automatic_refusal", "entries", "refusal", "release_refusal", "seen", "state",
            "value", "view"]

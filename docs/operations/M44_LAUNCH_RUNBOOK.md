@@ -81,6 +81,21 @@ Go only if every answer is yes. One "no" means no post.
 - [ ] The publisher and the person on duty are both reachable now.
 - [ ] We know who deletes the post if something is wrong.
 
+## The bundle for the decision
+
+`./dev.sh launch-run` makes the launch run (W25) once on a named state and keeps one folder: every test of the green run by
+name, the abilities that are still open, the way back with its backup, the seven sealed steps and the release manifest.
+
+```
+./dev.sh launch-run --check --state <commit> --green-run <number of the GitHub run> --before <commit that ran before> \
+    --tenant <client> --brand <brand> --open-work <private list, CSV> --out <new folder outside the repository>
+```
+
+With `--check` it only says what is missing. Without it, it writes the folder. The state must be checked out without changes,
+the run must have tested the same files, and a backup of the state before must have been restored once. The launch run always
+ends held and records no GO: the bundle is what the named person reads before deciding, not the decision. Keep the folder
+private, and note the printed digest with the decision.
+
 ## First publication, step by step
 
 The person at each step signs in with their own account. All steps are on the job: **Workspace**, **Publishing history**, open the

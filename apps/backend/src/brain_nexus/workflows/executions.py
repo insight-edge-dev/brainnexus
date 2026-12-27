@@ -254,7 +254,7 @@ class Executions:
                                    str(row.get("approval_id"))))
             plan = row.get("plan") or {}
             parent = self._parent(conn, tid, row)
-            head = self._head(kind, row, eg.brain_state(row), client, title=(row["objective"] or {}).get("objective")
+            head = self._head(kind, row, eg.brain_state(row), client, title=eg.named((row["objective"] or {}).get("objective"))
                               or plan.get("workflow_name"), workflow=plan.get("workflow_id"), parent=parent)
             return {**head, "unfinished": run_recovery.offer(p, row)}, g
 

@@ -21,7 +21,7 @@ export function ContextPassports({ mode, tenantId, brandId, executionId }: { mod
       </h3>
       {status === "error" && error ? (
         <p className="small" data-testid="passports-error" style={{ margin: 0 }}>
-          {error.status === 403 ? "Only the team of Brain Nexus sees how the agents work." : <>The records could not be loaded. {error.message} </>}
+          {error.status === 403 ? "Only the team of the platform sees how the agents work." : <>The records could not be loaded. {error.message} </>}
           {error.status === 403 ? null : (
             <button type="button" className="btn btn-sm" onClick={list.retry}>
               Try again

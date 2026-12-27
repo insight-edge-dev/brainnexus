@@ -14,6 +14,7 @@ import { EmptyState } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { Segments, TrendChart } from "../ui/surface";
 import { SeasonMark, useSeasons } from "./Season";
+import { SignalPieces } from "./SignalPieces";
 
 const nameOf = (s: HistorySeries) => `${humanize(s.metric)}${s.region ? `, ${s.region}` : ""}, per ${s.covers}, ${s.source_id}${s.practice ? " (practice)" : ""}`;
 const keyOf = (s: HistorySeries) => [s.source_id, s.metric, s.unit, s.kind, s.practice, s.covers, s.region].join("|");
@@ -59,7 +60,7 @@ export function ResearchHistory({ mode, brand }: { mode: ApiMode; brand: string 
         {() => {
           const d = res.state.data as History;
           if (!d.series.length && !d.signals.length)
-            return <EmptyState icon="database" title="Nothing is approved yet" testId="history-empty">Enter figures or signals below; they count after a second person approved them.</EmptyState>;
+            return <EmptyState icon="database" title="Nothing is approved yet" testId="history-empty">Enter figures or what you noticed. They count after a second person approved them.</EmptyState>;
           const s = d.series.find((x) => keyOf(x) === chosen) ?? d.series[0];
           return (
             <div className="stack">
@@ -69,6 +70,7 @@ export function ResearchHistory({ mode, brand }: { mode: ApiMode; brand: string 
                   <Figure key={keyOf(s)} s={s} />
                 </>
               ) : null}
+              {d.pieces.length ? <SignalPieces brand={brand} pieces={d.pieces} mayAsk={d.can_ask} onSent={res.refresh} /> : null}
               {d.signals.length ? (
                 <DataTable<HistorySignal>
                   caption="Approved signals"

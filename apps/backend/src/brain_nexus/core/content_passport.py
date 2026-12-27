@@ -35,6 +35,7 @@ CHECKS = {"facts": "Facts", "words": "Words and quality", "picture": "Picture an
           "platform": "Fits the platform", "rules": "Rules and rights", "delivery": "Ready to hand over"}
 ABSENT = hashlib.sha256(b"null").hexdigest()
 CHANGED = "PASSPORT_CHANGED"
+ENDED = "NEWS_RAN_OUT"
 # these findings of the render only repeat what the rights decisions say today, and those are asked live
 RIGHTS_FINDINGS = ("R-MANIFEST", "R-ARTWORK")
 REPEATED = {"design_quality", "render_qa"}
@@ -67,6 +68,7 @@ class Live:
     components: list[dict[str, Any]]
     checks: list[dict[str, Any]] = field(default_factory=list)
     offers: list[str] = field(default_factory=list)  # what a new version could use; the recorded one does not change by it
+    ended: str | None = None  # the news it reports ran out: it may not go out any more, also with an approval
 
     @property
     def sha256(self) -> str:
@@ -114,7 +116,7 @@ def content_id_of(conn: Connection, tenant: str, run: dict[str, Any]) -> str:
     from brain_nexus.core.content_items import AUTOMATION_PREFIX, run_root
 
     of = conn.execute(text("SELECT content_id FROM content_revisions WHERE tenant_id = :t AND new_run_id = :e AND"
-                           " kind = 'regeneration' LIMIT 1"), {"t": tenant, "e": run["execution_id"]}).scalar()
+                           " kind IN ('regeneration', 'manual_edit') LIMIT 1"), {"t": tenant, "e": run["execution_id"]}).scalar()
     if of:
         return str(of)
     key = run["idempotency_key"] or ""
@@ -210,6 +212,7 @@ def of_run(conn: Connection, tenant: str, row: dict[str, Any], *, bound: dict[st
            regulated: frozenset[str] = frozenset()) -> Live:
     """The passport of a production run as its records are now. ``bound``: the passport its approval is about. A link that
     could be added since then is an offer, not a change: nobody's approved words change by themselves."""
+    from brain_nexus.agents.central_brain import signal_piece
     from brain_nexus.core import related_content
     from brain_nexus.core.content_items import FORMAT_PLATFORM
     from brain_nexus.media import rights_records
@@ -272,7 +275,8 @@ def of_run(conn: Connection, tenant: str, row: dict[str, Any], *, bound: dict[st
                   link["label"] if link["to"] else "The last sentence of the piece" if closing else "None",
                   to=link["to"], link=link["link"], line=line, by_hand=by_hand, closing=closing),
         component("destination", dest, f"{platform.capitalize()}, {fmt}", **dest)]
-    live = Live(cid, platform, fmt, brand, row["property_id"], str(row["execution_id"]), parts, offers=offers)
+    live = Live(cid, platform, fmt, brand, row["property_id"], str(row["execution_id"]), parts, offers=offers,
+                ended=signal_piece.ended(_obj(row["objective"])))
     live.checks = _checks(conn, tenant, run, live, w, rights, regulated)
     return live
 
@@ -379,7 +383,9 @@ def _checks(conn: Connection, tenant: str, run: _Run, live: Live, w: dict[str, A
     # delivery
     dest = part["destination"]["detail"]
     broken = related_content.broken(conn, tenant, live.brand_id, live.content_id)
-    if corrections.open_for(conn, tenant, live.brand_id, live.content_id):
+    if live.ended:
+        out.append(check("delivery", "fail", f"{live.ended} Make a new update from what is true now."))
+    elif corrections.open_for(conn, tenant, live.brand_id, live.content_id):
         out.append(check("delivery", "fail", "A correction is open for this piece."))
     elif broken:
         out.append(check("delivery", "fail", broken))
@@ -559,9 +565,9 @@ def stopped(conn: Connection, row: dict[str, Any], regulated: frozenset[str] = f
         if have is None:
             return None
         live = of_approval(conn, row, have=have, regulated=regulated)
-        return None if live is not None and live.sha256 == have["passport_sha256"] else CHANGED
+        return CHANGED if live is None or live.sha256 != have["passport_sha256"] else ENDED if live.ended else None
 
 
-__all__ = ["ABSENT", "CHANGED", "CHECKS", "LABELS", "Live", "before_decision", "bound", "brand_claim", "check", "component",
+__all__ = ["ABSENT", "CHANGED", "CHECKS", "ENDED", "LABELS", "Live", "before_decision", "bound", "brand_claim", "check", "component",
            "content_id_of", "differences", "digest", "history", "judged", "latest", "of_approval", "of_run", "piece_key", "record", "run_of_approval",
            "run_of_id", "seal", "stopped"]
