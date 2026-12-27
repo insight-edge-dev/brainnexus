@@ -152,7 +152,7 @@ def environment(category: str, palette: Palette, w: int, h: int, dark: bool = Tr
     gx = w * (0.5 + side * 0.34)
     hy = h * r.uniform(0.6, 0.68)  # the horizon
     if sense in ("level", "close"):
-        hy, gx = h * (0.56 if sense == "level" else 0.7), w * 0.5
+        hy, gx = h * (0.7 if sense == "close" else 0.66 if calm and h > 1.4 * w else 0.56), w * 0.5  # below a diagram and its caption, not through them
     elif sense == "growth":
         gx = w * (0.9 if side > 0 else 0.1)
     d = [f'<linearGradient id="{i}g" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="{top}"/><stop offset="1" stop-color="{low}"/></linearGradient>',
@@ -161,7 +161,7 @@ def environment(category: str, palette: Palette, w: int, h: int, dark: bool = Tr
          f'<linearGradient id="{i}s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="0.5" stop-color="{mix(line, "#FFFFFF", 0.5)}" stop-opacity="{0.17 if dark else 0.8}"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>',
          f'<linearGradient id="{i}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.45" stop-color="#fff" stop-opacity="0.75"/><stop offset="1" stop-color="#fff" stop-opacity="0.35"/></linearGradient>',
          f'<mask id="{i}m" maskUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}"><rect x="0" y="{_f(hy)}" width="{w}" height="{_f(h - hy)}" fill="url(#{i}f)"/></mask>',
-         *(f'<filter id="{i}{n}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="{_f(m * v)}"/></filter>' for n, v in (("1", 0.006), ("2", 0.022), ("3", 0.03)))]
+         *(f'<filter id="{i}{n}" x="-20%" y="-{e}%" width="140%" height="{100 + 2 * e}%"><feGaussianBlur stdDeviation="{_f(m * v)}"/></filter>' for n, v, e in (("1", 0.006, 20), ("2", 0.022, 20), ("3", 0.03, 120)))]  # "3" also blurs a flat band
     out = [f'<rect width="{w}" height="{h}" fill="url(#{i}g)"/>',
            f'<ellipse cx="{_f(w - gx)}" cy="{_f(h * 0.1)}" rx="{_f(w * 0.62)}" ry="{_f(h * 0.6)}" fill="url(#{i}b)"/>',
            f'<ellipse cx="{_f(gx)}" cy="{_f(hy)}" rx="{_f(max(w, h) * 0.5)}" ry="{_f(m * 0.46)}" fill="url(#{i}a)"/>']

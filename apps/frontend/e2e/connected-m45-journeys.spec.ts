@@ -70,7 +70,7 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
   await expect(lost.getByTestId("journey-unknown-row").nth(0)).toContainText("own-website, shop.example · reported as “summer-sale”");
   await page.getByTestId("journey-days").selectOption("7");
   await expect.poll(() => new Set(log.calls.filter((c) => c.path === "conversions").map((c) => new URLSearchParams(c.search).get("start"))).size).toBe(2);
-  for (const width of [1920, 1366, 768, 390]) {
+  for (const width of [1920, 1440, 1366, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const over = await page.getByTestId("journey-results").evaluate((e) => [e.scrollWidth - e.clientWidth, document.documentElement.scrollWidth - window.innerWidth]);
     expect(Math.max(...over)).toBeLessThanOrEqual(1);
@@ -119,6 +119,11 @@ test("by hand: a result of unknown origin names no piece, and a qualified visit 
   await page.getByTestId("journey-record-evidence").fill("shop export, line 12");
   await page.getByTestId("journey-record-go").click();
   await expect(page.getByTestId("journey-record-done")).toContainText("It counts for no piece.");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `recording at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await page.getByTestId("journey-record").screenshot({ path: `${SHOTS}/journey-record-${width}.png` });
+  }
   expect(posts(log.calls, "conversions/events").map((c) => c.body)).toMatchObject([
     { journey: "course", visit: "visit-one", kind: "qualified", definition: "def-2" }, { journey: null, visit: null, kind: "conversion", definition: null, reverses: null }]);
 });
@@ -135,6 +140,11 @@ test("what a qualified visit is: recorded in words, with a fixed subject", async
   await page.getByTestId("registry-counts").fill("short");
   await expect(page.getByTestId("registry-submit")).toBeDisabled();
   await page.getByTestId("registry-counts").fill("Open for one minute.");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `definition at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await page.getByTestId("registries-panel").screenshot({ path: `${SHOTS}/visit-rule-${width}.png` });
+  }
   await page.getByTestId("registry-submit").click();
   await expect(page.getByTestId("registry-recorded")).toContainText("check of another approver");
   expect(posts(log.calls, "registries/visit_rule/entries")[0].body).toMatchObject({ subject_key: "qualified-visit", action: "RECORD", value: { label: "Read the page", meaning: "Open for one minute." } });

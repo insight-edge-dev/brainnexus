@@ -166,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
         r = subprocess.run([sys.executable, "-I", str(BACKEND / "scripts" / "restore_verify.py"), "--backup",
                             str(backup), "--expect-status", str(work / "status.json"), "--json",
                             "--tombstone-ledger", str(ledger.path), "--tombstone-offhost"],
-                           capture_output=True, text=True, timeout=900)
+                           capture_output=True, encoding="utf-8", errors="replace", timeout=900)
         timings["restore_verify_s"] = round(time.monotonic() - t_restore, 1)
         verify = json.loads(r.stdout) if r.stdout.strip().startswith("{") else {"raw": r.stdout[-2000:]}
 
@@ -175,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         with (tampered / dump.name).open("ab") as f:
             f.write(b"\x00")
         t = subprocess.run([sys.executable, "-I", str(BACKEND / "scripts" / "restore_verify.py"), "--backup",
-                            str(tampered), "--json"], capture_output=True, text=True, timeout=300)
+                            str(tampered), "--json"], capture_output=True, encoding="utf-8", errors="replace", timeout=300)
         # Mission 39 lane I, step 7: in-place restore + reconcile from the OFF-HOST copy after a simulated host loss.
         t_inplace = time.monotonic()
         with dump.open("rb") as f:
@@ -233,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
             "restore_problems": verify.get("problems"), "tables_without_force_rls": verify.get("tables_without_force_rls"),
             "audit_chain_modes": {k: v.get("mode") for k, v in (verify.get("audit_chains") or {}).items()},
             "restore_container_removed": verify.get("container") not in _docker(
-                "ps", "-a", "--format", "{{.Names}}", capture_output=True, text=True).stdout,
+                "ps", "-a", "--format", "{{.Names}}", capture_output=True, encoding="utf-8", errors="replace").stdout,
             "tampered_backup_exit": t.returncode, "tampered_refused": t.returncode not in (0,),
             "tampered_reason": (t.stdout + t.stderr).strip().splitlines()[-1][:200] if (t.stdout + t.stderr).strip() else "",
         })
@@ -243,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     timings["total_s"] = round(time.monotonic() - t0, 1)
     report["timings"] = timings
     report["source_container_removed"] = name not in _docker("ps", "-a", "--format", "{{.Names}}",
-                                                             capture_output=True, text=True).stdout
+                                                             capture_output=True, encoding="utf-8", errors="replace").stdout
     out = json.dumps(report, indent=2, default=str)
     print(out)
     if a.json:

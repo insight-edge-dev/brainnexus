@@ -111,6 +111,7 @@ def build_router(svc: SandboxService) -> APIRouter:
         page = _page(items[::-1] if order == "newest" else items, request, lim, cursor,
                      {"synthetic": True, "counts": counts})
         svc.approval_previews(p, page["items"])
+        page["deciding"] = svc.approval_rights(p, page["items"])
         return page
 
     @r.post("/approvals/{approval_id}/decision", response_model=m.ApprovalDecisionResponse)

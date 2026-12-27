@@ -10,10 +10,12 @@ inner START_HERE.md, RC4_CLOSEOUT.md and H0_PRIVATE_REPO_DISCOVERY_V501.md:
   5 OVERLAY_HISTORY     - RC1/RC2/RC3 overlays (audit evidence, superseded runtime fixes)
   6 HISTORICAL          - older editions (V3-V50); immutable requirements/history only
 
-`analysis_depth` is updated by hand/agent in docs/h0/SPEC_COVERAGE.json as files are actually read:
+`analysis_depth` is updated by hand/agent in SPEC_COVERAGE.json (private, next to the output) as files are actually read:
   READ_FULL | READ_PARTIAL | MACHINE_INDEXED (parsed by generator, not human-read) | NOT_REVIEWED
 
-Usage: python build_spec_inventory.py <frozen_rc4_root> <out_dir>
+The result lists and describes the confidential reference, so it stays private: <out_dir> is .local/h0.
+
+Usage: python build_spec_inventory.py <frozen_rc4_root> .local/h0
 """
 import csv, json, re, sys
 from pathlib import Path
@@ -83,8 +85,17 @@ def purpose(p):
     return "other"
 
 
+def private_out(path):
+    """The result describes the confidential reference: it may only be written to .local/ or outside this repository."""
+    root, p = Path(__file__).resolve().parents[2], Path(path).resolve()
+    if p.is_relative_to(root) and not p.is_relative_to(root / ".local"):
+        raise SystemExit("refused: this describes the confidential reference; write it under .local/ (git-ignored)")
+    return p
+
+
 def main():
-    root, out = Path(sys.argv[1]), Path(sys.argv[2])
+    root, out = Path(sys.argv[1]), private_out(sys.argv[2])
+    out.mkdir(parents=True, exist_ok=True)
     man = json.loads((root / "RELEASE_MANIFEST.json").read_text(encoding="utf-8"))["files"]
     cov_path = out / "SPEC_COVERAGE.json"
     prior = json.loads(cov_path.read_text(encoding="utf-8"))["files"] if cov_path.exists() else {}

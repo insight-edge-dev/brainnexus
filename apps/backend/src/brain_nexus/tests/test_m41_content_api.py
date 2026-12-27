@@ -657,6 +657,42 @@ def test_automation_runs_are_items_with_their_retry_chain(env, runs, admin_engin
     assert {"id": str(aid), "label": "M41 weekly tips"} in _list(c, "a_author")["facets"]["automations"]
 
 
+def test_the_short_reading_of_a_piece_says_the_same_as_the_full_one(env, runs, db, settings):
+    """Mission 45: the list of what is on hold reads less of each piece, never something else."""
+    from sqlalchemy import event
+
+    from brain_nexus.core.authz import Principal
+    from brain_nexus.core.content_items import ContentCenter
+    from brain_nexus.core.contracts import Scope
+    from brain_nexus.core.work_holds import WHY, holds
+
+    center, seen = ContentCenter(db, settings), set()
+    who = Principal(actor_id="m41-a-admin", roles=frozenset({"tenant_admin"}), human=True,
+                    scope=Scope(tenant_id=T1, brand_id=None, property_id=None))
+    items = _list(env, "a_admin")["items"]
+    ids = [i["content_id"] for i in items]
+    for brand in (None, BA, BA2):
+        full, short = center.summaries(who, T1, ids, brand=brand), center.standing(who, T1, ids, brand=brand)
+        assert short and short == {c: {k: full[c][k] for k in short[c]} for c in full}
+        seen |= {x["status"] for x in short.values()}
+    assert {"held", "awaiting_approval"} <= seen and any(i["origin"] == "automation" for i in items)
+    asked: list[str] = []
+    note = lambda _c, _cur, sql, *_a: asked.append(sql)  # noqa: E731
+    counts = []
+    event.listen(db.engine, "before_cursor_execute", note)
+    try:
+        for brand in (BA, None):
+            asked.clear()
+            out = holds(db, settings, who, brand_id=brand)
+            counts.append(len(asked))
+    finally:
+        event.remove(db.engine, "before_cursor_execute", note)
+    want = {i["content_id"] for i in items if i["status"] in WHY}
+    assert {x["content_id"] for x in out["items"]} == want and out["total"] == len(want) and out["complete"] is True
+    # one reading for all pieces of a client: more pieces, but at most the few questions of one brand more
+    assert max(counts) < 40 and not any("provider_request_links" in q or "media_assets" in q for q in asked), counts
+
+
 def test_nothing_was_published_and_no_real_provider_was_called(env, runs, admin_engine):
     with admin_engine.connect() as conn:
         q = lambda s: conn.execute(text(s), {"b": [BA, BA2, BB]}).scalar_one()  # noqa: E731

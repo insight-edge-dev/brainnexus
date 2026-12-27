@@ -33,6 +33,14 @@ test("before a client is chosen these pages ask for one and send no request abou
   }
 });
 
+test("a client picked on the overview is the one the pages about one brand open on", async ({ page }) => {
+  await installM37(page, gets());
+  await page.goto("/");
+  await page.getByTestId("scope-client").selectOption("fx-client-a");
+  await page.goto("/calendar");
+  await expect(page.getByTestId("client-read")).toHaveAttribute("data-tenant", "fx-client-a");
+});
+
 test("one choice holds on every page, in the address and in every request, and nothing there can be sent", async ({ page }) => {
   test.setTimeout(300_000);
   const log = await installM37(page, gets());
