@@ -105,3 +105,22 @@ test("a registered page says what depends on it before somebody revokes it", asy
   await page.getByTestId("registry-tab-destination").click();
   await expect(page.getByTestId("registry-used-by")).toHaveText(["Used by: 2 published, 1 waiting to be published, 1 journey", "Not used yet"]);
 });
+
+test("the meaning of a figure is recorded from a list, with the page of the platform as its source", async ({ page }) => {
+  const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "registries/consent/entries": { items: [], next_cursor: null }, "registries/metric/entries": { items: [], next_cursor: null } }, (c) =>
+    c.method === "GET" && /polic/.test(c.path) ? { body: policy } : c.method === "POST" && c.path === "registries/metric/entries"
+      ? { status: 201, body: { entry_id: JOB, registry: "metric", subject_key: "youtube:views", action: "RECORD", value: {}, note: null, author_id: "fx-editor", author_role: "publisher", synthetic: false, entry_sha256: "a".repeat(64), created_at: T, review: null, current: true, status: "PENDING_REVIEW", published: false } } : undefined);
+  await page.goto("/policy");
+  await page.getByTestId("registry-tab-metric").click();
+  await page.getByTestId("registry-subject").selectOption("youtube:views");
+  await page.getByTestId("registry-title").fill("Views");
+  await page.getByTestId("registry-counts").fill("how often somebody started the video");
+  await page.getByTestId("registry-sourceUrl").fill("http://support.google.com/youtube");
+  await expect(page.getByTestId("registry-errors")).toContainText("https address");
+  await expect(page.getByTestId("registry-submit")).toBeDisabled();
+  await page.getByTestId("registry-sourceUrl").fill("https://support.google.com/youtube");
+  await page.getByTestId("registry-submit").click();
+  await expect(page.getByTestId("registry-recorded")).toContainText("Pending review");
+  expect(posts(log.calls, "registries/metric/entries")[0].body).toMatchObject({ subject_key: "youtube:views", value: { label: "Views", counts: "how often somebody started the video", window: null, source_url: "https://support.google.com/youtube" } });
+});

@@ -99,7 +99,7 @@ def says(c, run, origin):
 def store(engine, run, brand, *, tenant=T1, provenance=None, synthetic=False, source="provider_generated", only=None,
           role="provider_artwork_image"):
     """Write the run's files as a provider would leave them."""
-    prov = {"provider_id": "openai", "request_id": "req-1"} if provenance is None else provenance
+    prov = {"source": source, "provider_id": "openai", "request_id": "req-1"} if provenance is None else provenance
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         shas = only or files_of(c, run)

@@ -10,6 +10,7 @@ import { useSearchParams } from "next/navigation";
 import type { ContextResponse } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { clientsApi, explainError, platformApi, type ClientOut } from "../../lib/multiclient-client";
+import { setOpenBrand } from "../../lib/open-brand";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Icon } from "../ui/Icon";
@@ -289,6 +290,8 @@ export function useWorkspaceScope(mode: ApiMode) {
     return pinned.includes(null) || pinned.includes(b.brand_id);
   });
   const brandId = allowedBrands.find((b) => b.brand_id === chosen?.brand_id)?.brand_id ?? allowedBrands[0]?.brand_id ?? null;
+  // Mission 45: requests that name no brand say which one is open here (a person may hold different roles per brand)
+  useEffect(() => setOpenBrand(brandId), [brandId]);
   /** Only a platform administrator addressing another client names it; everyone else is pinned by the backend. */
   const tenantParam = admin && tenantId && !(ctx.state.data?.scopes ?? []).some((s) => s.tenant_id === tenantId) ? tenantId : null;
 

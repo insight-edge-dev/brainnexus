@@ -122,9 +122,9 @@ def voice_of(settings: dict[str, str], wishes: list[dict[str, str]]) -> HouseVoi
     """The house voice from the brand's own statements and its wishes. The same words always give the same voice."""
     from brain_nexus.agents.central_brain.editorial_rules import brand_voice_from_guidelines
 
-    spoken = " ".join(w["text"] for w in wishes)
     how = " ".join(settings.get(k) or "" for k in ("tone", "brand_voice")).lower()
-    register = next((r for r, pat in REGISTERS if re.search(pat, spoken.lower())), None) \
+    # the closest wish decides: this request, then the social account, then what was learned from earlier pieces
+    register = next((r for w in wishes for r, pat in REGISTERS if re.search(pat, w["text"].lower())), None) \
         or next((r for r, pat in REGISTERS if re.search(pat, how)), "plain")
     who = list(dict.fromkeys(words for pat, words in AUDIENCES if re.search(pat, (settings.get("audience") or "").lower())))
     rules = brand_voice_from_guidelines([*(settings.get(k) or "" for k in ("tone", "brand_voice")), *(w["text"] for w in wishes)])
@@ -166,6 +166,15 @@ def _run_of(conn: Any, brand: str, correlation_id: str | None) -> dict[str, Any]
     return dict(rows[0]) if len(rows) == 1 else {}
 
 
+def _approved(db: Any, tenant: str, brand: str) -> str:
+    """The guidance people approved from feedback on earlier pieces (``memory.feedback_learning``), as wishes like any other."""
+    from brain_nexus.memory import active_learning
+
+    got = active_learning.active(db, tenant, brand) or {}
+    other = {r["ref"] for r in got.get("records") or [] if r.get("language")}  # found in one language: it teaches only that one
+    return "\n".join(g["text"] for g in got.get("guidance") or [] if g["ref"] not in other)
+
+
 def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str | None = None) -> dict[str, Any] | None:
     """Everything the client said that concerns a piece for ``platform``; None when nothing was said."""
     with db.scoped(tenant, brand) as conn:
@@ -196,7 +205,8 @@ def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str
         if ok:
             settings[k], sources[k] = " ".join(x["text"] for x in ok), source
     wishes: list[dict[str, str]] = []
-    for source, t in (("social account", (acc or {}).get("instructions")), ("this automation or request", run.get("wishes"))):
+    for source, t in (("this automation or request", run.get("wishes")), ("social account", (acc or {}).get("instructions")),
+                      ("approved learning", _approved(db, tenant, brand))):
         ok, no = screen(source, t) if t else ([], [])
         wishes += ok
         left += no

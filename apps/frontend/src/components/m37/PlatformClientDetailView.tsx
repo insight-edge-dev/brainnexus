@@ -298,7 +298,7 @@ function BrandsPanel({ c, block, onSaved }: { c: ClientOut; block: string | null
             {c.brands.map((b) => (
               <li key={b.brand_id} className="list-row" data-testid="client-brand-row">
                 <div>
-                  <div className="list-title">{b.name}</div>
+                  <Link className="list-title" href={`/platform?client=${encodeURIComponent(c.tenant_id)}&brand=${encodeURIComponent(b.brand_id)}`} title="See the work of this brand">{b.name}</Link>
                   <div className="list-sub">
                     <code>{b.brand_id}</code> · version {b.version}
                   </div>
@@ -342,6 +342,11 @@ function BrandsPanel({ c, block, onSaved }: { c: ClientOut; block: string | null
           <Link href="/workspace" data-testid="client-open-workspace" onClick={() => rememberScope(c.tenant_id)}>
             Open the client workspace
           </Link> to manage accounts, knowledge and activity.
+        </p>
+        <p style={{ margin: 0 }}>
+          <Link className="btn btn-primary" href={`/onboarding?tenant=${encodeURIComponent(c.tenant_id)}`} data-testid="client-open-launch" onClick={() => rememberScope(c.tenant_id)}>
+            Set up brands, properties and people
+          </Link>
         </p>
       </div>
     </section>

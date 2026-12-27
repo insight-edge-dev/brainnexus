@@ -25,6 +25,7 @@ import {
   type RunStage,
 } from "../../lib/multiclient-client";
 import { executionHref } from "../../lib/executions-client";
+import { contentHref } from "../../lib/content-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
@@ -165,6 +166,8 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
   const tp = scope.tenantParam;
   const act = useAction();
   const [cancelling, setCancelling] = useState(false);
+  const [taking, setTaking] = useState(false);
+  const own = (r.detail as { own_hands?: { by?: string; reason?: string; at?: string } } | null | undefined)?.own_hands ?? null; // Mission 45: a person carries it on
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
   const stages: RunStage[] | null = Array.isArray(r.stages) ? r.stages : null;
   const done = stages ? stages.filter((s) => DONE.has(s.status)).length : 0;
@@ -196,6 +199,11 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
             <StatusBadge value={r.status} /> <span className="small muted">{humanize(r.trigger)} · v{r.automation_version} · attempt {reported(r.attempt)}</span>
           </h2>
           <div className="btn-row" data-testid="run-recovery">
+            {["queued", "running", "awaiting_approval"].includes(r.status) && !own ? (
+              <button type="button" className="btn btn-sm" data-testid="run-take-over" disabled={!!block || act.busy} onClick={() => setTaking(true)}>
+                Carry on by hand
+              </button>
+            ) : null}
             {cancellable ? (
               <button type="button" className="btn btn-sm btn-danger" data-testid="run-detail-cancel" disabled={!!block || act.busy} onClick={() => setCancelling(true)}>
                 Cancel run
@@ -277,7 +285,16 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
               {why.length ? <MissingList items={why} testId="run-simulated-why" /> : null}
             </dd>
           </dl>
-          {failCode || r.status === "failed" ? (
+          {own ? (
+            <div className="notice" data-testid="run-own-hands">
+              <div>
+                <strong>{own.by ?? "A person"} carries this run on by hand</strong>
+                {own.at ? ` since ${formatUtc(own.at)}` : ""}: {own.reason ?? "no reason reported"}. {r.status === "running" ? "The step under way ends first; nothing goes further after it." : "Nothing of it goes further by itself. To hand it back, retry the run."}{" "}
+                {r.production_run_id ? <Link href={contentHref(`pr-${r.production_run_id}`, tp)} data-testid="run-own-piece">Open the piece</Link> : null}
+              </div>
+            </div>
+          ) : null}
+          {(failCode || r.status === "failed") && !(own && failCode === "TAKEOVER_FENCED") ? (
             <div className="notice bad" role="alert" data-testid="run-detail-failure" data-code={failCode ?? ""}>
               <div>
                 <strong>
@@ -352,6 +369,23 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
           </div>
         )}
       </section>
+      {taking ? (
+        <ReasonDialog
+          title="Carry this run on by hand?"
+          confirmLabel="Carry on by hand"
+          busy={act.busy}
+          testId="run-take-over-dialog"
+          onCancel={() => setTaking(false)}
+          onConfirm={(reason) =>
+            void act.run(async () => (await automationsApi.takeRunOver(tp, r.run_id, reason)).message).then(() => {
+              setTaking(false);
+              onChanged();
+            })
+          }
+        >
+          <p>Only this run stops working by itself: its open request for approval is withdrawn and you work on the piece. The automation and its other runs go on. To hand it back, retry the run.</p>
+        </ReasonDialog>
+      ) : null}
       {cancelling ? (
         <ReasonDialog
           title={`Cancel run ${shortId(r.run_id)}?`}

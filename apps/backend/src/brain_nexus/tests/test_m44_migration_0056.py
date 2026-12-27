@@ -16,10 +16,10 @@ TABLES = ("provider_speech_models", "provider_library_voices", "provider_credit_
 
 def columns(engine) -> set:
     with engine.connect() as c:
-        return {tuple(r) for r in c.execute(text(  # the last three columns of provider_requests came with 0069
+        return {tuple(r) for r in c.execute(text(  # these columns of provider_requests came with 0069 and 0065
             "SELECT table_name, column_name FROM information_schema.columns WHERE table_name IN ('provider_requests',"
             " 'provider_people_syncs', 'provider_speech_models', 'provider_library_voices', 'provider_credit_readings')"
-            " AND column_name NOT IN ('provider_code', 'http_status', 'retry_after_s')"))}
+            " AND column_name NOT IN ('provider_code', 'http_status', 'retry_after_s', 'started_at')"))}
 
 
 def test_round_trip_and_refusal(settings, admin_engine):

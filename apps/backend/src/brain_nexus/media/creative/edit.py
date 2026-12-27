@@ -179,6 +179,8 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
         from brain_nexus.media.creative import stills as ST
 
         spec.sense = ST.sense_of(direction.of(t.unit.unit_id).diagram, f"{t.unit.headline} {t.unit.body}", t.unit.index, len(brief.units))
+        if spec.sense == "danger" and ST.kin(direction.category_key) != "markets":
+            spec.sense = "level"  # red light belongs to a market; everywhere else a piece keeps its one palette
         spec.environ = None if t.unit.backdrop == "brand_colour" else _environment(brief, direction, t.unit.index, t.shot.graphic, spec.sense)
         if spec.presenter_framed:
             spec.share = SPLIT if t.shot.graphic else ALONE
@@ -186,7 +188,28 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
             chart = _diagram(brief, direction.of(t.unit.unit_id), t.shot, spec, fr)
     if not has_picture(brief, media, t.unit):
         spec.image = None
+    if direction is not None and t.shot.kind in DRAWN and _only_drawn(brief, media):
+        from brain_nexus.media.creative import objects as OB
+        from brain_nexus.media.creative import stills as ST
+
+        things = OB.for_piece([(x.headline, x.body) for x in brief.units], brief.topic, ST.kin(direction.category_key))
+        asks = last and t.shot.head.rstrip(".") == D.short_line(brief.messaging.cta).rstrip(".")
+        spec.thing = OB.closing(t.shot.head) if asks else things[t.unit.index]
+        again = not asks and ord(t.shot.key[:1] or "a") % 2 == 0  # "b", "d": the second look at a scene
+        if again and (other := OB.second(t.shot.head, spec.thing, [*things, ""][t.unit.index + 1])):
+            spec.thing = other
+        else:
+            spec.near = again
     return spec, chart
+
+
+DRAWN = ("type", "myth", "fact", "item", "list", "diagram")  # pages that carry the scene's object where no photograph does
+
+
+def _only_drawn(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> bool:
+    """A piece without any photograph, clip or presenter: its pages show drawn objects. Next to a photograph a drawing
+    would be a second style in one piece."""
+    return not media.clips and not media.of("presenter") and not any(has_picture(brief, media, u) for u in brief.units)
 
 
 def _environment(brief: StructuredCreativeBrief, direction: Any, index: int, calm: bool = False, sense: str = "") -> Any:
@@ -391,6 +414,9 @@ def _words_in(pr: Any, names: list[str], times: list[float], d: Path) -> list[tu
 STROKE_MS = 1300  # after the last word the page underlines it at the latest now: a line that is read never stands frozen
 
 
+LONG_GAP_S = 1.5  # nothing that is explained waits longer for its next part, where the page has parts to give
+
+
 def step_times(t: Take, n: int, fps: int) -> list[float]:
     """When each part of a page arrives. A page of type ends with a stroke under its line (``shots.UNDERLINED``): halfway
     through the time the finished line is read."""
@@ -399,7 +425,10 @@ def step_times(t: Take, n: int, fps: int) -> list[float]:
     if n == 1:  # a line of three words stands there at once
         return [round(min(STROKE_MS / 1000, t.shot.seconds / 2), 3)]
     at = _word_steps(t, n - 1, fps)
-    return [*at, round(at[-1] + max(0.25, (t.shot.seconds - at[-1]) / 2), 3)]
+    at = [*at, round(at[-1] + max(0.25, (t.shot.seconds - at[-1]) / 2), 3)]
+    if not t.shot.line_at and max(b - a for a, b in zip(at, [*at[1:], t.shot.seconds], strict=True)) > LONG_GAP_S:
+        return [round(0.03 + k * t.shot.seconds / n, 3) for k in range(n)]  # a short line on a long page: its parts share the time
+    return at
 
 
 def _word_steps(t: Take, n: int, fps: int) -> list[float]:
@@ -624,7 +653,7 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
                 "end_ms": sc.start_ms + round(t.end * 1000 / fps), "captions_muted": bool(voice) and _line_only(t, fps),
                 "line_said_ms": _line_said(t, sc, fps) if voice else None,
                 "keyframe_sha256": key["asset_sha256"], "keyframe_at_ms": at, "dhash": dhash(png),
-                "says": bool(t.shot.head or t.shot.lines or t.shot.graphic), "chart_frames": len(_progress(t, fps)) if has_chart else 0, "steps": n,
+                "object": spec.thing or None, "says": bool(t.shot.head or t.shot.lines or t.shot.graphic), "chart_frames": len(_progress(t, fps)) if has_chart else 0, "steps": n,
                 "picture_motion": m.picture.kind if m is not None and m.picture is not None else None,
                 "eyes_shut_ms": shut.get(unit.unit_id) if t.first == 0 and seen_at is not None else None, "eyes_covered": curtain is not None,
                 "clip_frozen_ms": frozen, "luma": _luma(png), "drawn": t.shot.kind not in D.FACE and m is None,

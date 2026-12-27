@@ -454,6 +454,39 @@ def test_every_simulated_order_writes_its_usage_line(db, settings, admin_engine)
     assert [(x["line_id"], x["quantity"], x["outcome"]) for x in lines(admin_engine, r.idempotency_key)] == [("order", 0, "FAILED")]
 
 
+def test_an_order_says_which_paid_account_it_used_and_never_a_key(db, settings, admin_engine, limits, staging_auth, monkeypatch, caplog):  # noqa: F811
+    limits()
+    fake = FakeReal()
+    gw, _ = gateway(db, settings, fake)
+    p, first, second, third = gwt.P(), oreq(), oreq(), oreq()
+    env = orders.ACCOUNT_ENV + first.provider_id.upper()
+
+    def accounts(r) -> set:
+        return {x["provider_account_ref"] for x in lines(admin_engine, r.idempotency_key)}
+
+    monkeypatch.delenv(env, raising=False)
+    gw.execute(p, p.scope, first)
+    assert accounts(first) == {None}  # nobody named it: unknown
+    monkeypatch.setenv(env, "main-account")
+    fake.script = [ProviderError(ErrorKind.READ_TIMEOUT, "lost")]
+    gw.execute(p, p.scope, second)
+    assert accounts(second) == {"main-account"} and accounts(first) == {None}
+    monkeypatch.setenv(env, "other-account")  # settled later, under another key: it stays the account the order was placed with
+    billing = Principal(actor_id="billing-human-1", roles=frozenset({"billing_approver"}), scope=Scope(tenant_id=T1, brand_id=None, property_id=None), human=True)
+    gw.reconcile(billing, second.idempotency_key, actual_cost_microcredits=33, evidence_ref="invoice line of this test")
+    assert len(lines(admin_engine, second.idempotency_key)) > 1 and accounts(second) == {"main-account"}
+    key = "Ab9" * 20  # somebody pastes something that looks like a key
+    monkeypatch.setenv(env, key)
+    gw.execute(p, p.scope, third)
+    assert accounts(third) == {None} and key not in caplog.text and "is left out" in caplog.text
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()  # and the page of the costs says so for every order
+    rep = Costs(db, settings).report(BOSS, start=today - timedelta(days=1), end=today, group="client", tenant=T1, value=T1)
+    with admin_engine.connect() as conn:
+        ids = {k: conn.execute(text("SELECT request_id::text FROM provider_requests WHERE idempotency_key=:k"), {"k": r.idempotency_key}).scalar_one() for k, r in (("one", first), ("two", second))}
+    shown = {o["request_id"]: o["account"] for o in rep["orders"]}
+    assert (shown[ids["one"]], shown[ids["two"]]) == (None, "main-account")
+
+
 def test_a_real_order_is_costed_and_a_later_rate_never_changes_it(db, settings, admin_engine, limits, staging_auth):  # noqa: F811
     limits()
     fake = FakeReal()

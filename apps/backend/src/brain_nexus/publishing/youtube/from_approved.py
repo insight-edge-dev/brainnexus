@@ -62,12 +62,15 @@ class Decisions(BaseModel):
 def words(p: dict[str, Any]) -> dict[str, Any]:
     """Every word of the job, made from the approved script. Chapter names count only when the script contains them; the first
     chapter is named by the plain label for an introduction otherwise."""
+    if p.get("native"):  # its own approved words for YouTube
+        return {k: p["native"][k] for k in ("title", "description", "tags")} | {"captions_name": ""}
     s, marks = p["script"], p["chapters"]
     if any(t not in p["text"] for _, t in marks[1:]):
         marks = []
     elif marks and marks[0][1] not in p["text"]:
         marks = [(marks[0][0], label(str(s.get("language") or "en"), "intro")), *marks[1:]]
-    return {"title": s["title"], "description": description(s, marks), "tags": [], "captions_name": ""}
+    link = p.get("link_line")  # Mission 45: the link of the approved passport (``related_content``)
+    return {"title": s["title"], "description": description(s, marks) + (f"\n\n{link}" if link else ""), "tags": [], "captions_name": ""}
 
 
 def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, asset_sha: str, content: dict[str, Any]
@@ -99,9 +102,13 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, asset_s
         return "CONTENT_CHANGED", "The words of the job are not the approved words of the piece."
     if not content.get("width") or not content.get("duration_seconds"):
         return "FILE_NOT_MEASURED", "The length and size of the video could not be read from its file."
+    native = media_status.of_approval(conn, tenant, brand, approval_id) if p.get("native") else None
+    if p.get("native") and p["native"]["platform"] != "youtube":
+        return "OTHER_PLATFORM", "This version was made for another platform than YouTube."
     for key, sha in (("media_sha256", str(video)), *extra.items()):
         code, name = EXTRA.get(key, ("VIDEO", "video"))
-        st = media_status.of(conn, tenant, brand, [sha], run_id=None if key == "thumbnail_sha256" else p["run_id"])[sha]
+        st = native if native and key != "thumbnail_sha256" else media_status.of(
+            conn, tenant, brand, [sha], run_id=None if key == "thumbnail_sha256" else p["run_id"])[sha]
         if st["release"] != "APPROVED_FOR_PUBLICATION" and (real or not st["rehearsed"]):
             return st["code"] or f"{code}_NOT_APPROVED", f"The {name}: {st['reason'] or media_status.WAITING}"
         if real and "youtube" not in rights_records.effective(conn, tenant, brand, sha)["uses"]:
@@ -111,7 +118,7 @@ def refusal(conn: Connection, tenant: str, brand: str, approval_id: Any, asset_s
 
 def _ready(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, idempotency_key: str,
            decisions: dict[str, Any], expect: tuple[str, str] | None = None) -> tuple[dict[str, Any], dict[str, Any], int]:
-    """``(content, approval, content version)`` of the job these decisions make; every refusal happens here."""
+    """``(content, approval, earlier jobs)`` of the job these decisions make; every refusal happens here."""
     try:
         d = Decisions.model_validate(decisions)
     except ValidationError as e:
@@ -122,7 +129,7 @@ def _ready(engine: PublishingEngine, p: Principal, *, approval_id: str, account_
     def check(conn: Connection, eng: PublishingEngine, tenant: str, brand: str, row: dict[str, Any]) -> dict[str, Any]:
         return piece_of.approved(conn, eng, tenant, brand, row, one_file="YouTube video")
 
-    got, row, version = piece_of.read(engine, p, approval_id=approval_id, account_id=account_id, platform="youtube",
+    got, row, again = piece_of.read(engine, p, approval_id=approval_id, account_id=account_id, platform="youtube",
                                       idempotency_key=idempotency_key, channel="YouTube", check=check)
     if expect and expect[0] != got["sha256"]:
         raise EngineError(409, "CONTENT_CHANGED", "This is not the version that was approved. Open the piece again.")
@@ -139,7 +146,7 @@ def _ready(engine: PublishingEngine, p: Principal, *, approval_id: str, account_
     if expect and expect[1] != content["format"]:
         raise EngineError(409, "WRONG_FORMAT", "YouTube shows this file as a Short." if content["format"] == "short_video"
                           else "This file is too long or too wide for a Short.")
-    return content, row, version
+    return content, row, again
 
 
 def plan(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, idempotency_key: str,
@@ -147,13 +154,12 @@ def plan(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id
          seen: str | None = None) -> tuple[bool, dict[str, Any]]:
     """``(created, job)``. ``expect``: the approved hash and the format the caller believes in, when it names them. ``seen``:
     the fingerprint of the preview the person agreed to."""
-    content, row, version = _ready(engine, p, approval_id=approval_id, account_id=account_id, idempotency_key=idempotency_key,
+    content, row, again = _ready(engine, p, approval_id=approval_id, account_id=account_id, idempotency_key=idempotency_key,
                                    decisions=decisions, expect=expect)
     if seen is not None and seen != _sha(content):
         raise EngineError(409, "PREVIEW_CHANGED", "This is no longer what the preview showed. Look at the preview again.")
-    return engine.submit(p, idempotency_key=idempotency_key, account_id=account_id, asset_sha256=row["asset_sha256"],
-                         fmt=content["format"], content=content, content_version=version, not_before=not_before,
-                         approval_id=str(row["approval_id"]))
+    return piece_of.submit(engine, p, row, idempotency_key=idempotency_key, account_id=account_id, asset_sha256=row["asset_sha256"],
+                           fmt=content["format"], content=content, not_before=not_before, again=again)
 
 
 def preview(engine: PublishingEngine, p: Principal, *, approval_id: str, account_id: str, decisions: dict[str, Any],
@@ -161,7 +167,7 @@ def preview(engine: PublishingEngine, p: Principal, *, approval_id: str, account
     """Exactly what a job with these decisions would send, or the same refusal. Makes nothing."""
     from brain_nexus.publishing.youtube import package
 
-    content, row, version = _ready(engine, p, approval_id=approval_id, account_id=account_id, idempotency_key="", decisions=decisions)
+    content, row, _ = _ready(engine, p, approval_id=approval_id, account_id=account_id, idempotency_key="", decisions=decisions)
     checked = engine.prepare(p, account_id=account_id, asset_sha256=row["asset_sha256"], fmt=content["format"], content=content,
                              not_before=not_before, approval_id=str(row["approval_id"]))
     with engine.db.scoped(p.scope.tenant_id, row["brand_id"]) as conn:

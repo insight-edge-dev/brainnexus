@@ -36,6 +36,8 @@ const CLIENT_TABS = [
   ["/intelligence/claims", "Claims"],
   ["/intelligence/withdrawn", "Withdrawn"],
   ["/intelligence/why", "Why this topic"],
+  ["/intelligence/agents", "Agents"],
+  ["/intelligence/work", "How the work runs"],
   ["/intelligence/brain", "Central Brain"],
   ["/learning", "Learning Center"],
 ] as const;
