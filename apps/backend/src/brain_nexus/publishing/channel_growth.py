@@ -1,7 +1,7 @@
 """How the channels of a brand develop (Mission 45, PROPOSED; C101, C103, G46-02, G46-15).
 
 * The figures a person entered for a channel (W16) and another person approved, one point per period. What nobody entered is unknown,
-  never zero. The difference of two follower counts is given only when both are known, and says nothing about its cause.
+  never zero. A figure of one region is a line of its own: it is never added to another one and never stands for the channel. The difference of two follower counts is given only when both are known, and says nothing about its cause.
 * The pieces that invite to follow a channel, with the clicks counted for them. Who came from where stays unknown.
 * What is still missing before a channel may post by itself (``publishing.day_limit``).
 
@@ -39,20 +39,20 @@ def series(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     seen: set[tuple[Any, ...]] = set()
     for f in facts:
         days = round(f["window_days"])
-        line = (f["channel_id"], f["metric"], f["measure_class"], f["unit"], bool(f["synthetic"]), None if f["metric"] in STANDS else days)
+        line = (f["channel_id"], f["metric"], f["measure_class"], f["unit"], bool(f["synthetic"]), f.get("region"), None if f["metric"] in STANDS else days)
         point = (*line, f["window_start_at"], f["window_end_at"])
         if point in seen:
             continue  # a newer report or a correction speaks for this period
         seen.add(point)
         s = out.setdefault(line, {"channel_id": f["channel_id"], "platform": f["platform"], "metric": f["metric"], "kind": f["measure_class"], "unit": f["unit"],
-                                  "practice": bool(f["synthetic"]), "days": line[-1], "stands": f["metric"] in STANDS, "points": []})
+                                  "practice": bool(f["synthetic"]), "region": f.get("region"), "days": line[-1], "stands": f["metric"] in STANDS, "points": []})
         s["points"].append({"start_at": f["window_start_at"], "end_at": f["window_end_at"], "value": f["value"],
                             "reason": f["missing_reason"], "run_id": f["run_id"]})
     for s in out.values():
         s["points"].sort(key=lambda x: (x["end_at"], x["start_at"]))
         last = [x["value"] for x in s["points"][-2:]]
         s["change"] = last[1] - last[0] if s["stands"] and len(last) == 2 and None not in last else None
-    return sorted(out.values(), key=lambda s: (s["channel_id"], s["practice"], s["metric"], s["days"] or 0))
+    return sorted(out.values(), key=lambda s: (s["channel_id"], s["practice"], s["metric"], s["region"] or "", s["days"] or 0))
 
 
 def _accounts(conn: Connection, tenant: str, brand: str, looks: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -77,7 +77,7 @@ def view(db: Database, tenant: str, brand: str, channels: list[dict[str, Any]]) 
             looks[e["subject_key"]] = e
     with db.scoped(tenant, brand) as conn:
         lines, accounts = series(_facts(conn, tenant, brand)), _accounts(conn, tenant, brand, looks)
-    known = {(s["channel_id"], s["metric"]) for s in lines if not s["practice"] and any(x["value"] is not None for x in s["points"])}
+    known = {(s["channel_id"], s["metric"]) for s in lines if not s["practice"] and s["region"] is None and any(x["value"] is not None for x in s["points"])}
     asked = [x for x in next_steps.view(db, tenant, brand)["pieces"] if x["entry"] and x["entry"]["value"]["purpose"] == "follow"]
     return {"brand_id": brand, "accounts": accounts,
             "channels": [{"channel_id": c["channel_id"], "platform": c["platform"], "label": c.get("label"),

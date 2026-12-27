@@ -1,13 +1,15 @@
 """FM-7 security hardening (DB-free): external tracing refused, MFA policy cannot be weakened when deployed,
-no BRAIN NEXUS code path reaches the vulnerable orjson (PYSEC-2026-4403..4406), deployment templates complete and
+the vulnerable orjson (PYSEC-2026-4403..4406) is not installed, deployment templates complete and
 value-free, container hardening and pinning."""
 
 from __future__ import annotations
 
 import ast
+import importlib.metadata
 import json
 import re
 import secrets
+from pathlib import Path
 
 import pytest
 import yaml
@@ -94,8 +96,40 @@ def test_deployed_mfa_strips_privileged_roles_without_mfa_claim():
     assert {"tenant_admin", "sandbox_approver", "billing_approver"} <= DEFAULT_PRIVILEGED_ROLES
 
 
-# ---- orjson advisories: no BRAIN NEXUS code reaches orjson / the LangGraph remote client ------------------
-_FORBIDDEN_IMPORTS = ("orjson", "langgraph_sdk", "langsmith", "langgraph.pregel.remote")
+# ---- orjson advisories: the package is not installed; no BRAIN NEXUS code reaches its stand-in / the remote client --------
+def test_orjson_is_neither_locked_nor_installed_and_the_graph_library_works_without_it():
+    lock = (REPO / "apps" / "backend" / "uv.lock").read_text(encoding="utf-8")
+    assert not re.search(r'name = "(orjson|meteorjson)"', lock) and 'excludes = ["orjson"]' in lock
+    with pytest.raises(importlib.metadata.PackageNotFoundError):
+        importlib.metadata.distribution("orjson")
+    import langgraph_sdk.client  # noqa: F401 - the module that needs the name to load
+    import orjson
+    from langgraph.graph import END, START, StateGraph
+    from langsmith._internal import _orjson as smith
+
+    assert Path(orjson.__file__) == REPO / "apps" / "backend" / "src" / "orjson.py"
+    assert smith.dumps.__module__ == "langsmith._internal._orjson"  # its own json way, not our stand-in
+    g = StateGraph(dict)
+    g.add_node("one", lambda s: {"n": s["n"] + 1})
+    g.add_edge(START, "one")
+    g.add_edge("one", END)
+    assert g.compile().invoke({"n": 1}) == {"n": 2}
+
+
+def test_the_stand_in_answers_like_json():
+    import orjson
+
+    value = {"a": [1, 2.5, None, True, "\u0915\u093e"], "b": {"c": "x"}}
+    assert orjson.loads(orjson.dumps(value)) == value and orjson.dumps({"a": 1}) == b'{"a":1}'
+    assert orjson.dumps({"p": Path("x")}, default=str, option=orjson.OPT_SERIALIZE_NUMPY | orjson.OPT_NON_STR_KEYS) == b'{"p":"x"}'
+    for bad in (b"{", b"", b"\xff"):
+        with pytest.raises(ValueError):
+            orjson.loads(bad)
+    with pytest.raises(ValueError):
+        orjson.dumps(float("nan"))
+
+
+_FORBIDDEN_IMPORTS = ("orjson", "meteorjson", "langgraph_sdk", "langsmith", "langgraph.pregel.remote")
 
 
 def test_no_project_module_imports_orjson_or_remote_clients():

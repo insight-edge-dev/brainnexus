@@ -46,7 +46,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import destinations, made_public, page_path, progress
+from brain_nexus.publishing import destinations, estimate, made_public, page_path, progress
 from brain_nexus.publishing import result_rules as rules
 
 KEY_REF = re.compile(r"BN_CALLBACK_KEY_[A-Z0-9_]{1,40}")
@@ -479,12 +479,13 @@ class Conversions:
                 "SELECT event_id, journey, visit, kind, occurred_at, recorded_via, synthetic AS practice, evidence_ref FROM"
                 " counted_visits WHERE tenant_id=:t AND brand_id=:b AND occurred_at >= :s AND occurred_at < :e"
                 " ORDER BY occurred_at DESC, event_id LIMIT 50"), a).mappings()]
+            estimates = estimate.view(conn, tenant, brand, self.clock())
         total = {how: {k: sum(int(r[k]) for (_, h), r in figures.items() if h == how) for k in ("clicks", "conversions", "taken_back")}
                  for how in ("reported", "by_hand", "practice")}
         return {"brand_id": brand, "start": start.isoformat(), "end": end.isoformat(), "journeys": rows, "sources": sources,
                 "definitions": rules, "unknown": unknown, "opted_out": int(opted_out), "events": events,
                 "totals": [self._figures(how, {**n, "last_at": None}) for how, n in total.items()],
-                "forecast": None, "forecast_note": "No forecast is made. An estimate would be shown apart and never added here."}
+                "estimates": estimates}
 
     @staticmethod
     def _helped(conn: Connection, a: dict[str, Any]) -> list[dict[str, Any]]:

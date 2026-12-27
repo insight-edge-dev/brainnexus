@@ -37,7 +37,7 @@ const CODES = /\b(backend|sandbox|POST|R-\d{2}|C-?\d{3}|W\d{2}|tenant)\b/;
 // ---- the map ------------------------------------------------------------------------------------------------------------
 const P = (n: number) => [
   { id: "agency", label: "All clients", level: "agency" }, { id: "fx-client-a", label: "Fixture Client A", level: "client" }, { id: "fx-brand-a", label: "Fixture Brand A", level: "brand" },
-  { id: "fx-property-a1", label: "Fixture Property", level: "property" }, { id: "instagram", label: "Instagram", level: "platform" }, { id: "fx-auto-1", label: "Fixture automation", level: "automation" }, { id: CID, label: "Budgeting basics (fixture)", level: "piece" },
+  { id: "fx-property-a1", label: "Fixture Property", level: "property" }, { id: "instagram", label: "Instagram", level: "platform" }, { id: "A20", label: "Visual Design Agent", level: "role" }, { id: "fx-auto-1", label: "Fixture automation", level: "automation" }, { id: CID, label: "Budgeting basics (fixture)", level: "piece" },
 ].slice(0, n);
 const PLATFORM = { ...w.node("platform", "instagram", "Instagram", "unknown", { silent: 1 }), accounts: 1 };
 const TOP = w.map({
@@ -46,9 +46,9 @@ const TOP = w.map({
   alerts: { items: [w.mapAlert({ link: "/platform/guardian/providers", seen: true, title: "Fixture provider refuses orders" }), w.mapAlert({ kind: "incident", ref: "00000000-0000-4000-8000-000000000701", severity: "warning", state: "repaired", title: "Fixture images failed" })], serious: 1, total: 9 },
   money: { estimated_microcredits: null, real_requests: 2, requests_without_cost: 1, runs: 1, runs_without_estimate: 1, used_microcredits: 40_000 }, plan: [{ accepted: 1, approved: 1, brand_id: "fx-brand-a", brand_name: "Fixture Brand A", live: 0, planned: null, proposed: 2, staged: 1 }],
 });
-const LEVELS = ["client", "brand", "property", "platform", "automation", "piece"] as const;
+const LEVELS = ["client", "brand", "property", "platform", "role", "automation", "piece"] as const;
 const PIECE_LEVEL = w.map({
-  below: null, level: "piece", path: P(7), state: "person", advice: { headline: "A person has to look at it", may_go_on: false, text: "" }, counts: { ...w.zero, person: 1 },
+  below: null, level: "piece", path: P(8), state: "person", advice: { headline: "A person has to look at it", may_go_on: false, text: "" }, counts: { ...w.zero, person: 1 },
   piece: {
     approval_id: "fx-approval-c1", broken: null, content_id: CID, costs_visible: true, people: [{ part: "Started by", who: "Fixture Editor" }, { part: "Takes care of it", who: "Fixture Second" }], execution: null, reason: "The evidence for one claim is missing.", required_action: "a person resolves the hold", status: "held", status_label: "Held", version: 1,
     requests: [{ at: w.WT, cost_microcredits: null, model: null, note: null, provider: "openai", real: true, reserved_microcredits: 90_000, state: "succeeded", what: "image" }], steps: [{ at: w.WT, key: "research", label: "Research", reason: "", status: "PASS" }, { at: null, key: "claims", label: "Claims", reason: "One source is missing", status: "HELD" }],
@@ -58,10 +58,10 @@ const PIECE_LEVEL = w.map({
 const walk: Handler = (c) => {
   if (c.path !== "work/map") return undefined;
   const q = new URLSearchParams(c.search);
-  const deep = ["tenant_id", "brand_id", "property_id", "platform", "automation_id", "content_id"].filter((k) => q.get(k)).length;
+  const deep = ["tenant_id", "brand_id", "property_id", "platform", "role", "automation_id", "content_id"].filter((k) => q.get(k)).length;
   if (deep === 0) return { body: TOP };
-  if (deep === 6) return { body: PIECE_LEVEL };
-  const next = P(7)[deep + 1];
+  if (deep === 7) return { body: PIECE_LEVEL };
+  const next = P(8)[deep + 1];
   return { body: w.map({ below: LEVELS[deep], level: LEVELS[deep - 1], path: P(deep + 1), state: "person", children: [w.node(next.level, next.id, next.label, "person", { person: 1 })], counts: { ...w.zero, person: 1 }, last_news: w.WT }) };
 };
 
@@ -112,7 +112,7 @@ test("the platform page leads from all clients down to one piece and its orders,
   await page.setViewportSize({ width: 1440, height: 900 });
   await map.getByTestId("map-child").nth(1).getByTestId("map-open").click();
   for (const level of LEVELS.slice(1)) {
-    await expect(map.getByTestId("map-path").locator('[aria-current="location"]')).toContainText(P(7)[LEVELS.indexOf(level)].label);
+    await expect(map.getByTestId("map-path").locator('[aria-current="location"]')).toContainText(P(8)[LEVELS.indexOf(level)].label);
     await map.getByTestId("map-open").click();
   }
   await expect(map.getByTestId("map-piece")).toContainText("The evidence for one claim is missing.");
@@ -125,6 +125,40 @@ test("the platform page leads from all clients down to one piece and its orders,
   await map.getByTestId("map-up-client").click();
   await expect(map.getByTestId("map-path").locator("li")).toHaveCount(2);
   expect(log.external).toEqual([]);
+});
+
+test("the platform team goes from a subject to its clients, and the twelve kinds of demand say what nobody reported", async ({ page }) => {
+  const S = { id: "00000000-0000-4000-8000-000000000901", label: "Bread for beginners", level: "subject" };
+  const kinds = ["evergreen", "seasonal", "monthly_trends", "weekly_trends", "breaking_trends", "predictive", "adjacent_audiences", "general_mass", "underserved_questions", "community_led", "commercial_intent", "original_resources"].map((k, i) =>
+    w.stream(k, `Fixture kind ${i + 1}`, i === 0 ? { found: 3, open: 2, pieces: 2, published: 1, practice: 1, figures: [{ how: "reported", results: 2, visits: 6 }, { how: "practice", results: 0, visits: 3 }], why: null } : {}));
+  const log = await open(page, "admin", "/platform", {}, (c) => {
+    if (c.path !== "work/map") return undefined;
+    const q = new URLSearchParams(c.search);
+    if (!q.get("subject")) return { body: { ...TOP, subjects: [w.node("subject", S.id, S.label, "wrong", { wrong: 1 }), w.node("subject", "-", "No subject chosen", "ok", { published: 2 })], streams: kinds } };
+    const down = q.get("tenant_id") ? [{ id: "fx-client-a", label: "Fixture Client A", level: "client" }] : [];
+    return { body: w.map({ level: down.length ? "client" : "subject", below: down.length ? "brand" : "client", path: [P(1)[0], S, ...down], children: [down.length ? w.node("brand", "fx-brand-a", "Fixture Brand A") : w.node("client", "fx-client-a", "Fixture Client A")], streams: kinds }) };
+  });
+  const map = page.getByTestId("work-map");
+  await expect(map.getByTestId("map-stream")).toHaveCount(12);
+  const first = map.getByTestId("map-stream").first();
+  await expect(first).toContainText("6 visits, 2 results (reported by the website)");
+  await expect(first).toContainText("3 visits, 0 results (practice, not real)"); // never one sum
+  await expect(first).toContainText("1 from test material");
+  await expect(map.locator('[data-reported="false"]')).toHaveCount(11);
+  await expect(map.getByTestId("map-stream").nth(1)).toContainText("Not reported. No research has found an opportunity of this kind.");
+  await expect(map.getByTestId("map-stream").nth(1)).not.toContainText(/\b0\b/); // what nobody reported is no zero
+  await expect(map).not.toContainText(CODES);
+  await fits(page, "map-streams");
+  await map.getByTestId("map-subject-open").first().click();
+  await expect(map.getByTestId("map-path").locator('[aria-current="location"]')).toContainText("Bread for beginners");
+  await expect(map.getByTestId("map-subject")).toHaveCount(0);
+  await map.getByTestId("map-open").click();
+  await expect(map.getByTestId("map-path").locator("li")).toHaveCount(3);
+  await expect(page).toHaveURL(/subject=.*client=fx-client-a/);
+  await map.getByTestId("map-up-subject").click();
+  await expect(map.getByTestId("map-path").locator("li")).toHaveCount(2);
+  const asked = log.calls.filter((c) => c.path === "work/map").map((c) => new URLSearchParams(c.search));
+  expect(asked.some((q) => q.get("subject") === S.id && q.get("tenant_id") === "fx-client-a")).toBe(true);
 });
 
 test("when the map cannot be read again it is old: nothing on it counts as current", async ({ page }) => {

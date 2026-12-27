@@ -7,7 +7,9 @@ Short machine words (an error code, the id a page sends back when somebody choos
 
 from __future__ import annotations
 
+import hashlib
 import re
+from collections.abc import Iterable
 from typing import Annotated, Any
 
 from pydantic import PlainSerializer
@@ -84,9 +86,20 @@ def origin(x: Any) -> Any:
     return of(x)
 
 
+def engine_ref(key: str) -> str:
+    """The id of an engine as the person who asks may read it: the same for the same engine, without the name of the service in it."""
+    return f"engine_{hashlib.sha256(key.encode()).hexdigest()[:12]}" if NAMES.search(key) and _outside() else key
+
+
+def engine_of(given: str | None, known: Iterable[str]) -> str | None:
+    """The engine that such an id, or the engine's own key, means; an unknown one stays as it was sent and is refused where it is used."""
+    return next((k for k in known if given == f"engine_{hashlib.sha256(k.encode()).hexdigest()[:12]}"), given)
+
+
 # For the answer models: the same field, worded for the person who asks when the answer is written.
 Told = Annotated[str, PlainSerializer(told, return_type=str)]
 ServiceId = Told
+EngineRef = Annotated[str, PlainSerializer(engine_ref, return_type=str)]
 OriginRecord = Annotated[dict[str, Any], PlainSerializer(origin, return_type=dict[str, Any])]
 
-__all__ = ["NAMES", "OriginRecord", "ServiceId", "Told", "origin", "plain", "refusal", "told", "told_all"]
+__all__ = ["NAMES", "EngineRef", "OriginRecord", "ServiceId", "Told", "engine_of", "engine_ref", "origin", "plain", "refusal", "told", "told_all"]

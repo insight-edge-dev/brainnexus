@@ -2,7 +2,7 @@
 
 /**
  * What published pieces led to (Mission 45): clicks and results of registered journeys, each counted once. What a website
- * reported, what a person recorded and what was only practice stand apart; a forecast is never added. The backend counts.
+ * reported, what a person recorded and what was only practice stand apart; an estimate is never added. The backend counts.
  */
 import Link from "next/link";
 import { useCallback, useState } from "react";
@@ -114,6 +114,30 @@ function Suggestions({ brandId }: { brandId: string }) {
   );
 }
 
+const day = (iso: string) => formatUtc(`${iso}T00:00:00.000Z`).replace(/,? 00:00.*$/, "");
+
+/** The next four weeks, apart from every counted figure: with its range, its assumption and how the one before turned out, or "too few". */
+function Estimates({ r }: { r: ConversionReport }) {
+  if (!r.estimates.length) return null;
+  return (
+    <section className="stack" aria-labelledby="journey-estimate-h" data-testid="journey-estimates" style={{ gap: 6, overflowWrap: "anywhere" }}>
+      <h3 id="journey-estimate-h" style={{ margin: 0 }}>Estimate for the next four weeks</h3>
+      <p className="small muted" style={{ margin: 0 }}>An estimate, not a result. It is in none of the figures, it is no promise, and it does not say which piece brings the results.</p>
+      {r.estimates.map((e) => (
+        <div key={e.how} className="stack small" style={{ gap: 4 }} data-testid="journey-estimate" data-how={e.how} data-state={e.state}>
+          <span><strong>{HOW[e.how].title}</strong>{e.state === "estimated" ? `, ${day(e.start)} to ${day(e.end)}` : ""}: {e.text}</span>
+          {e.state === "estimated" ? <span>It assumes: {e.assumption}</span> : null}
+          {e.before ? (
+            <span data-testid="journey-estimate-before">
+              Four weeks ago the same rule said {e.before.value} ({e.before.low} to {e.before.high}). {count(e.before.came, "result")} came: {e.before.inside ? "inside that range." : "outside that range."}
+            </span>
+          ) : null}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function Results({ r, brandId, onDone }: { r: ConversionReport; brandId: string; onDone: () => void }) {
   return (
     <>
@@ -130,7 +154,7 @@ function Results({ r, brandId, onDone }: { r: ConversionReport; brandId: string;
           </div>
         ))}
       </div>
-      <p className="small muted" style={{ margin: 0 }} data-testid="journey-forecast">{r.forecast_note}</p>
+      <Estimates r={r} />
       {r.journeys.length ? (
         <ul className="list" style={{ margin: 0, padding: 0 }}>
           {r.journeys.map((j) => (

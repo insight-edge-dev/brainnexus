@@ -12,8 +12,9 @@ export const zero = { approved: 0, decision: 0, ended: 0, person: 0, published: 
 export const node = (level: string, id: string, label: string, state = "ok", counts: Record<string, number> = {}, over: Record<string, unknown> = {}) => ({ counts: { ...zero, ...counts }, id, label, last_news: WT, level, state, status: null, ...over });
 export const map = (over: Record<string, unknown> = {}) => ({
   advice: { headline: "Nothing needs you", may_go_on: true, text: "" }, below: "client", children: [], complete: true, counts: zero, last_news: null, level: "agency", money: null, basis: null, path: [{ id: "agency", label: "All clients", level: "agency" }],
-  piece: null, plan: null, platforms: [], read_at: WT, state: "empty", stop: null, alerts: { items: [], serious: 0, total: 0 }, ...over,
+  piece: null, plan: null, platforms: [], read_at: WT, state: "empty", stop: null, streams: null, subjects: null, alerts: { items: [], serious: 0, total: 0 }, ...over,
 });
+export const stream = (key: string, label: string, over: Record<string, unknown> = {}) => ({ figures: null, found: 0, key, label, meaning: `Fixture meaning of ${label}`, open: 0, pieces: 0, practice: 0, published: 0, why: "No research has found an opportunity of this kind.", ...over });
 export const mapAlert = (over: Record<string, unknown> = {}) => ({ action: "", at: WT, brand_id: null, client_name: "Fixture Client B", detail: "Fixture detail of the alert.", kind: "alert", link: null, ref: "00000000-0000-4000-8000-000000000801", seen: false, severity: "critical", state: "open", tenant_id: "fx-client-b", title: "Fixture alert", ...over });
 
 export const noStops = (may_stop = false) => ({ active: [], may_stop, on_the_server: [], recent: [] });

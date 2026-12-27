@@ -15,6 +15,7 @@ from sqlalchemy import text
 from brain_nexus.core.guardian import alerts as AL
 from brain_nexus.core.work_holds import clear
 from brain_nexus.core.work_map import KEYS, STATES, advise, state_of
+from brain_nexus.core.work_streams import roles
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, T2
 from brain_nexus.tests.wire import wire_errors
@@ -32,6 +33,7 @@ SPECS = {
 TOK = {k: secrets.token_urlsafe(32) for k in SPECS}
 TABLE = {TOK[k]: {"brand_id": None, "property_id": None, "human": True, **v} for k, v in SPECS.items()}
 M, HOLDS = "/sandbox/v1/work/map", "/sandbox/v1/work/holds"
+WRITER = roles()["whatsapp"][0]  # the role in charge of a text for the channel
 
 
 def H(who):
@@ -84,17 +86,17 @@ def test_the_path_goes_from_all_clients_to_one_piece(c, piece):
     mine = child(top, T1)
     assert mine["counts"]["decision"] >= 1 and mine["last_news"]
     at, seen = {"tenant_id": T1}, []
-    for key, ref in (("brand_id", BA), ("property_id", PA), ("platform", "whatsapp"), ("automation_id", "-")):
+    for key, ref in (("brand_id", BA), ("property_id", PA), ("platform", "whatsapp"), ("role", WRITER), ("automation_id", "-")):
         node = see(c, "padmin", **at)
         seen.append(node["below"])
         assert child(node, ref)["counts"]["decision"] >= 1, (key, node["children"])
         at[key] = ref
-    assert seen == ["brand", "property", "platform", "automation"]
+    assert seen == ["brand", "property", "platform", "role", "automation"]
     leaf = see(c, "padmin", **at)
     assert leaf["below"] == "piece" and child(leaf, piece)["state"] == "decision"
-    assert [x["level"] for x in leaf["path"]] == ["agency", "client", "brand", "property", "platform", "automation"]
+    assert [x["level"] for x in leaf["path"]] == ["agency", "client", "brand", "property", "platform", "role", "automation"]
     one = see(c, "padmin", tenant_id=T1, content_id=piece)
-    assert [x["level"] for x in one["path"]][-1] == "piece" and len(one["path"]) == 7
+    assert [x["level"] for x in one["path"]][-1] == "piece" and len(one["path"]) == 8 and one["path"][5]["id"] == WRITER
     assert one["piece"]["steps"] and one["piece"]["approval_id"] and one["piece"]["requests"] is not None
     assert one["state"] == "decision" and one["advice"]["may_go_on"]
     assert {"part": "Started by", "who": "Asha"} in one["piece"]["people"]

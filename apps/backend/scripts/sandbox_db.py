@@ -8,6 +8,7 @@
   sandbox_db.py guard-check        prove destructive test setup is refused on this cluster (exit 0 = refused)
   sandbox_db.py reset --confirm bn_sandbox_dev     DESTRUCTIVE; ./dev.sh sandbox reset asks first and backs up
   sandbox_db.py set-aside          rename the sandbox DB (keeps every row) so that a backup can be put back; prints the new name
+  sandbox_db.py hold-restored [--again]   after a backup was put back: hold what may have gone out since, end every sign-in
   sandbox_db.py put-back NAME      undo: the DB of that name is the sandbox DB again; the one in its place is kept as well
   sandbox_db.py rotate-audit-key --tenant T --expect-head H --attestation FILE
                                    one-off: pin rows signed by a retired audit key (see core/audit.py)
@@ -122,6 +123,40 @@ def cmd_set_aside(_a) -> int:
     return 0
 
 
+def _hold(s, *, again: bool) -> None:
+    """The same as ``deploy_db.py post-restore`` for this local database, in one transaction (Mission 45, T081)."""
+    from brain_nexus.core import after_restore
+    from brain_nexus.infra import deploy_safety
+
+    with _conn(s) as c, c.cursor() as cur:
+        cur.execute("SELECT to_regclass('restore_holds') IS NULL")
+        if cur.fetchone()[0]:  # an older backup: the migration would mark the copy as new, so both belong into one command
+            print(f"this backup is older than the code; it is migrated first (revision {bootstrap.current_revision(s)})")
+            bootstrap.migrate(s)
+        try:
+            with c.transaction():
+                ended = deploy_safety.revoke_restored_sessions(cur)
+                held = after_restore.hold(cur, again=again)
+        except after_restore.NotReady as e:
+            raise SystemExit(f"{e}. Do not start anything on this database.") from None
+    print(json.dumps({"database": s.db.name, "sessions_ended": sum(ended.values()), "held": held}))
+
+
+def cmd_hold_restored(a) -> int:
+    _hold(_settings(), again=a.again)
+    return 0
+
+
+def _was_restored(s) -> bool:
+    """A backup was put back into this database and people may have worked with it since."""
+    with _conn(s) as c, c.cursor() as cur:
+        cur.execute("SELECT to_regclass('restore_marks') IS NOT NULL")
+        if not cur.fetchone()[0]:
+            return False
+        cur.execute("SELECT EXISTS (SELECT 1 FROM restore_marks WHERE kind = 'restored')")
+        return cur.fetchone()[0]
+
+
 def cmd_put_back(a) -> int:
     s = _settings()
     if not a.name.startswith(f"{s.db.name}_kept_"):
@@ -130,12 +165,16 @@ def cmd_put_back(a) -> int:
         cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (a.name,))
         if cur.fetchone() is None:
             raise SystemExit(f"there is no database {a.name}; nothing changed")
+    worked = False
     if bootstrap.database_exists(s):
+        worked = _was_restored(s)
         other = _kept_name(s)
         _rename(s, s.db.name, other)
         print(f"the database in its place is kept as {other}")
     _rename(s, a.name, s.db.name)
     print(f"{s.db.name} is {a.name} again")
+    if worked:  # now this one is the older of the two
+        _hold(s, again=True)
     return 0
 
 
@@ -314,6 +353,9 @@ def main() -> int:
     sub.add_parser("init").set_defaults(fn=cmd_init)
     sub.add_parser("create").set_defaults(fn=cmd_create)
     sub.add_parser("set-aside").set_defaults(fn=cmd_set_aside)
+    hr = sub.add_parser("hold-restored")
+    hr.add_argument("--again", action="store_true")
+    hr.set_defaults(fn=cmd_hold_restored)
     pb = sub.add_parser("put-back")
     pb.add_argument("name")
     pb.set_defaults(fn=cmd_put_back)
