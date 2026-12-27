@@ -29,12 +29,12 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import access_grants, affiliation, places
+from brain_nexus.core import access_grants, affiliation, page_address, places
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, require_client_admin, row, target_tenant
 from brain_nexus.core.places import FORMATS
-from brain_nexus.core.property_gate import FUNCTIONS, WORDS, _place
-from brain_nexus.core.separation import is_same_person
+from brain_nexus.core.property_gate import FUNCTIONS, WORDS
+from brain_nexus.core.separation import is_same_person, own_accounts
 from brain_nexus.core.work_people import WORK_ROLES, people
 from brain_nexus.infra.db import Database
 
@@ -158,7 +158,7 @@ class PropertyStore:
         q = {"t": tid, "p": pid}
         out = self._shape(r)
         out["brand_name"] = conn.execute(text("SELECT name FROM brands WHERE brand_id=:b"), {"b": r["brand_id"]}).scalar()
-        out["destinations"] = [row(x) for x in conn.execute(text(
+        out["destinations"] = [{**row(x), "covers": page_address.covers(x["url"])} for x in conn.execute(text(
             f"SELECT {DEST_COLS} FROM property_destinations WHERE tenant_id=:t AND property_id=:p"
             " ORDER BY proposed_at, destination_id"), q).mappings()]
         out["routes"] = self._routes(conn, tid, pid)
@@ -172,10 +172,11 @@ class PropertyStore:
         out["people"] = [dict(x) for x in conn.execute(text(
             "SELECT actor_id, display_name AS name FROM client_team_members WHERE tenant_id=:t AND actor_id = ANY(:a)"
             " AND display_name IS NOT NULL ORDER BY actor_id"), {"t": tid, "a": sorted(said - {None})}).mappings()]
-        out["may"] = {"confirm_switches": admin and asked is not None and asked["asked_by"] != p.actor_id,
+        mine = own_accounts(conn, tid, p, {(asked or {}).get("asked_by"), r["requested_by"]})  # as the decisions themselves
+        out["may"] = {"confirm_switches": admin and asked is not None and asked["asked_by"] not in mine,
                       "edit": admin and r["status"] != "archived",
                       "request": admin and r["status"] in ("draft", "paused"),
-                      "activate": admin and r["status"] == "requested" and r["requested_by"] != p.actor_id,
+                      "activate": admin and r["status"] == "requested" and r["requested_by"] not in mine,
                       "propose_destination": r["status"] != "archived" and self._proposes(p),
                       "decide_destination": r["status"] != "archived" and self._decides(p)}
         return out
@@ -417,13 +418,18 @@ class PropertyStore:
         tid = target_tenant(p, tenant_id)
         if not self._proposes(p):
             raise ClientError(403, "FORBIDDEN", "an administrator, editor or publisher proposes an address")
-        if _place(body["url"]) is None or "@" in body["url"].split("?")[0]:
+        if (page := page_address.public(body["url"])) is None or "@" in body["url"].split("?")[0]:
             raise ClientError(422, "DESTINATION_INVALID", "give the full address, starting with https://")
         with self.db.scoped(tid) as conn:
             r = self._row(conn, p, tid, pid)
             if r["status"] == "archived":
                 raise ClientError(409, "PROPERTY_ARCHIVED", "an archived property cannot be changed")
             self._client_open(conn, tid, r["brand_id"])
+            # one page is on the list once, however it is written: taking it off the list then takes it off for good
+            if other := next((u for u in conn.execute(text("SELECT url FROM property_destinations WHERE tenant_id=:t AND property_id=:p AND"
+                                                           " state IN ('proposed', 'approved')"), {"t": tid, "p": pid}).scalars()
+                              if page_address.norm(u) == page), None):
+                raise ClientError(409, "DESTINATION_EXISTS", f"this page is already on the list: {other[:200]}")
             try:
                 with conn.begin_nested():
                     did = conn.execute(text(

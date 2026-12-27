@@ -22,7 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import limit_refusals, properties
 from brain_nexus.core.clients import ClientError, ClientStore
-from brain_nexus.core.property_gate import _place
+from brain_nexus.core.page_address import public
 from brain_nexus.infra.db import Database
 
 
@@ -77,7 +77,7 @@ def create(db: Database, settings: Settings, row: dict[str, Any], approver: str)
                                                            "slug": f"o-{str(row['execution_id'])[:8]}"}, row["actor_id"],
                                         origin="onboarding", source_ref=ref)
             place = (u.get("commercial_destination") or {}).get("value")
-            if place and _place(place) is not None and len(place) < 990:
+            if place and public(place) is not None and len(place) < 990:
                 conn.execute(text("INSERT INTO property_destinations (tenant_id, brand_id, property_id, url, label, purpose,"
                                   " proposed_by) VALUES (:t, :b, :p, :u, 'From the onboarding', 'other', :a)"),
                              {"t": tid, "b": brand, "p": pid, "u": place, "a": row["actor_id"]})
