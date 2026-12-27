@@ -88,6 +88,7 @@ class MockGoogleTransport:
     processing_polls_before_done: int = 1
     access_ttl_s: int = 3599
     analytics_rows: dict[str, Any] | None = None
+    viewing_rows: dict[str, list[dict[str, Any]]] | None = None  # by dimension: one dict per row, a metric left out is not in the answer
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     # ---- test / sandbox helpers (simulate the user's consent at Google) -----------------------------------
@@ -349,6 +350,13 @@ class MockGoogleTransport:
         metrics = (q.get("metrics") or "").split(",")
         data = self.analytics_rows or {}
         dims = [d for d in (q.get("dimensions") or "").split(",") if d]
+        if len(dims) == 1 and dims[0] in ("insightTrafficSourceType", "elapsedVideoTimeRatio"):
+            if not re.fullmatch(r"video==[A-Za-z0-9_-]{11}", q.get("filters") or ""):
+                return self._err(400, "badRequest")  # one video only
+            said = (self.viewing_rows or {}).get(dims[0]) or []
+            cols = [m for m in metrics if any(m in r for r in said)]
+            return self._ok({"kind": "youtubeAnalytics#resultTable", "columnHeaders": [{"name": dims[0], "columnType": "DIMENSION"}, *(
+                {"name": m, "columnType": "METRIC"} for m in cols)], "rows": [[r[dims[0]], *(r.get(m) for m in cols)] for r in said]})
         headers = [{"name": d, "columnType": "DIMENSION"} for d in dims] + [
             {"name": m, "columnType": "METRIC"} for m in metrics if m in data]
         rows = [] if not data else [[*(["synthetic"] * len(dims)), *(data[m] for m in metrics if m in data)]]

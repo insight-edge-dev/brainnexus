@@ -20,6 +20,7 @@ from brain_nexus.core.guardian import alerts as AL
 from brain_nexus.core.guardian import destinations as DE
 from brain_nexus.core.guardian import incidents as INC
 from brain_nexus.core.guardian import inventory as INV
+from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.guardian import receivers as RC
 from brain_nexus.core.guardian.capacity import Capacity
 from brain_nexus.core.guardian.checks import Checks
@@ -538,6 +539,53 @@ def test_the_pass_measures_and_an_old_one_is_unknown(c, world, db, settings):
     for who in (f"{A}:admin", "bot"):
         assert c.get(f"{G}/overview", headers=H(who)).status_code == 403
     assert c.post(f"{G}/checks/run", headers=H(f"{A}:admin")).status_code == 403
+
+
+def test_steps_without_a_hand_over_and_posts_made_twice_are_counted(world, db, settings, admin_engine):
+    from brain_nexus.core.guardian import orchestration as OR
+
+    now, brand, eid = datetime.now(timezone.utc), f"{A}-one", uuid.uuid4()
+    before = OR.count(db, A, now)
+
+    def rows(sql: str, *args: dict) -> None:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            for a in args:
+                x.execute(text(sql), a)
+
+    def step(seq: int, sid: str, kind: str = "step", payload: str = '{"status": "COMPLETED", "evidence": {}}', ago: int = 60) -> dict:
+        return {"t": A, "e": eid, "n": seq, "k": kind, "s": sid, "p": payload, "at": now - timedelta(minutes=ago)}
+
+    def post(platform: str = "youtube", sha: str = "a", synthetic: bool = False) -> dict:
+        j = uuid.uuid4()
+        return {"j": j, "t": A, "b": brand, "pl": platform, "k": f"m45g-{j}", "h": j.hex * 2, "a": sha * 64, "syn": synthetic}
+
+    try:
+        rows("INSERT INTO brain_execution_events (tenant_id, execution_id, seq, kind, step_id, payload, created_at) VALUES (:t, :e, :n, :k, :s,"
+             " CAST(:p AS jsonb), :at)", step(1, "s1"), step(2, "s1", "handoff", "{}"), step(3, "s2"),
+             step(4, "s3", payload='{"attempt": 1, "failure": {}}'), step(5, "s4", ago=1), step(6, "s5", ago=60 * 24 * 9))
+        rows("INSERT INTO publication_jobs (job_id, tenant_id, brand_id, platform, account_id, idempotency_key, billable_key, request_sha256,"
+             " asset_sha256, content_version, format, content, state, platform_ref, receipt, automated, synthetic, created_by) VALUES (:j, :t, :b, :pl,"
+             " 'm45g', :k, :h, :h, :a, 1, 'x', '{}', 'PUBLISHED', 'r', '{}', false, :syn, 'm45g')",
+             post(), post("facebook"), post(sha="b"), post(synthetic=True))
+        got = OR.count(db, A, now)
+        assert {k: got[k] - before[k] for k in got} == {"steps": 2, "handed": 1, "posts": 3, "twice": 0}
+        assert checks(db, settings).run()["failed"] == [] and not open_alerts(db, OP, "orchestration")
+        with db.scoped(OP) as conn:
+            m = {r["measure"]: r for r in ME.latest(conn, OP, ["handoffs_complete", "effects_twice"], fresh_s=600)}
+        assert m["handoffs_complete"]["state"] == "warning" and m["handoffs_complete"]["value"] < 100
+        assert (m["effects_twice"]["value"], m["effects_twice"]["state"]) == (0, "ok")
+        rows("INSERT INTO publication_jobs (job_id, tenant_id, brand_id, platform, account_id, idempotency_key, billable_key, request_sha256,"
+             " asset_sha256, content_version, format, content, state, platform_ref, receipt, automated, synthetic, created_by) VALUES (:j, :t, :b, :pl,"
+             " 'm45g', :k, :h, :h, :a, 1, 'x', '{}', 'PUBLISHED', 'r2', '{}', false, :syn, 'm45g')", post())
+        assert OR.count(db, A, now)["twice"] == before["twice"] + 1
+        checks(db, settings).run()
+        assert [(a["kind"], a["severity"]) for a in open_alerts(db, OP, "orchestration")] == [("orchestration.twice", "critical")]
+    finally:
+        rows("DELETE FROM brain_execution_events WHERE execution_id=:e", {"e": eid})
+        rows("DELETE FROM publication_jobs WHERE account_id='m45g'", {})
+    checks(db, settings).run()
+    assert not open_alerts(db, OP, "orchestration")
 
 
 def test_a_check_that_fails_warns_and_closes_nothing(world, db, settings, monkeypatch):

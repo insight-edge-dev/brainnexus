@@ -1,5 +1,6 @@
 import { SyntheticLabel } from "../SyntheticLabel";
 import { humanize, shortId } from "../../lib/format";
+import { useClientAudience } from "../../lib/use-audience";
 
 /** W10 static image / carousel package as returned by the Central Brain (specifications only). */
 export type CreativeMedia = {
@@ -74,36 +75,37 @@ function Wireframe({ p }: { p: Preview }) {
           </div>
         ))}
       </div>
-      <figcaption className="small muted" style={{ marginTop: 4 }}>Image {p.slide_no} · wireframe from spec</figcaption>
+      <figcaption className="small muted" style={{ marginTop: 4 }}>Image {p.slide_no} · only the layout</figcaption>
     </figure>
   );
 }
 
 export function CreativePackage({ media }: { media: CreativeMedia }) {
+  const client = useClientAudience(); // names of files, versions and prompts are for the team
   const prompts = media.image_prompts ?? [];
   const failedChecks = Object.entries(media.qa_checks ?? {}).filter(([, ok]) => !ok).map(([k]) => k);
   return (
     <div data-testid="creative-package">
       <div className="row" style={{ marginBottom: "0.4rem" }}>
         <span className="field-label">
-          Static creative package · {humanize(media.format ?? "creative")} · specifications only, not rendered
+          Pictures and their texts · {humanize(media.format ?? "creative")} · a plan, no picture was made
         </span>
         <SyntheticLabel />
       </div>
       <p className="small muted" data-testid="creative-not-rendered">
-        {media.format_note ?? "No image was rendered, generated or exported."} The previews below are wireframes drawn from the layout
-        specification, not images. A human must inspect real exports before any publication.
+        {client ? "No picture was made." : media.format_note ?? "No image was rendered, generated or exported."} The drawings below only show where the texts and
+        the picture go. A person looks at the real pictures before anything is published.
       </p>
       <div className="grid grid-2 mt-1">
         <ul className="small stack" style={{ gap: "0.25rem", listStyle: "none", padding: 0, margin: 0 }}>
-          <li>Profile <span className="mono">{media.profile ?? "—"}</span> · {media.canvas ?? "—"}</li>
-          <li>Delivery: {media.delivery ?? "—"}</li>
-          <li>
+          {client ? null : <li>Profile <span className="mono">{media.profile ?? "—"}</span> · {media.canvas ?? "—"}</li>}
+          {client ? null : <li>Delivery: {media.delivery ?? "—"}</li>}
+          <li hidden={client}>
             Design version <span className="mono">{media.selected_version ?? "—"}</span> · accessibility QA {media.qa_decision ?? "—"}
             {failedChecks.length > 0 ? ` (failing: ${failedChecks.join(", ")})` : ""}
           </li>
           <li>
-            Palette {media.palette_from_brand ? "from the brand style registry" : "test neutral (not brand-approved)"} ·{" "}
+            Colours {media.palette_from_brand ? "of the brand" : "of a neutral test look, not approved by the brand"} ·{" "}
             {Object.entries(media.palette ?? {}).map(([role, hex]) => (
               <span key={role} title={`${role} ${hex}`} style={{ display: "inline-block", width: 12, height: 12, background: hex, border: "1px solid var(--border)", marginRight: 3, verticalAlign: "middle" }} />
             ))}
@@ -111,7 +113,7 @@ export function CreativePackage({ media }: { media: CreativeMedia }) {
           <li>Typeface {media.typeface ?? "—"} · licence {media.typeface_license ?? "—"}</li>
         </ul>
         <ul className="small stack" style={{ gap: "0.25rem", listStyle: "none", padding: 0, margin: 0 }}>
-          {Object.entries(media.field_availability ?? {}).map(([k, v]) => (
+          {(client ? [] : Object.entries(media.field_availability ?? {})).map(([k, v]) => (
             <li key={k}>
               {humanize(k)}: <span className="mono">{v}</span>
             </li>
@@ -122,7 +124,7 @@ export function CreativePackage({ media }: { media: CreativeMedia }) {
         {(media.previews ?? []).map((p) => <Wireframe key={p.slide_no} p={p} />)}
       </div>
       <details className="mt-1">
-        <summary className="small muted" style={{ cursor: "pointer" }}>Slide copy and alt text ({media.slides?.length ?? 0})</summary>
+        <summary className="small muted" style={{ cursor: "pointer" }}>Texts and descriptions of the pictures ({media.slides?.length ?? 0})</summary>
         <ol className="small stack mt-1" data-testid="creative-slides">
           {(media.slides ?? []).map((s) => (
             <li key={s.slide_no}>
@@ -134,16 +136,16 @@ export function CreativePackage({ media }: { media: CreativeMedia }) {
         </ol>
       </details>
       <details className="mt-1">
-        <summary className="small muted" style={{ cursor: "pointer" }}>Image prompts prepared ({prompts.length}) · not executed</summary>
+        <summary className="small muted" style={{ cursor: "pointer" }}>What each picture should show ({prompts.length}) · not made yet</summary>
         <ul className="small stack mt-1" data-testid="creative-prompts">
           {prompts.map((p) => (
             <li key={p.prompt_id}>
-              <span className="mono">{p.prompt_id}</span> · image {p.slide_no} · {p.executed ? "executed" : "prepared, not executed"} — {p.prompt}
+              {client ? null : <><span className="mono">{p.prompt_id}</span> · </>}Picture {p.slide_no}, {p.executed ? "made" : "not made yet"}: {p.prompt}
             </li>
           ))}
         </ul>
       </details>
-      <details className="mt-1">
+      <details className="mt-1" hidden={client}>
         <summary className="small muted" style={{ cursor: "pointer" }}>Asset specifications ({media.assets?.length ?? 0})</summary>
         <ul className="small stack mt-1">
           {(media.assets ?? []).map((a) => (

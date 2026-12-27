@@ -182,7 +182,7 @@ def build_media_production_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(code, e.code, str(e.detail)[:400], details={"job_id": e.job_id}) from e
         shas = [a["asset_sha256"] for a in res.get("assets", [])]
         n = mj.register_outputs(svc.db, st, p.scope.tenant_id, b, shas, actor_id=p.actor_id, actor_human=p.human,
-                                roles=asset_roles.roles_of(res.get("assets", [])))
+                                roles=asset_roles.roles_of(res.get("assets", [])), run=getattr(request.state, "correlation_id", None))
         return {**res, "registered_assets": n}
 
     @r.post("/artifacts/{sha}/access", response_model=AccessOut)

@@ -147,6 +147,11 @@ function Detail({ mode, contentId, tenant, initialVersion, startTab }: { mode: A
   }, []);
 
   const router = useRouter();
+  // A link may name the piece by one of its runs; the address then takes the name of the piece itself.
+  const named = at?.content_id;
+  useEffect(() => {
+    if (named && named !== contentId) router.replace(`/content/${encodeURIComponent(named)}${window.location.search}`);
+  }, [named, contentId, router]);
   const readOnly = useShellStatus().portal.data?.client_role === "client_viewer";
   usePoll(detail.poll, tenant ? 20_000 : 5_000, isProducing(detail.state.data?.status) && !version);
   // Mission 42: a link without ?tenant= opened by a platform administrator; the chosen client goes into the address.
@@ -517,7 +522,7 @@ export function PreviewPanel({ mode, d, tenant, initial = null }: { mode?: ApiMo
   return (
     <div className="stack">
       {files}
-      <StoryboardPanel mode={mode} contentId={d.content_id} tenant={tenant} version={d.selected_version} video={!!video} second={shown.sha256 === video?.sha256 ? second : null} onSeek={seek} />
+      <StoryboardPanel mode={mode} contentId={d.content_id} tenant={tenant} version={d.selected_version} stamp={d.selected_status} video={!!video} second={shown.sha256 === video?.sha256 ? second : null} onSeek={seek} />
     </div>
   );
 }

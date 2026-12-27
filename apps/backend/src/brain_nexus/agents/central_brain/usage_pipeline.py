@@ -37,6 +37,7 @@ from brain_nexus.agents.central_brain.contracts import (
     ObjectiveRequest,
     Trust,
 )
+from brain_nexus.core.commercial import second
 
 if TYPE_CHECKING:
     from brain_nexus.agents.central_brain.service import CentralBrain
@@ -114,13 +115,14 @@ def usage_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[C
                    " WHERE tenant_id=:t AND reservation_id = ANY(CAST(:ids AS uuid[]))"),
                    {"t": tenant, "ids": rids}).mappings()} if rids else {}
         providers = sorted({ln["provider_id"] for ln in lines})
+        # Mission 45 (T30): an example rate prices examples; a real one counts only after a second person approved it
         rates = [_plain(dict(r)) for r in conn.execute(text(
-            "SELECT rate_card_id, provider_id, meter, unit, version, rate_per_unit, currency, effective_from, source,"
-            " source_ref, synthetic FROM usage_rate_cards WHERE tenant_id=:t ORDER BY provider_id, meter, version"),
-            {"t": tenant}).mappings()]
+            "SELECT e.rate_card_id, e.provider_id, e.meter, e.unit, e.version, e.rate_per_unit, e.currency, e.effective_from, e.source,"
+            f" e.source_ref, e.synthetic FROM usage_rate_cards e WHERE e.tenant_id=:t AND (e.synthetic OR {second.approved('SUPPLIER_RATE')})"
+            " ORDER BY e.provider_id, e.meter, e.version"), {"t": tenant}).mappings()]
         fx = [_plain(dict(r)) for r in conn.execute(text(
-            "SELECT fx_id, from_currency, to_currency, rate, as_of, source, source_ref, synthetic FROM usage_fx_records"
-            " WHERE tenant_id=:t ORDER BY as_of"), {"t": tenant}).mappings()]
+            "SELECT e.fx_id, e.from_currency, e.to_currency, e.rate, e.as_of, e.source, e.source_ref, e.synthetic FROM usage_fx_records e"
+            f" WHERE e.tenant_id=:t AND (e.synthetic OR {second.approved('EXCHANGE_RATE')}) ORDER BY e.as_of"), {"t": tenant}).mappings()]
         invoices = [_plain(dict(r)) for r in conn.execute(text(
             "SELECT entry_id, provider_id, invoice_id, line_id, revision, meter, quantity, amount, currency,"
             " period_start, period_end, source, synthetic, entry_sha256 FROM usage_invoice_entries"

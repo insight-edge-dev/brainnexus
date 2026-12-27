@@ -58,6 +58,7 @@ FACTS = [
     ("Placing a stop loss", "A stop loss closes a position at a level that was set before. Place it where the idea is proven wrong."),
     ("Position size", "The size of a position follows from the distance to the stop loss and from the amount that may be lost.")]
 TOPIC = "What a stop loss is for"
+THEME = "stop loss, position size and risk per trade"  # names every fact above: the search gives nothing that has no word of it
 RELEASERS = {"poster": ["publisher"], "checker": ["release_reviewer"], "go": ["release_human"], "money": ["financial_reviewer"]}
 
 
@@ -329,20 +330,20 @@ def test_one_client_from_its_first_record_to_what_it_learned(x, told, settings, 
     got = next(t for t in call(ed, "GET", "/conversions")["totals"] if t["how"] == "reported")
     assert (got["clicks"], got["conversions"]) == (3, 1)
     told("CONVERSIONS: signed reports of the client's website (signed by this test)", clicks=got["clicks"], conversions=got["conversions"],
-         stored_events=x.sql("SELECT count(*) FROM conversion_events WHERE tenant_id=:t")[0][0])
+         stored_events=x.sql("SELECT count(*) FROM visit_events WHERE tenant_id=:t")[0][0])
 
     # ---- report and learning
     last = x.sql("SELECT execution_id::text FROM brain_executions WHERE tenant_id=:t AND result->'state'->>'approval_id'=:a", a=aid)[0][0]
     said = call(ed, "GET", "/conversions/learning")["groups"]
     assert [g["state"] for g in said] == ["too_few"]  # one piece proves nothing, and the rule says so
-    before = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, "stop loss and position size", "whatsapp")["selected"]["topic"]
+    before = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, THEME, "whatsapp")["selected"]["topic"]
     scope_ = {"scope_level": "brand", "tenant_id": x.tn, "brand_id": b}
     pid = call(f"{x.tn}:admin1", "POST", "/learning/proposals", {**scope_, "kind": "strategy", "target_key": "strategy:next-pieces", "payload": {
         "topic_mix": {"risk": 1.0}, "topic_preferences": {"avoid": [before]}, "hook_style": "key_fact"},
         "rationale": f"{got['clicks']} clicks and {got['conversions']} conversion of the piece {cid}, run {last}"}, 201)["proposal_id"]
     for step in ("evaluate", "approve", "activate"):
         call(f"{x.tn}:approver", "POST", f"/learning/proposals/{pid}/{step}", scope_)
-    after = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, "stop loss and position size", "whatsapp")
+    after = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, THEME, "whatsapp")
     assert after["effect"]["changed"] and after["selected"]["topic"] != before and after["effect"]["without_learning"] == before
     status, basis = x.sql("SELECT status, rationale FROM learning_proposals WHERE tenant_id=:t")[0]
     told("LEARNING: the fixed rule says it is too little; a person proposed on their own judgement, another one approved it", rule=said[0]["text"],
@@ -354,7 +355,7 @@ def test_one_client_from_its_first_record_to_what_it_learned(x, told, settings, 
     assert active_learning.active(db, other, f"{other}-one") is None
     x.world.call(f"{other}-one:editor", "GET", f"/content/items/{cid}", status=404)
     left = {t: rows(admin_engine, f"SELECT count(*) FROM {t} WHERE tenant_id=:t", t=other)[0][0] for t in (
-        "client_content_requests", "brain_executions", "approvals", "publication_jobs", "conversion_events", "learning_proposals")}
+        "client_content_requests", "brain_executions", "approvals", "publication_jobs", "visit_events", "learning_proposals")}
     assert not any(left.values()), left
     b_ = x.see()["budgets"][0]
     assert b_["held_microcredits"] == 0

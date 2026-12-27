@@ -27,6 +27,7 @@ import {
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { automationsApi, intentKey, registerErrorText } from "../../lib/multiclient-client";
+import { SandboxApiError } from "../../lib/sandbox-client";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, Pager, ReasonDialog, ScopeBar, useAction, useWorkspaceScope, type WorkspaceScope } from "../m37/common";
@@ -226,20 +227,39 @@ function RequestForm({ scope, onSent }: { scope: WorkspaceScope; onSent: () => v
   );
 }
 
+/** The page got no answer: the connection broke, or the page's own server stopped waiting. A refusal has its own reason. */
+const noAnswer = (e: unknown) => e instanceof SandboxApiError && (e.status === 0 || e.errorCode === "BACKEND_UNAVAILABLE");
+
 function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentRequest; admin: boolean; automations: boolean; onChanged: () => void; onFollow: () => void }) {
   const a = useAction();
   const [ask, setAsk] = useState<"accept" | "decline" | "cancel" | null>(null);
   const [progress, setProgress] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [unanswered, setUnanswered] = useState(false);
   const paid = useMemo(() => contentRequestsApi.paid(r.request_id, r.topic), [r.request_id, r.topic]);
   const busyStart = r.starting || starting;
   const producing = isProducing(r.content_status);
-  usePoll(onFollow, 5_000, r.starting || producing);
-  // a production takes minutes: it is queued at once and the request itself says what happens
+  const open = r.state === "SUBMITTED";
+  usePoll(onFollow, 5_000, busyStart || producing || (unanswered && open));
+  // with a worker the production is queued at once; without one the answer comes only when the piece is made
   const accept = async (automationId: string | null) => {
     setAsk(null);
     setStarting(true);
-    await act(() => contentRequestsApi.accept(r.request_id, automationId), automationId ? "Accepted. The automation run is queued." : "Accepted. The simulated production has started; its progress is shown below.");
+    setUnanswered(false);
+    let lost = false;
+    const ok = await a.run(async () => {
+      try {
+        await contentRequestsApi.accept(r.request_id, automationId);
+      } catch (e) {
+        if (!noAnswer(e)) throw e;
+        lost = true; // no refusal: the work may go on, and only the stored request knows
+        return null;
+      }
+      return automationId ? "Accepted. The automation run is queued." : "Accepted. The simulated production has started; its progress is shown below.";
+    });
+    setUnanswered(lost);
+    if (ok && !lost) onChanged();
+    else onFollow();
     setStarting(false);
   };
   const act = async (fn: () => Promise<unknown>, done: string) => {
@@ -284,7 +304,11 @@ function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentR
         </details>
         {busyStart || producing ? (
           <p className="small" style={{ margin: 0 }} role="status" data-testid="request-starting">
-            <span className="spinner" aria-hidden="true" /> The content is being produced. This can take a few minutes; you can leave this page and come back.
+            <span className="spinner" aria-hidden="true" /> The content is being produced. This can take several minutes. The work goes on without this page: you can leave it and come back.
+          </p>
+        ) : unanswered && open ? (
+          <p className="small" style={{ margin: 0 }} role="status" data-testid="request-unanswered">
+            The server has not answered yet, so it is not known here whether the production started. If it did, it goes on, and this page shows it by itself. If nothing appears, accept again: that never starts a second piece.
           </p>
         ) : null}
         {!busyStart && (r.can_accept || r.can_decline || r.can_cancel) ? (

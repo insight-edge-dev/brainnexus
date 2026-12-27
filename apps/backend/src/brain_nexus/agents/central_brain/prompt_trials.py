@@ -5,6 +5,9 @@
   call. Nobody picks it and it never changes; a new version of the same piece stays in the group.
 * Both groups are **recorded** with the version and the model.
 * It can be **stopped** at any time: from the next call on the version before is used again, for every piece.
+* It is **held by itself** (TR06-04) as soon as the result is "worse": more than chance explains, with enough decided pieces in both
+  groups. The record keeps the figures it rests on. Only a person resumes or stops it; after that it is held again only when as many
+  new pieces as the rule asks for were decided and the result is still worse.
 * The **result** is worked out from what people decided about the pieces. It is only a proposal: another person accepts it, and
   only then the version is used for all pieces of the brand.
 
@@ -31,6 +34,7 @@ from brain_nexus.memory.learning_center import APPROVER_ROLES
 FEWEST = 10  # decided pieces per group before anything is said
 CERTAINTY = 0.95
 SHARE = (5, 50)
+HOLDER = "system:prompt-trial"  # who holds; the database lets only the system hold and only people do the rest
 _ROOT = re.compile(r"content-(?:regen|edit):(?:pr|ar)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):")
 
 
@@ -53,24 +57,28 @@ def piece_of(conn: Any, run_id: str) -> str | None:
 
 
 def states(conn: Any, execution_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """The trial of each release that has one: ``running`` | ``stopped`` | ``proposed`` | ``accepted`` | ``declined``."""
+    """The trial of each release that has one: ``running`` | ``held`` | ``stopped`` | ``proposed`` | ``accepted`` | ``declined``."""
     if not execution_ids:
         return {}
-    rows = conn.execute(text("SELECT t.trial_id, t.execution_id, t.share_percent, (SELECT array_agg(v.kind) FROM prompt_trial_events v WHERE v.trial_id = t.trial_id)"
-                             " AS kinds FROM prompt_trials t WHERE t.execution_id = ANY(CAST(:e AS uuid[]))"), {"e": execution_ids}).mappings()
+    rows = conn.execute(text("SELECT t.trial_id, t.execution_id, t.share_percent, (SELECT array_agg(v.kind ORDER BY v.created_at) FROM prompt_trial_events v WHERE"
+                             " v.trial_id = t.trial_id) AS kinds FROM prompt_trials t WHERE t.execution_id = ANY(CAST(:e AS uuid[]))"), {"e": execution_ids}).mappings()
     return {str(r["execution_id"]): {"trial_id": str(r["trial_id"]), "share": r["share_percent"], "state": _state(r["kinds"])} for r in rows}
 
 
 def _state(kinds: list[str] | None) -> str:
-    return next((k for k in ("accepted", "declined", "proposed", "stopped") if k in (kinds or ())), "running")
+    """``kinds`` in the order they were written."""
+    return "running" if not kinds or kinds[-1] == "resumed" else kinds[-1]
 
 
-def assign(conn: Any, tenant: str, brand: str, trial: dict[str, Any], piece: str, versions: dict[str, str], model: str | None) -> str | None:
-    """Record the group of the piece before its first call; None: the trial ended in this moment."""
+def assign(conn: Any, tenant: str, brand: str, trial: dict[str, Any], piece: str, versions: dict[str, str], model: str | None, rules: str,
+           settings: Any = None) -> str | None:
+    """Record the group of the piece before its first call; None: the trial ended or was held in this moment."""
     got = conn.execute(text("SELECT arm FROM prompt_trial_pieces WHERE trial_id = CAST(:t AS uuid) AND piece_id = CAST(:p AS uuid)"),
                        {"t": trial["trial_id"], "p": piece}).scalar()
     if got:
         return got
+    if hold_if_worse(conn, settings, tenant, brand, trial["trial_id"], rules):
+        return None
     a = arm(trial["trial_id"], piece, trial["share"])
     try:
         with conn.begin_nested():
@@ -104,6 +112,83 @@ def judge(new: dict[str, int], before: dict[str, int]) -> dict[str, Any]:
     return {**out, "state": "no_difference", "may_be_proposed": True, "text": "No difference that chance could not explain. The new version is not shown to be better, and not shown to be worse."}
 
 
+def load(conn: Any, trial_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The trial and what happened to it, in order; nobody else changes it until this transaction ends."""
+    i = uuid_or_422(trial_id, "trial_id")
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('prompt-trial:' || :i))"), {"i": str(i)})
+    r = conn.execute(text("SELECT * FROM prompt_trials WHERE trial_id = :i"), {"i": i}).mappings().first()
+    if r is None:
+        raise ClientError(404, "NOT_FOUND", "trial not found")
+    ev = conn.execute(text("SELECT kind, note, detail, actor_id, created_at FROM prompt_trial_events WHERE trial_id = :i ORDER BY created_at"), {"i": i}).mappings()
+    return row(r), [row(e) for e in ev]
+
+
+def groups_of(conn: Any, t: dict[str, Any], rules: str) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """Each piece with what people decided about its first version, and whether its group's version really answered.
+    ``rules``: the version id of the fixed rules, which a run records as ""."""
+    rows = conn.execute(text(
+        "SELECT g.piece_id, g.arm, g.version_id, g.model_id, g.assigned_at, e.status, a.decision,"
+        " coalesce(e.result -> 'state' ->> 'selected_topic', e.objective ->> 'topic', left(e.objective ->> 'objective', 200)) AS topic,"
+        " EXISTS (SELECT 1 FROM content_revisions r WHERE r.source_run_id = g.piece_id) AS changed,"
+        " (SELECT array_agg(DISTINCT coalesce(c.body -> 'prompt' ->> 'release', '')) FROM run_contexts c WHERE c.execution_id = g.piece_id AND c.role_id = :r AND"
+        " c.capability_id = :c) AS used, (SELECT bool_and(c.body -> 'prompt' ->> 'answered_by' = 'provider') FROM run_contexts c WHERE c.execution_id = g.piece_id"
+        " AND c.role_id = :r AND c.capability_id = :c) AS real FROM prompt_trial_pieces g JOIN brain_executions e ON e.execution_id = g.piece_id LEFT JOIN approvals"
+        " a ON a.approval_id = e.approval_id WHERE g.trial_id = CAST(:i AS uuid) ORDER BY g.assigned_at DESC"),
+        {"i": str(t["trial_id"]), "r": t["role_id"], "c": t["capability_id"]}).mappings().all()
+    groups = {k: {"pieces": 0, "practice": 0, "mixed": 0, "decided": 0, "as_written": 0, "version_id": None} for k in ("new", "before")}
+    out = []
+    for r in rows:
+        g = groups[r["arm"]]
+        g["pieces"] += 1
+        g["version_id"] = r["version_id"]
+        mixed = bool(r["used"]) and set(r["used"]) != {"" if r["version_id"] == rules else r["version_id"]}  # stopped or taken back on the way
+        decided = r["decision"] in ("GO", "REJECTED", "REVOKED") or r["changed"]
+        written = r["decision"] == "GO" and not r["changed"]
+        g["practice"] += not r["real"]
+        g["mixed"] += mixed
+        if r["real"] and not mixed and decided:
+            g["decided"] += 1
+            g["as_written"] += written
+        out.append({"execution_id": str(r["piece_id"]), "arm": r["arm"], "version_id": r["version_id"], "model_id": r["model_id"], "topic": r["topic"],
+                    "at": row(r)["assigned_at"], "practice": not r["real"], "mixed": mixed,
+                    "decision": "changed" if r["changed"] else {"GO": "approved", "REJECTED": "refused", "REVOKED": "taken_back"}.get(r["decision"] or "", "open")})
+    return groups, out
+
+
+def hold_if_worse(conn: Any, settings: Any, tenant: str, brand: str, trial_id: str, rules: str) -> bool:
+    """Hold a running trial whose new version is clearly worse (``judge``); True: it was held now."""
+    t, ev = load(conn, trial_id)
+    if _state([e["kind"] for e in ev]) != "running":
+        return False
+    groups, _ = groups_of(conn, t, rules)
+    result = judge(groups["new"], groups["before"])
+    if result["state"] != "worse":
+        return False
+    last = next((e["detail"] for e in reversed(ev) if e["kind"] == "held"), None)
+    if last and groups["new"]["decided"] < last["new"]["decided"] + FEWEST:
+        return False  # a person resumed it knowing these figures: it goes on until there are enough new ones
+    note = "Held by the system: pieces with the new version were approved as written less often, by more than chance explains. New pieces work with the version before."
+    detail = {**groups, "result": result, "share": t["share_percent"]}
+    conn.execute(text("INSERT INTO prompt_trial_events (event_id, trial_id, tenant_id, brand_id, kind, note, detail, actor_id) VALUES (:i, CAST(:x AS uuid), :t, :b,"
+                      " 'held', :n, CAST(:d AS jsonb), :a)"),
+                 {"i": uuid.uuid4(), "x": str(t["trial_id"]), "t": tenant, "b": brand, "n": note, "d": json.dumps(detail), "a": HOLDER})
+    if settings is not None:
+        audit_event(conn, settings, tenant=tenant, brand=brand, actor=HOLDER, event_type="prompt.trial_held", ref=str(t["trial_id"]),
+                    detail={k: {n: groups[k][n] for n in ("decided", "as_written")} for k in groups})
+    return True
+
+
+def after_decision(conn: Any, settings: Any, registry: Any, tenant: str, brand: str | None, approval_id: Any) -> None:
+    """A person decided about a piece: when it belongs to a running trial, the figures are looked at at once."""
+    from brain_nexus.agents.central_brain.skills_prompt import registered_prompt
+
+    t = conn.execute(text("SELECT t.trial_id, t.role_id, t.capability_id FROM brain_executions e JOIN prompt_trial_pieces g ON g.piece_id = e.execution_id JOIN prompt_trials t"
+                          " ON t.trial_id = g.trial_id WHERE e.approval_id = :a AND e.tenant_id = :t AND t.brand_id = :b ORDER BY g.assigned_at DESC LIMIT 1"),
+                     {"a": approval_id, "t": tenant, "b": brand}).mappings().first()
+    if t:
+        hold_if_worse(conn, settings, tenant, str(brand), str(t["trial_id"]), registered_prompt(registry.snapshot, t["role_id"], t["capability_id"]).version_id)
+
+
 class PromptTrials:
     def __init__(self, db: Any, settings: Any, registry: Any):
         self.db, self.settings, self.registry = db, settings, registry
@@ -115,54 +200,17 @@ class PromptTrials:
                                {"t": tenant, "b": brand}).scalars().all()
             return [self._view(conn, p, str(i)) for i in ids]
 
-    def _load(self, conn: Any, trial_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        i = uuid_or_422(trial_id, "trial_id")
-        conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('prompt-trial:' || :i))"), {"i": str(i)})
-        r = conn.execute(text("SELECT * FROM prompt_trials WHERE trial_id = :i"), {"i": i}).mappings().first()
-        if r is None:
-            raise ClientError(404, "NOT_FOUND", "trial not found")
-        ev = conn.execute(text("SELECT kind, note, detail, actor_id, created_at FROM prompt_trial_events WHERE trial_id = :i ORDER BY created_at"), {"i": i}).mappings()
-        return row(r), [row(e) for e in ev]
-
-    def _groups(self, conn: Any, t: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-        """Each piece with what people decided about its first version, and whether its group's version really answered."""
+    def _rules(self, t: dict[str, Any]) -> str:
         from brain_nexus.agents.central_brain.skills_prompt import registered_prompt
 
-        rules = registered_prompt(self.registry.snapshot, t["role_id"], t["capability_id"]).version_id  # recorded as "" by a run
-        rows = conn.execute(text(
-            "SELECT g.piece_id, g.arm, g.version_id, g.model_id, g.assigned_at, e.status, a.decision,"
-            " coalesce(e.result -> 'state' ->> 'selected_topic', e.objective ->> 'topic', left(e.objective ->> 'objective', 200)) AS topic,"
-            " EXISTS (SELECT 1 FROM content_revisions r WHERE r.source_run_id = g.piece_id) AS changed,"
-            " (SELECT array_agg(DISTINCT coalesce(c.body -> 'prompt' ->> 'release', '')) FROM run_contexts c WHERE c.execution_id = g.piece_id AND c.role_id = :r AND"
-            " c.capability_id = :c) AS used, (SELECT bool_and(c.body -> 'prompt' ->> 'answered_by' = 'provider') FROM run_contexts c WHERE c.execution_id = g.piece_id"
-            " AND c.role_id = :r AND c.capability_id = :c) AS real FROM prompt_trial_pieces g JOIN brain_executions e ON e.execution_id = g.piece_id LEFT JOIN approvals"
-            " a ON a.approval_id = e.approval_id WHERE g.trial_id = CAST(:i AS uuid) ORDER BY g.assigned_at DESC"),
-            {"i": str(t["trial_id"]), "r": t["role_id"], "c": t["capability_id"]}).mappings().all()
-        groups = {k: {"pieces": 0, "practice": 0, "mixed": 0, "decided": 0, "as_written": 0, "version_id": None} for k in ("new", "before")}
-        out = []
-        for r in rows:
-            g = groups[r["arm"]]
-            g["pieces"] += 1
-            g["version_id"] = r["version_id"]
-            mixed = bool(r["used"]) and set(r["used"]) != {"" if r["version_id"] == rules else r["version_id"]}  # stopped or taken back on the way
-            decided = r["decision"] in ("GO", "REJECTED", "REVOKED") or r["changed"]
-            written = r["decision"] == "GO" and not r["changed"]
-            g["practice"] += not r["real"]
-            g["mixed"] += mixed
-            if r["real"] and not mixed and decided:
-                g["decided"] += 1
-                g["as_written"] += written
-            out.append({"execution_id": str(r["piece_id"]), "arm": r["arm"], "version_id": r["version_id"], "model_id": r["model_id"], "topic": r["topic"],
-                        "at": row(r)["assigned_at"], "practice": not r["real"], "mixed": mixed,
-                        "decision": "changed" if r["changed"] else {"GO": "approved", "REJECTED": "refused", "REVOKED": "taken_back"}.get(r["decision"] or "", "open")})
-        return groups, out
+        return registered_prompt(self.registry.snapshot, t["role_id"], t["capability_id"]).version_id
 
     def _view(self, conn: Any, p: Principal, trial_id: str) -> dict[str, Any]:
         from brain_nexus.agents.central_brain import prompt_release as pr
 
-        t, ev = self._load(conn, trial_id)
+        t, ev = load(conn, trial_id)
         now = _state([e["kind"] for e in ev])
-        groups, pieces = self._groups(conn, t)
+        groups, pieces = groups_of(conn, t, self._rules(t))
         proposed = next((e for e in ev if e["kind"] == "proposed"), None)
         result = judge(groups["new"], groups["before"])
         return {"trial_id": str(t["trial_id"]), "execution_id": str(t["execution_id"]), "role_id": t["role_id"], "capability_id": t["capability_id"],
@@ -170,7 +218,7 @@ class PromptTrials:
                 "reason": t["reason"], "started_by": t["created_by"], "started_at": t["created_at"], "state": now, "new": groups["new"], "before": groups["before"],
                 "result": result, "pieces": pieces[:50],
                 "events": [{"kind": e["kind"], "note": e["note"], "by": e["actor_id"], "at": e["created_at"]} for e in ev],
-                "can_stop": now == "running", "can_propose": now == "stopped" and result["may_be_proposed"],
+                "can_stop": now in ("running", "held"), "can_resume": now == "held", "can_propose": now == "stopped" and result["may_be_proposed"],
                 "can_decide": now == "proposed" and proposed is not None and proposed["actor_id"] != p.actor_id}
 
     # ---- changing -----------------------------------------------------------------------------------------------------------
@@ -190,11 +238,11 @@ class PromptTrials:
                 raise ClientError(409, "NOT_APPROVED", "This version was refused or taken back. It cannot be tried.")
             role, cap = res["target_role_id"], res["target_capability_id"]
             conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('prompt-trials:' || :b || :r || :c))"), {"b": brand, "r": role, "c": cap})
-            others = conn.execute(text("SELECT t.execution_id, (SELECT array_agg(v.kind) FROM prompt_trial_events v WHERE v.trial_id = t.trial_id) AS kinds FROM"
+            others = conn.execute(text("SELECT t.execution_id, (SELECT array_agg(v.kind ORDER BY v.created_at) FROM prompt_trial_events v WHERE v.trial_id = t.trial_id) AS kinds FROM"
                                        " prompt_trials t WHERE t.brand_id = :b AND t.role_id = :r AND t.capability_id = :c"), {"b": brand, "r": role, "c": cap}).all()
             if any(str(e) == eid for e, _ in others):
                 raise ClientError(409, "TRIED_ALREADY", "This version had its trial. Write a new version for another one.")
-            if any(_state(k) in ("running", "proposed") for _, k in others):
+            if any(_state(k) in ("running", "held", "proposed") for _, k in others):
                 raise ClientError(409, "TRIAL_RUNNING", "Another version of this instruction is on trial. Stop it and decide first.")
             tid = str(uuid.uuid4())
             conn.execute(text("INSERT INTO prompt_trials (trial_id, tenant_id, brand_id, execution_id, role_id, capability_id, version_id, share_percent, reason,"
@@ -206,17 +254,25 @@ class PromptTrials:
 
     def stop(self, p: Principal, tenant: str, brand: str, trial_id: str, note: str) -> dict[str, Any]:
         with self.db.scoped(tenant, brand) as conn:
-            _, ev = self._load(conn, trial_id)
-            if ev:
+            _, ev = load(conn, trial_id)
+            if _state([e["kind"] for e in ev]) not in ("running", "held"):
                 raise ClientError(409, "ENDED", "This trial has ended already.")
             return self._add(conn, p, tenant, brand, trial_id, "stopped", note, {})
+
+    def resume(self, p: Principal, tenant: str, brand: str, trial_id: str, note: str) -> dict[str, Any]:
+        """A person lets a held trial go on; the note says why although the figures are worse."""
+        with self.db.scoped(tenant, brand) as conn:
+            _, ev = load(conn, trial_id)
+            if _state([e["kind"] for e in ev]) != "held":
+                raise ClientError(409, "NOT_HELD", "This trial is not held.")
+            return self._add(conn, p, tenant, brand, trial_id, "resumed", note, {})
 
     def propose(self, p: Principal, tenant: str, brand: str, trial_id: str, note: str) -> dict[str, Any]:
         with self.db.scoped(tenant, brand) as conn:
             v = self._view(conn, p, trial_id)
             if v["state"] != "stopped":
-                raise ClientError(409, "NOT_STOPPED" if v["state"] == "running" else "ENDED",
-                                  "Stop the trial first." if v["state"] == "running" else "This trial was proposed or decided already.")
+                raise ClientError(409, "NOT_STOPPED" if v["can_stop"] else "ENDED",
+                                  "Stop the trial first." if v["can_stop"] else "This trial was proposed or decided already.")
             if not v["result"]["may_be_proposed"]:
                 raise ClientError(409, "RESULT_DOES_NOT_CARRY", v["result"]["text"])
             return self._add(conn, p, tenant, brand, trial_id, "proposed", note, {k: v[k] for k in ("new", "before", "result", "share")})
@@ -256,4 +312,4 @@ def _rollback_action() -> str:
     return ROLLBACK_ACTION
 
 
-__all__ = ["FEWEST", "PromptTrials", "SHARE", "arm", "assign", "difference", "judge", "piece_of", "states"]
+__all__ = ["FEWEST", "HOLDER", "PromptTrials", "SHARE", "after_decision", "arm", "assign", "difference", "hold_if_worse", "judge", "piece_of", "states"]

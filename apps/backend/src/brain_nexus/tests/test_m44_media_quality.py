@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import io
+import re
 import uuid
 
 import pytest
@@ -297,6 +298,13 @@ def test_a_long_video_has_named_chapters_that_follow_the_speech(tmp_path):
     engine.run_ffmpeg(["-y", "-i", "v.mp4", "-f", "ffmetadata", "meta.txt"], cwd=tmp_path)
     written = (tmp_path / "meta.txt").read_text(encoding="utf-8")
     assert written.count("[CHAPTER]") == len(ch) and f"title={ch[1]['title']}" in written
+    # C058: every jump of the description lands where the finished file itself marks the chapter, under the same name
+    from brain_nexus.agents.central_brain.production_design import chapters
+
+    told = chapters(b.model_dump(mode="json"), v)
+    in_file = [int(x) // 1000 for x in re.findall(r"^START=(\d+)", written, re.M)]
+    assert "TIMEBASE=1/1000\n" in written and [at for at, _ in told] == in_file
+    assert [t for _, t in told][1:] == [c["title"] for c in ch][1:]
 
 
 @pytest.mark.parametrize("look", ["framed", "full"])

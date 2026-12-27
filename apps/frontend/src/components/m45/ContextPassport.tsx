@@ -66,9 +66,7 @@ function Card({ p }: { p: Passport }) {
               <thead>
                 <tr>
                   <th scope="col">Knowledge</th>
-                  <th scope="col">Use</th>
-                  <th scope="col">Version and age</th>
-                  <th scope="col">Today</th>
+                  <th scope="col">Use and state today</th>
                 </tr>
               </thead>
               <tbody>
@@ -77,17 +75,15 @@ function Card({ p }: { p: Passport }) {
                     <td className="cell-title">
                       <LevelBadge level={e.level} /> {e.title ?? "Entry of the shared industry knowledge"} <SyntheticMark synthetic={e.synthetic} />
                       {e.node_path ? <div className="cell-sub">{e.node_path}</div> : null}
+                      <div className="cell-sub">
+                        {e.version ? `Version ${e.version}` : "Version not recorded"}, {e.age_days == null ? "age not recorded" : e.age_days === 0 ? "from the same day" : `${e.age_days} days old then`}
+                      </div>
+                      {e.why ? <div className="cell-sub">{e.why}</div> : null}
                     </td>
                     <td className="small">
                       {USE_TEXT[e.use]}
-                      {e.why ? <div className="cell-sub">{e.why}</div> : null}
                       {e.approved ? null : <div className="cell-sub">not approved, so no fact of the piece</div>}
-                    </td>
-                    <td className="small">
-                      {e.version ? `Version ${e.version}` : "Version not recorded"}
-                      <div className="cell-sub">{e.age_days == null ? "age not recorded" : e.age_days === 0 ? "from the same day" : `${e.age_days} days old then`}</div>
-                    </td>
-                    <td>
+                      <br />
                       <ToneBadge tone={NOW_TONE[e.now]}>{e.now_text}</ToneBadge>
                     </td>
                   </tr>

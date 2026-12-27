@@ -337,7 +337,7 @@ class PrivacyInput(SkillModel):
 
 
 def privacy_portability(rt: StepRuntime, inp: PrivacyInput) -> HandlerResult:
-    """V4C24: no cross-client export; deletion verifiable subject to retention/legal holds; provider rights checked.
+    """V4C24: exports stay with their client, deletion can be proven within retention duties, provider rights count.
     Nothing is exported or deleted: proposals with a verification plan only."""
     rt.use_tool("security audit console")
     rights = {r.asset_id: r.export_allowed for r in inp.provider_rights}
@@ -464,7 +464,7 @@ class ClosureInput(SkillModel):
 
 
 def decision_closure(rt: StepRuntime, inp: ClosureInput) -> HandlerResult:
-    """V4C30 (T49): every inherited decision mapped, no orphan ids, no silent changes, rollback tested.
+    """V4C30 (T49): each earlier decision has its place, no lonely id, no unnoticed change, a tested rollback.
     Prepared evidence only; T49 acceptance stays with an independent human."""
     rt.use_tool("agent capability registry")
     rt.use_tool("workflow state")

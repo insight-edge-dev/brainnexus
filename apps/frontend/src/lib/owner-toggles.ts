@@ -19,6 +19,7 @@ import type {
   ToggleRequested,
   ToggleScope,
 } from "../contracts/generated";
+import { humanize } from "./format";
 import { NOT_REPORTED } from "./reported";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 
@@ -204,14 +205,14 @@ export function replayText(cc: Pick<LearningChangeControl, "replayed" | "replay_
 /** The self-heal isolation line: never a live patch; this check's own writes; another session's changes are named. */
 export function isolationText(iso: Pick<LearningHealthIsolation, "live_patch_applied" | "live_state_unchanged" | "authority_unchanged" | "concurrent_change" | "own_writes"> | null | undefined): string {
   if (!iso) return NOT_REPORTED;
-  const own = iso.own_writes == null ? `own writes ${NOT_REPORTED}` : Object.keys(iso.own_writes).length ? `own writes: ${Object.keys(iso.own_writes).join(", ")}` : "own writes: none";
-  const parts = [`live patch applied: ${iso.live_patch_applied ? "YES" : "NO"}`, own, `live state unchanged: ${iso.live_state_unchanged ? "yes" : "no"}`, `authority unchanged: ${iso.authority_unchanged ? "yes" : "no"}`];
-  if (iso.concurrent_change) parts.push("another session changed the live state or authority meanwhile (not this check)");
+  const own = iso.own_writes == null ? `what the check stored: ${NOT_REPORTED}` : Object.keys(iso.own_writes).length ? `the check stored: ${Object.keys(iso.own_writes).map((k) => humanize(k).toLowerCase()).join(", ")}` : "the check stored nothing";
+  const parts = [iso.live_patch_applied ? "THE VERSION IN USE WAS CHANGED" : "the version in use was not changed by the check", own, iso.live_state_unchanged ? "settings in use as before" : "settings in use are different now", iso.authority_unchanged ? "permissions as before" : "permissions are different now"];
+  if (iso.concurrent_change) parts.push("somebody else changed settings or permissions meanwhile (not this check)");
   return parts.join(" · ");
 }
 
 export function originText(origin: string | null | undefined): string {
-  if (origin === "self_heal") return "self-heal repair (system:self-heal; needs an independent human)";
+  if (origin === "self_heal") return "repair proposed by the system; another person must check it";
   if (origin === "memory") return "seeded from a memory proposal";
   if (origin === "human") return "human proposal";
   return NOT_REPORTED;

@@ -382,7 +382,7 @@ export function SettingsSummary({ s }: { s: DefSettings | null | undefined }) {
       </dd>
       <dt>Approval</dt>
       <dd data-testid="settings-approval">
-        {(ar?.stages ?? [MANDATORY_APPROVAL_STAGE]).map(humanize).join(", ")} · {ar?.min_approvers ?? 1} independent approver(s) ({approverPolicyText(ar?.min_approvers)})
+        {(ar?.stages ?? [MANDATORY_APPROVAL_STAGE]).map(humanize).join(", ")} · {ar?.min_approvers ?? 1} independent {(ar?.min_approvers ?? 1) === 1 ? "approver" : "approvers"} ({approverPolicyText(ar?.min_approvers)})
       </dd>
       <dt>Topic rotation</dt>
       <dd data-testid="settings-topics">{s.topic_rotation?.length ? s.topic_rotation.join(" → ") : s.topic_source === "knowledge" ? "chosen from the brand's approved knowledge" : "none (fixed topic)"}</dd>

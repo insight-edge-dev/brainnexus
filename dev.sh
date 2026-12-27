@@ -494,6 +494,7 @@ test_migrations() {
 test_security() {
   say "secret scan of tracked files, ignore rules, image build context (no network)"
   "$(py)" -I "$ROOT/tools/ci/secret_scan.py" "$ROOT"
+  test_confidential --allow-unavailable  # without the reference it says NOT CHECKED
 }
 test_confidential() {
   # Reads every tracked file and compares it with the reference of this computer (never in Git). Prints counts and paths only.

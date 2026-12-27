@@ -49,6 +49,21 @@ test.describe("Super Admin dashboard", () => {
     expect(log.external).toEqual([]);
   });
 
+  test("/platform on a wide screen: seven figures stand in rows of four and three; earlier events unfold", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const ov = structuredClone(OVERVIEW) as unknown as Record<string, unknown[]>;
+    ov.recent_audit = Array.from({ length: 9 }, () => ov.recent_audit[0]);
+    await installM37(page, { ...m37Gets(CTX_ADMIN), "platform/overview": ov });
+    await page.goto("/platform");
+    await expect(page.getByTestId("kpi-clients-total")).toContainText("3");
+    const tops = await page.getByTestId("platform-kpis").locator("> *").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)));
+    expect(tops.filter((t) => t === tops[0])).toHaveLength(4);
+    expect(new Set(tops).size).toBe(2);
+    await expect(page.getByTestId("audit-row").filter({ visible: true })).toHaveCount(6);
+    await page.getByTestId("audit-more").locator("summary").click();
+    await expect(page.getByTestId("audit-row").filter({ visible: true })).toHaveCount(9);
+  });
+
   test("/platform refused for a non-admin principal shows the backend code", async ({ page }) => {
     await installM37(page, m37Gets(CTX_EDITOR), (c) => (c.path === "platform/overview" ? err(403, "PLATFORM_ADMIN_REQUIRED", "role 'platform_admin' required") : undefined));
     await page.goto("/platform");
@@ -182,14 +197,20 @@ test.describe("client workspace", () => {
     await page.goto("/workspace");
     await page.getByTestId("ws-tab-accounts").click();
     await expect(page.getByTestId("acc-row")).toHaveCount(2);
+    await expect(page.getByTestId("acc-filter-status").locator("option")).toHaveText(["All", "Draft", "Waits for its owner", "Connected for testing", "Suspended", "Archived"]);
+    await expect(page.locator("main")).not.toContainText(/connected synthetic|vault:\/\/ only|credential reference/i);
     await expect(page.locator('[data-account="fx-acc-ig"] [data-testid="platform-state"]')).toContainText("Disabled by client scope");
+    for (const width of process.env.BN_E2E_SHOTS ? [390, 1440] : []) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.screenshot({ path: `${process.env.BN_E2E_SHOTS}/accounts-${width}.png`, fullPage: true });
+    }
     await page.getByTestId("acc-platform").selectOption("instagram");
     await expect(page.getByTestId("acc-platform-reason")).toContainText("other_platforms_off");
     await page.getByTestId("acc-platform").selectOption("youtube");
     await page.getByTestId("acc-handle").fill("@fixture");
     await page.getByTestId("acc-name").fill("Fixture channel");
     await page.getByTestId("acc-cred").fill("sk-" + "abcdefghijklmnopqrstuvwx");
-    await expect(page.getByTestId("acc-errors")).toContainText("raw credential");
+    await expect(page.getByTestId("acc-errors")).toContainText("looks like a password or key");
     await expect(page.getByTestId("acc-submit")).toBeDisabled();
     await page.getByTestId("acc-cred").fill("vault://clients/fx/youtube/main");
     await page.getByTestId("acc-submit").click();
@@ -200,7 +221,7 @@ test.describe("client workspace", () => {
     await expect(page.getByTestId("acc-transition-dialog-submit")).toBeDisabled();
     await page.getByTestId("acc-transition-dialog-reason").fill("ready for authorization");
     await page.getByTestId("acc-transition-dialog-submit").click();
-    await expect(page.getByTestId("acc-status-done")).toContainText(/pending authorization/i);
+    await expect(page.getByTestId("acc-status-done")).toContainText("Account fx-acc-yt is now: waits for its owner.");
     expect(posts(log.calls, "accounts/fx-acc-yt/status")[0].body).toEqual({ status: "pending_authorization", reason: "ready for authorization", expected_version: 1 });
   });
 

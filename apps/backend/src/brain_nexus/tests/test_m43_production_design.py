@@ -104,6 +104,15 @@ def test_chapters_take_the_times_of_the_rendered_video():
     assert pd.with_chapters("No chapters.", marks) == "No chapters."
 
 
+def test_a_short_end_is_no_chapter_and_planned_times_never_stay():
+    brief = {"units": [{"unit_id": f"u{i}", "headline": f"Part {i}"} for i in range(1, 6)]}
+    scenes = [{"unit_id": f"u{i}", "start_ms": ms} for i, ms in ((1, 0), (2, 12900), (3, 22100), (4, 40000), (5, 61000))]
+    want = [(0, "Introduction"), (12, "Part 2"), (40, "Part 4")]  # part 3 begins 9.2 s after part 2, the end lasts 6 s
+    assert pd.chapters(brief, {"scenes": scenes, "duration_ms": 67000}) == want
+    assert pd.chapters(brief, {"scenes": scenes, "duration_ms": 71000}) == [*want, (61, "Part 5")]
+    assert pd.with_chapters("About bread.\n0:00 Intro\n0:30 Old\n#bread", want[:2]) == "About bread.\n#bread"
+
+
 def _facts(s14: str, exec_status: str = "RUNNING") -> Facts:
     st = [(i, f"s{i}", "PASS", "") for i in range(1, 14)] + [(14, "video_composition", s14, ""),
                                                              (15, "evaluation", "PENDING" if s14 != "PASS" else "PASS",

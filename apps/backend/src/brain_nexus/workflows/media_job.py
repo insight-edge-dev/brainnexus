@@ -133,7 +133,7 @@ class MediaJobCore:
             # waits for this job): a worker is no human actor, and the registry refuses it (migration 0041 guard)
             mine = [s for s in fin.outputs if store.head(fin.tenant_id, fin.brand_id, s).provenance.synthetic]
             registered = mj.register_outputs(self.db, store, fin.tenant_id, fin.brand_id, mine,
-                                             actor_id=row["created_by"],
+                                             actor_id=row["created_by"], run=row["correlation_id"],
                                              roles=asset_roles.roles_of(((fin.output or {}).get("result") or {}).get("assets") or []))
         return {**mj.view(row), "registered_assets": registered}
 

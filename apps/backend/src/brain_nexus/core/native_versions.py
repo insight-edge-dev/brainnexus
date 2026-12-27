@@ -4,7 +4,8 @@
 (a limit nobody could verify is named as such, never invented). A brand, or one property of it, keeps its own settings per format
 in ``delivery_profiles``: they can only be stricter than the platform. A version is made from the words of the finished piece by
 fixed rules, without a model; people edit it, and every edit is a new revision. Each revision needs its own approval, bound to its
-own passport (``nv-...``). Platforms that are off here stay off: they are listed with the reason and nothing is made for them.
+own passport (``nv-...``). A poll asks what people want to hear next (``poll_words``); the highlights of a week lead to what was
+published in it (``native_weekly``). Platforms that are off here stay off: they are listed with the reason and nothing is made for them.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import Connection, text
 
+from brain_nexus.core import native_weekly, poll_words
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import row
 from brain_nexus.core.content_items import FORMAT_LABELS, ContentError
@@ -42,12 +44,15 @@ FORMATS: dict[tuple[str, str], Format] = {(f.platform, f.key): f for f in (
     Format("whatsapp", "video", "WhatsApp update with a video", ("text",), "video", NO_API),
     Format("whatsapp", "link", "WhatsApp update with a link", ("text",), "link", NO_API),
     Format("whatsapp", "poll", "WhatsApp poll", ("poll_question", "poll_options"), note=NO_API),
+    Format("whatsapp", native_weekly.FORMAT, "WhatsApp update, highlights of the week", ("text",), "week", NO_API),
     Format("youtube", "short", "YouTube Short", ("title", "description", "tags"), "vertical_video"),
     Format("youtube", "long_video", "YouTube video", ("title", "description", "tags"), "wide_video"),
     Format("youtube", "community", "YouTube community post", ("text",), note=NO_API))}
 NEEDS = {"picture": "This piece has no finished picture.", "video": "This piece has no finished video.",
-         "vertical_video": "This piece has no upright video of at most 3 minutes.", "wide_video": "This piece has no wide video.",
-         "link": "The piece it leads to is not public yet, so there is no link."}
+         "vertical_video": "This piece has no upright video of at most 3 minutes. From a long video one can be cut in the tab Languages & Shorts.",
+         "wide_video": "This piece has no wide video.",
+         "link": "The piece it leads to is not public yet, so there is no link.", "week": native_weekly.NEEDS}
+WORDS_ONLY = (None, "link", "week")  # formats without a file
 
 
 def format_label(fmt: str) -> str:
@@ -103,10 +108,7 @@ def wrong_words(platform: str, w: dict[str, Any]) -> list[str]:
     if tags and lim and lim.value and formats._tags_len(tags) > lim.value:
         out.append(f"The tags are longer than {lim.value} characters together.")
     if w.get("poll_options") is not None and w.get("poll_question") is not None:
-        if not w["poll_question"]:
-            out.append("The poll has no question.")
-        if len(w["poll_options"]) < 2 or len(set(w["poll_options"])) < len(w["poll_options"]):
-            out.append("A poll needs at least two different answers.")
+        out += poll_words.problems(w["poll_question"], w["poll_options"])
     return out
 
 
@@ -126,9 +128,12 @@ def problems(f: Format, body: dict[str, Any], s: Settings) -> list[str]:
     return out
 
 
-def adapt(f: Format, src: dict[str, Any], s: Settings, link_line: str | None) -> dict[str, Any]:
+def adapt(f: Format, src: dict[str, Any], s: Settings, link_line: str | None, week: dict[str, Any] | None = None) -> dict[str, Any]:
     """The words of the piece in this format. When the text is too long the points become their headings; the notice and the line
-    about AI are never shortened, and nothing is cut in the middle: a person then edits what is still too long."""
+    about AI are never shortened, and nothing is cut in the middle: a person then edits what is still too long. ``week``: what the
+    highlights of a week lead to."""
+    if week is not None:
+        return Body(text=native_weekly.words(week, src, s.footer, s.bold_title)).model_dump()
     points, title = src["points"], src["title"]
     most = min(x for x in (s.max_text, 5000) if x)
 
@@ -146,7 +151,7 @@ def adapt(f: Format, src: dict[str, Any], s: Settings, link_line: str | None) ->
     if "description" in f.fields:
         out |= {"title": title, "description": whole(full, None), "tags": s.tags}
     if "poll_question" in f.fields:
-        out |= {"poll_question": src["hook"] or title, "poll_options": [p["heading"] for p in points][:12]}
+        out["poll_question"], out["poll_options"] = poll_words.draft([p["heading"] for p in points], src["language"])
     return Body.model_validate(out).model_dump()
 
 
@@ -170,6 +175,13 @@ def _source(conn: Connection, tenant: str, run: dict[str, Any]) -> dict[str, Any
             "closing": None, "notice": None, "ai": None, "language": "en", "sample": True}
 
 
+def _language(run: dict[str, Any]) -> str:
+    from brain_nexus.core.content_passport import _obj
+
+    script = ((_obj(run["result"]) or {}).get("state") or {}).get("script") or {}
+    return str(script.get("language") or (_obj(run["objective"]) or {}).get("language") or "en")
+
+
 def _files(conn: Connection, tenant: str, brand: str, live: Any) -> dict[str, Any]:
     """The finished files of the piece by what they can be used for."""
     part = {c["key"]: c["detail"].get("files") or [] for c in live.components}
@@ -183,9 +195,21 @@ def _files(conn: Connection, tenant: str, brand: str, live: Any) -> dict[str, An
             "wide_video": [s for s, (w, h, _) in size.items() if w > h], "thumbnail": part["thumbnail"], "captions": part["captions"]}
 
 
+def _with_cut(conn: Connection, tenant: str, brand: str, content_id: str, run: dict[str, Any], files: dict[str, Any]) -> dict[str, Any]:
+    """The same with the accepted Short that was cut out of this long film: its own upright video, still and captions (C051)."""
+    from brain_nexus.core.content_passport import judged
+    from brain_nexus.core.derived_versions import accepted_cut
+
+    if files["vertical_video"] or not files["wide_video"] or not (cut := accepted_cut(conn, tenant, brand, content_id, judged(run)["key"])):
+        return files
+    return {**files, "vertical_video": [cut["video"]], "cut": {"thumbnail": [cut["poster"]], "captions": [cut["srt"], cut["vtt"]]}}
+
+
 def _use(f: Format, files: dict[str, Any]) -> dict[str, list[str]]:
     """The files a version of this format carries."""
-    main = files.get(f.needs or "") or [] if f.needs not in (None, "link") else []
+    main = files.get(f.needs or "") or [] if f.needs not in WORDS_ONLY else []
+    if f.needs == "vertical_video" and files.get("cut"):
+        return {"media": main[:1], **files["cut"]}
     if f.needs in ("video", "vertical_video", "wide_video"):
         return {"media": main[:1], "thumbnail": files["thumbnail"] if f.platform == "youtube" else [],
                 "captions": files["captions"] if f.platform == "youtube" else []}
@@ -276,7 +300,7 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
     out = CP.Live(f"nv-{n['native_id']}", f.platform, f.key, brand, n["property_id"], str(n["source_run_id"]), parts)
     was = {c["key"]: c for c in piece.checks}
     settings, _ = profile(conn, tenant, brand, n["property_id"], f.platform, f.key)
-    made = adapt(f, src, settings, body.get("link_line"))
+    made = adapt(f, src, settings, body.get("link_line"), body.get("week"))
     edited = any(body.get(k) != made.get(k) for k in ("text", "description", "title", "poll_question", "poll_options"))
     newest = next(iter(runs_of(conn, tenant, brand, n["content_id"])), None)
     checks = []
@@ -286,24 +310,27 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
     checks.append(CP.check("words", "fail", "The words are sample text of a practice run.") if src["sample"] else CP.check(
         "words", "pass", "The words come from the finished piece."))
     checks.append(was["picture"] if use["media"] else CP.check("picture", "pass", "This version is text only."))
-    checks.append(CP.check("technical", "fail", NEEDS[f.needs]) if f.needs and f.needs != "link" and not use["media"] else CP.check(
+    checks.append(CP.check("technical", "fail", NEEDS[f.needs]) if f.needs not in WORDS_ONLY and not use["media"] else CP.check(
         "technical", "pass", "Every file of this format is there.") if use["media"] else CP.check("technical", "pass", "No file is needed."))
     bad = problems(f, body, settings)
-    checks.append(CP.check("platform", "fail", *bad) if bad else CP.check("platform", "pass", "The words keep to the known limits."))
+    checks.append(CP.check("platform", "fail", *bad) if bad else CP.check("platform", "open", poll_words.LOOK) if f.key == "poll" else
+                  CP.check("platform", "pass", "The words keep to the known limits."))
     wrong = []
     if src["ai"] and not ai and "poll_question" not in f.fields:
         wrong.append("The text does not say that the piece was made with AI.")
-    if src["notice"] and src["notice"] not in said:
+    silent = f.key == "poll" and bool(src["notice"] or src["ai"])  # a poll has no place for a line of its own: a person decides
+    if src["notice"] and src["notice"] not in said and not silent:
         wrong.append("The required notice is missing.")
     if blocked := [s for s, r in rights.items() if f.platform not in r["uses"]]:
         wrong.append(f"The rights of {len(blocked)} file(s) are not cleared for {f.platform.capitalize()}.")
-    checks.append(CP.check("rules", "fail", *wrong) if wrong else CP.check("rules", "pass", "The notices are there and the rights are cleared."))
+    checks.append(CP.check("rules", "fail", *wrong) if wrong else CP.check("rules", "open", poll_words.NO_ROOM) if silent else CP.check("rules", "pass", "The notices are there and the rights are cleared."))
     stop = ("This version was withdrawn." if n["withdrawn"] else "The piece has a newer version. Make this version again from it."
             if newest and newest["run_id"] != str(n["source_run_id"]) else "A correction is open for this piece." if corrections.open_for(
                 conn, tenant, brand, n["content_id"]) or corrections.open_for(conn, tenant, brand, out.content_id) else None)
     again = None if stop else corrections.look_again(conn, tenant, conn.execute(text("SELECT approval_id FROM approvals WHERE tenant_id = :t AND subject_ref = :s"),
                                                                                  {"t": tenant, "s": subject(n)}).scalar())
-    checks.append(CP.check("delivery", "fail", stop) if stop else CP.check("delivery", "open", again) if again else CP.check("delivery", "pass", f.note or "Nothing is in the way."))
+    old = native_weekly.ended(conn, tenant, brand, n["property_id"], body["week"], said) if body.get("week") and not stop else []
+    checks.append(CP.check("delivery", "fail", stop) if stop else CP.check("delivery", "fail", *old) if old else CP.check("delivery", "open", again) if again else CP.check("delivery", "pass", f.note or "Nothing is in the way."))
     out.checks = checks
     return out
 
@@ -379,9 +406,10 @@ class NativeVersions(PieceStore):
 
         run = self._run(conn, it)
         piece = CP.of_run(conn, it.tid, run) if run else None
-        files = _files(conn, it.tid, it.brand, piece) if piece else {}
+        files = _with_cut(conn, it.tid, it.brand, it.cid, run, _files(conn, it.tid, it.brand, piece)) if piece and run else {}
         link = related_content.next_step(conn, it.tid, it.brand, it.cid)["link"]
         why = self.may(p)
+        week = native_weekly.collect(conn, it.tid, it.brand, it.cid, _language(run), run["property_id"]) if run else None
         out = []
         for i in conn.execute(text("SELECT DISTINCT native_id FROM native_versions WHERE tenant_id = :t AND brand_id = :b AND content_id = :c"),
                               {"t": it.tid, "b": it.brand, "c": it.cid}).scalars().all():
@@ -392,7 +420,8 @@ class NativeVersions(PieceStore):
         offered = []
         for f in FORMATS.values():
             missing = ("This piece is not finished yet." if piece is None else NEEDS["link"] if f.needs == "link" and not link else
-                       NEEDS[f.needs] if f.needs and f.needs != "link" and not files.get(f.needs) else None)
+                       NEEDS["week"] if f.needs == "week" and week is None else
+                       NEEDS[f.needs] if f.needs not in WORDS_ONLY and not files.get(f.needs) else None)
             s, ref = profile(conn, it.tid, it.brand, run["property_id"] if run else None, f.platform, f.key)
             offered.append({"platform": f.platform, "format": f.key, "label": f.label, "available": f.platform in ENABLED and missing is None,
                             "reason": None if f.platform in ENABLED and missing is None else missing or DESCRIPTORS[f.platform].reason,
@@ -473,14 +502,15 @@ class NativeVersions(PieceStore):
         src = words or _source(conn, it.tid, run)
         step = related_content.next_step(conn, it.tid, it.brand, it.cid)
         line = related_content.link_line(step["kind"], step["link"], src["language"])
-        use = _use(f, _files(conn, it.tid, it.brand, piece))
+        use = _use(f, _with_cut(conn, it.tid, it.brand, it.cid, run, _files(conn, it.tid, it.brand, piece)))
         if body is None:
             if f.needs == "link" and not line:
                 raise ContentError(409, "FORMAT_NOT_POSSIBLE", NEEDS["link"])
-            if f.needs and f.needs != "link" and not use["media"]:
-                raise ContentError(409, "FORMAT_NOT_POSSIBLE", NEEDS[f.needs])
-            line = None if f.key == "short" else line  # no clickable link under a Short
-            body = {**adapt(f, src, s, line), "link": step["link"] if line else None, "link_line": line, "files": use, **({"language": words["language"]} if words else {})}
+            week = native_weekly.collect(conn, it.tid, it.brand, it.cid, src["language"], run["property_id"]) if f.needs == "week" else None
+            if f.needs == "week" and week is None or f.needs not in WORDS_ONLY and not use["media"]:
+                raise ContentError(409, "FORMAT_NOT_POSSIBLE", NEEDS[str(f.needs)])
+            line = None if f.key in ("short", native_weekly.FORMAT) else line  # no clickable link under a Short; an overview has its own
+            body = {**adapt(f, src, s, line, week), **({"week": week} if week else {}), "link": step["link"] if line else None, "link_line": line, "files": use, **({"language": words["language"]} if words else {})}
         c = corrections.open_for(conn, it.tid, it.brand, it.cid) or corrections.open_for(conn, it.tid, it.brand, f"nv-{native_id}")
         conn.execute(text(
             "INSERT INTO native_versions (native_id, revision, tenant_id, brand_id, property_id, content_id, content_version, source_run_id,"
