@@ -56,6 +56,18 @@ TOKEN_TABLE = {
 os.environ["BN_PROTO_DEV_TOKENS"] = json.dumps(TOKEN_TABLE)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _refusals_are_not_counted():
+    """Hundreds of tests provoke refusals. Their counts would stand in the way of the migration tests, which refuse to go below
+    0085 while records exist. ``test_m45_access_refusals`` takes this back for itself and proves the counting."""
+    from brain_nexus.core.access_refusals import Refusals
+
+    real = Refusals.record
+    Refusals.record = lambda *a, **k: False
+    yield real
+    Refusals.record = real
+
+
 def principal(actor="actor-a1", roles=("publisher",), tenant=T1, brand=B1, prop=P_STD, human=False) -> Principal:
     return Principal(actor_id=actor, roles=frozenset(roles), scope=Scope(tenant_id=tenant, brand_id=brand,
                                                                          property_id=prop), human=human)
@@ -235,7 +247,7 @@ def downgradable(admin_engine):
         # 0070: every approval of a piece records its passport; 0084: settings of a channel and what a figure means
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))
-        for t in (*RELEASES, *GUARDIAN, *CONTENT, "channel_format_settings", *_GUARDED):
+        for t in (*RELEASES, *GUARDIAN, "access_refusals", *CONTENT, "channel_format_settings", *_GUARDED):
             c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM brain_execution_events WHERE kind = 'step_leased'"))  # 0051 checks every row on the way up
         for t in ("shared_knowledge_items", "client_intelligence_items"):  # 0079 checks every row on the way down

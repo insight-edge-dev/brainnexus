@@ -2621,6 +2621,7 @@ export interface CommandOverviewOut {
   "channels": ChannelNow[];
   "clients": number;
   "days": number;
+  "deciding": Deciding;
   "decisions": WaitingDecision[];
   "decisions_total": number;
   "from": string;
@@ -3077,6 +3078,7 @@ export interface ContentItemDetail {
   "language"?: string | null;
   "links": ContentLinks;
   "live_publishing": "OFF";
+  "may_decide"?: boolean;
   "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
   "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
@@ -3153,6 +3155,7 @@ export interface ContentItemSummary {
   "format_label": string | null;
   "holds": number;
   "language"?: string | null;
+  "may_decide"?: boolean;
   "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
   "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
@@ -4684,6 +4687,15 @@ export interface DataUseIn {
   "approval_ref"?: string | null;
   "kind": "prompt_context" | "analytics_aggregate" | "client_data_to_provider" | "cross_brand_memory";
   "use_id": string;
+}
+
+export interface Deciding {
+  /** the caller's account may decide; never about a piece they made themselves */
+  "may_decide": boolean;
+  /** people of the client's team with one of these roles; null: not told here */
+  "people": number | null;
+  /** the roles that may decide */
+  "roles": string[];
 }
 
 export interface DecisionAdvice {
@@ -12192,6 +12204,7 @@ export interface PropertyList {
 
 export interface PropertyMay {
   "activate": boolean;
+  "confirm_switches": boolean;
   "decide_destination": boolean;
   "edit": boolean;
   "propose_destination": boolean;
@@ -12225,6 +12238,7 @@ export interface PropertyOut {
   "routes": PropertyRoute[];
   "slug": string;
   "status": "draft" | "requested" | "active" | "paused" | "archived";
+  "switch_request": SwitchRequest | null;
   "switches": Record<string, boolean>;
   "updated_at": string;
   "updated_by": string | null;
@@ -12443,6 +12457,7 @@ export interface ProviderErrorList {
 }
 
 export interface ProviderHealth {
+  "models": ServedModel[];
   "runway": ProviderRunway[];
 }
 
@@ -13320,6 +13335,29 @@ export interface ReferencesOut {
   "note"?: string;
   "synthetic"?: boolean;
   "vocabulary": Record<string, string[]>;
+}
+
+export interface RefusedRequest {
+  "actor_id": string;
+  /** empty: the request named no client that exists */
+  "aimed_client": string;
+  "code": string;
+  "first_at": string;
+  "last_at": string;
+  "most_in_a_quarter": number;
+  /** the client this person belongs to */
+  "person_tenant": string;
+  "refused": number;
+  /** the pattern of the address, without any id */
+  "route": string;
+  /** outside: data of others; power: a right this person does not have */
+  "sort": "outside" | "power";
+}
+
+export interface RefusedRequestList {
+  "hours": number;
+  "items": RefusedRequest[];
+  "warn_from": number;
 }
 
 export interface RegistryEntryCreate {
@@ -14817,6 +14855,17 @@ export interface SeoDiagnosticsRunCreate {
   "reference_candidates"?: ReferenceCandidate[];
   "search_console_rows"?: GscRow[];
   "variant"?: "cannibalization" | "sitemap" | "structured_data" | "page_experience" | "image_seo" | "video_seo" | "content_freshness" | "followup_metric_definitions" | null;
+}
+
+export interface ServedModel {
+  "at": string;
+  "ordered": string;
+  "provider_id": string;
+  "request_id": string;
+  /** null: the answer names no model */
+  "served": string | null;
+  "state": "ok" | "warning" | "critical" | "unknown";
+  "tenant_id": string;
 }
 
 export interface ServerRequest {
@@ -16759,6 +16808,19 @@ export interface SweepOut {
   "synthetic"?: boolean;
 }
 
+export interface SwitchDecisionIn {
+  "decision": "confirm" | "return";
+  "expected_version": number;
+  "reason": string;
+}
+
+export interface SwitchRequest {
+  "asked_at": string;
+  "asked_by": string;
+  "functions": ("research" | "content" | "publishing" | "analytics" | "seo" | "website" | "cta")[];
+  "reason": string;
+}
+
 export interface SwitchesIn {
   "expected_version": number;
   "reason": string;
@@ -17831,6 +17893,8 @@ export interface WaitingDecision {
   "client_name": string | null;
   "content_id": string;
   "level": "high" | "normal";
+  /** it waits for an approval and the caller may give it */
+  "may_decide": boolean;
   "since": string | null;
   "status": string;
   "tenant_id": string;

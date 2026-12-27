@@ -47,7 +47,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0084_channel_settings"
+SCHEMA_REVISION = "0085_access_refusals"
 
 
 def run_root(key: str) -> str:
@@ -347,6 +347,19 @@ _PROD_SQL = (
     "                                 ELSE '[]'::jsonb END) s) AS stages"
     " FROM brain_executions WHERE tenant_id = :t AND objective->>'kind' = 'production_run_b9c'"
     " AND (:tests OR NOT (objective ? 'test'))")  # Mission 44: a draft test is not content (only its files are readable)
+#: the same runs with only what the status, its reason and the title are derived from: no files, no cost, no times of the
+#: steps. ``jsonb_to_record`` opens a large stored result once, not once per field
+_BRIEF_SQL = (
+    "SELECT execution_id, brand_id, property_id, actor_id, idempotency_key, status, objective, created_at, updated_at,"
+    " x.run_status, x.waiting_for, jsonb_build_object('approval_id', x.state->'approval_id', 'schedule', x.state->'schedule',"
+    "  'payload_sha256', x.state->'payload_sha256', 'title', x.state->'title', 'selected_topic', x.state->'selected_topic',"
+    "  'channel', x.state->'channel') AS state, NULL AS knowledge_count,"
+    " (SELECT coalesce(jsonb_agg(jsonb_build_object('index', s->'index', 'key', s->'key', 'status', s->'status',"
+    "    'reason', left(s->>'reason', 400))), '[]'::jsonb)"
+    "  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.stages) = 'array' THEN x.stages ELSE '[]'::jsonb END) s) AS stages"
+    " FROM brain_executions CROSS JOIN LATERAL jsonb_to_record(CASE WHEN jsonb_typeof(result) = 'object' THEN result ELSE"
+    "  '{}'::jsonb END) AS x(run_status text, waiting_for jsonb, state jsonb, stages jsonb)"
+    " WHERE tenant_id = :t AND objective->>'kind' = 'production_run_b9c' AND (:tests OR NOT (objective ? 'test'))")
 _AUTO_SQL = (
     "SELECT r.run_id, r.brand_id, r.automation_id, r.automation_version, r.schedule_id, r.account_id, r.trigger,"
     " r.scheduled_for, r.idempotency_key, r.status, r.attempt, r.error_code, r.detail->'result' AS result,"
@@ -466,7 +479,8 @@ class ContentCenter:
             raise ContentError(404, "NOT_FOUND", "brand not found")
         return name, brands
 
-    def _load(self, tid: str, brand: str | None, content_ids: list[str], *, tests: bool = False) -> _Tenant:
+    def _load(self, tid: str, brand: str | None, content_ids: list[str], *, tests: bool = False,
+              runs_sql: str = _PROD_SQL) -> _Tenant:
         """The records the named content items consist of (and no others): only these ids can be read from it."""
         roots = [uuid.UUID(c[3:]) for c in content_ids if c.startswith("ar-")]
         runs = [uuid.UUID(c[3:]) for c in content_ids if c.startswith("pr-")]
@@ -485,7 +499,7 @@ class ContentCenter:
                     auto[str(r["run_id"])] = dict(r)
             # the chain's production runs: linked by result.run_id or by the run's idempotency key
             linked = [u for u in (_uuid((a["result"] or {}).get("run_id")) for a in auto.values()) if u]
-            for r in conn.execute(text(_PROD_SQL + bsql + " AND (execution_id = ANY(:ids) OR"
+            for r in conn.execute(text(runs_sql + bsql + " AND (execution_id = ANY(:ids) OR"
                                        " idempotency_key = ANY(:keys)) ORDER BY created_at DESC"),
                                   {**pargs, "ids": runs + linked, "keys": [AUTOMATION_PREFIX + k for k in auto]}
                                   ).mappings():
@@ -510,7 +524,7 @@ class ContentCenter:
         regen_runs = [u for u in (r["new_run_id"] for r in revisions if r["content_id"] in wanted) if u]
         with self.db.scoped(tid) as conn:
             if regen_runs:
-                for r in conn.execute(text(_PROD_SQL + bsql + " AND execution_id = ANY(:rr)"),
+                for r in conn.execute(text(runs_sql + bsql + " AND execution_id = ANY(:rr)"),
                                       {**pargs, "rr": regen_runs}).mappings():
                     prod[str(r["execution_id"])] = dict(r)
             aids = list({u for u in (_uuid((r["state"] or {}).get("approval_id")) for r in prod.values()) if u})
@@ -556,6 +570,14 @@ class ContentCenter:
         for r in rows:
             r.pop("_found", None)
         return {r["content_id"]: r for r in rows}
+
+    def standing(self, p: Principal, tid: str, content_ids: list[str], *, brand: str | None = None) -> dict[str, dict[str, Any]]:
+        """Where the named items stand and why, by the same rules as ``summaries``, without their files, costs and engines
+        (Mission 45): for a list of many pieces that shows none of those."""
+        d = self._load(tid, brand, content_ids, runs_sql=_BRIEF_SQL)
+        items = self._assemble(d)
+        keep = ("brand_id", "brand_name", "title", "status", "status_reason", "required_action", "updated_at")
+        return {c: {k: s[k] for k in keep} for c in content_ids if c in items for s in [self._summary(p, d, c, items[c])]}
 
     def _mark_outputs(self, tid: str, rows: list[dict[str, Any]]) -> None:
         """Origin and release of every piece and its files (Mission 44, ``media.media_status``), each judged by the
@@ -769,6 +791,7 @@ class ContentCenter:
             "version": len(versions), "versions_count": len(versions),
             "production_run_id": str(cur.prun["execution_id"]) if cur.prun else None,
             "approval_id": str(ap["approval_id"]) if ap else None, "approval_decision": ap["decision"] if ap else None,
+            "may_decide": p is not None and status == "awaiting_approval" and self._no_decision(p, d, cur, facts, ap) is None,
             "scheduled_at": _ts(planned or (intent["scheduled_at"] if intent and intent["state"] == "PREPARED" else None)),
             "publication_progress": progress.leading(pb["progress"] for pb in ctx["pubs"]),
             "published_at": None,
@@ -857,9 +880,11 @@ class ContentCenter:
             brand = brand_id or scope_brand
             with self.db.scoped(tid) as conn:
                 facets["clients"][tid], brands = self._names(conn, tid, brand, strict=strict)
+                complete = not content_index.pending(conn, tid)
             if brand is None or brand in brands:
-                with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
-                    complete = content_index.refresh(self, tid)
+                if not complete:
+                    with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
+                        complete = content_index.refresh(self, tid)
                 yield tid, brand, prop, brands, complete
 
     def _live(self, p: Principal, found: list[tuple[datetime, str, str, str | None]]) -> dict[tuple[str, str], dict[str, Any]]:
@@ -1388,10 +1413,32 @@ class ContentCenter:
                 "real_spend_authorized": bool(state.get("paid") or state.get("script"))}
 
     # ---- actions -----------------------------------------------------------------------------------------------
-    def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]
-                 ) -> dict[str, Any]:
+    @staticmethod
+    def _no_decision(p: Principal, d: _Tenant, cur: _Version, facts: Facts, ap: dict[str, Any] | None) -> str | None:
+        """Why this person cannot decide about this version, or None. One rule for the lists and for the piece's own page."""
         from brain_nexus.core.approval_decision import DECIDER_ROLES, is_workload
 
+        if is_platform_admin(p) or p.scope.tenant_id != d.tid:
+            return ("A platform administrator reads client content; only the client's own team acts on "
+                    "it (separation of duties).")
+        if is_client(p):
+            return "Client viewer accounts are read-only."
+        if not p.roles & DECIDER_ROLES:
+            return "Needs the role Approver or Financial reviewer."
+        if is_workload(p):
+            return "A workload identity can never approve."
+        if ap is None:
+            return "This version has no approval request yet."
+        if facts.taken_over:
+            return f"{facts.taken_over} has taken over this piece; it is decided after it was handed back."
+        if ap["decision"] != "PENDING":
+            return f"The approval is already {ap['decision']}."
+        if p.actor_id in (ap["author_id"], (cur.prun or {}).get("actor_id")):
+            return "Separation of duties: the requester or author of this content cannot decide it."
+        return None
+
+    def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]
+                 ) -> dict[str, Any]:
         def no(reason: str) -> dict[str, Any]:
             return {"allowed": False, "reason": reason}
         yes = {"allowed": True, "reason": None}
@@ -1400,27 +1447,11 @@ class ContentCenter:
         status = summary["status"]
         ap = ctx["approval"]
         outside = is_platform_admin(p) or p.scope.tenant_id != d.tid
-        if outside:
-            decide = regen = no("A platform administrator reads client content; only the client's own team acts on "
-                                "it (separation of duties).")
-        elif is_client(p):
-            decide = regen = no("Client viewer accounts are read-only.")
+        why = self._no_decision(p, d, cur, facts, ap)
+        decide = no(why) if why else yes
+        if outside or is_client(p):
+            regen = decide
         else:
-            requester = (cur.prun or {}).get("actor_id")
-            if not p.roles & DECIDER_ROLES:
-                decide = no("Needs the sandbox_approver or financial_reviewer role.")
-            elif is_workload(p):
-                decide = no("A workload identity can never approve.")
-            elif ap is None:
-                decide = no("This version has no approval request yet.")
-            elif facts.taken_over:
-                decide = no(f"{facts.taken_over} has taken over this piece; it is decided after it was handed back.")
-            elif ap["decision"] != "PENDING":
-                decide = no(f"The approval is already {ap['decision']}.")
-            elif p.actor_id in (ap["author_id"], requester):
-                decide = no("Separation of duties: the requester or author of this content cannot decide it.")
-            else:
-                decide = yes
             if not p.roles & REGEN_ROLES:
                 regen = no("Needs the publisher or brand_editor role (a regeneration plans a calendar entry).")
             elif facts.taken_over:
