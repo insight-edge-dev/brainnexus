@@ -223,6 +223,34 @@ test("WhatsApp: several pictures are listed in the order in which they are poste
   await expect(files.getByRole("listitem").nth(1)).toContainText("picture-2.png");
 });
 
+test("WhatsApp: an update that says nearly the same as an earlier one waits for a person who sees both", async ({ page }) => {
+  const j = job(ID, "HELD", { platform: "whatsapp", account_id: "fx-acc-wa", format: "whatsapp_channel_update", last_code: "SAYS_NEARLY_THE_SAME", progress: WAITING });
+  const alike = {
+    text: "Three simple rules help you to plan your monthly budget.", confirmed: null as unknown,
+    posts: [{ job_id: REL, text: "Three simple rules that help you plan the monthly budget.", went_out_at: T, sure: true, share: 0.9 }],
+  };
+  let status: Record<string, unknown> = { ...STATUS, alike };
+  const log = await openJob(page, j, {}, (c) => {
+    if (c.path === `whatsapp/jobs/${ID}/release`) return { body: status };
+    if (c.method !== "POST" || c.path !== `whatsapp/jobs/${ID}/alike`) return undefined;
+    const said = { ...alike, confirmed: { by: "fx-editor", at: T, reason: "asked for again" } };
+    status = { ...STATUS, alike: said };
+    return { body: said };
+  });
+  const box = page.getByTestId("near-repeat");
+  await expect(box).toHaveAttribute("data-held", "true");
+  await expect(box).toContainText("It waits until a person has looked at both.");
+  await expect(box).toContainText(alike.text);
+  await expect(page.getByTestId("near-repeat-earlier")).toContainText(alike.posts[0].text);
+  await expect(page.getByTestId("near-repeat-go")).toBeDisabled(); // no reason yet
+  await allWidths(page, "near-repeat", "near-repeat");
+  await page.getByTestId("near-repeat-reason").fill("asked for again");
+  await page.getByTestId("near-repeat-go").click();
+  await expect(box).toHaveAttribute("data-held", "false");
+  await expect(box).toContainText("fx-editor looked at both");
+  expect(posts(log.calls, `whatsapp/jobs/${ID}/alike`)[0].body).toEqual({ like: [REL], reason: "asked for again" });
+});
+
 // ---- the words ------------------------------------------------------------------------------------------------------
 test("item page: a test run and its figures never look like a publication", async ({ page }) => {
   const d = approved("HUMAN_PUBLICATION", { publication_progress: TEST_ONLY });

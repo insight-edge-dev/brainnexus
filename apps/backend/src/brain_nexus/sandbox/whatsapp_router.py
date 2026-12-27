@@ -19,6 +19,7 @@ RC4; sandbox, pre-T00). The RC4 manual admin work order stays the default publis
 | POST | ``/whatsapp/jobs/{job_id}/manual-receipt`` | human ``publisher`` (synthetic receipts only; live OFF) |
 | POST | ``/whatsapp/jobs/from-approval`` (Idempotency-Key 8-200) | signed-in ``publisher``: job from an approved piece |
 | GET | ``/whatsapp/jobs/{job_id}/package`` · ``/package/download`` | internal: exact text, file and instructions (Mission 44) |
+| POST | ``/whatsapp/jobs/{job_id}/alike`` | signed-in person who did not plan it: it may go out although it says nearly the same as an earlier post |
 | GET | ``/whatsapp/jobs/{job_id}/release`` | internal: is a manual release possible here, and the last one |
 | POST | ``/whatsapp/jobs/{job_id}/release`` | signed-in ``publisher``; closed by default (PROPOSED ADR-0075) |
 | POST | ``/whatsapp/releases/{release_id}/review`` · ``/go`` | signed-in ``release_reviewer`` · ``release_human`` |
@@ -37,12 +38,13 @@ from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from brain_nexus.publishing import near_repeat
 from brain_nexus.publishing.engine.service import EngineError
 from brain_nexus.publishing.manual_release import ReleaseError
 from brain_nexus.publishing.whatsapp import from_approved
 from brain_nexus.publishing.whatsapp import package as PK
 from brain_nexus.publishing.whatsapp.store import WhatsAppError
-from brain_nexus.sandbox.release_routes import release_routes, zipped
+from brain_nexus.sandbox.release_routes import Alike, AlikeBody, release_routes, zipped
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 from brain_nexus.core.clients import is_platform_admin
 
@@ -268,6 +270,11 @@ def build_whatsapp_router(svc: SandboxService) -> APIRouter:
     @r.get("/jobs/{job_id}/package/download", response_class=Response)
     def package_zip(job_id: str, request: Request, authorization: str | None = Header(default=None)) -> Response:
         return zipped(S(request), svc.principal(authorization), job_id, "whatsapp", PK.archive, call)
+
+    @r.post("/jobs/{job_id}/alike", response_model=Alike)
+    def alike(job_id: str, body: AlikeBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Mission 45 (G46-14): a person looked at both texts."""
+        return call(near_repeat.confirm, S(request).engine, svc.principal(authorization), job_id, like=body.like, reason=body.reason)
 
     release_routes(r, svc, S, call)
     return r

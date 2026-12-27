@@ -13,6 +13,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { youtubeApi } from "../../lib/publishing-client";
 import { releaseApi, whatsappApi, type ReleasePlatform } from "../../lib/whatsapp-client";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
+import { NearRepeat } from "../m45/NearRepeat";
 import { Notice } from "../ui/primitives";
 
 /** What is said differently for each platform. */
@@ -93,6 +94,7 @@ export function ManualRelease({ platform, jobId, version, roles, onDone }: { pla
           <Notice tone="info">{say.closed} {s.reasons.map((x) => x.message).join(" ")}</Notice>
         </div>
       )}
+      {s.alike ? <NearRepeat jobId={jobId} a={s.alike} roles={roles} onDone={reload} /> : null}
       {r ? (
         <>
           <p>
