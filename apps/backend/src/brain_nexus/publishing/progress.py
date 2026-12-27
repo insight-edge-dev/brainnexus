@@ -1,7 +1,8 @@
 """Where a publication job stands, in words a client understands (Mission 45).
 
 A planned time is never called a publication, a test run never either, and a private upload on YouTube says that nobody else
-can see it. Pure: the caller brings the job, the kind of its approval and its newest release; ``of_jobs`` reads the last two.
+can see it. A job for another version than the approved one says so. Pure: the caller brings the job with the version and the
+decision of its approval, the kind of that approval, its newest release and what a correction says; ``of_jobs`` reads them.
 """
 
 from __future__ import annotations
@@ -21,6 +22,11 @@ WORDS: dict[str, tuple[str, str]] = {
     "PUBLISHED_BY_HAND": ("Published by hand", "A person posted it and recorded the link."),
     "UPLOADED_PRIVATE": ("Uploaded by hand, private", "A person uploaded it as a private video. The public cannot see it."),
     "PUBLISHED": ("Published", "The platform confirmed the publication."),
+    "CORRECTING": ("Published, correction open", "It has to be changed or removed on the platform. It may still be visible."),
+    "CORRECTED": ("Published, corrected", "A person changed it on the platform and wrote when they saw it."),
+    "WITHDRAWN": ("Withdrawn", "It was out. A person removed it from the platform and wrote when they saw that it is gone."),
+    "APPROVE_AGAIN": ("Needs a new approval", "The approval of this piece ended. A person has to look at it and approve it again. Nothing is published."),
+    "PLAN_AGAIN": ("Has to be planned again", "The piece was approved again after this was planned. A person plans it again. Nothing is published."),
     "SENDING": ("Being sent", "The result is not known yet."),
     "UNKNOWN": ("Result not known", "It is not known whether this arrived. A person has to look at the channel."),
     "NOT_POSTED": ("Not posted", "A person stopped before posting. Nothing was published."),
@@ -37,6 +43,7 @@ class JobProgress(BaseModel):
     text: str
 
 
+UNSENT = ("PENDING", "FAILED_RETRYABLE", "HELD")
 OPEN = ("REQUESTED", "REVIEWED", "GO", "PLACED")
 
 
@@ -44,13 +51,34 @@ def private(receipt: Any) -> bool:
     return isinstance(receipt, dict) and receipt.get("privacy_status") == "private"
 
 
-def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, now: datetime) -> str:
+def called_back(conn: Connection, tenant: str, jobs: Iterable[tuple[str, Any]]) -> dict[str, str]:
+    """``{job_id: CORRECTING | CORRECTED | WITHDRAWN}`` for (brand, job) pairs that are in the list of a correction. What was seen
+    gone stays withdrawn; otherwise an open point goes before a settled one. Each brand is read under its own claim."""
+    from brain_nexus.core.content_passport import brand_claim
+
+    by: dict[str, list[str]] = {}
+    for brand, j in jobs:
+        by.setdefault(brand, []).append(str(j))
+    out: dict[str, str] = {}
+    for brand, ids in by.items():
+        with brand_claim(conn, brand):
+            for ref, gone, still in conn.execute(text(
+                    "SELECT ref, bool_or(todo = 'take_down' AND state = 'done'), bool_or(state = 'open') FROM content_correction_items"
+                    " WHERE tenant_id = :t AND brand_id = :b AND kind = 'published' AND ref = ANY(:j) AND state IN ('open', 'done')"
+                    " GROUP BY ref"), {"t": tenant, "b": brand, "j": ids}).all():
+                out[ref] = "WITHDRAWN" if gone else "CORRECTING" if still else "CORRECTED"
+    return out
+
+
+def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, now: datetime, back: str | None = None) -> str:
     state, stand_in, r = job["state"], bool(job["synthetic"]), release or {}
     if r.get("state") in ("REQUESTED", "REVIEWED", "GO") and r["expires_at"] <= now:
         r = {}  # ran out: it has to be asked for again
     if state == "PUBLISHED":
         if stand_in or not job.get("platform_ref") or not job.get("receipt"):
             return "TEST_ONLY" if stand_in else "UNKNOWN"
+        if back:
+            return back
         return "UPLOADED_PRIVATE" if private(job["receipt"]) else "PUBLISHED_BY_HAND" if r.get("outcome") == "PUBLISHED" else "PUBLISHED"
     if state == "CANCELLED":
         return "CANCELLED"
@@ -58,6 +86,11 @@ def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, 
         return "NOT_POSTED"
     if state in ("FAILED_TERMINAL", "DENIED"):
         return "FAILED"
+    other = job.get("approved_version") not in (None, job.get("content_version"))  # planned for another version than the approved one
+    if state in UNSENT and (kind == HUMAN or other and kind is None) and job.get("decision") not in (None, "GO"):
+        return "APPROVE_AGAIN"
+    if state in UNSENT and kind == HUMAN and other:
+        return "PLAN_AGAIN"
     if r.get("state") in ("GO", "PLACED"):
         return "RELEASED"
     if kind != HUMAN:  # a rehearsal: whatever it says on the way, it ends at the stand-in
@@ -71,8 +104,9 @@ def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, 
     return "WAITING_FOR_RELEASE"
 
 
-def of(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None = None, now: datetime | None = None) -> dict[str, str]:
-    key = _key(job, kind, release, now or datetime.now(timezone.utc))
+def of(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None = None, now: datetime | None = None,
+       back: str | None = None) -> dict[str, str]:
+    key = _key(job, kind, release, now or datetime.now(timezone.utc), back)
     return {"key": key, "label": WORDS[key][0], "text": WORDS[key][1]}
 
 
@@ -80,19 +114,22 @@ def of_jobs(conn: Connection, tenant: str, job_ids: Iterable[Any], now: datetime
     """``{job_id: {key, label, text}}``. An id of another client is left out."""
     ids = sorted({str(j) for j in job_ids})
     rows = conn.execute(text(
-        "SELECT j.job_id, j.state, j.synthetic, j.platform_ref, j.receipt, j.not_before, a.approver_kind,"
+        "SELECT j.job_id, j.brand_id, j.state, j.synthetic, j.platform_ref, j.receipt, j.not_before, j.content_version,"
+        " a.approver_kind, a.decision, a.content_version AS approved_version,"
         " r.state AS r_state, r.outcome, r.expires_at FROM publication_jobs j"
         " LEFT JOIN approvals a ON a.tenant_id = j.tenant_id AND a.approval_id = j.approval_id"
         " LEFT JOIN LATERAL (SELECT state, outcome, expires_at FROM manual_releases m WHERE m.tenant_id = j.tenant_id"
         "  AND m.job_id = j.job_id ORDER BY m.created_at DESC LIMIT 1) r ON true"
         " WHERE j.tenant_id = :t AND j.job_id = ANY(CAST(:j AS uuid[]))"), {"t": tenant, "j": ids}).mappings().all() if ids else []
+    back = called_back(conn, tenant, [(r["brand_id"], r["job_id"]) for r in rows if r["state"] == "PUBLISHED" and not r["synthetic"]])
     return {str(r["job_id"]): of(dict(r), r["approver_kind"], {"state": r["r_state"], "outcome": r["outcome"], "expires_at": r["expires_at"]}
-                                 if r["r_state"] else None, now) for r in rows}
+                                 if r["r_state"] else None, now, back.get(str(r["job_id"]))) for r in rows}
 
 
 # what the client should see first when a piece has several jobs: what went out, then what is nearest to it
-FIRST = ("PUBLISHED", "PUBLISHED_BY_HAND", "UPLOADED_PRIVATE", "UNKNOWN", "SENDING", "RELEASED", "WAITING_FOR_RELEASE", "PLANNED",
-         "FAILED", "NOT_POSTED", "CANCELLED", "TEST_ONLY")
+FIRST = ("CORRECTING", "PUBLISHED", "PUBLISHED_BY_HAND", "CORRECTED", "UPLOADED_PRIVATE", "UNKNOWN", "SENDING", "RELEASED",
+         "WAITING_FOR_RELEASE", "APPROVE_AGAIN", "PLAN_AGAIN", "PLANNED", "WITHDRAWN", "FAILED",
+         "NOT_POSTED", "CANCELLED", "TEST_ONLY")
 
 
 def leading(found: Iterable[dict[str, str]]) -> dict[str, str] | None:

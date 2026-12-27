@@ -28,7 +28,7 @@ export function libraryBackend(kind: "editor" | "admin" | "viewer" | "reader", c
   };
   const add = (title: string, text: string, by = who, over: Row = {}): Entry => {
     const e: Entry = { entry_id: uid(++n), title, text: [text], history: [], jobs: [], brand_id: null, node_id: null, kind: "file", description: null, tags: [], agents: [], owner: by, trust: "normal", permission_basis: "client_supplied", source_url: null, valid_from: null, valid_until: null, current_version: null, ended: null, created_by: by, ...over };
-    e.history.unshift(version(1, by, `${title}.txt`));
+    e.history.unshift({ ...version(1, by, `${title}.txt`), measured: { pages: 1, ...(text.includes("@") ? { personal: { emails: 1 } } : {}) } });
     job(e, 1, "add", by);
     entries.unshift(e);
     return e;

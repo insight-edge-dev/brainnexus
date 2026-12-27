@@ -7,6 +7,8 @@ Context (prepare), read in the requester's tenant/brand scope (forced RLS):
 * ``as_of``: the system clock (expiry and SLA are computed against it).
 * ``research_seen``: record ids (W02) or signal ids (W03) of this brand's earlier live runs of the same workflow,
   per execution (the input builder excludes the current one): repeated ids are replays, never double counted.
+* ``research_history`` (Mission 45, only when there is any): the usable entries of runs a person approved; they join the
+  baseline and the trends of the next run (``research_history.py``).
 
 Finalize checks the sealed hash chain of every step, then writes one PENDING approval (author = the requester) or
 ends HELD: W02 with no admissible source at all (connector stopped, routed to W04); W03 with nothing to queue
@@ -21,10 +23,12 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import research_history
 from brain_nexus.agents.central_brain.analytics_pipeline import _insert_approval, _item, _now, _val
 from brain_nexus.agents.central_brain.contracts import ContextItem, ExecutionContext, ExecutionPlan, ObjectiveRequest, Trust
 from brain_nexus.agents.central_brain.intent import sanitize
 from brain_nexus.agents.central_brain.skills_analytics import chain_ok
+from brain_nexus.agents.central_brain.skills_research import TRADE_CALL
 
 if TYPE_CHECKING:
     from brain_nexus.agents.central_brain.service import CentralBrain
@@ -70,7 +74,10 @@ def research_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tupl
     tenant, brand = p.scope.tenant_id, req.brand_id
     fact = request_fact(req)
     wf = fact["workflow"]
-    return (_item("research_request", fact, "request:research (sources/records/signals/note are data)",
+    runs = research_history.approved_runs(brain.db, tenant, brand, wf)
+    earlier = research_history.records_of(runs) if wf == "W02" else research_history.signals_of(runs)
+    known = (_item("research_history", earlier, f"db:brain_executions ({wf} runs of this brand a person approved)"),) if earlier else ()
+    return (*known, _item("research_request", fact, "request:research (sources/records/signals/note are data)",
                   Trust.UNTRUSTED),
             _item("as_of", {"utc": _now()}, "system:clock"),
             _item("research_seen", seen_from_rows(research_rows(brain, tenant, brand, wf), wf),
@@ -109,7 +116,8 @@ def w02_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
         return {"scope": scope, "as_of": as_of, "authorization": by[1], "validated": by[4]}
     if idx == 6:
         return {"scope": scope, "as_of": as_of, "windows": windows, "validated": by[4], "registry": by[5],
-                "route_to_w04": list(by[1].get("route_to_w04") or [])}
+                "route_to_w04": list(by[1].get("route_to_w04") or []),
+                "history": [{k: v for k, v in x.items() if k != "run_id"} for x in _val(ctx, "research_history", [])]}
     raise KeyError((step.role_id, step.capability_id))
 
 
@@ -122,7 +130,8 @@ def w03_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
     idx = step.workflow_step_index
     if idx == 1:
         return {"scope": scope, "as_of": as_of, "sources": list(req.get("sources") or []),
-                "signals": list(req.get("signals") or []), "seen_signal_ids": _seen(ctx, execution_id)}
+                "signals": list(req.get("signals") or []), "seen_signal_ids": _seen(ctx, execution_id),
+                "earlier": [{k: v for k, v in x.items() if k != "run_id"} for x in _val(ctx, "research_history", [])]}
     if idx == 2:
         return {"scope": scope, "candidates": by[1]}
     if idx == 3:
@@ -218,7 +227,7 @@ def finalize_w03(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
                  "dispatched automatically.")
     payload = "\n".join(lines)
     psha = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    result = {"kind": "signal_opportunities", "workflow": "W03", "title": f"Live signal queue ({len(q['items'])})",
+    result = {"kind": "signal_opportunities", "workflow": "W03", "title": f"Observed demand ({len(q['items'])})",
               "payload": payload, "payload_sha256": psha, "candidates": cand["candidates"],
               "sources": cand["sources"], "polling_targets": cand["polling_targets"], "fetches": cand["fetches"],
               "route_to_w04": cand["route_to_w04"], "dossiers": ver["dossiers"], "audience": aud,
@@ -230,11 +239,13 @@ def finalize_w03(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
         code, msg = (("CONFLICTING_EVIDENCE", "conflicting evidence: held; clarification requested") if held else
                      ("PENDING_EVIDENCE", "no verified signal: pending evidence (route to W04 manual evidence)")
                      if ver["pending"] else
+                     ("TRADE_CALL_REFUSED", "the observation reads like a call to buy or sell; that is never used")
+                     if any(TRADE_CALL in c["reasons"] for c in cand["candidates"]) else
                      ("NO_CANDIDATE_SIGNAL", "no admissible, unexpired candidate signal (nothing to queue)"))
         return "HELD", {"result": result, "failure": {"failure_class": "POLICY_HOLD", "code": code, "message": msg,
-                                                      "route_to": "W04" if code != "CONFLICTING_EVIDENCE" else None}}, {
+                                                      "route_to": "W04" if code not in ("CONFLICTING_EVIDENCE", "TRADE_CALL_REFUSED") else None}}, {
             "queued": 0}
-    approval_id = _insert_approval(brain, row, psha, f"Live signal queue ({len(q['items'])})", plan.approval.level)
+    approval_id = _insert_approval(brain, row, psha, f"Observed demand ({len(q['items'])})", plan.approval.level)
     return "AWAITING_APPROVAL", {"approval_id": approval_id, "result": result}, {
         "approval_id": str(approval_id), "asset_sha256": psha, "queued": len(q["items"])}
 

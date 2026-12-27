@@ -58,6 +58,7 @@ import { AnalyticsTab, AuditTab, MediaTab, NotificationsTab, TeamTab, useUnreadC
 import { ConnectionsTab } from "../m39/ConnectionsTab";
 import { PublishingTab } from "../m39/PublishingTab";
 import { YouTubeAnalyticsPanel } from "../m39/YouTubeAnalyticsPanel";
+import { LaunchBoard } from "../m45/LaunchBoard";
 import { ActionError, ActionStatus, ConnectedOnly, Pager, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope, type Action, type WorkspaceScope } from "./common";
 
 /** Signed in for a client organization: its own words, and no second copy of what has a page of its own in the menu. */
@@ -89,6 +90,7 @@ const TABS = [
   ["overview", "Overview"],
   ["analytics", "Analytics"],
   ["brand", "Brand settings"],
+  ["properties", "Properties"],
   ["accounts", "Connected accounts"],
   ["connections", "Channel connections"],
   ["publishing", "Publishing history"],
@@ -166,6 +168,7 @@ function Connected({ mode }: { mode: ApiMode }) {
             <div role="tabpanel" id={`ws-panel-${tab}`} aria-labelledby={`ws-tab-${tab}`} className="mt-2">
               {tab === "overview" && (own ? <OwnAccount c={c} /> : <Overview c={c} />)}
               {tab === "brand" && (scope.brandId ? <BrandSettings key={`${scope.tenantId}-${scope.brandId}`} mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
+              {tab === "properties" && <LaunchBoard key={scope.tenantId} mode={mode} scope={scope} />}
               {tab === "accounts" && (scope.brandId ? <Accounts mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "knowledge" && (scope.brandId ? <Knowledge mode={mode} scope={scope} brandId={scope.brandId} /> : <NoBrand />)}
               {tab === "activity" && <Activity mode={mode} scope={scope} />}
@@ -1371,8 +1374,8 @@ function BillingBody({ d }: { d: UsageOut }) {
   return (
     <>
       <section className="grid grid-kpi">
-        <KpiCard testId="billing-allocation" label="Credits per month" icon="spend" value={d.credit_allocation_microcredits === 0 ? "no limit" : microcredits(d.credit_allocation_microcredits)} note="a run over them does not start" />
-        <KpiCard testId="billing-limit" label="Monthly spend limit" icon="shield" value={microcredits(d.spend_limit_microcredits)} />
+        <KpiCard testId="billing-allocation" label="Credits per month" icon="spend" value={d.limits_withheld ? "not shown to you" : d.credit_allocation_microcredits === 0 ? "no limit" : microcredits(d.credit_allocation_microcredits)} note={d.limits_withheld ? "it counts for all brands of your organization" : "a run over them does not start"} />
+        <KpiCard testId="billing-limit" label="Monthly spend limit" icon="shield" value={d.limits_withheld ? "not shown to you" : microcredits(d.spend_limit_microcredits)} />
         <KpiCard testId="billing-reserved" label="Reserved ceilings" icon="layers" value={microcredits(d.reserved_ceiling_microcredits)} note={d.month ? `month ${d.month}` : "current month"} />
         <KpiCard testId="billing-prices" label="Prices" icon="receipt" value={d.prices === "PENDING_OWNER" ? "Pending owner" : "not reported"} note={d.real_spend_authorized ? "money is allowed for real AI content, see Spending approvals" : "no money is allowed for real AI content"} />
       </section>

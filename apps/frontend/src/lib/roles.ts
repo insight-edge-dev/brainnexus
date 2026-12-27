@@ -19,6 +19,8 @@ export const ROLE_REQUIREMENTS = {
   platformPublisher: { anyOf: ["publisher"], what: "This change of a channel" },
   /** sandbox/platforms_router.py: work orders, cancel, imports. */
   platformEditor: { anyOf: ["publisher", "brand_editor"], what: "Preparing a delivery by hand or entering figures" },
+  /** sandbox/research_router.py WRITE_ROLES. */
+  researchEditor: { anyOf: ["publisher", "brand_editor"], what: "Entering figures or observed demand" },
   /** Mission 37 core/clients.py PLATFORM_ADMIN_ROLE (human, operator tenant, tenant-wide). */
   platformAdmin: { anyOf: ["platform_admin"], what: "Managing clients, limits and plans" },
   /** core/clients.py CLIENT_ADMIN_ROLE: client profile and brand changes (platform_admin also allowed). */

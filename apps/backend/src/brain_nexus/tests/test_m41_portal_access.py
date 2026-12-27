@@ -43,6 +43,7 @@ VIEWER_PAGES: dict[str, list[str]] = {
     "/universe": ["/universe?days=7", "/universe?days=7&brand_id=" + BA],
     "/content": ["/content/items?limit=25&offset=0", "/content/overview"],
     "/content/published": ["/content/published"],
+    "/content/corrections": ["/content/corrections?brand_id=" + BA],
     "/workspace": [f"/clients/{T1}", f"/clients/{T1}/usage", f"/clients/{T1}/brands/{BA}", "/accounts",
                    "/automations/runs"],
     "/automations": ["/automations"],

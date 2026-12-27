@@ -26,6 +26,27 @@ the last day. Clicks and results are recorded by hand with proof, or reported by
 once. The Analytics page shows reported, by hand and practice figures apart; no forecast is made. Reports from outside cannot arrive on a server yet:
 the proxy publishes no webhook path, and the source's key must be given to the API alone (`BN_CALLBACK_KEY_…`, `docs/operations/CONFIGURATION.md`).
 
+**Day limits and targets (PROPOSED, Mission 45).** On the calendar page an administrator of the client or a publisher sets, per channel and format,
+how many pieces are wanted a week and how many may go out on one day of the channel. The publish gate keeps the day limit: a practice delivery is held
+(`DAILY_LIMIT_REACHED`), and a work order for a release by hand is refused until another day. A piece counts from the moment a person holds its work
+order, also while its result is unknown; "not posted" frees the place. Practice never uses up a real place. A target only compares; nothing is made
+because of it. The day follows the time zone of the account; without one it is UTC.
+
+**One time, not two.** A piece with a calendar entry has one time: moving the entry moves its open publication, cancelling it cancels both. Once
+people have released a publication for a time, the entry cannot be moved under it. "Planned" and "prepared" are never shown as "published".
+
+**Planning again.** A job belongs to exactly the version people approved. After a cancelled job the piece can be planned again. When the approval of a
+piece ended (its words changed, or a mistake was found), its open job says "Needs a new approval", and after a new approval "Has to be planned
+again": the publisher plans it on the page of the piece, and the old job ends by itself. What was sent, or may have been sent, is never planned again.
+
+**A send that does not come back.** A person marks it as unknown in the Publishing tab. It is never sent again until **another** person has looked at
+the channel and recorded what is there.
+
+**Figures.** YouTube figures are kept in revisions: a later answer replaces the earlier one, an older or repeated one changes nothing. After 72 hours
+they are shown as old. "Not reported" is never a zero. Each video is compared only with videos of the same channel and format over the same number of
+days after its publication, and only if there are enough of them; a difference is a question for a planned comparison, never a cause. What a figure
+counts is recorded under Policy, **Meaning of a figure**, and shown after another person has approved it.
+
 On a server, a job that was typed by hand and has no human publication approval is delivered to the stand-in and gets a receipt marked
 **synthetic**. Such a receipt is no proof of a post. Approved real pieces never go that way; they wait for a release.
 
@@ -147,7 +168,8 @@ To stop everything: set `BN_MANUAL_RELEASE_ENABLED=0` and restart, revoke the op
 ## 7. Tested
 
 Mission 45 added `test_m45_youtube_release.py`, `test_m45_youtube_connect.py`, `test_m45_whatsapp_files.py`, `test_m45_progress.py`,
-`test_m45_client_view.py`, `test_m45_migration_0064.py` and `apps/frontend/e2e/connected-m45-publishing.spec.ts`. The numbers below are older.
+`test_m45_client_view.py`, `test_m45_migration_0064.py`, `test_m45_conversions.py`, `test_m45_unknown_result.py`, `test_m45_piece_performance.py`,
+`test_m45_format_settings.py`, `test_m45_plan_again.py` and `apps/frontend/e2e/connected-m45-publishing.spec.ts`. The numbers below are older.
 
 373 targeted tests passed on 2026-12-26 on the development computer, with stand-ins for Google and WhatsApp. No test reached a real platform.
 Main files in `apps/backend/src/brain_nexus/tests/`: `test_m39_yt_api.py`, `test_m44_youtube_wire.py`, `test_m44_publisher.py`,
