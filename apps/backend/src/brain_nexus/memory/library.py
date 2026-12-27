@@ -28,6 +28,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.core import ai_use
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_client_admin,
                                       require_platform_admin, row)
@@ -64,7 +65,8 @@ BASES = ("own_property", "public_api_terms", "licensed", "client_supplied", "ope
 OPEN = ("uploaded", "queued", "extracting", "checking", "indexing")
 ENTRY = ("e.entry_id, e.tenant_id, e.level, e.brand_id, e.node_id, e.kind, e.title, e.description, e.tags, e.agents, e.owner, e.trust,"
          " e.permission_basis, e.source_url, e.valid_from, e.valid_until, e.status, e.current_version, e.synthetic, e.created_by,"
-         " e.created_at, e.updated_at, e.ended_by, e.ended_at, e.end_reason, e.purpose")
+         " e.created_at, e.updated_at, e.ended_by, e.ended_at, e.end_reason, e.purpose, e.ai_use,"
+         " e.ai_use_by, e.ai_use_at, e.ai_use_note")
 VERSION = ("v.version, v.filename, v.media_type, v.byte_size, v.sha256, v.original IS NOT NULL AS has_original, v.extractor,"
            " v.char_count, v.truncated, v.measured, v.status, v.review_state, v.reviewed_by, v.reviewed_at, v.review_note, v.note,"
            " v.created_by, v.created_at, jsonb_array_length(v.sections) AS section_count")
@@ -293,9 +295,10 @@ class Library:
                     for x in twins if p.scope.brand_id is None or x["brand_id"] in (None, p.scope.brand_id)][:10]
             eid = str(conn.execute(text(
                 "INSERT INTO knowledge_entries (tenant_id, level, brand_id, node_id, kind, title, description, tags, agents, owner,"
-                " trust, permission_basis, source_url, valid_from, valid_until, synthetic, created_by, purpose) VALUES (:t, :l, :b, :n, :k,"
-                " :ti, :de, :tg, :ag, :ow, :tr, :pb, :u, :vf, :vu, :syn, :a, :pu) RETURNING entry_id"),
-                {"t": at.tenant, "l": at.level, "b": f["brand"], "n": f["node"], "k": got["kind"], "ti": f["title"],
+                " trust, permission_basis, source_url, valid_from, valid_until, synthetic, created_by, purpose,"
+                f" {ai_use.COLUMNS}) VALUES (:t, :l, :b, :n, :k,"
+                f" :ti, :de, :tg, :ag, :ow, :tr, :pb, :u, :vf, :vu, :syn, :a, :pu, {ai_use.VALUES}) RETURNING entry_id"),
+                {**ai_use.stated(p, d.get("ai_use"), d.get("ai_use_note")), "t": at.tenant, "l": at.level, "b": f["brand"], "n": f["node"], "k": got["kind"], "ti": f["title"],
                  "de": f["description"], "tg": f["tags"], "ag": f["agents"], "ow": f["owner"], "tr": f["trust"], "pb": f["basis"],
                  "u": got["url"], "vf": f["from"], "vu": f["until"], "syn": bool(d.get("synthetic")), "a": p.actor_id,
                  "pu": d.get("purpose") or "facts"}).scalar_one())
@@ -663,6 +666,9 @@ class Library:
             if request_key and (old := conn.execute(text("SELECT job_id FROM knowledge_feed_jobs WHERE tenant_id=:t AND request_key=:k AND"
                                                          " entry_id=:e"), {"t": at.tenant, "k": request_key, "e": eid}).scalar()) is not None:
                 return self._answer(conn, at, eid, str(old), existed=False)
+            newest = conn.execute(text("SELECT max(version) FROM knowledge_entry_versions WHERE entry_id=:e"), {"e": eid}).scalar()
+            if d.get("after_version") is not None and d["after_version"] != newest:
+                raise ClientError(409, "VERSION_CONFLICT", f"somebody added version {newest} in the meantime; read it first", {"version": newest})
             if (same := conn.execute(text("SELECT version FROM knowledge_entry_versions WHERE entry_id=:e AND sha256=:h AND status IN"
                                           " ('current', 'old', 'review')"), {"e": eid, "h": sha}).scalar()) is not None:
                 raise ClientError(409, "SAME_AS_BEFORE", f"this is exactly version {same}", {"version": same})
@@ -817,11 +823,13 @@ class Library:
         with self.scope(at) as conn:
             n = conn.execute(text("SELECT count(*), coalesce(sum(byte_size), 0) FROM knowledge_entry_versions WHERE entry_id=:e"),
                              {"e": e["entry_id"]}).one()
+            copies = ai_use.copies_of(conn, at.tenant, "entry_id", e["entry_id"]) if at.level == "client" else []
         return {"entry_id": str(e["entry_id"]), "title": e["title"], "versions": n[0], "bytes": int(n[1]), "pieces": len(used),
                 "clients": len({u["tenant_id"] for u in used}), "brands": len({u["brand_id"] for u in used}),
                 "text": ("The files, their text and their search passages are removed for good. The title, the hash and who did what stay in"
                          " the record. " + (f"{len(used)} piece(s) were made with this knowledge; they wait until another person releases them."
-                                            if used else "No piece was made with this knowledge."))}
+                                            if used else "No piece was made with this knowledge.")
+                         + (" What was shared from it with every client is taken back, too." if copies else ""))}
 
     def delete(self, p: Principal, level: str, tenant_id: str | None, entry_id: str, reason: str) -> dict[str, Any]:
         at, _ = self._change(p, level, tenant_id, entry_id)
@@ -849,6 +857,8 @@ class Library:
                                                reason=reason)
                 ledger += got
                 held += n
+            if at.level == "client":
+                ledger += withdrawals.take_back_copies(conn, self.settings, tenant=at.tenant, item_ids=ids)
         withdrawals.publish(self.settings, ledger)
         return {"entry_id": eid, "status": "deleted", "held": held}
 

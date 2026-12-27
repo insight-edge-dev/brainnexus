@@ -20,6 +20,8 @@ import { FormErrors } from "../forms/shared";
 import { ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { EmptyState } from "../ui/primitives";
 import { LdStatus, SyntheticMark, ToneBadge } from "./common";
+import { NO_AI_ANSWER, aiUseBody } from "../../lib/library-client";
+import { AiUseField } from "../m45/AiUse";
 
 function LoadLine({ what, state, retry }: { what: string; state: { status: string; error: { message: string; error_code: string } | null }; retry: () => void }) {
   if (state.status === "error" && state.error)
@@ -315,6 +317,7 @@ function AddClientItem({ nodes, blocked, busy, onAdd }: { nodes: TaxonomyNodeOut
   const [label, setLabel] = useState("");
   const [basis, setBasis] = useState<KnowledgePermissionBasis>("client_supplied");
   const [synthetic, setSynthetic] = useState(true);
+  const [ai, setAi] = useState(NO_AI_ANSWER);
   const errors: string[] = [];
   if (title.trim().length < 1 || title.length > 300) errors.push("Title: 1–300 characters.");
   if (content.trim().length < 1 || content.length > 20000) errors.push("Content: 1–20000 characters.");
@@ -327,7 +330,7 @@ function AddClientItem({ nodes, blocked, busy, onAdd }: { nodes: TaxonomyNodeOut
       onSubmit={(e) => {
         e.preventDefault();
         if (errors.length || blocked) return;
-        onAdd({ title: title.trim(), content: content.trim(), node_id: node || null, source_label: label.trim() || null, permission_basis: basis, synthetic });
+        onAdd({ title: title.trim(), content: content.trim(), node_id: node || null, source_label: label.trim() || null, permission_basis: basis, synthetic, ...aiUseBody(ai) });
       }}
     >
       <div className="form-grid">
@@ -364,6 +367,7 @@ function AddClientItem({ nodes, blocked, busy, onAdd }: { nodes: TaxonomyNodeOut
             ))}
           </select>
         </div>
+        <AiUseField value={ai} onChange={setAi} />
         <label className="check-row span-2">
           <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} data-testid="ci-synthetic" /> Test data (never real evidence)
         </label>

@@ -49,7 +49,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0120_day_digest"
+SCHEMA_REVISION = "0116_ai_use_permission"
 
 
 def run_root(key: str) -> str:

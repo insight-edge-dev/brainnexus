@@ -210,6 +210,14 @@ def drop_m45_conversions(engine) -> None:
         c.execute(text("DELETE FROM registry_entries WHERE registry IN ('callback_source', 'journey')"))
 
 
+def forget_ai_use(c) -> None:
+    """The 0116 downgrade refuses while a person's answer about AI use is recorded; tests of older migrations go below it (``conftest``)."""
+    if c.execute(text("SELECT 1 FROM information_schema.columns WHERE table_name = 'knowledge_sources' AND column_name = 'ai_use'")).scalar():
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in ("research_sources", "research_items", "knowledge_sources", "knowledge_entries", "client_intelligence_items", "shared_knowledge_items"):
+            c.execute(text(f"UPDATE {t} SET ai_use = 'unknown', ai_use_by = NULL, ai_use_at = NULL, ai_use_note = NULL WHERE ai_use <> 'unknown'"))
+
+
 def drop_m44_rows(engine) -> None:
     """The 0050 downgrade refuses while such rows exist, and other files of the same run go below it."""
     drop_m45_conversions(engine)

@@ -405,6 +405,52 @@ export interface Agreement {
   "within_one_point": number;
 }
 
+export interface AiUseDecision {
+  "ai_use": "allowed" | "refused";
+  "decided": number;
+  "sentence": string;
+}
+
+export interface AiUseDecisionIn {
+  "answer": "allowed" | "refused";
+  "items": AiUseRef[];
+  "note": string;
+}
+
+export interface AiUseOverview {
+  "counts": Record<string, number>;
+  "items": AiUseSource[];
+  "level": "shared" | "client";
+  "not_shown": number;
+  "sentence": string;
+  "state": "unknown" | "allowed" | "refused";
+  "tenant_id": string;
+}
+
+export interface AiUseRef {
+  "brand_id"?: string | null;
+  "id": string;
+  "kind": "source" | "entry" | "note" | "research_source" | "research_item";
+}
+
+export interface AiUseSource {
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
+  "brand_id"?: string | null;
+  "created_at"?: string | null;
+  "created_by"?: string | null;
+  "id": string;
+  "kind": "source" | "entry" | "note" | "research_source" | "research_item";
+  "may_decide": boolean;
+  "name": string;
+  "permission_basis"?: string | null;
+  "sentence": string;
+  "texts": number;
+  "url"?: string | null;
+}
+
 export interface Alike {
   "confirmed": AlikeWord | null;
   "posts": EarlierPost[];
@@ -2194,6 +2240,7 @@ export interface CatalogWallet {
 }
 
 export interface CenterDocuments {
+  "ai_undecided": number;
   "archived": number;
   "changed_at": string | null;
   "expired": number;
@@ -2627,6 +2674,8 @@ export interface ClientIntelItem {
 }
 
 export interface ClientIntelItemIn {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "content": string;
   "expires_at"?: string | null;
   "external_ref"?: string | null;
@@ -8583,6 +8632,8 @@ export interface KnowledgeSourceChange {
 }
 
 export interface KnowledgeSourceIn {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "attribution_required"?: boolean;
   "attribution_text"?: string | null;
   "backfill_days"?: number;
@@ -8617,6 +8668,10 @@ export interface KnowledgeSourceList {
 }
 
 export interface KnowledgeSourceOut {
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "backfill_days": number;
   "collector": string;
   "collector_enabled": boolean;
@@ -9144,6 +9199,10 @@ export interface LibraryEntries {
 
 export interface LibraryEntry {
   "agents": string[];
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "brand_id"?: string | null;
   "created_at"?: string | null;
   "created_by": string;
@@ -9177,6 +9236,10 @@ export interface LibraryEntry {
 
 export interface LibraryEntryDetail {
   "agents": string[];
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "brand_id"?: string | null;
   "created_at"?: string | null;
   "created_by": string;
@@ -9258,6 +9321,8 @@ export interface LibraryFed {
 
 export interface LibraryFeedIn {
   "agents"?: string[] | null;
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "batch_id"?: string | null;
   "brand_id"?: string | null;
   "content_base64"?: string | null;
@@ -9550,6 +9615,8 @@ export interface LibraryVersion {
 }
 
 export interface LibraryVersionIn {
+  /** the newest version the person saw; refused when there is a newer one */
+  "after_version"?: number | null;
   "content_base64"?: string | null;
   "description"?: string | null;
   "filename"?: string | null;
@@ -9933,6 +10000,7 @@ export interface ManualEntry {
 
 export interface ManualEvidenceCreate {
   "access_reason": "connector_missing" | "quota_exhausted" | "access_denied" | "data_delayed" | "restricted";
+  "ai_permission"?: "unknown" | "allowed" | "refused";
   "brand_id": string;
   "channel_id": string;
   "collector_role": "account_owner" | "brand_editor" | "analyst";
@@ -16697,6 +16765,8 @@ export interface ResearchInputIn {
 }
 
 export interface ResearchItemCreate {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "competitor_id"?: string | null;
   "content"?: string | null;
   "extracted_data"?: Record<string, unknown>;
@@ -18542,6 +18612,8 @@ export interface SourceBulkResult {
 }
 
 export interface SourceCreate {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "backfill_days"?: number;
   "collector"?: "fixture" | "manual" | "rss" | "youtube_api" | "website_fetch" | null;
   "competitor_ids"?: string[];

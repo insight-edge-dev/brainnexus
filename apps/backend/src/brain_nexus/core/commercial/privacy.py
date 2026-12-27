@@ -5,6 +5,8 @@ Export      the client's administrator gets one file (ZIP) at once: what the cli
             what a supplier costs and the inner working of the application are never in it. Every file is named with the state of its
             licence, also one that is not in the ZIP. What the client gave and what was made for it is handed out in every state; material
             of somebody else (``third_party``) only with a cleared licence, because handing it on would be a use of its own.
+            The client's library and every collected text go the same way (``core.handing_on``): each is named with its source, its
+            licence and the answer to "May AI read it?"; what the platform or another client keeps in its library is not the client's.
 Deletion    asked for by the client's administrator, approved by another person (a platform administrator), carried out after
             a waiting period, never while a legal hold exists. ``privacy_rules`` says for every table whether it is erased or why
             it stays. The database function checks all of this again. The result is counted afterwards and kept as proof.
@@ -34,8 +36,10 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, _json, claim, operator_tenant, require_platform_admin, row
 from brain_nexus.core.commercial import invoices, subscriptions
 from brain_nexus.core.commercial.common import audit_both, client_of, known_client, now_utc, sees_documents, words
+from brain_nexus.core.handing_on import OWN, why_not
 from brain_nexus.core.notifications import notify
 from brain_nexus.core.separation import is_same_person
+from brain_nexus.core.taxonomy import node_index, path_label
 from brain_nexus.media import rights_records
 
 MIN_WAIT_DAYS, MAX_WAIT_DAYS = 7, 90
@@ -60,12 +64,18 @@ EXPORTS: dict[str, tuple[str, str]] = {
     "pronunciations": ("voice_pronunciations", "brand_id, language, written, spoken, created_at, retired_at"),
     "memory": ("memory_items", "item_id, brand_id, kind, title, content, tags, status, created_at"),
     "memory_texts": ("memory_chunks", "chunk_id, brand_id, content, source_kind, source_ref, approval_state, tags, created_at"),
-    "knowledge": ("client_intelligence_items", "item_id, title, content, source_label, permission_basis, published_at, collected_at, review_state,"
-                                               " status, created_at"),
-    "knowledge_sources": ("knowledge_sources", "source_id, name, source_type, url, permission_basis, status, created_at"),
+    "knowledge": ("client_intelligence_items", "item_id, entry_id, entry_version, source_id, external_ref, title, content, source_label, permission_basis, ai_use, ai_use_at, published_at, collected_at, review_state,"
+                                               " status, created_at, coalesce(expires_at <= now(), false) OR status = 'revoked' AS over"),
+    "library": ("knowledge_entries", "entry_id, brand_id, node_id, kind, purpose, title, description, tags, owner, trust, permission_basis, source_url, valid_from,"
+                                     " valid_until, status, current_version, synthetic, ai_use, ai_use_by, ai_use_at, ai_use_note, created_at, updated_at, ended_at,"
+                                     " end_reason, coalesce(valid_until <= now(), false) AS over"),
+    "library_versions": ("knowledge_entry_versions", "entry_id, brand_id, version, filename, media_type, byte_size, sha256, truncated, status, review_state, reviewed_at,"
+                                                     " review_note, note, created_at, jsonb_path_query_array(sections, '$[*].item_id') AS passages,"
+                                                     " original IS NOT NULL AS original_kept"),
+    "knowledge_sources": ("knowledge_sources", "source_id, name, source_type, url, permission_basis, ai_use, ai_use_at, status, created_at"),
     "knowledge_documents": ("knowledge_documents", "document_id, filename, media_type, byte_size, sha256, created_at"),
-    "research_sources": ("research_sources", "source_id, brand_id, source_type, name, url, status, created_at"),
-    "research": ("research_items", "item_id, brand_id, item_type, title, content, url, published_at, tags, created_at"),
+    "research_sources": ("research_sources", "source_id, brand_id, source_type, name, url, permission_basis, ai_use, ai_use_at, status, created_at"),
+    "research": ("research_items", "item_id, brand_id, source_id, item_type, title, content, url, ai_use, ai_use_at, published_at, tags, created_at"),
     "competitors": ("competitors", "competitor_id, brand_id, name, display_name, description, category, website_url, tags, created_at"),
     "briefs": ("intelligence_briefs", "brief_id, brand_id, title, summary, sections, status, created_at"),
     "trends": ("trend_signals", "signal_id, brand_id, title, description, status, created_at"),
@@ -77,6 +87,8 @@ EXPORTS: dict[str, tuple[str, str]] = {
     "notifications": ("client_notifications", "brand_id, severity, title, detail, created_at"),
     "credits": ("credit_ledger_entries", "kind, available_delta, reserved_delta, consumed_delta, reason, created_at"),
 }
+NO_ORIGINAL = "no original is kept: it was read from an address, refused or deleted"
+JOINED = ("knowledge", "library", "library_versions", "memory_texts", "research", "research_sources", "knowledge_sources")  # texts before their sources
 _PRIVATE = re.compile(r"token|secret|credential|password|cookie|api_?key|embedding|cost|microcredit|spend|estimate|budget|provider|"
                       r"model_id|prompt|storage_key|signed_url", re.I)
 NOT_REACHED = ("Backups made before: they end with their own retention period. After a backup is restored, this deletion must be carried out"
@@ -95,6 +107,11 @@ def _clean(v: Any) -> Any:
     if isinstance(v, dict):
         return {k: _clean(x) for k, x in v.items() if not _PRIVATE.search(str(k))}
     return [_clean(x) for x in v] if isinstance(v, list) else v
+
+
+def _room(files: dict[str, Any]) -> int:
+    """What still fits into one export: pictures, films and the files of the library share it."""
+    return MAX_FILES_BYTES - sum(f["bytes"] for name, f in files.items() if name.startswith("files/"))
 
 
 def _tree(root: str | Path | None, *parts: str) -> Path | None:
@@ -171,9 +188,15 @@ class Privacy:
                 z.writestr(name, data)
                 files[name] = {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
 
+            def read(name: str) -> list[dict[str, Any]]:
+                return [_clean(row(r)) for r in self._rows(t, brands, *EXPORTS[name])]
+
             media: list[dict[str, Any]] = []
-            for name, (table, what) in EXPORTS.items():
-                rows = [_clean(row(r)) for r in self._rows(t, brands, table, what)]
+            joined = {name: read(name) for name in JOINED}
+            unread = self._library(z, t, joined, files, with_files=with_files)
+            unread_texts = self._texts(joined)
+            for name in EXPORTS:
+                rows = joined.pop(name) if name in joined else read(name)
                 if name == "content_texts":
                     rows = [r for r in rows if r["title"] or r["script"] or r["package"]]
                 if name == "media":
@@ -201,8 +224,8 @@ class Privacy:
             unclear = [{k: x[k] for k in ("asset_id", "file", "label", "source", "license_status", "licence_today", "why_not_included")}
                        for x in media if not x["licence_today"]["cleared"]]
             manifest = {"client": t, "made_at": now_utc().isoformat(), "rows": counts, "files": files, "media_not_included": left_out,
-                        "files_without_a_cleared_licence": unclear,
-                        "never_included": "keys and secrets, what a supplier costs, how the application works inside, other clients"}
+                        "files_without_a_cleared_licence": unclear, "library_not_included": unread, "texts_not_included": unread_texts,
+                        "never_included": "keys and secrets, what a supplier costs, how the application works inside, other clients, the platform's own library"}
             z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=1))
         out.seek(0)
         h = hashlib.sha256()
@@ -210,7 +233,8 @@ class Privacy:
             h.update(part)
         size = out.tell()
         out.seek(0)
-        proof = {"sha256": h.hexdigest(), "bytes": size, "rows": counts, "files": len(files), "media_not_included": left_out["files"]}
+        proof = {"sha256": h.hexdigest(), "bytes": size, "rows": counts, "files": len(files), "media_not_included": left_out["files"],
+                 "library_not_included": len(unread), "texts_not_included": len(unread_texts)}
         with self.db.scoped(t) as conn:
             rid = conn.execute(text(
                 "INSERT INTO privacy_requests (tenant_id, kind, state, reason, requested_by, result, done_by, done_at) VALUES (:t, 'EXPORT', 'done',"
@@ -219,11 +243,92 @@ class Privacy:
             audit_both(conn, self.settings, t, p.actor_id, "privacy.exported", f"privacy:{rid}", {k: proof[k] for k in ("sha256", "bytes", "files")})
         return out, proof
 
+    def _library(self, z: zipfile.ZipFile, tenant: str, data: dict[str, list[dict[str, Any]]], files: dict[str, Any], *, with_files: bool) -> list[dict[str, Any]]:
+        """Joins entries, versions, passages and original files; returns the versions whose words or file are not handed out, with the reason."""
+        with self.db.scoped(tenant) as conn:
+            index = node_index(conn)
+            changed = {r.entry: r.at for r in conn.execute(text(  # when the licence of an entry was changed last
+                "SELECT event->'detail'->>'entry_id' AS entry, max(created_at) AS at FROM audit_log WHERE tenant_id=:t AND"
+                " event->'envelope'->>'event_type' = 'client.knowledge.entry_edited' AND event->'detail'->'changed' @> CAST(:c AS jsonb) GROUP BY 1"),
+                {"t": tenant, "c": '["permission_basis"]'})}
+        entries = {e["entry_id"]: e for e in data["library"]}
+        for e in entries.values():
+            node, e["over"] = e.pop("node_id"), bool(e["over"])
+            e["subject"] = path_label(index, node) if node in index else None
+        handed: set[str] = set()
+        out: list[dict[str, Any]] = []
+        data["library_versions"] = sorted((v for v in data["library_versions"] if v["entry_id"] in entries), key=lambda v: (v["entry_id"], v["version"]))
+        for v in data["library_versions"]:
+            e, kept, at = entries[v["entry_id"]], v.pop("original_kept"), v["reviewed_at"]
+            why = why_not(e["permission_basis"], approved=v["review_state"] == "approved", over=e["over"],
+                          changed=bool(at and v["entry_id"] in changed and changed[v["entry_id"]] >= datetime.fromisoformat(at)))
+            v |= {"file": None, "why_not_included": why}
+            if why is None:
+                handed |= set(v["passages"])
+                v["why_not_included"] = self._library_file(z, tenant, v, files, with_files=with_files) if kept else NO_ORIGINAL
+            if v["file"] is None and (why or with_files):
+                out.append({"entry_id": v["entry_id"], "version": v["version"], "title": e["title"], "permission_basis": e["permission_basis"],
+                            "words_included": why is None, "why": v["why_not_included"]})
+        for k in data["knowledge"]:  # the passages of a version follow it; a later approved version may hold the same passage
+            if k["entry_id"] and k["item_id"] not in handed and entries.get(k["entry_id"], {}).get("permission_basis") not in OWN:
+                k |= {"content": None, "why_not_included": "see the version of this entry in library_versions.json"}
+        for e in entries.values():
+            e.pop("over")
+        return out
+
+    @staticmethod
+    def _texts(data: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+        """Takes the words out of collected texts that may not be handed on, and names them with their source and the reason."""
+        sources = {s["source_id"]: s for name in ("knowledge_sources", "research_sources") for s in data[name]}
+        out: list[dict[str, Any]] = []
+
+        def hold(name: str, key: str, x: dict[str, Any], why: str | None, *, title: str | None, basis: str | None, address: str | None, source: str | None) -> None:
+            if why:
+                x |= {"content": None, "why_not_included": why}
+                out.append({"file": f"data/{name}.json", "id": x[key], "title": title, "source": source, "address": address, "permission_basis": basis, "why": why})
+
+        for k in data["knowledge"]:
+            over, s = k.pop("over"), sources.get(k["source_id"]) or {}
+            if not k["entry_id"]:
+                hold("knowledge", "item_id", k, why_not(k["permission_basis"], approved=k["review_state"] == "approved", over=over), title=k["title"],
+                     basis=k["permission_basis"], address=k["external_ref"] or s.get("url"), source=k["source_label"])
+        research: dict[str, tuple[str | None, dict[str, Any]]] = {}
+        for x in data["research"]:
+            s = sources.get(x["source_id"]) or {}
+            own_words = not x["source_id"] and not x["url"]  # typed by a person of the client, from nowhere else
+            why = None if own_words else why_not(s.get("permission_basis"))
+            named = {"title": x["title"], "basis": s.get("permission_basis"), "address": x["url"] or s.get("url"), "source": s.get("name")}
+            research[f"research_item:{x['item_id']}"] = why, named
+            hold("research", "item_id", x, why, **named)
+        unknown = why_not(None), {"title": None, "basis": None, "address": None, "source": None}
+        for m in data["memory_texts"]:
+            if m["source_kind"] == "research":  # taken from a research text, with its words
+                why, named = research.get(m["source_ref"], unknown)
+                hold("memory_texts", "chunk_id", m, why, **named)
+        return out
+
+    def _library_file(self, z: zipfile.ZipFile, tenant: str, v: dict[str, Any], files: dict[str, Any], *, with_files: bool) -> str | None:
+        """Puts the original of one version into the ZIP; the answer is why not."""
+        if not with_files:
+            return "files were not asked for"
+        if int(v["byte_size"]) > _room(files):
+            return "over the size of one export"
+        with self.db.scoped(tenant, v["brand_id"]) as conn:
+            original = conn.execute(text("SELECT original FROM knowledge_entry_versions WHERE tenant_id=:t AND entry_id=CAST(:e AS uuid) AND version=:v"),
+                                    {"t": tenant, "e": v["entry_id"], "v": v["version"]}).scalar()
+        if original is None:  # deleted while this file was made
+            return NO_ORIGINAL
+        end = re.fullmatch(r".*\.([A-Za-z0-9]{1,8})", v["filename"] or "")
+        v["file"] = f"files/library/{v['entry_id']}/version-{v['version']}.{end[1].lower() if end else 'txt'}"
+        z.writestr(v["file"], bytes(original))
+        files[v["file"]] = {"sha256": hashlib.sha256(original).hexdigest(), "bytes": len(original)}
+        return None
+
     @staticmethod
     def _media_files(z: zipfile.ZipFile, tenant: str, media: list[dict[str, Any]], files: dict[str, Any]) -> dict[str, Any]:
         from brain_nexus.media.store import AssetNotFound, LocalAssetStore, MediaStoreError
 
-        root, missing, too_much, held, room = os.environ.get(STORE_ENV), 0, 0, 0, MAX_FILES_BYTES
+        root, missing, too_much, held, room = os.environ.get(STORE_ENV), 0, 0, 0, _room(files)
         store = LocalAssetStore(root) if root else None
         for m in media:
             m |= {"file": None, "why_not_included": None}

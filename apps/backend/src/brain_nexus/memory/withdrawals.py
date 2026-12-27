@@ -16,6 +16,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.core import ai_use
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import (
     ClientError,
@@ -65,6 +66,22 @@ def hold_item(conn: Connection, settings: Any, *, level: str, item_id: str, tena
             held += n
     claim(conn, tenant, platform=level == "shared")
     return entries, held
+
+
+def take_back_copies(conn: Connection, settings: Any, *, tenant: str, item_ids: Iterable[str]) -> list[dict[str, Any]]:
+    """A client withdrew or deleted texts it had shared: their anonymised copies end for every client, with the pieces made from them. Other
+    clients read these records, so they name neither the client nor its person or reason. Returns the ledger entries."""
+    entries: list[dict[str, Any]] = []
+    op, why = operator_tenant(), "the client that shared this text took it back"
+    for copy in [x for i in item_ids for x in ai_use.copies_of(conn, tenant, "item_id", i)]:
+        claim(conn, op, platform=True)
+        if conn.execute(text("UPDATE shared_knowledge_items SET status = 'revoked', revoked_by = :a, revoked_at = now(), revoke_reason = :r WHERE"
+                             " item_id = :i AND status <> 'revoked' RETURNING item_id"), {"a": ai_use.CLIENT_SAID, "r": why, "i": copy}).first():
+            audit_event(conn, settings, tenant=op, actor=ai_use.CLIENT_SAID, event_type="platform.knowledge.shared_revoked", ref=copy,
+                        detail={"item_id": copy, "reason": why})
+            entries += hold_item(conn, settings, level="shared", item_id=copy, tenant=op, actor_id=ai_use.CLIENT_SAID, reason=why)[0]
+        claim(conn, tenant)
+    return entries
 
 
 def hold_grant(conn: Connection, settings: Any, *, tenant: str, brand: str, grant_id: str, actor_id: str,
@@ -182,4 +199,4 @@ def not_a_doubt(db: Any, p: Principal, brand_id: str, tombstone_id: Any) -> None
             raise ClientError(409, "ANSWER_THE_CLAIM", "somebody doubts this claim; answer it on the page of the claims")
 
 
-__all__ = ["EVENTS", "hold_grant", "hold_item", "listing", "not_a_doubt", "publish", "restore_item"]
+__all__ = ["EVENTS", "hold_grant", "hold_item", "listing", "not_a_doubt", "publish", "restore_item", "take_back_copies"]

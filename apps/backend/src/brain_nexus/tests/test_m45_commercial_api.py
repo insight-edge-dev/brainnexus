@@ -571,11 +571,16 @@ def test_every_file_of_the_export_is_named_with_its_licence(c, world, admin_engi
             assert "3 of somebody else without a cleared licence" in manifest["media_not_included"]["why"]
 
 
-def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothing(c, world, admin_engine):
+def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothing(c, world, admin_engine, monkeypatch):
+    monkeypatch.setenv("BN_TEMPORAL_DISPATCH", "queue")  # the text stays waiting; nobody works on it while it is erased
+    library = ("knowledge_entries", "knowledge_entry_versions", "knowledge_feed_jobs", "client_intelligence_items")
+    for cid in (A, B):
+        ok(c.post(f"/sandbox/v1/clients/{cid}/library", headers=H(f"{cid}:admin"), json={"text": f"The library of {cid}.", "title": "Kept", "ai_use": "allowed"}), 202)
+
     def left(cid: str) -> dict[str, int]:
         with admin_engine.connect() as conn:
             return {t: conn.execute(text(f"SELECT count(*) FROM {t} WHERE tenant_id=:t"), {"t": cid}).scalar_one()
-                    for t in ("automations", "memory_items", "brain_executions", "content_index", "social_accounts", "audit_log", "credit_ledger_entries")}
+                    for t in ("automations", "memory_items", "brain_executions", "content_index", "social_accounts", "audit_log", "credit_ledger_entries", *library)}
 
     def mine(cid: str) -> dict:
         return next(x for x in ok(c.get(f"{X}/client-data", headers=H("padmin")))["items"] if x["tenant_id"] == cid)
@@ -607,13 +612,14 @@ def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothin
     ok(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json={**NAMED, "lifts": mine(A)["holds"][0]["entry_id"]}), 201)
     no(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": B}), 422, "CONFIRMATION_DIFFERS")
     before = left(A)
-    assert before["automations"] and before["memory_items"] and before["brain_executions"]
+    assert before["automations"] and before["memory_items"] and before["brain_executions"] and before["knowledge_entries"] and before["knowledge_entry_versions"]
     pv = ok(c.get(url, headers=H("padmin")))
     assert pv["problems"] == [] and pv["rows"] > 0 and pv["undecided"] == {}
     ok(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}))
     done = next(r for r in mine(A)["requests"] if r["request_id"] == rid)
     assert done["state"] == "done" and done["result"]["rows_erased"] > 0 and done["result"]["not_reached"]
     after = left(A)
+    assert not any(after[t] for t in library), after  # the client's own library goes with all versions and files
     assert after["memory_items"] == 0 and after["content_index"] == 0 and after["audit_log"] >= before["audit_log"], after
     assert after["credit_ledger_entries"] == before["credit_ledger_entries"]  # the books stay, as the rules say
     assert {t: n for t, n in left(B).items() if t != "audit_log"} == {t: n for t, n in other.items() if t != "audit_log"}
