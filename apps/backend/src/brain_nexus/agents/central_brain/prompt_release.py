@@ -28,6 +28,7 @@ from brain_nexus.agents.central_brain.skills_prompt import (
     UNTRUSTED_CHANNEL,
     RegisteredPrompt,
     _hits,
+    is_earlier_clause,
     lines,
     registered_prompt,
 )
@@ -72,7 +73,7 @@ def additions(baseline: RegisteredPrompt, active: RegisteredPrompt) -> str:
     out = []
     for k in ("policy", *EDITABLE_SECTIONS):
         old = set(lines(baseline.sections.get(k, "")))
-        new = [x for x in lines(active.sections.get(k, "")) if x not in old]
+        new = [x for x in lines(active.sections.get(k, "")) if x not in old and not is_earlier_clause(x)]
         if new:
             out.append(f"{NAMES[k]}:\n" + "\n".join(new))
     return "\n\n".join(out)

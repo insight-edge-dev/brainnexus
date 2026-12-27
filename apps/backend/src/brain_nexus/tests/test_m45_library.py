@@ -426,11 +426,14 @@ def test_deleting_shows_the_consequence_takes_the_text_out_and_stops_the_pieces(
                                                                  channel_id=f"{ONE}-whatsapp-1"), f"idem-{uuid.uuid4()}", f"corr-{uuid.uuid4()}")
     assert v["status"] == "AWAITING_APPROVAL", v["failure"]
     e = _ok(c.get(f"{LA}/{eid}", headers=W.h(f"{A}:admin1")))
-    assert [u["execution_id"] for u in e["used_by"]] == [v["execution_id"]]
+    assert [u["execution_id"] for u in e["used_by"]] == [v["execution_id"]] and e["used_by"][0]["title"] == OBJ.removeprefix("Topic: ").split("\n")[0][:200]
+    job = lambda: next(j for j in _ok(c.get(f"{LA}/jobs", headers=W.h(f"{A}:admin1")))["jobs"] if j["entry_id"] == eid)  # noqa: E731
+    assert job()["stage"] == "ready" and job()["entry_deleted"] is False
     cons = _ok(c.get(f"{LA}/{eid}/consequence", headers=W.h(f"{A}:admin1")))
     assert (cons["pieces"], cons["versions"]) == (1, 1) and "wait until another person" in cons["text"]
     _err(c.post(f"{LA}/{eid}/delete", headers=W.h(f"{TWO}:editor"), json={"reason": "not mine"}), 404, "NOT_FOUND")
     out = _ok(c.post(f"{LA}/{eid}/delete", headers=W.h(f"{A}:admin1"), json={"reason": "the author asked for it"}))
+    assert job()["entry_deleted"] is True  # the list of what was handed over says it too
     assert out["held"] >= 2 and revocation.approval_block_db(db, A, ONE, v["approval_id"]) == "DERIVED_FROM_REVOKED"
     assert "LINDENHOF" not in str(_find(db, settings, "LINDENHOF sourdough")["items"])
     with db.scoped(A) as conn:

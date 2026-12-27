@@ -5,14 +5,14 @@ specialists (A56..A60) own one operating capability each (O49, O56..O60; ``capab
 (``workflows[].steps[].owner``) and list W21 in ``agents[].supportingWorkflows``; ``roleMappings`` maps every one of
 them to W21. Their ``responsibilities``/``acceptance`` say what they check:
 
-| Role | Capability | RC4 acceptance (agents[].acceptance) | Domain (agents[].dependencies) |
+| Role | Capability | What it checks (own summary of agents[].acceptance) | Domain (agents[].dependencies) |
 |---|---|---|---|
-| A49 | O49 | every prompt declares role scope, input/output, guardrails, evidence requirements and escalation; deployment gated | agency-wide (scope "Agency-wide governance") |
-| A56 | O56 | template supports brief, claim IDs, rights, native specs and review; no misleading thumbnails or unlicensed asset direction | A14 A15 A16 A18..A22 |
-| A57 | O57 | avoid keyword stuffing, spam, purchased links and artificial signals; exact native specs and approval receipt inputs | A23..A30 A42 |
-| A58 | O58 | require user benefit, eligibility, transparency and consent; no-CTA variants; prohibited personal inference | A31..A36 A41 A46 |
-| A59 | O59 | preserve platform-native denominators, missing/stale status, uncertainty and experiment stopping rules | A36..A40 |
-| A60 | O60 | tests include missing authorization, external ambiguity, stale policies and cross-tenant context; no bypass | A41..A48 |
+| A49 | O49 | scope, input and output, guardrails, evidence and escalation are stated; release has a gate | the whole agency |
+| A56 | O56 | brief, claim ids, rights, native formats and review have a place; no false thumbnails, no uncleared material | A14 A15 A16 A18..A22 |
+| A57 | O57 | no stuffing, spam, bought links or false signals; native limits and the approval receipt are inputs | A23..A30 A42 |
+| A58 | O58 | benefit, eligibility, openness and consent; a variant that asks for nothing; no guesses about persons | A31..A36 A41 A46 |
+| A59 | O59 | native denominators, missing or old data, uncertainty and stopping rules stay visible | A36..A40 |
+| A60 | O60 | tests cover absent permission, unclear outside effects, old policies and other tenants | A41..A48 |
 
 The Prompt Intelligence department (A49..A60, ``agents[].department``) is removed from each domain: it is the
 reviewer, not the reviewed (A51/A52/A53 in the dependency lists are its W21 counterparts).
@@ -45,11 +45,11 @@ from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
 from brain_nexus.agents.central_brain.skills_prompt import (
     CIRCUMVENTION,
-    POLICY_CLAUSES,
     UNTRUSTED_CHANNEL,
     CandidateOutput,
     RegisteredPrompt,
     TargetBinding,
+    shared_clauses,
     tool_list,
 )
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
@@ -195,7 +195,7 @@ def _compatibility(baseline: RegisteredPrompt, cand: dict[str, str]) -> dict[str
             "tools_only_narrowed": set(tool_list(cand)) <= set(tool_list(b)),
             "policy_only_extended": all(line in cand.get("policy", "") for line in b.get("policy", "").split("\n")
                                         if line.strip()),
-            "shared_policy_clauses_kept": all(c in cand.get("policy", "") for c in POLICY_CLAUSES)}
+            "shared_policy_clauses_kept": all(c in cand.get("policy", "") for c in shared_clauses(b))}
 
 
 def make_review(role_id: str):

@@ -7,7 +7,7 @@
  * versions for a client but never approves one. GET/PUT /content-strategy… · POST …/submit|decision|withdraw.
  */
 import { Fragment, useCallback, useState } from "react";
-import type { StrategyOverview, StrategyProposal, StrategyVersion } from "../../contracts/generated";
+import type { PlanPerson, StrategyOverview, StrategyProposal, StrategyVersion } from "../../contracts/generated";
 import { EMPTY, FORMATS, METRICS, PLATFORMS, STATUS_TEXT, fromStrategy, lines, strategyApi, strategyErrors, type Draft, type Where } from "../../lib/content-strategy";
 import { formatUtc, humanize, platformLabel } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
@@ -15,6 +15,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { FormErrors, newKey } from "../forms/shared";
 import { ActionStatus, ConnectedOnly, ReasonDialog, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
 import { NoBrandInScope, ToneBadge } from "../m41ld/common";
+import { AssumptionsField, PlanSteps, StepsField } from "../m45/PlanSteps";
 import { EmptyState, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
@@ -104,8 +105,9 @@ function Brand({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenant: 
               ) : null}
               <ActionStatus a={a} testId="strategy-suggest" />
             </section>
+            {now ? <PlanSteps items={o.next_steps ?? []} /> : null}
             {editing ? (
-              <Editor key={editing.key} where={where} start={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); res.refresh(); }} />
+              <Editor key={editing.key} where={where} team={o.team ?? []} start={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); res.refresh(); }} />
             ) : null}
             <Versions where={where} items={o.versions} inForce={o.in_force} onChanged={res.refresh} />
           </div>
@@ -125,6 +127,8 @@ function Summary({ v }: { v: StrategyVersion }) {
     ["Tone", (s.tone ?? []).join("; ") || "not described"],
     ["Languages", s.languages.map((l) => (l === "hi" ? "Hindi" : "English")).join(", ")],
     ["Never about", (s.avoid ?? []).join(", ") || "nothing named"],
+    ["Steps", (s.steps ?? []).map((x) => `${x.title}, until ${x.due}`).join("; ") || "nothing named"],
+    ["Assumes", (s.assumptions ?? []).join("; ") || "nothing named"],
     ["Measured by", (s.kpis ?? []).map((k) => `${humanize(k.metric)}${k.target === null || k.target === undefined ? "" : ` (target ${k.target})`}`).join(", ") || "nothing named"],
   ];
   return (
@@ -142,7 +146,7 @@ function Summary({ v }: { v: StrategyVersion }) {
 /** WhatsApp formats are made for WhatsApp only, the others for every other platform. */
 const fits = (format: string, platform: string) => format.startsWith("whatsapp_") === (platform === "whatsapp");
 
-function Editor({ where, start, onClose, onSaved }: { where: Where; start: { draft: Draft; from: string; to: string; proposal: StrategyProposal | null }; onClose: () => void; onSaved: () => void }) {
+function Editor({ where, team, start, onClose, onSaved }: { where: Where; team: PlanPerson[]; start: { draft: Draft; from: string; to: string; proposal: StrategyProposal | null }; onClose: () => void; onSaved: () => void }) {
   const [d, setD] = useState<Draft>(start.draft);
   const [text, setText] = useState({ goals: start.draft.goals.join("\n"), tone: start.draft.tone.join("\n"), avoid: start.draft.avoid.join("\n") });
   const [from, setFrom] = useState(start.from);
@@ -254,6 +258,8 @@ function Editor({ where, start, onClose, onSaved }: { where: Where; start: { dra
         ))}
         <div><button type="button" className="btn btn-sm" disabled={d.kpis.length >= 8} onClick={() => put("kpis", [...d.kpis, { metric: METRICS.find((m) => !d.kpis.some((k) => k.metric === m)) ?? "views", target: null }])}>Add a number</button></div>
       </fieldset>
+      <StepsField steps={d.steps} goals={lines(text.goals)} team={team} onChange={(v) => put("steps", v)} />
+      <AssumptionsField value={d.assumptions} onChange={(v) => put("assumptions", v)} />
       <div className="btn-row">
         <label className="field"><span>Valid from</span><input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label className="field"><span>Valid until, optional</span><input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
@@ -291,6 +297,7 @@ function Versions({ where, items, inForce, onChanged }: { where: Where; items: S
           <div className="stack">
             <Summary v={v} />
             {v.decided_by ? <p className="small" style={{ margin: 0 }}>Decided by {v.decided_by}, {formatUtc(v.decided_at)}{v.decision_note ? `: ${v.decision_note}` : ""}</p> : null}
+            {(v.gaps ?? []).length && (v.status === "DRAFT" || v.status === "SUBMITTED") ? <div className="small" data-testid="strategy-gaps"><strong>Still open:</strong><ul style={{ margin: "0.25rem 0 0" }}>{v.gaps.map((g) => <li key={g}>{g}</li>)}</ul></div> : null}
             {v.waits_for ? <p className="small" style={{ margin: 0 }} data-testid="strategy-waits">Waits for {v.waits_for}.</p> : null}
             <div className="btn-row">
               {v.can.submit ? <button type="button" className="btn btn-primary btn-sm" disabled={a.busy} onClick={() => act(() => strategyApi.submit(where, v.strategy_id, newKey()), "waits for approval")} data-testid="strategy-submit">Send for approval</button> : null}

@@ -318,6 +318,9 @@ def rollback_payload(row: dict[str, Any], decision: str | None, already: bool, a
 
 
 def rollback_release(brain: CentralBrain, p: Principal, brand: str, execution_id: str, reason: str) -> dict[str, Any]:
+    """The version ends for the next call, and what was written with it and is not published is held, in one transaction."""
+    from brain_nexus.core import prompt_recall
+
     tenant = p.scope.tenant_id
     row = brain.store.get(tenant, brand, execution_id)
     if row is None:
@@ -330,7 +333,9 @@ def rollback_release(brain: CentralBrain, p: Principal, brand: str, execution_id
     already = any(e["kind"] == "policy" and (e.get("payload") or {}).get("action") == ROLLBACK_ACTION
                   for e in row.get("events", []))
     payload = rollback_payload(row, decision, already, p.actor_id, reason)
-    brain.store.record(tenant, brand, execution_id, "policy", payload, audit_type="brain.prompt.rollback")
+    brain.store.record(tenant, brand, execution_id, "policy", payload, audit_type="brain.prompt.rollback",
+                       also=lambda conn: {"held": prompt_recall.hold(conn, brain.db, brain.settings, tenant, brand, payload["quarantined_version_id"],
+                                                                     payload["reason"], p.actor_id)})
     return payload
 
 

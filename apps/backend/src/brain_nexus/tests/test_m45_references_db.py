@@ -3,6 +3,7 @@ decided on, and only then steers the next brief of its own brand. Synthetic pict
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from datetime import timedelta
 
@@ -31,8 +32,11 @@ def env(db, settings, tmp_path_factory):
         for tok in (who[b].author.token, who[b].operator.token):  # people; the synthetic approver is a program
             who[b].table[tok]["human"] = True
         inprocess.seed_brand(settings, db, tenant_id=t, brand_id=b, property_id=f"{b}-std")
-    with inprocess.build_client(settings, db, {k: v for p in who.values() for k, v in p.table.items()}) as c:
-        yield {"c": c, "who": who}
+    admin = secrets.token_urlsafe(32)  # the client's administrator, for all its brands
+    table = {k: v for p in who.values() for k, v in p.table.items()} | {
+        admin: {"actor_id": "m45ref-admin", "roles": ["tenant_admin"], "tenant_id": T1, "brand_id": None, "property_id": None, "human": True}}
+    with inprocess.build_client(settings, db, table) as c:
+        yield {"c": c, "who": who, "admin": admin}
     mp.undo()
 
 
@@ -81,6 +85,7 @@ def test_a_reference_is_measured_described_decided_and_then_used(env):
     listed = c.get(URL, params={"brand_id": B1}, headers=_h(tok.author.token)).json()
     assert next(x for x in listed["items"] if x["reference_id"] == rid)["used_in_briefs"] == 1
     assert next(g for g in listed["guides"] if g["format_kind"] == "carousel")["guide"]["refs"] == [rid] and listed["may_add"] and listed["may_upload"] and not listed["may_decide"]
+    assert listed["storing"]["may_decide"] and listed["storing"]["roles"] == ["publisher", "brand_editor"]
     # the first piece stays what it was, also when it is asked for again; without references a brief is made as before
     assert _brief(env, B1, "ref-before")["brief_sha256"] == before["brief_sha256"]
     assert _brief(env, B1, "ref-off", use_references=False)["guide"] is None
@@ -89,6 +94,20 @@ def test_a_reference_is_measured_described_decided_and_then_used(env):
     assert _brief(env, B1, "ref-archived")["guide"] is None and _brief(env, B1, "ref-after")["brief_sha256"] == led["brief_sha256"]
     r = c.post(f"{URL}/{rid}/decision", headers=_h(tok.operator.token), json={"verdict": "rejected", "reason": "too late"})
     assert r.status_code == 409 and r.json()["error_code"] == "REFERENCE_ARCHIVED"
+
+
+def test_an_administrator_stores_no_file_and_is_told_who_can(env):
+    """The role table: files are stored by editors and publishers. An administrator gives those roles, adds colours and the logo."""
+    c = env["c"]
+    h = _h(env["admin"])
+    r = c.post("/sandbox/v1/creative/assets", params={"brand_id": B1, "label": "synthetic"}, content=_png(ground="#101826", boxes=[]), headers=h)
+    assert r.status_code == 403 and r.json()["error_code"] == "FORBIDDEN"
+    got = c.get(URL, params={"brand_id": B1}, headers=h).json()
+    assert got["may_add"] and not got["may_upload"]
+    assert (got["storing"]["may_decide"], got["storing"]["roles"]) == (False, ["publisher", "brand_editor"]) and got["storing"]["people"] == 0
+    r = c.post(URL, headers=h, json={"brand_id": B1, "kind": "palette", "title": "House colours", "rights": "own", "primary_colour": "#17385B"})
+    assert r.status_code == 201, r.text
+    assert c.post(f"{URL}/{r.json()['reference_id']}/archive", headers=h, json={"brand_id": B1}).status_code == 200
 
 
 def test_a_change_of_the_description_needs_a_new_decision(env):

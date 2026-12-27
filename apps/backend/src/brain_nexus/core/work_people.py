@@ -43,15 +43,16 @@ def people(conn: Connection, tenant: str, brand: str | None, roles: frozenset[st
         {"t": tenant, "b": brand, "r": sorted(roles)}).mappings()]
 
 
-def deciding(db: Any, p: Principal, tenant: str | None, brand: str | None, *, may: bool) -> dict[str, Any]:
-    """For a page that shows approvals: whether this account may decide, which roles can, and how many of the team have one
-    (not told to a client's reader, nor for several clients at once)."""
+def deciding(db: Any, p: Principal, tenant: str | None, brand: str | None, *, may: bool,
+             roles: frozenset[str] = DECIDER_ROLES) -> dict[str, Any]:
+    """For a page that shows approvals, or another action that needs a role: whether this account may, which roles can, and
+    how many of the team have one (not told to a client's reader, nor for several clients at once)."""
     n = None
     if tenant and not is_client(p):
         with db.scoped(tenant) as conn:
             claim(conn, tenant, platform=is_platform_admin(p))
-            n = len(people(conn, tenant, brand, DECIDER_ROLES))
-    return {"may_decide": may, "roles": sorted(DECIDER_ROLES, reverse=True), "people": n}
+            n = len(people(conn, tenant, brand, roles))
+    return {"may_decide": may, "roles": sorted(roles, reverse=True), "people": n}
 
 
 def person(conn: Connection, tenant: str, brand: str | None, roles: frozenset[str], actor_id: str) -> dict[str, Any]:

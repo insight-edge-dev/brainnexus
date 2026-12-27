@@ -83,8 +83,8 @@ function Readiness({ r }: { r: PresenterReadiness }) {
   return (
     <div className="stack" data-testid="presenter-readiness">
       <span className="small">
-        Real execution {r.real_execution_enabled ? "enabled" : "OFF"} · HeyGen decision {r.heygen_registry_decision ?? "unknown"} · rate{" "}
-        {r.heygen_rate_configured ? "configured" : "PENDING_OWNER"} · renderer {r.renderer_available ? "available" : "unavailable"} · consent registry {r.consent_registry}
+        Real execution {r.real_execution_enabled ? "enabled" : "OFF"} {r.service_decision ? ` · HeyGen decision ${r.service_decision}` : ""} · rate{" "}
+        {r.rate_configured ? "configured" : "PENDING_OWNER"} · renderer {r.renderer_available ? "available" : "unavailable"} · consent registry {r.consent_registry}
       </span>
       {r.consents.length === 0 ? (
         <span className="small muted" data-testid="presenter-no-consent">No avatar consent is recorded. A real presenter video waits for it; a simulated one needs none.</span>

@@ -6,7 +6,7 @@ Run from the repository root with the backend venv (it imports the live registry
     apps/backend/.venv/Scripts/python.exe tools/h0/build_traceability.py        # Windows
     apps/backend/.venv/bin/python tools/h0/build_traceability.py                # POSIX
 
-Inputs (read-only): ``docs/h0/REQUIREMENTS_TRACEABILITY.json`` (627 requirement IDs, copied verbatim from the
+Inputs (read-only): ``docs/h0/REQUIREMENTS_TRACEABILITY.json`` (627 requirement IDs, taken from the
 official registries), ``docs/h0/TICKET_MAPPING.csv`` (185 BUILD tickets), ``docs/h0/TASK_ALLOCATION.csv`` (52 tasks)
 and the live Central Brain registry (pinned RC3 snapshot: 65 roles, 185 capabilities, 34 workflows, 504 mappings),
 with ``agents/central_brain/runtime_paths.py`` for runtime entry points. Requirement IDs come only from docs/h0.
