@@ -759,7 +759,7 @@ function Connected() {
           <Card title="Format limits" sub="The documented limits of each platform with their source. A check here sends nothing." testId="platform-format-card">
             <FormatTools />
           </Card>
-          <Card title="Delivery by hand" sub="A person publishes on the platform and records it here. Nothing is sent by Brain Nexus." testId="platform-work-orders-card">
+          <Card title="Delivery by hand" sub="A person publishes on the platform and records it here. Nothing is sent from here." testId="platform-work-orders-card">
             <WorkOrders brand={brand} pub={pub} editor={editor} />
           </Card>
           <Card title="Figures and comments entered by hand" sub="They stay marked as entered by hand and are never shown as figures of the platform." testId="platform-imports-card">
