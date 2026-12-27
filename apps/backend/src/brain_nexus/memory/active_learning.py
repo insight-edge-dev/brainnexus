@@ -113,6 +113,8 @@ def active(db: Any, tenant: str, brand: str, language: str | None = None) -> dic
 def measured(db: Any, tenant: str, brand: str, *, exclude_run: str | None = None) -> dict[str, Any]:
     """``pieces``: earlier pieces of this brand with real, approved numbers and a 0..1 score per piece (the mean of each
     metric's share of the brand's own best). Fewer than two measured pieces compare nothing: every score is None."""
+    from brain_nexus.agents.central_brain.skills_analytics import beyond_reporting
+
     with db.scoped(tenant, brand) as conn:
         rows = conn.execute(text(
             "SELECT p.execution_id AS run_id, coalesce(p.result->'state'->>'selected_topic', p.objective->>'topic') AS"
@@ -128,7 +130,7 @@ def measured(db: Any, tenant: str, brand: str, *, exclude_run: str | None = None
     pieces, synthetic = [], 0
     for r in rows:
         values: dict[str, list[float]] = {}
-        for f in r["facts"] or []:
+        for f in beyond_reporting(r["facts"] or []):
             name = str(f.get("metric") or "").lower()
             if f.get("value") is None or not f.get("usable") or name not in HIGHER_IS_BETTER:
                 continue
