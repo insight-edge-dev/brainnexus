@@ -46,7 +46,7 @@ from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, ope
                                       require_platform_admin, row)
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.redaction import secret_kinds
-from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, signed_in
 from brain_nexus.core.taxonomy import (LABEL, audit_both, audit_event, authorized_roots, authorized_set,
                                        brand_principal, brand_selected_nodes, children_map, decorate, lineage,
                                        node_index, path_label, subtree, tenant_reader, uuid_or_422)
@@ -621,13 +621,14 @@ class KnowledgeStore:
         pid = uuid_or_422(promotion_id, "promotion_id")
         decision = body["decision"]
         op = operator_tenant()
+        p = signed_in(self.db, p)
         with self.db.scoped(tenant_id) as conn:
             claim(conn, tenant_id, platform=True)
             pr = conn.execute(text("SELECT * FROM knowledge_promotions WHERE promotion_id=:p AND tenant_id=:t"
                                    " FOR UPDATE"), {"p": pid, "t": tenant_id}).mappings().first()
             if pr is None:
                 raise ClientError(404, "NOT_FOUND", "promotion not found")
-            if (is_self_decision(pr["proposed_by"], p.actor_id) or is_self_decision(pr["consent_by"], p.actor_id)
+            if (is_same_person(conn, tenant_id, p, pr["proposed_by"], pr["consent_by"])
                     or (p.user_id is not None and p.user_id in (pr["proposed_by_user"], pr["consent_by_user"]))):
                 raise ClientError(403, SELF_APPROVAL, "the proposer or consenting admin cannot review the promotion")
             if pr["status"] == "proposed":

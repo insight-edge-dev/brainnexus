@@ -123,7 +123,7 @@ def consent_problem(task: AvatarVideoTask, brand_id: str, consents: Mapping[str,
     c = (consents or {}).get(task.avatar_id)
     today = as_of or date.today()
     if c is None:
-        return "AVATAR_CONSENT_MISSING: no owner-recorded consent for this avatar (none is assumed)", None
+        return "AVATAR_CONSENT_MISSING: no consent for this avatar stands: none is recorded, or it was withdrawn (none is assumed)", None
     if recorder_is_ai(c.recorded_by):
         return "AVATAR_CONSENT_RECORDER: consent must be recorded by a named human, not an AI identity", c
     if c.expires_on < today:
