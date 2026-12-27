@@ -122,6 +122,22 @@ test("when the checks do not run the page says that what it shows is old", async
   await expect(page.getByTestId("measurement")).toContainText("too old");
 });
 
+test("the page says whether the watchdog passed its weekly challenge and what the daily look found", async ({ page }) => {
+  await open(page, "/platform/guardian", CTX_ADMIN, { "guardian/overview": { checks: PASS(), open_alerts: {}, measurements: [
+    measure("watchdog_alive", "ok", 1, "alive", { subject: "watchdog", detail: { text: "It writes its journal." } }),
+    measure("watchdog_challenge", "critical", 2, "days", { subject: "watchdog", detail: { text: "It failed its last challenge: a stopped service was not noticed." } }),
+    measure("unusual_look", "warning", 1, "figures", { subject: "all", detail: { text: "27 December: 1 of 12 figures unusual. 6 not judged: these clients have less than 14 days." } }),
+  ] } });
+  const row = (m: string) => page.locator(`[data-testid="measurement"][data-measure="${m}"]`);
+  await expect(row("watchdog_alive")).toContainText("Watchdog");
+  await expect(row("watchdog_alive")).toContainText("running");
+  await expect(row("watchdog_challenge")).toContainText("Watchdog: last weekly challenge");
+  await expect(row("watchdog_challenge")).toContainText("a stopped service was not noticed");
+  await expect(row("watchdog_challenge")).toHaveAttribute("data-state", "critical");
+  await expect(row("unusual_look")).toContainText("Unusual figures of the day");
+  await expect(row("unusual_look")).toContainText("6 not judged");
+});
+
 test("seen is not solved: the alert stays open after somebody has seen it", async ({ page }) => {
   let seen = false;
   const log = await open(page, "/platform/guardian", CTX_ADMIN, {}, (c) => {

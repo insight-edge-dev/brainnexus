@@ -59,6 +59,7 @@ services:
       BN_PRODUCTION_RUNS_DIR: /var/lib/brainnexus/production-runs
       # This worker runs the Guardian checks (Mission 45)
       BN_BACKUP_METRICS_DIR: /var/lib/brainnexus/backup-metrics
+      BN_WATCHDOG_STATE: /var/lib/brainnexus/watchdog/watchdog.sqlite
       LANGSMITH_TRACING: "false"
       LANGCHAIN_TRACING_V2: "false"
       # Names the shared app secrets file may hold but this worker must not: an empty value here wins over the file, so
@@ -81,6 +82,8 @@ services:
       - ${BN_MEDIA_CLOUDINARY_CONFIG_FILE:-/dev/null}:/run/brain-nexus/cloudinary_store.json:ro
       - ${BN_PG_CA_FILE:-/dev/null}:/run/brain-nexus/pg-ca/ca.crt:ro
       - ${BN_BACKUP_METRICS_HOST_DIR:-/dev/null}:/var/lib/brainnexus/backup-metrics:ro
+      # The watchdog's own journal, read only: did it pass its weekly challenge?
+      - watchdog-state:/var/lib/brainnexus/watchdog:ro
     env_file:
       - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
       # app role password + audit key only; NEVER the migration (admin) secrets file.

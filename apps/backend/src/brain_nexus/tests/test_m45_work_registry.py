@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from types import SimpleNamespace
 
-from brain_nexus.agents.central_brain import execution_audit, work_registry
+from brain_nexus.agents.central_brain import content_parts, execution_audit, work_registry
 from brain_nexus.agents.central_brain.service import default_registry
 from brain_nexus.core import engine_results
 from brain_nexus.sandbox.work_registry_router import WorkRegistry
@@ -33,6 +33,38 @@ def test_the_whole_registry_is_shown_with_the_state_the_planner_reaches():
         for x in items:
             assert x.state == work_registry.STATE[found[kind][x.id]["state"]][0] and x.runs == 0 and x.last_at is None
     assert any(x.state == "works" for x in v.abilities) and any(x.state != "works" for x in v.abilities)  # nothing is made to look finished
+
+
+def test_the_parts_of_every_platform_and_format_have_a_registered_owner_and_a_figure_or_the_reason_why_not():
+    """TR12-01: the list can be narrowed to one platform and format, every owner is an agent of the registry, and no figure is said as such."""
+    reg = default_registry()
+    v = WorkRegistry(**work_registry.view(Rows(), reg, "t", "b"))
+    roles, parts = {a.id: a for a in v.agents}, [x for x in v.abilities if x.formats]
+    assert {x.id for x in parts} == {c for c in reg.capabilities if c.startswith("C")} == set(content_parts.PARTS)  # none is left out, none is invented
+    for f in v.formats:
+        own = [x for x in parts if f.key in x.formats]
+        assert own and any(x.platform == f.platform for x in own), f"{f.platform} {f.name} has no part of its own"
+        assert all(x.platform in (f.platform, "Cross-platform") for x in own)
+    for x in v.abilities:
+        role = roles[x.agent_id]  # every owner is there, with what it gets and hands over
+        assert role.name == x.agent and role.gets and role.gives and set(x.checked_by) <= set(role.waited_for_by)
+        assert x.agent_id not in x.checked_by and x.figures
+        assert all(bool(g.names) != bool(g.gap) for g in x.figures)  # a figure or the reason, never both and never neither
+        assert {g.platform for g in x.figures} == ({f.platform for f in v.formats if f.key in x.formats} or {None})
+    by = {x.id: {g.platform: g for g in x.figures} for x in v.abilities}
+    assert by["C055"]["YouTube"].names and by["C019"]["YouTube"].gap == content_parts.CHECK  # the title has one, the check of the sources has none
+    assert by["C020"]["WhatsApp Channels"].gap == content_parts.NOT_HERE and by["C020"]["YouTube"].names  # the first line of a text has none
+    for p, why in content_parts.OFF.items():  # a platform that is not in use never shows a figure
+        assert all(not x[p].names and x[p].gap for x in by.values() if p in x) and why
+
+
+def test_a_figure_is_one_the_application_reads():
+    from brain_nexus.memory.experiments import EVENTS
+    from brain_nexus.publishing.youtube.viewing import ASKS
+
+    read = set().union(*content_parts.READ.values())
+    assert read == set(content_parts.LABELS) and {m for p in content_parts.PARTS.values() for m in p.figures} <= read
+    assert set(content_parts.LINK) == set(EVENTS.values()) and "audienceWatchRatio" in ASKS["retention"][1]
 
 
 def test_dependencies_hold_in_both_directions_and_no_tool_is_used_without_being_allowed():

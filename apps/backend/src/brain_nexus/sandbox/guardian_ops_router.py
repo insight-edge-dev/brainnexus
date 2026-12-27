@@ -17,7 +17,7 @@ from brain_nexus.core import access_refusals
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant, require_platform_admin
 from brain_nexus.core.guardian import alerts as AL
-from brain_nexus.core.guardian import backups, connections, destinations
+from brain_nexus.core.guardian import backups, connections, destinations, unusual
 from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.guardian.checks import Checks, fresh_s
 from brain_nexus.core.guardian.incidents import Incidents
@@ -643,7 +643,7 @@ class GuardianReads:
             n[a["severity"]] += 1
         with self.db.scoped(operator_tenant()) as conn:
             m = ME.latest(conn, operator_tenant(), fresh_s=fresh_s())
-        return {"checks": self.checks.last_pass(), "measurements": [x for x in m if x["measure"] not in ("check", "check_pass", "endings_pass")],
+        return {"checks": self.checks.last_pass(), "measurements": [x for x in m if x["measure"] not in ("check", "check_pass", "endings_pass") and not x["measure"].startswith(unusual.PREFIX)],
                 "open_alerts": n}
 
     def links(self, p: Principal, tenant_id: str | None) -> dict[str, Any]:
