@@ -150,7 +150,8 @@ def _research_item(admin_engine, basis: str | None = "client_supplied") -> str:
     sid, iid = str(uuid.uuid4()), str(uuid.uuid4())
     with admin_engine.begin() as c:
         c.execute(text("INSERT INTO research_sources (source_id, tenant_id, brand_id, source_type, name, collector, "
-                       "permission_basis) VALUES (:s, :t, :b, 'manual_entry', 'M41 LC api source', 'manual', :pb)"),
+                       "permission_basis, ai_use, ai_use_by, ai_use_at) VALUES (:s, :t, :b, 'manual_entry', 'M41 LC api source', 'manual', :pb,"
+                   " 'allowed', 'a test person', now())"),
                   {"s": sid, "t": TN, "b": BR, "pb": basis})
         c.execute(text("INSERT INTO research_items (item_id, tenant_id, brand_id, source_id, item_type, title, "
                        "content, extracted_data, processing_status, synthetic, collected_at) VALUES (:i, :t, :b, :s, "
