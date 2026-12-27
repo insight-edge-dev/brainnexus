@@ -106,6 +106,24 @@ test.describe("the universe", () => {
     await expect(page).toHaveURL(new RegExp(`/content/${CID}\\?tenant=fx-client-a$`));
   });
 
+  test("two hundred clients: the list starts short, the search looks through all of them", async ({ page }) => {
+    const first = universe(true, "");
+    const parts = Array.from({ length: 200 }, (_, i) => ({ ...(first.parts as Record<string, unknown>[])[1], id: `fx-many-${i}`, tenant_id: `fx-many-${i}`, name: `Many clients ${i}` }));
+    await installM37(page, m41Gets("admin"), (c) => (c.path === "universe" && !c.search.includes("tenant_id") ? { status: 200, body: { ...first, parts, total: 200 } } : levels(true)(c)));
+    await page.goto("/universe");
+    const rows = page.getByTestId("universe-parts-row");
+    await expect(rows).toHaveCount(50);
+    await expect(page.getByTestId("universe-find")).toContainText("50 of 200");
+    await page.getByTestId("universe-find-search").fill("clients 187");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.getByRole("link")).toHaveText("Many clients 187");
+    await page.getByTestId("universe-find-search").fill("nobody");
+    await expect(page.getByTestId("universe-page")).toContainText("No client has this name.");
+    await page.getByTestId("universe-find-search").fill("");
+    await page.getByTestId("universe-all").click();
+    await expect(rows).toHaveCount(200);
+  });
+
   test("a client starts at the own brands and names no client", async ({ page }) => {
     const log = await installM37(page, m41Gets("editor"), levels(false));
     await page.goto("/universe");
@@ -443,7 +461,10 @@ for (const width of [1440, 390]) {
     await expect(page.getByTestId("brand-health-row").first()).toBeVisible();
     expect(await wide(page)).toBeLessThanOrEqual(0);
     await page.goto("/universe?client=fx-client-a");
-    await expect(page.getByRole("link", { name: "Brand number 60" })).toBeVisible(); // the list names all, the map the first ones
+    await expect(page.getByRole("link", { name: "Brand number 50" })).toBeVisible();
+    expect(await wide(page)).toBeLessThanOrEqual(0);
+    await page.getByTestId("universe-all").click(); // the list names all, the map the first ones
+    await expect(page.getByRole("link", { name: "Brand number 60" })).toBeVisible();
     expect(await wide(page)).toBeLessThanOrEqual(0);
   });
 }

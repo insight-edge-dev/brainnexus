@@ -9,13 +9,16 @@ import re
 
 import pytest
 
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.contracts import Scope
+from brain_nexus.publishing.registries.store import RegistryStore
 from brain_nexus.tests.test_m43_client_read import reads
-from brain_nexus.tests.test_m43_media_library import OTHER, TN, api, brand, h, no, world  # noqa: F401
+from brain_nexus.tests.test_m43_media_library import OTHER, TN, api, brand, h, no, ok, world  # noqa: F401
 
 V1 = "/sandbox/v1/"
 PAGES = ("calendar", "intelligence", "research", "articles", "benchmark", "credits", "usage", "evidence", "factory",
          "context/handoffs", "continuity", "lifecycle", "think-tank", "pipeline", "production", "recovery", "policy",
-         "security", "content-requests", "brain/executions", "creative/ratings", "creative/references")
+         "security", "content-requests", "brain/executions", "creative/ratings", "creative/references", "registries")
 MARK = "Platform administrators only: read this client"
 
 
@@ -42,6 +45,7 @@ def test_the_administrator_sees_what_the_clients_own_editor_sees(api, brand, db,
     c, _ = api
     b = brand()
     q = {"tenant_id": TN, "brand_id": b}
+    paths = c.app.openapi()["paths"]
     for _, path in routes(c.app, "get"):
         if "{" in path or not f"{path}/".startswith(f"{V1}{page}/"):
             continue
@@ -56,7 +60,10 @@ def test_the_administrator_sees_what_the_clients_own_editor_sees(api, brand, db,
         assert no(c.get(path, headers=h("other"), params=q)) == (403, "SCOPE_DENIED"), path
         # a read-only account of the client is stopped here or already by its role
         assert c.get(path, headers=h("viewer"), params={**q, "tenant_id": OTHER}).status_code == 403, path
-        assert no(c.get(path, headers=h("super"), params={"tenant_id": TN})) == (422, "BRAND_REQUIRED"), path
+        # without a brand nothing opens; a route that always needs one says so before the client is looked at
+        always = any(x["name"] == "brand_id" and x.get("required") for x in paths[path]["get"]["parameters"])
+        assert no(c.get(path, headers=h("super"), params={"tenant_id": TN})) == (
+            422, "VALIDATION_FAILED" if always else "BRAND_REQUIRED"), path
         assert no(c.get(path, headers=h("super"), params={"tenant_id": TN, "brand_id": brand(OTHER)})) == (404, "NOT_FOUND"), path
 
 
@@ -70,3 +77,32 @@ def test_no_write_of_these_pages_accepts_the_administrator_for_a_client(api, bra
         r = c.request(method, url, headers={**h("super"), "Idempotency-Key": f"m45-pages-{n}"}, params=q, json={"brand_id": b})
         assert r.status_code in (400, 403, 404, 415, 422), (method, path, r.status_code, r.text[:200])
     assert len(tried) > 20
+
+
+def test_the_consents_of_the_chosen_client_are_shown_and_no_others(api, brand, db):
+    """The consent list under the brand policy (/policy) answered 404 to a platform administrator with a chosen client."""
+    c, _ = api
+    b, theirs = brand(), brand(OTHER)
+    store, value = RegistryStore(db), {"basis": "opt-in form", "purpose": "newsletter"}
+    for tenant, in_brand, key in ((TN, b, "list-of-this-client"), (OTHER, theirs, "list-of-another-client")):
+        store.record(Principal(actor_id="actor-m45-consent", roles=frozenset({"brand_editor"}), human=True,
+                               scope=Scope(tenant_id=tenant, brand_id=None, property_id=None)), in_brand, "consent", key, value)
+    path, q = f"{V1}registries/consent/entries", {"tenant_id": TN, "brand_id": b}
+
+    def keys(r) -> list[str]:
+        return [e["subject_key"] for e in ok(r)["items"]]
+
+    before = len(reads(db))
+    assert keys(c.get(path, headers=h("super"), params=q)) == ["list-of-this-client"]
+    assert len(reads(db)) == before + 1 and b in reads(db)[-1] and path in reads(db)[-1]
+    assert keys(c.get(path, headers=h("super"), params={"tenant_id": OTHER, "brand_id": theirs})) == ["list-of-another-client"]
+    assert no(c.get(path, headers=h("super"), params={"tenant_id": TN, "brand_id": theirs})) == (404, "NOT_FOUND")
+    # the client's own people read as before, and naming another client opens nothing
+    assert keys(c.get(path, headers=h("editor"), params={"brand_id": b})) == ["list-of-this-client"]
+    assert no(c.get(path, headers=h("editor"), params={"brand_id": theirs})) == (404, "NOT_FOUND")
+    assert no(c.get(path, headers=h("editor"), params={"tenant_id": OTHER, "brand_id": theirs})) == (403, "SCOPE_DENIED")
+    assert len(reads(db)) == before + 2
+    # the administrator records nothing for the client
+    body = {"brand_id": b, "subject_key": "by-the-platform", "value": value}
+    assert no(c.post(path, headers={**h("super"), "Idempotency-Key": "m45-consent"}, params=q, json=body)) == (403, "CLIENT_READ_ONLY")
+    assert keys(c.get(path, headers=h("editor"), params={"brand_id": b})) == ["list-of-this-client"]

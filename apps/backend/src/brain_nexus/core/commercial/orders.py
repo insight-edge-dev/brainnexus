@@ -27,6 +27,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.agents.central_brain import usage_meter as um
 from brain_nexus.core.clients import operator_tenant
+from brain_nexus.core.commercial import second
 from brain_nexus.core.commercial.common import GATEWAY_CURRENCY, MICRO, as_operator, half_up, to_micropaisa
 from brain_nexus.core.contracts import format_utc
 
@@ -247,9 +248,11 @@ def lock_prices(conn: Connection, *found: dict[str, Any]) -> None:
                          {"t": tenant, "r": o["request_id"], **x})
 
 
-def evidence(conn: Connection, table: str, provider: str | None = None) -> list[dict[str, Any]]:
-    """Rates or exchange rates of the operator, their times as text, the way ``usage_meter`` compares them."""
-    rows = conn.execute(text(f"SELECT * FROM {table} WHERE tenant_id=:o" + (" AND provider_id=:p" if provider else "")),
+def evidence(conn: Connection, table: str, provider: str | None = None, *, waiting: bool = False) -> list[dict[str, Any]]:
+    """Rates or exchange rates of the operator, their times as text, the way ``usage_meter`` compares them. Only those that count;
+    ``waiting``: also those that a second person has not approved."""
+    count = None if waiting else second.table_counts(table)
+    rows = conn.execute(text(f"SELECT e.* FROM {table} e WHERE e.tenant_id=:o" + (" AND e.provider_id=:p" if provider else "") + (f" AND {count}" if count else "")),
                         {"o": operator_tenant(), **({"p": provider} if provider else {})}).mappings()
     return [{k: format_utc(v) if isinstance(v, datetime) else v for k, v in r.items()} for r in rows]
 

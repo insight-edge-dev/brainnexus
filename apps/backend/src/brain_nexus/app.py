@@ -293,6 +293,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.piece_control_router import build_piece_control_router
 
     app.include_router(build_piece_control_router(sandbox))  # /sandbox/v1/work/pieces, runs and assignments
+    from brain_nexus.sandbox.channel_profile_router import build_channel_profile_router
+
+    app.include_router(build_channel_profile_router(sandbox))  # /sandbox/v1/accounts/{id}/profile
     from brain_nexus.sandbox.work_map_router import build_work_map_router
 
     app.include_router(build_work_map_router(sandbox))  # /sandbox/v1/work/map and /holds

@@ -472,6 +472,12 @@ export interface AnswerIn {
   "ref": string;
 }
 
+export interface Applications {
+  "approved": number;
+  "refused": number;
+  "waiting": number;
+}
+
 export interface ApprovalAbout {
   "content_id": string | null;
   "execution": ApprovalAboutExecution | null;
@@ -872,6 +878,7 @@ export interface B6FRunResult {
   "execution_id": string;
   "failure_code"?: string | null;
   "failure_message"?: string | null;
+  "from_records"?: boolean;
   "gates_pending"?: string[];
   "holds"?: string[];
   "payload"?: string | null;
@@ -1174,6 +1181,17 @@ export interface BenchmarkStep {
   "step": "copy" | "artwork" | "narration" | "presenter" | "composition" | "qc" | "store";
 }
 
+export interface BesideThePrice {
+  "currency": string;
+  "fee_micro": number | null;
+  "invoices": number;
+  "provider_id": string;
+  "tax_micro": number | null;
+  "without_fee": number;
+  /** invoices that name no tax, or not its amount */
+  "without_tax": number;
+}
+
 export interface BillingCase {
   /** differences that a person accepted before; not counted again */
   "booked_micro": number;
@@ -1318,6 +1336,33 @@ export interface BrandItem {
   "synthetic"?: true;
   "tenant_id": string;
   "voice_summary": string;
+}
+
+export interface BrandLimit {
+  "brand_id": string;
+  "brand_name": string;
+  "changed_at": string | null;
+  "changed_by": string | null;
+  "left_microcredits": number | null;
+  /** null: no limit of its own; the brand shares the client's credits */
+  "month_microcredits": number | null;
+  "reason": string | null;
+  /** used, and held for pieces in work, by pieces that were started this month */
+  "used_microcredits": number;
+  /** 0: never set */
+  "version": number;
+}
+
+export interface BrandLimitIn {
+  "expected_version": number;
+  /** null: take the limit away; 0: nothing may start */
+  "month_microcredits": number | null;
+  "reason": string;
+}
+
+export interface BrandLimitList {
+  "items": BrandLimit[];
+  "may_change": boolean;
 }
 
 export interface BrandList {
@@ -1932,6 +1977,26 @@ export interface ChannelNow {
   "made": number;
   "platform": "youtube" | "instagram" | "x" | "whatsapp" | "telegram" | "google";
   "stuck": number;
+}
+
+export interface ChannelProfileOut {
+  "account_id": string;
+  "actions": ProfileActions;
+  "brand_id": string;
+  /** the account that is really connected; null: none */
+  "connected_as": ProfileConnected | null;
+  "current": ProfileVersion | null;
+  "earlier": ProfileVersion[];
+  "handle": string;
+  /** null: nothing to compare */
+  "identity_fits": boolean | null;
+  "name": string;
+  "pages": ProfilePage[];
+  "people": ProfilePick[];
+  "platform": string;
+  "proposed": ProfileVersion | null;
+  /** of the newest text, whatever was decided about it; 0: there is none */
+  "version": number;
 }
 
 export interface Characteristic {
@@ -3905,6 +3970,8 @@ export interface CostOut {
 
 export interface CostReport {
   "adjustments": AdjustmentOut[];
+  /** taxes and payment fees of real invoices; in no total of this report */
+  "beside_the_price": BesideThePrice[];
   "end": string;
   "group": "provider" | "client" | "brand" | "platform" | "role" | "department" | "workflow" | "format" | "piece" | "attempt" | "operation" | "model" | "day" | "part" | "file";
   "group_count": number;
@@ -4872,6 +4939,11 @@ export interface DeliveryBody {
   "profile_id"?: "vp9_opus_webm" | "av1_opus_webm" | null;
 }
 
+export interface DepartmentCost {
+  "costs": CostSum;
+  "department": string;
+}
+
 export interface DerivedBody {
   "choices"?: DerivedChoice[];
   "most_seconds"?: number | null;
@@ -5453,6 +5525,15 @@ export interface EvidenceEntryOut {
   "value": number | null;
 }
 
+export interface EvidenceIn {
+  "fence": number;
+  /** what it shows */
+  "note"?: string | null;
+  /** what it is and who says it */
+  "source": string;
+  "url"?: string | null;
+}
+
 export interface EvidenceMethodOut {
   "description": string;
   "method": string;
@@ -5917,6 +5998,9 @@ export interface FigureDefinition {
 }
 
 export interface FigureDifference {
+  /** weak: found among many looks, so chance may have made it; never a cause */
+  "confidence": "firm" | "weak";
+  "confidence_text": string;
   "format": string;
   "group": string;
   "jobs": string[];
@@ -6087,6 +6171,7 @@ export interface FxRate {
   "in_force": boolean;
   "rate": string | null;
   "recorded_by": string;
+  "second": Second;
   "source_ref": string | null;
 }
 
@@ -6284,6 +6369,19 @@ export interface GraphNode {
 export interface GraphPosition {
   "x": number;
   "y": number;
+}
+
+export interface GrowthReport {
+  "active_clients": number;
+  "applications": Applications;
+  "costs": CostSum;
+  "departments": DepartmentCost[];
+  "end": string;
+  "new_clients": number;
+  "running_subscriptions": number;
+  "shared_costs": ReportedCost[];
+  "start": string;
+  "subscription_events": Record<string, number>;
 }
 
 export interface GscRow {
@@ -8567,6 +8665,17 @@ export interface MapAlerts {
   "total": number;
 }
 
+export interface MapBasis {
+  /** how old the oldest or newest record behind it is; null: there is none */
+  "at": string | null;
+  "key": "search" | "relations" | "links" | "channels" | "rules";
+  "label": string;
+  "link": string | null;
+  /** unknown: not recorded, not checked lately or only a stand-in */
+  "state": "good" | "attention" | "unknown";
+  "text": string;
+}
+
 export interface MapCounts {
   "approved": number;
   "decision": number;
@@ -9252,6 +9361,8 @@ export interface MonitoringRunCreate {
   "brand_id"?: string | null;
   "candidates"?: OptimizationCandidate[];
   "decision_actions"?: string[];
+  /** Mission 45: the server reads everything below from the stored records of the brand; send none of it then */
+  "from_records"?: boolean;
   "metrics"?: CockpitMetric[];
   "note"?: string | null;
   "records"?: OpsRecord[];
@@ -9397,6 +9508,13 @@ export interface NewAssetRequest {
 export interface NewPageRequest {
   "cluster_key": string;
   "title": string;
+}
+
+export interface NextPerson {
+  /** null: nobody is named for the channel, or the person is no longer active */
+  "actor_id": string | null;
+  "name": string | null;
+  "text": string;
 }
 
 export interface NextPlan {
@@ -9634,6 +9752,26 @@ export interface OnboardingResult {
   "spec_workflow_id"?: string | null;
   "status": string;
   "synthetic"?: true;
+}
+
+export interface OperationClient {
+  "client_name": string;
+  "costs": CostSum;
+  "credits_used_microcredits": number;
+  "pieces": number;
+  "pieces_delivered": number;
+  "tenant_id": string;
+}
+
+export interface OperationReport {
+  "beside_the_price": BesideThePrice[];
+  "clients": OperationClient[];
+  "costs": CostSum;
+  "end": string;
+  "shared_costs": ReportedCost[];
+  "start": string;
+  /** orders that name neither a piece nor an agent; in no other sum */
+  "without_a_purpose": CostSum;
 }
 
 export interface Opportunity {
@@ -10139,6 +10277,7 @@ export interface PersonConsent {
 
 export interface PieceActions {
   "edit": Allowed;
+  "evidence": Allowed;
   "hand_back": Allowed;
   "reassign": Allowed;
   "take": Allowed;
@@ -10172,6 +10311,8 @@ export interface PieceControlOut {
   "reason": string | null;
   "since": string | null;
   "tenant_id": string;
+  /** orders without a known outcome; until they are settled the piece can only be stopped */
+  "unclear": UnclearOrders | null;
   "version": number;
   "words": PieceWords | null;
 }
@@ -10181,7 +10322,7 @@ export interface PieceEvent {
   "actor_name": string;
   "at": string;
   "detail": Record<string, unknown>;
-  "event": "taken" | "edited" | "reassigned" | "handed_back";
+  "event": "taken" | "edited" | "reassigned" | "evidence_added" | "handed_back";
   "fence": number;
   "reason": string | null;
   "to_actor": string | null;
@@ -10222,6 +10363,8 @@ export interface PiecePerformanceView {
   "differences": FigureDifference[];
   "enough": number;
   "fetched"?: number | null;
+  /** who has the next step; null: not shown to a client account */
+  "next_person": NextPerson | null;
   "pieces": PiecePerformanceItem[];
   "synthetic": boolean;
   "timezone": string;
@@ -10506,6 +10649,7 @@ export interface PlanVersion {
   "reason": string;
   "recorded_at": string;
   "recorded_by": string;
+  "second": Second;
   "status": "EXAMPLE" | "OWNER_SET";
   "terms": PlanTerms;
   "version": number;
@@ -11494,6 +11638,7 @@ export interface PriceVersion {
   "recorded_at": string;
   "recorded_by": string;
   "rolls_back_to": number | null;
+  "second": Second;
   "spread_micropaisa": number | null;
   "status": "EXAMPLE" | "OWNER_SET";
   "version": number;
@@ -11814,8 +11959,60 @@ export interface ProductionStatusCount {
   "status": string;
 }
 
+export interface ProfileActions {
+  "decide": ProfileAllowed;
+  "write": ProfileAllowed;
+}
+
+export interface ProfileAllowed {
+  "allowed": boolean;
+  "reason": string | null;
+}
+
 export interface ProfileBrand {
   "brand_id": string;
+  "name": string;
+}
+
+export interface ProfileConnected {
+  "identity": string;
+  "title": string | null;
+}
+
+export interface ProfileDecisionIn {
+  "approve": boolean;
+  "note"?: string | null;
+  "version": number;
+}
+
+export interface ProfileIn {
+  "description": string;
+  /** the newest version the person saw; 0: there is none */
+  "expected_version": number;
+  /** pages the brand has approved */
+  "links"?: string[];
+  "looks_after": string;
+  /** the name or number of the account at the platform */
+  "platform_identity"?: string | null;
+  "recovery_owner": string;
+  "recovery_second": string;
+}
+
+export interface ProfilePage {
+  "state": string;
+  "url": string;
+}
+
+export interface ProfilePerson {
+  /** false: has left the team or may not work for this brand any more */
+  "active": boolean;
+  "actor_id": string;
+  "name": string;
+  "part": "looks_after" | "recovery_owner" | "recovery_second";
+}
+
+export interface ProfilePick {
+  "actor_id": string;
   "name": string;
 }
 
@@ -11824,6 +12021,21 @@ export interface ProfileStatus {
   "profile": CodecProfile;
   "reason": string;
   "selected_default": boolean;
+}
+
+export interface ProfileVersion {
+  "decided_at": string | null;
+  "decided_by_name": string | null;
+  "decision_note": string | null;
+  "description": string;
+  "links": string[];
+  "people": ProfilePerson[];
+  "platform_identity": string | null;
+  "state": "proposed" | "approved" | "refused" | "replaced";
+  "version": number;
+  "written_at": string;
+  "written_by": string;
+  "written_by_name": string;
 }
 
 export interface ProfilesReport {
@@ -12976,13 +13188,18 @@ export interface RateCard {
   "currency": string;
   "effective_from": string;
   "example": boolean;
+  /** whether the rate has payment fees in it; null: nobody said */
+  "fees": "NOT_INCLUDED" | "INCLUDED" | "NOT_KNOWN" | null;
   "in_force": boolean;
   "meter": string;
   "provider_id": string;
   "rate_card_id": string;
   "rate_per_unit": string | null;
   "recorded_by": string;
+  "second": Second;
   "source_ref": string | null;
+  /** whether the rate has taxes in it; null: nobody said */
+  "taxes": "NOT_INCLUDED" | "INCLUDED" | "NOT_KNOWN" | null;
   "unit": string;
   "version": number;
 }
@@ -12997,10 +13214,12 @@ export interface RateIn {
   "effective_from": UtcTimestamp;
   "example": boolean;
   "expected_version": number;
+  "fees"?: "NOT_INCLUDED" | "INCLUDED" | "NOT_KNOWN";
   "meter": string;
   "provider_id": string;
   "rate_per_unit": number | string;
   "source_ref": string;
+  "taxes"?: "NOT_INCLUDED" | "INCLUDED" | "NOT_KNOWN";
   "unit": string;
 }
 
@@ -13928,6 +14147,20 @@ export interface RenewalRetireIn {
   "version": number;
 }
 
+export interface ReportedCost {
+  "amount_micro": number;
+  "category": string;
+  "cost_id": string;
+  "currency": string;
+  "example": boolean;
+  "fee_micro": number | null;
+  "name": string;
+  "period_end": string;
+  "period_start": string;
+  "purpose": "OPERATION" | "GROWTH" | null;
+  "tax_micro": number | null;
+}
+
 export interface RequestedAction {
   "action_id": string;
   "kind": "analysis" | "change_proposal" | "outreach_draft" | "deploy_to_site" | "publish" | "buy_traffic" | "bot_traffic" | "policy_circumvention";
@@ -14795,6 +15028,27 @@ export interface SearchView {
   "why_not": string | null;
 }
 
+export interface Second {
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "kind": "CREDIT_PRICE" | "PLAN_TERMS" | "SUPPLIER_RATE" | "EXCHANGE_RATE" | "SHARED_COST";
+  /** the person who looks entered it, and so can never decide */
+  "own": boolean;
+  "person_name": string | null;
+  "reason": string | null;
+  "ref": string;
+  /** not_needed: entered before a second person was asked */
+  "state": "not_needed" | "waiting" | "approved" | "refused";
+}
+
+export interface SecondIn {
+  "kind": "CREDIT_PRICE" | "PLAN_TERMS" | "SUPPLIER_RATE" | "EXCHANGE_RATE" | "SHARED_COST";
+  "outcome": "APPROVED" | "REFUSED";
+  "person_name": string;
+  "reason": string;
+  "ref": string;
+}
+
 export interface SecurityControlsOut {
   "controls_kept": string[];
   "events": string[];
@@ -15007,21 +15261,30 @@ export interface SharedCost {
   "amount_micro": number;
   "basis": "EQUAL" | "USAGE" | "WEIGHTS" | "NOT_SHARED_YET";
   "category": string;
+  /** a correction of this cost waits for a second person; until then this one counts */
+  "correction_waits": boolean;
   "cost_id": string;
   "currency": string;
   "example": boolean;
+  /** payment fees beside the amount; null: not named */
+  "fee_micro": number | null;
   "inr_micropaisa": number | null;
   "name": string;
   "period_end": string;
   "period_start": string;
   "provider_id": string | null;
+  /** the report it belongs to; null: nobody said */
+  "purpose": "OPERATION" | "GROWTH" | null;
   "reason": string;
   "recorded_at": string;
   "recorded_by": string;
   "replaced": boolean;
   "replaces": string | null;
+  "second": Second;
   "shares": ShareOut[];
   "source_ref": string;
+  /** beside the amount, never in it; null: not named */
+  "tax_micro": number | null;
 }
 
 export interface SharedCostIn {
@@ -15030,14 +15293,18 @@ export interface SharedCostIn {
   "category": "subscription" | "compute" | "storage" | "research" | "other";
   "currency": string;
   "example": boolean;
+  "fee_micro"?: number | null;
   "name": string;
   "period_end": string;
   "period_start": string;
   "provider_id"?: string | null;
+  "purpose"?: "OPERATION" | "GROWTH" | null;
   "reason": string;
   "replaces"?: string | null;
   "shares"?: ShareIn[];
   "source_ref": string;
+  /** as the document names it; null: it names none */
+  "tax_micro"?: number | null;
 }
 
 export interface SharedCosts {
@@ -16753,12 +17020,16 @@ export interface SupplierInvoice {
   "case_id": string | null;
   "currency": string;
   "example": boolean;
+  "fee_micro": number | null;
   "invoice_id": string;
   "lines": SupplierInvoiceLine[];
   "period_end": string;
   "period_start": string;
+  "price_micro": number | null;
   "provider_id": string;
   "revision": number;
+  /** null: the invoice names no tax, or not its amount */
+  "tax_micro": number | null;
 }
 
 export interface SupplierInvoiceIn {
@@ -16774,6 +17045,8 @@ export interface SupplierInvoiceIn {
 
 export interface SupplierInvoiceLine {
   "amount": string | null;
+  /** null: nobody said; it is compared like a price */
+  "charge": "PRICE" | "TAX" | "PAYMENT_FEE" | null;
   "line_id": string;
   "meter": string;
   "quantity": string | null;
@@ -16797,6 +17070,7 @@ export interface SupplierInvoices {
 export interface SupplierLineIn {
   /** negative: the provider gives it back */
   "amount"?: number | string | null;
+  "charge"?: "PRICE" | "TAX" | "PAYMENT_FEE";
   "line_id": string;
   "meter": string;
   "quantity"?: number | string | null;
@@ -17538,6 +17812,14 @@ export interface TypeCount {
   "count": number;
   "item_type": string;
   "share": number;
+}
+
+export interface UnclearOrders {
+  "count": number;
+  /** null: not shown to the people of a client */
+  "providers": string[] | null;
+  "since": string;
+  "text": string;
 }
 
 export interface Unfinished {
@@ -18324,6 +18606,8 @@ export interface WorkMapOut {
   "advice": MapAdvice;
   /** open alerts and unfinished incidents of this place; null: not shown to a client account */
   "alerts": MapAlerts | null;
+  /** what the work of this client or brand stands on; null: not shown here */
+  "basis": MapBasis[] | null;
   "below": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece" | null;
   "children": MapNode[];
   /** false: the list of a client is still being built */

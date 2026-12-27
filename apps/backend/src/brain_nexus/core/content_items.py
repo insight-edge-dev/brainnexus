@@ -27,12 +27,13 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import Connection, text
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import content_about, content_index, storyboard_view
@@ -47,7 +48,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0086_publishing_facts"
+SCHEMA_REVISION = "0089_second_person"
 
 
 def run_root(key: str) -> str:
@@ -812,16 +813,16 @@ class ContentCenter:
         found: list[tuple[datetime, str, str, str | None]] = []
         counts = {s: 0 for s in STATUSES}
         truncated, put_away = False, 0
-        for tid, brand, prop, brands, complete in self._searched(p, tenant_id, brand_id, facets):
-            truncated = truncated or not complete
-            with self.db.scoped(tid) as conn:
-                page, per_status, combos = content_index.search(conn, tid, brand=brand, prop=prop, filters=filters,
-                                                                status=status or (), top=off + lim)
-                put_away += content_index.archived_count(conn, tid, brand=brand, prop=prop, filters=filters)
+        with closing(self._searched(p, tenant_id, brand_id, facets)) as clients:
+            for conn, tid, brand, prop, brands, complete in clients:
+                truncated = truncated or not complete
+                page, per_status, put, combos = content_index.search(conn, tid, brand=brand, prop=prop, filters=filters,
+                                                                     status=status or (), top=off + lim)
+                put_away += put
                 self._facet_labels(conn, tid, brands, combos, facets)
-            for s, n in per_status.items():
-                counts[s] += n
-            found += [(updated, cid, tid, brand) for updated, cid in page]
+                for s, n in per_status.items():
+                    counts[s] += n
+                found += [(updated, cid, tid, brand) for updated, cid in page]
         if is_client(p):
             facets["providers"] = {}
         found.sort(key=lambda f: (f[0], f[1]), reverse=True)
@@ -856,20 +857,25 @@ class ContentCenter:
                 "since": created_from, "until": created_to, "q": q or None}
 
     def _searched(self, p: Principal, tenant_id: str | None, brand_id: str | None, facets: dict[str, dict[str, str | None]]
-                  ) -> Iterator[tuple[str, str | None, str | None, dict[str, str], bool]]:
-        """Every client in scope with its index up to date: (tenant, brand, property, brand names, complete)."""
+                  ) -> Generator[tuple[Connection, str, str | None, str | None, dict[str, str], bool], None, None]:
+        """Every client in scope with its index up to date: (connection, tenant, brand, property, brand names, complete).
+        What is read of a client is read on that connection, in the transaction that found its index up to date; the caller
+        closes the iterator, which ends the open transaction also after an error."""
         strict = not is_platform_admin(p) or tenant_id is not None
         prop = None if is_platform_admin(p) else p.scope.property_id
         for tid, scope_brand in self.scopes(p, tenant_id, all_clients=True):
             brand = brand_id or scope_brand
             with self.db.scoped(tid) as conn:
                 facets["clients"][tid], brands = self._names(conn, tid, brand, strict=strict)
+                shown = brand is None or brand in brands
                 complete = not content_index.pending(conn, tid)
-            if brand is None or brand in brands:
-                if not complete:
-                    with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
-                        complete = content_index.refresh(self, tid)
-                yield tid, brand, prop, brands, complete
+                if shown and complete:
+                    yield conn, tid, brand, prop, brands, True
+            if shown and not complete:  # brought up to date outside the reading transaction: it takes connections of its own
+                with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
+                    complete = content_index.refresh(self, tid)
+                with self.db.scoped(tid) as conn:
+                    yield conn, tid, brand, prop, brands, complete
 
     def _live(self, p: Principal, found: list[tuple[datetime, str, str, str | None]]) -> dict[tuple[str, str], dict[str, Any]]:
         """The found pieces (updated, piece, tenant, brand) as they are now, read again from their records."""
@@ -896,9 +902,9 @@ class ContentCenter:
         ideas: list[dict[str, Any]] = []
         n_ideas = put_away = 0
         truncated = False
-        for tid, brand, prop, brands, complete in self._searched(p, tenant_id, brand_id, facets):
-            truncated = truncated or not complete
-            with self.db.scoped(tid) as conn:
+        with closing(self._searched(p, tenant_id, brand_id, facets)) as clients:
+            for conn, tid, brand, prop, brands, complete in clients:
+                truncated = truncated or not complete
                 per, rows = content_index.by_phase(conn, tid, brand=brand, prop=prop, filters=filters, top=top)
                 put_away += content_index.archived_count(conn, tid, brand=brand, prop=prop, filters=filters)
                 self._facet_labels(conn, tid, brands, content_index.choices(conn, tid, brand=brand, prop=prop), facets)
@@ -919,10 +925,10 @@ class ContentCenter:
                     n_ideas += open_[0]["n"] if open_ else 0
                     ideas += [{**r, "tenant_id": tid, "client_name": facets["clients"][tid] if is_platform_admin(p) else None,
                                "brand_name": brands.get(r["brand_id"])} for r in open_]
-            for k, n in per.items():
-                counts[k] += n
-            for k, updated, cid in rows:
-                found[k].append((updated, cid, tid, brand))
+                for k, n in per.items():
+                    counts[k] += n
+                for k, updated, cid in rows:
+                    found[k].append((updated, cid, tid, brand))
         if is_client(p):
             facets["providers"] = {}
         shown = {k: sorted(v, key=lambda f: (f[0], f[1]), reverse=True)[:top] for k, v in found.items()}

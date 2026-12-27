@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from brain_nexus.agents.central_brain.production_b9c import STAGES
 from brain_nexus.core import content_index
@@ -107,6 +107,32 @@ def test_filters_run_in_the_database(center, many):
     # the filter choices stay those of the whole scope
     f = center.list(p, q="Topic 0007")["facets"]
     assert {b["id"]: b["label"] for b in f["brands"]} == {A1: "One", A2: "Two"} and len(f["formats"]) == 2
+
+
+def test_an_up_to_date_client_is_read_in_one_transaction_and_an_error_leaves_none_open(center, many, monkeypatch):
+    """Finding a client's index up to date and reading it is one unit of work; an error on the way gives the connection back."""
+    p, begun, asked = who(B), [], []
+    center.list(p)  # up to date from here on
+    engine = center.db.engine
+    begin, sent = (lambda _c: begun.append(1)), (lambda _c, _cur, statement, *_: asked.append(statement))
+    event.listen(engine, "begin", begin)
+    event.listen(engine, "before_cursor_execute", sent)
+    try:
+        none = center.list(p, q="no piece has these words")
+    finally:
+        event.remove(engine, "begin", begin)
+        event.remove(engine, "before_cursor_execute", sent)
+    assert none["items"] == [] and none["total"] == 0 and len(begun) == 1
+    assert not [s for s in asked if "ORDER BY updated_at" in s]  # nothing counted: no page is asked for
+    held = engine.pool.checkedout()
+
+    def broken(*_a, **_k):
+        raise RuntimeError("broken on purpose")
+
+    monkeypatch.setattr(content_index, "search", broken)
+    with pytest.raises(RuntimeError, match="on purpose") as failed:
+        center.list(p)
+    assert engine.pool.checkedout() == held and failed.value  # given back although the error is still being looked at
 
 
 def test_scope_is_kept(center, many):

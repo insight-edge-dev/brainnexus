@@ -675,6 +675,40 @@ def test_an_alert_leaves_only_when_it_is_switched_on_and_leaves_a_receipt(c, wor
     assert i
 
 
+def test_a_lost_connection_is_one_alert_for_its_own_client_until_it_is_back(c, world, db, admin_engine):
+    from brain_nexus.core.guardian import connections as CO
+
+    acc, cid = "m45g-yt", uuid.uuid4()
+    q(admin_engine, "INSERT INTO social_accounts (account_id, tenant_id, brand_id, platform, handle, display_name, status, created_by)"
+      " VALUES (:a, :t, :b, 'youtube', :a, 'Channel of A', 'draft', 'm45g')", a=acc, t=A, b=f"{A}-one")
+    q(admin_engine, "INSERT INTO youtube_connections (connection_id, tenant_id, brand_id, account_id, youtube_channel_id, status, granted_scopes,"
+      " synthetic, transport, connected_by) VALUES (:i, :t, :b, :a, :c, 'connected', '{}', true, 'mock', 'm45g')", i=cid, t=A,
+      b=f"{A}-one", a=acc, c="UC" + "g" * 22)
+    state = lambda s, code: q(admin_engine, "UPDATE youtube_connections SET status=:s, last_health_code=:c WHERE connection_id=:i",  # noqa: E731
+                              s=s, c=code, i=cid)
+    mine = lambda: [(x["kind"], x["severity"], x["subject_id"], x["brand_id"]) for x in open_alerts(db, A, "connection")]  # noqa: E731
+    try:
+        assert CO.check(db, A) == 0 and mine() == []
+        state("connected", "REFRESH_TEMPORARY_UNAVAILABLE")
+        assert CO.check(db, A) == 1 and mine() == [("connection.youtube", "warning", acc, f"{A}-one")]
+        state("needs_reauth", "REFRESH_INVALID_GRANT")
+        assert CO.check(db, A) == CO.check(db, A) == 1  # looked at twice: still one alert, now a serious one
+        assert mine() == [("connection.youtube", "critical", acc, f"{A}-one")]
+        a = open_alerts(db, A, "connection")[0]
+        assert "Channel of A" in a["title"] and a["action"] and a["notify_count"] == 2
+        row = ok(c.get(f"{G}/connections", headers=H(f"{A}:admin")))["items"]
+        assert [(x["account_id"], x["state"], x["posts_wait"]) for x in row] == [(acc, "critical", True)]
+        assert CO.check(db, B) == 0 and open_alerts(db, B, "connection") == []
+        assert ok(c.get(f"{G}/connections", headers=H(f"{B}:admin")))["items"] == []
+        state("connected", "RECONNECTED")
+        assert CO.check(db, A) == 0 and mine() == []
+    finally:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM youtube_connections WHERE connection_id=:i"), {"i": cid})
+            x.execute(text("DELETE FROM social_accounts WHERE account_id=:a"), {"a": acc})
+
+
 def test_connections_are_shown_to_their_own_client(c, world):
     assert ok(c.get(f"{G}/connections", headers=H(f"{A}:admin")))["items"] == []
     no(c.get(f"{G}/connections", headers=H(f"{B}:admin"), params={"tenant_id": A}), 403, "SCOPE_DENIED")

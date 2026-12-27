@@ -191,19 +191,25 @@ def scheduled_between(conn: Connection, tid: str, start: datetime, end: datetime
 
 
 def search(conn: Connection, tid: str, *, brand: str | None, prop: str | None, filters: dict[str, Any],
-           status: Iterable[str], top: int) -> tuple[list[tuple[datetime, str]], dict[str, int], list[Any]]:
-    """The newest ``top`` matches as (updated_at, content_id), the matches per status before the status filter, and the
-    distinct (brand, platform, format, destination, automation, language, providers) combinations of the scope before any filter."""
+           status: Iterable[str], top: int) -> tuple[list[tuple[datetime, str]], dict[str, int], int, list[Any]]:
+    """The newest ``top`` matches as (updated_at, content_id), the matches per status before the status filter, how many
+    matches are archived (whether or not archived ones are listed), and the distinct (brand, platform, format, destination,
+    automation, language, providers) combinations of the scope before any filter."""
     args = {"t": tid, "b": brand, "prop": prop, **filters}
     narrow = _FILTER + _ARCHIVED + _PHASE
-    per_status = dict(conn.execute(text(f"SELECT status, count(*) FROM content_index WHERE {_SCOPE}{narrow}"
-                                        " GROUP BY status"), args).all())
+    per_status: dict[str, int] = {}
+    put_away = 0
+    for away, state, n in conn.execute(text(f"SELECT archived, status, count(*) FROM content_index WHERE {_SCOPE}{_FILTER}{_PHASE}"
+                                            " GROUP BY archived, status"), args):
+        put_away += n if away else 0
+        if away == filters["archived"]:
+            per_status[state] = n
     st = list(status)
-    page = conn.execute(text(
+    page = [] if not any(not st or state in st for state in per_status) else conn.execute(text(
         f"SELECT updated_at, content_id FROM content_index WHERE {_SCOPE}{narrow}"
         + (" AND status = ANY(:st)" if st else "") + " ORDER BY updated_at DESC, content_id DESC LIMIT :top"),
         {**args, "top": top, **({"st": st} if st else {})}).all()
-    return [(u, c) for u, c in page], per_status, choices(conn, tid, brand=brand, prop=prop)
+    return [(u, c) for u, c in page], per_status, put_away, choices(conn, tid, brand=brand, prop=prop)
 
 
 def choices(conn: Connection, tid: str, *, brand: str | None, prop: str | None) -> list[Any]:

@@ -76,6 +76,7 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
     expect(Math.max(...over)).toBeLessThanOrEqual(1);
     if (SHOTS) await page.getByTestId("journey-results").screenshot({ path: `${SHOTS}/journeys-${width}.png` });
   }
+  await expect(page.getByTestId("period-results")).toHaveCount(1); // the results of the period stand once, at the top
   await usable(page, "journeys");
 });
 
