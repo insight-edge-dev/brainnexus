@@ -3,7 +3,8 @@
 ``people``: the active, human, internal members of a client who may do the work, from the team list and the accounts.
 ``Assignments``: an approval, an incident, an alert, a held piece or a task belongs to one named person until a time. Giving
 it to somebody else keeps the earlier entry. An assignment gives no right: whoever gets a decision still needs the role for
-it, and is still refused when they made the piece.
+it, and is still refused when they made the piece. Two pieces of work of one brand about the same subject, also for different
+channels, go to one person (``same_subject``); two people have them only with a stated reason.
 """
 
 from __future__ import annotations
@@ -74,6 +75,39 @@ def open_for(conn: Connection, tenant: str, kind: str, refs: list[str]) -> dict[
         {"t": tenant, "k": kind, "r": refs}).mappings()} if refs else {}
 
 
+SUBJECT = {
+    "hold": "SELECT content_id AS ref, coalesce(nullif(btrim(topic), ''), title) AS subject FROM content_index WHERE tenant_id=:t AND"
+            " content_id = ANY(:r)",
+    "approval": "SELECT r.ref, e.objective->>'topic' AS subject FROM unnest(CAST(:r AS text[])) AS r(ref) JOIN brain_executions e ON"
+                " e.tenant_id=:t AND (e.approval_id::text = r.ref OR e.result->'state'->>'approval_id' = r.ref)",
+    "task": "SELECT h.task_id::text AS ref, coalesce(c.topic, e.objective->>'topic') AS subject FROM context_handoffs h LEFT JOIN"
+            " content_calendar_entries c ON c.tenant_id=h.tenant_id AND h.subject_kind='calendar_entry' AND c.entry_id::text=h.subject_id"
+            " LEFT JOIN brain_executions e ON e.tenant_id=h.tenant_id AND h.subject_kind='execution' AND e.execution_id::text=h.subject_id"
+            " WHERE h.tenant_id=:t AND h.task_id::text = ANY(:r)"}
+
+
+def subjects(conn: Connection, tenant: str, kind: str, refs: list[str]) -> dict[str, str]:
+    """What each piece of work is about, in the words it was asked with. Incidents, alerts and launches have no subject of this kind."""
+    if kind not in SUBJECT or not refs:
+        return {}
+    return {r["ref"]: r["subject"] for r in conn.execute(text(SUBJECT[kind]), {"t": tenant, "r": refs}).mappings() if r["subject"]}
+
+
+def same_subject(conn: Connection, tenant: str, brand: str | None, kind: str, ref: str) -> list[dict[str, Any]]:
+    """The other open work of the same kind and brand about the same subject, with who has it. A decision about a piece and the
+    making of it stay two things: they need two people."""
+    from brain_nexus.core.content_strategy import same_work
+
+    called = names(conn, tenant)
+    rows = {r["ref"]: row(r) for r in conn.execute(text(
+        f"SELECT {COLS} FROM work_assignments WHERE tenant_id=:t AND kind=:k AND brand_id IS NOT DISTINCT FROM CAST(:b AS text) AND"
+        " ref <> :r AND ended_at IS NULL ORDER BY assigned_at DESC LIMIT 200"), {"t": tenant, "k": kind, "b": brand, "r": ref}).mappings()}
+    said = subjects(conn, tenant, kind, [ref, *rows]) if rows else {}
+    own = said.get(ref)
+    return [{**{k: x[k] for k in ("assignment_id", "ref", "assignee", "due_at")}, "subject": said[r],
+             "assignee_name": called.get(x["assignee"], x["assignee"])} for r, x in rows.items() if own and r in said and same_work(own, said[r])]
+
+
 class Assignments:
     def __init__(self, db: Any, settings: Any):
         self.db, self.settings = db, settings
@@ -85,6 +119,14 @@ class Assignments:
         if is_platform_admin(p) and tenant_id in (None, operator_tenant()):
             return operator_tenant()
         return target_tenant(p, tenant_id)
+
+    def _known(self, p: Principal, tenant: str, kind: str, ref: str) -> None:
+        """A piece is found from the moment it exists, also when nobody has read a list of pieces since."""
+        from brain_nexus.core import content_index
+        from brain_nexus.core.content_items import ContentCenter
+
+        if kind == "hold":
+            content_index.ensure(ContentCenter(self.db, self.settings), tenant, ref, p.scope.brand_id)
 
     @staticmethod
     def _subject(conn: Connection, tenant: str, kind: str, ref: str) -> str | None:
@@ -125,6 +167,7 @@ class Assignments:
     # ---- reads ----------------------------------------------------------------------------------------------------------
     def who(self, p: Principal, kind: str, ref: str, tenant_id: str | None = None) -> dict[str, Any]:
         tid, own = self._scope(p, tenant_id), self._platform(p, kind)
+        self._known(p, tid, kind, ref)
         with self.db.scoped(tid) as conn:
             claim(conn, tid, platform=is_platform_admin(p))
             brand = self._open(conn, p, tid, kind, ref)
@@ -133,7 +176,7 @@ class Assignments:
                 f"SELECT {COLS} FROM work_assignments WHERE tenant_id=:t AND kind=:k AND ref=:r ORDER BY assigned_at DESC LIMIT 50"),
                 {"t": tid, "k": kind, "r": ref}).mappings()]
             return {"kind": kind, "ref": ref, "current": next((h for h in hist if h["ended_at"] is None), None),
-                    "history": [h for h in hist if h["ended_at"] is not None],
+                    "history": [h for h in hist if h["ended_at"] is not None], "same_subject": same_subject(conn, tid, brand, kind, ref),
                     "people": [{k: x[k] for k in ("actor_id", "name", "roles")} for x in self._able(conn, tid, brand, kind, own)]}
 
     @staticmethod
@@ -155,8 +198,11 @@ class Assignments:
 
     # ---- writes ---------------------------------------------------------------------------------------------------------
     def assign(self, p: Principal, kind: str, ref: str, *, assignee: str, due_at: datetime | None, note: str | None,
-               replaces: str | None, tenant_id: str | None = None) -> dict[str, Any]:
-        """Give the work to a person. ``replaces``: the open assignment the caller saw (None: nobody had it)."""
+               replaces: str | None, tenant_id: str | None = None, same: str | None = None, others: list[str] | None = None
+               ) -> dict[str, Any]:
+        """Give the work to a person. ``replaces``: the open assignment the caller saw (None: nobody had it). When somebody else has
+        work about the same subject, the caller says which of it they saw (``others``) and what holds: ``together`` (this person gets
+        all of it) or ``separate`` (two people, and the note says why)."""
         tid = self._scope(p, tenant_id)
         if not (is_platform_admin(p) or p.roles & WORK_ROLES):
             raise ClientError(403, "FORBIDDEN", "your role does not hand out work")
@@ -165,33 +211,49 @@ class Assignments:
             if due_at.tzinfo is None or not now < due_at <= now + LONGEST:
                 raise ClientError(422, "VALIDATION_FAILED", "the time limit lies in the next 90 days")
         own = self._platform(p, kind)
+        self._known(p, tid, kind, ref)
         with self.db.scoped(tid) as conn:
             claim(conn, tid, platform=is_platform_admin(p))
             brand = self._open(conn, p, tid, kind, ref)
             if assignee not in {x["actor_id"] for x in self._able(conn, tid, brand, kind, own)}:
                 raise ClientError(409, "PERSON_NOT_AVAILABLE", "this person is not an active member of the team with the needed role")
-            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('work:' || :t || :k || :r))"), {"t": tid, "k": kind, "r": ref})
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('work:' || :t || :k))"), {"t": tid, "k": kind})  # all of a kind: the same subject
             cur = conn.execute(text("SELECT assignment_id, assignee FROM work_assignments WHERE tenant_id=:t AND kind=:k AND"
                                     " ref=:r AND ended_at IS NULL"), {"t": tid, "k": kind, "r": ref}).first()
             if (str(cur[0]) if cur else None) != replaces:
                 raise ClientError(409, "ASSIGNMENT_CHANGED", "somebody else changed this in the meantime",
                                   {"assignee": cur[1] if cur else None})
-            if cur and cur[1] == assignee and due_at is None and not note:
+            twice = [x for x in same_subject(conn, tid, brand, kind, ref) if x["assignee"] != assignee]
+            if twice and (same is None or {x["assignment_id"] for x in twice} != set(others or [])):
+                raise ClientError(409, "SAME_SUBJECT", "somebody else has work about the same subject: give all of it to one person, or say"
+                                  " why two people do it", {"others": twice})
+            if twice and same == "separate" and len((note or "").strip()) < 10:
+                raise ClientError(422, "REASON_REQUIRED", "say in the note why two people work on this subject (at least 10 characters)")
+            together = twice if same == "together" else []
+            if not (cur and cur[1] == assignee and due_at is None and not note):
+                self._give(conn, p, tid, brand, kind, ref, assignee, due_at, note, cur, "separate" if twice and not together else None)
+            elif not together:
                 raise ClientError(409, "ALREADY_ASSIGNED", "this person has it already")
-            if cur:
-                self._end(conn, str(cur[0]), p, "reassigned", note)
-            aid = conn.execute(text(
-                "INSERT INTO work_assignments (tenant_id, brand_id, kind, ref, assignee, due_at, note, assigned_by, accepted_at)"
-                " VALUES (:t, :b, :k, :r, :a, :d, :n, :by, CASE WHEN CAST(:a AS text) = CAST(:by AS text) THEN"
-                " clock_timestamp() END) RETURNING assignment_id"),
-                {"t": tid, "b": brand, "k": kind, "r": ref, "a": assignee, "d": due_at, "n": (note or "").strip() or None,
-                 "by": p.actor_id}).scalar_one()
-            ClientStore(self.db, self.settings)._audit(conn, tid, p.actor_id, "work.assigned", f"{kind}:{ref}"[:200], {
-                "assignment_id": str(aid), "assignee": assignee, "from": cur[1] if cur else None,
-                "due_at": due_at.isoformat() if due_at else None}, brand=brand)
-            if assignee != p.actor_id:
-                self._tell(conn, tid, brand, kind, ref, assignee, str(aid))
+            for x in together:  # with the time limit it had
+                self._give(conn, p, tid, brand, kind, x["ref"], assignee, datetime.fromisoformat(x["due_at"]) if x["due_at"] else None,
+                           note, (x["assignment_id"], x["assignee"]), "together")
         return self.who(p, kind, ref, tenant_id)
+
+    def _give(self, conn: Connection, p: Principal, tid: str, brand: str | None, kind: str, ref: str, assignee: str,
+              due_at: datetime | None, note: str | None, before: Any, same: str | None) -> None:
+        if before:
+            self._end(conn, str(before[0]), p, "reassigned", note)
+        aid = conn.execute(text(
+            "INSERT INTO work_assignments (tenant_id, brand_id, kind, ref, assignee, due_at, note, assigned_by, accepted_at)"
+            " VALUES (:t, :b, :k, :r, :a, :d, :n, :by, CASE WHEN CAST(:a AS text) = CAST(:by AS text) THEN"
+            " clock_timestamp() END) RETURNING assignment_id"),
+            {"t": tid, "b": brand, "k": kind, "r": ref, "a": assignee, "d": due_at, "n": (note or "").strip() or None,
+             "by": p.actor_id}).scalar_one()
+        ClientStore(self.db, self.settings)._audit(conn, tid, p.actor_id, "work.assigned", f"{kind}:{ref}"[:200], {
+            "assignment_id": str(aid), "assignee": assignee, "from": before[1] if before else None,
+            "due_at": due_at.isoformat() if due_at else None, **({"same_subject": same} if same else {})}, brand=brand)
+        if assignee != p.actor_id:
+            self._tell(conn, tid, brand, kind, ref, assignee, str(aid))
 
     @staticmethod
     def _tell(conn: Connection, tid: str, brand: str | None, kind: str, ref: str, assignee: str, aid: str) -> None:
@@ -235,4 +297,4 @@ class Assignments:
         return self.who(p, kind, ref, tenant_id)
 
 
-__all__ = ["Assignments", "NEEDED", "WORK_ROLES", "names", "open_for", "people", "person"]
+__all__ = ["Assignments", "NEEDED", "WORK_ROLES", "names", "open_for", "people", "person", "same_subject"]

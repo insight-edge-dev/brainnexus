@@ -225,12 +225,17 @@ def _approved(db: Any, tenant: str, brand: str) -> tuple[str, list[dict[str, str
             [{"source": LEARNED, "text": g["text"][:160], "why": NOT_BRAND} for g in got.get("against_brand") or [] if g["ref"] not in other])
 
 
-def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str | None = None) -> dict[str, Any] | None:
-    """Everything the client said that concerns a piece for ``platform``; None when nothing was said."""
+def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str | None = None, language: str | None = None,
+         property_id: str | None = None) -> dict[str, Any] | None:
+    """Everything the client said that concerns a piece for ``platform``; None when nothing was said. ``language`` and the regions
+    of the property choose the language guide (``core.language_guides``)."""
+    from brain_nexus.core import language_guides
+
     with db.scoped(tenant, brand) as conn:
         r = conn.execute(text("SELECT b.settings, t.settings FROM brands b JOIN tenants t ON t.tenant_id = b.tenant_id WHERE"
                               " b.brand_id = :b AND b.tenant_id = :t"), {"t": tenant, "b": brand}).first()
         run = _run_of(conn, brand, correlation_id)
+        local, no_local = language_guides.for_piece(conn, tenant, brand, language, property_id=property_id)
         accounts = [dict(x) for x in conn.execute(text(
             "SELECT account_id, display_name, target_audience, instructions FROM social_accounts WHERE tenant_id = :t AND"
             " brand_id = :b AND platform = :p AND status <> 'archived' ORDER BY account_id"),
@@ -271,6 +276,10 @@ def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str
     left += no
     if ok:
         settings["words"], sources["words"] = " ".join(x["text"] for x in ok), "brand settings"
+    ok, no = screen("language guide", language_guides.line(local), controls=False) if local else ([], [])
+    left += no + ([{"source": "language guide", "text": "", "why": no_local}] if no_local else [])
+    if ok and local:
+        settings["guide"], sources["guide"] = " ".join(x["text"] for x in ok), "brand settings"
     if not (settings or wishes or left):
         return None
     value = {"settings": settings, "sources": sources, "wishes": wishes[:MAX_WISHES], "not_followed": left[:MAX_WISHES],
@@ -280,7 +289,7 @@ def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str
 
 
 # ---- into the context and the steps ------------------------------------------------------------------------------------
-LABELS = {"tone": "Tone", "brand_voice": "Voice", "audience": "Written for", "words": "Words of the brand"}
+LABELS = {"tone": "Tone", "brand_voice": "Voice", "audience": "Written for", "words": "Words of the brand", "guide": "Language guide"}
 
 
 def into_context(items: list[Any], value: dict[str, Any] | None, language: str | None) -> list[Any]:

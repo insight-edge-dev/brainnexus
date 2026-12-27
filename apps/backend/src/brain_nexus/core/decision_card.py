@@ -101,12 +101,12 @@ class DecisionCards:
                     and (AD.FINANCIAL_ROLE in x["roles"] or not (st.requirement.financial_required and AD.needs_financial(st)
                                                                  and len(st.signers) >= st.requirement.min_signers))]
         cid = (item.get("about") or {}).get("content_id")
-        channel = f"/content/{cid}?tab=platforms" if cid and str(row["subject_ref"] or "").startswith("native:") else None
+        channel = None if not str(row["subject_ref"] or "").startswith("native:") else f"/content/{cid}?tab=platforms" if cid else "/content/posts"
         if channel:  # a version for one channel has an approval of its own; the piece it comes from is another request
             cid = None
         piece = self.center.get(p, cid, tenant_id=tid if is_platform_admin(p) else None) if cid else None
         current = piece is None or piece["approval_id"] == str(aid)
-        doing = {"label": piece["status_label"], "detail": piece["status_reason"]} if piece else None
+        doing = {"label": piece["status_label"], "detail": piece["reason_text"]} if piece else None
         with self.db.scoped(tid, p.scope.brand_id) as conn:
             added = conn.execute(text(
                 "SELECT actor, reason, detail FROM piece_control_events WHERE tenant_id=:t AND content_id=:c AND event='evidence_added'"
@@ -240,7 +240,7 @@ class DecisionCards:
             if ms["development_test"]:
                 out.append(_point("test", "Purpose", "warn", "A development test. It can never be published.", link))
         if it["selected_status"] == "failed":
-            out.append(_point("made", "Production", "bad", it["selected_status_reason"], link))
+            out.append(_point("made", "Production", "bad", it["selected_reason_text"], link))
         return out
 
     @classmethod

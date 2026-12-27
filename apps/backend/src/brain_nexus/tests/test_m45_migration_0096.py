@@ -42,6 +42,7 @@ def add(engine, *, days: int = 5) -> None:
 
 def test_round_trip_and_refusal(settings, admin_engine):
     drop(admin_engine)
+    _alembic("downgrade", REV)  # as it was made; 0103 adds to the table
     up = state(admin_engine)
     assert up[0] and up[1] and up[3] is True and up[4] == 1
     try:

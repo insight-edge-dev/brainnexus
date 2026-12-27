@@ -272,6 +272,7 @@ class StudioChanges(_In):
     narration: str | None = Field(default=None, max_length=40)
     presenter: str | None = Field(default=None, max_length=40)
     presenter_audio: str | None = Field(default=None, max_length=40)
+    script: str | None = Field(default=None, max_length=40)
     pictures: str | None = Field(default=None, max_length=40)
     broll: str | None = Field(default=None, max_length=40)
     motion: str | None = Field(default=None, max_length=40)
@@ -640,9 +641,11 @@ def to_override(d: dict[str, str]) -> pp.PipelineOverride:
         raise ClientError(422, "SELECTION_INVALID", "a setting has a value that does not exist") from None
 
 
-SETTING = {"artwork": "pictures", "narration": "narration", "presenter": "presenter_engine", "b_roll": "broll", "motion": "motion"}
+SETTING = {"script": "script", "artwork": "pictures", "narration": "narration", "presenter": "presenter_engine", "b_roll": "broll", "motion": "motion"}
 SECOND = "The second engine, for when the usual one is away. It needs the Pro plan of ElevenLabs or a higher one, a confirmed price and a route."
 ENGINE_NOTE = {
+    "openai_text": "Writes the script from approved knowledge.",
+    "own_script": "The second writer, for when OpenAI is away: whole approved sentences of the brand, put together by fixed rules. Plainer, and free.",
     "openai_image": "Makes the pictures.",
     "elevenlabs_image": SECOND, "elevenlabs_clip": SECOND,
     "elevenlabs": "Commercial use needs a paid ElevenLabs plan (read from the account) and a recorded right to the voice.",

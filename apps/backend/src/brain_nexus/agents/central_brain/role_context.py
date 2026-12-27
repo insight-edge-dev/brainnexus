@@ -77,13 +77,17 @@ def _market(db: Any, tenant: str, brand: str, question: str) -> list[dict[str, A
     return out[:10]
 
 
-def _voice(conn: Any, tenant: str, brand: str) -> dict[str, Any] | None:
+def _voice(conn: Any, tenant: str, brand: str, language: str | None = None, property_id: str | None = None, run_id: str | None = None
+           ) -> dict[str, Any] | None:
     from brain_nexus.agents.central_brain import brand_voice
+    from brain_nexus.core import language_guides
 
     own, client = brand_voice.settings_of(conn, tenant, brand)
     said = {k: own.get(k) or (client.get(k) if k == "brand_voice" else None) for k in ("tone", "brand_voice", "audience")}
     said = {k: v for k, v in said.items() if v}
-    return {"version": sha(said)[:16], "parts": sorted(said)} if said else None
+    guide, _ = language_guides.for_piece(conn, tenant, brand, language, property_id=property_id, run_id=run_id)
+    named = {"guide": {"name": language_guides.name(guide), "version": language_guides.version(guide)}} if guide else {}
+    return {"version": sha(said)[:16] if said else None, "parts": sorted(said), **named} if said or guide else None
 
 
 def _rules(conn: Any, tenant: str, brand: str) -> dict[str, Any] | None:
@@ -93,7 +97,7 @@ def _rules(conn: Any, tenant: str, brand: str) -> dict[str, Any] | None:
 
 
 def gather(db: Any, settings: Any, tenant: str, brand: str, role_id: str, question: str, *, language: str | None = None,
-           run_id: str | None = None, skip: tuple[str, ...] = ()) -> dict[str, Any]:
+           run_id: str | None = None, property_id: str | None = None, skip: tuple[str, ...] = ()) -> dict[str, Any]:
     """Everything on the role's list that is stored for this brand; ``missing`` names what is on the list and not there."""
     from brain_nexus.memory import active_learning, brand_planning
 
@@ -119,7 +123,7 @@ def gather(db: Any, settings: Any, tenant: str, brand: str, role_id: str, questi
     if "plans" in need.sources and question:
         out["plans"] = brand_planning.for_topic(brand_planning.approved(db, tenant, brand, language), question)
     with db.scoped(tenant, brand) as conn:
-        out["voice"] = _voice(conn, tenant, brand) if "voice" in need.sources else None
+        out["voice"] = _voice(conn, tenant, brand, language, property_id, run_id) if "voice" in need.sources else None
         out["rules"] = _rules(conn, tenant, brand) if "rules" in need.sources else None
     have = {**{s: any(e["level"] == lv for e in out["entries"]) for s, lv in role_needs.KNOWLEDGE.items()},
             **{k: bool(out[k]) for k in ("voice", "market", "learning", "results", "rules", "plans")}}
@@ -170,7 +174,8 @@ def for_step(db: Any, settings: Any, ctx: Any, role_id: str, topic: str | None, 
 
     asked = " ".join(x for x in (topic or "", " ".join(keywords or ())) if x)
     lang = next((i.value.get("language") for i in ctx.items if isinstance(i.value, dict) and i.key == "objective"), None)
-    got = gather(db, settings, ctx.scope.tenant_id, ctx.scope.brand_id, role_id, asked, language=lang, skip=("brand",))
+    got = gather(db, settings, ctx.scope.tenant_id, ctx.scope.brand_id, role_id, asked, language=lang,
+                 property_id=ctx.scope.property_id, skip=("brand",))
     old = ctx.get("category_knowledge")
     if not (old or got.get("hits")):
         return ctx, got

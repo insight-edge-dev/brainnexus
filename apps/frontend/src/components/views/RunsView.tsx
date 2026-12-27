@@ -179,6 +179,7 @@ function EvidenceRun({ r }: { r: B6FRunResult }) {
                   <div className="step-name">
                     Step {st.step} · <code>{st.capability_id}</code>
                   </div>
+                  {(st.checks ?? []).length > 0 && <div className="step-meta" data-testid="evidence-checks">Found in order: {(st.checks ?? []).join("; ")}</div>}
                   {(st.findings ?? []).length > 0 && <div className="step-meta">Findings: {(st.findings ?? []).join("; ")}</div>}
                   {(st.holds ?? []).length > 0 && <div className="step-meta">Holds: {(st.holds ?? []).join("; ")}</div>}
                 </div>
@@ -247,9 +248,7 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
         <div>
           <h2>Start this work</h2>
           <p>
-            {meta?.recorded
-              ? "Looks at what the system has recorded for this brand: alerts, incidents, stops, work on hold, connections, links, the pieces of this month and what people decided. What is not recorded counts as not known."
-              : `${meta?.title}. The server checks what you enter. It needs the role Publisher or Editor.`}
+            {meta?.reads ?? `${meta?.title}. The server checks what you enter.`} It needs the role Publisher or Editor.
           </p>
         </div>
       </div>
@@ -307,19 +306,18 @@ function EvidenceRuns({ mode, brand, actorId }: { mode: ApiMode; brand: string; 
       {pages ? (
         <Notice tone="info">
           <span data-testid="evidence-pages">
-            This is done with stored records on its own pages, by the Super Admin:{" "}
+            The Super Admin works on this on its own pages:{" "}
             {pages.map((p, i) => (
               <span key={p.href}>
                 {i ? ", " : ""}
                 <Link href={p.href}>{p.label}</Link>
               </span>
             ))}
-            . Earlier runs stay readable below.
+            . Here it is checked against the records.
           </span>
         </Notice>
-      ) : (
-        <OwnRecordsOnly><StartRunForm key={wf} wf={wf} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
-      )}
+      ) : null}
+      <OwnRecordsOnly><StartRunForm key={wf} wf={wf} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
       <ResourceGate resources={[runs]} header={null} loadingLabel="Loading the runs…" rows={2}>
         {() => {
           const items = runs.state.data?.items ?? [];
