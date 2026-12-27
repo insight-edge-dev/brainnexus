@@ -94,7 +94,7 @@ def audit(reg: CentralRegistry) -> dict[str, dict[str, dict[str, Any]]]:
     """``{"agents"|"capabilities"|"workflows": {id: {"state", "why", ...}}}`` for every registered id. Mission 44:
     computed once per registry and set of switched-on proposals and disabled roles, because the brain monitor asks at
     every refresh. Callers read it and never change it."""
-    key = (enabled_proposals(), reg.disabled_roles)
+    key = (enabled_proposals(), reg.disabled_roles | reg.retired_roles)
     kept = getattr(reg, "_audit_kept", None)
     if kept is None or kept[0] != key:
         kept = (key, _audit(reg))
