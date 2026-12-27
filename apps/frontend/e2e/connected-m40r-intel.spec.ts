@@ -129,6 +129,7 @@ function backend() {
   const handler = (c: Call): Reply => {
     if (c.method === "GET" && c.path === "intelligence/items/fx-item-1") return { body: detail(ITEMS[0], state.promoted ? { chunk_id: "fx-chunk-1", status: "PENDING" } : null) };
     if (c.method === "GET" && c.path === "intelligence/briefs") return { body: [state.reviewed ? brief({ status: "reviewed", reviewed_by: "fx-editor", reviewed_at: T }) : brief()] };
+    if (c.method === "GET" && c.path === "planning/seasons") return { body: { brand_id: "x", items: new URLSearchParams(c.search).getAll("subject").map((subject) => ({ subject, state: "seasonal", from_day: "01-01", to_day: "03-31", in_season: false, text: "Seasonal, 1 January to 31 March. Not in season now.", source: null, basis: "person", confirmed_at: T, waiting: false })) } };
     if (c.method !== "POST") return undefined;
     const body = (c.body ?? {}) as Record<string, unknown>;
     switch (c.path) {
@@ -280,6 +281,7 @@ test.describe("Intelligence Hub", () => {
     expect(posts(log.calls, "intelligence/retention/apply")).toHaveLength(1);
     await page.getByTestId("tab-trends").click();
     await expect(page.getByTestId("trend-row")).toContainText("Rising");
+    await expect(page.getByTestId("trend-row").getByTestId("season")).toHaveText("Season 1 Jan to 31 Mar Not in season now");
     await page.getByTestId("tab-creative").click();
     await expect(page.getByTestId("creative-table")).toContainText("540s");
   });

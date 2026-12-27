@@ -6,6 +6,7 @@ import { NAV_GROUPS, menuFor } from "../src/lib/nav";
 import { tabsFor } from "../src/lib/joined";
 import { portalNav } from "../src/lib/portal";
 import { chosenFrom, periodFrom } from "../src/lib/view-choice";
+import { inSeason, readSeasons, seasonPaths, seasonWord, type Season } from "../src/lib/seasons";
 
 /** Mission 45 units: no browser. */
 const ON = { BN_TRUST_PROXY_CLIENT_ADDRESS: "1" };
@@ -84,4 +85,27 @@ test("the demonstration page is in no menu of a server", () => {
     expect(onServer).toEqual(all.filter((h) => h !== "/demo"));
     expect(menuFor(groups, true)).toBe(groups);
   }
+});
+
+test.describe("the season of a subject", () => {
+  const s = (over: Partial<Season>): Season => ({ subject: "x", state: "seasonal", from_day: "11-10", to_day: "01-06", in_season: true, text: "", source: null, basis: "person", confirmed_at: null, waiting: false, ...over });
+
+  test("a season may run over the new year; what nobody confirmed is not known and never a yes or no", () => {
+    for (const [day, yes] of [["2026-11-09", false], ["2026-11-10", true], ["2026-12-31", true], ["2027-01-06", true], ["2027-01-07", false]] as const) expect(inSeason(s({}), day), day).toBe(yes);
+    expect(inSeason(s({ from_day: "05-01", to_day: "08-31" }), "2027-02-10")).toBe(false);
+    expect(inSeason(s({ state: "all_year", from_day: null, to_day: null }), "2027-02-10")).toBe(true);
+    for (const x of [undefined, s({ state: "not_known", from_day: null, to_day: null }), s({ from_day: null })]) expect(inSeason(x, "2027-02-10")).toBeNull();
+    expect(seasonWord(s({}))).toBe("Season 10 Nov to 6 Jan");
+    expect(seasonWord(s({ state: "not_known" }))).toBe("Season not known");
+    expect(seasonWord(s({ state: "all_year" }))).toBe("All year");
+  });
+
+  test("each subject is asked once, at most fifty at a time; a server without the answer leaves the page as it is", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => `Subject ${i}`);
+    const paths = seasonPaths("b1", [...many, "Subject 1", " "], "t1");
+    expect(paths.map((p) => new URLSearchParams(p.split("?")[1]).getAll("subject").length)).toEqual([50, 10]);
+    expect(paths[0]).toContain("brand_id=b1&tenant_id=t1");
+    expect(await readSeasons("b1", ["x"], null, async () => new Response(JSON.stringify({ detail: "Not Found" }), { status: 404 }))).toEqual(new Map());
+    await expect(readSeasons("b1", ["x"], null, async () => new Response(JSON.stringify({ error_code: "FORBIDDEN", message: "no" }), { status: 403 }))).rejects.toThrow("no");
+  });
 });

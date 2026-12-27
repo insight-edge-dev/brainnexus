@@ -116,7 +116,7 @@ test.describe("taxonomy", () => {
     expect(nodeFormErrors(f, food)).toEqual([]);
     expect(nodeFormErrors({ ...f, parent_id: null }, null)[0]).toContain("needs a parent industry");
     expect(nodeFormErrors(f, baking).join(" ")).toContain("LEVEL_MISMATCH");
-    expect(nodeFormErrors({ ...f, level: "subcategory", parent_id: forex.node_id }, forex).join(" ")).toContain("PARENT_RETIRED");
+    expect(nodeFormErrors({ ...f, level: "subcategory", parent_id: forex.node_id }, forex).join(" ")).toContain("above it is retired");
     expect(nodeFormErrors({ ...f, level: "industry", parent_id: food.node_id }, food).join(" ")).toContain("An industry has no parent");
     expect(nodeFormErrors({ ...f, slug: "Bad Slug" }, food).join(" ")).toContain("Slug");
     expect(nodeFormErrors({ ...f, name: " " }, food).join(" ")).toContain("Name");
@@ -282,7 +282,7 @@ test.describe("knowledge sources", () => {
     expect(sourceFormErrors(base)).toEqual([]);
     expect(sourceFormErrors({ ...base, permission_basis: "" }).join(" ")).toContain("PERMISSION_BASIS_REQUIRED");
     expect(sourceFormErrors({ ...base, level: "shared" }).join(" ")).toContain("client-supplied");
-    expect(sourceFormErrors({ ...base, robots_policy: "disallowed" }).join(" ")).toContain("ROBOTS_DISALLOWED");
+    expect(sourceFormErrors({ ...base, robots_policy: "disallowed" }).join(" ")).toContain("does not allow reading");
     expect(sourceFormErrors({ ...base, url: "ftp://x.example/feed" }).join(" ")).toContain("http");
     expect(sourceFormErrors({ ...base, node_id: "" }).join(" ")).toContain("taxonomy node");
     const real = { ...base, collector: "rss" as const, url: "https://news.example.com/feed.xml" };

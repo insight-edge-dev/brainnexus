@@ -176,7 +176,8 @@ test("an answer the page cannot read, a failure of the service and a lost connec
   await expect(at).toHaveAttribute("data-state", "UNREADABLE");
   await expect(at).toContainText("nothing of it is shown");
   await expect(at.getByText("snake_case")).toBeHidden(); // for the person who looks into it, folded
-  await installM37(page, m41Gets("admin", { "guardian/backups": err(500, "INTERNAL", "It broke.") }));
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await installM37(page, m41Gets("admin"), (c) => (c.path === "guardian/backups" ? err(500, "INTERNAL", "It broke.") : undefined));
   await page.goto("/platform/guardian/backups");
   await expect(at).toHaveAttribute("data-state", "FAILED");
   await expect(at).not.toContainText("cannot be reached");

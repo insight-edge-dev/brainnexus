@@ -22,6 +22,7 @@ import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
 import { ContextPassports } from "../m45/ContextPassport";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { SeasonMark, useSeasons } from "../m45/Season";
 import { LabelLine, LdHeader, LevelBadge, NoBrandInScope, SyntheticMark, ToneBadge } from "./common";
 
 function Header() {
@@ -210,6 +211,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
   const load = useCallback(() => clientKnowledgeApi.why(executionId, brandId, tenantId), [executionId, brandId, tenantId]);
   const why = useSandbox<WhyThisTopic>(mode, load);
   const w = why.state.data;
+  const seasons = useSeasons(mode, brandId, w?.topic ? [w.topic] : [], tenantId);
   if (why.state.status === "error" && why.state.error) {
     const e = why.state.error;
     return (
@@ -249,6 +251,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
           <h2 id="why-h">
             {w.topic ? <>Topic: {w.topic}</> : "Topic not recorded"} <SyntheticMark synthetic={w.synthetic} />
           </h2>
+          {w.topic ? <SeasonMark seasons={seasons} subject={w.topic} long /> : null}
           <p className="small muted">
             {humanize(w.status)} · number <code title={w.execution_id}>{shortId(w.execution_id)}</code>
           </p>

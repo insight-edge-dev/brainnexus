@@ -30,8 +30,8 @@ import { BrainExecutionBody, BrainExecutionLoader } from "./BrainExecutionDetail
 
 const OTHER_CONSOLES: { href: string; label: string }[] = [
   { href: "/studio", label: "Content Studio (content requests)" },
-  { href: "/pipeline", label: "Content Pipeline (W06)" },
-  { href: "/onboarding", label: "Brand Onboarding (W01)" },
+  { href: "/pipeline", label: "Content Pipeline" },
+  { href: "/onboarding", label: "Brand Onboarding" },
   { href: "/research", label: "Research & Signals" },
   { href: "/recovery", label: "Failure recovery" },
   { href: "/continuity", label: "Business continuity" },

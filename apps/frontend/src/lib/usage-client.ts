@@ -104,11 +104,11 @@ export function usageRecordErrors(d: UsageRecordDraft): string[] {
   // TRACE_REQUIRED
   if (!d.taskId.trim() && !d.executionId.trim()) out.push("A usage line must trace to a task id or an execution id (TRACE_REQUIRED)");
   // SYNTHETIC_REQUIRED
-  if (d.source !== "RECORDED_EXPORT" && !d.synthetic) out.push("Synthetic usage is always synthetic (SYNTHETIC_REQUIRED)");
+  if (d.source !== "RECORDED_EXPORT" && !d.synthetic) out.push("Made-up usage has to be marked as test data");
   // REAL_SPEND_DENIED: a non-synthetic line must have an explicit zero quantity (spend cap 0)
   if (!d.synthetic) {
     const q = d.quantity.trim();
-    if (q === "" || !DECIMAL.test(q) || Number(q) !== 0) out.push("Real (non-synthetic) usage needs an explicit zero quantity: the real spend cap is 0 (REAL_SPEND_DENIED)");
+    if (q === "" || !DECIMAL.test(q) || Number(q) !== 0) out.push("Real (non-synthetic) usage needs an explicit zero quantity: real spending is switched off");
   }
   return out;
 }
