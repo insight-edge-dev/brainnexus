@@ -1,0 +1,119 @@
+"""Mission 45: regulated content is approved for publication only with the signature of a financial reviewer, by the same rule
+the release by hand asks; an older approval without it can be opened again for that review without making the piece again."""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+from sqlalchemy import text
+
+from brain_nexus.core import approval_decision as AD
+from brain_nexus.tests import m45_content_support as S
+from brain_nexus.tests.conftest import T1
+
+
+@pytest.fixture(scope="module")
+def c(db, settings, tmp_path_factory, admin_engine):
+    with S.app(db, settings, tmp_path_factory) as client:
+        yield client
+    S.wipe(admin_engine)
+
+
+def regulated(engine, piece):
+    """What a run stores for trading, health and the other subjects of the policy; the client itself is not marked."""
+    with engine.begin() as x:
+        x.execute(text("SET LOCAL session_replication_role = replica"))
+        x.execute(text("UPDATE approvals SET risk_class='regulated', level='L4_qualified_human' WHERE approval_id=:a"),
+                  {"a": uuid.UUID(piece["approval"])})
+    return piece
+
+
+def stored(db, piece):
+    """(decision, kind, version, does a release still miss the financial review, may it be used)"""
+    with db.scoped(T1, S.A) as conn:
+        row = AD.load(conn, piece["approval"])
+        return (row["decision"], row["approver_kind"], row["content_version"], AD.needs_financial(AD.state(conn, row)),
+                AD.publish_authorization(conn, row, None))
+
+
+def ask(c, who, piece, version=1, **kw):
+    return S.call(c, who, f"approvals/{piece['approval']}/financial-review",
+                  {"expected_content_version": version, "reason": "The release needs this review."}, **kw)
+
+
+def test_one_content_approver_does_not_complete_a_regulated_piece_for_publication(c, db, admin_engine):
+    p = regulated(admin_engine, S.finished(admin_engine))
+    assert S.approve(c, "approver", p)["approval_decision"] == "PENDING"
+    assert stored(db, p) == ("PENDING", None, 1, True, "APPROVAL_NOT_GO")
+    req = S.call(c, "maker", f"approvals/{p['approval']}/signoffs")["requirement"]
+    assert req["financial_review_required"] and not req["satisfied"] and req["missing"] == ["a financial_reviewer sign-off"]
+    card = S.call(c, "second", f"work/decisions/{p['approval']}")
+    assert card["state"] == "open" and card["signatures"]["missing"] == ["the signature of a financial reviewer"]
+    # the open approval is one for publication: another content approver neither completes nor ends it as a rehearsal
+    assert next(o for o in card["options"] if o["key"] == "approve")["allowed"] is False
+    S.approve(c, "second", p, publication=False, code=409, error="PUBLICATION_REVIEW_OPEN")
+    assert S.approve(c, "second", p)["approval_decision"] == "PENDING"
+    # the reviewer of another client does not even see it
+    S.call(c, "finance_other", f"approvals/{p['approval']}/decision", {
+        "decision": "approve", "asset_hash": p["asset"], "for_publication": True}, code=404)
+    assert stored(db, p)[0] == "PENDING"
+    assert S.approve(c, "finance", p)["approval_decision"] == "GO"
+    assert stored(db, p) == ("GO", AD.PUBLICATION_KIND, 1, False, None)
+
+
+def test_everything_else_is_decided_as_before(c, db, admin_engine):
+    plain, trial, refused = S.finished(admin_engine), regulated(admin_engine, S.finished(admin_engine)), regulated(admin_engine, S.finished(admin_engine))
+    assert S.approve(c, "approver", plain)["approval_decision"] == "GO"
+    assert S.approve(c, "approver", trial, publication=False)["approval_decision"] == "GO"
+    assert stored(db, trial)[:2] == ("GO", "SANDBOX_SYNTHETIC") and stored(db, trial)[3]
+    S.approve(c, "approver", refused)
+    S.call(c, "finance", f"approvals/{refused['approval']}/decision", {"decision": "reject", "asset_hash": refused["asset"], "note": "The figures are wrong."})
+    assert stored(db, refused)[0] == "REJECTED"
+
+
+def test_an_older_approval_keeps_its_state_until_a_person_asks_for_the_missing_review(c, db, admin_engine):
+    p = S.finished(admin_engine)
+    S.approve(c, "approver", p)
+    regulated(admin_engine, p)  # approved before the approval asked for this
+    before = stored(db, p)
+    assert before == ("GO", AD.PUBLICATION_KIND, 1, True, None)
+    assert S.call(c, "maker", f"approvals/{p['approval']}/signoffs")["requirement"]["publication_missing"] == ["the sign-off of a financial reviewer"]
+    assert stored(db, p) == before  # reading changes nothing
+    for who, code in (("viewer", 403), ("bot", 403), ("stranger", 404), ("finance_other", 404), ("neighbour", 403)):
+        ask(c, who, p, code=code)
+    ask(c, "maker", p, 2, code=409, error="VERSION_CONFLICT")
+    assert stored(db, p) == before
+    key = uuid.uuid4().hex
+    out = ask(c, "maker", p, key=key)
+    assert out == ask(c, "maker", p, key=key) and (out["decision"], out["content_version"], out["signatures_kept"]) == ("PENDING", 1, True)
+    assert stored(db, p) == ("PENDING", None, 1, True, "APPROVAL_NOT_GO")  # nothing is approved by asking
+    ask(c, "maker", p, code=409, error="NOT_APPROVED")
+    S.call(c, "finance_other", f"approvals/{p['approval']}/decision", {
+        "decision": "approve", "asset_hash": p["asset"], "for_publication": True}, code=404)
+    S.approve(c, "approver", p, code=409, error="DUPLICATE_APPROVER")
+    assert S.approve(c, "finance", p)["approval_decision"] == "GO"
+    assert stored(db, p) == ("GO", AD.PUBLICATION_KIND, 1, False, None)
+    ask(c, "maker", p, code=409, error="NOTHING_MISSING")
+    with admin_engine.connect() as x:
+        assert x.execute(text("SELECT count(*) FROM brain_executions WHERE result->'state'->>'approval_id' = :a"), {"a": p["approval"]}).scalar() == 1
+
+
+def test_the_signatures_of_a_rehearsal_do_not_count_for_the_publication(c, db, admin_engine):
+    p = regulated(admin_engine, S.finished(admin_engine))
+    S.approve(c, "approver", p, publication=False)
+    out = ask(c, "approver", p)
+    assert (out["content_version"], out["signatures_kept"]) == (2, False)
+    assert S.call(c, "maker", f"approvals/{p['approval']}/signoffs")["requirement"]["collected"] == 0
+    assert S.approve(c, "approver", p)["approval_decision"] == "PENDING"
+    assert S.approve(c, "finance", p)["approval_decision"] == "GO"
+    assert stored(db, p) == ("GO", AD.PUBLICATION_KIND, 2, False, None)
+
+
+def test_only_the_approval_of_a_piece_is_opened_again(c, admin_engine):
+    aid = uuid.uuid4()
+    with admin_engine.begin() as x:
+        x.execute(text("INSERT INTO approvals (approval_id, tenant_id, brand_id, subject_ref, asset_sha256, author_id, risk_class, level, decision,"
+                       " source, synthetic) VALUES (:a, :t, :b, 'brain:other work', :h, 'agent:A15', 'regulated', 'L4', 'GO', 'SYNTHETIC', true)"),
+                  {"a": aid, "t": T1, "b": S.A, "h": "ab" * 32})
+    ask(c, "maker", {"approval": str(aid)}, code=409, error="NOT_A_PIECE")

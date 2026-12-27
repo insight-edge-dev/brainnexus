@@ -71,6 +71,8 @@ def _key(kind: str, tenant_id: str, brand_id: str, task_id: str, body: str) -> s
 def prepare_image(task: ImageTask, *, tenant_id: str, brand_id: str, correlation_id: str,
                   provider_id: str = "mock", run_id: str | None = None) -> PreparedTask:
     body = f"{task.width}x{task.height}|{task.n}|{task.quality}|{task.purpose}|{task.brief}"
+    if provider_id not in ("mock", "openai"):  # the same picture at another provider is another order; the keys of the first stay as they are
+        body += f"|{provider_id}"
     req = ProviderRequest(
         idempotency_key=_key("image", tenant_id, brand_id, task.task_id, body), correlation_id=correlation_id,
         tenant_id=tenant_id, brand_id=brand_id, provider_id=provider_id, operation=Operation.IMAGE,

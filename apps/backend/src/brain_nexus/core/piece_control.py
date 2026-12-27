@@ -8,8 +8,11 @@ edit        the holder writes a new version of the title, the text that goes out
             change. The words are checked again by the rules (policy of the platform and of the brand, language, length); a
             hard finding refuses the edit. The new version waits for a decision of its own, bound to exactly these words and files.
 reassign    to another person of the team, or by the client's administrator to anybody of the team.
+evidence    the holder adds what the words rest on: a source, with its address and a note. It stands in the history and on the card
+            of the decision, for the reviewer to read; nothing is taken over from it.
 hand back   the holder (or the client's administrator) says what was seen and whether it goes on or is stopped. The automation
-            goes on only from there; an edited piece goes to an independent reviewer. Whoever held or edited a piece never
+            goes on only from there, and not while an order to a provider for this piece has no known
+            outcome (the same work could be paid twice); an edited piece goes to an independent reviewer. Whoever held or edited a piece never
             decides about it (``approval_decision.forbidden_keys``).
 
 Every write names the fence the person saw; a change of hands makes the fence higher, so an old page can do nothing.
@@ -34,12 +37,13 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, row
+from brain_nexus.core.clients import ClientError, ClientStore, is_client_person, is_platform_admin, row
 from brain_nexus.core.work_control import PAUSED, TAKEN_OVER, stop
 from brain_nexus.core.work_people import names, people, person
 
 EDITED, STOPPED = "PIECE_EDITED", "PIECE_STOPPED"
 KIND = "manual_edit"
+UNCLEAR, EVIDENCE_MAX = "OUTCOME_UNCLEAR", 20
 TITLE_MAX, CTA_MAX = 100, 200
 GONE_OUT = ("DELIVERING", "PUBLISHED", "RECONCILE_REQUIRED")
 _DROP = ("delegation", "pass", "approval_id", "payload_sha256", "w16", "schedule", "presenter_pipeline", "spend_baseline",
@@ -66,6 +70,27 @@ def require_free(conn: Connection, tenant: str, *, approval_id: Any = None, auto
     if holder is not None:
         raise ClientError(409, TAKEN_OVER, f"{names(conn, tenant).get(holder, holder)} has taken over this piece; nothing"
                           " is decided or started until it is handed back", {"holder": holder})
+
+
+def unclear_orders(conn: Connection, tenant: str, brand: str, runs: list[str]) -> dict[str, Any] | None:
+    """Orders of these runs that went out and whose outcome nobody knows. Until a person has settled such an order with the
+    provider's bill, the same work could be ordered and paid a second time. The transaction carries the brand."""
+    r = conn.execute(text(
+        "SELECT count(*) AS n, min(o.updated_at) AS since, array_agg(DISTINCT o.provider_id) AS providers, bool_or(o.state='UNCERTAIN') AS"
+        " settle FROM provider_requests o WHERE o.tenant_id=:t AND o.state IN ('SENT', 'UNCERTAIN') AND (split_part(o.idempotency_key,"
+        " ':', 1) = ANY(:r) OR o.idempotency_key IN (SELECT l.request_key FROM provider_request_links l WHERE l.tenant_id=:t AND"
+        " l.brand_id=:b AND l.execution_id = ANY(:r)))"), {"t": tenant, "b": brand, "r": runs}).mappings().one() if runs else None
+    if r is None or not r["n"]:
+        return None
+    many = r["n"] > 1
+    return {"count": int(r["n"]), "since": row(r)["since"], "providers": sorted(r["providers"]),
+            "text": f"{r['n']} order{'s' if many else ''} to an outside service for this piece {'have' if many else 'has'} no known outcome"
+                    " yet. " + ("A person has to settle it with the bill of the service first" if r["settle"] else "The answer is still missing")
+                    + "; otherwise the same work could be paid twice. The piece can be stopped."}
+
+
+def _runs(versions: list[Any]) -> list[str]:
+    return sorted({str(v.prun["execution_id"]) for v in versions if v.prun})
 
 
 def makers(conn: Connection, tenant: str, approval_id: str) -> set[str]:
@@ -230,6 +255,9 @@ class PieceControl:
                            "SELECT event, actor, to_actor, reason, detail, fence, at FROM piece_control_events WHERE tenant_id=:t"
                            " AND content_id=:c ORDER BY event_id DESC LIMIT 50"), {"t": d.tid, "c": cid}).mappings()]
             team = people(conn, d.tid, s["brand_id"], TK.TAKEOVER_ROLES)
+            unclear = unclear_orders(conn, d.tid, s["brand_id"], _runs(versions))
+        if unclear is not None and is_client_person(p):
+            unclear["providers"] = None  # which services the platform uses is not for the people of a client
         active = bool(t and t["active"])
         mine = active and t["holder"] == p.actor_id
         boss = "tenant_admin" in p.roles
@@ -241,6 +269,7 @@ class PieceControl:
         why = {"take": role or (busy if active else gone[1] if gone else None),
                "edit": role or ("Take over the piece first." if not active else None if mine else busy)
                or self._not_finished(cur, ctx),
+               "evidence": role or ("Take over the piece first." if not active else None if mine else busy),
                "reassign": role or ("Nobody has taken over this piece." if not active else None if mine or boss else busy),
                "hand_back": role or ("Nobody has taken over this piece." if not active else None if mine or boss else busy)}
         return {"content_id": cid, "tenant_id": d.tid, "brand_id": s["brand_id"], "active": active, "mine": mine,
@@ -251,7 +280,7 @@ class PieceControl:
                 "words": self._words(d, cur, ctx) if cur.prun else None,
                 "limits": {"title": TITLE_MAX, "call_to_action": CTA_MAX, "text": self._limit(s["format"])},
                 "people": [{"actor_id": x["actor_id"], "name": x["name"]} for x in team if not active or x["actor_id"] != t["holder"]],
-                "events": events,
+                "events": events, "unclear": unclear,
                 "actions": {k: {"allowed": v is None, "reason": v} for k, v in why.items()}}
 
     @staticmethod
@@ -369,6 +398,26 @@ class PieceControl:
 
             notify(conn, d.tid, "content.piece.reassigned", "info", f"{names(conn, d.tid).get(to, to)} has a piece to work on",
                    str(s["title"])[:200], "content", cid, s["brand_id"], dedup_key=f"piece:{cid}:{fence + 1}")
+        return self.view(p, cid)
+
+    def add_evidence(self, p: Principal, cid: str, *, fence: int, source: str, url: str | None, note: str | None) -> dict[str, Any]:
+        from brain_nexus.core.redaction import secret_kinds
+
+        source, url, note = " ".join((source or "").split()), (url or "").strip() or None, (note or "").strip() or None
+        if not 3 <= len(source) <= 200 or len(note or "") > 500:
+            raise ClientError(422, "VALIDATION_FAILED", "name the source in 3 to 200 characters; a note has at most 500")
+        if url is not None and not re.fullmatch(r"https://[^\s/@]+(/\S*)?", url[:501]):
+            raise ClientError(422, "VALIDATION_FAILED", "an address starts with https:// and has no spaces and no sign-in in it")
+        if any(secret_kinds(x or "") for x in (source, url, note)):
+            raise ClientError(422, "SECRET_REFUSED", "this looks like a password or a key")
+        d, versions, s, _ = self._mine(p, cid, None)
+        with self._locked(d, s["brand_id"], cid) as conn:
+            self._held(conn, p, d.tid, cid, fence, boss=False)
+            if conn.execute(text("SELECT count(*) FROM piece_control_events WHERE tenant_id=:t AND content_id=:c AND event='evidence_added'"),
+                            {"t": d.tid, "c": cid}).scalar() >= EVIDENCE_MAX:
+                raise ClientError(409, "TOO_MANY", f"a piece takes at most {EVIDENCE_MAX} pieces of evidence")
+            self._event(conn, p, d.tid, s["brand_id"], cid, fence, "evidence_added", reason=note,
+                        detail={"source": source, "url": url, "version": len(versions)})
         return self.view(p, cid)
 
     # ---- the edit -------------------------------------------------------------------------------------------------------
@@ -634,6 +683,8 @@ class PieceControl:
              "r": cur.arun["run_id"] if cur.arun else None}
         with self._locked(d, brand, cid) as conn:
             self._held(conn, p, d.tid, cid, fence, boss=True)
+            if (open_ := unclear_orders(conn, d.tid, brand, _runs(versions))) is not None:
+                raise ClientError(409, UNCLEAR, open_["text"], {"count": open_["count"], "since": open_["since"]})
             edited = self._edited([dict(e) for e in conn.execute(text(
                 "SELECT event FROM piece_control_events WHERE tenant_id=:t AND content_id=:c ORDER BY event_id DESC LIMIT 50"),
                 a).mappings()])
@@ -661,4 +712,4 @@ class PieceControl:
             HO.hand_over(r)
 
 
-__all__ = ["EDITED", "KIND", "PieceControl", "STOPPED", "after_decision", "check", "held_by", "makers", "require_free"]
+__all__ = ["EDITED", "KIND", "PieceControl", "STOPPED", "after_decision", "check", "held_by", "makers", "require_free", "unclear_orders"]

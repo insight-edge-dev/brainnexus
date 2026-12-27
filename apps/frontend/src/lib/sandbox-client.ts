@@ -128,6 +128,8 @@ export class SandboxApiError extends Error {
     readonly errorCode: string,
     readonly correlationId: string | null,
     readonly retryable: boolean,
+    /** The whole answer of the server, for a refusal that offers a choice. */
+    readonly answer: unknown = null,
   ) {
     super(message);
     this.name = "SandboxApiError";
@@ -219,12 +221,15 @@ const SIGNAL_MAP_OPAQUE = /\.audience\.by_signal$/;
 /** Mission 44: a voice's `characteristics` is a map keyed by the provider's own label names ("use case", "age"); its keys are
  * data. Only that map is exempt. */
 const STUDIO_OPAQUE = /\.voice\.characteristics$/;
+/** Mission 45: the passport counts the checked statements per verdict ("SUPPORTED": 2); those keys are data. Only that map is exempt. */
+const PASSPORT_OPAQUE = /^\$\.components\[\d+\]\.detail\.verdicts$/;
 export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
   const own = pathOpaque(path);
   return own ? (p) => SIGNAL_MAP_OPAQUE.test(p) || own(p) : (p) => SIGNAL_MAP_OPAQUE.test(p);
 }
 function pathOpaque(path: string): ((p: string) => boolean) | undefined {
   if (path.startsWith("studio/people")) return (p) => STUDIO_OPAQUE.test(p);
+  if (/^content\/items\/[^/]+\/passport(\?|$)/.test(path)) return (p) => PASSPORT_OPAQUE.test(p);
   if (path === "whatsapp/readiness") return (p) => WA_READINESS_OPAQUE.test(p);
   if (/^whatsapp\/accounts\/[^/]+\/qr$/.test(path)) return (p) => WA_QR_OPAQUE.test(p);
   if (/^whatsapp\/accounts\/[^/]+\/(ledger|events)(\?|$)/.test(path)) return (p) => WA_DETAIL_OPAQUE.test(p);
@@ -330,7 +335,7 @@ export const sandboxApi = {
   spend: () => sandboxGet<SpendResponse>("spend"),
   workflows: () => sandboxGet<WorkflowExecutionList>("workflows/executions?limit=100"),
   agents: () => sandboxGet<AgentList>("agents?limit=100"),
-  audit: () => sandboxGet<AuditResponse>("audit?limit=100"),
+  audit: () => sandboxGet<AuditResponse>("audit?limit=100&newest_first=true"),
   receipts: () => sandboxGet<ReceiptList>("receipts?limit=100"),
   calendar: () => sandboxGet<CalendarList>("calendar?limit=100"),
   contentRequests: () => sandboxGet<ContentRequestList>("content-requests?limit=100"),

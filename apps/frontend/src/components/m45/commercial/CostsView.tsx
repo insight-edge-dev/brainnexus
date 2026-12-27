@@ -14,6 +14,7 @@ import { useSandbox } from "../../../lib/use-sandbox";
 import { ActionError, ActionStatus, useAction } from "../../m37/common";
 import { KpiCard, LoadingState, Notice } from "../../ui/primitives";
 import { AskDialog, Card, CommercialPage, DataTable, Example, REASON } from "./kit";
+import { Beside, GrowthPart, OperationPart, total } from "./ReportParts";
 
 const GROUPS = [
   ["provider", "Provider"],
@@ -60,11 +61,6 @@ function Amount({ s, k }: { s: CostSum; k: string }) {
   );
 }
 
-function total(s: CostSum): string {
-  if (!s.real_orders) return "No real orders";
-  return s.total_inr_micropaisa !== null ? rupees(s.total_inr_micropaisa) : s.total_usd_micro !== null ? money("USD", s.total_usd_micro) : NOT_KNOWN;
-}
-
 function OrderRow({ o }: { o: OrderOut }) {
   return (
     <>
@@ -77,7 +73,7 @@ function OrderRow({ o }: { o: OrderOut }) {
 }
 
 export function CostsView({ mode }: { mode: ApiMode }) {
-  const [tab, setTab] = useState<"costs" | "engines">("costs");
+  const [tab, setTab] = useState<"costs" | "operation" | "growth" | "engines">("costs");
   const [q, setQ] = useState({ group: "provider", start: daysAgo(29), end: today(), client: "", provider: "" });
   const load = useCallback(() => commercialApi.costs({ ...q, client: q.client || null, provider: q.provider || null }), [q]);
   const [open, setOpen] = useState<string | null>(null); // the group whose orders are shown
@@ -95,9 +91,9 @@ export function CostsView({ mode }: { mode: ApiMode }) {
       loadingLabel="Adding up the orders…"
       actions={
         <div className="tabs" role="group" aria-label="View">
-          {(["costs", "engines"] as const).map((t) => (
+          {(["costs", "operation", "growth", "engines"] as const).map((t) => (
             <button key={t} type="button" className="tab" aria-pressed={tab === t} onClick={() => setTab(t)} data-testid={`costs-tab-${t}`}>
-              {t === "costs" ? "Costs" : "Compare engines"}
+              {t === "costs" ? "Costs" : t === "operation" ? "Operation" : t === "growth" ? "Growth" : "Compare engines"}
             </button>
           ))}
         </div>
@@ -128,7 +124,7 @@ export function CostsView({ mode }: { mode: ApiMode }) {
                     </select>
                   </div>
                 ) : null}
-                {q.client || q.provider ? (
+                {tab === "costs" && (q.client || q.provider) ? (
                   <button type="button" className="btn btn-sm" data-testid="cost-filter-off" onClick={() => change({ client: "", provider: "" })}>
                     Show all again (only {q.client || providerName(q.provider)} is shown)
                   </button>
@@ -136,7 +132,7 @@ export function CostsView({ mode }: { mode: ApiMode }) {
               </div>
             </div>
           </section>
-          {tab === "engines" ? <Engines mode={mode} start={q.start} end={q.end} /> : <Costs mode={mode} r={r} q={q} open={open} setOpen={setOpen} change={change} />}
+          {tab === "engines" ? <Engines mode={mode} start={q.start} end={q.end} /> : tab === "operation" ? <OperationPart mode={mode} start={q.start} end={q.end} /> : tab === "growth" ? <GrowthPart mode={mode} start={q.start} end={q.end} /> : <Costs mode={mode} r={r} q={q} open={open} setOpen={setOpen} change={change} />}
         </>
       )}
     </CommercialPage>
@@ -198,6 +194,24 @@ function Costs({ mode, r, q, open, setOpen, change }: { mode: ApiMode; r: CostRe
         {r.group_count > r.groups.length ? <p className="card-body small muted">The {r.groups.length} largest of {r.group_count} are shown.</p> : null}
       </Card>
       {open !== null ? <OrdersOf mode={mode} q={q} value={open} title={groupName(r.group, r.groups.find((g) => (g.value ?? "") === open) ?? {})} /> : null}
+      {r.beside_the_price.length ? (
+        <Card title="Taxes and payment fees" note="As the real invoices of this period name them. They are in no amount above, and no rate of a tax is assumed." testId="cost-beside">
+          <DataTable
+            testId="cost-beside-table"
+            caption="Taxes and payment fees of the invoices"
+            head={["Provider", "Invoices", "Taxes", "Payment fees"]}
+            rows={r.beside_the_price.map((x) => ({
+              key: `${x.provider_id}-${x.currency}`,
+              cells: [
+                providerName(x.provider_id),
+                formatInt(x.invoices),
+                <Beside key="t" currency={x.currency} micro={x.tax_micro} without={x.without_tax} />,
+                <Beside key="f" currency={x.currency} micro={x.fee_micro} without={x.without_fee} />,
+              ],
+            }))}
+          />
+        </Card>
+      ) : null}
       {r.adjustments.length ? (
         <Card title="Corrections after an invoice" note="Differences that a person accepted. They are added to the orders above, which stay as they were.">
           <DataTable
