@@ -58,7 +58,7 @@ def reg():
 def src(sid="s-manual", category="search_demand", connector="manual_import", method="export",
         authorization="owner_export", ref="owner-export:2026-12", **over):
     base = {"source_id": sid, "category": category, "connector_id": connector, "method": method,
-            "authorization": authorization, "authorization_ref": ref}
+            "authorization": authorization, "authorization_ref": ref, "ai_use": "allowed"}
     base.update(over)
     return base
 
@@ -97,7 +97,7 @@ def _req(workflow="W02", **over):
                             channel_id="research", format=workflow.lower(), research=_params(workflow, **over))
 
 
-def _ctx(req, seen=None, risk=None):
+def _ctx(req, seen=None, risk=None, history=None):
     items = [
         ContextItem(key="channel", status=ContextStatus.AVAILABLE, value={"channels": []}, source="config",
                     trust=Trust.SYSTEM),
@@ -110,6 +110,8 @@ def _ctx(req, seen=None, risk=None):
         ContextItem(key="research_seen", status=ContextStatus.AVAILABLE, value=seen or {}, source="db",
                     trust=Trust.SYSTEM),
     ]
+    if history:
+        items.append(ContextItem(key="research_history", status=ContextStatus.AVAILABLE, value=history, source="db", trust=Trust.SYSTEM))
     if risk:
         items.append(ContextItem(key="property", status=ContextStatus.AVAILABLE,
                                  value={"property_id": "p", "slug": "p", "risk_class": risk}, source="db",
@@ -202,6 +204,12 @@ def test_w02_authorization_refuses_scraping_rank_checks_paid_and_unauthorized(re
     _, prior = _chain(reg, _req(sources=sources))
     rows = {r["source_id"]: r for r in prior["s1"]["rows"]}
     assert rows["ok"]["status"] == "AUTHORIZED" and rows["ok"]["memory_eligible"] is True
+    for answer, status, code in (("unknown", "GAP", "AI_USE_NOT_RECORDED"), ("refused", "REFUSED", "AI_USE_REFUSED")):  # TR15-01: never taken
+        r = sr.authorize_source(sr.SourceIn(**src(ai_use=answer)))
+        assert (r.status, r.code, r.memory_eligible) == (status, code, False)
+        _, held = _chain(reg, _req(sources=[src(ai_use=answer)], records=[rec("x")]))
+        assert held["s1"]["authorized"] == 0 and held["s2"]["items"] == [] and held["s4"]["records"] == [] and held["s6"]["baselines"] == []
+    assert sr.SourceIn(**{k: v for k, v in src().items() if k != "ai_use"}).ai_use == "unknown"
     assert rows["scr"]["status"] == rows["rank"]["status"] == "REFUSED"
     assert rows["scr"]["code"] == rows["rank"]["code"] == "METHOD_FORBIDDEN"
     assert rows["paid"]["code"] == "PAID_CONNECTOR_NOT_ASSUMED"
@@ -311,6 +319,46 @@ def test_w02_chain_and_finalize(reg):
     st3, f3, _ = rp.finalize_research(brain3, _row(req3), plan3, prior3)
     assert st3 == "HELD" and f3["failure"]["code"] == "SOURCE_NOT_AUTHORIZED" and f3["failure"]["route_to"] == "W04"
     assert brain3.inserts == []
+
+
+def test_w02_ninety_days_of_two_years_name_what_is_missing_and_a_replay_loses_nothing(reg):
+    """T004, TR15-02: the source holds 90 days of 24 asked months. What is missing is named with its dates, Day 1 goes on, and the same
+    delivery again counts nothing twice and does not turn into a gap."""
+    asked = {"demand_window_start_at": "2024-12-01T00:00:00.000Z", "demand_window_end_at": D1}
+    weeks = [(f"2026-{m:02d}-{d:02d}", f"2026-{m2:02d}-{d2:02d}") for (m, d), (m2, d2) in (((9, 2), (10, 2)), ((10, 2), (11, 1)), ((11, 1), (12, 1)))]
+    records = [rec(f"w{i}", period_start_at=f"{a}T00:00:00.000Z", period_end_at=f"{b}T00:00:00.000Z") for i, (a, b) in enumerate(weeks)]
+    # a second figure for the same time is no second time
+    records.append(rec("half", metric="bookings", period_start_at="2026-10-10T00:00:00.000Z", period_end_at="2026-10-20T00:00:00.000Z"))
+    req = _req(records=records, **asked)
+    plan, prior = _chain(reg, req)
+    c = prior["s4"]["coverage"][0]
+    assert (c["status"], c["periods_usable"], c["months_covered"], c["days_covered"], c["days_asked"]) == ("PARTIAL", 4, 2.96, 90, 730)
+    assert c["missing"] == [{"start_at": "2024-12-01T00:00:00.000Z", "end_at": "2026-09-02T00:00:00.000Z"}]
+    st, fields, _ = rp.finalize_research(FakeBrain(), _row(req), plan, prior)
+    assert st == "AWAITING_APPROVAL" and fields["result"]["day1_hold"] is False  # a source without history never holds Day 1
+    assert fields["result"]["coverage_gaps"] == ["s-manual/demand: PARTIAL, 90 of 730 days; missing: 2024-12-01 until before 2026-09-02"]
+
+    again, seen = _req(records=records, **asked), {OTHER: [r["record_id"] for r in records]}
+    _, waiting = _chain(reg, again, seen=seen)  # nobody approved the first delivery yet: its figures do not count
+    assert waiting["s4"]["usable"] == 0 and waiting["s4"]["rejected"] == 4 and waiting["s4"]["coverage"][0]["status"] == "GAP"
+    held = [{**x, "run_id": OTHER} for x in prior["s4"]["records"]]
+    _, replay = _chain(reg, again, seen=seen, history=held)
+    r = replay["s4"]["coverage"][0]
+    assert replay["s4"]["usable"] == 0 and all("already ingested" in x["reasons"][0] for x in replay["s4"]["records"])
+    assert (r["status"], r["periods_usable"], r["periods_known"], r["days_covered"], r["route_to"]) == ("PARTIAL", 0, 4, 90, None)
+    assert r["missing"] == c["missing"]
+    assert {b["metric"]: b["periods"] for b in replay["s6"]["baselines"]} == {b["metric"]: b["periods"] for b in prior["s6"]["baselines"]}
+
+
+def test_w02_a_hole_in_the_middle_is_missing_too_and_the_newest_time_comes_first(reg):
+    far = {"demand_window_start_at": D0, "demand_window_end_at": D1}
+    _, prior = _chain(reg, _req(records=[rec(f"r{i}", i) for i in range(23) if i != 9], **far))
+    c = prior["s4"]["coverage"][0]  # above the wished-for length, and still not all that was asked for
+    assert c["status"] == "PARTIAL" and c["missing"] == [{"start_at": "2025-10-01T00:00:00.000Z", "end_at": "2025-11-01T00:00:00.000Z"}]
+    _, full = _chain(reg, _req(records=[rec(f"r{i}", i) for i in range(23)], **far))
+    assert full["s4"]["coverage"][0]["status"] == "COVERED" and full["s4"]["coverage"][0]["missing"] == [] and full["s6"]["coverage_gaps"] == []
+    _, two = _chain(reg, _req(sources=[src("dem"), src("own", category="platform_history")], content_window_start_at=C0, content_window_end_at=C1, **far))
+    assert [i["source_id"] for i in two["s2"]["items"]] == ["own", "dem"]
 
 
 def test_w02_day1_not_held_for_missing_backfill(reg):
