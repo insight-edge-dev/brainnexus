@@ -51,7 +51,7 @@ export function FactoryProposalForm({ brandId, offline, actorId, onDone }: { bra
   const [result, setResult] = useState<AgentFactoryResult | null>(null);
 
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   const s = lenErr("Summary", summary, 3, 300);
   if (s) errors.push(s);
   if (!PATTERNS.role.test(role)) errors.push("Agent: its number, A01 to A65");

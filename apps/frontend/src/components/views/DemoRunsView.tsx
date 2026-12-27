@@ -194,7 +194,7 @@ export function DemoRunsView({ mode }: { mode: ApiMode }) {
       <Header onRefresh={loadRuns} />
       <div className="stack" data-testid="demo-runs" data-state={runs.status}>
         <Notice tone="info">
-          Demo runs are local, synthetic sandbox output for the <strong>Demo Brand (SYNTHETIC)</strong>: it is not an approved brand, voice or palette. Nothing was published, spent or sent to a real provider; approvals are SANDBOX_SYNTHETIC and analytics are recorded synthetic observations.
+          Demo runs are made-up test output for the <strong>Demo Brand (SYNTHETIC)</strong>: it is not an approved brand, voice or palette. Nothing was published, spent or sent to a real provider; the approvals and the figures in it are test data.
           {mode === "offline-demo" ? " Offline demo mode: this page still reads the local run directory only." : null}
         </Notice>
         {runs.status === "loading" ? <LoadingState label="Reading demo runs…" rows={2} /> : null}

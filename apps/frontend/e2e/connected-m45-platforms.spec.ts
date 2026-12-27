@@ -1,5 +1,6 @@
 /** Mission 45: the platforms page asks in form fields, never in code; what it sends is what the platform endpoints take. */
 import { expect, test } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { CTX_EDITOR, CTX_VIEWER, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 
 const channel = (id: string, platform: "youtube" | "whatsapp", name: string) => ({
@@ -104,4 +105,5 @@ test("the checks read words; YouTube is connected in one place; a viewer changes
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}px scrolls sideways`).toBeLessThanOrEqual(1);
   }
+  await usable(page, "platforms");
 });

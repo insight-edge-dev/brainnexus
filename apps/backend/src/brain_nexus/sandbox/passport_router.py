@@ -564,6 +564,7 @@ class DerivedView(_Out):
     sample: bool
     languages: list[KeyLabel]
     translations: list[DerivedVersion]
+    word_lists: dict[str, list[DerivedTerm]] = Field(description="per language: the terms of the brand from its accepted translations")
     shorts: list[DerivedVersion]
     short_choices: list[DerivedChoice]
     short_reason: str | None

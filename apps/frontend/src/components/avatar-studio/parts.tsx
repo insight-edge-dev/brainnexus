@@ -1,13 +1,14 @@
 "use client";
 
 /** Shared pieces of the Avatar & Voice Studio: who asks about whom, the wide dialog, plain lists of reasons. */
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import type { StudioListAge, StudioNote, StudioRightState } from "../../contracts/generated";
 import { forAudience } from "../../lib/audience";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import type { At } from "../../lib/studio-client";
 import { dateText, providerName, rightText, endsText } from "../../lib/studio-client";
+import { useModal } from "../../lib/use-modal";
 
 /** What every section needs: the client and brand asked about, and what this person may do there (the backend decides again). */
 export interface Desk {
@@ -30,13 +31,7 @@ export interface Desk {
 export function WideDialog({ title, onClose, children, foot, testId }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; testId: string }) {
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    return () => {
-      if (d?.open) d.close();
-    };
-  }, []);
+  useModal(ref);
   return (
     <dialog
       ref={ref}

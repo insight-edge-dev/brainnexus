@@ -109,7 +109,7 @@ test.describe("budget, readiness, media, session, memory offline", () => {
     await expect(page.getByTestId("budget-denied")).toHaveText("0");
     const syn = page.getByTestId("budget-synthetic");
     await expect(syn.getByTestId("synthetic-label")).toBeVisible();
-    await expect(syn).toContainText("Not money, not spend");
+    await expect(syn).toContainText("It is not money and proves nothing about real costs");
     await expect(page.getByTestId("budget-wallet-granted")).toHaveAttribute("data-value", String(1_000_000));
     await expect(page.getByTestId("budget-wallet-billed")).toHaveText("Unknown");
     await noForbiddenControls(page);
@@ -281,8 +281,8 @@ test.describe("budget, readiness, media, session, memory offline", () => {
 
 test.describe("shared states and fixtures", () => {
   test("absentReason: only a route-level 404/405 means 'endpoint absent'; domain errors stay errors", () => {
-    expect(absentReason(new SandboxApiError("Not Found", 404, "HTTP_404", null, false), "media list")).toContain("no media list endpoint (HTTP 404)");
-    expect(absentReason(new SandboxApiError("x", 405, "HTTP_405", null, false), "media list")).toContain("HTTP 405");
+    expect(absentReason(new SandboxApiError("Not Found", 404, "HTTP_404", null, false), "media list")).toContain("does not offer it: media list (code 404)");
+    expect(absentReason(new SandboxApiError("x", 405, "HTTP_405", null, false), "media list")).toContain("code 405");
     expect(absentReason(new SandboxApiError("brand not found", 404, "NOT_FOUND", "c", false), "media list")).toBeNull();
     expect(absentReason(new SandboxApiError("down", 503, "BACKEND_UNAVAILABLE", null, true), "media list")).toBeNull();
     expect(absentReason(new Error("x"), "media list")).toBeNull();

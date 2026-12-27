@@ -14,15 +14,17 @@ import pytest
 from sqlalchemy import text
 
 from brain_nexus.scenarios import inprocess
+from brain_nexus.tests.m41lg_support import FOREX, authorize_category
 
 OP, CID = "platform-operator", "example-journey-works"
 BRAND, M = f"{CID}-main", 1_000_000
-TOK = {k: secrets.token_urlsafe(32) for k in ("padmin", "admin", "boss", "author", "approver")}
+TOK = {k: secrets.token_urlsafe(32) for k in ("padmin", "admin", "boss", "author", "approver", "writer")}
 TABLE = {TOK["padmin"]: {"actor_id": "m45s-padmin", "roles": ["platform_admin"], "tenant_id": OP, "human": True},
          TOK["admin"]: {"actor_id": f"{CID}-admin", "roles": ["tenant_admin"], "tenant_id": CID, "human": True},
          TOK["boss"]: {"actor_id": f"{CID}-boss", "roles": ["tenant_admin"], "tenant_id": CID, "human": True},
          TOK["author"]: {"actor_id": f"{CID}-author", "roles": ["brand_editor", "publisher"], "tenant_id": CID, "brand_id": BRAND, "human": True},
-         TOK["approver"]: {"actor_id": f"{CID}-approver", "roles": ["sandbox_approver"], "tenant_id": CID, "brand_id": BRAND, "human": True}}
+         TOK["approver"]: {"actor_id": f"{CID}-approver", "roles": ["sandbox_approver"], "tenant_id": CID, "brand_id": BRAND, "human": True},
+         TOK["writer"]: {"actor_id": f"{CID}-writer", "roles": ["viewer"], "tenant_id": CID, "brand_id": BRAND, "human": True}}
 MY, X = "/sandbox/v1", "/sandbox/v1/platform/commercial"
 NAMED = {"person_name": "Example Person", "reason": "an example of this test"}
 
@@ -65,7 +67,7 @@ def test_an_applicant_launches_step_by_step_and_nothing_starts_before_two_people
     # the application; only a person makes a client of it
     sent = ok(c.post(f"{MY}/sign-up", json={
         "company": "Example Journey Works", "contact_name": "Example Person", "contact_email": "journey@example.com", "brand_name": "Journey",
-        "about": "An invented company that explains how a home budget works.", "language": "en", "timezone": "UTC", "platforms": ["whatsapp"], "plan_id": "m45s-plan",
+        "about": "An invented school that explains how currency markets work.", "language": "en", "timezone": "UTC", "platforms": ["whatsapp"], "plan_id": "m45s-plan",
         "words_to_use": ["clear"], "words_to_avoid": ["guaranteed"], "proof": "We answer from the address of the account.", "agreed": True}), 201)
     item = next(i for i in ok(c.get(f"{X}/applications", headers=H("padmin")))["items"] if i["request_id"] == sent["request_id"])
     assert item["suggested_client_id"] == CID
@@ -82,18 +84,18 @@ def test_an_applicant_launches_step_by_step_and_nothing_starts_before_two_people
     def version() -> int:
         return ok(c.get(prop, headers=H("admin")))["version"]
 
-    def begin(topic: str):
+    def begin(topic: str, days: int = 9):
         return c.post(f"{MY}/production/runs", headers=H("author"), json={"brand_id": BRAND, "property_id": pid, "pipeline": "whatsapp", "topic": topic,
-                                                                         "planned_date": (date.today() + timedelta(days=9)).isoformat()})
+                                                                         "planned_date": (date.today() + timedelta(days=days)).isoformat()})
 
     def step(what: str, who: str):
         return c.post(f"{prop}/status", headers=H(who), json={"expected_version": version(), "step": what, "reason": "agreed with everybody"})
 
-    no(begin("How a home budget works"), 403, "CLIENT_ONBOARDING")
+    no(begin("Position sizing for forex beginners"), 403, "CLIENT_ONBOARDING")
     no(step("request", "admin"), 409, "NOT_READY")
     ok(c.post(team, headers=H("admin"), json={"actor_id": f"{CID}-approver", "display_name": "Approver", "roles": ["sandbox_approver"], "brand_id": BRAND}), 201)
     ok(c.patch(prop, headers=H("admin"), json={
-        "expected_version": version(), "identity": {"description": "Plain help with a home budget", "audience": "People with a first job", "tone": "calm"},
+        "expected_version": version(), "identity": {"description": "Plain lessons about risk", "audience": "Beginners", "tone": "calm"},
         "languages": ["en"], "regions": ["IN"], "goals": [{"metric": "approved posts", "target": 5, "unit": "posts", "days": 30}],
         "rights": {"basis": "owned", "holder": "The client"}, "approvers": [f"{CID}-approver"]}))
     ok(c.put(f"{prop}/switches", headers=H("admin"), json={"expected_version": version(), "switches": {"content": True, "research": True}, "reason": "agreed"}))
@@ -104,17 +106,47 @@ def test_an_applicant_launches_step_by_step_and_nothing_starts_before_two_people
     # the operator opens the client: that alone starts nothing, the property still waits for a second administrator
     now = ok(c.get(f"{MY}/clients/{CID}", headers=H("padmin")))
     ok(c.post(f"{MY}/platform/clients/{CID}/status", headers=H("padmin"), json={"status": "active", "reason": "launch is complete", "expected_version": now["version"]}))
-    no(begin("How a home budget works"), 409, "PROPERTY_NOT_ACTIVE")
+    no(begin("Position sizing for forex beginners"), 409, "PROPERTY_NOT_ACTIVE")
     assert ok(step("activate", "boss"))["status"] == "active"
 
-    # the operator starts the trial; the first piece uses the credits of the trial and waits for a person
+    # the subject of the client: the page of the brand names it as open until the operator allows one and the client chooses it
+    def subject() -> str:
+        return next(i for i in ok(c.get(f"{MY}/clients/{CID}/brands/{BRAND}/basics", headers=H("admin")))["items"] if i["key"] == "niche")["state"]
+
+    assert subject() == "open"
+    authorize_category(c, H("padmin"), CID, FOREX)
+    niches = f"{MY}/clients/{CID}/brands/{BRAND}/niches"
+    node = ok(c.get(f"{MY}/clients/{CID}/taxonomy", headers=H("admin")))["authorizations"][0]["node_id"]
+    ok(c.put(niches, headers=H("admin"), json={"node_ids": [node], "primary_node_id": node}))
+    assert subject() == "set"
+
+    # the operator starts the trial. Without approved knowledge the first piece is held, and its credits come back
     ok(c.post(f"{X}/clients/{CID}/subscription", headers=H("padmin"), json={
         "plan_id": "m45s-plan", "billing_period": "month", "with_trial": True, "reason": "an example of this test"}), 201)
-    run = ok(begin("How a home budget works"), 202)
-    assert run["run_status"] == "AWAITING_APPROVAL", [(s["key"], s["status"], s["reason"]) for s in run["stages"] if s["status"] not in ("PASS", "WAITING")]
-    mine = ok(c.get(f"{MY}/my-plan", headers=H("admin")))
-    assert mine["subscription"]["state"] == "trial"
-    assert (mine["credits"]["available_microcredits"], mine["credits"]["held_microcredits"]) == (7 * M, 3 * M)
+
+    def credits() -> tuple[int, int]:
+        mine = ok(c.get(f"{MY}/my-plan", headers=H("admin")))
+        assert mine["subscription"]["state"] == "trial"
+        return mine["credits"]["available_microcredits"], mine["credits"]["held_microcredits"]
+
+    def stops(run: dict) -> list:
+        return [(s["key"], s["status"], s["reason"]) for s in run["stages"] if s["status"] not in ("PASS", "WAITING")]
+
+    held = ok(begin("Position sizing for forex beginners"), 202)
+    assert held["run_status"] == "COMPLETED_WITH_HOLDS" and "approved knowledge" in str(stops(held)), stops(held)
+    assert credits() == (10 * M, 0)
+
+    # what the brand knows: items of its editor, and a text that somebody else reads before it counts
+    for i, (title, content) in enumerate(inprocess.FULLER):
+        ok(c.post(f"{MY}/knowledge/items", headers=H("author"), json={
+            "brand_id": BRAND, "kind": "knowledge", "title": title, "content": content, "source_ref": f"synthetic:m45s#{i}", "topic": "forex position sizing"}), 201)
+        doc = ok(c.post(f"{MY}/knowledge/documents", headers=H("writer"), json={
+            "brand_id": BRAND, "title": title, "content": content, "source_ref": f"synthetic:m45s:doc#{i}", "domain": "financial", "topic": "forex position sizing"}), 201)
+        for chunk in doc["chunk_ids"]:
+            ok(c.post(f"{MY}/knowledge/chunks/{chunk}/review", headers=H("author"), json={"brand_id": BRAND, "decision": "APPROVED", "note": "read by another person"}))
+    run = ok(begin("Position sizing in forex trading", 16), 202)
+    assert run["run_status"] == "AWAITING_APPROVAL", stops(run)  # the finished piece waits for a person
+    assert credits() == (7 * M, 3 * M)
     with admin_engine.connect() as conn:
         for t in ("publication_jobs", "automations", "social_accounts"):  # nothing was published, connected or set to run by itself
             assert conn.execute(text(f"SELECT count(*) FROM {t} WHERE tenant_id=:t"), {"t": CID}).scalar_one() == 0, t

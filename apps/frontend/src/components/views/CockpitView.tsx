@@ -405,9 +405,9 @@ function ConnectedCockpit() {
     <div className="row">
       {brandItems.length > 1 ? <BrandSelect id="cockpit-brand" brands={brandItems} value={brand ?? ""} onChange={setChosen} /> : null}
       <label className="small" htmlFor="cockpit-window">
-        Window
+        Period
       </label>{" "}
-      <select id="cockpit-window" value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))} data-testid="cockpit-window">
+      <select id="cockpit-window" className="select" style={{ width: "auto" }} value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))} data-testid="cockpit-window">
         {WINDOWS.map((w) => (
           <option key={w} value={w}>
             {w} days

@@ -252,7 +252,8 @@ cmd_setup() { # [backend|frontend|all]
 
 # Mission 45: after an update the installed packages may be older than the code. Names what is missing before anything starts.
 backend_packages() {
-  local out; out="$("$(py)" -I -c '
+  local p out; p="$(py)" || exit 1  # no Python: say so, never "everything fits"
+  out="$("$p" -I -c '
 import sys, tomllib
 from importlib.metadata import PackageNotFoundError, version
 bad = []
@@ -264,7 +265,7 @@ for d in tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"]:
         have = "missing"
     if want and have != want.strip():
         bad.append(name + " (" + have + ")")
-print(", ".join(bad))' "$BACKEND/pyproject.toml" | tr -d '\r')"
+print(", ".join(bad))' "$BACKEND/pyproject.toml" | tr -d '\r')" || die "the installed Python packages could not be checked"
   [ -z "$out" ] || die "Python packages do not fit this version: $out. Run ./dev.sh setup backend"
 }
 
@@ -330,7 +331,7 @@ cmd_backend() {
     BN_BACKUP_DIR="${BN_BACKUP_DIR:-$BACKUP_DIR}" \
     start_bg backend "$BACKEND" "$p" -m uvicorn brain_nexus.app:create_app --factory --host 127.0.0.1 --port "$BACKEND_PORT" \
       --timeout-graceful-shutdown 20
-  wait_http "http://127.0.0.1:$BACKEND_PORT/healthz" 60 || die "backend did not become healthy; see .run/backend.log"
+  wait_http "http://127.0.0.1:$BACKEND_PORT/healthz" 180 || die "backend did not become healthy; see .run/backend.log"
   record_listener backend "$BACKEND_PORT"
 }
 
@@ -371,7 +372,7 @@ cmd_frontend() {
   BN_ENV=dev BN_NEXT_DIST_DIR=.next BN_API_MODE="${BN_API_MODE:-connected-sandbox}" BN_SANDBOX_API_BASE="http://127.0.0.1:$BACKEND_PORT" \
     BN_SANDBOX_API_TOKEN="$BN_SANDBOX_TOKEN" BN_SANDBOX_API_PRINCIPALS="$(frontend_principals_json)" \
     start_bg frontend "$FRONTEND" node node_modules/next/dist/bin/next start -H 127.0.0.1 -p "$FRONTEND_PORT"
-  wait_http "http://127.0.0.1:$FRONTEND_PORT/" 60 || die "frontend did not come up; see .run/frontend.log"
+  wait_http "http://127.0.0.1:$FRONTEND_PORT/" 120 || die "frontend did not come up; see .run/frontend.log"
   record_listener frontend "$FRONTEND_PORT"
 }
 
@@ -388,7 +389,7 @@ cmd_watchdog() {
       local p; p="$(py)"
       PYTHONPATH="$BACKEND/src" start_bg watchdog "$BACKEND" "$p" -m brain_nexus.analytics.watchdog run \
         --config "$WATCHDOG_CONFIG" --state "$WATCHDOG_STATE" --port "$WATCHDOG_PORT"
-      wait_http "http://127.0.0.1:$WATCHDOG_PORT/" 30 || die "watchdog did not come up; see .run/watchdog.log"
+      wait_http "http://127.0.0.1:$WATCHDOG_PORT/" 60 || die "watchdog did not come up; see .run/watchdog.log"
       record_listener watchdog "$WATCHDOG_PORT" ;;
     status) watchdog_py status --state "$WATCHDOG_STATE" ;;
     ack|reset) watchdog_py "$sub" "$@" --state "$WATCHDOG_STATE" ;;
@@ -918,7 +919,7 @@ cmd_workers() {
             --health-port "$port" --status-file "$RUN_DIR/worker-$r.status.json" >"$RUN_DIR/worker-$r.log" 2>&1 </dev/null &
           echo $! >"$RUN_DIR/worker-$r.pid" )
         say "worker $r starting (log: .run/worker-$r.log)"
-        wait_http "http://127.0.0.1:$port/readyz" 60 || die "worker $r did not become ready (Temporal reachable? see .run/worker-$r.log)"
+        wait_http "http://127.0.0.1:$port/readyz" 180 || die "worker $r did not become ready (Temporal reachable? see .run/worker-$r.log)"
         record_listener "worker-$r" "$port"
       done ;;
     stop)
@@ -1070,10 +1071,20 @@ cmd_selftest() {
     [ -z "$out" ] && ok "interactive commands get Windows paths (settings file, media, runs)" || bad "untranslated paths reach an interactive command: $out"
   fi
   # Mission 45: packages older than the code are named; `up` checks them before it migrates and starts the workers in every mode
-  mkdir -p "$t/be"; printf '[project]\ndependencies = ["psycopg[binary]==0.0.1", "bn-not-there==1.0", "loose>=1"]\n' >"$t/be/pyproject.toml"
-  out="$( ( BACKEND="$t/be"; py() { local b="$ROOT/apps/backend/.venv"; [ -x "$b/Scripts/python.exe" ] && echo "$b/Scripts/python.exe" || echo "$b/bin/python"; }; backend_packages ) 2>&1 || true)"
-  case "$out" in *"psycopg[binary] ("*"bn-not-there (missing)"*"setup backend"*) ok "packages that do not fit the code are named" ;; *) bad "packages that do not fit were not named: $out" ;; esac
-  ( backend_packages ) >/dev/null 2>&1 && ok "the installed packages fit the code" || bad "the installed packages do not fit the code: ./dev.sh setup backend"
+  # Tried with a package that really is installed, on the Python of the backend or, where none is set up (CI), on any other.
+  local bp="" have; have="$(py 2>/dev/null)" || have=""
+  for n in "$have" python3 python; do [ -n "$n" ] && "$n" -I -c 'import tomllib' >/dev/null 2>&1 && { bp="$n"; break; }; done
+  cm="$([ -z "$bp" ] || "$bp" -I -c 'from importlib.metadata import distributions as d; print(*next((x.metadata["Name"], x.version) for x in d() if x.metadata["Name"]))' | tr -d '\r' || true)"
+  if [ -z "$cm" ]; then bad "no Python 3.11+ with an installed package: the package check could not be tried"; else
+    mkdir -p "$t/be"; printf '[project]\ndependencies = ["%s[extra]==0.0.0.1", "bn-not-there==1.0", "loose>=1"]\n' "${cm% *}" >"$t/be/pyproject.toml"
+    out="$( ( BACKEND="$t/be"; py() { echo "$bp"; }; backend_packages ) 2>&1 || true)"
+    case "$out" in *"${cm% *}[extra] (${cm#* })"*"bn-not-there (missing)"*"setup backend"*) ok "packages that do not fit the code are named" ;; *) bad "packages that do not fit were not named: $out" ;; esac
+    printf '[project]\ndependencies = ["%s==%s"]\n' "${cm% *}" "${cm#* }" >"$t/be/pyproject.toml"
+    ( BACKEND="$t/be"; py() { echo "$bp"; }; backend_packages ) >/dev/null 2>&1 && ok "a package that fits is accepted" || bad "a package that fits was refused"
+  fi
+  ( BACKEND="$t/none"; backend_packages ) >/dev/null 2>&1 && bad "a backend that is not installed counts as fitting" || ok "a backend that is not installed is refused"
+  if [ -n "$have" ]; then ( backend_packages ) >/dev/null 2>&1 && ok "the installed packages fit the code" || bad "the installed packages do not fit the code: ./dev.sh setup backend"
+  else printf '  --   %s\n' "the backend is not installed here: its own packages were not compared"; fi
   out="$(declare -f cmd_up | tr '\n' ' ')"
   case "$out" in *backend_packages*"sandbox_db migrate"*"cmd_workers start all"*cmd_backend*) ok "up: packages, migration, workers, then the server" ;; *) bad "up does not start in the right order" ;; esac
   # a backup goes back only with the name of the database and a real backup; both refusals come before anything is touched
@@ -1104,7 +1115,7 @@ cmd_idp() {
       start_bg dev-idp "$BACKEND" "$p" -I scripts/dev_oidc_provider.py --host 127.0.0.1 --port "$IDP_PORT" \
         --redirect-uri "http://127.0.0.1:$FRONTEND_PORT/auth/callback" \
         --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/session" --post-logout-uri "http://127.0.0.1:$FRONTEND_PORT/admin"
-      wait_http "http://127.0.0.1:$IDP_PORT/.well-known/openid-configuration" 20 || die "dev IdP did not start; see .run/dev-idp.log"
+      wait_http "http://127.0.0.1:$IDP_PORT/.well-known/openid-configuration" 60 || die "dev IdP did not start; see .run/dev-idp.log"
       record_listener dev-idp "$IDP_PORT"
       write_idp_env "$p" "${idp_args[@]}" --print-env
       say "dev IdP backend settings written to ${IDP_ENV_FILE#"$ROOT"/}; ./dev.sh backend loads them while the IdP is up"

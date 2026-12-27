@@ -158,6 +158,43 @@ def _ease(a: float, b: float) -> str:
     return f"(1 - {u}*{u}*{u})"
 
 
+_MOVES = re.compile(r'data-at="(-?[\d.]+)" data-end="(-?[\d.]+)"|clamp\(0,\((-?[\d.]+) - var\(--p,1\)\)\*([\d.]+),1\)')
+_RUNS = re.compile(r'clamp\(0,(?:([\d.]+) \+ var\(--p,1\)\*([\d.]+)|\(var\(--p,1\) - ([\d.]+)\)/([\d.]+)),1\)')  # what goes on at one speed
+SEEN = 0.6  # a part that arrives fast and settles has done what the eye sees of it after this share of its time
+STILL_S = 0.7  # nothing new for longer than this, and the build-up goes on to its next part
+
+
+def moves(svg: str) -> list[tuple[float, float]]:
+    """When in the build-up something visibly arrives, from and to."""
+    got = [(float(m[1]), float(m[2])) if m[1] else (float(m[3]) - 1 / float(m[4]), float(m[3])) for m in _MOVES.finditer(svg)]
+    runs = [(0.0, (1 - float(m[1])) / float(m[2])) if m[1] else (float(m[3]), float(m[3]) + float(m[4])) for m in _RUNS.finditer(svg)]
+    return sorted([*((x, x + (y - x) * SEEN) for x, y in got), *runs])
+
+
+def paced(svg: str, a: float, b: float, seconds: float, n: int) -> list[float]:
+    """The build-up of a diagram from ``a`` to ``b`` in ``n`` steps, so that it never waits: a stretch in which nothing
+    arrives passes in ``STILL_S`` at most, and the parts that do arrive share the time this frees."""
+    legs, at = [], a  # (where a stretch ends, how long it is, whether something arrives in it)
+    for x, y in [(max(a, x), min(b, y)) for x, y in moves(svg) if y > a and x < b]:
+        legs += [(x, x - at, False)] * (x > at) + [(y, y - max(at, x), True)] * (y > max(at, x))
+        at = max(at, y)
+    legs += [(b, b - at, False)] * (b > at and bool(legs))
+    waits = sum(min(STILL_S, size * seconds / (b - a)) for _to, size, moving in legs if not moving)
+    busy = sum(size for _to, size, moving in legs if moving)
+    marks = [(a, 0.0)]  # (progress, second)
+    for to, size, moving in legs if busy and waits < seconds else [(b, b - a, True)]:
+        took = size * (seconds - waits) / busy if moving and busy else seconds if moving else min(STILL_S, size * seconds / (b - a))
+        marks.append((to, marks[-1][1] + took))
+    out, k = [], 0
+    for j in range(n):
+        s = marks[-1][1] * j / max(1, n - 1)
+        while k < len(marks) - 2 and s > marks[k + 1][1]:
+            k += 1
+        (p0, s0), (p1, s1) = marks[k], marks[k + 1]
+        out.append(round(min(b, p0 + (p1 - p0) * (s - s0) / max(1e-9, s1 - s0)), 4))
+    return out
+
+
 # light that swells and sinks for as long as the picture is shown, and is at rest at p = 1
 _BREATH = "0.76 + 0.24*cos(var(--p,1)*5turn)"
 
@@ -679,7 +716,7 @@ def _position_size(s: _Stage) -> None:
     parts = int(size_v) if size_v == int(size_v) and 2 <= size_v <= 10 else 1
     names = (s.word("limit"), s.word("distance"), s.word("size"))
     units = (s.word("limit_unit"), s.word("distance_unit"), s.word("units"))
-    rows = ((limit, names[0], "mid", 0.02), (dist, names[1], "hi", 0.28), (size_v, names[2], "acc", 0.48))
+    rows = ((limit, names[0], "mid", 0.02), (dist, names[1], "hi", 0.32), (size_v, names[2], "acc", 0.48))
     H = s.h - keep
     whole = s.p.get("position")
     if whole and not s.thumb and not s.band:  # the same trade as the position shown before: so many units of so much each
@@ -1448,8 +1485,7 @@ def ranked(text: str, category: str = "") -> list[tuple[int, str]]:
     said = unicodedata.normalize("NFC", re.sub(r"[‐‑–]", "-", (text or "").replace("’", "'")))
     trading = is_trading(said, category)
     got = [(_score(d, said), i, d.key) for i, d in enumerate(KINDS.values()) if (trading or not d.categories) and not (trading and d.key == "growth_curve")]  # no rising curve beside a trade: it reads as a promise
-    if not sides_of(said):
-        got = [x for x in got if x[2] != "compare_bars"]
+    got = [x for x in got if (x[2] not in FIGURED or _counted(said)) and (x[2] != "compare_bars" or (sides_of(said) and compared(said)))]
     fits = sorted((x for x in got if x[0] >= 2), key=lambda x: (-x[0], x[1]))
     if trading:  # the subject's own picture says more than a general one of the same strength
         fits.sort(key=lambda x: (-(x[0] + (1 if KINDS[x[2]].categories else 0)), x[1]))
@@ -1466,6 +1502,31 @@ _FEW = {"twenty": 20, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six
 
 def _few(t: str) -> int:
     return _FEW.get(t.lower(), int(t) if t.isdigit() else 0)
+
+
+# a bar, a ring or a curve states amounts: none of them is drawn for a sentence that gives none, whatever stands under it
+FIGURED = frozenset({"compare_bars", "growth_curve", "share_ring"})
+_AMOUNT = re.compile(r"\d|\b(half|third|quarter|fifth|tenth|twice|double|triple|two|three|four|five|six|seven|eight|nine|ten|twenty)\b|प्रतिशत|फीसदी|आधा|दोगुन|एक तिहाई|एक चौथाई", re.I)
+_LESS = re.compile(r"\b(less|fewer|cheaper|smaller|lower|shorter|slower|half (?:as|the))\b", re.I)
+
+
+def _counted(text: str) -> bool:
+    return bool(_AMOUNT.search(text))
+
+
+def compared(text: str) -> list[float]:
+    """The two amounts of a comparison in the order of its sides, as the sentence gives them; [] when it gives none."""
+    part = {"half": 1 / 2, "a third": 1 / 3, "a quarter": 1 / 4}
+    if m := re.search(r"\b(half|a third|a quarter) (?:as|the|of)\b", text, re.I):
+        return [round(100 * part[m[1].lower()], 1), 100]
+    if m := re.search(r"\b(twice|double|(\d+(?:\.\d+)?|two|three|four|five|ten) times)\b", text, re.I):
+        n = 2.0 if m[2] is None else float(m[2]) if m[2][0].isdigit() else float(_few(m[2]))
+        return [100, round(100 / n, 1)] if n > 1 else []
+    if m := re.search(r"\b(\d{1,2}(?:\.\d+)?) ?(?:%|per ?cent) (\w+)", text, re.I):
+        n = float(m[1])
+        return [100 - n, 100] if _LESS.match(m[2]) else [100, round(10000 / (100 + n), 1)]
+    two = [float(x.replace(",", "")) for x in re.findall(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?![\w%])", text)]
+    return two if len(two) == 2 and min(two) > 0 and max(two) <= 40 * min(two) and two[0] != two[1] else []
 
 
 _SIDES = re.compile(r"(?:^|[.?!:;,]\s+)(?:(?:and|but|so|because|that|in general) )?([\w'’-]+(?: [\w'’-]+){0,4}?) (?:usually |often |always |only |still |can |will )?"
@@ -1514,12 +1575,7 @@ def params_for(kind: str, text: str, piece: str = "") -> dict[str, Any]:
         word = {"steps_flow": ("Step", "कदम"), "checklist_ticks": ("Check", "जाँच"), "timeline_path": ("Stage", "चरण")}[kind][0 if m[1] else 1]
         return {} if n == 3 else {"labels": [f"{word} {i + 1}" for i in range(n)]}
     if kind == "compare_bars" and (names := sides_of(t)):  # the side the sentence names first stands on the left, at its true side of the comparison
-        less = re.search(r"\b(less|fewer|cheaper|smaller|lower|shorter|slower|half (as|the)) \b", t, re.I)
-        more = re.search(r"\b(more|longer|bigger|larger|higher|faster|heavier|costlier|twice|double|times)\b", t, re.I)
-        if less or more:  # what the sentence says first about the two
-            low = bool(less) and (not more or less.start() < more.start())
-            return {"values": [35, 90] if low else [90, 35], "labels": names}
-        return {}
+        return {"values": v, "labels": names} if (v := compared(t)) else {}
     if kind in KINDS and KINDS[kind].categories:
         both = (t, piece or "")
         risk = next((m for x in both if (m := re.search(r"\brisk\w*.{0,40}?\b(\d+|one|two|three|five|ten) ?(?:%|per ?cent)|\b(\d+|one|two|three|five|ten) ?(?:%|per ?cent) (?:risk|of (?:the|your|an|their) (?:trading )?(?:account|capital|balance))|(\d+) ?(?:%|प्रतिशत)", x, re.I))), None)

@@ -14,6 +14,7 @@ import { BASIS_TEXT, ENTRY_STATE, KIND_TEXT, PURPOSE_TEXT, REVIEW_TEXT, SCOPE_TE
 import { toBase64 } from "../../lib/m43-ops";
 import { bytesText } from "../../lib/media-library-client";
 import type { ApiMode } from "../../lib/mode";
+import { dateText } from "../../lib/studio-client";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, Pager, ReasonDialog, useAction } from "../m37/common";
@@ -87,7 +88,7 @@ function Library({ mode, area, place }: { mode: ApiMode; area: Area; place: Know
       {c && c.in_use + c.not_ready + c.expired + c.archived > 0 ? (
         <div className="pulse-tiles" role="group" aria-label="The library at a glance" data-testid="library-tiles">
           {TILES.map(([k, label]) => (
-            <button key={k} type="button" className="pulse-tile" aria-pressed={f.state === k} onClick={() => pick("state")(f.state === k ? "" : k)} data-testid={`library-tile-${k}`}>
+            <button key={k} type="button" className="pulse-tile" style={{ textAlign: "left" }} aria-pressed={f.state === k} onClick={() => pick("state")(f.state === k ? "" : k)} data-testid={`library-tile-${k}`}>
               <span>
                 <strong>{c[k] ?? 0}</strong>
                 <span className="small muted">{label}</span>
@@ -264,6 +265,7 @@ function EntryDrawer({ mode, place, id, brandName, onClose, onChanged }: { mode:
                 {humanize(d.state)} by {d.ended_by}, {formatUtc(d.ended_at)}: {d.end_reason}
               </p>
             ) : null}
+            <HowItWasRead d={d} />
             <AboutPersons d={d} />
             <Review d={d} busy={a.busy} onDecide={(v, decision, note) => act(() => api.review(d.entry_id, v, { decision, note: note || null }, ldKey("review")), decision === "approve" ? "Approved and stored." : "Refused. The text is no longer used.")} />
             {d.may.edit ? (
@@ -391,6 +393,26 @@ function EntryDrawer({ mode, place, id, brandName, onClose, onChanged }: { mode:
 
 const ABOUT: [string, string, string][] = [["emails", "e-mail address", "e-mail addresses"], ["phones", "phone number", "phone numbers"], ["id_numbers", "identity number", "identity numbers"], ["card_numbers", "card number", "card numbers"]];
 
+/** Said before somebody approves: which part of the file gave no text. */
+function HowItWasRead({ d }: { d: LibraryEntryDetail }) {
+  const v = d.history.find((x) => x.version === d.shown_version);
+  const r = v?.measured?.reading as { state: "complete" | "partly" | "poor"; of: number; without_text: number; broken_signs: number } | undefined;
+  if (!r || r.state === "complete") return null;
+  const unit = v?.measured?.slides ? "slides" : "pages";
+  const why = [
+    r.without_text ? `${r.without_text} of ${r.of} ${unit} gave no text, for example because they are pictures` : "",
+    r.broken_signs >= 0.01 ? "some letters could not be recognized" : "",
+  ].filter(Boolean);
+  if (!why.length) return null; // only cut: the text itself says that
+  return (
+    <div data-testid="entry-reading" data-state={r.state}>
+      <Notice tone="warn">
+        {r.state === "poor" ? "This file could be read only poorly" : "This file was not read completely"}: {why.join("; ")}. Compare the text with the original before you approve it, or hand over a better file.
+      </Notice>
+    </div>
+  );
+}
+
 /** Details of persons in the text: how many, never which. */
 function AboutPersons({ d }: { d: LibraryEntryDetail }) {
   const p = d.history.find((x) => x.version === d.shown_version)?.measured?.personal as Record<string, number> | undefined;
@@ -501,7 +523,7 @@ function Facts({ d, place }: { d: LibraryEntryDetail; place: KnowledgePlace }) {
       <Kv label="Trust" value={TRUST_TEXT[d.trust]} />
       <Kv label="Why we may use it" value={BASIS_TEXT[d.permission_basis]} />
       <Kv label="Approval" value={d.current ? REVIEW_TEXT[d.current.review_state] : "nothing is in use yet"} />
-      <Kv label="Valid" value={d.valid_from || d.valid_until ? `${d.valid_from ? `from ${dayOf(d.valid_from)} ` : ""}${d.valid_until ? `until ${dayOf(d.valid_until)}` : ""}` : "always"} />
+      <Kv label="Valid" value={d.valid_from || d.valid_until ? `${d.valid_from ? `from ${dateText(d.valid_from)} ` : ""}${d.valid_until ? `until ${dateText(d.valid_until)}` : ""}` : "always"} />
       <Kv label="Added" value={`by ${d.created_by}, ${formatUtc(d.created_at)}`} />
       {measured.map(([k, v]) => (
         <Kv key={k} label={humanize(k)} value={String(v)} />
