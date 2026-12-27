@@ -180,6 +180,11 @@ function EvidenceRun({ r }: { r: B6FRunResult }) {
                     Step {st.step} · <code>{st.capability_id}</code>
                   </div>
                   {(st.checks ?? []).length > 0 && <div className="step-meta" data-testid="evidence-checks">Found in order: {(st.checks ?? []).join("; ")}</div>}
+                  {(st.compared ?? []).length > 0 && (
+                    <ul className="step-meta" style={{ margin: 0, paddingLeft: "1.1rem" }} data-testid="evidence-compared" aria-label="Engines that were compared">
+                      {(st.compared ?? []).map((t) => <li key={t}>{t}</li>)}
+                    </ul>
+                  )}
                   {(st.findings ?? []).length > 0 && <div className="step-meta">Findings: {(st.findings ?? []).join("; ")}</div>}
                   {(st.holds ?? []).length > 0 && <div className="step-meta">Holds: {(st.holds ?? []).join("; ")}</div>}
                 </div>

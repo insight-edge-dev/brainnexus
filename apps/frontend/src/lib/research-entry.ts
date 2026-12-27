@@ -101,8 +101,8 @@ export function parseFigures(text: string, span: Span, now: number): Parsed {
   return out;
 }
 
-export interface FiguresForm { measure: string; source: string; proof: string; unit: string; about: string; span: Span; lines: string; region: string }
-export const NO_FIGURES: FiguresForm = { measure: "", source: "", proof: "", unit: "count", about: "demand", span: "7", lines: "", region: "" };
+export interface FiguresForm { measure: string; source: string; proof: string; unit: string; about: string; span: Span; lines: string; region: string; ai: string }
+export const NO_FIGURES: FiguresForm = { measure: "", source: "", proof: "", unit: "count", about: "demand", span: "7", lines: "", region: "", ai: "" };
 
 const named = (label: string, v: string, min = 3, max = 200) => (v.trim().length < min || v.trim().length > max ? [`${label}: ${min} to ${max} characters.`] : []);
 
@@ -113,6 +113,7 @@ export function figuresErrors(f: FiguresForm, now: number): string[] {
     ...(sourceIdOf(f.source) ? [] : ["Where the figures come from: a name in Latin letters."]),
     ...named("Where it can be looked up", f.proof),
     ...(f.region.trim() ? named("Place", f.region, 2, 60) : []),
+    ...aiErrors(f.ai),
     ...(p.errors.length ? p.errors : p.figures.length ? [] : ["Figures: at least one line with a date and a figure."]),
   ];
 }
@@ -129,7 +130,7 @@ export function figuresBody(brand: string, f: FiguresForm, now: number, mark: st
     demand_window_end_at: end,
     content_window_start_at: content ? start : null,
     content_window_end_at: content ? end : null,
-    sources: [{ source_id, category: content ? "platform_history" : "search_demand", connector_id: "manual_import", method: "manual_upload", authorization: "owner_export", authorization_ref: proof }],
+    sources: [{ source_id, category: content ? "platform_history" : "search_demand", connector_id: "manual_import", method: "manual_upload", authorization: "owner_export", authorization_ref: proof, ai_use: "allowed" }],
     records: figures.map((x, i) => ({
       record_id: `fig-${mark}-${i + 1}`,
       source_id,
@@ -150,8 +151,12 @@ export function figuresBody(brand: string, f: FiguresForm, now: number, mark: st
   } as ResearchBackfillCreate;
 }
 
-export interface SignalForm { subject: string; seen: string; as: string; on: string; span: Span; first: string; firstProof: string; second: string; secondProof: string; risk: string; urgency: string }
-export const NO_SIGNAL: SignalForm = { subject: "", seen: "", as: "community_question", on: "", span: "30", first: "", firstProof: "", second: "", secondProof: "", risk: "low", urgency: "medium" };
+export interface SignalForm { subject: string; seen: string; as: string; on: string; span: Span; first: string; firstProof: string; second: string; secondProof: string; risk: string; urgency: string; ai: string }
+export const NO_SIGNAL: SignalForm = { subject: "", seen: "", as: "community_question", on: "", span: "30", first: "", firstProof: "", second: "", secondProof: "", risk: "low", urgency: "medium", ai: "" };
+
+/** What is entered here is for the agents, so it is taken only when somebody says that AI may read it. */
+export const AI_MAY = [{ value: "", label: "Choose…" }, { value: "allowed", label: "Yes" }, { value: "refused", label: "No" }];
+const aiErrors = (ai: string) => (ai === "allowed" ? [] : [ai ? "May AI read it: without a yes it cannot be used here. Keep it in your own records." : "May AI read it: choose an answer."]);
 
 export function signalErrors(f: SignalForm, now: number): string[] {
   const on = dayOf(f.on);
@@ -162,6 +167,7 @@ export function signalErrors(f: SignalForm, now: number): string[] {
     ...(on === null ? ["Seen on: choose the day."] : on > now ? ["Seen on: this day is still to come."] : on + Number(f.span) * DAY <= now ? ["This observation has already run out: choose a longer time or a newer one."] : []),
     ...(sourceIdOf(f.first) ? [] : ["First place: a name in Latin letters."]),
     ...named("First place, where it can be looked up", f.firstProof),
+    ...aiErrors(f.ai),
     ...(second ? [...(sourceIdOf(f.second) ? [] : ["Second place: a name in Latin letters."]), ...named("Second place, where it can be looked up", f.secondProof)] : []),
     ...(second && sourceIdOf(f.first) && sourceIdOf(f.first) === sourceIdOf(f.second) ? ["The second place has to be a different one."] : []),
   ];
@@ -173,7 +179,7 @@ export function signalBody(brand: string, f: SignalForm, mark: string): Research
   return {
     brand_id: brand,
     trigger: "manual_observation",
-    sources: places.map((p) => ({ source_id: p.source_id, category: "manual_research", connector_id: "manual_import", method: "manual_upload", authorization: "owner_export", authorization_ref: p.proof })),
+    sources: places.map((p) => ({ source_id: p.source_id, category: "manual_research", connector_id: "manual_import", method: "manual_upload", authorization: "owner_export", authorization_ref: p.proof, ai_use: "allowed" })),
     signals: [{
       signal_id: `seen-${mark}`,
       source_id: places[0].source_id,
