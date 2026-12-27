@@ -63,7 +63,7 @@ function world(start: Prop[], mayEdit = true) {
     }
     if (m[2] === "/switches") return save(p, { switches: { ...(p.switches as object), ...(b.switches as object) } });
     if (m[2] === "/status") return save(p, b.step === "request" ? { status: "requested", requested_by: "fx-editor", requested_at: T, may: { ...(p.may as object), request: false, activate: false } } : { status: b.step === "activate" ? "active" : b.step === "pause" ? "paused" : "archived" });
-    if (m[2] === "/destinations") return save(p, { destinations: [{ destination_id: "fx-d1", ...b, state: "proposed", proposed_by: "fx-editor", decided_by: null, note: null, version: 1 }], people: [{ actor_id: "fx-editor", name: "Esha Editor" }] });
+    if (m[2] === "/destinations") return save(p, { destinations: [{ destination_id: "fx-d1", ...b, state: "proposed", proposed_by: "fx-editor", decided_by: null, note: null, version: 1, covers: "This page only. A page below it, or another address behind the question mark, needs its own approval." }], people: [{ actor_id: "fx-editor", name: "Esha Editor" }] });
     return undefined;
   };
   return { props, answer };
@@ -109,6 +109,15 @@ test.describe("launching a client", () => {
     await page.getByTestId("dest-add").click();
     await expect(page.getByTestId("dest-row")).toContainText("Another person decides.");
     await expect(page.getByTestId("dest-row")).toContainText("proposed by Esha Editor");
+    await expect(page.getByTestId("dest-covers")).toHaveText("This page only. A page below it, or another address behind the question mark, needs its own approval.");
+    if (process.env.BN_E2E_SHOTS) {
+      const was = page.viewportSize()!;
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.screenshot({ path: `${process.env.BN_E2E_SHOTS}/addresses-${width}.png`, fullPage: true });
+      }
+      await page.setViewportSize(was);
+    }
     await expect(page.getByTestId("dest-row")).not.toContainText("fx-editor");
     await expect(page.getByTestId("dest-approve")).toHaveCount(0);
 

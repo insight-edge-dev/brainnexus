@@ -40,7 +40,7 @@ from brain_nexus.sandbox.models import ResponseModel
 from brain_nexus.sandbox.service import SandboxService, platform_only
 
 WATCHDOG_ENV = "BN_WATCHDOG_STATE"
-MAX_STATE_BYTES = 32 * 1024 * 1024
+MAX_STATE_BYTES = 2 * 1024 * 1024 * 1024  # the journal only grows, by up to 1 MB a day; every query below goes through an index or a short table
 MAX_ROWS = 100
 FUTURE_TOLERANCE_MS = 60_000
 SQLITE_MAGIC = b"SQLite format 3\x00"
@@ -171,13 +171,14 @@ def read_last_challenge(path: str | None) -> tuple[bool, dict[str, Any] | None]:
 
 def _query(path: Path) -> dict[str, list[dict[str, Any]]]:
     conn = _open(path)
+    # one look into the index for each service: the heartbeats themselves are never read through
+    beats = "SELECT s.service_id, (SELECT max(h.at_ms) FROM heartbeats h WHERE h.service_id = s.service_id) AS last_ms FROM services s"
     try:
         q = {
             "services": "SELECT service_id, scope, cadence_s, grace_s, start_time_ms FROM services"
                         " ORDER BY service_id LIMIT ?",
-            "beats": "SELECT service_id, max(at_ms) AS last_ms FROM heartbeats GROUP BY service_id"
-                     " ORDER BY service_id LIMIT ?",
-            "newest": "SELECT max(m) AS m FROM (SELECT max(at_ms) AS m FROM heartbeats"
+            "beats": f"SELECT service_id, last_ms FROM ({beats}) WHERE last_ms IS NOT NULL ORDER BY service_id LIMIT ?",
+            "newest": f"SELECT max(m) AS m FROM (SELECT max(last_ms) AS m FROM ({beats})"
                       " UNION ALL SELECT max(at_ms) FROM events) LIMIT ?",
             "incidents": "SELECT incident_id, service_id, scope, kind, severity, status, escalation_level,"
                          " acked_at_ms, service_recovered_at_ms, opened_at_ms FROM incidents"

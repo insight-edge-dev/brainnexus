@@ -28,6 +28,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, is_platform_admin, row
+from brain_nexus.core.separation import is_same_person
 from brain_nexus.core.taxonomy import audit_event, uuid_or_422
 from brain_nexus.memory.learning_center import APPROVER_ROLES
 
@@ -219,7 +220,7 @@ class PromptTrials:
                 "result": result, "pieces": pieces[:50],
                 "events": [{"kind": e["kind"], "note": e["note"], "by": e["actor_id"], "at": e["created_at"]} for e in ev],
                 "can_stop": now in ("running", "held"), "can_resume": now == "held", "can_propose": now == "stopped" and result["may_be_proposed"],
-                "can_decide": now == "proposed" and proposed is not None and proposed["actor_id"] != p.actor_id}
+                "can_decide": now == "proposed" and proposed is not None and not is_same_person(conn, t["tenant_id"], p, proposed["actor_id"])}
 
     # ---- changing -----------------------------------------------------------------------------------------------------------
     def start(self, p: Principal, tenant: str, brand: str, execution_id: str, share: int, reason: str) -> dict[str, Any]:

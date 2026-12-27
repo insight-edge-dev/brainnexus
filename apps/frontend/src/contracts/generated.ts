@@ -1619,6 +1619,141 @@ export interface BriefReviewRequest {
   "note"?: string;
 }
 
+export interface Broadcast {
+  /** this person may say that it is prepared, or give it back */
+  "can_decide": boolean;
+  "changed_at": string;
+  "changed_by": string;
+  "checks": BroadcastCheck[];
+  /** it was called prepared and nothing is missing now */
+  "holds": boolean;
+  "language": string;
+  "last_step": "content" | "check" | "prepared" | "back" | "withdrawn";
+  "minutes": number;
+  "moderator": string;
+  "note": string | null;
+  "notice": string | null;
+  "place": string;
+  "plan_id": string;
+  "problems": string[];
+  /** never published */
+  "purpose": string;
+  "replacement": BroadcastSpare | null;
+  "revision": number;
+  "rules": string;
+  "segments": BroadcastPartOut[];
+  "sha256": string;
+  "starts_at": string;
+  "state": "draft" | "prepared" | "withdrawn";
+  "title": string;
+  /** why this person cannot say now that it is prepared */
+  "why_not_prepared": string | null;
+}
+
+export interface BroadcastChangeIn {
+  "brand_id": string;
+  "language"?: "en" | "hi";
+  "moderator": string;
+  /** said at the beginning */
+  "notice"?: string | null;
+  "place": string;
+  "purpose": string;
+  /** an approved video that is shown when the broadcast fails */
+  "replacement"?: string | null;
+  "revision": number;
+  /** what the moderator answers, removes and passes on */
+  "rules": string;
+  "segments": BroadcastPart[];
+  "starts_at": UtcTimestamp;
+  "title": string;
+}
+
+export interface BroadcastCheck {
+  "at": string | null;
+  "by": string | null;
+  "done": boolean;
+  "key": string;
+  "label": string;
+  "note": string | null;
+}
+
+export interface BroadcastCheckIn {
+  "brand_id": string;
+  "done": boolean;
+  "key": string;
+  /** what was looked at and what was seen; needed when it is done */
+  "note"?: string | null;
+  "revision": number;
+}
+
+export interface BroadcastDecisionIn {
+  "brand_id": string;
+  "note": string;
+  /** false: it is given back with a reason */
+  "prepared": boolean;
+  "revision": number;
+  /** the content that was read */
+  "sha256": string;
+}
+
+export interface BroadcastIn {
+  "brand_id": string;
+  "language"?: "en" | "hi";
+  "moderator": string;
+  /** said at the beginning */
+  "notice"?: string | null;
+  "place": string;
+  "purpose": string;
+  /** an approved video that is shown when the broadcast fails */
+  "replacement"?: string | null;
+  /** what the moderator answers, removes and passes on */
+  "rules": string;
+  "segments": BroadcastPart[];
+  "starts_at": UtcTimestamp;
+  "title": string;
+}
+
+export interface BroadcastPart {
+  /** what the speaker reads or keeps to */
+  "card": string;
+  "minutes": number;
+  /** where the figures of this part come from */
+  "source"?: string | null;
+  "speaker": string;
+  "title": string;
+}
+
+export interface BroadcastPartOut {
+  "card": string;
+  "from_minute": number;
+  "minutes": number;
+  "source": string | null;
+  "speaker": string;
+  "title": string;
+}
+
+export interface BroadcastRecording {
+  "blocked": string | null;
+  "content_id": string;
+  "seconds": number | null;
+  "title": string;
+}
+
+export interface BroadcastSpare {
+  "content_id": string;
+  "title": string;
+}
+
+export interface BroadcastsView {
+  "brand_id": string;
+  "can_change": boolean;
+  "can_check": boolean;
+  "plans": Broadcast[];
+  /** approved videos of the brand, newest first */
+  "recordings": BroadcastRecording[];
+  "why_not": string | null;
+}
+
 export interface BudgetAllow {
   /** absent: every brand of the client */
   "brand_id"?: string | null;
@@ -5281,6 +5416,17 @@ export interface DayItem {
   "waits_for": string[];
 }
 
+export interface DayNews {
+  "claim": string;
+  "day": string;
+  "expires_at": string;
+  "observed_at": string;
+  "run_id": string;
+  "seen_by": string[];
+  "signal_id": string;
+  "topic": string;
+}
+
 export interface DayPlan {
   "day": string;
   /** how many of its steps were done by the end of that day */
@@ -5617,6 +5763,8 @@ export interface DestinationIn {
 }
 
 export interface DestinationOut {
+  /** what an approval of this address holds for, in words */
+  "covers": string;
   "decided_at": string | null;
   "decided_by": string | null;
   "destination_id": string;
@@ -5628,6 +5776,26 @@ export interface DestinationOut {
   "state": "proposed" | "approved" | "refused" | "withdrawn";
   "url": string;
   "version": number;
+}
+
+export interface DigestChangeIn {
+  "brand_id": string;
+  "closing"?: string | null;
+  "intro"?: string | null;
+  "pages"?: string[];
+  /** empty: all approved news of the day */
+  "picks"?: NewsPick[];
+  "revision": number;
+}
+
+export interface DigestIn {
+  "brand_id": string;
+  "closing"?: string | null;
+  "day": string;
+  "intro"?: string | null;
+  "pages"?: string[];
+  /** empty: all approved news of the day */
+  "picks"?: NewsPick[];
 }
 
 export interface Direction {
@@ -6101,6 +6269,27 @@ export interface EvalReportSummary {
   "requested_by": string;
   "status": string;
   "synthetic": boolean;
+}
+
+export interface EventKeepingIn {
+  /** null: without end */
+  "days": number | null;
+  "person_name": string;
+  "reason": string;
+  "version": number;
+}
+
+export interface EventKeepingView {
+  /** the duration that counts now; null: without end */
+  "days": number | null;
+  "events": number;
+  "history": KeepingRecord[];
+  "last_at": string | null;
+  "last_text": string | null;
+  /** recorded, but it does not count yet */
+  "next": KeepingNext | null;
+  "oldest_at": string | null;
+  "version": number;
 }
 
 export interface EventRefusal {
@@ -8173,6 +8362,20 @@ export interface K01Envelope {
   "task_id": string;
   "tenant_id": string;
   "trace_id": string;
+}
+
+export interface KeepingNext {
+  "days": number | null;
+  "from_at": string;
+}
+
+export interface KeepingRecord {
+  "days": number | null;
+  "effective_from": string;
+  "person_name": string;
+  "reason": string;
+  "recorded_at": string;
+  "recorded_by": string;
 }
 
 export interface KeptPart {
@@ -10741,6 +10944,11 @@ export interface NewPageRequest {
   "title": string;
 }
 
+export interface NewsPick {
+  "run_id": string;
+  "signal_id": string;
+}
+
 export interface NextPerson {
   /** null: nobody is named for the channel, or the person is no longer active */
   "actor_id": string | null;
@@ -10874,6 +11082,21 @@ export interface OfferProvider {
   "max_microcredits": number;
   "max_usd": string;
   "provider_id": string;
+}
+
+export interface OfferedNews {
+  "claim": string;
+  "day": string;
+  "expires_at": string;
+  "language": string;
+  "observed_at": string;
+  /** it names a mail address, a phone or a card number; the statement is left empty */
+  "personal": boolean;
+  "run_id": string;
+  "seen_by": string[];
+  "signal_id": string;
+  "topic": string;
+  "why_not": string | null;
 }
 
 export interface OfferedPage {
@@ -11248,6 +11471,8 @@ export interface OwnPost {
   "content_id": string;
   "created_at": string;
   "created_by": string;
+  /** the day of an update that joins approved news */
+  "day": string | null;
   "entries": OverviewEntry[];
   "fields": string[];
   "files": Record<string, string[]>;
@@ -11258,6 +11483,7 @@ export interface OwnPost {
   "language": string | null;
   "link": string | null;
   "native_id": string;
+  "news": DayNews[];
   "note": string | null;
   "pages": UsefulPage[];
   "passport_sha256": string;
@@ -11268,7 +11494,7 @@ export interface OwnPost {
   "purpose": string | null;
   "revision": number;
   "settings_from": string;
-  /** the Monday of an overview; empty: a question to the audience */
+  /** the Monday of an overview; empty: a question to the audience or the update of a day */
   "week": string | null;
   "withdrawn": boolean;
 }
@@ -11289,12 +11515,16 @@ export interface OwnPostsView {
   "can_change": boolean;
   "languages": KeyLabel[];
   "most_pages": number;
+  /** approved news of today and yesterday that an update of the day can tell */
+  "news": OfferedNews[];
   /** approved pages of the brand an overview may lead to */
   "pages": OfferedPage[];
   /** pieces everybody can open now, newest first */
   "pieces": PublicPiece[];
   "poll_places": PollPlace[];
   "posts": OwnPost[];
+  /** today in the time zone of the brand's WhatsApp channel */
+  "today": string;
   "why_not": string | null;
 }
 

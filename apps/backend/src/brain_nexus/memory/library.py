@@ -24,13 +24,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import urlsplit
 
 from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_client_admin,
                                       require_platform_admin, row)
+from brain_nexus.core.page_address import YOUTUBE, norm
 from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, is_self_decision
 from brain_nexus.core.taxonomy import (audit_both, audit_event, authorized_roots, authorized_set, brand_selected_nodes, clean_keywords,
@@ -120,14 +121,9 @@ def file_type(filename: str) -> tuple[str, str, tuple[str, str, int]]:
     return name, ext, FILES[ext]
 
 
-_COUNTERS = re.compile(r"(utm_\w+|gclid|fbclid|msclkid|igshid|mc_[ce]id)", re.I)
-
-
 def same_address(url: str) -> str:
-    """Two spellings of one address are one reference: without the protocol, the counters of campaigns and a last slash."""
-    u = urlsplit(url.strip())
-    rest = sorted((k, v) for k, v in parse_qsl(u.query, keep_blank_values=True) if not _COUNTERS.fullmatch(k))
-    return f"{(u.netloc or '').lower().removesuffix(':443').removesuffix(':80')}{u.path.rstrip('/')}?{urlencode(rest)}"
+    """Two spellings of one page (``core.page_address``) are one reference, with or without the secure protocol."""
+    return norm(url.strip()).partition("://")[2]
 
 
 _READY = "e.current_version IS NOT NULL AND e.status = 'active'"
@@ -308,8 +304,9 @@ class Library:
         """Every entry of this place with the same content, or with the same address in another spelling; the oldest first."""
         where, given = "v.sha256=:h", {"t": at.tenant, "l": at.level, "h": sha, "pu": purpose}
         if url:
+            host = (urlsplit(url).hostname or "").lower()
             where, given = "(v.sha256=:h OR (e.kind = 'address' AND lower(e.source_url) LIKE :host))", {
-                **given, "host": f"%://{(urlsplit(url).hostname or '').lower()}%"}
+                **given, "host": "%youtu%" if host in {*YOUTUBE, "youtu.be"} else f"%://{host}%"}
         rows = [row(r) for r in conn.execute(text(
             "SELECT e.entry_id, e.title, e.brand_id, e.node_id, e.source_url, v.sha256, (e.status = 'preparing' AND v.status NOT IN ('failed', 'rejected')"
             f" OR ({STATES['in_use']} AND v.version = e.current_version)) AS usable FROM knowledge_entry_versions v JOIN knowledge_entries e"

@@ -290,7 +290,8 @@ function Destinations({ tid, p, a, act, actorId, kept }: StepProps & { actorId: 
             <tbody>
               {p.destinations.map((d) => (
                 <tr key={d.destination_id} data-testid="dest-row" data-state={d.state}>
-                  <td><div className="cell-title">{d.label}</div><div className="cell-sub" style={{ overflowWrap: "anywhere" }}>{d.url}</div></td>
+                  <td><div className="cell-title">{d.label}</div><div className="cell-sub" style={{ overflowWrap: "anywhere" }}>{d.url}</div>
+                    {["proposed", "approved"].includes(d.state) ? <div className="cell-sub" data-testid="dest-covers">{d.covers}</div> : null}</td>
                   <td>{PURPOSE[d.purpose]}</td>
                   <td>
                     <StatusBadge value={DEST_STATE[d.state][0]} label={DEST_STATE[d.state][1]} />
