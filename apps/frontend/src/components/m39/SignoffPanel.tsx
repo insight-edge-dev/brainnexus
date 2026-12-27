@@ -9,7 +9,7 @@
  * changed, expired) are marked as invalidated. The backend decides all of it; this panel only shows it.
  */
 import { useCallback, useId, useState } from "react";
-import { policyLabel, signoffInvalidation, signoffProgress, signoffsApi, type SignoffView } from "../../lib/onboarding-client";
+import { ONBOARDING_ERROR_TEXT, policyLabel, signoffInvalidation, signoffProgress, signoffsApi, type SignoffView } from "../../lib/onboarding-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -71,39 +71,41 @@ function Body({ v, roles, revision, onRevised }: { v: SignoffView; roles: string
         <dt>Policy</dt>
         <dd data-testid="signoffs-policy">
           {policyLabel(r?.policy)}
-          {r?.policy_source ? <span className="small muted"> · set on the {r.policy_source}</span> : null}
+          {r?.policy_source ? <span className="small muted"> · {r.policy_source === "default" ? "the usual rule" : `set on the ${r.policy_source}`}</span> : null}
         </dd>
         <dt>Progress</dt>
         <dd>
           <strong data-testid="signoffs-progress" data-satisfied={r?.satisfied === true ? "true" : r?.satisfied === false ? "false" : "unknown"}>
             {prog ? prog.text : NOT_REPORTED}
           </strong>{" "}
-          independent approver(s){r?.human_required ? " · humans only" : ""}
-          {r?.satisfied === true ? <span className="badge badge-ok"> satisfied</span> : r?.satisfied === false ? <span className="badge badge-warn"> not yet satisfied</span> : null}
+          independent approver(s){r?.human_required ? " · humans only" : ""}{" "}
+          {r?.satisfied === true ? <span className="badge badge-ok">complete</span> : r?.satisfied === false ? <span className="badge badge-warn">not complete yet</span> : null}
         </dd>
         <dt>Financial review</dt>
         <dd data-testid="signoffs-financial">
           {r?.financial_review_required === true
             ? r.financial_collected
-              ? "required · financial_reviewer sign-off collected"
-              : "required · a financial_reviewer sign-off is still needed"
+              ? "required · a financial reviewer has signed"
+              : "required · a financial reviewer still has to sign"
             : r?.financial_review_required === false
-              ? "not required"
-              : NOT_REPORTED}
-          {r?.regulated_content ? <span className="badge badge-regulated"> regulated content</span> : null}
+              ? r.publication_missing?.length
+                ? "not needed for a rehearsal, needed for a publication · nobody has signed yet"
+                : "not required"
+              : NOT_REPORTED}{" "}
+          {r?.regulated_content ? <span className="badge badge-regulated">regulated content</span> : null}
         </dd>
         <dt>Content version</dt>
         <dd data-testid="signoffs-version">
           v{reported(v.content_version)} · asset {v.asset_hash ? <code>{shortId(v.asset_hash, 16)}</code> : NOT_REPORTED}
         </dd>
-        <dt>Publish authorization</dt>
+        <dt>May it be planned?</dt>
         <dd data-testid="signoffs-auth" data-authorized={auth?.authorized === true ? "true" : auth?.authorized === false ? "false" : "unknown"}>
-          {auth?.authorized === true ? <span className="badge badge-ok">authorized by the gate rules</span> : auth?.authorized === false ? <span className="badge badge-hold">refused: {reported(auth.reason)}</span> : NOT_REPORTED}
+          {auth?.authorized === true ? <span className="badge badge-ok">{r?.publication_missing?.length ? "yes, but not released" : "yes"}</span> : auth?.authorized === false ? <><span className="badge badge-hold">no</span> <span className="small">{(auth.reason && ONBOARDING_ERROR_TEXT[auth.reason]) || (auth.reason ? humanize(auth.reason.toLowerCase()) : NOT_REPORTED)}</span></> : NOT_REPORTED}
         </dd>
       </dl>
       {r?.missing?.length ? (
         <p className="small" data-testid="signoffs-missing">
-          Still needed: {r.missing.join("; ").replace("financial_reviewer", "financial reviewer")}.
+          Still needed: {r.missing.join("; ").replace("a financial_reviewer sign-off", "the signature of a financial reviewer")}.
         </p>
       ) : null}
       {r?.legacy_single_record ? <p className="small muted">This approval was decided before sign-off records existed: its recorded approver counts as one sign-off.</p> : null}

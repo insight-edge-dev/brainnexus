@@ -183,8 +183,13 @@ def api(name: str, method: str, path: str, body: dict | None = None, **kw):
         return c.request(method, CONSOLE + "/api/" + path, json=body, headers=ORIGIN | kw)
 
 
-def real_claims(name: str, *, pages: list[str] | None = None, **kw) -> dict:
-    """The ID token itself, for the claim checks: the same client and secret as the API, a sign-in of its own."""
+def real_claims(name: str, **kw) -> dict:
+    part = real_tokens(name, **kw)["id_token"].split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+
+
+def real_tokens(name: str, *, pages: list[str] | None = None, **kw) -> dict:
+    """The tokens themselves, for the claim checks: the same client and secret as the API, a sign-in of its own."""
     v, who = secrets.token_urlsafe(48), person(name)
     c = client()
     q = {"response_type": "code", "client_id": "brain-nexus-console", "redirect_uri": CALLBACK, "scope": "openid", "state": "s", "nonce": "n",
@@ -199,8 +204,7 @@ def real_claims(name: str, *, pages: list[str] | None = None, **kw) -> dict:
     body = r.json()
     if "refresh_token" in body:
         sys.exit("idp: FAILED: a refresh token was issued")
-    part = body["id_token"].split(".")[1]
-    return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+    return body
 
 
 # ---- steps ------------------------------------------------------------------------------------------------------
@@ -262,6 +266,66 @@ def owner_in() -> None:
     code, body, seen, why = sign_in("owner", "platform-operator")
     check(code == 200 and body["roles"] == ["platform_admin"] and body["mfa"] is True,
           f"Super Admin signed in: asked for {' and '.join(seen)}; roles {body.get('roles')}, mfa {body.get('mfa')} {why}{body.get('reason', '')}")
+
+
+def tokens() -> None:
+    """The API's own check of a token, with its settings and the provider's real keys: the real token passes, and the same
+    token fails as soon as one thing about it is wrong. Then the real tokens as a bearer token, past the sign-in."""
+    from dataclasses import replace
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+    from brain_nexus.config.environment import resolve_sources
+    from brain_nexus.core.oidc import InMemoryMembershipStore, OidcError, TokenValidator, build_authenticator
+
+    real = real_tokens("owner")
+    app = build_authenticator(resolve_sources(), memberships=InMemoryMembershipStore(), environ=os.environ).tokens
+    token = real["id_token"]
+    claims = app.validate_id_token(token, nonce="n")
+    check(claims["iss"] == ISSUER, "the API's own check accepts the real token, signature included")
+    head, body, sig = token.split(".")
+    enc = lambda x: base64.urlsafe_b64encode(x if isinstance(x, bytes) else json.dumps(x).encode()).rstrip(b"=").decode()  # noqa: E731
+    dec = lambda x: json.loads(base64.urlsafe_b64decode(x + "=" * (-len(x) % 4)))  # noqa: E731
+    h = dec(head)
+    mine = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    signed = lambda a, b: f"{a}.{b}." + enc(mine.sign(f"{a}.{b}".encode(), padding.PKCS1v15(), hashes.SHA256()))  # noqa: E731
+    other = lambda **kw: TokenValidator(replace(app.config, **kw), app.verifier, jwks_source=app.jwks_source)  # noqa: E731
+    later = TokenValidator(app.config, app.verifier, clock=lambda: claims["exp"] + 3600, jwks_source=app.jwks_source)
+    hs = f"{enc(h | {'alg': 'HS256'})}.{body}"
+    cases = [("without a signature (alg none)", app, f"{enc({'alg': 'none', 'typ': 'JWT'})}.{body}.", "ALG_NOT_ALLOWED"),
+             ("alg none, with the key's name", app, f"{enc(h | {'alg': 'none'})}.{body}.{sig}", "ALG_NOT_ALLOWED"),
+             ("signed with a shared secret (HS256)", app, f"{hs}.{enc(hmac.new(b'x', hs.encode(), hashlib.sha256).digest())}", "ALG_NOT_ALLOWED"),
+             ("with another group written into it", app, f"{head}.{enc(claims | {'groups': ['bn-platform-admins', 'x']})}.{sig}", "BAD_SIGNATURE"),
+             ("signed by a key of the attacker, under the real key's name", app, signed(head, body), "BAD_SIGNATURE"),
+             ("signed by an unknown key", app, signed(enc(h | {"kid": "attacker"}), body), "UNKNOWN_KEY"),
+             ("of another issuer", other(issuer=AUTH + "/realms/other"), token, "BAD_ISSUER"),
+             ("for another application", other(client_id="another-application"), token, "BAD_AUDIENCE"),
+             ("that has expired", later, token, "EXPIRED"),
+             ("of another sign-in (nonce)", app, token, "BAD_NONCE")]
+    for what, judge, tok, reason in cases:
+        try:
+            judge.validate_id_token(tok, nonce="other" if reason == "BAD_NONCE" else "n")
+            got = "accepted"
+        except OidcError as e:
+            got = e.reason
+        check(got == reason, f"a token {what} is refused ({got})")
+    import httpx
+
+    for kind in ("id_token", "access_token"):
+        for base in (CONSOLE + "/api/sandbox/context", "http://backend:8000/sandbox/v1/context", "http://backend:8000/sandbox/v1/platform/clients"):
+            r = httpx.get(base, headers={"Authorization": f"Bearer {real[kind]}"}, trust_env=False)
+            if r.status_code != 401:
+                sys.exit(f"idp: FAILED: {base} answers {r.status_code} to a bearer {kind}")
+    check(True, "even the real tokens open nothing as a bearer token, at the website or at the API itself: only a session does")
+
+
+def no_role(name: str, tenant: str) -> None:
+    """A member of the client whose account at the provider is in no group."""
+    cl = real_claims(name)
+    check(not cl.get("groups"), f"{name}'s real token names no group: {cl.get('groups')}")
+    code, body, _s, why = sign_in(name, tenant)
+    check(code == 403 and body.get("reason") == "NO_ROLES", f"{name} is a member of {tenant} and has no role: no session ({code} {body.get('reason')}{why})")
 
 
 def owner_same_person() -> None:

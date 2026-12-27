@@ -1519,7 +1519,8 @@ class _Ctx:
                 self.co.svc, self.p, self.runner.brand_id,
                 "" if self.req.get("topic_source") == "knowledge" and not self.st.get("selected_topic")
                 else str(self.req["topic"]), self.req.get("language"))
-            self.st["knowledge"] += role_context.facts_for(self)  # Mission 45: approved industry and client knowledge
+            self.st["knowledge"] = role_context.nearest_first(  # Mission 45: approved industry and client knowledge
+                [*self.st["knowledge"], *role_context.facts_for(self)], str(self.req["topic"]))
         return self.st["knowledge"]
 
     def _is_real(self) -> bool:

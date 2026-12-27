@@ -24,6 +24,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from sqlalchemy import Connection, text
 
@@ -32,8 +33,8 @@ from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, ope
                                       require_platform_admin, row)
 from brain_nexus.core.redaction import secret_kinds
 from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, is_self_decision
-from brain_nexus.core.taxonomy import (audit_both, audit_event, authorized_roots, authorized_set, clean_keywords, decorate,
-                                       node_index, path_label, subtree, tenant_reader, uuid_or_422)
+from brain_nexus.core.taxonomy import (audit_both, audit_event, authorized_roots, authorized_set, brand_selected_nodes, clean_keywords,
+                                       decorate, lineage, node_index, path_label, subtree, tenant_reader, uuid_or_422)
 from brain_nexus.memory import withdrawals
 from brain_nexus.memory.enrichment import ITEM_TABLE, NOT_REPORTED, language_of, suggest
 
@@ -117,6 +118,28 @@ def file_type(filename: str) -> tuple[str, str, tuple[str, str, int]]:
         raise ClientError(422, "FILE_TYPE_NOT_SUPPORTED", f"{what} cannot be read; " + INSTEAD.get(
             ext, "possible are: " + ", ".join(sorted(FILES))), {"filename": name})
     return name, ext, FILES[ext]
+
+
+_COUNTERS = re.compile(r"(utm_\w+|gclid|fbclid|msclkid|igshid|mc_[ce]id)", re.I)
+
+
+def same_address(url: str) -> str:
+    """Two spellings of one address are one reference: without the protocol, the counters of campaigns and a last slash."""
+    u = urlsplit(url.strip())
+    rest = sorted((k, v) for k, v in parse_qsl(u.query, keep_blank_values=True) if not _COUNTERS.fullmatch(k))
+    return f"{(u.netloc or '').lower().removesuffix(':443').removesuffix(':80')}{u.path.rstrip('/')}?{urlencode(rest)}"
+
+
+_READY = "e.current_version IS NOT NULL AND e.status = 'active'"
+STATES = {  # the state of an entry ``e`` as every page shows it
+    "in_use": f"{_READY} AND (e.valid_until IS NULL OR e.valid_until > now()) AND (e.valid_from IS NULL OR e.valid_from <= now())",
+    "expired": f"{_READY} AND e.valid_until <= now()", "not_yet_valid": f"{_READY} AND e.valid_from > now()",
+    "archived": "e.status = 'archived'", "deleted": "e.status = 'deleted'", "not_ready": "e.status = 'preparing'",
+    "to_approve": "e.status IN ('preparing', 'active') AND EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id ="
+                  " e.entry_id AND v.review_state = 'unreviewed' AND v.status IN ('review', 'current'))",
+    "failed": "e.status = 'preparing' AND EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id = e.entry_id AND"
+              " v.status = 'failed') AND NOT EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id = e.entry_id"
+              " AND v.status IN ('preparing', 'review', 'current'))"}
 
 
 @dataclass(frozen=True)
@@ -255,14 +278,19 @@ class Library:
                 return self._answer(conn, at, str(old[1]), str(old[0]), existed=False)
             f = self._details(conn, p, at, d)
             conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"feed:{at.level}:{at.tenant}:{sha}"})
-            same = conn.execute(text(
-                "SELECT e.entry_id, v.version, v.status, e.status FROM knowledge_entry_versions v JOIN knowledge_entries e"
-                " USING (entry_id) WHERE v.tenant_id=:t AND v.level=:l AND v.sha256=:h AND e.status <> 'deleted' AND v.status <> 'erased'"
-                " AND e.brand_id IS NOT DISTINCT FROM :b AND e.node_id IS NOT DISTINCT FROM CAST(:n AS uuid) AND e.purpose=:pu"
-                " ORDER BY v.created_at LIMIT 1"),
-                {"pu": d.get("purpose") or "facts", "t": at.tenant, "l": at.level, "h": sha, "b": f["brand"], "n": f["node"]}).first()
+            index, purpose = node_index(conn), d.get("purpose") or "facts"
+            twins = self._twins(conn, at, sha, got["url"], purpose)
+            same = next((x for x in twins if (x["brand_id"], x["node_id"]) == (f["brand"], f["node"])), None)
+            if same is None and purpose == "facts":
+                same = self._wider(conn, at, f, twins, index)
             if same is not None:
-                return self._answer(conn, at, str(same[0]), None, existed=True)
+                return self._answer(conn, at, same["entry_id"], None, existed=True)
+            if at.level == "client" and purpose == "facts":
+                self._not_shared_already(conn, at, f, sha, got["url"], index)
+            # the same content of another brand stays its own entry; only who may open that entry is told about it
+            also = [{"entry_id": x["entry_id"], "title": x["title"], "brand_id": x["brand_id"],
+                     "category": path_label(index, x["node_id"]) if x["node_id"] in index else None}
+                    for x in twins if p.scope.brand_id is None or x["brand_id"] in (None, p.scope.brand_id)][:10]
             eid = str(conn.execute(text(
                 "INSERT INTO knowledge_entries (tenant_id, level, brand_id, node_id, kind, title, description, tags, agents, owner,"
                 " trust, permission_basis, source_url, valid_from, valid_until, synthetic, created_by, purpose) VALUES (:t, :l, :b, :n, :k,"
@@ -274,7 +302,55 @@ class Library:
             jid = self._version(conn, p, at, eid, f["brand"], got, sha, action="add", batch=d.get("batch_id"), key=request_key, note=d.get("note"))
             self.audit(conn, p, at, "entry_fed", eid, {"entry_id": eid, "kind": got["kind"], "sha256": sha, "brand_id": f["brand"],
                                                        "node_id": f["node"]})
-            return self._answer(conn, at, eid, jid, existed=False)
+            return self._answer(conn, at, eid, jid, existed=False, also=also)
+
+    def _twins(self, conn: Connection, at: Place, sha: str, url: str | None, purpose: str) -> list[dict[str, Any]]:
+        """Every entry of this place with the same content, or with the same address in another spelling; the oldest first."""
+        where, given = "v.sha256=:h", {"t": at.tenant, "l": at.level, "h": sha, "pu": purpose}
+        if url:
+            where, given = "(v.sha256=:h OR (e.kind = 'address' AND lower(e.source_url) LIKE :host))", {
+                **given, "host": f"%://{(urlsplit(url).hostname or '').lower()}%"}
+        rows = [row(r) for r in conn.execute(text(
+            "SELECT e.entry_id, e.title, e.brand_id, e.node_id, e.source_url, v.sha256, (e.status = 'preparing' AND v.status NOT IN ('failed', 'rejected')"
+            f" OR ({STATES['in_use']} AND v.version = e.current_version)) AS usable FROM knowledge_entry_versions v JOIN knowledge_entries e"
+            f" USING (entry_id) WHERE v.tenant_id=:t AND v.level=:l AND {where} AND e.status <> 'deleted' AND v.status <> 'erased'"
+            " AND e.purpose=:pu ORDER BY v.created_at"), given).mappings()]
+        out: dict[str, dict[str, Any]] = {}
+        for x in rows:
+            x.update({k: str(x[k]) for k in ("entry_id", "node_id") if x[k]})
+            if x["sha256"] == sha or (url and same_address(x["source_url"] or "") == same_address(url)):
+                kept = out.setdefault(x["entry_id"], x)
+                kept["usable"] = kept["usable"] or x["usable"]
+        return list(out.values())
+
+    def _wider(self, conn: Connection, at: Place, f: dict[str, Any], twins: list[dict[str, Any]], index: dict[str, Any]) -> dict[str, Any] | None:
+        """An entry that holds for this place already: for all brands of the client, or for a wider category."""
+        near = [None, *(lineage(index, f["node"]) if f["node"] else ())]
+        wide = [x for x in twins if x["usable"] and x["node_id"] in near and x["brand_id"] in (None, f["brand"])]
+        if at.level == "shared" or not f["brand"]:
+            return next((x for x in wide if x["brand_id"] == f["brand"]), None)
+        grants = [str(n) if n else None for n in conn.execute(text(
+            "SELECT node_id FROM brand_knowledge_grants WHERE tenant_id=:t AND brand_id=:b AND status='active'"),
+            {"t": at.tenant, "b": f["brand"]}).scalars()]
+        reads = [x for x in wide if x["brand_id"] or any(g is None or (x["node_id"] and g in lineage(index, x["node_id"])) for g in grants)]
+        return next(iter(reads), None)
+
+    def _not_shared_already(self, conn: Connection, at: Place, f: dict[str, Any], sha: str, url: str | None, index: dict[str, Any]) -> None:
+        """What the platform keeps for a whole category is not stored again by each of its brands: they read the one entry."""
+        reach: set[str] = set()
+        if f["brand"]:
+            allowed = authorized_set(index, authorized_roots(conn, at.tenant))
+            with self.db.scoped(at.tenant, f["brand"]) as own:  # the categories of a brand are read under the claim of that brand only
+                chosen = [str(s["node_id"]) for s in brand_selected_nodes(own, index, at.tenant, f["brand"])]
+            for n in chosen:
+                reach |= (set(lineage(index, n)) | subtree(index, n)) & set(allowed)
+        there = Place("shared", operator_tenant())
+        with self.scope(there) as other:
+            x = next((x for x in self._twins(other, there, sha, url, "facts") if x["usable"] and (x["node_id"] is None or x["node_id"] in reach)), None)
+        if x is not None:
+            where = f"for the category {path_label(index, x['node_id'])}" if x["node_id"] else "for every client"
+            raise ClientError(409, "ALREADY_SHARED", f"the platform keeps exactly this {where}, and it is read here already: nothing was stored a second time",
+                              {"title": x["title"]})
 
     def _version(self, conn: Connection, p: Principal, at: Place, eid: str, brand: str | None, got: dict[str, Any], sha: str, *,
                  action: str, batch: str | None = None, key: str | None = None, note: str | None = None) -> str:
@@ -307,10 +383,11 @@ class Library:
             raise ClientError(404, "NOT_FOUND", "this entry does not exist here")
         return dict(r)
 
-    def _answer(self, conn: Connection, at: Place, eid: str, jid: str | None, *, existed: bool) -> dict[str, Any]:
+    def _answer(self, conn: Connection, at: Place, eid: str, jid: str | None, *, existed: bool,
+                also: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         e = self._show([self._entry(conn, at, eid)], node_index(conn), conn)[0]
         job = jid and self._jobs(conn, at, "j.job_id = CAST(:j AS uuid)", {"j": jid}, 1)[0]
-        return {"entry": e, "job": job or e["last_job"], "already_there": existed}
+        return {"entry": e, "job": job or e["last_job"], "already_there": existed, "also_in": also or []}
 
     def _jobs(self, conn: Connection, at: Place, where: str, params: dict[str, Any], limit: int) -> list[dict[str, Any]]:
         rows = conn.execute(text(
@@ -376,16 +453,7 @@ class Library:
                              f"(CAST(:pats AS text[])) OR EXISTS (SELECT 1 FROM {at.table} i WHERE i.entry_id = e.entry_id AND i.entry_version"
                              " = e.current_version AND i.status IN ('active', 'archived') AND search_text(i.title || ' ' || i.content) LIKE"
                              " ANY(CAST(:pats AS text[]))))")
-            ready = "e.current_version IS NOT NULL AND e.status = 'active'"
-            states = {"in_use": f"{ready} AND (e.valid_until IS NULL OR e.valid_until > now()) AND (e.valid_from IS NULL OR e.valid_from <= now())",
-                      "expired": f"{ready} AND e.valid_until <= now()", "not_yet_valid": f"{ready} AND e.valid_from > now()",
-                      "archived": "e.status = 'archived'", "deleted": "e.status = 'deleted'",
-                      "not_ready": "e.status = 'preparing'",
-                      "to_approve": "e.status IN ('preparing', 'active') AND EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id ="
-                                    " e.entry_id AND v.review_state = 'unreviewed' AND v.status IN ('review', 'current'))",
-                      "failed": "e.status = 'preparing' AND EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id = e.entry_id AND"
-                                " v.status = 'failed') AND NOT EXISTS (SELECT 1 FROM knowledge_entry_versions v WHERE v.entry_id = e.entry_id"
-                                " AND v.status IN ('preparing', 'review', 'current'))"}
+            states = STATES
             if state:
                 if state not in states:
                     raise ClientError(422, "VALIDATION_FAILED", "state must be one of: " + ", ".join(states))
