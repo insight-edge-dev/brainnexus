@@ -173,7 +173,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
         if exc.status == 403:
             request.state.refusal = exc.error_code  # Mission 45 (O46): counted by the middleware of the sign-in
-        return _sandbox_error(exc.status, exc.error_code, exc.message, cid, exc.retryable, exc.details)
+        answer = _sandbox_error(exc.status, exc.error_code, exc.message, cid, exc.retryable, exc.details)
+        if exc.status == 429 and exc.details and exc.details.get("retry_after_seconds"):
+            answer.headers["Retry-After"] = str(exc.details["retry_after_seconds"])
+        return answer
 
     from brain_nexus.media.media_jobs import MediaJobUnavailable  # Mission 38 lane B
 
@@ -251,6 +254,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     app.include_router(build_trust_router(sandbox))  # /sandbox/v1/claims, /sandbox/v1/withdrawals
     from brain_nexus.sandbox.intelligence_use_router import build_intelligence_use_router
+    from brain_nexus.sandbox.look_back_router import build_look_back_router
     from brain_nexus.sandbox.work_registry_router import build_work_registry_router
 
     from brain_nexus.sandbox.experiments_router import build_experiments_router
@@ -259,6 +263,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.planning_router import build_planning_router
 
     app.include_router(build_planning_router(sandbox))  # /sandbox/v1/planning
+    app.include_router(build_look_back_router(sandbox))  # analytics/look-back
     app.include_router(build_intelligence_use_router(sandbox))  # agents/knowledge, executions/*/contexts, learning/insights, prompts/drafts
     app.include_router(build_work_registry_router(sandbox))  # work-registry: workflows, agents, abilities, tools
     # ---- Mission 41 Lane C (operator-approved beyond RC4): /sandbox/v1/creative/lab ----
@@ -376,6 +381,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.webhooks_router import build_webhooks_router  # home lane B: signed provider webhooks
     app.include_router(build_webhooks_router(sandbox))  # home lane B: /sandbox/v1/webhooks (HMAC, durable dedup)
     from brain_nexus.sandbox.conversions_router import build_conversions_router  # Mission 45
+    from brain_nexus.sandbox.growth_router import build_growth_router  # Mission 45
+    app.include_router(build_growth_router(sandbox))  # /sandbox/v1/next-steps
     app.include_router(build_conversions_router(sandbox))  # /sandbox/v1/conversions + …/webhooks/conversions (HMAC)
     from brain_nexus.sandbox.publishing_router import build_publishing_routers  # Mission 39 lane YT
     for _r in build_publishing_routers(sandbox):  # /sandbox/v1/publishing (engine) + /sandbox/v1/youtube
@@ -386,12 +393,16 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_release_router(sandbox))
     from brain_nexus.sandbox.whatsapp_router import build_whatsapp_router  # Mission 39 lane WA (EXPERIMENTAL)
     app.include_router(build_whatsapp_router(sandbox))  # /sandbox/v1/whatsapp (manual default + gateway bridge)
+    from brain_nexus.sandbox.live_router import build_live_router  # Mission 45: an open page hears that something changed
+    app.include_router(build_live_router(sandbox))
     from brain_nexus.core.commercial.payments import Payments  # Mission 45 (T29 to T43): commercially switched off
     from brain_nexus.sandbox.commercial_router import build_commercial_router
     from brain_nexus.sandbox.my_plan_router import build_my_plan_router
     _payments = Payments(sandbox.db, sandbox.settings)  # the stand-in gateway: no money moves
     app.include_router(build_commercial_router(sandbox, _payments))  # /sandbox/v1/platform/commercial
     app.include_router(build_my_plan_router(sandbox, _payments))  # /sandbox/v1/{my-plan,my-data,payments/webhook,sign-up}
+    from brain_nexus.sandbox.client_interface_router import build_client_interface_router  # T43, V4C24: switched off by default
+    app.include_router(build_client_interface_router(sandbox))  # …/my-data/keys and /interface/v1 for a client's other systems
 
     @app.get("/healthz")
     def healthz() -> dict:

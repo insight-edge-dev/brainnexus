@@ -27,7 +27,7 @@ def c(db, settings, tmp_path_factory, admin_engine):
         yield client
     with admin_engine.begin() as x:
         x.execute(text("SET LOCAL session_replication_role = replica"))
-        for t in ("conversion_events", "youtube_analytics_snapshots", "content_revisions", "knowledge_references", "brand_claim_decisions", "brand_claims"):
+        for t in ("visit_events", "youtube_analytics_snapshots", "content_revisions", "knowledge_references", "brand_claim_decisions", "brand_claims"):
             x.execute(text(f"DELETE FROM {t} WHERE brand_id = :b"), {"b": S.A})
     S.wipe(admin_engine)
 
@@ -55,7 +55,7 @@ def claim(c) -> dict:
 
 def test_a_piece_without_any_record_names_every_missing_step(c, admin_engine):
     v = path(c, S.finished(admin_engine))
-    assert [m["step"] for m in v["missing"]] == ["claims", "sources", "publications", "figures"]  # the run itself is there
+    assert [m["step"] for m in v["missing"]] == ["claims", "sources", "publications", "figures", "follow_ups"]  # the run itself is there
     assert (v["claims"], v["other_knowledge"], v["publications"]) == ([], [], []) and v["versions"][0]["decision"] == "PENDING"
 
 
@@ -81,10 +81,13 @@ def test_the_whole_path_of_one_piece(c, admin_engine):
             h=hashlib.sha256(f"{n}".encode()).hexdigest(), s=syn, r=rev)
     ids = [uuid.uuid4() for _ in range(4)]
     for n, (kind, back) in enumerate((("click", None), ("conversion", None), ("conversion", None), ("reversal", ids[1]))):
-        put(admin_engine, "INSERT INTO conversion_events (event_id, tenant_id, brand_id, journey, journey_entry_id, job_id, destination, consent_ref, recorded_via, provider,"
-                          " provider_account, provider_event, visit, kind, reverses, occurred_at, synthetic, recorded_by, body_sha256) VALUES (:i, :t, :b, 'm45c-link', :e, :j,"
+        put(admin_engine, "INSERT INTO visit_events (event_id, tenant_id, brand_id, journey, journey_entry_id, job_id, destination, consent_entry, recorded_via, provider,"
+                          " account_name, report_key, visit, kind, takes_back, occurred_at, synthetic, recorded_by, body_sha256) VALUES (:i, :t, :b, 'm45c-link', :e, :j,"
                           " 'https://shop.example/', 'c-1', 'callback', 'm45c', 'm45c', :n, :n, :k, :r, now(), false, 'm45c', :h)",
             i=ids[n], t=T1, b=S.A, e=uuid.UUID(int=8), j=ref["job"], n=f"m45c-visit-{n}", k=kind, r=back, h="c" * 64)
+
+    after = S.finished(admin_engine, "The long film", pipeline="longform")
+    S.call(c, "maker", f"content/items/{one['id']}/related", {"to_content": after["id"], "kind": "long_version", "reason": "same subject, more time"})
 
     v = path(c, one)
     got, = v["claims"]
@@ -100,6 +103,10 @@ def test_the_whole_path_of_one_piece(c, admin_engine):
     # the newest reading of the same kind, never the practice one
     assert (out["figures"]["to_day"], out["figures"]["values"][0]) == ("2026-12-14", {"label": "Views", "value": 120.0}) and out["figures"]["practice"] is False
     assert [(x["how"], x["clicks"], x["results"]) for x in out["link_results"]] == [("reported", 1, 1)]  # one of two was taken back
+    nxt, = v["follow_ups"]
+    assert (nxt["direction"], nxt["state"], nxt["content_id"], nxt["title"], nxt["link"]) == ("to", "accepted", after["id"], "The long film", None)  # not public: no address
+    back = path(c, after)
+    assert [(x["direction"], x["content_id"]) for x in back["follow_ups"]] == [("from", one["id"])] and "follow_ups" in [m["step"] for m in back["missing"]]
     assert v["missing"] == []
     _wire(v)  # what the page may show
     # a doubt about the claim shows here at once

@@ -170,7 +170,7 @@ test.describe("Automation Studio: runs", () => {
         n += 1;
         if (n === 1) return { body: runDetail("fx-run-live", "running", [stage("research", "running"), stage("script", "pending"), stage("qa", "pending")]) };
         if (n === 2) return { body: runDetail("fx-run-live", "running", [stage("research", "succeeded"), stage("script", "running"), stage("qa", "pending")]) };
-        return { body: runDetail("fx-run-live", "awaiting_approval", [stage("research", "succeeded"), stage("script", "succeeded"), stage("qa", "succeeded")], { finished_at: "2026-12-21T10:07:30.000Z" }) };
+        return { body: runDetail("fx-run-live", "awaiting_approval", [stage("research", "succeeded"), stage("script", "succeeded"), stage("qa", "succeeded"), stage("approval", "awaiting_approval"), stage("scheduling", "skipped")], { finished_at: "2026-12-21T10:07:30.000Z" }) };
       }
       return undefined;
     });
@@ -181,7 +181,7 @@ test.describe("Automation Studio: runs", () => {
     await expect(page.locator('[data-testid="run-stage"][data-stage="script"]')).toHaveAttribute("data-status", "running", { timeout: 6000 });
     await expect(page.getByTestId("run-detail")).toHaveAttribute("data-status", "awaiting_approval", { timeout: 6000 });
     await expect(page.getByTestId("run-detail")).toHaveAttribute("data-polling", "false");
-    await expect(page.getByTestId("run-stage-progress-text")).toHaveText("3 of 3 done");
+    await expect(page.getByTestId("run-stage-progress-text")).toHaveText("3 of 4 done · 1 waiting · 1 left out"); // what waits or was left out is not done
     await expect(page.getByTestId("run-production-id")).toContainText("fx-prod-run-1");
     const settled = n;
     await page.waitForTimeout(3500);
@@ -541,7 +541,7 @@ test.describe("client workspace (Mission 38 tabs)", () => {
     await page.locator('[data-account="fx-acc-wa"]').getByTestId("acc-suspend").click();
     await page.getByTestId("acc-transition-dialog-reason").fill("pausing this channel");
     await page.getByTestId("acc-transition-dialog-submit").click();
-    await expect(page.getByTestId("acc-status-done")).toContainText(/disabled/i);
+    await expect(page.getByTestId("acc-status-done")).toContainText("Account fx-acc-wa is now: suspended.");
     expect(posts(log.calls, "accounts/fx-acc-wa/status")[0].body).toEqual({ status: "disabled", reason: "pausing this channel", expected_version: 1 });
   });
 

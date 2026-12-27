@@ -143,7 +143,7 @@ test("change control: hold reasons, lineage verdicts and the recheck are shown a
   expect(recheckText(ok)).toBe(`independent recheck by approver-1 at ${AT}`);
   expect(lineageRows(ok)[0].verdict).toBe("trusted");
   expect(recheckText(proposal())).toBe("no independent recheck yet");
-  expect(originText("self_heal")).toContain("system:self-heal");
+  expect(originText("self_heal")).toContain("another person must check it");
   expect(originText(undefined)).toBe("not reported");
   expect(ccText(null)).toBe("not reported");
   expect(ccText("SOMETHING_NEW")).toBe("something new");
@@ -159,10 +159,11 @@ test("replay and self-heal isolation: the replay's own writes are the fact shown
   expect(replayText({ replayed: false })).toBe("not replayed");
   expect(replayText(null)).toBe("not replayed");
   const iso = { live_patch_applied: false, live_state_unchanged: true, authority_unchanged: true, concurrent_change: false, own_writes: {} };
-  expect(isolationText(iso)).toBe("live patch applied: NO · own writes: none · live state unchanged: yes · authority unchanged: yes");
-  expect(isolationText({ ...iso, own_writes: { learning_proposals: { inserted: 1, updated: 0, deleted: 0 } } })).toContain("own writes: learning_proposals");
-  expect(isolationText({ ...iso, own_writes: null })).toContain("own writes not reported");
-  expect(isolationText({ ...iso, authority_unchanged: false, concurrent_change: true })).toContain("another session changed the live state or authority meanwhile");
+  expect(isolationText(iso)).toBe("the version in use was not changed by the check · the check stored nothing · settings in use as before · permissions as before");
+  expect(isolationText({ ...iso, own_writes: { learning_proposals: { inserted: 1, updated: 0, deleted: 0 } } })).toContain("the check stored: learning proposals");
+  expect(isolationText({ ...iso, own_writes: null })).toContain("what the check stored: not reported");
+  expect(isolationText({ ...iso, authority_unchanged: false, concurrent_change: true })).toContain("permissions are different now · somebody else changed settings or permissions meanwhile");
+  expect(isolationText({ ...iso, live_patch_applied: true })).toContain("THE VERSION IN USE WAS CHANGED");
   expect(isolationText(null)).toBe("not reported");
 });
 

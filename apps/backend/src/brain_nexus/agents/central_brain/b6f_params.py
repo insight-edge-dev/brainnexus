@@ -68,6 +68,15 @@ class LifecycleEvent(_Row):
     to_plan_id: S | None = None
 
 
+class RecordedCheck(_Row):
+    """Mission 45: one question the server answered from the stored records (``core.commercial.commercial_records``)."""
+
+    step: Literal[1, 2, 3]
+    what: S
+    state: Literal["GOOD", "PROBLEM", "URGENT", "UNKNOWN"]
+    text: S
+
+
 class Lane(_Row):
     lane_id: S
     platform: S
@@ -382,7 +391,21 @@ class W15Input(_Row):
     invites: _many(InviteIn, 20) = ()  # type: ignore[valid-type]
 
 
-class W31Input(_Row):
+FROM_RECORDS = "Mission 45: the server reads everything below from the stored records; send none of it then"
+
+
+class _Recorded(_Row):
+    from_records: bool = Field(default=False, description=FROM_RECORDS)
+    recorded: _many(RecordedCheck, 100) = Field(default=(), description="filled by the server, never by a request")  # type: ignore[valid-type]
+
+    @model_validator(mode="after")
+    def _only_the_server_records(self) -> "_Recorded":
+        if self.recorded and not self.from_records:
+            raise ValueError("recorded is filled by the server")
+        return self
+
+
+class W31Input(_Recorded):
     subscription: Subscription | None = None
     requests: _many(ServerRequest, 200) = ()  # type: ignore[valid-type]
     webhooks: _many(Webhook, 100) = ()  # type: ignore[valid-type]
@@ -391,8 +414,8 @@ class W31Input(_Row):
     lifecycle: _many(LifecycleEvent, 50) = ()  # type: ignore[valid-type]
 
 
-class W32Input(_Row):
-    niche_config: Annotated[dict[str, Any], Field(max_length=20)]
+class W32Input(_Recorded):
+    niche_config: Annotated[dict[str, Any] | None, Field(max_length=20)] = None  # needed unless the server reads the records
     lanes: _many(Lane, 30) = ()  # type: ignore[valid-type]
     probes: _many(AccessProbe, 100) = ()  # type: ignore[valid-type]
     revocations: _many(Revocation, 50) = ()  # type: ignore[valid-type]
@@ -400,6 +423,12 @@ class W32Input(_Row):
     exports: _many(ExportRequest, 50) = ()  # type: ignore[valid-type]
     deletions: _many(DeletionRequest, 100) = ()  # type: ignore[valid-type]
     provider_rights: _many(ProviderRight, 200) = ()  # type: ignore[valid-type]
+
+    @model_validator(mode="after")
+    def _configuration(self) -> "W32Input":
+        if self.niche_config is None and not self.from_records:
+            raise ValueError("niche_config is required")
+        return self
 
 
 class W33Input(_Row):

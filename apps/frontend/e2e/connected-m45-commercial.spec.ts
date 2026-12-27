@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
-import type { BrandLimitList, ClientsData, CostReport, CostSum, GrowthReport, InvoiceList, InvoiceOut, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
+import type { BrandLimitList, ClientsCommercial, ClientsData, CostReport, CostSum, CreditRunResult, CreditWalletOut, GrowthReport, InterfaceKeys, InvoiceList, InvoiceOut, MyData, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { portalMe } from "./fixtures/m41-backend";
 import { MOCK_USAGE_CONTROLS } from "../src/mock/usage";
@@ -233,10 +233,11 @@ const PAPER: InvoiceOut = {
 
 test("credits given by hand: a repeat after a lost answer carries the same key, and the page shows the stored balance", async ({ page }) => {
   let tries = 0;
-  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/clients/${CLIENT}/subscription`]: { subscription: SUB, history: [] }, [`${P}/clients/${CLIENT}/credits`]: wallet(54), [`${P}/clients/${CLIENT}/brand-limits`]: LIMITS, [`${P}/clients/${CLIENT}/invoices`]: { items: [] } satisfies InvoiceList }, (c) =>
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/clients`]: { items: [{ tenant_id: CLIENT, name: "Fixture client", client_status: "active", state: "active", plan_name: "Example plan", period_end: LATER, works: true, available_microcredits: 54 * M, held_microcredits: 6 * M, used_this_period_microcredits: 0, draft_documents: 0, unpaid_documents: 0 }] } satisfies ClientsCommercial, [`${P}/clients/${CLIENT}/subscription`]: { subscription: SUB, history: [] }, [`${P}/clients/${CLIENT}/credits`]: wallet(54), [`${P}/clients/${CLIENT}/brand-limits`]: LIMITS, [`${P}/clients/${CLIENT}/invoices`]: { items: [] } satisfies InvoiceList }, (c) =>
     c.path.endsWith("/credits/give") ? (++tries === 1 ? err(503, "UNAVAILABLE", "Not reachable at the moment.") : { body: wallet(64) }) : undefined,
   );
   await page.goto(`/platform/commercial/clients/${CLIENT}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Plan and credits of Fixture client");
   await expect(page.getByTestId("switched-off")).toBeVisible();
   await expect(page.getByTestId("credits-free")).toContainText("54");
   await page.getByTestId("credits-give").click();
@@ -441,6 +442,74 @@ test("spending and limits: the real orders are shown from their own records, and
   expect(log.calls.filter((c) => c.method !== "GET")).toHaveLength(0);
 });
 
+test("credits of the client: compared with the records, held without an amount, and what was made waits for another person", async ({ page }) => {
+  const wallet: CreditWalletOut = {
+    brand_id: "fx-brand-1", wallet_of: "client", wallet_exists: true, available_microcredits: 50 * M, reserved_microcredits: 9 * M, consumed_microcredits: 1 * M, granted_microcredits: 60 * M, open_reservations: 3, price_version: 4, stop: null, synthetic: true,
+    work: [{ unit: "picture", name: "Single picture", microcredits: 2 * M }, { unit: "voice_text", name: "Voice, 1,000 characters", microcredits: null }],
+    open_holds: [
+      { hold_id: "h1", piece: "Film, one minute", quantity: 3, amount_microcredits: 4 * M, says: "MADE", used_microcredits: 3 * M, why: "the records say that it was made" },
+      { hold_id: "h2", piece: "Single picture", quantity: 2, amount_microcredits: 4 * M, says: "UNKNOWN", used_microcredits: 0, why: "no record says what became of it; a person decides" },
+      { hold_id: "h3", piece: "Static post", quantity: null, amount_microcredits: 1 * M, says: "NOT_MADE", used_microcredits: 0, why: "the records say that nothing was made" },
+    ],
+  };
+  const result = (id: string, lines: Record<string, unknown>[], over: Partial<CreditRunResult> = {}): CreditRunResult => ({ execution_id: id, spec_workflow_id: "W30", status: "AWAITING_APPROVAL", brand_id: "fx-brand-1", wallet_of: "client", approval_id: `a-${id}`, ledger_results: lines, held: [], activated: false, billed: false, synthetic: true, ...over }) as CreditRunResult;
+  const held = (name: string) => ({ op: "reserve", op_key: name, decision: "RESERVED", applied: true, unit: "picture", quantity: 2, text: `${name}: held, 2 x Single picture at the approved price` });
+  const runs = [result("run-2", [held("Fair-prints")]), result("run-1", [held("Refused")], { approval_decision: "REJECTED" })];
+  let tries = 0;
+  let stop: string | null = null;
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR) }, (c) => {
+    if (c.path === "credits/runs" && c.method === "POST")
+      return ++tries === 1 ? err(503, "UNAVAILABLE", "Not reachable at the moment.") : { body: result("run-3", [{ op: "settle", op_key: "records:h1", decision: "SETTLED", applied: true, text: "Film, one minute: used, the records say that it was made" }]) };
+    if (c.path === "credits/wallet") return { body: { ...wallet, stop } };
+    if (c.path === "credits/runs") return { body: { items: runs, synthetic: true } };
+    if (c.path === "credits/ledger") return { body: { brand_id: "fx-brand-1", reservations: [], synthetic: true, items: [{ transaction_id: "t1", kind: "reserve", reservation_id: "h1", idempotency_key: "k", granted_delta: 0, available_delta: -4 * M, reserved_delta: 4 * M, consumed_delta: 0, reason: "the work started", actor_id: "x", execution_id: null, created_at: T, synthetic: true }] } };
+    return undefined; // the check of the balance cannot be read
+  });
+  await page.goto("/credits");
+  await expect(page.getByTestId("client-ledger-wallet")).toContainText("50");
+  await expect(page.getByTestId("ledger-open-row")).toHaveCount(3);
+  await expect(page.getByTestId("ledger-open-row").nth(0)).toContainText("It was made");
+  await expect(page.getByTestId("ledger-open-row").nth(1)).toContainText("No record knows");
+  await expect(page.getByTestId("ledger-entries-row")).toContainText("Held for a piece");
+  await expect(page.getByTestId("ledger-open-row").nth(1)).toContainText("not known yet"); // never "nothing"
+  await expect(page.getByTestId("ledger-price-row").nth(1)).toContainText("no approved price");
+  await expect(page.getByTestId("client-ledger-unread")).toContainText("the check of the balance");
+  await expect(page.locator("main")).not.toContainText(/[$₹]/);
+  await page.getByTestId("ledger-compare").click();
+  await expect(page.getByTestId("client-ledger-holds")).toContainText("Not reachable at the moment.");
+  await expect(page.getByTestId("ledger-done")).toHaveCount(0); // a refusal is no success
+  await page.getByTestId("ledger-compare").click();
+  await expect(page.getByTestId("ledger-done")).toContainText("Film, one minute: used");
+  await expect(page.getByTestId("ledger-done")).toContainText("Another person confirms");
+  // a hold: only work with a price can be chosen, and no amount is asked for or sent
+  await page.getByTestId("ledger-hold").click();
+  await expect(page.getByTestId("ledger-hold-dialog-unit").locator("option", { hasText: "Voice" })).toHaveCount(0);
+  await page.getByTestId("ledger-hold-dialog-unit").selectOption("picture");
+  await page.getByTestId("ledger-hold-dialog-quantity").fill("0");
+  await page.getByTestId("ledger-hold-dialog-name").fill("Print for the fair");
+  await page.getByTestId("ledger-hold-dialog-submit").click();
+  await expect(page.getByTestId("ledger-hold-dialog-quantity-wrong")).toBeVisible();
+  await page.getByTestId("ledger-hold-dialog-quantity").fill("3");
+  await page.getByTestId("ledger-hold-dialog-submit").click();
+  await expect(page.getByTestId("ledger-hold-dialog")).toBeHidden();
+  // what was made: a hold that was refused before is not offered
+  await page.getByTestId("ledger-close").click();
+  await expect(page.getByTestId("ledger-close-dialog-name").locator("option", { hasText: "Refused" })).toHaveCount(0);
+  await page.getByTestId("ledger-close-dialog-name").selectOption("Fair-prints");
+  await page.getByTestId("ledger-close-dialog-what").selectOption("settle");
+  await page.getByTestId("ledger-close-dialog-quantity").fill("1");
+  await page.getByTestId("ledger-close-dialog-submit").click();
+  await expect(page.getByTestId("ledger-close-dialog")).toBeHidden();
+  const sent = posts(log.calls, "credits/runs").map((x) => (x.body as { operations: unknown[] }).operations);
+  expect(sent).toEqual([[], [], [{ op: "reserve", op_key: "Print-for-the-fair", unit: "picture", quantity: 3 }], [{ op: "settle", op_key: "Fair-prints.end", reservation_op_key: "Fair-prints", quantity: 1 }]]);
+  await sizes(page, "client-ledger");
+  stop = "the subscription is suspended";
+  await page.reload();
+  await expect(page.getByTestId("client-ledger-stop")).toContainText("the subscription is suspended");
+  await expect(page.getByTestId("ledger-hold")).toBeDisabled();
+  await expect(page.getByTestId("ledger-compare")).toBeEnabled(); // what is open is still closed
+});
+
 test("spending: a client's person never asks for supplier costs and sees none", async ({ page }) => {
   const log = await installM37(page, { ...m37Gets(CTX_EDITOR), "portal/me": portalMe("editor"), "usage/controls": MOCK_USAGE_CONTROLS, [`${P}/costs`]: COSTS });
   for (const path of ["/spend", "/budget", "/usage", "/credits"]) {
@@ -450,4 +519,54 @@ test("spending: a client's person never asks for supplier costs and sees none", 
     await expect(page.locator("main")).not.toContainText("$");
   }
   expect(log.calls.filter((c) => c.path.startsWith(P))).toHaveLength(0);
+});
+
+test("your data: a key for another system is shown once and can be withdrawn", async ({ page }) => {
+  const item = (over: Partial<InterfaceKeys["items"][number]> = {}): InterfaceKeys["items"][number] => ({
+    key_id: "k1", name: "Example shop", brand_id: null, brand_name: null, per_minute: 60, state: "works", created_by: "fx-editor", created_at: T, expires_at: LATER, last_used_at: null, revoked_at: null, ...over,
+  });
+  const KEY = `bnk.${CLIENT}.${"x".repeat(43)}`;
+  const mine: MyData = { holds: [], not_reached: [], on_hold: false, requests: [], rules: [], waiting_days: [7, 30] };
+  let now: InterfaceKeys = { on: false, address: "/interface/v1", items: [], brands: [{ brand_id: "fx-brand-a", name: "Fixture brand" }], most: { keys: 5, per_minute: 120, days: 366 } };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": mine, "my-data/support-log": { items: [] } }, (c) => {
+    if (c.path === "my-data/keys/k1/withdraw") now = { ...now, items: [item({ state: "withdrawn", revoked_at: T })] };
+    else if (c.path === "my-data/keys" && c.method === "POST") {
+      if (posts(log.calls, c.path).length === 1) return err(409, "INTERFACE_OFF", "The operator has not switched this on.");
+      now = { ...now, items: [item({ brand_id: "fx-brand-a", brand_name: "Fixture brand" })] };
+      return { status: 201, body: { ...now, key: KEY } };
+    } else if (c.path !== "my-data/keys") return undefined;
+    return { body: now };
+  });
+  await page.goto("/my-data");
+  await expect(page.getByTestId("keys-off")).toContainText("No other system can read anything");
+  await expect(page.getByTestId("key-make")).toHaveCount(0);
+  await expect(page.getByTestId("export-start")).toBeEnabled(); // the rest of the page is as before
+  now = { ...now, on: true };
+  await page.reload();
+  await page.getByTestId("key-make").click();
+  await page.getByTestId("key-dialog-days").fill("400");
+  await page.getByTestId("key-dialog-submit").click();
+  await expect(page.getByTestId("key-dialog-name-wrong")).toBeVisible();
+  await expect(page.getByTestId("key-dialog-days-wrong")).toContainText("1 to 366");
+  expect(posts(log.calls, "my-data/keys")).toHaveLength(0);
+  await page.getByTestId("key-dialog-name").fill("Example shop");
+  await page.getByTestId("key-dialog-days").fill("30");
+  await page.getByTestId("key-dialog-brand").selectOption("fx-brand-a");
+  await page.getByTestId("key-dialog-submit").click();
+  await expect(page.getByTestId("key-dialog-error")).toContainText("not switched this on"); // a refusal is no success
+  await expect(page.getByTestId("key-made")).toHaveCount(0);
+  await page.getByTestId("key-dialog-submit").click();
+  await expect(page.getByTestId("key-text")).toHaveText(KEY);
+  expect(posts(log.calls, "my-data/keys")[1].body).toEqual({ name: "Example shop", brand_id: "fx-brand-a", days: 30, per_minute: 60 });
+  await expect(page.getByTestId("keys-table-row")).toContainText("Only Fixture brand");
+  await sizes(page, "my-data-key");
+  await page.getByTestId("key-kept").click();
+  await expect(page.locator("main")).not.toContainText(KEY);
+  await page.getByTestId("key-withdraw").click();
+  await page.getByTestId("key-end-submit").click();
+  await expect(page.getByTestId("keys-table-row")).toContainText("Withdrawn");
+  await expect(page.getByTestId("key-withdraw")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("keys-table-row")).toContainText("Withdrawn");
+  await expect(page.locator("main")).not.toContainText(KEY);
 });

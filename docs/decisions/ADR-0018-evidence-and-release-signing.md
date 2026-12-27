@@ -8,34 +8,25 @@
 | Tasks touched | T00 (H0), T14, T19, T47, T49, T50, T51; reference gates PKG-05, COV-03, G4 |
 | Date | 2026-12-18 (draft) |
 
-## 1. Context (quoted evidence)
+## 1. Context (sources by path and ID)
 
-Precedence: `reference/current_handoff` > RC4 overlay > RC3 tree > V501.
+The wording of the sources is confidential and is not repeated here; the version with the quotes is kept privately (`docs/spec_analysis/README.md`). Precedence: `reference/current_handoff` > RC4 overlay > RC3 tree > V501.
 
-- **Current handoff**: `reference/current_handoff/RC4_CURRENT_HANDOFF_STATUS.json`
-  - `verification.digital_signature_present_or_verified: false`
-  - Gate G4 `PASS_ENGINEERING_INTEGRITY`: "revision 22 download hash and owner exact-digest approval; no digital signature assertion"
-  - Bundle: "not a new runtime release or new owner-signed outer digest"
+- **Current handoff** (`RC4_CURRENT_HANDOFF_STATUS.json`): no digital signature is present or verified; gate G4 rests on a file hash and the owner's approval of that digest.
 - **RC4 overlay**:
-  - `requirements/RC4_GATE_STATUS.json`, PKG-05 (P1, HOLD): "Unsigned new candidate; historical original detached signature not present." Closure: "Verify exact ZIP using trusted separately distributed digest; authorized signature if provenance required; verify original signed release separately."
-  - COV-03 (P0, HOLD): "A44 role label used for both owner and reviewer; separate named actors not established." Closure: "Distinct authenticated maker, peer verifier, second L06 reviewer and human approver; self-review denial." Reference: R13-02.
-  - `RC4_CLOSEOUT.md` G4: "A self-generated checksum is not a signature."
-- **RC3 tree**: `TEAM_REQUIREMENTS_TREE_RC3.json`
-  - Every query leaf has `evidenceRequired` = {`source: PRIVATE_ACTUAL`, `signedH0Assignment`, `exactScope`, `releaseSha`, `testCommandArgv`, `artifactPathAndSha256`, `namedDistinctVerifier`, `observedAtUTC`, `syntheticEvidence: "REFERENCE_ONLY_NEVER_AUTHORIZES_PRODUCTION"`}.
-  - QA501-Q01-03 (T19): "stale signed stage or synthetic artifact cannot pass."
-  - QA501-Q01-04 (T47): "Independent actual named verifier distinct from maker/builder and human GO… Verify role separation, chronology, invalid signature, missing or revoked approval denial."
-  - QA501-Q01-05 (T50): "Named human release owner or authorized backup gives exact fresh GO; agents and reviewer cannot substitute."
-  - QA501-Q09-03: "Task implementer, actual independent verifier, human release owner are distinct… same-person/relabelled… deny."
-  - QA501-Q09-07 (T51): "simulated evidence never certifies."
-  - `executionTasks` T19, T47 and T51 each require a "Signed … claim" (`staging_readiness`, `staging_gate` and `canary_receipt`). T50 requires a "Signed staging human_release_approval claim includes exact candidate asset hash, platform, rollback, spend-limit reference, human approval reference, authorized approver, GO and expiry."
-  - `contracts[K24].acceptance` / R28-01: "No live label on mock; signed go/no-go and eligible scoped rollout."
-- **V501 baseline**: `…/V501_LOCKED_BASELINE/`
-  - `runtime/execution_readiness.py` docstring: "Trust requires a privately provisioned HMAC key and authenticated review/evidence ingestion upstream. Never package the private evidence index, key, artifact directory or approval records."
-  - In the same file, `signature()` is `hmac.new(key, canonical(record minus 'signature'), sha256)`, compared with `hmac.compare_digest`. The key is rejected if `len(key)<32`.
-  - `runtime/query_acceptance_v501.py`: the same HMAC scheme; "Never use synthetic results in this validator for real certification"; requires `source == "PRIVATE_ACTUAL"`; always returns `production_authorized: False`.
-  - `RELEASE_VERIFICATION_V501.md` describes the release check: detached `.sig` checked with `openssl pkeyutl -verify -pubin -inkey V501_RELEASE_PUBLIC_KEY.pem -rawin …`. Its rules: "Use trusted out-of-band key fingerprint from release owner, not only same origin… A signature is origin evidence only if key pin independently trusted… Release-specific key, not production credential; no private signing material public."
-  - `V501_RELEASE_PUBLIC_KEY.pem` is an Ed25519 SubjectPublicKeyInfo (batch D). No `.sig` is present.
-  - Batch D (`test_heal_v45.py` etc.): "verifier credential cannot sign release".
+  - `RC4_GATE_STATUS.json` PKG-05 (P1, HOLD): the candidate is unsigned. To close it, check the exact ZIP against a digest from a separate trusted channel, and a signature if provenance is needed.
+  - COV-03 (P0, HOLD; reference R13-02): one role label stands for owner and reviewer. To close it, maker, verifier, second L06 reviewer and human approver must be different, authenticated persons.
+  - `RC4_CLOSEOUT.md` G4: a checksum made by the producer proves no origin.
+- **RC3 tree** (`TEAM_REQUIREMENTS_TREE_RC3.json`):
+  - `evidenceRequired` of every query leaf: private actual evidence with assignment, scope, release SHA, command, artifact hash, named separate verifier and UTC time; synthetic evidence never authorizes production.
+  - QA501-Q01-03 (T19): outdated or synthetic staging evidence fails. QA501-Q01-04 (T47): the verifier is a named person other than the maker; role separation, order, signatures and revocation are checked.
+  - QA501-Q01-05 (T50): only the named release owner or the authorized backup can give the GO. QA501-Q09-03: maker, verifier and release owner differ. QA501-Q09-07 (T51): a simulation certifies nothing.
+  - T19, T47, T51 each need a signed claim (`staging_readiness`, `staging_gate`, `canary_receipt`); T50 needs a signed `human_release_approval` bound to asset hash, platform, rollback, spend limit, approver and expiry.
+  - `contracts[K24]` / R28-01: mock output never carries a live label.
+- **V501 baseline** (`…/V501_LOCKED_BASELINE/`):
+  - `runtime/execution_readiness.py` and `runtime/query_acceptance_v501.py`: HMAC-SHA256 over the canonical record, key of at least 32 bytes, provided privately and never packaged; the result never authorizes production.
+  - `RELEASE_VERIFICATION_V501.md`: detached signature checked with `openssl pkeyutl`; it proves origin only when the key fingerprint came over a separate trusted channel, and the release key is used for nothing else.
+  - `V501_RELEASE_PUBLIC_KEY.pem` is an Ed25519 public key. No `.sig` is present. A verifier credential cannot sign a release.
 - **Problem.** HMAC is symmetric: every holder of the key can produce a valid signature for any actor. HMAC therefore proves that a record is intact and that it came from a key holder. It does **not** prove *which* maker, verifier or human signed it. COV-03, QA501-Q09-03 and QA501-Q01-05 all depend on distinct, attributable actors.
 
 ## 2. Options
