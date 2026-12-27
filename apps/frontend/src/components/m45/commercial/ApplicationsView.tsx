@@ -1,6 +1,7 @@
 "use client";
 
 /** /platform/commercial/applications: people who want to become a client; only an approval creates anything (Mission 45, T41). */
+import Link from "next/link";
 import { useState } from "react";
 import type { SignupItem, SignupQueue } from "../../../contracts/generated";
 import { commercialApi } from "../../../lib/commercial-client";
@@ -48,6 +49,9 @@ export function ApplicationsView({ mode }: { mode: ApiMode }) {
                     "Its invitation was made before. Make a new one on the page of the client when the link is lost."
                   )}
                 </Notice>
+                <p className="small mt-2" data-testid="signup-next">
+                  Next: allow this client its subject under <Link href="/platform/taxonomy/authorizations">Subject Areas per Client</Link>. Until then its first piece is held.
+                </p>
               </div>
             ) : null}
             {waiting.length ? null : (

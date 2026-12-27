@@ -27,7 +27,7 @@ import { ConnectedOnly, clientLabel } from "./common";
 function Header() {
   return (
     <PageHeader
-      eyebrow="Platform · Super Admin"
+      eyebrow="Platform"
       title="Platform overview"
       subtitle="All clients, brands, connected accounts, automations and runs on this platform."
       actions={<PlatformTabs current="/platform" />}

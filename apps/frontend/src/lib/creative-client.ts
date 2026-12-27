@@ -162,7 +162,7 @@ export async function probeDownload(brandId: string, sha: string, fetchImpl: typ
   const code = typeof json.error_code === "string" ? json.error_code : `HTTP_${res.status}`;
   const msg = typeof json.message === "string" ? json.message : `HTTP ${res.status}`;
   if (storeUnavailable(res.status, code)) return { state: "STORE_NOT_CONFIGURED", message: msg };
-  if ((res.status === 404 || res.status === 405) && code === `HTTP_${res.status}`) return { state: "UNAVAILABLE", reason: `the system has no media download endpoint (HTTP ${res.status})` };
+  if ((res.status === 404 || res.status === 405) && code === `HTTP_${res.status}`) return { state: "UNAVAILABLE", reason: `The server does not offer it: downloads of files (code ${res.status})` };
   throw new SandboxApiError(msg, res.status, code, typeof json.correlation_id === "string" ? json.correlation_id : null, json.retryable === true);
 }
 

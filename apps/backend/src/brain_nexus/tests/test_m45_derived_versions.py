@@ -79,6 +79,20 @@ def test_a_translation_is_written_checked_accepted_and_used(c, admin_engine):
     assert t["outdated"]
 
 
+def test_the_word_list_of_a_brand_grows_with_accepted_translations_only(c, admin_engine):
+    first, second = S.finished(admin_engine, "Weekly review"), S.finished(admin_engine, "Weekly plan")
+    term = {"source": "zinnia", "target": "ज़िनिया"}  # a word this piece does not use, so nothing is wrong without it
+    (t,) = derived(c, "maker", first, "/translation", hindi(c, first, terms=[term]))["translations"]
+    assert not t["problems"] and derived(c, "maker", second)["word_lists"] == {}
+    derived(c, "editor", first, f"/{t['derived_id']}/decision", {"revision": 1, "accept": True, "note": "Read it aloud."})
+    assert derived(c, "maker", second)["word_lists"] == {"hi": [term]}
+    later = {**term, "target": "ज़ीनिया"}
+    (t,) = derived(c, "maker", second, "/translation", hindi(c, second, terms=[later]))["translations"]
+    assert derived(c, "editor", second, f"/{t['derived_id']}/decision", {"revision": 1, "accept": True, "note": "The newer spelling."})["word_lists"] == {"hi": [later]}
+    other = S.finished(admin_engine, "Another brand", brand=S.B2, prop=None)
+    assert derived(c, "neighbour", other)["word_lists"] == {}  # nothing of the first brand
+
+
 def test_an_accepted_short_becomes_one_ordinary_request(c, db, admin_engine):
     p = S.finished(admin_engine, "Spread explained", pipeline="longform")
     (s,) = derived(c, "maker", p, "/short", {"points": None})["shorts"]

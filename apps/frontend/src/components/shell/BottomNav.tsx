@@ -33,7 +33,7 @@ export function BottomNav() {
           Overview
         </Link>
       )}
-      <button type="button" aria-expanded={menuOpen} aria-controls="app-menu" onClick={() => setMenuOpen(!menuOpen)} data-testid="menu-button">
+      <button type="button" aria-current={here && !bar.some((a) => a.id === here) ? "true" : undefined} aria-expanded={menuOpen} aria-controls="app-menu" onClick={() => setMenuOpen(!menuOpen)} data-testid="menu-button">
         <Icon name="menu" size={20} />
         {view ? "More" : "Menu"}
       </button>

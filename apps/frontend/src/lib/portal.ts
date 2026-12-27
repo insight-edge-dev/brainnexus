@@ -47,7 +47,7 @@ const SUPER_ADMIN: Layout = [
   { label: "Commercial", items: ["/platform/commercial", "/platform/commercial/prices", "/platform/commercial/costs", "/platform/commercial/rates", "/platform/commercial/supplier-bills", "/platform/commercial/applications", "/platform/commercial/data"] },
   { label: "Installation", folded: true, items: ["/spending", "/health", "/platform/readiness", "/platform/provider-selection", "/providers", "/readiness", "/platform/release", "/security", "/recovery", "/continuity", "/lifecycle", "/factory", "/prompts", "/benchmark", "/spend"] },
   { label: "Subjects & knowledge", folded: true, items: ["/platform/feed", "/platform/library", "/platform/sources", "/platform/guides", "/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/competitors", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/agents", "/intelligence/work", "/learning"] },
-  { label: "Tools of a brand's team", folded: true, items: ["/workspace", "/workspace/watch", "/client-studio", "/studio", "/production", "/runs", "/platforms", "/media", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/intelligence", "/research", "/memory", "/articles", "/pipeline", "/onboarding", "/policy", "/evidence", "/handoffs", "/think-tank", "/usage", "/credits", "/budget", "/demo"] },
+  { label: "Tools of a brand's team", folded: true, items: ["/workspace", "/workspace/watch", "/client-studio", "/studio", "/production", "/runs", "/platforms", "/media", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/intelligence", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/research", "/memory", "/articles", "/pipeline", "/onboarding", "/policy", "/evidence", "/handoffs", "/think-tank", "/usage", "/credits", "/budget", "/demo"] },
   { label: "Administration", items: ["/session", "/admin"] },
 ];
 
@@ -62,14 +62,14 @@ const OWN: Record<string, NavEntry> = {
 };
 
 const CLIENT: Layout = [
-  { label: "Workspace", items: ["/", "/content", OWN.work, "/activity", "/content/requests", "/calendar", "/approvals", "/content/corrections", "/media/library", "/content/published"] },
+  { label: "Workspace", items: ["/", "/content", OWN.work, "/activity", "/content/requests", "/calendar", "/approvals", "/media/library", "/content/published"] },
   { label: "Brand", items: ["/universe", OWN.brand, "/settings/content", OWN.presenter, OWN.channels] },
   { label: "Automation", items: ["/automations", "/executions"] },
-  { label: "Results", items: [OWN.performance, "/search-figures", OWN.reports] },
+  { label: "Results", items: [OWN.performance, OWN.reports] },
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
   { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/intelligence/competitors", "/intelligence/playground", "/intelligence/brain", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/agents", "/intelligence/work", "/learning", "/memory"] },
   // a fixed list: a new page of the console never gets into a client's menu by itself (Mission 45)
-  { label: "More tools", folded: true, items: ["/workspace/watch", "/client-studio", "/spending", "/studio", "/production", "/quality", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/plan", "/my-data"] },
+  { label: "More tools", folded: true, items: ["/workspace/watch", "/client-studio", "/spending", "/studio", "/production", "/content/corrections", "/quality", "/search-figures", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/plan", "/my-data"] },
 ];
 
 /**

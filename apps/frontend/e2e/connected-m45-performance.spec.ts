@@ -3,6 +3,7 @@
  * page says and sends; measuring, ranking and the test for chance are tested in the backend.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { CTX_EDITOR, CTX_VIEWER, installM37, posts, type Call } from "./fixtures/m37-backend";
 import { m39Gets } from "./fixtures/m39-backend";
 import { lastWeeks, weekOf } from "../src/components/m45/WeeklyCourse";
@@ -80,6 +81,7 @@ test("a difference is a question with its numbers, and nothing here changes anyt
     expect(await page.getByTestId("piece-performance").evaluate((e) => e.scrollWidth - e.clientWidth), `at ${width}`).toBeLessThanOrEqual(1);
     if (SHOTS) await page.getByTestId("piece-performance").screenshot({ path: `${SHOTS}/piece-performance-${width}.png` });
   }
+  await usable(page, "performance of pieces");
 });
 
 test("missing figures are fetched for the chosen days; a refusal is not a success", async ({ page }) => {

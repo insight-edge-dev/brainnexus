@@ -195,7 +195,7 @@ function Connected({ mode }: { mode: ApiMode }) {
 
 function NoBrand() {
   return (
-    <EmptyState title="No brand in scope" testId="workspace-no-brand">
+    <EmptyState title="No brand to show" testId="workspace-no-brand">
       There is no brand yet that your account may work on.
     </EmptyState>
   );
