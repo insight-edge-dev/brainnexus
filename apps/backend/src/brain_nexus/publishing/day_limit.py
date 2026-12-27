@@ -5,6 +5,9 @@ whose result is not known, and by a work order a person holds. Practice has its 
 
 The same place keeps the shortest gap between two posts of a channel, for posts of every format, and its quiet hours, in which nothing
 is posted. Both are what a person saved in the content calendar; a calendar channel is found through the entries the pieces of this account were made for.
+
+A way out that is registered as automatic needs all of this to be known (``unknown``): without a limit a person set, or without a look at
+the audience that still counts, nothing goes out there by itself. A person can still release a piece by hand.
 """
 
 from __future__ import annotations
@@ -20,7 +23,11 @@ from brain_nexus.core.contracts import PublishMode, PublishRequest
 DAY_FULL = "DAILY_LIMIT_REACHED"
 TOO_SOON = "SHORTEST_GAP_NOT_REACHED"
 QUIET = "QUIET_HOURS"
-SENTENCE = {DAY_FULL: "the day limit of this format on the channel is reached; it can go on another day",
+NO_LIMIT = "LIMITS_UNKNOWN"
+AUDIENCE = "AUDIENCE_UNKNOWN"
+SENTENCE = {NO_LIMIT: "nobody has set how much may go out on this channel, so nothing goes out there by itself",
+            AUDIENCE: "nobody has said lately that the audience of this channel is not tired of posts, so nothing goes out there by itself",
+            DAY_FULL: "the day limit of this format on the channel is reached; it can go on another day",
             TOO_SOON: "the last post on this channel is too recent; the shortest gap set in the calendar is not over yet",
             QUIET: "the channel has its quiet hours now; it can go when they are over"}
 
@@ -135,6 +142,41 @@ def quiet(conn: Connection, req: PublishRequest) -> bool:
     return in_quiet(now.strftime("%H:%M"), got["quiet_from"], got["quiet_to"])
 
 
+def audience_until(conn: Connection, tenant: str, brand: str, account: str) -> dict[str, Any] | None:
+    """The newest word of a person about the audience of this account, when another person approved it and it was not taken back."""
+    before = conn.execute(text("SELECT current_setting('app.brand_id', true)")).scalar() or ""
+    conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": brand})
+    r = conn.execute(text(
+        "SELECT e.action, e.value, r.decision, CAST(e.value->>'until' AS date) >= current_date AS counts FROM registry_entries e LEFT JOIN"
+        " registry_reviews r ON r.entry_id=e.entry_id WHERE e.tenant_id=:t AND e.brand_id=:b AND e.registry='audience' AND e.subject_key=:a AND"
+        " NOT e.synthetic ORDER BY e.created_at DESC, e.entry_id DESC LIMIT 1"), {"t": tenant, "b": brand, "a": account}).mappings().first()
+    conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": before})
+    return dict(r["value"]) if r and r["action"] == "RECORD" and r["decision"] == "APPROVED" and r["counts"] else None
+
+
+def automatic_formats(conn: Connection, tenant: str, account: str) -> list[str]:
+    """The formats of an account that are registered to go out by themselves."""
+    return list(conn.execute(text("SELECT DISTINCT format FROM property_routes WHERE tenant_id=:t AND account_id=:a AND action='publish' AND"
+                                  " mode='automatic' ORDER BY format"), {"t": tenant, "a": account}).scalars())
+
+
+def missing(conn: Connection, tenant: str, brand: str, account: str, platform: str, fmt: str, approval: Any = None) -> list[str]:
+    """What is not known about the limits of a channel: TIMES (gap and quiet hours), DAY (most on one day), AUDIENCE."""
+    day = current(conn, tenant, brand, account).get((account, fmt))
+    return [*(["TIMES"] if posting_times(conn, tenant, brand, account, platform, approval) is None else []),
+            *(["DAY"] if day is None or day["per_day"] is None else []),
+            *(["AUDIENCE"] if audience_until(conn, tenant, brand, account) is None else [])]
+
+
+def unknown(conn: Connection, req: PublishRequest) -> str | None:
+    """Why nothing goes out here by itself: asked for every send of the system itself on a way out registered as automatic."""
+    s, r = req.route.scope, req.route
+    if r.format not in automatic_formats(conn, s.tenant_id, r.account_id):
+        return None  # not automatic: the registered way out itself says no
+    gone = missing(conn, s.tenant_id, s.brand_id or "", r.account_id, r.platform, r.format, req.approval_id)
+    return None if not gone else AUDIENCE if gone == ["AUDIENCE"] else NO_LIMIT
+
+
 def not_now(conn: Connection, req: PublishRequest) -> str | None:
     """Why this send has to wait, or ``None``. Always in this order, so that two sends never wait for each other."""
     if quiet(conn, req):
@@ -163,5 +205,5 @@ def bounds(day: date, zone: ZoneInfo) -> tuple[datetime, datetime]:
     return tuple(datetime(d.year, d.month, d.day, tzinfo=zone).astimezone(timezone.utc) for d in (day, day + timedelta(days=1)))  # type: ignore[return-value]
 
 
-__all__ = ["DAY_FULL", "QUIET", "SENTENCE", "TOO_SOON", "WENT_OUT", "bounds", "current", "day_full", "in_quiet",
-           "not_now", "posting_times", "quiet", "too_soon", "zone_of"]
+__all__ = ["AUDIENCE", "DAY_FULL", "NO_LIMIT", "QUIET", "SENTENCE", "TOO_SOON", "WENT_OUT", "audience_until", "automatic_formats", "bounds", "current", "day_full", "in_quiet",
+           "missing", "not_now", "posting_times", "quiet", "too_soon", "unknown", "zone_of"]

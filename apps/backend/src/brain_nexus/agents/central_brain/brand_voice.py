@@ -107,12 +107,18 @@ def screen(source: str, said: str, *, controls: bool = True) -> tuple[list[dict[
     return kept[:MAX_WISHES], left[:MAX_WISHES]
 
 
+_URGES = re.compile(r"\b(?:buy|order|shop|book|call|act|hurry|invest|trade)\s+(?:it\s+)?(?:now|today|here|fast)\b")
+
+
 def _harmless(word: str) -> bool:
     """May this word of a client stand in a fixed line? Letters only, no promise, hype or call to action."""
     from brain_nexus.agents.central_brain.compliance import CTA_PATTERNS, PREDICTIVE
     from brain_nexus.agents.central_brain.editorial_rules import HYPE_TERMS, PROMISE_TERMS
+    from brain_nexus.agents.central_brain.trade_calls import is_trade_call
 
     low = word.lower().strip()
+    if is_trade_call(low) or _URGES.search(low):  # "buy now" in a fixed line would be a call the brand never approved
+        return False
     return bool(_PLAIN.fullmatch(word.strip())) and not CONTROL.search(low) \
         and not any(t in low for t in (*HYPE_TERMS, *PROMISE_TERMS)) \
         and not any(re.search(p, low) for p in (*CTA_PATTERNS, *PREDICTIVE)) and not re.search(r"\b(profit|risk[- ]free|sure)", low)

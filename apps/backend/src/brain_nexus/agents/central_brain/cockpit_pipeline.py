@@ -86,12 +86,13 @@ def collect(db: Database, tenant_id: str, brand_id: str, window_days: int,
             return None
 
     def executions(conn):
-        from brain_nexus.workflows.execution_graph import PERSON_ENDED_SQL
+        from brain_nexus.workflows.execution_graph import PERSON_ENDED_SQL, WAITS_FOR_A_PERSON_SQL
 
         rows = conn.execute(text(
             "SELECT execution_id, brand_id, spec_workflow_id, failure, approval_id, synthetic, updated_at,"
             # Mission 45: a piece a person stopped or edited is not held; nobody has to decide about it
-            f" CASE WHEN status='HELD' AND {PERSON_ENDED_SQL} THEN 'CANCELLED' ELSE status END AS status,"
+            f" CASE WHEN status='HELD' AND {PERSON_ENDED_SQL} THEN 'CANCELLED'"
+            f" WHEN {WAITS_FOR_A_PERSON_SQL} THEN 'AWAITING_APPROVAL' ELSE status END AS status,"
             " CASE WHEN spec_workflow_id='W04' THEN result END AS w04_result FROM brain_executions e"
             " WHERE tenant_id=:t AND brand_id=:b AND updated_at >= :since ORDER BY updated_at DESC LIMIT :n"),
             p).mappings().all()

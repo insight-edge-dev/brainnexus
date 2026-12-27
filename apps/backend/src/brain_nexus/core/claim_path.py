@@ -1,8 +1,8 @@
-"""One piece from its claims to its results (Mission 45): claim, source, piece, version, publication, figures. Read-only.
+"""One piece from its claims to its results (Mission 45): claim, source, piece, version, publication, figures, follow-up. Read-only.
 
 Nothing is stored for this view. Each step is read from the record that already exists: ``knowledge_references`` (what a run
 really used), ``brand_claims`` with their decisions, the production runs, their approvals and passports, the publications, the
-newest figures of the platform and what the link of the piece brought. A step without a record is named as missing.
+newest figures of the platform, what the link of the piece brought, and the relations to other pieces. A step without a record is named as missing.
 """
 
 from __future__ import annotations
@@ -17,12 +17,13 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import row
 from brain_nexus.core.content_items import ContentError
 from brain_nexus.core.piece_store import Piece, PieceStore, approvals_of
+from brain_nexus.core.related_content import around
 from brain_nexus.memory.claims import state as claim_state
 from brain_nexus.memory.experiments import METRICS
 
 CLAIM_NOW = {"in_use": "Approved", "waiting_for_review": "Waits for a second person", "waiting_for_second_review": "Waits for a second confirmation",
              "challenged": "Doubted, left out until this is settled", "expired": "Its end date has passed", "rejected": "Refused", "withdrawn": "Withdrawn"}
-STEPS = ("claims", "sources", "versions", "publications", "figures")
+STEPS = ("claims", "sources", "versions", "publications", "figures", "follow_ups")
 HOW = {"reported": "reported by the page of the link", "by_hand": "entered by a person", "practice": "practice"}
 
 
@@ -34,6 +35,7 @@ class ClaimPath(PieceStore):
         with self.db.scoped(it.tid, it.brand) as conn:
             versions = self._versions(conn, it)
             known = self._knowledge(conn, it)
+            related = around(conn, it.tid, it.brand, it.cid)
             places = self._publications(conn, it, {v["approval_id"]: v["version"] for v in versions if v["approval_id"]})
         claims = [k for k in known if k["claim"]]
         done = [x for x in places if x["state"] == "PUBLISHED"]
@@ -43,9 +45,12 @@ class ClaimPath(PieceStore):
                    "versions": None if any(v["execution_id"] for v in versions) else "No production run is recorded for this piece.",
                    "publications": None if real else "Only a practice run went through. Nothing was published." if done else "It was prepared, but it is not published." if places else "It is not published, and nothing was prepared.",
                    "figures": None if any(x["figures"] or x["link_results"] for x in places) else
-                   "No figures were read for this publication yet." if real else "Figures exist only after a publication."}
+                   "No figures were read for this publication yet." if real else "Figures exist only after a publication.",
+                   "follow_ups": None if any(r["direction"] == "to" for r in related) else "No piece is chosen that follows this one."}
         return {"content_id": it.cid, "brand_id": it.brand, "claims": claims, "other_knowledge": [{k: v for k, v in x.items() if k != "claim"} for x in known if not x["claim"]],
-                "versions": versions, "publications": places, "missing": [{"step": s, "text": missing[s]} for s in STEPS if missing[s]]}
+                "versions": versions, "publications": places,
+                "follow_ups": [{**{k: r[k] for k in ("direction", "kind_label", "state", "reason")}, **{k: r["piece"][k] for k in ("content_id", "title", "format_label", "link")}}
+                               for r in related], "missing": [{"step": s, "text": missing[s]} for s in STEPS if missing[s]]}
 
     def _versions(self, conn: Connection, it: Piece) -> list[dict[str, Any]]:
         """Every version with its run, what was decided about it, and the passport that decision was about."""
@@ -118,8 +123,8 @@ class ClaimPath(PieceStore):
         """Clicks and results of the link of this publication; what was taken back later is not counted."""
         rows = conn.execute(text(
             "SELECT CASE WHEN e.synthetic THEN 'practice' WHEN e.recorded_via = 'person' THEN 'by_hand' ELSE 'reported' END AS how, count(*) FILTER (WHERE e.kind ="
-            " 'click') AS clicks, count(*) FILTER (WHERE e.kind = 'conversion') AS results, max(e.occurred_at) AS last_at FROM conversion_events e WHERE e.tenant_id = :t"
-            " AND e.brand_id = :b AND e.job_id = :j AND e.kind <> 'reversal' AND NOT EXISTS (SELECT 1 FROM conversion_events x WHERE x.reverses = e.event_id) GROUP BY 1"
+            " 'click') AS clicks, count(*) FILTER (WHERE e.kind = 'conversion') AS results, max(e.occurred_at) AS last_at FROM visit_events e WHERE e.tenant_id = :t"
+            " AND e.brand_id = :b AND e.job_id = :j AND e.kind <> 'reversal' AND NOT EXISTS (SELECT 1 FROM visit_events x WHERE x.takes_back = e.event_id) GROUP BY 1"
             " ORDER BY 1"), {"t": it.tid, "b": it.brand, "j": job_id}).mappings()
         return [{**{k: v for k, v in row(r).items() if k != "how"}, "how": r["how"], "how_text": HOW[r["how"]]} for r in rows]
 

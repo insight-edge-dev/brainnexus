@@ -751,9 +751,9 @@ test("runs: a W34 run starts through the BFF and ends pending a human or HELD; n
 test("runs: a Central Brain execution shows its plan, step outcomes and held reasons", async ({ page }) => {
   await page.goto("/runs");
   await expect(page.getByTestId("runs-brain")).toBeVisible({ timeout: 15_000 });
-  const rows = page.getByTestId("runs-brain-row");
+  const rows = page.getByTestId("runs-brain-toggle"); // the production of a piece leads to the piece instead
   test.skip((await rows.count()) === 0, "no Central Brain execution for the selected brand yet");
-  await rows.first().getByTestId("runs-brain-toggle").click();
+  await rows.first().click();
   const ex = page.getByTestId("brain-execution");
   await expect(ex).toBeVisible({ timeout: 15_000 });
   await expect(ex.getByTestId("brain-plan").or(ex.getByTestId("brain-plan-empty"))).toBeVisible();

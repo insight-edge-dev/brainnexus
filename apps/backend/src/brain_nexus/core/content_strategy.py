@@ -30,6 +30,7 @@ from brain_nexus.core.authz import CLIENT_ROLES, Principal
 from brain_nexus.core.client_read import own_brand
 from brain_nexus.core.clients import ClientError, is_platform_admin, require_platform_admin, row, target_tenant
 from brain_nexus.core.separation import is_same_person, is_self_decision
+from brain_nexus.core.work_people import WORK_ROLES, people, person
 
 AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})
 APPROVER_ROLES = frozenset({"tenant_admin", "sandbox_approver"})
@@ -63,6 +64,16 @@ class Kpi(_Part):
     target: float | None = Field(default=None, ge=0)  # None: watched, without a number anybody promised
 
 
+class Step(_Part):
+    """What somebody does for a goal: who, until when, and by which number it is judged (Mission 45, PROPOSED)."""
+    title: str = Field(min_length=3, max_length=200)
+    goal: str = Field(min_length=2, max_length=300)  # one of the goals above, word for word
+    owner: str = Field(min_length=1, max_length=128)  # an active member of the client's team
+    due: date
+    metric: Metric
+    target: float | None = Field(default=None, ge=0)
+
+
 class Strategy(_Part):
     goals: list[str] = Field(min_length=1, max_length=6)
     audience: str = Field(min_length=3, max_length=800)
@@ -72,18 +83,22 @@ class Strategy(_Part):
     languages: list[Literal["en", "hi"]] = Field(min_length=1, max_length=2)
     avoid: list[str] = Field(default_factory=list, max_length=30)
     kpis: list[Kpi] = Field(default_factory=list, max_length=8)
+    steps: list[Step] = Field(default_factory=list, max_length=30)  # in the order of their importance
+    assumptions: list[str] = Field(default_factory=list, max_length=10)  # what has to be true for the plan to work
 
     @model_validator(mode="after")
     def _whole(self) -> Strategy:
-        for name, items, most in (("goals", self.goals, 300), ("tone", self.tone, 200), ("avoid", self.avoid, 80)):
+        for name, items, most in (("goals", self.goals, 300), ("tone", self.tone, 200), ("avoid", self.avoid, 80), ("assumptions", self.assumptions, 300)):
             if any(not 2 <= len(x) <= most for x in items):
                 raise ValueError(f"{name}: every entry has 2 to {most} characters")
         for name, keys in (("pillars", [p.name.lower() for p in self.pillars]), ("channels", [c.platform for c in self.channels]),
-                           ("kpis", [k.metric for k in self.kpis])):
+                           ("kpis", [k.metric for k in self.kpis]), ("steps", [s.title.lower() for s in self.steps])):
             if len(set(keys)) != len(keys):
                 raise ValueError(f"{name}: an entry is named twice")
         if sum(p.share for p in self.pillars) != 100:
             raise ValueError("pillars: the shares must add up to 100 percent")
+        if any(s.goal not in self.goals for s in self.steps):
+            raise ValueError("steps: every step belongs to one of the goals")
         return self
 
 
@@ -148,6 +163,75 @@ def as_learning(s: Mapping[str, Any]) -> dict[str, Any]:
                        "source_kind": "content_strategies"}}
 
 
+# ==== what is to be done (Mission 45) =================================================================================
+MANY, NEAR = 3, timedelta(days=6)  # PROPOSED: so many steps of one person within a week are named as a conflict
+
+
+def must_have(payload: Mapping[str, Any]) -> list[str]:
+    """Without these nobody is asked to approve: for every goal a step (it names the person, the day and the measure), and what the
+    plan takes for granted."""
+    steps = payload.get("steps") or []
+    out = [f"Nobody does anything for the goal \u201c{g}\u201d yet." for g in payload["goals"] if all(s["goal"] != g for s in steps)]
+    return out if payload.get("assumptions") else [*out, "Nobody has written what the plan assumes."]
+
+
+def step_gaps(payload: Mapping[str, Any]) -> list[str]:
+    """What the plan leaves open. It is said to whoever writes and whoever decides; nothing is filled in for them."""
+    steps = payload.get("steps") or []
+    return must_have(payload) + [f"\u201c{s['title']}\u201d is measured without a target." for s in steps if s.get("target") is None]
+
+
+def steps_of(conn: Connection, tenant: str, brand: str, strategy: Mapping[str, Any], today: date) -> list[dict[str, Any]]:
+    """The steps of the version in force with their state. A stop of the work stands above every step: it is never listed as due."""
+    from brain_nexus.core import work_control
+
+    halt = work_control.stop(conn, tenant, brand)
+    team = {x["actor_id"]: x["name"] for x in people(conn, tenant, brand, WORK_ROLES)}
+    out = []
+    for n, s in enumerate(strategy["payload"].get("steps") or [], 1):
+        due = date.fromisoformat(s["due"])
+        conflicts = [] if s["owner"] in team else [{
+            "text": "The person who should do it is not an active member of the team any more. Name another one in a new version.",
+            "evidence": f"the team list, {today.isoformat()}"}]
+        if halt:
+            conflicts.append({"text": halt["message"], "evidence": f"the stop of the work ({halt['level']})"})
+        out.append({"tenant_id": tenant, "brand_id": brand, "rank": n, "title": s["title"], "goal": s["goal"], "owner": s["owner"],
+                    "owner_name": team.get(s["owner"], s["owner"]), "due": s["due"], "metric": s["metric"], "target": s.get("target"),
+                    "state": "stopped" if halt else "late" if due < today else "this_week" if due <= today + NEAR else "later",
+                    "strategy_version": strategy["version"], "approved_by": strategy["decided_by"], "conflicts": conflicts})
+    return out
+
+
+def same_work(a: str, b: str) -> bool:
+    """Two titles for one piece of work: the one says everything the other says, and hardly more."""
+    from brain_nexus.memory import search
+
+    there, back = (search.Query.of(x).rate([{"title": y, "content": ""}])[0].relevance for x, y in ((a, b), (b, a)))
+    return max(there, back) >= 0.9 and min(there, back) >= search.GROUNDS  # PROPOSED values
+
+
+def crowded(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Adds two conflicts, over all brands of the client that are shown: one person with many steps in the same week, and two people with
+    the same work for one brand."""
+    for n, s in enumerate(steps):
+        for x in steps[n + 1:]:
+            if ((s["tenant_id"], s["brand_id"]) == (x["tenant_id"], x["brand_id"]) and s["owner"] and x["owner"] and s["owner"] != x["owner"]
+                    and {s.get("kind", "step"), x.get("kind", "step")} == {"step"} and same_work(s["title"], x["title"])):
+                for a, b in ((s, x), (x, s)):
+                    a["conflicts"].append({"text": f"This looks like the same work as \u201c{b['title']}\u201d of {b['owner_name']}. Decide who does it alone.",
+                                           "evidence": f"the steps of version {b['strategy_version']}"})
+    steps, everything = [s for s in steps if s["owner"] and s["due"]], steps
+    for s in steps:
+        d = date.fromisoformat(s["due"])
+        near = [x for x in steps if (x["tenant_id"], x["owner"]) == (s["tenant_id"], s["owner"]) and d <= date.fromisoformat(x["due"]) <= d + NEAR]
+        if len(near) >= MANY:
+            for x in near:
+                if not any(c["evidence"].startswith("the steps due") for c in x["conflicts"]):
+                    x["conflicts"].append({"text": f"{x['owner_name']} has {len(near)} steps within one week. Decide which one comes first.",
+                                           "evidence": "the steps due from " + d.isoformat() + ": " + "; ".join(y["title"] for y in near)})
+    return everything
+
+
 # ==== versions ========================================================================================================
 class ContentStrategies:
     def __init__(self, db: Any, settings: Any):
@@ -190,6 +274,7 @@ class ContentStrategies:
         v["can"] = {"edit": r["status"] == "DRAFT" and self.may_write(p), "submit": r["status"] == "DRAFT" and self.may_write(p),
                     "decide": r["status"] == "SUBMITTED" and self.may_decide(p) and not author,
                     "withdraw": r["status"] in ("DRAFT", "SUBMITTED", "APPROVED") and self.may_write(p)}
+        v["gaps"] = step_gaps(r["payload"])
         v["waits_for"] = ("another person than its author" if r["status"] == "SUBMITTED" and self.may_decide(p) and author else
                           "the client's approver" if r["status"] == "SUBMITTED" else None)
         return v
@@ -206,9 +291,11 @@ class ContentStrategies:
                 {"b": brand, "r": now["ref"]}).scalar() if now else 0
             planned = conn.execute(text("SELECT count(*) FROM content_calendar_entries WHERE brand_id = :b AND strategy_ref = :r"
                                         " AND NOT test_run"), {"b": brand, "r": now["ref"]}).scalar() if now else 0
+            steps = crowded(steps_of(conn, t, brand, now, datetime.now(timezone.utc).date())) if now else []
+            team = [{"actor_id": x["actor_id"], "name": x["name"]} for x in people(conn, t, brand, WORK_ROLES)] if self.may_write(p) else []
         return {"tenant_id": t, "brand_id": brand, "in_force": now["strategy_id"] if now else None,
                 "versions": [self._view(p, r) for r in rows], "used_by_runs": int(used or 0), "planned_items": int(planned or 0),
-                "can_write": self.may_write(p),
+                "can_write": self.may_write(p), "next_steps": steps, "team": team,
                 "note": f"Version {now['version']} is in force: planning, calendar and scripts follow it." if now else
                         "No approved strategy is in force: planning uses the brand's knowledge and approved learning only."}
 
@@ -248,6 +335,9 @@ class ContentStrategies:
                                       " 'SUBMITTED') FOR UPDATE"), {"b": brand}).mappings().first()
             if open_ is not None and open_["status"] == "SUBMITTED":
                 raise ClientError(409, "STRATEGY_WAITS", f"version {open_['version']} waits for a decision; withdraw it to change it")
+            before = {s["owner"] for s in (open_["payload"].get("steps") or [])} if open_ is not None else set()
+            for who in sorted({s.owner for s in payload.steps} - before):  # somebody who has left since is named as a conflict
+                person(conn, t, brand, WORK_ROLES, who)
             args = {"b": brand, "p": json.dumps(body), "h": _sha(body), "f": valid_from, "u": valid_to, "a": p.actor_id}
             if open_ is None:
                 r = conn.execute(text(
@@ -295,6 +385,14 @@ class ContentStrategies:
             conn.execute(text("UPDATE content_strategies SET valid_from = CURRENT_DATE WHERE strategy_id = :i AND status = 'DRAFT'"
                               " AND valid_from IS NULL AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)"),
                          {"i": self._locked(conn, brand, strategy_id)["strategy_id"]})
+            r = self._locked(conn, brand, strategy_id)
+            if r["status"] == "DRAFT" and (lacks := must_have(r["payload"])):
+                raise ClientError(409, "STRATEGY_INCOMPLETE", lacks[0], {"gaps": lacks})
+            first, last = r["valid_from"] or datetime.now(timezone.utc).date(), r["valid_to"]
+            for s in (r["payload"].get("steps") or []) if r["status"] == "DRAFT" else []:
+                if not first <= date.fromisoformat(s["due"]) <= (last or date.max):
+                    raise ClientError(409, "STEP_OUTSIDE", f"\u201c{s['title']}\u201d is due outside the days of this version")
+                person(conn, t, brand, WORK_ROLES, s["owner"])
         return self._move(p, t, brand, strategy_id, ("DRAFT",), "SUBMITTED", ", submitted_at = now()")
 
     def decide(self, p: Principal, tenant_id: str | None, brand: str, strategy_id: str, approve: bool, note: str | None) -> dict[str, Any]:
@@ -411,4 +509,4 @@ def _percent(weights: list[float]) -> list[int]:
 
 
 __all__ = ["APPROVER_ROLES", "AUTHOR_ROLES", "ContentStrategies", "Strategy", "about", "as_learning", "avoided", "in_force",
-           "pillar_of", "ref_of"]
+           "pillar_of", "ref_of", "step_gaps", "steps_of"]
