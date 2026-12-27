@@ -23,10 +23,11 @@ export function PlanWhatsApp({ d, onDone }: { d: ContentItemDetail; onDone: () =
       </p>
     );
   if (!d.brand_id) return null;
-  return <Plan key={a.approval_id} approvalId={a.approval_id} brandId={d.brand_id} onDone={onDone} />;
+  return <WhatsAppPlan key={a.approval_id} approvalId={a.approval_id} brandId={d.brand_id} onDone={onDone} />;
 }
 
-function Plan({ approvalId, brandId, onDone }: { approvalId: string; brandId: string; onDone: () => void }) {
+/** The same for any approval, for example the one of a platform version. */
+export function WhatsAppPlan({ approvalId, brandId, onDone }: { approvalId: string; brandId: string; onDone: () => void }) {
   const load = useCallback(() => accountsApi.list(null, { brand_id: brandId, platform: "whatsapp" }), [brandId]);
   const { state } = useSandbox<Awaited<ReturnType<typeof accountsApi.list>>>("connected-sandbox", load);
   const [account, setAccount] = useState("");

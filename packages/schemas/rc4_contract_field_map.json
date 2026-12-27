@@ -492,17 +492,14 @@
         "MAPPED": 13,
         "MISSING": 0,
         "NOT_APPLICABLE": 1,
-        "NO_SOURCE": 2,
-        "PROJECTED": 5,
+        "NO_SOURCE": 0,
+        "PROJECTED": 7,
         "rc4_fields": 21
       },
       "mirror_of": "table tenant_memberships",
       "missing": [],
       "model": "brain_nexus.core.rc4_contracts.K22ClientGrant",
-      "no_source": [
-        "payload:expires_at",
-        "payload:future_policy_ref"
-      ],
+      "no_source": [],
       "not_applicable": [
         "task_id"
       ],
@@ -511,8 +508,10 @@
         "version",
         "evidence_refs",
         "status",
+        "payload:expires_at",
         "payload:future_brands",
-        "payload:grant_approval_ref"
+        "payload:grant_approval_ref",
+        "payload:future_policy_ref"
       ],
       "schema": "packages/schemas/k22_client_grant.schema.json"
     },
@@ -4313,16 +4312,16 @@
       "contract": "K22",
       "field": "expires_at",
       "note": "memberships do not expire (sessions do)",
-      "reason": "a grant does not end by itself; an administrator ends it",
+      "projected_from": "client_team_members.access_expires_at",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K22-client-grant.schema.json#/properties/expires_at",
-      "status": "NO_SOURCE",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {
       "contract": "K22",
       "field": "future_brands",
       "note": "a tenant-wide grant (brand_id null) covers later brands implicitly; no explicit flag",
-      "projected_from": "a grant without a brand covers later brands",
+      "projected_from": "client_team_members.include_new_brands; a grant without a team entry covers later brands when it names none",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K22-client-grant.schema.json#/properties/future_brands",
       "status": "PROJECTED",
       "tier": "payload"
@@ -4375,9 +4374,9 @@
     {
       "contract": "K22",
       "field": "future_policy_ref",
-      "reason": "no policy for later brands is stored",
+      "projected_from": "the team entry that says what happens with later brands",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/contracts/K22-client-grant.schema.json#/properties/future_policy_ref",
-      "status": "NO_SOURCE",
+      "status": "PROJECTED",
       "tier": "payload"
     },
     {

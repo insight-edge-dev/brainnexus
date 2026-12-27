@@ -16,7 +16,8 @@ Order of checks for every hop (first failure wins, every outcome recorded with t
      NAT64 / 6to4 / Teredo embeddings of those); the connection is made to that exact validated address (the
      transport never resolves again: no DNS-rebinding window)
   5. per-host rate limit (sliding window, injected clock)
-  6. request: GET only, ``Accept-Encoding: identity`` (no decompression bombs), no cookies, no credentials in the URL;
+  6. request: GET, or POST with a JSON body where the connector's policy names it (never redirected; an ``Authorization`` or key header
+     is the caller's, is never logged and never follows a redirect), ``Accept-Encoding: identity`` (no decompression bombs), no cookies, no credentials in the URL;
      connect / read / total deadlines enforced by the transport
   7. response: redirects off by default; when a connector allows N > 0, each Location is re-validated from step 2
      (same allowlist, fresh resolution) up to N hops; content-type allowlist; ``Content-Length`` and streamed byte cap;
@@ -65,9 +66,9 @@ _HOST_RE = re.compile(r"^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-
 class EgressRefused(Exception):
     """A fetch was refused before or during the request. ``code`` is stable; ``message`` never contains secrets."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, status: int | None = None):
         super().__init__(f"{code}: {message}")
-        self.code, self.message = code, message
+        self.code, self.message, self.status = code, message, status
 
 
 # ---- policy (config, not code) ----------------------------------------------------------------------------------------
@@ -85,6 +86,7 @@ class ConnectorEgressPolicy:
     max_redirects: int = 0
     rate_limit: int = 30  # requests per host per window
     rate_window_s: float = 60.0
+    methods: frozenset[str] = frozenset({"GET"})
 
     def allowed(self, host: str, brand_id: str | None) -> bool:
         return host in self.hosts or (brand_id is not None and host in self.brand_hosts.get(brand_id, frozenset()))
@@ -109,7 +111,10 @@ class ConnectorEgressPolicy:
                 total_timeout_s=float(d.get("total_timeout_s", cls.total_timeout_s)),
                 max_redirects=int(d.get("max_redirects", cls.max_redirects)),
                 rate_limit=int(d.get("rate_limit", cls.rate_limit)),
-                rate_window_s=float(d.get("rate_window_s", cls.rate_window_s)))
+                rate_window_s=float(d.get("rate_window_s", cls.rate_window_s)),
+                methods=frozenset(str(m).upper() for m in d.get("methods", cls.methods)))
+        if not p.methods or p.methods - {"GET", "POST"}:
+            raise ValueError(f"connector {connector_id}: only GET and POST are possible")
         if not 1 <= p.max_bytes <= HARD_MAX_BYTES or not 0 <= p.max_redirects <= HARD_MAX_REDIRECTS:
             raise ValueError(f"connector {connector_id}: max_bytes/max_redirects out of bounds")
         if min(p.connect_timeout_s, p.read_timeout_s, p.total_timeout_s) <= 0 or p.total_timeout_s > 120:
@@ -221,7 +226,8 @@ class SocketTransport:
         self.ssl_context = ssl_context or ssl.create_default_context()
 
     def request(self, *, scheme: str, ip: str, port: int, host: str, path: str, headers: Mapping[str, str],
-                max_bytes: int, connect_timeout_s: float, read_timeout_s: float, deadline: float) -> RawResponse:
+                max_bytes: int, connect_timeout_s: float, read_timeout_s: float, deadline: float, method: str = "GET",
+                body: bytes | None = None) -> RawResponse:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise EgressRefused("TIMEOUT", "total deadline exceeded")
@@ -249,10 +255,12 @@ class SocketTransport:
             sock.settimeout(read_timeout_s)
             conn = http.client.HTTPConnection(host, port)  # never connects itself: the pinned socket is injected
             conn.sock = sock
-            conn.putrequest("GET", path, skip_host=True, skip_accept_encoding=True)
+            conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
             for k, v in headers.items():
                 conn.putheader(k, v)
-            conn.endheaders()
+            if body is not None:
+                conn.putheader("Content-Length", str(len(body)))
+            conn.endheaders(body)
             if time.monotonic() > deadline:
                 raise EgressRefused("TIMEOUT", "total deadline exceeded")
             resp = conn.getresponse()
@@ -436,8 +444,9 @@ class EgressFetcher:
                 raise EgressRefused(why, "resolved address is not a public unicast address")
         return addrs[0]
 
-    def fetch(self, connector_id: str, url: str, *, brand_id: str | None = None,
-              correlation_id: str | None = None) -> FetchResult:
+    def fetch(self, connector_id: str, url: str, *, brand_id: str | None = None, correlation_id: str | None = None,
+              method: str = "GET", json_body: Any = None, secret_headers: Mapping[str, str] | None = None) -> FetchResult:
+        """``secret_headers``: the access of the caller (never recorded). With it, or for a POST, a redirect is refused."""
         corr = correlation_id or f"egress-{uuid.uuid4()}"
         started = self.clock()
         host = path = ip = None
@@ -447,7 +456,7 @@ class EgressFetcher:
             self._record(FetchRecord(corr, connector_id, brand_id, host, _redact_path(path) if path else None, ip,
                                      hops, "REFUSED", code, status, n, None,
                                      int((self.clock() - started) * 1000), synthetic))
-            return EgressRefused(code, message)
+            return EgressRefused(code, message, status)
 
         if not self._enabled():
             raise refuse("EGRESS_DISABLED", f"{ENABLE_ENV} is off (default)")
@@ -456,6 +465,16 @@ class EgressFetcher:
         policy = self.policies.get(connector_id)
         if policy is None or not (policy.hosts or policy.brand_hosts):
             raise refuse("NO_POLICY", "connector has no egress allowlist (deny by default)")
+        if method not in policy.methods:
+            raise refuse("METHOD_REFUSED", f"{method} is not allowed for this connector")
+        extra = dict(secret_headers or {})
+        if any(c in v for v in extra.values() for c in "\r\n"):
+            raise refuse("HEADER_INVALID", "a header contains a line break")
+        send: dict[str, Any] = {}
+        if method != "GET":
+            send = {"method": method, "body": json.dumps(json_body or {}, ensure_ascii=False).encode()}
+            extra["Content-Type"] = "application/json"
+        final = bool(send or secret_headers)
         try:
             transport, resolver, synthetic = self._transport()
         except EgressRefused as e:
@@ -472,16 +491,16 @@ class EgressFetcher:
                     scheme=scheme, ip=ip, port=port, host=host, path=path,
                     headers={"Host": host if port in (80, 443) else f"{host}:{port}", "Accept-Encoding": "identity",
                              "User-Agent": "brain-nexus-connector/0 (sandbox)", "Accept": ", ".join(
-                                 sorted(policy.content_types)), "Connection": "close"},
+                                 sorted(policy.content_types)), "Connection": "close", **extra},
                     max_bytes=policy.max_bytes, connect_timeout_s=policy.connect_timeout_s,
-                    read_timeout_s=policy.read_timeout_s, deadline=deadline)
+                    read_timeout_s=policy.read_timeout_s, deadline=deadline, **send)
             except EgressRefused as e:
                 raise refuse(e.code, e.message) from None
             if 300 <= resp.status < 400 and resp.status != 304:
                 loc = resp.headers.get("location")
-                if hops >= policy.max_redirects:
+                if final or hops >= policy.max_redirects:
                     raise refuse("REDIRECT_REFUSED", "redirects are not allowed for this connector"
-                                 if policy.max_redirects == 0 else "too many redirects", resp.status)
+                                 if final or policy.max_redirects == 0 else "too many redirects", resp.status)
                 if not loc:
                     raise refuse("REDIRECT_INVALID", "redirect without Location", resp.status)
                 hops += 1

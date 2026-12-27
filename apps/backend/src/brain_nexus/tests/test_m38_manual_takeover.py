@@ -320,6 +320,50 @@ def test_human_actions_stay_gated_during_a_takeover(c, world, admin_engine):
 
 
 # ---- the DB invariants -----------------------------------------------------------------------------------------------
+# ---- one run only (Mission 45, build task T06) ----------------------------------------------------------------------------
+def _take_run(c, run_id, key="author", cid=CID, reason="I finish this one myself"):
+    return c.post(f"/sandbox/v1/automations/runs/{run_id}/take-over", headers=H(f"{cid}:{key}"), json={"reason": reason})
+
+
+def test_a_person_takes_one_run_over_and_the_automation_goes_on(c, world, admin_engine):
+    st, pending = _store(c), _pending_approval(admin_engine)
+    waiting = st.execute(_author(), CID, _queue(c, world)["run_id"], _executor(pending))
+    other = _queue(c, world)
+    took = _ok(_take_run(c, waiting["run_id"]))
+    assert took["status"] == "held" and took["approval_withdrawn"] is True
+    d = _decide(c, pending)
+    assert d.status_code == 409 and d.json()["error_code"] == "APPROVAL_REVOKED", d.text
+    seen = _ok(c.get(f"/sandbox/v1/automations/runs/{waiting['run_id']}", headers=H(f"{CID}:author")))["run"]
+    assert (seen["status"], seen["error_code"]) == ("held", "TAKEOVER_FENCED")
+    assert seen["detail"]["own_hands"]["by"] == f"{CID}-author" and seen["detail"]["own_hands"]["reason"] == "I finish this one myself"
+    assert _state(c)["active"] is False  # the brand itself stays automated
+    ok = st.execute(_author(), CID, other["run_id"], _executor(_pending_approval(admin_engine)))
+    assert ok["status"] == "awaiting_approval", ok
+    again = _take_run(c, waiting["run_id"])
+    assert again.status_code == 409 and again.json()["error_code"] == "TAKEOVER_ALREADY_ACTIVE"
+    back = st.retry_run(_author(), CID, str(waiting["run_id"]), None)  # handing back is a new attempt without the mark
+    assert back["status"] == "queued" and "own_hands" not in back["detail"] and back["run_id"] != waiting["run_id"]
+
+
+def test_a_run_under_way_ends_its_step_and_asks_nobody_any_more(c, world, admin_engine):
+    st, pending, run = _store(c), _pending_approval(admin_engine), _queue(c, world)
+    said = []
+    out = st.execute(_author(), CID, run["run_id"], _executor(pending, hook=lambda: said.append(_ok(_take_run(c, run["run_id"])))))
+    assert said[0]["status"] == "running" and "ends first" in said[0]["message"]
+    assert out["status"] == "held" and out["error_code"] == "TAKEOVER_FENCED" and "own_hands" in out["detail"], out
+    assert _decide(c, pending).status_code == 409
+    assert _take_run(c, run["run_id"]).status_code == 409
+
+
+def test_one_run_is_taken_over_only_by_its_own_people(c, world):
+    run = _queue(c, world)
+    for key, cid in (("viewer", CID), ("reader", CID), ("approver", CID)):
+        assert _take_run(c, run["run_id"], key, cid).status_code == 403, key
+    assert _take_run(c, run["run_id"], "author", "m38u").status_code == 404  # another client does not even learn that it exists
+    assert _take_run(c, "no-run").status_code == 404 and _take_run(c, run["run_id"], reason=" ").status_code == 422
+    _ok(_take_run(c, run["run_id"]))
+
+
 def test_fence_never_decreases_and_rows_are_never_deleted(c, world, admin_engine):
     st = _state(c)
     assert st["fence"] >= 1

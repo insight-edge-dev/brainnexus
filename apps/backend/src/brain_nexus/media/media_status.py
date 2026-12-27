@@ -233,6 +233,10 @@ def of_approval(conn: Any, tenant: str, brand: str | None, approval_id: Any) -> 
     is real never outweighs them."""
     if brand is None or approval_id is None:
         return None
+    from brain_nexus.core import native_versions
+
+    if (native := native_versions.status(conn, tenant, brand, approval_id)) is not None:  # Mission 45: a version for another platform
+        return native
     r = conn.execute(text(
         "SELECT execution_id, result->'state'->'draft_wording' AS draft, (SELECT jsonb_object_agg(sha, syn) FROM ("
         " SELECT x->>'asset_sha256' AS sha, bool_or(coalesce(x->>'synthetic', 'true') = 'true') AS syn"

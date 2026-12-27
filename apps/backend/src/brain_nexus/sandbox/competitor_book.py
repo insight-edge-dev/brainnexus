@@ -392,7 +392,7 @@ def hand_over(lib: Library, p: Principal, tenant: str, brand: str, *, request_ke
     body = to_text(name, comps, notes, st)
     if st["entry_id"]:
         return lib.new_version(p, "client", tenant, st["entry_id"], {"text": body}, request_key=request_key)
-    return lib.feed(p, "client", tenant, {"text": body, "title": f"What we see at competitors of {name}", "brand_id": brand, "purpose": "competitors",
+    return lib.feed(p, "client", tenant, {"text": body, "title": f"What we see at competitors of {name}", "brand_id": brand, "purpose": "competitors", "study": True,
                                           "tags": [STUDY_TAG], "permission_basis": "client_supplied",
                                           "synthetic": all(n["synthetic"] for n in notes)}, request_key=request_key)
 

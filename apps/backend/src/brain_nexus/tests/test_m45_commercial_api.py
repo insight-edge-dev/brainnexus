@@ -17,9 +17,12 @@ import pytest
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.commercial.costs import Orders
 from brain_nexus.core.commercial.payments import SECRET_ENV, StandInGateway
 from brain_nexus.core.contracts import Scope
 from brain_nexus.scenarios import inprocess
+from brain_nexus.workflows.automation.execution import runner_executor
+from brain_nexus.workflows.automation.runner_identity import RUNNER_ROLES
 from brain_nexus.workflows.automation.store import AutomationStore
 
 OP, A, B = "platform-operator", "m45p", "m45q"
@@ -33,6 +36,8 @@ TABLE: dict[str, dict] = {
 for _cid in (A, B):
     for _k, _spec in {"admin": {"roles": ["tenant_admin"], "human": True},
                       "author": {"roles": ["brand_editor", "publisher"], "human": True, "brand_id": f"{_cid}-one", "property_id": f"{_cid}-prop"},
+                      "editor": {"roles": ["brand_editor", "publisher"], "human": True, "brand_id": f"{_cid}-one"},
+                      "pat": {"roles": ["brand_editor", "publisher"], "human": True, "rostered": True},  # works with chosen brands
                       "approver": {"roles": ["sandbox_approver"], "human": True, "brand_id": f"{_cid}-one"},
                       "viewer": {"roles": ["client_viewer"], "human": True, "brand_id": f"{_cid}-one"}}.items():
         TOK[f"{_cid}:{_k}"] = _t = secrets.token_urlsafe(32)
@@ -94,7 +99,7 @@ def world(c, db, settings):
             "approved_formats": ["whatsapp_text"], "credential_ref": f"vault://bn/{cid}/wa"}), 201)
         a = ok(c.post("/sandbox/v1/automations", headers=H(f"{cid}:author"), json={
             "brand_id": f"{cid}-one", "name": "M45", "template_id": "whatsapp_educational",
-            "settings": {"account_ids": [acc["account_id"]], "topic_rotation": ["One topic", "Two topic"]}}), 201)
+            "settings": {"account_ids": [acc["account_id"]], "topic_rotation": ["Leverage explained slowly", "Position sizing in calm markets"]}}), 201)
         ok(c.post(f"/sandbox/v1/automations/{a['automation_id']}/versions/1/validate", headers=H(f"{cid}:author")))
         ap = ok(c.post(f"/sandbox/v1/automations/{a['automation_id']}/versions/1/approve", headers=H(f"{cid}:approver"), json={"note": "synthetic review"}))
         ok(c.post(f"/sandbox/v1/automations/{a['automation_id']}/status", headers=H(f"{cid}:author"), json={"status": "active", "expected_version": ap["version"]}))
@@ -231,8 +236,123 @@ def test_a_piece_holds_its_credits_and_gives_them_back_or_uses_them(c, world, db
     assert wallet(c, B) == (None, None, None)
     mine = ok(c.get(f"{MY}/my-plan", headers=H(f"{A}:viewer")))
     assert (mine["credits"]["available_microcredits"], mine["subscription"]["price_paisa"], mine["credit_price"]) == (59 * M, None, None)
+    whole = ok(c.get(f"{MY}/my-plan", headers=H(f"{A}:admin")))
+    assert mine["own_brands_only"] and not whole["own_brands_only"]
+    assert {e["brand_id"] for e in mine["credits"]["entries"]} == {f"{A}-one"} and None in {e["brand_id"] for e in whole["credits"]["entries"]}
     said = json.dumps(ok(c.get(f"{MY}/my-plan", headers=H(f"{A}:admin")))).lower()
     assert not [w for w in ("basis", "spread", "margin", "supplier", "usd", B) if w in said]
+
+
+def test_a_person_with_chosen_brands_reads_only_their_pieces_and_no_total_of_the_client(c, world):
+    team = f"{MY}/clients/{A}/team"
+    ok(c.post(f"{MY}/clients/{A}/brands", headers=H(f"{A}:admin"), json={"brand_id": f"{A}-two", "name": "Two"}), 201)
+    ok(c.post(team, headers=H(f"{A}:admin"), json={"actor_id": f"{A}-pat", "display_name": "Pat", "roles": ["brand_editor", "publisher"], "choose_access": True}), 201)
+    no(c.get(f"{MY}/my-plan", headers=H(f"{A}:pat")), 403, "ACCESS_NONE")
+
+    def give(*brands: str) -> dict:
+        v = ok(c.get(f"{team}/{A}-pat/access", headers=H(f"{A}:admin")))["version"]
+        ok(c.put(f"{team}/{A}-pat/access", headers=H(f"{A}:admin"), json={"expected_version": v, "reason": "agreed with the client",
+                                                                            "grants": [{"brand_id": b, "role": "editor"} for b in brands]}))
+        return ok(c.get(f"{MY}/my-plan", headers=H(f"{A}:pat")))
+
+    before = wallet(c, A)
+    for brands, seen in ((("two",), set()), (("one",), {f"{A}-one"}), (("one", "two"), {f"{A}-one"})):
+        got = give(*(f"{A}-{b}" for b in brands))
+        w = got["credits"]
+        assert w["exists"] and got["own_brands_only"] and {e["brand_id"] for e in w["entries"]} == {h["used_by_brand_id"] for h in w["holds"]} == seen, brands
+        assert {w[k] for k in ("available_microcredits", "held_microcredits", "used_microcredits", "used_this_period_microcredits")} == {None}
+        assert not got["sees_documents"] and got["credit_price"] is None and {x["in_use"] for x in got["limits"]} == {None}
+        assert got["subscription"]["works"] and got["subscription"]["charges"]["whatsapp"] == 3 * M  # what a piece needs is known before a start
+        no(c.get(f"{MY}/my-plan/invoices", headers=H(f"{A}:pat")), 403, "CLIENT_ADMIN_REQUIRED")
+    assert wallet(c, A) == before  # reading changed nothing
+
+
+def test_the_stored_grant_of_a_person_names_its_brands_its_end_and_what_happens_with_later_brands(c, world, db, admin_engine):
+    from brain_nexus.core import rc4_projection as rp
+
+    ok(c.post(f"{MY}/clients/{B}/team", headers=H(f"{B}:admin"), json={"actor_id": f"{B}-lee", "display_name": "Lee", "roles": ["brand_editor"], "choose_access": True}), 201)
+    with admin_engine.begin() as conn:  # people sign in with a stored grant; the test keys of this module have none
+        for who, brand in ((f"{B}-lee", None), (f"{B}-alone", f"{B}-one")):
+            user = conn.execute(text("INSERT INTO users (issuer, subject) VALUES ('m45p-test', :s) RETURNING user_id"), {"s": who}).scalar_one()
+            conn.execute(text("INSERT INTO tenant_memberships (user_id, tenant_id, brand_id, actor_id, roles, kind, human, created_by) VALUES"
+                              " (:u, :t, :b, :a, ARRAY['brand_editor'], 'internal', true, 'm45-test')"), {"u": user, "t": B, "b": brand, "a": who})
+
+    def stored(who: str) -> tuple[dict, dict]:
+        with db.scoped(B) as conn:
+            rec = next(r for r in rp.records(conn, B, None, "K22", limit=100) if r["fields"]["payload"]["principal_ref"]["actor_id"] == who)
+        return rec["fields"]["payload"], rec["not_known"]
+
+    has, unknown = stored(f"{B}-lee")
+    assert has["brand_ids"] == [] and has["future_brands"] is False and has["expires_at"] is None and "no end date" in unknown["expires_at"]
+    team, end = f"{MY}/clients/{B}/team/{B}-lee/access", (date.today() + timedelta(days=30)).isoformat() + "T00:00:00+00:00"
+    ok(c.put(team, headers=H(f"{B}:admin"), json={
+        "expected_version": ok(c.get(team, headers=H(f"{B}:admin")))["version"], "reason": "agreed with the client", "access_expires_at": end,
+        "include_new_brands": True, "include_role": "viewer", "grants": [{"brand_id": f"{B}-one", "role": "editor"}]}))
+    has, unknown = stored(f"{B}-lee")
+    assert has["brand_ids"] == [f"{B}-one"] and has["future_brands"] is True and has["expires_at"].startswith(end[:10])
+    assert has["future_policy_ref"].startswith(f"team-entry:{B}-lee@v") and not {"expires_at", "future_policy_ref"} & set(unknown)
+    has, unknown = stored(f"{B}-alone")  # in no team list: said, not guessed
+    assert has["brand_ids"] == [f"{B}-one"] and has["future_brands"] is False and "not in the client's team list" in unknown["future_policy_ref"]
+
+
+def test_a_piece_whose_words_a_person_edits_is_paid_once_and_a_stopped_one_is_given_back(c, world, db, settings):
+    """The edited version replaces the first one (Mission 45, CONTROL): it goes on with the same reservation, by hand and from an automation."""
+    who = f"{A}:editor"  # of the brand, not of one property: the automation works for another one
+
+    def begin(day: int, topic: str) -> str:
+        run = ok(c.post("/sandbox/v1/production/runs", headers=H(who), json={
+            "brand_id": f"{A}-one", "property_id": f"{A}-prop", "pipeline": "whatsapp", "topic": topic,
+            "planned_date": (date.today() + timedelta(days=day)).isoformat()}), 202)
+        assert run["run_status"] == "AWAITING_APPROVAL", [(s["key"], s["status"], s["reason"]) for s in run["stages"] if s["status"] not in ("PASS", "WAITING")]
+        return f"pr-{run['run_id']}"
+
+    def edit(cid: str, version: int, title: str) -> int:
+        """Taken over by a person and edited; the number of the takeover."""
+        fence = ok(c.post(f"{MY}/work/pieces/{cid}/take", headers=H(who), json={"expected_version": version, "reason": "the wording needs a person"}))["fence"]
+        ok(c.post(f"{MY}/work/pieces/{cid}/edit", headers=H(who), json={
+            "fence": fence, "expected_version": version, "title": title, "text": "Write the plan down before you begin.", "call_to_action": "Save this note.",
+            "note": "made it shorter"}))
+        return fence
+
+    def back(cid: str, fence: int, outcome: str) -> None:
+        ok(c.post(f"{MY}/work/pieces/{cid}/hand-back", headers=H(who), json={"fence": fence, "outcome": outcome, "note": "read it to the end"}))
+
+    def approve(cid: str) -> None:
+        it = ok(c.get(f"{MY}/content/items/{cid}", headers=H(who)))
+        got = ok(c.post(f"{MY}/content/items/{cid}/approve", headers=H(f"{A}:approver"), json={
+            "asset_hash": it["approval"]["asset_hash"], "content_version": it["approval"]["content_version"], "expected_version": it["versions_count"]}))
+        assert got["approval_decision"] == "GO"
+
+    free, held, used = wallet(c, A)
+    assert held == 0
+    cid = begin(120, "Leverage limits for forex beginners")
+    assert wallet(c, A) == (free - 3 * M, 3 * M, used)
+    back(cid, edit(cid, 1, "A calmer title"), "go_on")
+    back(cid, edit(cid, 2, "An even calmer title"), "go_on")
+    assert wallet(c, A) == (free - 3 * M, 3 * M, used)  # two edits: still one reservation, neither given back nor doubled
+    approve(cid)
+    assert wallet(c, A) == (free - 3 * M, 0, used + 3 * M)
+    edited = cid
+
+    cid = begin(121, "Stop loss placement for forex beginners")
+    stopped = cid
+    back(cid, edit(cid, 1, "A calmer title"), "stop")
+    assert wallet(c, A) == (free - 3 * M, 0, used + 3 * M)  # stopped by a person: given back
+
+    with db.scoped(A) as conn:  # what the first version cost was spent on the piece that the edited version became
+        got = Orders._pieces(conn, A, [edited[3:], stopped[3:]])
+    assert (got[edited[3:]]["delivered"], got[edited[3:]]["title"]) == (True, "An even calmer title") and got[stopped[3:]]["delivered"] is False
+
+    run = queue(c, world, A)
+    runner = Principal(actor_id=f"automation-runner:{A}-one", roles=RUNNER_ROLES, human=False, scope=Scope(tenant_id=A, brand_id=f"{A}-one", property_id=None))
+    with runner_executor(c.app.state.sandbox, c.app, runner, "m45p") as ex:
+        made = AutomationStore(db, settings).execute(runner, A, run["run_id"], ex)
+    assert made["status"] == "awaiting_approval", (made["status"], made["error_code"])
+    cid = f"ar-{run['run_id']}"
+    back(cid, edit(cid, 1, "The title of a person"), "go_on")
+    assert wallet(c, A) == (free - 6 * M, 3 * M, used + 3 * M)  # the run of the automation ended, the piece did not
+    approve(cid)
+    assert wallet(c, A) == (free - 6 * M, 0, used + 6 * M)
 
 
 def test_a_piece_started_by_hand_pays_too_and_a_suspended_client_starts_nothing(c, world, db, admin_engine):
@@ -378,7 +498,7 @@ def test_a_client_takes_its_data_along_without_secrets_or_costs(c, world, admin_
         assert set(manifest["files"]) == set(z.namelist()) - {"manifest.json"} and manifest["client"] == A
         rows = {n: json.loads(z.read(n)) for n in z.namelist() if n.endswith(".json") and n != "manifest.json"}
         everything = b"".join(z.read(n) for n in z.namelist() if n.endswith(".json")).decode()
-    assert [b["brand_id"] for b in rows["data/brands.json"]] == [f"{A}-one"] and rows["data/automations.json"] and rows["data/memory.json"]
+    assert {b["brand_id"] for b in rows["data/brands.json"]} == {f"{A}-one", f"{A}-two"} and rows["data/automations.json"] and rows["data/memory.json"]
     assert rows["data/credits.json"] and "vault://" not in everything and f"{B}-one" not in everything and "microcredits_cost" not in everything
     last = ok(c.get(f"{MY}/my-data", headers=H(f"{A}:admin")))["requests"][0]
     assert (last["kind"], last["state"]) == ("EXPORT", "done") and last["result"]["sha256"] == r.headers["x-content-sha256"]

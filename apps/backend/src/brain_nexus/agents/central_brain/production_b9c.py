@@ -49,14 +49,14 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import brand_voice, production_script, wording
+from brain_nexus.agents.central_brain import brand_voice, production_script, role_context, wording
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
 from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, ModelTaskHeld
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
 from brain_nexus.connectors import client_spend
-from brain_nexus.core import brand_words, content_strategy, work_control
+from brain_nexus.core import brand_words, content_strategy, property_gate, work_control
 from brain_nexus.media.provider_pipeline import PipelineOverride
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
@@ -762,6 +762,12 @@ class ProductionCoordinator:
             theme = brand_theme(self.svc.db, p.scope.tenant_id, body.brand_id)
             if theme and len(theme.strip()) >= 3:
                 body = body.model_copy(update={"topic": theme.strip()[:200]})
+        with self.svc.db.scoped(p.scope.tenant_id, body.brand_id) as conn:  # Mission 45: the switches of the property
+            may = property_gate.check(conn, p.scope.tenant_id, body.brand_id, "content", body.property_id,
+                                      rehearsal=test is not None)
+        if not may.allowed:
+            raise ProductionError(404 if may.code == property_gate.NO_PROPERTY and body.property_id else 409, str(may.code),
+                                  str(may.message))
         # Mission 39 lane E: ``automation_id`` joins the objective only when set (unchanged hashes for older runs)
         drop = set() if body.automation_id else {"automation_id"}
         if test is not None and body.ai_mode != "mock":
@@ -962,6 +968,7 @@ class ProductionCoordinator:
         ai = self.ai_factory(gateway, self._orders_as(p, row, req), _scope(p, row), run_id=rid,
                              mode=req.get("ai_mode", "mock"), **asks,
                              max_microcredits=most, registry=getattr(self.svc.brain, "registry", None))
+        ai.language = req.get("language")
         ctx = _Ctx(self, p, api, who, runner, spec, st, ai, adv, req)
 
         def checkpoint(pipeline_state: dict[str, Any]) -> None:
@@ -1480,6 +1487,7 @@ class _Ctx:
                 self.co.svc, self.p, self.runner.brand_id,
                 "" if self.req.get("topic_source") == "knowledge" and not self.st.get("selected_topic")
                 else str(self.req["topic"]), self.req.get("language"))
+            self.st["knowledge"] += role_context.facts_for(self)  # Mission 45: approved industry and client knowledge
         return self.st["knowledge"]
 
     def _is_real(self) -> bool:
@@ -1896,12 +1904,13 @@ class _Ctx:
             cap, rep = reports[-1]
         else:  # e.g. W10: no claims step is wired; run the same deterministic pipeline on the generated copy
             from brain_nexus.agents.central_brain.claims_b8b import run_claims_pipeline
+            from brain_nexus.agents.central_brain.production_script import stated
 
             ev = [{"item_id": k["item_id"], "text": k["text"], "source_ref": k.get("source_ref", ""),
-                   "origin": "human", "approval": "APPROVED", "store": "memory_items"} for k in self._kn_full()]
+                   "origin": "human", "approval": "APPROVED", "store": k.get("store", "memory_items")} for k in self._kn_full()]
             cap, origin = "production-stage-9", "production stage (no claims step in this workflow)"
             rep = run_claims_pipeline(SimpleNamespace(binding=None, handle=None, step=None),
-                                      {"text": self._payload()[:20_000] or "(empty)", "evidence": ev},
+                                      {"text": stated(self.st.get("script"), self._payload())[:20_000] or "(empty)", "evidence": ev},
                                       role_id="A16", capability_id="C038").model_dump(mode="json")
         verdicts: dict[str, int] = {}
         for c in rep.get("claims", []):
@@ -1911,7 +1920,11 @@ class _Ctx:
         rec.evidence = {"capability_id": cap, "report_origin": origin, "mode": rep.get("mode"), "verdicts": verdicts,
                         "sources": len(rep.get("sources", [])), "summary": rep.get("summary"),
                         "requires_human_approval": rep.get("requires_human_approval"),
-                        "model_can_verify": rep.get("model_can_verify"), "report_sha256": rep.get("report_sha256")}
+                        "model_can_verify": rep.get("model_can_verify"), "report_sha256": rep.get("report_sha256"),
+                        # Mission 45: which statement rests on which knowledge entry (the content passport names them)
+                        "claims": [{"claim_id": c["claim_id"], "verdict": c["verdict"], "sources": [
+                            s["evidence_id"] for s in c.get("sources") or [] if s.get("usage") == "claim_support"][:10]}
+                            for c in rep.get("claims", [])[:60]]}
         self.runner._art(self.st, rec, "evidence_matching.json", rep)
         rec.reason = (f"{sum(verdicts.values())} claim(s) mapped {verdicts} by deterministic code; SUPPORTED means "
                       "approved evidence found, never independently verified; human approval still required")
@@ -2434,7 +2447,7 @@ def _presenter_gate(ctx: Any, out: dict[str, Any]) -> dict[str, Any] | None:
         rep, out["claims_source"] = run_rep, "run_report"
     else:
         ev = [{"item_id": k["item_id"], "text": k["text"], "source_ref": k.get("source_ref", ""),
-               "origin": "human", "approval": "APPROVED", "store": "memory_items"} for k in ctx._kn_full()]
+               "origin": "human", "approval": "APPROVED", "store": k.get("store", "memory_items")} for k in ctx._kn_full()]
         rep = run_claims_pipeline(SimpleNamespace(binding=None, handle=None, step=None),
                                   {"text": " ".join(script.split())[:20_000] or "(empty)", "evidence": ev},
                                   role_id="A16", capability_id="C038").model_dump(mode="json")

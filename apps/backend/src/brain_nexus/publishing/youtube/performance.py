@@ -25,6 +25,8 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc
+from brain_nexus.publishing.conversions import current
+from brain_nexus.publishing.progress import called_back
 from brain_nexus.publishing.youtube.analytics import ANALYTICS_METRICS, LIVE, SNAKE, YouTubeAnalytics, state_of
 from brain_nexus.publishing.youtube.connections import YouTubeError
 
@@ -39,6 +41,7 @@ STATES = {
     "running": "These days are not over yet.",
     "not_fetched": "The days are over. Nobody has fetched the figures yet.",
     "private": "This video was uploaded as private. When it became public is not recorded, so its days cannot be counted.",
+    "withdrawn": "This video was removed from the platform after a mistake. It is not compared.",
 }
 
 
@@ -137,7 +140,7 @@ class PiecePerformance:
         zone = conn.execute(text("SELECT timezone FROM channel_schedule_config WHERE tenant_id=:t AND channel_id=:a AND platform='youtube'"),
                             {"t": tenant, "a": account_id}).scalar()
         rows = [dict(r) for r in conn.execute(text(
-            "SELECT j.job_id, j.approval_id, j.format, j.synthetic, j.platform_ref, j.receipt, j.content->>'title' AS title, j.content->>'language' AS language,"
+            "SELECT j.job_id, j.brand_id, j.approval_id, j.format, j.synthetic, j.platform_ref, j.receipt, j.content->>'title' AS title, j.content->>'language' AS language,"
             " (SELECT m.duration_ms FROM media_assets m WHERE m.tenant_id = j.tenant_id AND m.sha256 = j.content->>'media_sha256' AND m.duration_ms IS NOT NULL"
             "  LIMIT 1) AS ms, (SELECT min(e.created_at) FROM publication_job_events e WHERE e.job_id = j.job_id AND e.state = 'PUBLISHED') AS first_out"
             " FROM publication_jobs j WHERE j.tenant_id=:t AND j.account_id=:a AND j.platform='youtube' AND j.state='PUBLISHED'"
@@ -149,6 +152,7 @@ class PiecePerformance:
             " JOIN youtube_connections c ON c.connection_id = s.connection_id WHERE s.tenant_id=:t AND c.account_id=:a AND s.level='video'"
             " AND s.source='analytics_api' AND s.created_at <= :at ORDER BY s.revision"),
             {"t": tenant, "a": account_id, "at": now, "past": False}).mappings()}  # the highest revision of a series stays
+        back = called_back(conn, tenant, [(r["brand_id"], r["job_id"]) for r in rows if not r["synthetic"]])
         out = []
         for r in rows:
             at = _published_at(r)
@@ -159,7 +163,7 @@ class PiecePerformance:
             s = figures.get((r["platform_ref"], first, last, r["synthetic"]))
             private = not r["synthetic"] and (r["receipt"] or {}).get("privacy_status") == "private"
             fits = s is not None and s["created_at"].date() > last  # an answer from before the last day was over is not the whole time
-            state = "private" if private else "running" if last >= now.date() else "measured" if fits else "not_fetched"
+            state = "withdrawn" if back.get(str(r["job_id"])) == "WITHDRAWN" else "private" if private else "running" if last >= now.date() else "measured" if fits else "not_fetched"
             seconds = r["ms"] / 1000 if r["ms"] else None
             got = state == "measured"
             out.append({
@@ -182,8 +186,9 @@ class PiecePerformance:
         brand = self.connections.health(p, account_id)["brand_id"]  # scope first: another client's channel is not found
         with self.connections.db.scoped(p.scope.tenant_id, brand) as conn:
             pieces, zone = self._pieces(conn, p.scope.tenant_id, account_id, days)
+            meant = {k.partition(":")[2]: e["value"] for k, e in current(conn, p.scope.tenant_id, brand, "metric").items() if k.startswith("youtube:")}
         return {"account_id": account_id, "days": days, "enough": ENOUGH, "timezone": zone or "UTC", "timezone_set": zone is not None,
-                "synthetic": any(x["synthetic"] for x in pieces), "pieces": [{k: v for k, v in x.items() if k != "local"} for x in pieces],
+                "synthetic": any(x["synthetic"] for x in pieces), "definitions": meant, "pieces": [{k: v for k, v in x.items() if k != "local"} for x in pieces],
                 "differences": differences(pieces), "waiting": sum(x["state"] == "not_fetched" for x in pieces)}
 
     def fetch(self, p: Principal, account_id: str, days: int) -> dict[str, Any]:

@@ -65,14 +65,14 @@ export const playgroundApi = {
 
 /** What a brand sees at its competitors. Every change answers with the whole book as it is stored now. */
 export function bookApi(tenant: string, brand: string) {
-  const base = `clients/${seg(tenant)}/brands/${seg(brand)}/competitor-book`;
+  const book = `clients/${seg(tenant)}/brands/${seg(brand)}/competitor-book`;
   return {
-    read: () => sandboxGet<CompetitorBook>(base),
-    add: (body: RivalIn, key: string) => sandboxPost<CompetitorBook>(`${base}/competitors`, body, key),
-    edit: (id: string, body: RivalIn) => sandboxPut<CompetitorBook>(`${base}/competitors/${seg(id)}`, body),
-    note: (body: RivalNoteIn, key: string) => sandboxPost<CompetitorBook>(`${base}/notes`, body, key),
-    withdraw: (noteId: string, reason: string, key: string) => sandboxPost<CompetitorBook>(`${base}/notes/${seg(noteId)}/withdraw`, { reason }, key),
-    study: (key: string) => sandboxPost<LibraryFed>(`${base}/study`, {}, key),
+    read: () => sandboxGet<CompetitorBook>(book),
+    add: (body: RivalIn, key: string) => sandboxPost<CompetitorBook>(`${book}/competitors`, body, key),
+    edit: (id: string, body: RivalIn) => sandboxPut<CompetitorBook>(`${book}/competitors/${seg(id)}`, body),
+    note: (body: RivalNoteIn, key: string) => sandboxPost<CompetitorBook>(`${book}/notes`, body, key),
+    withdraw: (noteId: string, reason: string, key: string) => sandboxPost<CompetitorBook>(`${book}/notes/${seg(noteId)}/withdraw`, { reason }, key),
+    study: (key: string) => sandboxPost<LibraryFed>(`${book}/study`, {}, key),
   };
 }
 
