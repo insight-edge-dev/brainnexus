@@ -155,7 +155,18 @@ class DerivedVersions(PieceStore):
         return {"content_id": it.cid, "language": lang, "lines": lines, "sample": bool(src.get("sample")),
                 "languages": [{"key": k, "label": v} for k, v in LANGUAGES.items() if k != lang],
                 "translations": [x for x in items if x["kind"] == "translation"], "shorts": [x for x in items if x["kind"] == "short"],
-                "short_choices": short_plan(src)["choices"] if not no_short else [], "short_reason": no_short, "can_change": why is None, "why_not": why}
+                "word_lists": self._word_lists(conn, it), "short_choices": short_plan(src)["choices"] if not no_short else [], "short_reason": no_short, "can_change": why is None, "why_not": why}
+
+    @staticmethod
+    def _word_lists(conn: Connection, it: Piece) -> dict[str, list[dict[str, str]]]:
+        """The terms of a brand in each language, from its accepted translations. A later acceptance replaces an earlier one."""
+        out: dict[str, dict[str, dict[str, str]]] = {}
+        for r in conn.execute(text("SELECT language, body->'terms' AS terms FROM content_derived WHERE tenant_id = :t AND brand_id = :b AND kind = 'translation'"
+                                   " AND state = 'accepted' ORDER BY decided_at DESC LIMIT 200"), {"t": it.tid, "b": it.brand}).mappings():
+            known = out.setdefault(r["language"], {})
+            for t in r["terms"] or []:
+                known.setdefault(t["source"].casefold(), {"source": t["source"], "target": t["target"]})
+        return {lang: sorted(terms.values(), key=lambda t: t["source"].casefold())[:100] for lang, terms in out.items()}
 
     @staticmethod
     def _person(conn: Connection, tid: str, actor: str) -> str | None:

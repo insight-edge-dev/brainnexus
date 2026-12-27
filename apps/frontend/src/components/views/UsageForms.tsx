@@ -183,7 +183,7 @@ export function UsageRunForm({ brandId, offline, actorId, onDone }: FormProps) {
       <div className="card-body stack">
         {offline && <Notice tone="warn">{OFFLINE}</Notice>}
         <div className="form-grid">
-          <Select id={`${id}-trig`} label="W29 trigger" value={trigger} options={USAGE_RUN_TRIGGERS} onChange={setTrigger} />
+          <Select id={`${id}-trig`} label="Reason of the run" value={trigger} options={USAGE_RUN_TRIGGERS} onChange={setTrigger} />
           <Field id={`${id}-ps`} label="Period start (UTC)" value={start} onChange={setStart} maxLength={24} />
           <Field id={`${id}-pe`} label="Period end (UTC)" value={end} onChange={setEnd} maxLength={24} />
           <Field id={`${id}-tt`} label="Trace task id (optional)" value={traceTaskId} onChange={setTraceTaskId} />
@@ -223,7 +223,7 @@ export function CreditRunForm({ brandId, offline, actorId, onDone }: FormProps) 
       <div className="card-head">
         <div>
           <h2>
-            Synthetic credit operations (W30) <SyntheticLabel />
+            Test credits: book and settle <SyntheticLabel />
           </h2>
           <p>
             Grant (founder only), reserve, settle or release synthetic test credits and propose price-book entries. Test credits are not money; no price takes effect
@@ -234,7 +234,7 @@ export function CreditRunForm({ brandId, offline, actorId, onDone }: FormProps) 
       <div className="card-body stack">
         {offline && <Notice tone="warn">{OFFLINE}</Notice>}
         <div className="form-grid">
-          <Select id={`${id}-trig`} label="W30 trigger" value={trigger} options={CREDIT_TRIGGERS} onChange={setTrigger} />
+          <Select id={`${id}-trig`} label="Reason of the run" value={trigger} options={CREDIT_TRIGGERS} onChange={setTrigger} />
         </div>
         <RowEditor title="Synthetic credit operations" noun="Operation" fields={OP_FIELDS} rows={operations} onChange={setOperations} makeRow={opRow} max={20} testId="w30-operations" />
         <RowEditor title="Proposed price-book entries (synthetic or pending owner)" noun="Price entry" fields={PRICE_FIELDS} rows={prices} onChange={setPrices} makeRow={priceRow} max={10} testId="w30-prices" />
@@ -243,7 +243,7 @@ export function CreditRunForm({ brandId, offline, actorId, onDone }: FormProps) 
         <RequesterNotice actorId={actorId} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={offline || s.busy || errors.length > 0} onClick={() => s.submit(creditRunBody(draft))} data-testid="w30-run-submit">
-            <Icon name="receipt" size={14} /> {s.busy ? "Submitting…" : "Submit synthetic credit run (W30)"}
+            <Icon name="receipt" size={14} /> {s.busy ? "Submitting…" : "Submit the test credit run"}
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}

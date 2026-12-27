@@ -142,15 +142,21 @@ class ActivityEntry(_Out):
     client_name: str
     action: str
     actor_id: str | None
+    actor_name: str | None
     brand_id: str | None
     subject: str | None
     at: str
 
 
+class ActivityPerson(_Out):
+    actor_id: str
+    name: str | None  # as the client's team list names the person; none for programs and people outside it
+
+
 class ActivityList(_Out):
     items: list[ActivityEntry]
     total: int
-    people: list[str]
+    people: list[ActivityPerson]
     days: int
 
 

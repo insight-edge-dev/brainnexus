@@ -138,13 +138,13 @@ function readError(json: unknown, status: number): { message: string; errorCode:
   if (json && typeof json === "object") {
     const o = json as Record<string, unknown>;
     return {
-      message: typeof o.message === "string" && o.message ? o.message : `Request failed with HTTP ${status}`,
+      message: typeof o.message === "string" && o.message ? o.message : `The server gave no reason (code ${status}).`,
       errorCode: typeof o.error_code === "string" ? o.error_code : `HTTP_${status}`,
       correlationId: typeof o.correlation_id === "string" ? o.correlation_id : null,
       retryable: o.retryable === true,
     };
   }
-  return { message: `Request failed with HTTP ${status}`, errorCode: `HTTP_${status}`, correlationId: null, retryable: status >= 500 };
+  return { message: `The server gave no reason (code ${status}).`, errorCode: `HTTP_${status}`, correlationId: null, retryable: status >= 500 };
 }
 
 export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetch): Promise<T> {

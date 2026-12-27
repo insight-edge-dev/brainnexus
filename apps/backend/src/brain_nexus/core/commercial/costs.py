@@ -24,8 +24,8 @@ from brain_nexus.core.contracts import format_utc
 CLASSES = ("reconciled", "measured", "estimated", "unknown", "not_charged", "simulated")
 GROUPS = {"provider": "provider_id", "client": "tenant_id", "brand": "brand_id", "platform": "platform", "role": "role_id",
           "department": "department", "workflow": "workflow_id", "format": "format", "piece": "content_id", "attempt": "attempt",
-          "operation": "operation", "model": "model_id", "day": "day", "part": "part"}
-NAMES = {"client": "client_name", "brand": "brand_name", "role": "role_name", "workflow": "workflow_name", "piece": "content_title"}
+          "operation": "operation", "model": "model_id", "day": "day", "part": "part", "file": "asset_sha256"}
+NAMES = {"client": "client_name", "brand": "brand_name", "role": "role_name", "workflow": "workflow_name", "piece": "content_title", "file": "content_title"}
 DELIVERED = ("COMPLETED", "COMPLETED_WITH_HOLDS", "AWAITING_EVIDENCE", "AWAITING_REVIEW", "AWAITING_APPROVAL")
 UNCLEAR = ("UNCERTAIN", "SENT", "PENDING")
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -77,7 +77,7 @@ class Orders:
                                        " tenant_id=:t AND request_id = ANY(:r)"), {"t": tenant, "r": [o["request_id"] for o in real]}).mappings():
                 locks.setdefault(x["request_id"], {})[x["kind"]] = dict(x)
             lines = {r.request_id: r for r in conn.execute(text(
-                "SELECT request_id, max(execution_id) AS run, max(role_id) AS role, max(step_id) AS step, max(provider_account_ref) AS account FROM usage_records WHERE tenant_id=:t"
+                "SELECT request_id, max(execution_id) AS run, max(role_id) AS role, max(step_id) AS step, max(provider_account_ref) AS account, max(asset_sha256) AS asset FROM usage_records WHERE tenant_id=:t"
                 " AND recorded_by=:by AND request_id = ANY(:r) GROUP BY request_id"),
                 {"t": tenant, "by": orders.RECORDER, "r": [str(o["request_id"]) for o in got]})}
             brands = {r[0]: r[1] for r in conn.execute(text("SELECT brand_id, name FROM brands WHERE tenant_id=:t"), {"t": tenant})}
@@ -106,6 +106,7 @@ class Orders:
                 "brand_name": brands.get(o["brand_id"]), "provider_id": o["provider_id"], "account": line.account if line else None,
                 "operation": o["operation"], "model_id": o["model_id"],
                 "state": o["state"], "attempt": seen[same] if run and same[1] else None, "tries": o["attempts"], "part": link.get("part"),
+                "asset_sha256": link.get("asset") or (line.asset if line else None),  # the file the order made, once it is stored
                 "role_id": role, "role_name": who, "department": department, "workflow_id": piece.get("workflow"),
                 "workflow_name": flows.get(piece.get("workflow") or ""), "execution_id": run,
                 "content_id": piece.get("content_id"), "content_title": piece.get("title"), "platform": piece.get("platform"),
@@ -215,7 +216,7 @@ class Costs:
             if o["content_id"] and not o["synthetic"]:
                 pieces.setdefault(o["content_id"], []).append(o)
         rows = [{"value": None if v is None else str(v), "name": g[0][NAMES[group]] if group in NAMES else None,
-                 "client_name": g[0]["client_name"] if group in ("brand", "piece") else None, **add_up(g)} for v, g in groups.items()]
+                 "client_name": g[0]["client_name"] if group in ("brand", "piece", "file") else None, **add_up(g)} for v, g in groups.items()]
         rows.sort(key=lambda r: (-r["real_orders"], -(r["total_usd_micro"] or 0), str(r["value"])))
         done = sum(any(o["delivered"] for o in g) for g in pieces.values())
         shown = None if value is None else [o for o in items if str("" if o[key] is None else o[key]) == value]

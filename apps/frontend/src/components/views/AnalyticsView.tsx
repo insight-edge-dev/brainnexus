@@ -207,6 +207,7 @@ export function AnalyticsView({ mode, part = false }: { mode: ApiMode; part?: bo
     return (
       <>
         {part ? null : <Header />}
+        {part ? null : <PeriodResults mode={mode} />}
         <ConnectionError error={failed.state.error} onRetry={retryAll} />
       </>
     );
@@ -215,6 +216,7 @@ export function AnalyticsView({ mode, part = false }: { mode: ApiMode; part?: bo
     return (
       <>
         {part ? null : <Header />}
+        {part ? null : <PeriodResults mode={mode} />}
         <LoadingState label="Loading analytics runs…" rows={3} />
       </>
     );
@@ -230,7 +232,8 @@ export function AnalyticsView({ mode, part = false }: { mode: ApiMode; part?: bo
   return (
     <>
       {part ? null : <Header onRefresh={offline ? undefined : refresh} />}
-      <div className="stack">
+      {part ? null : <PeriodResults mode={mode} />}
+      <div className="stack mt-2">
         {offline && <OfflineSampleNotice what="analytics runs" />}
         <BrandSelect id="analytics-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
         {!offline && brand && !part ? <OwnRecordsOnly><ChannelFigures key={brand} mode={mode} brandId={brand} /></OwnRecordsOnly> : null}

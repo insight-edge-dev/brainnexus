@@ -278,7 +278,7 @@ test.describe("Published Library (Mission 41 LA)", () => {
   test("nothing published: an honest empty state that says what exists instead", async ({ page }) => {
     await installM37(page, m41Gets("editor"));
     await page.goto("/content/published");
-    await expect(page.getByTestId("published-empty")).toContainText("Live publishing is OFF");
+    await expect(page.getByTestId("published-empty")).toContainText("Live publishing is switched off");
     await expect(page.getByTestId("published-not-publications")).toContainText("2 prepared schedule(s)");
     await expect(page.getByTestId("published-not-publications")).toContainText("1 test receipt(s)");
     await expect(page.getByTestId("published-table")).toHaveCount(0);

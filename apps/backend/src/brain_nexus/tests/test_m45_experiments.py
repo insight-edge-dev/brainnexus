@@ -120,6 +120,11 @@ def later(api, monkeypatch):
     monkeypatch.setattr(X, "datetime", type("Later", (datetime,), {"now": classmethod(lambda cls, tz=None: datetime.now(tz) + timedelta(days=20))}))
 
 
+def seen(api, x: dict) -> dict:
+    """The comparison as the page shows it now (an answer from before the last publication does not know that piece yet)."""
+    return next(i for i in ok(api.get(URL, headers=h("ann"), params={"brand_id": B}))["items"] if i["experiment_id"] == x["experiment_id"])
+
+
 def filled(api, eng, *, practice: bool = False, a: float = 100, b: float = 200, spread: float = 5, who_plans: str = "ann") -> dict:
     x = plan(api, who_plans)
     act(api, x, "approve", "ben")
@@ -127,7 +132,7 @@ def filled(api, eng, *, practice: bool = False, a: float = 100, b: float = 200, 
         j = job(eng, practice=practice)
         x = act(api, x, "pieces", job_id=j)
         publish(eng, j, (a if x["pieces"][-1]["arm"] == "A" else b) + (n % 5 - 2) * spread)
-    return x
+    return seen(api, x)
 
 
 # ---- pure ------------------------------------------------------------------------------------------------------------------------------------
@@ -272,7 +277,7 @@ def test_only_the_planned_days_count_and_a_missing_figure_is_no_zero(api, eng, l
     j = job(eng)
     act(api, x, "pieces", job_id=j)
     publish(eng, j, None)
-    got = next(i for i in ok(api.get(URL, headers=h("ann"), params={"brand_id": B}))["items"] if i["experiment_id"] == x["experiment_id"])
+    got = seen(api, x)
     assert [p["value"] for p in got["pieces"]] == [50.0, None, None, None] and got["state"] == "collecting"
 
 
@@ -303,7 +308,7 @@ def test_results_of_the_link_count_as_the_page_reported_them(api, eng, later):
                                " 'm45ex-link', :e, :j, 'https://shop.example/', 'c-1', :via, 'm45ex-shop', 'm45ex', :n, :n, :k, :r, :at, false, 'm45ex', :ev, :h)"),
                           {"i": ids[i], "t": T, "b": B, "e": entry, "j": j, "via": via, "n": f"m45ex-visit-{i}", "k": kind, "r": back, "at": at,
                            "ev": "till report" if via == "person" else None, "h": sha(i)})
-    got = next(i for i in ok(api.get(URL, headers=h("ann"), params={"brand_id": B}))["items"] if i["experiment_id"] == x["experiment_id"])
+    got = seen(api, x)
     assert [p["value"] for p in got["pieces"]] == [1.0, None] and got["metric_label"].startswith("Orders")
 
 
@@ -313,7 +318,7 @@ def test_the_figures_of_the_first_days_are_not_looked_at_early(api, eng):
     j = job(eng)
     act(api, x, "pieces", job_id=j)
     publish(eng, j, 50)  # reported, but the seven days are not over
-    got = next(i for i in ok(api.get(URL, headers=h("ann"), params={"brand_id": B}))["items"] if i["experiment_id"] == x["experiment_id"])
+    got = seen(api, x)
     assert got["pieces"][0]["value"] is None and got["pieces"][0]["counts_until"]
 
 

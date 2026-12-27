@@ -36,7 +36,7 @@ async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fet
     const o = (json && typeof json === "object" ? json : {}) as Record<string, unknown>;
     const code = typeof o.error_code === "string" ? o.error_code : `HTTP_${res.status}`;
     const reason = typeof o.reason === "string" ? o.reason : null;
-    const msg = typeof o.message === "string" && o.message ? o.message : `Request failed with HTTP ${res.status}`;
+    const msg = typeof o.message === "string" && o.message ? o.message : `The server gave no reason (code ${res.status}).`;
     throw new SandboxApiError(reason && reason !== code ? `${msg} (${reason})` : msg, res.status, code, typeof o.correlation_id === "string" ? o.correlation_id : null, o.retryable === true);
   }
   const v = validateWire(json);

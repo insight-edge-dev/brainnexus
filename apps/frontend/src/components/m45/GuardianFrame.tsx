@@ -34,7 +34,7 @@ export function GuardianFrame({ mode, section, title, subtitle, client = false, 
   const base = client ? "/workspace/watch" : "/platform/guardian";
   return (
     <div className="stack" data-testid="guardian" data-section={section || "overview"}>
-      <PageHeader eyebrow={client ? "Client workspace" : "Platform · Super Admin"} title={title} subtitle={subtitle} actions={actions} />
+      <PageHeader eyebrow={client ? "Client workspace" : "Platform"} title={title} subtitle={subtitle} actions={actions} />
       <nav className="tabs" aria-label="Watch sections" data-testid="guardian-tabs">
         {(client ? CLIENT_TABS : PLATFORM_TABS).map((t) => (
           <Link key={t.key} className="tab" href={t.key ? `${base}/${t.key}` : base} aria-current={t.key === section || (client && !t.key && section === "queue") ? "page" : undefined}>
