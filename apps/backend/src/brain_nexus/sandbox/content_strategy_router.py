@@ -177,7 +177,7 @@ class Priority(_Out):
     waits_for: list[str]
     question_id: str | None = Field(description="the open question that stands against it")
     behind: str | None = Field(description="the priority that comes before it by a decision")
-    kind: Literal["step", "goal", "launch"]
+    kind: Literal["step", "goal", "launch", "trial"] = Field(description="trial: a held trial of an instruction, only in the list of the platform")
     tenant_id: str
     client_name: str
     brand_id: str

@@ -30,7 +30,7 @@ from pydantic import Field
 
 from brain_nexus.agents.central_brain.compliance import PREDICTIVE
 from brain_nexus.agents.central_brain.contracts import ResultStatus
-from brain_nexus.agents.central_brain.intent import FINANCE_TERMS, PROMOTION_PATTERNS, SIGNAL_PATTERNS
+from brain_nexus.agents.central_brain.intent import FINANCE_TERMS, PROMOTION_PATTERNS, signal_hits
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, KnowledgePoint, SkillModel, StepRuntime
 from brain_nexus.memory.brand_memory import similarity
@@ -62,7 +62,7 @@ def _key(topic: str) -> str:  # same normalization as publishing.calendar.topic_
 
 def _blocked(text: str) -> list[str]:
     low = text.lower()
-    return [p for p in SIGNAL_PATTERNS + PROMOTION_PATTERNS + PREDICTIVE if re.search(p, low)]
+    return signal_hits(low) + [p for p in PROMOTION_PATTERNS + PREDICTIVE if re.search(p, low)]
 
 
 # ---- 1. A10 / C011 discovery + scoring -----------------------------------------------------------

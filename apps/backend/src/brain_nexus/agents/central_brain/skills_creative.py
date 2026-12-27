@@ -41,7 +41,7 @@ from brain_nexus.agents.central_brain.compliance import (
     content_policy,
 )
 from brain_nexus.agents.central_brain.contracts import ResultStatus
-from brain_nexus.agents.central_brain.intent import PROMOTION_PATTERNS, SIGNAL_PATTERNS
+from brain_nexus.agents.central_brain.intent import PROMOTION_PATTERNS, signal_hits
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import (
     DraftSentence,
@@ -126,7 +126,7 @@ def _cap(s: str) -> str:
 
 def _bait(text: str) -> list[str]:
     low = text.lower()
-    return [p for p in BAIT_PATTERNS + SIGNAL_PATTERNS + PROMOTION_PATTERNS if re.search(p, low)]
+    return [p for p in BAIT_PATTERNS + PROMOTION_PATTERNS if re.search(p, low)] + signal_hits(low)
 
 
 def _slug(text: str) -> str:

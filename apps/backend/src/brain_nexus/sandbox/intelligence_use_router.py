@@ -7,6 +7,8 @@
 * ``POST /learning/insights/set-aside``          a person sets it aside, or takes it up again
 * ``GET/POST /prompts/drafts``                   drafts of an instruction; each save is a new revision
 * ``POST /prompts/drafts/{id}/test|send|set-aside``   test without a paid call, hand to approval, set aside
+* ``GET  /prompts/specialists``                  who looks after which instruction, how much each was asked, and the answers
+* ``POST /prompts/versions/{id}/specialist``     ask about one version: the fitting specialist is chosen, advice only
 * ``GET  /prompts/versions/compare``             the finished pieces of each version, side by side
 
 Internal people only: a client's own accounts never see how the agents are instructed. Rules live in
@@ -18,9 +20,10 @@ from __future__ import annotations
 import uuid
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from brain_nexus.agents.central_brain import prompt_specialists, supporting_requests
 from brain_nexus.agents.central_brain.role_context import sha
 from brain_nexus.core import role_evaluations
 from brain_nexus.core.authz import AuthError, Principal, is_client
@@ -29,6 +32,7 @@ from brain_nexus.core.clients import ClientError, is_platform_admin
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS, LearningProposalOut
 from brain_nexus.sandbox.prompt_router import WRITE_ROLES
 from brain_nexus.sandbox.service import SandboxError
+from brain_nexus.workflows.automation.store import AUTHOR_ROLES
 
 Section = Literal["task_guidance", "output_format", "examples", "tone"]
 Brand = Field(min_length=1, max_length=128)
@@ -311,6 +315,37 @@ class PromptBrandIn(_In):
     tenant_id: str | None = Field(default=None, max_length=63, description="administrators of the platform name the client here")
 
 
+class PromptSpecialist(BaseModel):
+    role_id: str
+    name: str
+    looks_after: list[str] = Field(description="empty for the chief architect, who looks after everything without a specialist")
+    asked_30_days: int
+    asked_total: int
+    last_asked_at: str | None
+
+
+class SpecialistAdvice(BaseModel):
+    execution_id: str
+    specialist: str
+    chosen_because: str
+    result: Literal["fine", "could_be_better", "problem", "no_answer"]
+    problems: list[str]
+    missing: list[str]
+    good: list[str]
+    asked_by: str | None
+    asked_at: str
+
+
+class PromptSpecialists(BaseModel):
+    """They answer inside the request, with fixed rules and without a model: nobody waits in a queue and nothing is started."""
+
+    brand_id: str
+    specialists: list[PromptSpecialist]
+    advice: list[SpecialistAdvice]
+    available: bool
+    can_ask: bool
+
+
 class PromptDraftIn(PromptBrandIn):
     role_id: str = Field(pattern=r"^A\d{2}$")
     capability_id: str = Field(min_length=2, max_length=16)
@@ -459,7 +494,7 @@ def build_intelligence_use_router(svc: Any) -> APIRouter:
         who = svc.principal(authorization)
         p = call(for_client, svc.db, who, tenant_id, brand_id)
         if is_client(p):
-            raise SandboxError(403, "FORBIDDEN", "only the team of Brain Nexus sees how the agents work")
+            raise SandboxError(403, "FORBIDDEN", "only the team of the platform sees how the agents work")
         if p.scope.brand_id != brand_id:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         if write and not (p.human and (p.roles & WRITE_ROLES or is_platform_admin(who))):
@@ -525,6 +560,25 @@ def build_intelligence_use_router(svc: Any) -> APIRouter:
     def drop(draft_id: str, body: PromptAsideIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = of_brand(authorization, body.brand_id, write=True, tenant_id=body.tenant_id)
         return call(studio.set_aside, p, p.scope.tenant_id, body.brand_id, draft_id, body.reason)
+
+    def specialists_of(p: Principal, brand_id: str) -> dict[str, Any]:
+        return {"brand_id": brand_id, **prompt_specialists.view(svc.brain, p.scope.tenant_id, brand_id),
+                "can_ask": supporting_requests.available() and bool(p.human and p.roles & AUTHOR_ROLES)}
+
+    @r.get("/prompts/specialists", response_model=PromptSpecialists, dependencies=reads)
+    def specialists(brand_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """The shared specialists for instructions, how much each was asked, and their answers about the versions of this brand."""
+        return specialists_of(of_brand(authorization, brand_id), brand_id)
+
+    @r.post("/prompts/versions/{execution_id}/specialist", response_model=PromptSpecialists, status_code=201,
+            responses={200: {"model": PromptSpecialists, "description": "this version was asked about before"}})
+    def specialist(execution_id: str, body: PromptBrandIn, response: Response, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Ask about one version. Who answers is chosen by its agent and by how much each specialist was asked; the answer is advice only."""
+        p = of_brand(authorization, body.brand_id, write=True, tenant_id=body.tenant_id)
+        _, created = call(prompt_specialists.ask, svc.brain, p, body.brand_id, execution_id, f"specialist:{execution_id}")
+        if not created:
+            response.status_code = 200
+        return specialists_of(p, body.brand_id)
 
     @r.get("/prompts/versions/compare", response_model=PromptComparison, dependencies=reads)
     def compare(brand_id: str, role_id: str, capability_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:

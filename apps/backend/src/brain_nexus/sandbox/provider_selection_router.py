@@ -17,6 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.clients import ClientError, require_platform_admin
 from brain_nexus.core.contracts import AnswerTimestamp
+from brain_nexus.core.service_names import ServiceId
 from brain_nexus.core.taxonomy import db_message
 from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media.provider_selection import ClientChoices, ProviderSelections
@@ -268,7 +269,7 @@ class TestModeReason(BaseModel):
 
 class TestModeProvider(BaseModel):
     __test__ = False
-    provider_id: str
+    provider_id: ServiceId
     ready: bool
     reasons: list[TestModeReason]
     limit_microcredits: int
@@ -289,7 +290,7 @@ class TestModeStopped(BaseModel):
     __test__ = False
     code: str
     reason: str
-    provider_id: str | None = None
+    provider_id: ServiceId | None = None
     detail: str
     stopped_at: AnswerTimestamp
 

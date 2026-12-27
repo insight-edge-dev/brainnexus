@@ -231,6 +231,18 @@ def test_policy_blocked_steps_are_held_and_unreached_ones_skipped():
     row = brain_row(status="PREPARED")
     row["plan"]["steps"][1]["disposition"], row["plan"]["steps"][2]["disposition"] = "BLOCKED_BY_POLICY", "NOT_REACHED"
     assert [states(eg.brain_graph(row))[k] for k in ("s1", "s2")] == ["held", "skipped"]
+    said = " ".join(n.reason or "" for n in eg.brain_graph(row).nodes)
+    assert "switched off" in said and "sandbox" not in said
+
+
+def test_a_page_reads_what_a_person_has_to_do_and_the_subject_of_the_order():
+    row = run([stage(k) for k in KEYS[:KEYS.index("approval")]] + [stage(
+        "approval", "WAITING", reason="AWAITING_INDEPENDENT_APPROVAL: decides via POST /sandbox/v1/approvals/x/decision")])
+    g = eg.production_graph(row)
+    assert g.by_id()["approval"].reason == "Another person has to decide in Approvals. Whoever asked for the piece cannot approve it."
+    assert not any("POST" in str(e) for e in g.ordered_timeline())
+    assert eg.named("Topic: Rye bread\n\nExplain how long it rests.") == "Rye bread" and eg.named("Explain rye") == "Explain rye"
+    assert eg.named(None) is None and eg.named("  ") is None
 
 
 def test_replay_entries_are_in_time_order_and_the_revision_follows_the_state():

@@ -14,11 +14,14 @@ const SHOTS = process.env.BN_E2E_SHOTS;
 const total = (how: string, clicks: number, conversions: number, taken_back = 0) => ({ how, clicks, conversions, taken_back, last_at: null });
 const event = (id: string, kind: string, visit: string) => ({ event_id: id, journey: "course", visit, kind, occurred_at: T, recorded_via: "person", practice: false, evidence_ref: `export ${id}` });
 const REPORT = {
-  brand_id: "fx-brand-1", start: "2026-11-28", end: "2026-12-27", forecast: null, forecast_note: "No forecast is made. An estimate would be shown apart and never added here.",
+  brand_id: "fx-brand-1", start: "2026-11-28", end: "2026-12-27", estimates: [
+    { how: "reported", state: "estimated", start: "2026-12-28", end: "2027-01-24", value: 12, low: 4, high: 20, from_start: "2026-11-02", from_end: "2026-12-27", results: 24, assumption: "The next four weeks go like the last eight.", text: "About 12 results, probably between 4 and 20. In the last 8 weeks there were 24.", before: { start: "2026-11-30", end: "2026-12-27", value: 11, low: 3, high: 19, came: 22, inside: false } },
+    { how: "practice", state: "too_few", start: "2026-12-28", end: "2027-01-24", value: null, low: null, high: null, from_start: "2026-11-02", from_end: "2026-12-27", results: 2, assumption: "The next four weeks go like the last eight.", text: "Too few results for an estimate: 2 in 8 weeks.", before: null },
+  ],
   totals: [total("reported", 12, 3, 1), total("by_hand", 2, 1), total("practice", 5, 0)],
   journeys: [
-    { journey: "course", name: "Course page", platform: "whatsapp", job_id: JOB, piece: "Three budgeting rules (fixture)", destination: PAGE, source: "shop-site", expires_on: "2027-01-31", practice: false, stopped: null, paths: [{ how: "reported", visits: 9, pages: [{ page: "https://shop.example/lesson", visits: 9 }], moves: [{ came_from: PAGE, page: "https://shop.example/lesson", visits: 8 }], rare: 2 }], qualified: [{ how: "reported", definition: "def-2", visits: 4 }, { how: "reported", definition: "def-1", visits: 1 }], figures: [{ ...total("reported", 12, 3, 1), last_at: T }] },
-    { journey: "old", name: "Old page", platform: "youtube", job_id: JOB, piece: "Fixture short", destination: PAGE, source: null, expires_on: "2026-12-01", practice: true, stopped: "the journey has ended", paths: [], qualified: [], figures: [] },
+    { journey: "course", name: "Course page", platform: "whatsapp", job_id: JOB, piece: "Three budgeting rules (fixture)", destination: PAGE, source: "shop-site", expires_on: "2027-01-31", practice: false, stopped: null, paths: [{ how: "reported", visits: 9, pages: [{ page: "https://shop.example/lesson", visits: 9 }], moves: [{ came_from: PAGE, page: "https://shop.example/lesson", visits: 8 }], rare: 2 }], helped: [{ how: "reported", results: 1 }], helped_by: [{ how: "reported", journey: "old", name: "Old page", results: 2 }], qualified: [{ how: "reported", definition: "def-2", visits: 4 }, { how: "reported", definition: "def-1", visits: 1 }], figures: [{ ...total("reported", 12, 3, 1), last_at: T }] },
+    { journey: "old", name: "Old page", platform: "youtube", job_id: JOB, piece: "Fixture short", destination: PAGE, source: null, expires_on: "2026-12-01", practice: true, stopped: "the journey has ended", paths: [], helped: [], helped_by: [], qualified: [], figures: [] },
   ],
   sources: [{ source: "shop-site", provider: "own-website", provider_account: "shop.example", destination: PAGE, key_ref: "BN_CALLBACK_KEY_SHOP", key_present: false }],
   definitions: [
@@ -56,13 +59,22 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
   const log = await analytics(page, CTX_EDITOR, REPORT);
   await expect(page.locator('[data-testid=journey-total][data-how="reported"]')).toContainText("12 clicks · 3 results · 1 taken back");
   await expect(page.locator('[data-testid=journey-total][data-how="practice"]')).toContainText("Practice, not real");
-  await expect(page.getByTestId("journey-forecast")).toContainText("No forecast is made");
+  const [real, practice] = [page.getByTestId("journey-estimate").nth(0), page.getByTestId("journey-estimate").nth(1)];
+  await expect(page.getByTestId("journey-estimates")).toContainText("An estimate, not a result. It is in none of the figures");
+  await expect(real).toContainText("28 Dec 2026 to 24 Jan 2027: About 12 results, probably between 4 and 20.");
+  await expect(real).toContainText("It assumes: The next four weeks go like the last eight.");
+  await expect(real.getByTestId("journey-estimate-before")).toHaveText("Four weeks ago the same rule said 11 (3 to 19). 22 results came: outside that range.");
+  await expect(practice).toContainText("Too few results for an estimate");
+  await expect(practice).not.toContainText("It assumes");
   const rows = page.getByTestId("journey-row");
   await expect(rows.nth(1)).toContainText("Not counting now: the journey has ended.");
   await expect(page.getByTestId("journey-source")).toContainText("no key named BN_CALLBACK_KEY_SHOP, so nothing is accepted");
   await expect(page.locator('[data-testid=journey-total][data-how="by_hand"]')).toContainText("2 clicks · 1 result"); // the results of unknown origin are not in it
   await expect(rows.nth(0).getByTestId("journey-qualified").nth(0)).toContainText("Reported by the website: 4 qualified visits (Read the page)");
   await expect(rows.nth(0).getByTestId("journey-qualified").nth(1)).toContainText("1 qualified visit (Opened the page, definition recorded 1 Dec 2026"); // never one sum
+  await expect(rows.nth(0).getByTestId("journey-helped")).toHaveText("Reported by the website: helped with 1 result that counts for another piece.");
+  await expect(rows.nth(0).getByTestId("journey-helped-by")).toHaveText("Reported by the website: before 2 results, the visit also came through “Old page”. They are counted once, here.");
+  await expect(rows.nth(1).getByTestId("journey-helped")).toHaveCount(0);
   await expect(page.getByTestId("journey-definition")).toContainText("“Read the page”: Open for one minute.");
   const lost = page.getByTestId("journey-unknown");
   await expect(lost.locator("summary")).toContainText("Origin unknown: 2 results · 1 taken back");
@@ -272,6 +284,25 @@ test("a registered page says what depends on it before somebody revokes it", asy
   await page.goto("/policy");
   await page.getByTestId("registry-tab-destination").click();
   await expect(page.getByTestId("registry-used-by")).toHaveText(["Used by: 2 published, 1 waiting to be published, 1 journey", "Not used yet"]);
+});
+
+test("a page is registered with its notice and with what its forms may ask for", async ({ page }) => {
+  const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "brand-policy": policy, "registries/consent/entries": { items: [], next_cursor: null }, "registries/destination/entries": { items: [], next_cursor: null } }, (c) =>
+    c.method === "GET" && /polic/.test(c.path) ? { body: policy } : c.method === "POST" && c.path === "registries/destination/entries"
+      ? { status: 201, body: { entry_id: JOB, registry: "destination", subject_key: PAGE, action: "RECORD", value: {}, note: null, author_id: "fx-editor", author_role: "publisher", synthetic: false, entry_sha256: "a".repeat(64), created_at: T, review: null, current: true, status: "PENDING_REVIEW", published: false } } : undefined);
+  await page.goto("/policy");
+  await page.getByTestId("registry-tab-destination").click();
+  await page.getByTestId("registry-subject").fill(PAGE);
+  await page.getByTestId("registry-page-notice").fill("Too short");
+  await expect(page.getByTestId("registry-submit")).toBeDisabled();
+  await page.getByTestId("registry-page-notice").fill("This page belongs to a made up shop.");
+  await page.getByTestId("registry-form-personal_data").check();
+  await page.getByTestId("registry-form-payment").check();
+  await page.getByTestId("registry-form-payment").uncheck();
+  await page.getByTestId("registry-submit").click();
+  await expect(page.getByTestId("registry-recorded")).toContainText("check of another approver");
+  expect(posts(log.calls, "registries/destination/entries")[0].body).toMatchObject({ subject_key: PAGE, value: { regulated: false, notice: "This page belongs to a made up shop.", forms: ["personal_data"] } });
 });
 
 test("the meaning of a figure is recorded from a list, with the page of the platform as its source", async ({ page }) => {

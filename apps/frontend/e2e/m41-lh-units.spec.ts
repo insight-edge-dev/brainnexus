@@ -7,6 +7,7 @@
 import { expect, test } from "@playwright/test";
 import type { LearningProposalOut, OwnerToggleStatus, ToggleScopeState } from "../src/contracts/generated";
 import { validateWire } from "../src/contracts/validate";
+import { formatUtc } from "../src/lib/format";
 import {
   approvedText,
   ccText,
@@ -137,12 +138,12 @@ test("change control: hold reasons, lineage verdicts and the recheck are shown a
     { code: "STALE_BASE", detail: ccText("STALE_BASE") },
   ]);
   expect(lineageRows(held)).toEqual([{ kind: "memory_item", id: "2222", verdict: "held", reason: "memory item is quarantined" }]);
-  expect(recheckText(held)).toBe("held: no recheck");
+  expect(recheckText(held)).toBe("held: not checked again");
   expect(lineageRows(proposal())).toEqual([{ kind: "memory_item", id: "22222222-2222-4222-8222-222222222222", verdict: null, reason: null }]);
   const ok = proposal({ status: "APPROVED", recheck: { verifier: "approver-1", rechecked_at: AT, lineage: [{ kind: "memory_item", id: "3", verdict: "trusted" }] } });
-  expect(recheckText(ok)).toBe(`independent recheck by approver-1 at ${AT}`);
+  expect(recheckText(ok)).toBe(`checked again by approver-1, ${formatUtc(AT)}`);
   expect(lineageRows(ok)[0].verdict).toBe("trusted");
-  expect(recheckText(proposal())).toBe("no independent recheck yet");
+  expect(recheckText(proposal())).toBe("not checked again by another person yet");
   expect(originText("self_heal")).toContain("another person must check it");
   expect(originText(undefined)).toBe("not reported");
   expect(ccText(null)).toBe("not reported");
@@ -151,13 +152,13 @@ test("change control: hold reasons, lineage verdicts and the recheck are shown a
 
 test("replay and self-heal isolation: the replay's own writes are the fact shown; another session's change is named", () => {
   const cc = { replayed: true, replay_wrote_live_state: false, live_state_unchanged: true, concurrent_change: false };
-  expect(replayText(cc)).toBe("test replay · wrote no live state");
+  expect(replayText(cc)).toBe("tried on the test cases · changed nothing in use");
   expect(replayText({ ...cc, live_state_unchanged: false, concurrent_change: true })).toBe(
-    "test replay · wrote no live state · another session changed the live state meanwhile (not this replay; the recheck and promotion check again)",
+    "tried on the test cases · changed nothing in use · somebody else changed the settings in use meanwhile (not this try; both are checked again before it is used)",
   );
-  expect(replayText({ replayed: true, replay_wrote_live_state: null, live_state_unchanged: null, concurrent_change: null })).toBe("test replay · not reported");
-  expect(replayText({ replayed: false })).toBe("not replayed");
-  expect(replayText(null)).toBe("not replayed");
+  expect(replayText({ replayed: true, replay_wrote_live_state: null, live_state_unchanged: null, concurrent_change: null })).toBe("tried on the test cases · not reported");
+  expect(replayText({ replayed: false })).toBe("not tried yet");
+  expect(replayText(null)).toBe("not tried yet");
   const iso = { live_patch_applied: false, live_state_unchanged: true, authority_unchanged: true, concurrent_change: false, own_writes: {} };
   expect(isolationText(iso)).toBe("the version in use was not changed by the check · the check stored nothing · settings in use as before · permissions as before");
   expect(isolationText({ ...iso, own_writes: { learning_proposals: { inserted: 1, updated: 0, deleted: 0 } } })).toContain("the check stored: learning proposals");

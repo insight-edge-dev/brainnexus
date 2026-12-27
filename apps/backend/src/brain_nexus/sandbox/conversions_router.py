@@ -110,6 +110,18 @@ class JourneyPath(_M):
     rare: int = Field(description="pages that too few visits opened to be listed")
 
 
+class Helped(_M):
+    how: How
+    results: int = Field(description="results that count for another piece and came through this one before")
+
+
+class HelpedBy(_M):
+    how: How
+    journey: str
+    name: str
+    results: int
+
+
 class ConversionJourney(_M):
     journey: str
     name: str
@@ -122,6 +134,8 @@ class ConversionJourney(_M):
     practice: bool
     stopped: str | None
     paths: list[JourneyPath]
+    helped: list[Helped]
+    helped_by: list[HelpedBy] = Field(description="other pieces that visits of this one's results came through before; never added to a figure")
     qualified: list[QualifiedVisits]
     figures: list[ConversionFigures]
 
@@ -146,6 +160,36 @@ class ConversionEventRow(_M):
     evidence_ref: str | None
 
 
+class EstimateBefore(_M):
+    """The same rule applied to what was stored four weeks ago, beside what came since."""
+
+    start: str
+    end: str
+    value: int
+    low: int
+    high: int
+    came: int
+    inside: bool
+
+
+class ResultEstimate(_M):
+    """An estimate, not a result (C124). Its numbers are null when there is too little to go by."""
+
+    how: How
+    state: Literal["estimated", "too_few", "too_short"]
+    start: str
+    end: str
+    value: int | None
+    low: int | None
+    high: int | None
+    from_start: str
+    from_end: str
+    results: int = Field(description="counted results it is made from")
+    assumption: str
+    text: str
+    before: EstimateBefore | None = Field(description="null: four weeks ago there was too little for an estimate")
+
+
 class ConversionReport(_M):
     brand_id: str
     start: str
@@ -157,8 +201,7 @@ class ConversionReport(_M):
     opted_out: int = Field(description="visits of the period that asked not to be measured; they are in no other figure")
     events: list[ConversionEventRow]
     totals: list[ConversionFigures]
-    forecast: None
-    forecast_note: str
+    estimates: list[ResultEstimate] = Field(description="the next four weeks, apart from every figure and never added; it does not depend on the period asked for")
 
 
 class JourneyPiece(_M):

@@ -3,6 +3,7 @@
   python -m brain_nexus.analytics.watchdog register --config C --state S
   python -m brain_nexus.analytics.watchdog run      --config C --state S [--port 8090] [--once]
   python -m brain_nexus.analytics.watchdog serve    --config C --state S [--host H] [--port 8090]
+  python -m brain_nexus.analytics.watchdog challenge --config C --state S
   python -m brain_nexus.analytics.watchdog status   --state S
   python -m brain_nexus.analytics.watchdog ack      INCIDENT --actor "Full Name" --eta "30m" --state S
   python -m brain_nexus.analytics.watchdog reset    INCIDENT --actor "Full Name" --reason "..." --state S
@@ -16,6 +17,9 @@ is served on 127.0.0.1 by default (--host for a private container network). Ack 
 expected services (printing the registration result as one JSON line, as ``register`` does) and then runs, in one
 Python process with no shell. It replaces ``sh -c "register && exec run"`` so a shell-less (distroless) image can run
 the watchdog. A config or registration error exits non-zero before any probe runs.
+
+Once a week the running watchdog is given an outage to find (``challenge``, Mission 45): a decoy service in a store of its own.
+The result is an entry of the journal; ``challenge`` makes one now and ends with 1 when it failed.
 
 The status server also answers ``GET /metrics`` (Prometheus text): last tick time, open incidents, active freezes and
 the state of each registered service (service ids come from the reviewed config: low cardinality, no client data).
@@ -33,7 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from brain_nexus.analytics.watchdog import detector, escalation, expo, freeze, heartbeat, incident, notify, registry
+from brain_nexus.analytics.watchdog import challenge, detector, escalation, expo, freeze, heartbeat, incident, notify, registry
 from brain_nexus.analytics.watchdog.store import WatchdogStore
 
 CONFIG_KEYS = {"services", "sinks", "tick_s", "note"}
@@ -73,6 +77,7 @@ def status(store: WatchdogStore, last_tick_ms: int | None = None) -> dict[str, A
                                                   "suppressed_count", "service_recovered_at_ms")} for i in open_inc],
             "active_freezes": [{"scope": f["scope"], "incident_id": f["incident_id"], "actions": f["actions"]}
                                for f in freeze.active(store)],
+            "challenge": challenge.last(store),  # None: this watchdog was never put to the test
             "notification_receipt": "HELD (B-13): mock sinks only"}
 
 
@@ -120,6 +125,9 @@ def metrics_text(store: WatchdogStore, last_tick_ms: int | None) -> str:
                      [({}, last_tick_ms / 1000.0)]))
     fams.append(("bn_watchdog_open_incidents", "unresolved incidents", [({}, len(st["open_incidents"]))]))
     fams.append(("bn_watchdog_active_freezes", "active freezes", [({}, len(st["active_freezes"]))]))
+    if st["challenge"] is not None:  # never challenged: absent, not "failed"
+        fams.append(("bn_watchdog_challenge_timestamp_seconds", "unix time of the last weekly challenge", [({}, st["challenge"]["at_ms"] / 1000.0)]))
+        fams.append(("bn_watchdog_challenge_passed", "1 when the last weekly challenge was passed", [({}, int(st["challenge"]["passed"]))]))
     svc = []
     for s in st["services"][:200]:
         states = SERVICE_STATES if s["state"] in SERVICE_STATES else (*SERVICE_STATES, s["state"])
@@ -157,6 +165,9 @@ def run(store: WatchdogStore, cfg: dict[str, Any], port: int, once: bool, host: 
                     print(json.dumps({"event": "incident.opened", **f}), flush=True)
             if once:
                 break
+            if challenge.due(store, now_ms()):
+                c = challenge.run(store, now_ms(), cfg["_sinks"])
+                print(json.dumps({"event": challenge.PASSED if c["passed"] else challenge.FAILED, "steps": c["steps"]}), flush=True)
             stop.wait(float(cfg.get("tick_s", 5)))
     finally:
         if srv:
@@ -167,10 +178,10 @@ def run(store: WatchdogStore, cfg: dict[str, Any], port: int, once: bool, host: 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m brain_nexus.analytics.watchdog")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("register", "run", "serve", "status", "ack", "reset"):
+    for name in ("register", "run", "serve", "challenge", "status", "ack", "reset"):
         p = sub.add_parser(name)
         p.add_argument("--state", required=True)
-        if name in ("register", "run", "serve"):
+        if name in ("register", "run", "serve", "challenge"):
             p.add_argument("--config", required=True)
         if name in ("run", "serve"):
             p.add_argument("--port", type=int, default=8090)
@@ -203,6 +214,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"event": "watchdog.registered", "registered": registered,
                           "services": [s.service_id for s in cfg["_services"]]}), flush=True)
         return run(store, cfg, a.port, a.once, a.host)
+    if a.cmd == "challenge":
+        c = challenge.run(store, now_ms(), load_config(a.config)["_sinks"])
+        print(json.dumps(c, indent=2, sort_keys=True))
+        return 0 if c["passed"] else 1
     if a.cmd == "status":
         print(json.dumps(status(store), indent=2, sort_keys=True))
         return 0

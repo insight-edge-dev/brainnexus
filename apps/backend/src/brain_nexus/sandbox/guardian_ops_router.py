@@ -16,8 +16,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from brain_nexus.core import access_refusals
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant, require_platform_admin
+from brain_nexus.core.connector_records import ConnectorRecords
 from brain_nexus.core.guardian import alerts as AL
-from brain_nexus.core.guardian import backups, connections, destinations
+from brain_nexus.core.guardian import backups, connections, destinations, unusual
 from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.guardian.checks import Checks, fresh_s
 from brain_nexus.core.guardian.incidents import Incidents
@@ -29,6 +30,7 @@ from brain_nexus.workflows.automation.places import Queue
 Auth = Annotated[str | None, Header()]
 Client = Annotated[str | None, Query(pattern=r"^[a-z0-9][a-z0-9_-]{1,62}$", description="one client; without it: yours, or every client")]
 Id = Annotated[str, Path(pattern=UUID_RE)]
+ConnectorId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_]{2,63}$")]
 State = Literal["ok", "warning", "critical", "unknown"]
 Kind = Literal["host", "domain", "certificate", "dns_cdn", "provider_subscription", "credential", "sign_in_grant", "storage", "backup",
                "notification", "other"]
@@ -219,6 +221,46 @@ class LinkSearch(BaseModel):
     read_at: WireTime
 
 
+class LinkHold(BaseModel):
+    code: str
+    text: str
+
+
+class LinkNotice(BaseModel):
+    words: str = Field(description="the notice a person registered for this page")
+    found: Literal["visible", "hidden", "missing", "unknown"] = Field(description="unknown: nobody looked for these words in the last 24 hours")
+
+
+class LinkLook(BaseModel):
+    """What a person saw on a phone, and what became of it. Only ``in_order`` counts."""
+
+    entry_id: str
+    state: Literal["in_order", "problem", "out_of_date", "waiting", "rejected"]
+    looked_by: str
+    approved_by: str | None
+    looked_on: str
+    device: str
+    notice: Literal["seen", "not_seen"]
+    touch: Literal["easy", "too_small"]
+    form: Literal["refuses_wrong_input", "accepts_wrong_input", "no_form"]
+    thanks: Literal["appears", "does_not_appear", "no_form"]
+    remark: str | None
+
+
+class LinkContent(BaseModel):
+    """What stands on the page. ``holds`` stop a real release; ``unknown`` says what the reading cannot see."""
+
+    state: Literal["ok", "open", "hold", "unknown", "not_asked"]
+    holds: list[LinkHold]
+    found: list[str]
+    unknown: list[str]
+    notice: LinkNotice | None
+    sha256: str | None = Field(description="the digest of the page as it was read")
+    look_sha256: str | None = Field(description="the digest of what a visitor sees: a look of a person counts as long as it stays the same")
+    look: LinkLook | None = Field(description="null: not looked at by a person")
+    read_at: WireTime | None
+
+
 class GuardianLink(BaseModel):
     url: str
     tenant_id: str
@@ -227,6 +269,7 @@ class GuardianLink(BaseModel):
     may_be_published: bool
     reason: str | None
     search: LinkSearch | None
+    content: LinkContent
     last_check: LinkCheck | None
 
 
@@ -384,6 +427,66 @@ class ProviderHealth(BaseModel):
     runway: list[ProviderRunway]
     models: list[ServedModel]
     plans: list[ProviderPlan]
+
+
+# ---- what each connector may do (Mission 46, T07) ----
+class ConnectorEntry(BaseModel):
+    record_id: str
+    may: list[Literal["read", "send"]]
+    what: str = Field(description="which data, and for what")
+    terms_url: str
+    terms_read_on: str
+    terms: str = Field(description="what the terms allow and forbid, in the words of the person who read them")
+    until: str = Field(description="the last day the connector may run")
+    person_name: str
+    recorded_by: str
+    recorded_at: WireTime
+    decision: Literal["APPROVED", "REFUSED"] | None = Field(description="null: it waits for the second person")
+    decided_person: str | None
+    decided_reason: str | None
+    decided_by: str | None
+    decided_at: WireTime | None
+    stopped_person: str | None
+    stopped_reason: str | None
+    stopped_at: WireTime | None
+
+
+class ConnectorState(BaseModel):
+    connector_id: str
+    label: str
+    does: list[Literal["read", "send"]] = Field(description="what its code can do at all; a record never allows more")
+    about: str
+    state: Literal["none", "waiting", "refused", "approved", "ends_soon", "ended", "stopped"] = Field(description="only approved and ends_soon let it run")
+    counts: ConnectorEntry | None
+    waits: ConnectorEntry | None
+    you_may_decide: bool
+    history: list[ConnectorEntry]
+
+
+class ConnectorStateList(BaseModel):
+    items: list[ConnectorState]
+
+
+class ConnectorRecordIn(_In):
+    may: list[Literal["read", "send"]] = Field(min_length=1, max_length=2)
+    what: str = Field(min_length=10, max_length=500, pattern=r"\S")
+    terms_url: str = Field(min_length=12, max_length=500, pattern=r"^https://\S+$")
+    terms_read_on: date
+    terms: str = Field(min_length=10, max_length=1000, pattern=r"\S")
+    until: date
+    person_name: str = Field(min_length=3, max_length=120, pattern=r"\S")
+
+
+class ConnectorReviewIn(_In):
+    record_id: str = Field(pattern=UUID_RE)
+    approve: bool
+    person_name: str = Field(min_length=3, max_length=120, pattern=r"\S")
+    reason: str = Field(min_length=5, max_length=500, pattern=r"\S")
+
+
+class ConnectorStopIn(_In):
+    person_name: str = Field(min_length=3, max_length=120, pattern=r"\S")
+    reason: str = Field(min_length=5, max_length=500, pattern=r"\S")
 
 
 class OpenOrder(BaseModel):
@@ -643,7 +746,7 @@ class GuardianReads:
             n[a["severity"]] += 1
         with self.db.scoped(operator_tenant()) as conn:
             m = ME.latest(conn, operator_tenant(), fresh_s=fresh_s())
-        return {"checks": self.checks.last_pass(), "measurements": [x for x in m if x["measure"] not in ("check", "check_pass", "endings_pass")],
+        return {"checks": self.checks.last_pass(), "measurements": [x for x in m if x["measure"] not in ("check", "check_pass", "endings_pass") and not x["measure"].startswith(unusual.PREFIX)],
                 "open_alerts": n}
 
     def links(self, p: Principal, tenant_id: str | None) -> dict[str, Any]:
@@ -738,6 +841,7 @@ class EndConfirmIn(_In):
 def build_guardian_ops_router(svc: Any, checks: Checks | None = None) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1/guardian", tags=["guardian"], responses=STANDARD_ERRORS)
     ch = checks or Checks(svc.db, svc.settings)
+    cr = ConnectorRecords(svc.db, svc.settings)
     rd, inv, inc, q = GuardianReads(svc, ch), ch.inventory, Incidents(svc.db, svc.settings), Queue(svc.db, svc.settings)
 
     @r.get("/overview", response_model=GuardianOverview)
@@ -841,6 +945,23 @@ def build_guardian_ops_router(svc: Any, checks: Checks | None = None) -> APIRout
     def guardian_plan_test(provider_id: Annotated[str, Path(pattern=r"^[a-z][a-z0-9_-]{0,63}$")], body: ProviderPlanTestIn,
                            authorization: Auth = None) -> dict[str, Any]:
         return _call(ch.plans.test, svc.principal(authorization), provider_id, **body.model_dump())
+
+    # ---- connectors ----
+    @r.get("/connectors", response_model=ConnectorStateList)
+    def guardian_connectors(authorization: Auth = None) -> dict[str, Any]:
+        return _call(cr.read, svc.principal(authorization))
+
+    @r.post("/connectors/{connector_id}/records", response_model=ConnectorState, status_code=201)
+    def guardian_connector_record(connector_id: ConnectorId, body: ConnectorRecordIn, authorization: Auth = None) -> dict[str, Any]:
+        return _call(cr.record, svc.principal(authorization), connector_id, **body.model_dump())
+
+    @r.post("/connectors/{connector_id}/review", response_model=ConnectorState)
+    def guardian_connector_review(connector_id: ConnectorId, body: ConnectorReviewIn, authorization: Auth = None) -> dict[str, Any]:
+        return _call(cr.review, svc.principal(authorization), connector_id, **body.model_dump())
+
+    @r.post("/connectors/{connector_id}/stop", response_model=ConnectorState)
+    def guardian_connector_stop(connector_id: ConnectorId, body: ConnectorStopIn, authorization: Auth = None) -> dict[str, Any]:
+        return _call(cr.stop, svc.principal(authorization), connector_id, **body.model_dump())
 
     @r.get("/balances/{provider_id}", response_model=BalanceStatementList)
     def guardian_balances(provider_id: Annotated[str, Path(pattern=r"^[a-z][a-z0-9_-]{0,63}$")], authorization: Auth = None) -> dict[str, Any]:

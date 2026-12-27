@@ -41,6 +41,7 @@ The exposition is Prometheus text format 0.0.4, produced with the standard libra
 | `bn_worker_start_time_seconds` | gauge | role | process start |
 | `bn_watchdog_up`, `bn_watchdog_last_tick_timestamp_seconds` | gauge | — | Watchdog alive; time of the last completed tick (absent before the first tick) |
 | `bn_watchdog_open_incidents`, `bn_watchdog_active_freezes` | gauge | — | watchdog incident/freeze counts |
+| `bn_watchdog_challenge_timestamp_seconds`, `bn_watchdog_challenge_passed` | gauge | — | Weekly challenge: the watchdog is given a decoy service that is really stopped and must notice it. Time and result of the last one (absent before the first); by hand: `./dev.sh watchdog challenge` |
 | `bn_watchdog_service_state` | gauge | service, state | OK / AWAITING_FIRST / ABSENT_INITIAL / STALE per registered service |
 | `bn_metric_unavailable` | gauge | metric, reason | see §1 |
 

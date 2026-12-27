@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 
 from brain_nexus.agents.central_brain import wording
-from brain_nexus.agents.central_brain.intent import SIGNAL_PATTERNS, promotion_hit
+from brain_nexus.agents.central_brain.intent import promotion_hit, signal_hits
 
 FINANCE_DISCLAIMER = "Educational content only. Not financial advice. Trading involves risk of loss."
 CTA_PATTERNS = (r"\b(join (our|the|us|now)|subscribe|sign up|register (now|today|here)|deposit (now|today|funds|money)"
@@ -52,7 +52,7 @@ class Claim:
 
 def _kind(s: str) -> str:
     low = s.lower()
-    if any(re.search(p, low) for p in SIGNAL_PATTERNS) or promotion_hit(low) or wording.prohibited_hi(s):
+    if signal_hits(low) or promotion_hit(low) or wording.prohibited_hi(s):
         return "REGULATED"
     if any(re.search(p, low) for p in PREDICTIVE):
         return "PREDICTIVE"
@@ -97,7 +97,7 @@ class PolicyFinding:
 def content_policy(text: str, *, financial: bool, max_chars: int) -> list[PolicyFinding]:
     low = text.lower()
     f: list[PolicyFinding] = []
-    if any(re.search(p, low) for p in SIGNAL_PATTERNS):
+    if signal_hits(low):
         f.append(PolicyFinding("no_actionable_signals", "BLOCK", "actionable buy/sell signal language"))
     if promotion_hit(low) or wording.prohibited_hi(text):  # home lane A: negation-aware for proven risk disclosures (PENDING owner review)
         f.append(PolicyFinding("no_guaranteed_outcomes", "BLOCK", "guaranteed-outcome or regulated promotion"))

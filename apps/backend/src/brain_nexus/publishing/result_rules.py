@@ -187,6 +187,14 @@ def follows(visit: Visit, kind: str, at: datetime, via: str, job_id: Any) -> Ref
     return None
 
 
+def once(others: list[Mapping[str, Any]], kind: str, provider: str, account: str, practice: bool) -> Refusal | None:
+    """One visitor, one result, also when several pieces brought the same visit (TR05-04): the result counts for the piece it was reported
+    for. ``others``: what the visit has in other journeys. Practice, another website and what a person recorded are other figures."""
+    if kind == "conversion" and any((e["kind"], e["provider"], e["account_name"], e["synthetic"]) == ("conversion", provider, account, practice) for e in others):
+        return Refusal(409, "ALREADY_COUNTED", "this visit already has its result: it counts for the piece it was reported for, and the others helped")
+    return None
+
+
 def undone(visit: Visit, named: str | None, at: datetime, via: str, provider: str, account: str) -> Refusal | None:
     """A result is taken back once, by whoever reported it, by its name (its own key or its number here), and not before it happened."""
     result = visit.get("conversion")

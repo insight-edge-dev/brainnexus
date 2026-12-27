@@ -191,7 +191,7 @@ class MediaLibrary:
             content = asset_content.content_of(conn, tenant, brand, [sha]).get(sha)
             kind = media_status.of(conn, tenant, brand, [sha]).get(sha)
             made_by = asset_content.execution_of(conn, tenant, brand, sha, content)
-            places = [{"property_id": r[0], "name": r[1]} for r in conn.execute(text("SELECT property_id, coalesce(name, slug) FROM properties WHERE tenant_id=:t AND"
+            places = [{"property_id": r[0], "name": r[1], "kind": r[2]} for r in conn.execute(text("SELECT property_id, coalesce(name, slug), kind FROM properties WHERE tenant_id=:t AND"
                                                                                      " brand_id=:b AND status <> 'archived' ORDER BY 2, 1"), {"t": tenant, "b": brand})]
         known = {x["sha256"] for x in made_from}
         return {**self._item(a, used, deliverables._view(task) if task else None, content, kind), "made_by": made_by, "properties": places,

@@ -132,11 +132,46 @@ def _base(status: str, reason: str, now_ms: int) -> dict[str, Any]:
             "note": NOTE, "synthetic": True}
 
 
-def _query(path: Path) -> dict[str, list[dict[str, Any]]]:
-    conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
-    conn.row_factory = sqlite3.Row
+def _open(path: Path) -> sqlite3.Connection:
+    """Read only. A server mounts the folder read only; there SQLite cannot make its lock files. Then, and only while no
+    unfinished journal lies beside the file, the file itself is the whole state and is read as it is."""
+    uri = path.resolve().as_uri()
+    conn = sqlite3.connect(uri + "?mode=ro", uri=True, timeout=2)
     try:
-        conn.execute("PRAGMA query_only=ON")
+        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    except sqlite3.OperationalError:
+        conn.close()
+        if Path(f"{path}-wal").exists():
+            raise
+        conn = sqlite3.connect(uri + "?mode=ro&immutable=1", uri=True, timeout=2)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA query_only=ON")
+    return conn
+
+
+def read_last_challenge(path: str | None) -> tuple[bool, dict[str, Any] | None]:
+    """(could it be read, the newest weekly challenge). ``None``: this watchdog was never put to the test."""
+    if not path or not Path(path).is_file():
+        return False, None
+    try:
+        conn = _open(Path(path))
+        try:
+            r = conn.execute("SELECT at_ms, kind, payload FROM events WHERE kind IN ('challenge.passed', 'challenge.failed')"
+                             " ORDER BY seq DESC LIMIT 1").fetchone()
+        finally:
+            conn.close()
+        if r is None:
+            return True, None
+        steps = json.loads(r["payload"])["steps"]
+        return True, {"at": datetime.fromtimestamp(_ms(r["at_ms"], "challenge time") / 1000, tz=timezone.utc), "passed": r["kind"] == "challenge.passed",
+                      "failed_steps": [_id(s["step"], "step") for s in steps if s["ok"] is not True][:20]}
+    except (sqlite3.Error, ValueError, KeyError, TypeError):  # _Invalid is a ValueError
+        return False, None
+
+
+def _query(path: Path) -> dict[str, list[dict[str, Any]]]:
+    conn = _open(path)
+    try:
         q = {
             "services": "SELECT service_id, scope, cadence_s, grace_s, start_time_ms FROM services"
                         " ORDER BY service_id LIMIT ?",
@@ -267,4 +302,4 @@ def build_watchdog_router(svc: SandboxService) -> APIRouter:
     return r
 
 
-__all__ = ["build_watchdog_router", "read_watchdog_state", "WATCHDOG_ENV", "MAX_STATE_BYTES", "MAX_ROWS"]
+__all__ = ["build_watchdog_router", "read_last_challenge", "read_watchdog_state", "WATCHDOG_ENV", "MAX_STATE_BYTES", "MAX_ROWS"]

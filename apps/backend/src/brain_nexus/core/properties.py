@@ -1,6 +1,7 @@
 """The properties of a brand: set up as drafts, checked, activated by a second person (Mission 45, task T16; sandbox).
 
-A brand has one or more properties, each branded or generic (a page of its own without the brand's name). A property holds
+A brand has one or more properties, each branded, generic (a page of its own without the brand's name) or adjacent (a page about a subject
+next to the one of the brand; it names that subject and says openly who runs it). A property holds
 who it is, its languages and regions, where it may send people (``property_destinations``), through which exact account it may
 go out (``property_routes``), its goals, who approves, whose rights the material rests on, and a switch per function.
 
@@ -10,6 +11,8 @@ go out (``property_routes``), its goals, who approves, whose rights the material
   database refuses the same person too. What is missing is checked again at that moment.
 * A function that is off in an active property goes on again only after a review: one administrator asks, what it needs is
   checked, and a different administrator confirms the very version that was asked for (``decide_switches``). Off counts at once.
+* What a property says about who runs it is compared with the record (``core.affiliation``). A contradiction holds it. Words that cannot be
+  compared are read and confirmed by the administrator who activates; an active property does not change to such words without a pause.
 * A route works only with a verified permission of a connected account, and a second person confirms that permission.
 * Every change needs the version that was read (two people editing at once: the second one is told) and leaves an event.
 """
@@ -26,7 +29,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import access_grants, places
+from brain_nexus.core import access_grants, affiliation, places
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, require_client_admin, row, target_tenant
 from brain_nexus.core.places import FORMATS
@@ -327,6 +330,8 @@ class PropertyStore:
                     raise ClientError(409, "REGULATED_STAYS", "only a draft can lose the mark for regulated topics")
                 new["risk_class"] = "REGULATED" if body["regulated"] else "STANDARD"
             self._check_values(conn, tid, r["brand_id"], new, r)
+            if r["status"] == "active" and {"name", "kind", "identity"} & set(new):
+                self._says_the_truth(conn, tid, r, {**r, **new})
             if new:
                 back = r["status"] == "requested"
                 r = self._set(conn, r, p.actor_id, **new, **({"status": "draft", "requested_by": None, "requested_at": None}
@@ -588,6 +593,27 @@ class PropertyStore:
                 out.append({"key": f, "label": WORDS[f], "ok": bool(ok), "detail": "Ready." if ok else detail})
         return out
 
+    @staticmethod
+    def _affiliation(conn: Connection, tid: str, r: dict[str, Any]) -> affiliation.Finding:
+        """What the property says about who runs it, against the client, the brand and the people who have access to it."""
+        q = {"t": tid, "b": r["brand_id"]}
+        client = conn.execute(text("SELECT display_name, name FROM tenants WHERE tenant_id=:t"), q).one()
+        brands = conn.execute(text("SELECT brand_id, name FROM brands WHERE tenant_id=:t"), q).tuples().all()
+        team = conn.execute(text("SELECT actor_id, display_name FROM client_team_members WHERE tenant_id=:t AND display_name IS NOT NULL"), q).tuples().all()
+        here = {a for a, _ in team if access_grants.still_has_brand(conn, tid, a, r["brand_id"])}
+        return affiliation.judge(r["kind"], {"name": r["name"], **{k: r["identity"].get(k) for k in ("description", "niche", "disclosure")}}, affiliation.Recorded(
+            client=tuple(x for x in client if x), brand=tuple(n for b, n in brands if b == r["brand_id"] and n), other_brands=tuple(n for b, n in brands if b != r["brand_id"] and n),
+            people=tuple(n for a, n in team if a in here), people_without=tuple(n for a, n in team if a not in here)))
+
+    def _says_the_truth(self, conn: Connection, tid: str, old: dict[str, Any], new: dict[str, Any]) -> None:
+        """A property at work changes its words: not to a contradiction, and not to something nobody has confirmed."""
+        f = self._affiliation(conn, tid, new)
+        if f.state == "contradicts":
+            raise ClientError(409, "AFFILIATION_CONTRADICTS", f.detail, {"said": list(f.said)})
+        if f.state == "unknown" and f.said != self._affiliation(conn, tid, old).said:
+            raise ClientError(409, "AFFILIATION_UNCONFIRMED", f"{f.detail} Pause the property first: these words are confirmed when it is activated again.",
+                              {"said": list(f.said)})
+
     def _checks(self, conn: Connection, tid: str, r: dict[str, Any]) -> list[dict[str, Any]]:
         def item(key: str, label: str, ok: Any, detail: str) -> dict[str, Any]:
             return {"key": key, "label": label, "ok": bool(ok), "detail": "Ready." if ok else detail}
@@ -596,13 +622,16 @@ class PropertyStore:
         names = dict(conn.execute(text("SELECT actor_id, display_name FROM client_team_members WHERE tenant_id=:t AND actor_id = ANY(:a)"),
                                   {"t": tid, "a": lost}).tuples().all()) if lost else {}
         brand = conn.execute(text("SELECT status FROM brands WHERE brand_id=:b"), {"b": r["brand_id"]}).scalar()
-        idn, rights, goals = r["identity"], r["rights"], self._goal_gaps(conn, tid, r)
+        idn, rights, goals, runs = r["identity"], r["rights"], self._goal_gaps(conn, tid, r), self._affiliation(conn, tid, r)
         return [
             item("brand", "Brand", brand == "active", "The brand itself is not active."),
             item("identity", "Who it is", r["name"] and idn.get("description") and idn.get("audience"),
                  "Describe the property and who it is for."),
             *([item("disclosure", "Who runs it", idn.get("disclosure"),
-                    "A generic property says openly who runs it. Write that sentence.")] if r["kind"] == "generic" else []),
+                    f"{'A generic property' if r['kind'] == 'generic' else 'A page about a neighbouring subject'} says openly who runs it. Write that sentence.")]
+              if r["kind"] != "branded" else []),
+            *([item("affiliation", "What it says about who runs it", runs.state != "contradicts", runs.detail)] if runs.state != "nothing" else []),
+            *([item("subject", "Its own subject", idn.get("niche"), "Name the subject next to the one of the brand.")] if r["kind"] == "adjacent" else []),
             item("languages", "Languages and regions", r["languages"] and r["regions"], "Choose at least one language and one region."),
             item("goals", "Goals", r["goals"] and not goals, " ".join(goals) or "Set at least one goal with a number."),
             item("approvers", "Approvers", r["approvers"] and not lost,
@@ -632,7 +661,8 @@ class PropertyStore:
                                   "result": "Stays off." if not want else bad.get(f) or (
                                       "Would be open for work." if not bad else "Waits for the open points above.")})
             return {"property_id": pid, "version": r["version"], "status": r["status"], "ready": not bad, "checks": checks,
-                    "functions": functions, "routes": routes, "client_active": client == "active", "changed_anything": False}
+                    "functions": functions, "routes": routes, "client_active": client == "active", "changed_anything": False,
+                    "to_confirm": runs.detail if (runs := self._affiliation(conn, tid, r)).state == "unknown" else None}
 
     # ---- activation --------------------------------------------------------------------------------------------------
     def move(self, p: Principal, tenant_id: str | None, pid: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -655,6 +685,11 @@ class PropertyStore:
                 missing = [c for c in self._checks(conn, tid, r) if not c["ok"]]
                 if missing:
                     raise ClientError(409, "NOT_READY", missing[0]["detail"], {"checks": missing})
+            read: dict[str, Any] = {}
+            if step == "activate" and (runs := self._affiliation(conn, tid, r)).state == "unknown":
+                if not body.get("confirms_who_runs_it"):
+                    raise ClientError(409, "AFFILIATION_UNCONFIRMED", f"{runs.detail} Read it and confirm that it is true.", {"said": list(runs.said)})
+                read = {"confirmed_who_runs_it": list(runs.said)}
             new: dict[str, Any] = {
                 "request": {"status": "requested", "requested_by": p.actor_id, "activated_by": None, "activated_at": None},
                 "activate": {"status": "active", "activated_by": p.actor_id},
@@ -668,7 +703,7 @@ class PropertyStore:
                 conn.execute(text("UPDATE property_routes SET mode='off', updated_by=:a, updated_at=now(), version=version+1"
                                   " WHERE property_id=:p AND mode <> 'off'"), {"a": p.actor_id, "p": pid})
             self._record(conn, p, tid, r, {"request": "activation_requested", "activate": "activated", "return": "returned",
-                                           "pause": "paused", "archive": "archived"}[step], {"reason": body["reason"]})
+                                           "pause": "paused", "archive": "archived"}[step], {"reason": body["reason"], **read})
             return self._view(conn, p, tid, pid)
 
     def places(self, p: Principal, tenant_id: str | None, brand_id: str | None = None) -> dict[str, Any]:

@@ -14,6 +14,7 @@ import { passportApi } from "../../lib/passport-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ChooseClient, ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
 import { SectionGate } from "../m41/common";
+import { AppName } from "../shell/Look";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 
 const ITEM: Record<CorrectionItem["state"], { label: string; badge: string }> = {
@@ -68,7 +69,7 @@ function ItemDialog({ c, x, needed, onClose, onDone }: { c: CorrectionOut; x: Co
         <div className="field">
           <label htmlFor={id}>When did you see it on the platform?</label>
           <input id={id} className="input" type="datetime-local" value={seen} onChange={(e) => setSeen(e.target.value)} data-testid="correction-seen-at" />
-          <span className="field-hint">Brain Nexus cannot take anything down. Do it on the platform first, then look at the public page.</span>
+          <span className="field-hint"><AppName /> cannot take anything down. Do it on the platform first, then look at the public page.</span>
           <label htmlFor={`${id}-e`}>Where is the proof kept?</label>
           <input id={`${id}-e`} className="input" maxLength={500} value={proof} onChange={(e) => setProof(e.target.value)} placeholder="Name of the screenshot, or a link" data-testid="correction-evidence" />
         </div>

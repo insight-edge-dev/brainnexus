@@ -23,6 +23,7 @@ import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { InsightsPanel, QuarantinePanel, SourceHealthPanel } from "../m43/KnowledgeOps";
 import { BrandGrantsPanel, ClientIntelPanel, ClientSharedPanel } from "./ClientKnowledgePanels";
+import { AppName } from "../shell/Look";
 import { KnowledgeSourcesPanel } from "./KnowledgeSources";
 import { MeaningPanel, SearchModeLine } from "./SearchByMeaning";
 import { LabelLine, LdHeader, LdStatus, LevelBadge, NoBrandInScope, ScopeNote, SyntheticMark, ToneBadge } from "./common";
@@ -43,7 +44,7 @@ function Header() {
     <LdHeader
       area="client"
       title="Knowledge levels"
-      subtitle="What Brain Nexus may know about this brand and its subjects, level by level, and what it would use for a given question."
+      subtitle={<>What <AppName /> may know about this brand and its subjects, level by level, and what it would use for a given question.</>}
     />
   );
 }

@@ -87,6 +87,9 @@ export const FUNCTIONS: { key: keyof PropertyOut["switches"]; label: string; wha
   { key: "website", label: "Website", what: "Prepares articles for the website." },
   { key: "cta", label: "Calls to action", what: "Sends people to an approved address." },
 ];
+export const KIND_WORDS: Record<PropertyOut["kind"], string> = {
+  branded: "branded", generic: "generic, without the brand's name", adjacent: "about a subject next to the brand's",
+};
 export const PRESENCE: Record<PropertyOut["presence"], string> = {
   website: "It has a website",
   social_only: "Only social channels",
@@ -188,7 +191,7 @@ export function readable(text: string, background: string): number {
 
 /** The steps of one property, in order, and which open points belong to which step. */
 export const STEPS = [
-  { key: "identity", label: "Who it is", checks: ["brand", "identity", "disclosure"] },
+  { key: "identity", label: "Who it is", checks: ["brand", "identity", "disclosure", "affiliation", "subject"] },
   { key: "places", label: "Languages and regions", checks: ["languages"] },
   { key: "destinations", label: "Addresses", checks: ["website", "cta"] },
   { key: "goals", label: "Goals and rights", checks: ["goals", "rights"] },

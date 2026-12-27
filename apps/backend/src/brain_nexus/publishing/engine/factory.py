@@ -17,7 +17,9 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass
 
+from brain_nexus.config.environment import canonical_env
 from brain_nexus.config.settings import Settings
+from brain_nexus.core.connector_records import asker
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.engine.registry import AdapterRegistry
 from brain_nexus.publishing.engine.service import PublishingEngine, analytics_ingestion_hook
@@ -34,18 +36,21 @@ from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
 from brain_nexus.publishing.whatsapp.mock_transport import MockGatewayTransport
 from brain_nexus.publishing.whatsapp.store import WhatsAppGatewayStore
 from brain_nexus.publishing.whatsapp.transport import GatewayTransport, RealGatewayTransport
+from brain_nexus.publishing.website.adapter import WebsiteAdapter
+from brain_nexus.publishing.website.contract import WebsiteBuilder
 
 _MOCK: MockGoogleTransport | None = None
 _WA_MOCK: MockGatewayTransport | None = None
 _LOCK = threading.Lock()
 
 
-def default_transport(cfg: YouTubeConfig) -> GoogleTransport:
+def default_transport(cfg: YouTubeConfig, db: Database | None = None) -> GoogleTransport:
+    """``db``: where the approved record of the connector stands (Mission 46, T07); without it no real way sends anything."""
     global _MOCK
     if real_transport_allowed(cfg.real_transport_flag)[0]:  # pragma: no cover - never true in the sandbox
-        return RealGoogleTransport(cfg.real_transport_flag)
+        return RealGoogleTransport(cfg.real_transport_flag, record=asker(db) if db else None)
     if connect_allowed(cfg.connect_flag)[0]:  # Mission 45 (PROPOSED): a server that may connect channels, and only that
-        return ConnectOnlyTransport(cfg.connect_flag)
+        return ConnectOnlyTransport(cfg.connect_flag, record=asker(db) if db else None)
     with _LOCK:
         if _MOCK is None:
             _MOCK = MockGoogleTransport()
@@ -77,9 +82,10 @@ class PublishingServices:
 def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | None = None,
                    transport: GoogleTransport | None = None, assets: AssetSource | None = None,
                    whatsapp_config: wa_config.WhatsAppGatewayConfig | None = None,
-                   whatsapp_transport: GatewayTransport | None = None) -> PublishingServices:
+                   whatsapp_transport: GatewayTransport | None = None, website: WebsiteBuilder | None = None) -> PublishingServices:
+    """``website``: a stand-in of the website builder (G46-09). Nobody passes one in the running application: the website stays off."""
     cfg = config or load_youtube_config()
-    tr = transport or default_transport(cfg)
+    tr = transport or default_transport(cfg, db)
     conns = YouTubeConnectionStore(db, settings, cfg, tr)
     src = assets or StoreAssetSource(db)  # Mission 41 lane B: Cloudinary reads check the activation records
     yt = YouTubeAdapter(db, conns, src)
@@ -90,6 +96,10 @@ def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | 
     reg = AdapterRegistry()
     reg.register("youtube", lambda: yt)
     reg.register("whatsapp", lambda: wa)  # Mission 39 lane WA: manual work order default + experimental gateway
+    if website is not None:
+        if canonical_env(settings.env) in ("staging", "production"):
+            raise ValueError("the stand-in of the website is never used on a server")
+        reg.register_stand_in("website", WebsiteAdapter(db, website))
     engine = PublishingEngine(db, settings, reg, hooks=[analytics_ingestion_hook])
     return PublishingServices(engine, conns, YouTubeAnalytics(conns), yt, cfg, wa_store, wa,
                               ManualRelease(engine, wa))

@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import Connection, text
 
 from brain_nexus.core.contracts import PublishMode, PublishRequest
+from brain_nexus.publishing import urgent
 
 DAY_FULL = "DAILY_LIMIT_REACHED"
 TOO_SOON = "SHORTEST_GAP_NOT_REACHED"
@@ -29,6 +30,7 @@ SENTENCE = {NO_LIMIT: "nobody has set how much may go out on this channel, so no
             AUDIENCE: "nobody has said lately that the audience of this channel is not tired of posts, so nothing goes out there by itself",
             DAY_FULL: "the day limit of this format on the channel is reached; it can go on another day",
             TOO_SOON: "the last post on this channel is too recent; the shortest gap set in the calendar is not over yet",
+            urgent.FIRST: "an urgent post of this channel is approved and goes first; this one can go after it",
             QUIET: "the channel has its quiet hours now; it can go when they are over"}
 
 
@@ -177,10 +179,22 @@ def unknown(conn: Connection, req: PublishRequest) -> str | None:
     return None if not gone else AUDIENCE if gone == ["AUDIENCE"] else NO_LIMIT
 
 
+def behind(conn: Connection, req: PublishRequest) -> bool:
+    """An urgent post of the channel goes first (C097). One that waits only for the end of the quiet hours or of the gap still counts."""
+    s, r = req.route.scope, req.route
+    if _placed(conn, req):
+        return False
+    got = posting_times(conn, s.tenant_id, s.brand_id or "", r.account_id, r.platform, req.approval_id)
+    return urgent.first(conn, s.tenant_id, r.account_id, req.approval_id, req.mode is PublishMode.sandbox,
+                        int((got or {}).get("min_gap_minutes") or 0), (QUIET, TOO_SOON))
+
+
 def not_now(conn: Connection, req: PublishRequest) -> str | None:
     """Why this send has to wait, or ``None``. Always in this order, so that two sends never wait for each other."""
     if quiet(conn, req):
         return QUIET
+    if behind(conn, req):
+        return urgent.FIRST
     return DAY_FULL if day_full(conn, req) else TOO_SOON if too_soon(conn, req) else None
 
 
