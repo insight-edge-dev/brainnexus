@@ -11,6 +11,7 @@ import { ActionError, ActionStatus, useAction } from "../../m37/common";
 import { LoadingState, Notice } from "../../ui/primitives";
 import { RequestTable, Rules } from "./DataRequests";
 import { InterfaceKeysCard } from "./InterfaceKeys";
+import { MessagesCard } from "./Messages";
 import { AskDialog, Card, CommercialPage, DataTable, REASON } from "./kit";
 
 function save(blob: Blob, name: string): void {
@@ -34,7 +35,7 @@ export function MyDataView({ mode }: { mode: ApiMode }) {
         return (
           <>
             {r.on_hold ? <Notice tone="warn">Your data is under a legal hold. It cannot be deleted for now.</Notice> : null}
-            <Card title="Take your data along" note="One file with your brands, texts, plans, settings and decisions. Keys and secrets are never in it." testId="export">
+            <Card title="Take your data along" note="One file with your brands, texts, plans, settings and decisions. Keys and secrets are never in it. Every file is named with the state of its licence; material of somebody else without a cleared licence is named, but not handed out." testId="export">
               <div className="card-body stack">
                 <label className="check-row">
                   <input type="checkbox" checked={files} disabled={a.busy} data-testid="export-files" onChange={(e) => setFiles(e.target.checked)} /> Also the pictures, sounds and films (larger, takes longer)
@@ -102,6 +103,7 @@ export function MyDataView({ mode }: { mode: ApiMode }) {
               <Rules rules={r.rules} notReached={r.not_reached} />
             </Card>
             <InterfaceKeysCard mode={mode} />
+            <MessagesCard mode={mode} />
             <Access mode={mode} />
             {asking ? (
               <AskDialog title="Ask for the deletion of your data?" confirmLabel="Ask for the deletion" tone="danger" testId="ask-deletion" onClose={() => setAsking(false)} asks={[REASON]} onSubmit={async (v) => put(await myPlanApi.askDeletion(v.reason.trim()))}>

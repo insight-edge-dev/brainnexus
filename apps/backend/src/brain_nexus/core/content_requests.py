@@ -216,6 +216,33 @@ class ContentRequests:
                 rid = new
         return new is not None, self.view(p, str(rid))
 
+    def submit_from_system(self, tid: str, brand: str, *, system: str, prefix: str, idem: str, most_open: int, topic: str, details: str | None, fmt: str,
+                           wanted_by: date | None, language: str | None) -> tuple[bool, str]:
+        """The wish of another system of the client (its key was checked before; core/commercial/client_interface.py). It waits for an editor
+        like any other wish. ``prefix`` belongs to one key: its wishes are counted, found and repeated only there."""
+        if wanted_by is not None and wanted_by < datetime.now(timezone.utc).date():
+            raise ContentError(422, "VALIDATION_FAILED", "wanted_by is in the past")
+        by = f"{system[:150]} (another system)"
+        sha = hashlib.sha256(json.dumps([prefix, brand, topic, details, fmt, str(wanted_by), language], ensure_ascii=False).encode()).hexdigest()
+        with self.db.scoped(tid) as conn:
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"content-wish:{tid}:{prefix}"})
+            self.center._names(conn, tid, brand)
+            old = conn.execute(text("SELECT request_id, request_sha256 FROM client_content_requests WHERE tenant_id = :t AND idempotency_key = :k"),
+                               {"t": tid, "k": prefix + idem}).first()
+            if old is not None:
+                if old.request_sha256 != sha:
+                    raise ContentError(409, "IDEMPOTENCY_CONFLICT", "this key was used for another content request")
+                return False, str(old.request_id)
+            if conn.execute(text("SELECT count(*) FROM client_content_requests WHERE tenant_id = :t AND state = 'SUBMITTED' AND starts_with(idempotency_key, :p)"),
+                            {"t": tid, "p": prefix}).scalar_one() >= most_open:
+                raise ContentError(409, "TOO_MANY_OPEN", f"{most_open} wishes of this system wait for an answer already")
+            rid = uuid.uuid4()
+            conn.execute(text(
+                "INSERT INTO client_content_requests (request_id, tenant_id, brand_id, topic, details, format, wanted_by, language, requested_by, requested_human,"
+                " idempotency_key, request_sha256) VALUES (:r, :t, :b, :topic, :details, :f, :w, :lang, :by, false, :k, :sha)"),
+                {"r": rid, "t": tid, "b": brand, "topic": topic, "details": details, "f": fmt, "w": wanted_by, "lang": language, "by": by, "k": prefix + idem, "sha": sha})
+        return True, str(rid)
+
     # ---- answer ------------------------------------------------------------------------------------------------
     def _started(self, conn: Any, tid: str, request_id: Any) -> tuple[str, str] | None:
         """The run a request already started, also when recording it on the request was interrupted."""

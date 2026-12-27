@@ -77,12 +77,12 @@ def test_a_worker_registers_its_outputs_with_their_roles(monkeypatch):
     fin = SimpleNamespace(**{f: None for f in FinalizeInput.__dataclass_fields__})
     fin.tenant_id, fin.brand_id, fin.state, fin.outputs = "t", "b", "SUCCEEDED", ["a" * 64]
     fin.output = {"result": {"assets": [{"asset_sha256": "a" * 64, "role": "video"}]}, "reused": False}
-    monkeypatch.setattr(mj, "MediaJobStore", lambda db: SimpleNamespace(finalize=lambda *a, **k: {"created_by": "me"}))
+    monkeypatch.setattr(mj, "MediaJobStore", lambda db: SimpleNamespace(finalize=lambda *a, **k: {"created_by": "me", "correlation_id": "run-1"}))
     monkeypatch.setattr(mj, "job_store", lambda **k: SimpleNamespace(
         head=lambda *a: SimpleNamespace(provenance=SimpleNamespace(synthetic=True))))
     monkeypatch.setattr(mj, "register_outputs", lambda *a, **k: got.update(k) or 1)
     MediaJobCore(None).core_media_job_finalize(fin)
-    assert got["roles"] == {"a" * 64: "video"}
+    assert got["roles"] == {"a" * 64: "video"} and got["run"] == "run-1"
 
 
 # ---- error code ----------------------------------------------------------------------------------------------------------
