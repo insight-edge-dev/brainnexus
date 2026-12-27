@@ -45,7 +45,7 @@ export function ContextPassports({ mode, tenantId, brandId, executionId }: { mod
 function Card({ p }: { p: Passport }) {
   const used = p.entries.filter((e) => e.use !== "found");
   const changed = [...used, ...p.own].filter((e) => e.now !== "in_use").length;
-  const nothing = used.length + p.own.length + p.market.length + p.learning.length + p.results.length === 0;
+  const nothing = used.length + p.own.length + p.market.length + p.learning.length + p.results.length + (p.plans ?? []).length === 0;
   return (
     <details className="card" data-testid="passport" data-role={p.role_id} data-entries={used.length}>
       <summary className="card-head" style={{ cursor: "pointer" }}>
@@ -154,6 +154,22 @@ function Card({ p }: { p: Passport }) {
             <>
               <dt>Measured results</dt>
               <dd>{p.results.map((r) => r.topic).join(", ")}</dd>
+            </>
+          ) : null}
+          {(p.plans ?? []).length ? (
+            <>
+              <dt>Calendar and search words</dt>
+              <dd data-testid="passport-plans">
+                {(p.plans ?? []).map((x) => (
+                  <div key={x.ref}>
+                    {x.says}
+                    {x.use === "found" ? " (known, not used for this task)" : ""}
+                    <div className="cell-sub">
+                      Source: {x.source}. Approved by {x.approved_by}.
+                    </div>
+                  </div>
+                ))}
+              </dd>
             </>
           ) : null}
           <dt>Allowed by</dt>

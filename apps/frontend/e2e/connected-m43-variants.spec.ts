@@ -58,10 +58,10 @@ test("the choices are exactly the results each request accepts", async ({ page }
     expect((await offered(id)).sort(), schema).toEqual(accepted(schema).sort());
   }
   await page.goto("/evidence");
-  await expect(page.getByTestId("w04-variant").locator("option")).toHaveText(["Standard", "Whatsapp channel performance"]);
+  await expect(page.getByTestId("w04-variant").locator("option")).toHaveText(["Standard", "WhatsApp channel performance"]);
   const w04 = await offered("w04-variant");
   await page.getByTestId("evidence-channel").selectOption(`${BRAND}-youtube-1`);
-  await expect(page.getByTestId("w04-variant").locator("option")).toHaveText(["Standard", "Youtube search diagnostics"]);
+  await expect(page.getByTestId("w04-variant").locator("option")).toHaveText(["Standard", "YouTube search diagnostics"]);
   expect([...w04, ...(await offered("w04-variant"))].sort()).toEqual(accepted("ManualEvidenceCreate").sort());
 });
 
@@ -93,7 +93,7 @@ test("evidence: a YouTube result opens on a YouTube channel, is reviewed by name
   await expect(page.getByTestId("w04-variant")).toHaveValue("youtube_search_diagnostics");
   await page.getByTestId("evidence-source").fill("Studio reach screen, read by the owner");
   await page.getByTestId("evidence-review").click();
-  await expect(page.getByTestId("evidence-review-summary")).toContainText("Youtube search diagnostics");
+  await expect(page.getByTestId("evidence-review-summary")).toContainText("YouTube search diagnostics");
   await page.getByRole("button", { name: "File manual evidence" }).click();
   await shown(page, "youtube_search_diagnostics");
   const [c] = log.calls.filter((x) => x.method === "POST");

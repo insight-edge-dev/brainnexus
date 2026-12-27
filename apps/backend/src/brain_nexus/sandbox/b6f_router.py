@@ -13,7 +13,8 @@
 
 ``POST <prefix>/runs`` (202, Idempotency-Key required) starts one run; ``GET <prefix>/runs`` lists the brand's runs.
 Each run ends PENDING an independent named human in Approvals (never the requester) or HELD. Client principals are
-refused on every endpoint. Nothing is applied, billed, minted, deployed, released or published.
+refused on every endpoint. Nothing is applied, billed, minted, deployed, released or published, except that the approval of a
+W33 run read ``from_records`` may put a cheaper engine into force for its brand (``core.engine_change``).
 """
 
 # no "from __future__ import annotations": FastAPI must see the per-workflow body model object
@@ -38,7 +39,7 @@ from brain_nexus.agents.central_brain.b6f_params import (
     W34Input,
     W25Input,
 )
-from brain_nexus.core import monitoring_records
+from brain_nexus.core import engine_change, monitoring_records
 from brain_nexus.core.authz import Principal
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -107,7 +108,8 @@ class B6FRunResult(BaseModel):
     gates_pending: list[str] = []
     created_at: str | None = None
     acceptance_evidence: Literal[False] = False
-    applied: Literal[False] = False
+    applied: bool = Field(default=False, description="true only for a cheaper engine that an approval put into force (Mission 45)")
+    engine_change: str | None = Field(default=None, description="what the approval of this run changes, in one sentence")
     published: Literal[False] = False
     from_records: bool = False
     synthetic: Literal[True] = True
@@ -133,7 +135,7 @@ def run_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, 
             "approval_level": res.get("approval_level"), "payload": res.get("payload"), "steps": steps,
             "holds": list(res.get("holds") or []), "gates_pending": list(res.get("gates_pending") or []),
             "created_at": view.get("created_at"), "acceptance_evidence": False, "applied": False,
-            "published": False, "from_records": bool((((view.get("objective") or {}).get("b6f") or {}).get("w33") or {}).get("from_records")),
+            "engine_change": (res.get("engine_change") or {}).get("text"), "published": False, "from_records": bool((((view.get("objective") or {}).get("b6f") or {}).get("w33") or {}).get("from_records")),
             "synthetic": True}
 
 
@@ -203,6 +205,11 @@ def _build(svc: SandboxService, prefix: str, workflow: str, body_model: Any) -> 
         for x in rows:
             v = svc.brain.view(x, include_events=False)
             items.append(run_summary(v, dec.get(v["approval_id"] or "")))
+        if any(x["engine_change"] and x["approval_decision"] == "GO" for x in items):
+            with svc.db.scoped(p.scope.tenant_id, b) as conn:
+                done = {x["execution_id"] for x in engine_change.history(conn, p.scope.tenant_id, b) if x["applied"]}
+            for x in items:
+                x["applied"] = x["execution_id"] in done
         return {"items": items, "next_cursor": None, "synthetic": True}
 
     return r

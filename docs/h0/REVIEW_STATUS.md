@@ -7,7 +7,7 @@
 | TASK_ALLOCATION.csv, TEAM_ALLOCATION.csv | AI agent | L00 + L06 | NOT REVIEWED / UNSIGNED |
 | ARCHITECTURE_ASSESSMENT.md + ADR drafts | AI agent | L00 + reviewer | NOT REVIEWED |
 | CAPACITY / CRITICAL_PATH | AI agent | L00 + release lead | NOT REVIEWED (inputs pending) |
-| H0_READINESS_MATRIX.md + intake/H0_INTAKE_DRAFT.json + PREFLIGHT_*.json (2026-12-18) | AI agent | L00 + L06 | NOT REVIEWED / UNSIGNED |
+| H0_READINESS_MATRIX.md + H0_INTAKE_DRAFT.json + PREFLIGHT_*.json (2026-12-18, kept privately) | AI agent | L00 + L06 | NOT REVIEWED / UNSIGNED |
 | evidence/sandbox_tasks, evidence/verification_20261218, evidence/release_integrity (AI-run, synthetic) | AI agent | L06 + distinct human | NOT REVIEWED (not gate evidence) |
 | H0_CLIENT_READINESS_REPORT.md | AI agent | owner before sending | NOT REVIEWED |
 

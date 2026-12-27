@@ -7,6 +7,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { humanize, shortId } from "../../lib/format";
+import { withoutCodes } from "../../lib/plain-text";
 import { Icon, type IconName } from "./Icon";
 
 export type Kind = "PROPOSAL" | "SYNTHETIC" | "PENDING_APPROVAL" | "HELD" | "EXECUTABLE" | "NOT_ACTIVE";
@@ -68,14 +69,10 @@ export function ExecutionSteps({ steps, roleNames, testId = "execution-steps" }:
               <Icon name={t.icon} size={14} />
             </span>
             <div>
-              <div className="step-name">
-                {s.role_id}
-                {roleNames?.[s.role_id] ? ` · ${roleNames[s.role_id]}` : ""} / {s.capability_id || "no capability"}
+              <div className="step-name" data-role={s.role_id} data-capability={s.capability_id}>
+                {roleNames?.[s.role_id] ?? (/^[a-z]+(_[a-z]+)+$/.test(s.step_id) ? humanize(s.step_id) : `Step ${i + 1}`)}
               </div>
-              <div className="step-meta">
-                Step {s.step_id || i + 1}
-                {s.attempt ? ` · attempt ${s.attempt}` : ""}
-              </div>
+              {s.attempt ? <div className="step-meta">attempt {s.attempt}</div> : null}
             </div>
             <span className="step-meta">{s.status === "NOT_RUN" ? "not reached" : humanize(s.status)}</span>
           </li>
@@ -121,7 +118,7 @@ export function ItemList({ items, none, testId }: { items: ReactNode[]; none: st
   return (
     <ul className="stack" style={{ margin: 0, paddingLeft: "1.1rem" }} data-testid={testId}>
       {items.map((x, i) => (
-        <li key={i}>{x}</li>
+        <li key={i}>{typeof x === "string" ? withoutCodes(x) : x}</li>
       ))}
     </ul>
   );
@@ -177,7 +174,7 @@ export function RunCard({
         <div>
           <h2>{title}</h2>
           <p>
-            {run.spec_workflow_id ?? "workflow"} run <code title={run.execution_id}>{shortId(run.execution_id)}</code> · status {humanize(run.status)}
+            Run <code title={run.execution_id}>{shortId(run.execution_id)}</code> · status {humanize(run.status)}
             {run.created_at ? (
               <>
                 {" "}· recorded <time dateTime={run.created_at}>{run.created_at.replace("T", " ").slice(0, 16)} UTC</time>
@@ -196,7 +193,7 @@ export function RunCard({
           <div className="notice warn" data-testid="run-stop-reason">
             <Icon name="alert" size={16} />
             <div>
-              Stopped{run.failure_code ? ` (${humanize(run.failure_code)})` : ""}: {run.failure_message ?? "no reason recorded"}. Nothing after this point ran.
+              Stopped{run.failure_code ? ` (${humanize(run.failure_code)})` : ""}: {run.failure_message ? withoutCodes(run.failure_message) : "no reason recorded"}. Nothing after this point ran.
             </div>
           </div>
         ) : null}

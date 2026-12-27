@@ -182,7 +182,7 @@ def test_c101_routes_only_for_its_format_and_full_plan_holds(reg):
 
 def test_new_pairs_are_mapped_tested_and_counts(reg):
     c = reg.counts()
-    assert c["executable_capabilities"] == c["implemented_capabilities"] == 141  # 135 + C019 + C101 (B9 lane 2) + 4 (fm-1)
+    assert c["executable_capabilities"] == c["implemented_capabilities"] == 142  # +1: A39 C128 (M45); 135 + C019 + C101 (B9 lane 2) + 4 (fm-1)
     assert c["executable"] == 64  # fm-1: A07 A30 A31 via supporting proposals; A32 still has no reachable step
     for role, cap, wf in (("A16", "C019", "W11"), ("A33", "C101", "W15")):
         impl = reg.implementation(role, cap, wf)

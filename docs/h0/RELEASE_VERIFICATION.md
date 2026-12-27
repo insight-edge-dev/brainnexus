@@ -2,7 +2,7 @@
 
 Executed by: AI coding agent (Claude Code), 2026-12-17, host described in `ENVIRONMENT_INVENTORY.json`.
 **This is not independent human verification.** L06 + a distinct reviewer must re-run or witness it.
-Raw logs: `evidence/` (`COMMAND_LEDGER.txt`, `01_*.log`–`03_*.log`, `replay_windows/*`).
+Raw logs: `evidence/` (`COMMAND_LEDGER.txt`, `01_*.log`, `02_*.log`; `03_*.log` and `replay_windows/` are kept privately, see `docs/spec_analysis/README.md`).
 
 ## 1. Archive integrity
 
@@ -34,7 +34,7 @@ Interpreter: isolated venv `.venv-reference` (Python 3.15.3 + `jsonschema==4.26.
 
 ## 3. Per-stage replay (NON-OFFICIAL, Windows)
 
-Because #3 aborts at its first stage on Windows, `tools/h0/replay_rc4_stages.py` re-ran every stage of `run_candidate_rc4.sh` independently (same order/args; `;` PYTHONPATH separator; continue on failure). Summary: `evidence/replay_windows/replay_summary.json`.
+Because #3 aborts at its first stage on Windows, `tools/h0/replay_rc4_stages.py` re-ran every stage of `run_candidate_rc4.sh` independently (same order/args; `;` PYTHONPATH separator; continue on failure). Summary: `replay_summary.json` (logs of the reference's programs are kept privately, see `docs/spec_analysis/README.md`).
 
 | Check class | Executed | Passed | Errors | Cause of errors |
 |---|---:|---:|---:|---|
@@ -70,7 +70,7 @@ Run 3 detail (fresh dir `~/rc4-verify-20261217T092125Z`, never reused):
 | 4 | `python RC4_CORRECTIVE_OVERLAY/prepare_candidate_rc4.py --verify-only <abs>/rc4-candidate` | 09:22:18 | 0 |
 | 5 | `python verify_release.py verify-directory .` (post-run, frozen tree unchanged) | 09:22:18 | 0 |
 
-Check tally from `evidence/linux/03_run_candidate.log` (counted, not inferred): Python unittest 733 tests in 15 runs, 15× `OK`, 0× `FAILED` (705 inherited/corrective + 13 independent + 15 integrity mutations); node portal 22 + 10 = 32 pass, 0 fail; guarded demo 66 pass, 0 fail; UI probes 2 PASS; pricing parity "101 cross-language canonical full estimates match"; `verify_tree.py`: "PASS exact requirement tree" with all 13 registry counts. **Total 934/934 passed. Matches RC4_CLOSEOUT 934/934.**
+Check tally from the private `evidence/linux/03_run_candidate.log` (counted, not inferred): Python unittest 733 tests in 15 runs, 15× `OK`, 0× `FAILED` (705 inherited/corrective + 13 independent + 15 integrity mutations); node portal 22 + 10 = 32 pass, 0 fail; guarded demo 66 pass, 0 fail; UI probes 2 PASS; pricing parity "101 cross-language canonical full estimates match"; `verify_tree.py`: "PASS exact requirement tree" with all 13 registry counts. **Total 934/934 passed. Matches RC4_CLOSEOUT 934/934.**
 
 Linux vs Windows replay: the 6 WinError 32, 2 WinError 1314 errors and the `verify_tree` path-separator mismatch do not occur on Linux — confirmed host-specific.
 

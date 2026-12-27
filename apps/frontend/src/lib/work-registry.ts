@@ -1,7 +1,8 @@
 /** Mission 45: workflows, agents, abilities and tools as they really are (GET work-registry). */
-import type { EngineResults, WorkAbility, WorkAgent, WorkFlow, WorkRegistry } from "../contracts/generated";
+import type { B6FRunResult, EngineBackIn, EngineResults, ResourceUse, WorkAbility, WorkAgent, WorkFlow, WorkRegistry } from "../contracts/generated";
 import type { Tone } from "./intelligence-use";
-import { sandboxGet } from "./sandbox-client";
+import { ldKey } from "./category-intel";
+import { sandboxGet, sandboxPost } from "./sandbox-client";
 
 export const workRegistry = (brand: string, tenant?: string | null) => sandboxGet<WorkRegistry>(`work-registry?${new URLSearchParams({ brand_id: brand, ...(tenant ? { tenant_id: tenant } : {}) })}`);
 
@@ -23,3 +24,13 @@ export function names(ids: string[], items: { id: string; name: string }[]): str
 
 export const engineResults = (brand: string, tenant?: string | null) => sandboxGet<EngineResults>(`work-registry/engines?${new URLSearchParams({ brand_id: brand, ...(tenant ? { tenant_id: tenant } : {}) })}`);
 export const WORK_OF_ENGINE: Record<string, string> = { text: "Text", structured: "Text", reasoning: "Text", embedding: "Search by meaning", image: "Picture", speech: "Voice", video: "Video" };
+
+export type Hours = 24 | 168 | 720;
+export const resourceUse = (brand: string, hours: Hours, tenant?: string | null) => sandboxGet<ResourceUse>(`work-registry/resources?${new URLSearchParams({ brand_id: brand, hours: String(hours), ...(tenant ? { tenant_id: tenant } : {}) })}`);
+/** Nothing measured is said, never shown as zero. */
+export const processorText = (ms: number | null | undefined) => (ms == null ? "not measured" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+export const memoryText = (mb: number | null | undefined) => (mb == null ? "not measured" : mb < 1024 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1)} GB`);
+
+/** The monitoring run reads the stored orders itself and puts the cheaper engine forward; another person decides. */
+export const askForEngine = (brand: string) => sandboxPost<B6FRunResult>("monitoring/runs", { brand_id: brand, from_records: true }, ldKey("engine"));
+export const engineBack = (b: EngineBackIn) => sandboxPost<EngineResults>("work-registry/engines/back", b, ldKey("engine-back"));

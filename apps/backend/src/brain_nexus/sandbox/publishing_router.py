@@ -16,7 +16,8 @@
 | POST | ``/youtube/jobs/from-approval`` (Idempotency-Key 8-200) | signed-in ``publisher``: job from an approved piece |
 | GET | ``/youtube/jobs/{job_id}/package`` · ``/package/download`` | internal: words, files, settings, instructions |
 | … | ``/youtube/jobs/{job_id}/release`` · ``/youtube/releases/{release_id}/…`` | release by hand (``release_routes``; closed by default) |
-| GET | ``/youtube/readiness`` · ``/youtube/quota`` · ``/youtube/connections`` | internal |
+| GET | ``/youtube/readiness`` · ``/youtube/quota`` | platform administrator |
+| GET | ``/youtube/connections`` | internal |
 | POST | ``/youtube/accounts/{account_id}/oauth/start`` | human ``tenant_admin`` / ``publisher`` |
 | POST | ``/youtube/oauth/callback`` | the same human that started the flow |
 | POST | ``/youtube/oauth/mock-consent`` | the starting human; mock transport only |
@@ -62,7 +63,7 @@ from brain_nexus.publishing.youtube import package as yt_package
 from brain_nexus.publishing.youtube.connections import YouTubeError
 from brain_nexus.publishing.youtube.performance import PiecePerformance
 from brain_nexus.sandbox.release_routes import release_routes, zipped
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import SandboxError, SandboxService, platform_only
 
 
 class _M(BaseModel):
@@ -827,14 +828,14 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     # ---- youtube ---------------------------------------------------------------------------------------------
     @yt.get("/readiness", response_model=YouTubeReadinessView)
     def readiness(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        svc.principal(authorization)
+        platform_only(svc.principal(authorization), "the Google project of the platform is managed by the platform team")
         s = S(request)
         return s.config.readiness() | {"transport": s.youtube.transport.name}
 
     @yt.get("/quota", response_model=YouTubeQuotaView)
     def quota_view(request: Request, day: date | None = None,
                    authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = platform_only(svc.principal(authorization), "the Google project of the platform is managed by the platform team")
         s = S(request)
         d = day.isoformat() if day else quota_day(datetime.now().astimezone())
         with svc.db.scoped(p.scope.tenant_id) as conn:

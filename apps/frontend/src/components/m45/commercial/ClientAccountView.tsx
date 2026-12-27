@@ -224,7 +224,7 @@ function Credits({ mode, tenant }: { mode: ApiMode; tenant: string }) {
     <Card
       title="Credits"
       testId="client-credits"
-      note={w.balanced === false ? <strong data-testid="not-balanced">The balance does not fit the entries. Do not give credits before this is explained.</strong> : "Every change is an entry of its own. A correction is a new entry."}
+      note={w.balanced === false ? <strong data-testid="not-balanced">The balance does not fit the entries. Do not give credits before this is explained.</strong> : !w.exists ? "No credits were ever given, so there is nothing to correct yet. Every change is an entry of its own." : "Every change is an entry of its own. A correction is a new entry."}
       actions={
         <>
           <button type="button" className="btn btn-sm btn-primary" data-testid="credits-give" onClick={() => ask("give")}>
@@ -250,7 +250,11 @@ function Credits({ mode, tenant }: { mode: ApiMode; tenant: string }) {
           cells: [
             <span key="p">
               {x.piece ?? (x.pipeline ? (KIND[x.pipeline] ?? "A piece") : "A piece")}
-              <div className="cell-sub">{x.used_by_brand_id ?? ""}</div>
+              <div className="cell-sub">
+                {x.used_by_brand_id ?? ""}
+                {x.quantity ? ` · up to ${x.quantity}` : ""}
+                {x.parent_reservation_id ? " · extra work for a piece" : ""}
+              </div>
             </span>,
             formatUtc(x.created_at),
             creditsText(x.amount_microcredits),

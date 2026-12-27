@@ -1,7 +1,7 @@
 """Gate evidence validation (PROTOTYPE): fail closed on synthetic evidence.
 
 Leaf policy quoted in ADR-0017 §3.5: ``syntheticEvidence: REFERENCE_ONLY_NEVER_AUTHORIZES_PRODUCTION``.
-Reference synthetic markers (docs/spec_analysis/batch_E2_tests_fixtures_logs.md F1/F2) are all
+Reference synthetic markers (private analysis, batch E2, F1/F2) are all
 normalised to "synthetic" and rejected: ``MOCK-`` ref prefix, ``VERIFIED_SYNTHETIC_ONLY``,
 ``SYNTHETIC_SANDBOX_ONLY``, ``"SYNTHETIC TEST ONLY"``, ``synthetic: true`` and any value containing
 ``synthetic`` (e.g. ``synthetic-receipt``, which a reference test wrongly accepts).

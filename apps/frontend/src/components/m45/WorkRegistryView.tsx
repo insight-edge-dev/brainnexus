@@ -14,6 +14,7 @@ import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { Segments } from "../ui/surface";
 import { EngineResults } from "./EngineResults";
+import { ResourceUse } from "./ResourceUse";
 
 function Header() {
   return (
@@ -47,7 +48,8 @@ function Connected({ mode }: { mode: ApiMode }) {
           {scope.tenantId && scope.brandId ? (
             <>
               <Registry key={`${scope.tenantId}|${scope.brandId}`} mode={mode} brand={scope.brandId} tenant={scope.tenantParam} />
-              <EngineResults key={`engines|${scope.tenantId}|${scope.brandId}`} mode={mode} brand={scope.brandId} tenant={scope.tenantParam} platform={scope.admin} />
+              <EngineResults key={`engines|${scope.tenantId}|${scope.brandId}`} mode={mode} brand={scope.brandId} tenant={scope.tenantParam} platform={scope.admin} roles={scope.roles} />
+              <ResourceUse key={`use|${scope.tenantId}|${scope.brandId}`} mode={mode} brand={scope.brandId} tenant={scope.tenantParam} />
             </>
           ) : (
             <NoBrandInScope scope={scope} testId="work-no-brand" />
@@ -85,7 +87,7 @@ function Registry({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
           <div className="stack section" data-testid="work-registry">
             <div className="grid grid-kpi">
               <KpiCard icon="layers" label="Workflows" value={d.workflows.length} note={works(d.workflows)} />
-              <KpiCard icon="users" label="Agents" value={d.agents.length} note={works(d.agents)} />
+              <KpiCard icon="users" label="Agents" value={d.agents.length} note={`${works(d.agents)}. An agent is a role, not a running program.`} />
               <KpiCard icon="cpu" label="Abilities" value={d.abilities.length} note={works(d.abilities)} />
               <KpiCard icon="shield" label="Refused tools" value={d.refused_tools.length} note="Times an agent of this brand asked for a tool it may not use" />
             </div>
@@ -117,6 +119,7 @@ function Registry({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
                 : kind === "agents"
                   ? row<WorkAgent>(d.agents, "Agents", [
                       { id: "n", head: "Agent", cell: (a) => <>{a.name}<div className="cell-sub">{a.department}</div></> },
+                      { id: "m", head: "What it is for", cell: (a) => <>{a.mission}{a.own_steps_in.length ? null : <div className="cell-sub" data-testid="work-unused">Used by no workflow</div>}</>, wide: true },
                       { id: "s", head: "State", cell: state },
                       { id: "w", head: "Works with the results of", cell: (a) => names(a.waits_for, d.agents).join(", ") || "nobody", wide: true },
                       { id: "r", head: "Steps for this brand", cell: used },
@@ -207,6 +210,14 @@ function Details({ x, d, onClose }: { x: Part; d: WorkRegistry; onClose: () => v
           ) : null}
           {"waits_for" in x ? (
             <>
+              {line("What it is for", x.mission)}
+              {line("What it gets", x.gets.join(", "))}
+              {line("What it hands over", x.gives.join(", "))}
+              {line("Used by workflows", x.used_text)}
+              {x.advises_in.length ? line("Can be asked about", list(x.advises_in, d.workflows)) : null}
+              {line("Name", x.group === "approved" ? "one of the 48 approved names" : "one of the 17 names added to the approved ones")}
+              {line("In charge", x.in_charge)}
+              {line("Named tests", x.tests)}
               {line("Department", x.department)}
               {line("May decide", x.may_decide)}
               {line("Works with the results of", list(x.waits_for, d.agents, "nobody"))}
@@ -224,7 +235,7 @@ function Details({ x, d, onClose }: { x: Part; d: WorkRegistry; onClose: () => v
               {line("Tools it uses", x.tools.join(", ") || "none")}
             </>
           ) : null}
-          {"workflows" in x ? line("Part of", list(x.workflows, d.workflows)) : null}
+          {"workflows" in x ? line("Part of" + ("own_steps_in" in x ? " (named for)" : ""), list(x.workflows, d.workflows)) : null}
           {line("Used for this brand", used(x))}
           {line("Reference", <code>{x.id}</code>)}
         </dl>

@@ -53,6 +53,7 @@ from brain_nexus.core.taxonomy import (LABEL, audit_both, audit_event, authorize
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import enrichment, revocation, search, semantic, subject_guides, withdrawals
 from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, vec_literal
+from brain_nexus.memory.ranking import MIN_RELEVANCE
 
 COMPOSER_VERSION = "m44-composer-v2"
 LEVELS = ("shared", "client", "brand")
@@ -892,7 +893,11 @@ class KnowledgeComposer:
             whole = it.pop("whole")
             if len(whole) > SNIPPET:
                 it["content"] = search.best_passage(asked, whole, SNIPPET)
-        ranked = [*rank(items, weights, k), *self._guides(guides, withdrawn, quarantined)]
+        # the nearest of all entries can still have nothing to do with the question: what neither a word nor the meaning
+        # found is no answer and no material for a piece (the brand's own notes passed the same limit in their search)
+        related = [it for it in items if it["found_by"] or it["level"] == "brand" or (it["meaning"] and it["relevance"] > MIN_RELEVANCE)]
+        left_out["unrelated"] = len(items) - len(related)
+        ranked = [*rank(related, weights, k), *self._guides(guides, withdrawn, quarantined)]
         for it in ranked:
             it["usage"] = "claim_support" if it["claim_support"] else "context_only"
             it["relevance"] = round(it["relevance"], 6)

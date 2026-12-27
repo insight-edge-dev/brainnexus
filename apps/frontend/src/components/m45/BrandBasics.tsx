@@ -13,7 +13,7 @@ import { COLOURS, HEX, POINT_PAGE, launchApi, readable } from "../../lib/launch-
 import type { ApiMode } from "../../lib/mode";
 import { clientsApi } from "../../lib/multiclient-client";
 import { useSandbox } from "../../lib/use-sandbox";
-import { ActionError, ActionStatus, rememberScope, useAction, type Action } from "../m37/common";
+import { ActionError, ActionStatus, rememberScope, TimeZones, useAction, type Action } from "../m37/common";
 import { LoadingState, StatusBadge } from "../ui/primitives";
 import { Field, SaveRow, useErrors } from "./fields";
 
@@ -65,7 +65,6 @@ export function BrandBasics({ mode, tid, brandId, can, actorId }: { mode: ApiMod
   );
 }
 
-const ZONES: string[] = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
 
 function zoneOk(z: string): boolean {
   try {
@@ -116,7 +115,7 @@ function BasicsForm({ tid, b, a, kept, onSaved }: { tid: string; b: BrandOut; a:
           </select>
         </Field>
       </fieldset>
-      <datalist id={`${id}-zones`}>{ZONES.map((z) => <option key={z} value={z} />)}</datalist>
+      <TimeZones id={`${id}-zones`} />
       <fieldset disabled={a.busy} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="field-label">Colours of new pieces</legend>
         <div className="form-grid">

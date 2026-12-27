@@ -204,7 +204,8 @@ def find_reservation(conn: Connection, tenant: str, key: str, lock: bool = False
 def reserve(conn: Connection, tenant: str, brand: str | None, amount: int, key: str, actor: str,
             execution_id: str | None = None, spend_reservation_id: Any = None,
             usage_record_id: str | None = None, *, used_by_brand_id: str | None = None, work_kind: str | None = None,
-            pipeline: str | None = None, price_version: int | None = None) -> dict[str, Any]:
+            pipeline: str | None = None, price_version: int | None = None, unit: str | None = None, quantity: int | None = None,
+            unit_microcredits: int | None = None, parent_reservation_id: Any = None) -> dict[str, Any]:
     """Atomic reservation. The wallet row lock serializes concurrent tasks; the conditional debit and the CHECK
     make an overspend impossible. Same key + same amount -> DUPLICATE (no second hold); different -> CONFLICT;
     insufficient available credits -> HELD_OVER_RESERVATION, no room in the limit of the brand -> HELD_OVER_BRAND_LIMIT
@@ -241,11 +242,12 @@ def reserve(conn: Connection, tenant: str, brand: str | None, amount: int, key: 
     r = conn.execute(text(
         "INSERT INTO credit_reservations (tenant_id, brand_id, wallet_id, idempotency_key, amount_microcredits,"
         " spend_reservation_id, usage_record_id, created_by, execution_id, synthetic, used_by_brand_id, work_kind,"
-        " pipeline, price_version) VALUES (:t, :b, :w, :k, :a, :s, :u, :by, CAST(:e AS uuid), true, :ub, :wk, :pl, :pv)"
+        " pipeline, price_version, unit, quantity, unit_microcredits, parent_reservation_id) VALUES (:t, :b, :w, :k, :a, :s, :u, :by,"
+        " CAST(:e AS uuid), true, :ub, :wk, :pl, :pv, :un, :qu, :um, :pa)"
         " RETURNING reservation_id"),
         {"t": tenant, "b": brand, "w": w["wallet_id"], "k": key, "a": amount, "s": spend_reservation_id,
          "u": usage_record_id, "by": actor, "e": execution_id, "ub": used_by_brand_id, "wk": work_kind, "pl": pipeline,
-         "pv": price_version}).first()
+         "pv": price_version, "un": unit, "qu": quantity, "um": unit_microcredits, "pa": parent_reservation_id}).first()
     assert r is not None
     e = _entry(conn, w, "reserve", key, (0, -amount, amount, 0), actor, "reserve", execution_id, r[0])
     assert e is not None
@@ -254,7 +256,7 @@ def reserve(conn: Connection, tenant: str, brand: str | None, amount: int, key: 
 
 
 def settle(conn: Connection, tenant: str, brand: str | None, reservation_key: str, amount: int | None, outcome: str,
-           actor: str, execution_id: str | None = None) -> dict[str, Any]:
+           actor: str, execution_id: str | None = None, *, reason: str | None = None) -> dict[str, Any]:
     """Settle (accepted) or release (declined/cancelled) one reservation, once. A second settlement is a no-op
     (no second debit); a settlement above the reserved amount is HELD; a declined charge debits nothing."""
     res = find_reservation(conn, tenant, reservation_key, lock=True)
@@ -276,7 +278,7 @@ def settle(conn: Connection, tenant: str, brand: str | None, reservation_key: st
     w = get_wallet(conn, tenant, brand, lock=True)
     assert w is not None
     d = (0, reserved - debit, -reserved, debit)
-    e = _entry(conn, w, kind, f"{reservation_key}:close", d, actor, why, execution_id, res["reservation_id"])
+    e = _entry(conn, w, kind, f"{reservation_key}:close", d, actor, reason or why, execution_id, res["reservation_id"])
     if e is None:
         return {"decision": "DUPLICATE_SETTLEMENT", "reservation_id": str(res["reservation_id"]),
                 "reason": "terminal entry already recorded; no second debit"}

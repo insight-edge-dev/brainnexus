@@ -6,6 +6,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
 import { CTX_ADMIN, CTX_EDITOR, err, installM37, m37Gets, posts, type Handler } from "./fixtures/m37-backend";
+import { CATALOGUE } from "./fixtures/studio";
 
 const T = "2026-12-26T09:00:00.000Z";
 const now = () => new Date(Date.now() - 60_000).toISOString();
@@ -23,6 +24,7 @@ const RENEWAL = {
 const MODEL = (o: object) => ({ provider_id: "openai", ordered: "fixture-model", served: "fixture-model-2026-03-05", state: "ok", request_id: "00000000-0000-4000-8000-000000000901", tenant_id: "fx-client", at: T, ...o });
 const RUNWAY = (over: Record<string, unknown> = {}) => ({ provider_id: "openai", unit: "usd_micro", balance: null, as_of: null, source: null, person_name: null, proof: null, used_since: null, used_last_day: 0, orders_total: 3, spike: null, left: null, per_day: null, days_left: null, level: null, state: "unknown", reason: "Nobody has stated a balance.", ...over });
 const FAILED = { request_id: "fx-req-1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", provider_id: "openai", operation: "text", model_id: null, error_class: "quota", provider_code: "fx_quota", http_status: 429, attempts: 1, at: T, retry_after_s: null, needs_settling: true, what_happened: "New orders to this provider wait. It was not tried again." };
+const LOST = { request_id: "00000000-0000-4000-8000-000000000902", tenant_id: "platform-operator", client_name: "Fixture organization", brand_id: "fx-brand-a", brand_name: "Fixture brand", provider_id: "heygen", operation: "video", model_id: "fixture-film", sent_at: T, since: T, needs_person: true, charged: "yes", provider_ref: "fx-film-1", reserved_micro_usd: 2_500_000, why: "Our program stopped before the answer came.", you_may_settle: true };
 const LINK = { url: "https://fixture.example/offer", tenant_id: "fx-client-a", brand_id: "fx-brand-a", state: "not_checked", may_be_published: false, reason: "never checked", search: null, last_check: null };
 const CONNECTION = { tenant_id: "fx-client-a", platform: "youtube", account_id: "fx-acc-yt", brand_id: "fx-brand-a", name: "Fixture channel", state: "critical", posts_wait: true, text: "The permission was taken back.", code: "REVOKED", renewed_at: null, since: T, test_connection: true, ends_at: null };
 const REFUSED = { person_tenant: "fx-client-a", actor_id: "fx-editor", aimed_client: "fx-client-b", sort: "outside", refused: 7, most_in_a_quarter: 6, first_at: T, last_at: T, code: "SCOPE_DENIED", route: "GET /sandbox/v1/clients/{tenant_id}" };
@@ -41,12 +43,14 @@ const GETS: Record<string, unknown> = {
   "guardian/renewals": { items: [RENEWAL], not_listed: [{ kind: "certificate", name: "Certificate of the application", secret_name: null, blocks_level: null, blocks_key: null }], steps: [30, 15, 7, 3, 1] },
   "guardian/providers": { runway: [RUNWAY(), RUNWAY({ provider_id: "heygen", balance: 9_000_000, left: 9_000_000, as_of: T, source: "person", person_name: "Fixture Owner", proof: "page", used_since: 0, per_day: 1_000_000, days_left: 9, state: "ok", reason: "Enough for now." })], models: [MODEL({}), MODEL({ ordered: "fixture-model-b", served: "fixture-model-c", state: "critical" }), MODEL({ provider_id: "heygen", ordered: "fixture-film", served: null, state: "unknown" })] },
   "guardian/provider-errors": { days: 7, total: 1, counts: [{ provider_id: "openai", error_class: "quota", count: 1 }], items: [FAILED] },
+  "guardian/open-orders": { answer_limit_minutes: 15, items: [LOST, { ...LOST, request_id: "00000000-0000-4000-8000-000000000903", tenant_id: "fx-client-a", client_name: "Fixture client", charged: "unknown", provider_ref: null, you_may_settle: false }] },
   "guardian/links": { checks_enabled: false, items: [LINK] },
   "guardian/connections": { items: [CONNECTION] },
   "guardian/refused-requests": { hours: 24, warn_from: 5, items: [REFUSED] },
   "guardian/endings": { items: [ENDED], waiting: [WAITS], sweep: { ...PASS(), at: null, running: false } },
   "guardian/queue": { items: [QUEUED], running: 0, waiting: 1, limits: { places: 4, kept_for_urgent: 1 } },
   "guardian/backups": { backup_at: null, backup_where: null, failed_at: null, restore_at: null, restore_problems: [], answers: { backup_age: answer("unknown", null, "No backup found."), restore_check: answer("unknown", null, "Never checked."), restore_time: answer("unknown", null, "Not measured."), backup_away: answer("unknown", null, "Not known.") } },
+  "studio/catalogue": CATALOGUE,
   "guardian/receivers": { delivery_enabled: false, items: [RECEIVER] },
 };
 const open = async (page: Page, path: string, ctx: unknown = CTX_ADMIN, over: Record<string, unknown> = {}, handler?: Handler) => {
@@ -175,6 +179,33 @@ test("balances: unknown is never good, and a stated balance needs an amount, a n
   expect(posts(log.calls, "guardian/balances")[0].body).toMatchObject({ provider_id: "openai", amount: 12_500_000, person_name: "Fixture Owner", proof: "Page of the account" });
 });
 
+test("a balance is read from the provider by a person: refused with its reason while reading is off, then stored with its time", async ({ page }) => {
+  await open(page, "/platform/guardian/providers", CTX_ADMIN);
+  await expect(page.getByTestId("read-balance-last")).toHaveText("ElevenLabs: not read yet.");
+  await expect(page.getByTestId("read-balance")).toBeDisabled();
+  await expect(page.getByTestId("read-balance-why")).toContainText("switched off");
+  await expect(page.getByTestId("read-balance-why").getByRole("link")).toHaveAttribute("href", "/avatar-studio/lists");
+
+  const on = { ...CATALOGUE, switch: { ...CATALOGUE.switch, on: true } };
+  let asked = 0;
+  const read = { ...on, credits: { allowed: 131_000, used: 2_500, held: 500, spent_since: 0, left: 128_000, read_at: T } };
+  const log = await open(page, "/platform/guardian/providers", CTX_ADMIN, {}, (c) => {
+    if (c.path === "studio/catalogue") return { body: asked > 1 ? read : on };
+    if (c.path !== "studio/catalogue/credits" || c.method !== "POST") return undefined;
+    asked += 1;
+    return asked === 1 ? err(502, "BALANCE_NOT_READ", "The balance was not read: the provider did not answer. What was read before stays.") : { body: read };
+  });
+  await page.getByTestId("read-balance").click();
+  await expect(page.getByTestId("read-balance-error")).toContainText("What was read before stays.");
+  await expect(page.getByTestId("read-balance-last")).toHaveText("ElevenLabs: not read yet.");
+  await page.getByTestId("read-balance").click();
+  await expect(page.getByTestId("read-balance-done")).toContainText("read and stored");
+  await expect(page.getByTestId("read-balance-last")).toContainText("128,000 credits left of 131,000 credits");
+  expect(posts(log.calls, "studio/catalogue/credits")).toHaveLength(2);
+  await page.reload();
+  await expect(page.getByTestId("read-balance-last")).toContainText("128,000 credits left");
+});
+
 test("links: with checks switched off nothing counts as checked and the button says why", async ({ page }) => {
   await open(page, "/workspace/watch/links", CTX_EDITOR);
   await expect(page.getByTestId("links-off")).toContainText("posts with a link wait");
@@ -234,6 +265,33 @@ test("ended rights: one person reports, the same person cannot confirm, the page
   await page.getByTestId("ending-confirm").click();
   await expect(page.getByTestId("ending-error")).toContainText("Another person has to confirm this");
   await expect(page.getByTestId("ending")).toHaveAttribute("data-state", "reported");
+});
+
+test("orders without a known outcome: only who may settle one is asked, with an amount and evidence, once", async ({ page }) => {
+  const path = `guardian/open-orders/${LOST.request_id}/settle`;
+  let settled = false;
+  const log = await open(page, "/platform/guardian/providers", CTX_ADMIN, {}, (c) => {
+    if (c.path === path) { settled = true; return { body: { request_id: LOST.request_id, settled: true, charged_micro_usd: 1_250_000 } }; }
+    return c.path === "guardian/open-orders" && settled ? { body: { answer_limit_minutes: 15, items: [] } } : undefined;
+  });
+  await expect(page.getByTestId("open-order")).toHaveCount(2);
+  await expect(page.getByTestId("open-order-settle")).toHaveCount(1);
+  await expect(page.getByTestId("open-order").nth(1)).toContainText("A billing approver of this client settles it.");
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByTestId("open-order-settle").click();
+    await page.getByTestId("settle-yes").check();
+    await page.getByTestId("settle-usd").fill("much");
+    await page.getByTestId("settle-dialog-reason").fill("Invoice of December, line 7");
+    await expect(page.getByTestId("settle-dialog-submit")).toBeDisabled();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/open-order-${width}.png` });
+    if (width === 390) await page.keyboard.press("Escape");
+  }
+  await page.getByTestId("settle-usd").fill("1.25");
+  await page.getByTestId("settle-dialog-submit").click();
+  await expect(page.getByTestId("settle-done")).toContainText("The cost is recorded.");
+  await expect(page.getByTestId("open-order")).toHaveCount(0);
+  expect(posts(log.calls, path).map((c) => c.body)).toEqual([{ tenant_id: "platform-operator", charged_usd: "1.25", evidence: "Invoice of December, line 7" }]);
 });
 
 test("queue: a client's team sees why work waits and may not take the places kept for urgent work", async ({ page }) => {

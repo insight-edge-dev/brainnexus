@@ -11,8 +11,8 @@ import { useShellStatus } from "./ShellStatus";
 
 export function BottomNav() {
   const pathname = usePathname() ?? "/";
-  const { dev, portal, menuOpen, setMenuOpen } = useShellStatus();
-  const me = portal.status === "ok" ? portal.data : null;
+  const { dev, shown, menuOpen, setMenuOpen } = useShellStatus();
+  const me = shown.portal;
   const view = viewOf(me);
   const nav = menuFor(portalNav(portalKind(me)), dev);
   const areas = view ? areasFor(view, nav) : [];

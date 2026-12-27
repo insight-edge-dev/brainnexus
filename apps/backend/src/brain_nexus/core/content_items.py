@@ -48,7 +48,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0089_second_person"
+SCHEMA_REVISION = "0091_work_credits"
 
 
 def run_root(key: str) -> str:
@@ -350,6 +350,19 @@ _PROD_SQL = (
     "                                 ELSE '[]'::jsonb END) s) AS stages"
     " FROM brain_executions WHERE tenant_id = :t AND objective->>'kind' = 'production_run_b9c'"
     " AND (:tests OR NOT (objective ? 'test'))")  # Mission 44: a draft test is not content (only its files are readable)
+#: the same runs with only what the status, its reason and the title are derived from: no files, no cost, no times of the
+#: steps. ``jsonb_to_record`` opens a large stored result once, not once per field
+_BRIEF_SQL = (
+    "SELECT execution_id, brand_id, property_id, actor_id, idempotency_key, status, objective, created_at, updated_at,"
+    " x.run_status, x.waiting_for, jsonb_build_object('approval_id', x.state->'approval_id', 'schedule', x.state->'schedule',"
+    "  'payload_sha256', x.state->'payload_sha256', 'title', x.state->'title', 'selected_topic', x.state->'selected_topic',"
+    "  'channel', x.state->'channel') AS state, NULL AS knowledge_count,"
+    " (SELECT coalesce(jsonb_agg(jsonb_build_object('index', s->'index', 'key', s->'key', 'status', s->'status',"
+    "    'reason', left(s->>'reason', 400))), '[]'::jsonb)"
+    "  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(x.stages) = 'array' THEN x.stages ELSE '[]'::jsonb END) s) AS stages"
+    " FROM brain_executions CROSS JOIN LATERAL jsonb_to_record(CASE WHEN jsonb_typeof(result) = 'object' THEN result ELSE"
+    "  '{}'::jsonb END) AS x(run_status text, waiting_for jsonb, state jsonb, stages jsonb)"
+    " WHERE tenant_id = :t AND objective->>'kind' = 'production_run_b9c' AND (:tests OR NOT (objective ? 'test'))")
 _AUTO_SQL = (
     "SELECT r.run_id, r.brand_id, r.automation_id, r.automation_version, r.schedule_id, r.account_id, r.trigger,"
     " r.scheduled_for, r.idempotency_key, r.status, r.attempt, r.error_code, r.detail->'result' AS result,"
@@ -469,7 +482,8 @@ class ContentCenter:
             raise ContentError(404, "NOT_FOUND", "brand not found")
         return name, brands
 
-    def _load(self, tid: str, brand: str | None, content_ids: list[str], *, tests: bool = False) -> _Tenant:
+    def _load(self, tid: str, brand: str | None, content_ids: list[str], *, tests: bool = False,
+              runs_sql: str = _PROD_SQL) -> _Tenant:
         """The records the named content items consist of (and no others): only these ids can be read from it."""
         roots = [uuid.UUID(c[3:]) for c in content_ids if c.startswith("ar-")]
         runs = [uuid.UUID(c[3:]) for c in content_ids if c.startswith("pr-")]
@@ -488,7 +502,7 @@ class ContentCenter:
                     auto[str(r["run_id"])] = dict(r)
             # the chain's production runs: linked by result.run_id or by the run's idempotency key
             linked = [u for u in (_uuid((a["result"] or {}).get("run_id")) for a in auto.values()) if u]
-            for r in conn.execute(text(_PROD_SQL + bsql + " AND (execution_id = ANY(:ids) OR"
+            for r in conn.execute(text(runs_sql + bsql + " AND (execution_id = ANY(:ids) OR"
                                        " idempotency_key = ANY(:keys)) ORDER BY created_at DESC"),
                                   {**pargs, "ids": runs + linked, "keys": [AUTOMATION_PREFIX + k for k in auto]}
                                   ).mappings():
@@ -513,7 +527,7 @@ class ContentCenter:
         regen_runs = [u for u in (r["new_run_id"] for r in revisions if r["content_id"] in wanted) if u]
         with self.db.scoped(tid) as conn:
             if regen_runs:
-                for r in conn.execute(text(_PROD_SQL + bsql + " AND execution_id = ANY(:rr)"),
+                for r in conn.execute(text(runs_sql + bsql + " AND execution_id = ANY(:rr)"),
                                       {**pargs, "rr": regen_runs}).mappings():
                     prod[str(r["execution_id"])] = dict(r)
             aids = list({u for u in (_uuid((r["state"] or {}).get("approval_id")) for r in prod.values()) if u})
@@ -563,6 +577,14 @@ class ContentCenter:
         for r in rows:
             r.pop("_found", None)
         return {r["content_id"]: r for r in rows}
+
+    def standing(self, p: Principal, tid: str, content_ids: list[str], *, brand: str | None = None) -> dict[str, dict[str, Any]]:
+        """Where the named items stand and why, by the same rules as ``summaries``, without their files, costs and engines
+        (Mission 45): for a list of many pieces that shows none of those."""
+        d = self._load(tid, brand, content_ids, runs_sql=_BRIEF_SQL)
+        items = self._assemble(d)
+        keep = ("brand_id", "brand_name", "title", "status", "status_reason", "required_action", "updated_at")
+        return {c: {k: s[k] for k in keep} for c in content_ids if c in items for s in [self._summary(p, d, c, items[c])]}
 
     def _mark_outputs(self, tid: str, rows: list[dict[str, Any]]) -> None:
         """Origin and release of every piece and its files (Mission 44, ``media.media_status``), each judged by the

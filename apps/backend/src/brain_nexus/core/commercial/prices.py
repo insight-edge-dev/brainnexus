@@ -18,7 +18,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import PLAN_LIMIT_MAX, ClientError, ClientStore, _json, claim, operator_tenant, require_platform_admin, row
 from brain_nexus.core.commercial import second
-from brain_nexus.core.commercial.common import PIPELINES, as_operator, audit_row, now_utc, words
+from brain_nexus.core.commercial.common import EXTRA, PIPELINES, WORK_UNITS, WORK_UNITS_AND_EXTRA, as_operator, audit_row, now_utc, words
 
 SPREAD_NOTE = "price less our own cost basis of one credit; not a profit: overheads, taxes, fees and refunds are not in it"
 MAX_CREDITS = 10**15
@@ -111,7 +111,8 @@ class Prices:
             items = [self._view(dict(r), now and now["version"], by[str(r["version"])]) for r in conn.execute(text(
                 f"SELECT {PRICE_COLS} FROM credit_price_versions WHERE tenant_id=:o ORDER BY version DESC LIMIT 200"),
                 {"o": operator_tenant()}).mappings()]
-        return {"items": items, "in_force": now["version"] if now else None, "pipelines": PIPELINES, "spread_note": SPREAD_NOTE}
+        return {"items": items, "in_force": now["version"] if now else None, "pipelines": PIPELINES, "work": WORK_UNITS,
+                "extra_key": EXTRA, "spread_note": SPREAD_NOTE}
 
     def add_price(self, p: Principal, body: dict[str, Any]) -> dict[str, Any]:
         """``rolls_back_to``: take the figures of an older version again, as a new version."""
@@ -134,10 +135,13 @@ class Prices:
                 figures = {k: old[k] for k in ("status", "credit_price_micropaisa", "credit_basis_micropaisa", "charges")}
             else:
                 figures = {k: body.get(k) for k in ("status", "credit_price_micropaisa", "credit_basis_micropaisa", "charges")}
-                if not figures["credit_price_micropaisa"] or set(figures["charges"] or {}) != set(PIPELINES):
+                named = set(figures["charges"] or {})  # work outside a piece may be left out: then it cannot be ordered
+                if not figures["credit_price_micropaisa"] or not set(PIPELINES) <= named or named - set(PIPELINES) - set(WORK_UNITS_AND_EXTRA):
                     raise ClientError(422, "VALIDATION_FAILED", "a price and the credits of every kind of piece are needed")
                 if any(type(v) is not int or not 1 <= v <= MAX_CREDITS for v in figures["charges"].values()):
                     raise ClientError(422, "VALIDATION_FAILED", "a piece must use more than zero credits")
+                if figures["charges"].get(EXTRA, 1) > 100:
+                    raise ClientError(422, "VALIDATION_FAILED", "extra work for a piece may use at most 100 percent of its credits")
             start = body.get("effective_from")
             if start is not None and start < now_utc():
                 raise ClientError(422, "NOT_BACKWARDS", "a price never counts for the past; choose a later start or none")

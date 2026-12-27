@@ -76,6 +76,7 @@ export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, onC
   const goTo = (k: StepKey) => {
     setStep(k);
     a.reset();
+    got.refresh(); // what was open may be settled elsewhere on the page, for example somebody's access
   };
   const act: StepProps["act"] = (fn, done, then) =>
     void a
@@ -403,7 +404,7 @@ function Approvers({ tid, p, a, save, can, mode, kept }: StepProps & { mode: Api
           {people.map((m) => (
             <label key={m.actor_id} className="check-row">
               <input type="checkbox" data-testid={`approver-${m.actor_id}`} checked={chosen.includes(m.actor_id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, m.actor_id] : chosen.filter((x) => x !== m.actor_id))} /> {m.display_name}
-              <span className="muted small"> {m.status === "invited" ? "invited, not signed in yet" : m.status !== "active" ? m.status : ""}{m.brand_id && m.brand_id !== p.brand_id ? " works for another brand" : ""}</span>
+              <span className="muted small"> {m.status === "invited" ? "invited, not signed in yet" : m.status !== "active" ? m.status : ""}{m.brand_id && m.brand_id !== p.brand_id ? " works for another brand" : m.access_mode === "selected" ? " works for chosen brands only; this brand has to be one of them" : ""}</span>
             </label>
           ))}
         </fieldset>
@@ -457,7 +458,7 @@ function Accounts({ tid, p, a, act, can, mode, tenantParam, actorId }: StepProps
                         {r.evidence_state !== "none" ? <button type="button" className="btn btn-sm btn-ghost" data-testid="proof-reset" disabled={a.busy} onClick={() => act(() => launchApi.evidence(tid, p.property_id, r.route_id, { step: "reset", expected_version: r.version }), "The permission is taken back and this way is off.")}>Take back</button> : null}
                       </div>
                     ) : null}
-                    {r.evidence_state === "declared" && (r.evidence_by === actorId || r.created_by === actorId) ? <div className="cell-sub">Another administrator confirms it.</div> : null}
+                    {r.evidence_state === "declared" && (r.evidence_by === actorId || r.created_by === actorId) ? <div className="cell-sub">Another administrator confirms it.</div> : can && r.evidence_state === "declared" && !r.account_connected ? <div className="cell-sub">It can be confirmed after the account is connected.</div> : null}
                     {proofOf === r.route_id ? (
                       <form className="stack" onSubmit={(e) => { e.preventDefault(); act(() => launchApi.evidence(tid, p.property_id, r.route_id, { step: "declare", reference: proof.trim(), expected_version: r.version }), "Noted. Another administrator confirms it."); setProofOf(null); }}>
                         <Field id={`${id}-pr`} label="Where is the permission kept?" hint="For example: contract folder, letter of 3 May. No password or key."><input id={`${id}-pr`} className="input" data-testid="proof-ref" value={proof} maxLength={300} onChange={(e) => setProof(e.target.value)} /></Field>

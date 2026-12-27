@@ -4,7 +4,7 @@
 |---|---|---|
 | POST | ``/sandbox/v1/registries/{registry}/entries`` | human ``brand_editor`` / ``publisher`` (RECORD or REVOKE) |
 | POST | ``/sandbox/v1/registries/{registry}/entries/{entry_id}/review`` | human ``sandbox_approver``, never the author |
-| GET | ``/sandbox/v1/registries/{registry}/entries`` | any internal principal of the brand (append-only history) |
+| GET | ``/sandbox/v1/registries/{registry}/entries`` | any internal principal of the brand (append-only history); a platform administrator names the client |
 
 Client principals are refused on every endpoint. POSTs need an Idempotency-Key (replay; 409 on a different body).
 An entry counts (W15) only when ACTIVE: an approved, current, non-synthetic RECORD. Nothing is published.
@@ -156,7 +156,7 @@ def build_registry_router(svc: SandboxService) -> APIRouter:
 
         return idem(p, request, f"registry_{registry}_review", body, run)
 
-    @r.get("/{registry}/entries", response_model=RegistryEntryList)
+    @r.get("/{registry}/entries", response_model=RegistryEntryList, dependencies=[Depends(client_scope)])
     def entries(registry: RegistryName, brand_id: str | None = None, subject_key: str | None = None,
                 limit: int = 100, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)

@@ -93,7 +93,7 @@ test("registries: validation mirrors store.validate; bodies carry only the regis
 test("usage evidence: rate card / FX / invoice validation mirrors the request models and router refusals", () => {
   const rate: RateDraft = { rateCardId: "rc-1", providerId: "mock-llm", meter: "input_tokens", unit: "token", version: "1", rate: "0.5", currency: "USD", effectiveFrom: "2026-12-01T00:00:00.000Z", source: "SYNTHETIC", sourceRef: "fixture", synthetic: true };
   expect(rateErrors(rate)).toEqual([]);
-  expect(rateErrors({ ...rate, synthetic: false }).join()).toContain("SYNTHETIC_REQUIRED");
+  expect(rateErrors({ ...rate, synthetic: false }).join()).toContain("marked as test data");
   expect(rateErrors({ ...rate, version: "0" }).join()).toContain("Version");
   expect(rateErrors({ ...rate, currency: "usd" }).join()).toContain("Currency");
   expect(rateErrors({ ...rate, effectiveFrom: "2026-12-01" }).join()).toContain("UTC timestamp");
@@ -154,7 +154,7 @@ test("offline /usage: rate-card, FX and invoice forms validate and stay disabled
   await fx.getByTestId("w29-fx-form-rate").fill("83.1");
   await expect(fx.getByTestId("w29-fx-form-errors")).toHaveCount(0);
   await fx.getByTestId("w29-fx-form-synthetic").uncheck();
-  await expect(fx.getByTestId("w29-fx-form-errors")).toContainText("SYNTHETIC_REQUIRED");
+  await expect(fx.getByTestId("w29-fx-form-errors")).toContainText("marked as test data");
   expect(calls).toEqual([]);
 });
 
@@ -219,7 +219,7 @@ test("production: recovery reasons mirror production_b9c.recover; stage origin r
   expect(recoveryBlock(run, "sample-actor", true)).toContain("Offline");
   expect(recoveryBlock(run, "sample-actor", false)).toContain("can be repaired");
   const failed = { ...run, status: "FAILED", activity: { ...run.activity, recovery_endpoint: "POST /sandbox/v1/production/runs/x/recovery" } };
-  expect(recoveryBlock(failed, "someone-else", false)).toContain("NOT_RUN_REQUESTER");
+  expect(recoveryBlock(failed, "someone-else", false)).toContain("can ask for recovery");
   expect(recoveryBlock(failed, "sample-actor", false)).toBeNull();
   expect(recoveryBlock({ ...failed, activity: { ...failed.activity, recovery_endpoint: null } }, "sample-actor", false)).toContain("NO_RECOVERY_SUBJECT");
   expect(provenanceOrigin({ provenance: { kind: "real", origin: "model", answer_source: "knowledge", ai_generated: true } })).toEqual({ origin: "model", answer_source: "knowledge", ai_generated: true });

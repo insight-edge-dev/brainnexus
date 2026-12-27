@@ -172,6 +172,11 @@ function Card({ x, d, busy, proposeBlock, approveBlock, onAsk, onJoin }: { x: Ex
           ) : null}
         </p>
       ) : null}
+      {x.action_test && x.state !== "waiting_for_approval" ? (
+        <p className="small" style={{ margin: 0 }} data-testid="experiment-action">
+          <strong>Call to action:</strong> {x.action_test.text}
+        </p>
+      ) : null}
       {x.pieces.length ? (
         <details className="small">
           <summary>

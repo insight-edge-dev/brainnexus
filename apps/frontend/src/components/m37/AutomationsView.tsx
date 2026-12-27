@@ -95,7 +95,7 @@ function List({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; 
             <option value="">All</option>
             {STATUSES.map((s) => (
               <option key={s} value={s}>
-                {s}
+                {humanize(s)}
               </option>
             ))}
           </select>
@@ -115,7 +115,7 @@ function List({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; 
           ) : (
             <>
               <div className="table-wrap">
-                <table data-testid="auto-table">
+                <table className="data-table" data-testid="auto-table">
                   <thead>
                     <tr>
                       <th scope="col">Automation</th>
@@ -128,20 +128,22 @@ function List({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceScope; 
                   <tbody>
                     {l.items.map((a) => (
                       <tr key={a.automation_id} data-testid="auto-row" data-status={a.status}>
-                        <td>
+                        <th scope="row">
                           <Link href={automationHref(a.automation_id, tp, brandId)} className="cell-title" data-testid="auto-link">
                             {a.name}
                           </Link>
                           <div className="cell-sub">{humanize(a.template_id)}</div>
+                        </th>
+                        <td data-label="Status">
+                          <StatusBadge value={a.status} label={humanize(a.status)} />
                         </td>
-                        <td>
-                          <StatusBadge value={a.status} />
+                        <td className="small" data-label="Versions">
+                          <span>
+                            latest {a.latest_version} · approved {a.approved_version ?? "none"}
+                          </span>
                         </td>
-                        <td className="small">
-                          latest v{a.latest_version} · approved {a.approved_version ? `v${a.approved_version}` : "none"}
-                        </td>
-                        <td className="num">{countText(a.runs)}</td>
-                        <td>{a.last_run_at ? formatUtc(a.last_run_at) : a.runs === 0 ? "never" : "not reported"}</td>
+                        <td className="num" data-label="Runs">{countText(a.runs)}</td>
+                        <td data-label="Last run">{a.last_run_at ? formatUtc(a.last_run_at) : a.runs === 0 ? "never" : "not reported"}</td>
                       </tr>
                     ))}
                   </tbody>

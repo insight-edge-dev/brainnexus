@@ -151,6 +151,9 @@ def test_dual_independent_needs_two_distinct_humans(c, world, admin_engine):
     listed = next(i for i in _ok(c.get("/sandbox/v1/approvals", headers=H(f"{A}:appr2")))["items"]
                   if i["approval_id"] == aid)
     assert listed["decision"] == "PENDING" and listed["content_version"] == 1
+    for who, why in (("appr2", None), ("appr1", "SIGNED"), ("appr1-alt", "SIGNED"), ("author", "OWN_WORK")):  # the list says so before they try
+        seen = _ok(c.get("/sandbox/v1/approvals", headers=H(f"{A}:{who}")))["items"]
+        assert next(i for i in seen if i["approval_id"] == aid)["why_not"] == why
     # adversarial: same human twice (same session/actor), same human via another actor id / role set
     _err(_decide(c, aid, f"{A}:appr1"), 409, "DUPLICATE_APPROVER")
     _err(_decide(c, aid, f"{A}:appr1-alt"), 409, "DUPLICATE_APPROVER")

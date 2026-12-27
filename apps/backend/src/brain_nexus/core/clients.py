@@ -96,7 +96,7 @@ def is_client_person(p: Principal) -> bool:
 
 def require_platform_admin(p: Principal) -> None:
     if PLATFORM_ADMIN_ROLE not in p.roles:
-        raise ClientError(403, "PLATFORM_ADMIN_REQUIRED", "role 'platform_admin' required")
+        raise ClientError(403, "PLATFORM_ADMIN_REQUIRED", "only a platform administrator can do this")
     if is_client(p) or not p.human:
         raise ClientError(403, "FORBIDDEN", "only a human internal principal may administer the platform")
     if p.scope.tenant_id != operator_tenant() or p.scope.brand_id is not None:
