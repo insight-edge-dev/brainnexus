@@ -1,5 +1,5 @@
 /** Mission 44 (beyond RC4; sandbox, pre-T00): the owner decision register and, where it exists, the development test. */
-import type { OwnerDecisionIn, OwnerDecisionItem, OwnerDecisionList } from "../contracts/generated";
+import type { InheritedDecisionItem, InheritedDecisionList, OwnerDecisionIn, OwnerDecisionItem, OwnerDecisionList } from "../contracts/generated";
 import { platformApi, qs, seg } from "./multiclient-client";
 import { absentReason } from "./optional";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
@@ -41,6 +41,8 @@ export async function readTestMode(
 
 export const decisionsApi = {
   list: () => sandboxGet<OwnerDecisionList>("platform/decisions"),
+  inherited: () => sandboxGet<InheritedDecisionList>("platform/decisions/inherited"),
+  recordInherited: (id: string, body: OwnerDecisionIn, key: string) => sandboxPost<InheritedDecisionItem>(`platform/decisions/inherited/${seg(id)}`, body, key),
   record: (id: string, body: OwnerDecisionIn, key: string) => sandboxPost<OwnerDecisionItem>(`platform/decisions/${seg(id)}`, body, key),
 };
 

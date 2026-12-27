@@ -189,10 +189,12 @@ MANY, NEAR = 3, timedelta(days=6)  # PROPOSED: so many steps of one person withi
 
 
 def must_have(payload: Mapping[str, Any]) -> list[str]:
-    """Without these nobody is asked to approve: for every goal a step (it names the person, the day and the measure), and what the
-    plan takes for granted."""
+    """Without these nobody is asked to approve: for every goal a step (it names the person, the day and the measure), one person for
+    the same work, and what the plan takes for granted."""
     steps = payload.get("steps") or []
     out = [f"Nobody does anything for the goal \u201c{g}\u201d yet." for g in payload["goals"] if all(s["goal"] != g for s in steps)]
+    out += [f"\u201c{a['title']}\u201d and \u201c{b['title']}\u201d are the same work for two people. Give both to one of them, or say in the titles how they differ."
+            for n, a in enumerate(steps) for b in steps[n + 1:] if a["owner"] != b["owner"] and same_work(a["title"], b["title"])]
     return out if payload.get("assumptions") else [*out, "Nobody has written what the plan assumes."]
 
 

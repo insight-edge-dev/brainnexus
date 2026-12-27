@@ -41,6 +41,7 @@ from brain_nexus.core.access_scope import whole_client
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
 from brain_nexus.core.contracts import format_utc
+from brain_nexus.core.plain_reasons import plain
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing import made_public, progress
 from brain_nexus.publishing.progress import WORDS as PROGRESS
@@ -48,7 +49,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0101_plan_records"
+SCHEMA_REVISION = "0110_role_changes"
 
 
 def run_root(key: str) -> str:
@@ -791,6 +792,7 @@ class ContentCenter:
                            if a else None),
             "origin": first.origin, "status": status, "status_label": STATUS_LABELS[status],
             "status_reason": reason[:400], "required_action": action, "stalled": facts.stalled,
+            **dict(zip(("reason_text", "next_step"), plain(status, reason[:400], action), strict=True)),
             "phase": where["current"], "phase_label": where["current_label"], "stopped_label": where["stopped_label"],
             "archived": archived, "archived_at": _ts(gone["created_at"]) if archived else None,
             "archived_by": gone["actor_id"] if archived else None, "archive_reason": gone["reason"] if archived else None,
@@ -1072,6 +1074,7 @@ class ContentCenter:
         out = {**summary, "media_status": status_of,
                "selected_version": n, "selected_status": status, "selected_status_label": STATUS_LABELS[status],
                "selected_status_reason": reason[:400], "selected_required_action": action,
+               **dict(zip(("selected_reason_text", "selected_next_step"), plain(status, reason[:400], action), strict=True)),
                "versions": [self._version_view(d, cid, v, i) for i, v in enumerate(versions, 1)],
                "timeline": self._timeline(stages, ctx, sel),
                "assets": assets,
@@ -1196,7 +1199,7 @@ class ContentCenter:
         r, a = v.prun, v.arun
         state = ctx["state"]
         return {"version": n, "origin": v.origin, "status": status, "status_label": STATUS_LABELS[status],
-                "status_reason": reason[:300], "created_at": _ts(v.created_at),
+                "status_reason": reason[:300], "reason_text": plain(status, reason[:300], None)[0], "created_at": _ts(v.created_at),
                 "production_run_id": str(r["execution_id"]) if r else None,
                 "automation_run_id": str(a["run_id"]) if a else None,
                 "run_status": r["run_status"] if r else None, "requested_by": (r or a or {}).get(

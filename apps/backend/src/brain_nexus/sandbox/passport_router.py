@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Query, Request
@@ -22,6 +22,7 @@ from brain_nexus.core.content_feedback import ContentFeedback
 from brain_nexus.core.corrections import Corrections
 from brain_nexus.core.derived_versions import DerivedVersions
 from brain_nexus.core.native_versions import NativeVersions
+from brain_nexus.core.own_posts import OwnPosts
 from brain_nexus.core.passport_store import Passports
 from brain_nexus.core.quality_calibration import Calibration
 from brain_nexus.core.related_content import RelatedContent
@@ -366,6 +367,119 @@ class NativeSettingsIn(NativeMakeIn):
     note: str | None = Field(default=None, max_length=500)
 
 
+# ---- posts of their own -------------------------------------------------------------------------------------------------------------
+class OverviewEntry(_Out):
+    content_id: str
+    title: str
+    line: str
+    link: str
+    kind: Literal["week", "resource"]
+    by_person: bool
+
+
+class UsefulPage(_Out):
+    url: str
+    purpose: str
+
+
+class OfferedPage(UsefulPage):
+    languages: list[str] | None = Field(description="empty: for texts in every language")
+
+
+class OwnPost(NativeVersion):
+    content_id: str
+    week: str | None = Field(description="the Monday of an overview; empty: a question to the audience")
+    intro: str | None
+    closing: str | None
+    entries: list[OverviewEntry]
+    pages: list[UsefulPage]
+    purpose: str | None = Field(description="what the team wants to learn; never published")
+    poll_multiple: bool
+    poll_ends_on: str | None
+
+
+class PublicPiece(_Out):
+    content_id: str
+    title: str
+    line: str
+    link: str
+    platform: str
+    language: str
+    day: str
+    blocked: str | None
+
+
+class PollPlace(_Out):
+    platform: str
+    label: str
+    available: bool
+    reason: str | None
+
+
+class PollRules(_Out):
+    question: int
+    answer: int
+    least: int
+    most: int
+
+
+class OwnPostsView(_Out):
+    brand_id: str
+    posts: list[OwnPost]
+    pieces: list[PublicPiece] = Field(description="pieces everybody can open now, newest first")
+    pages: list[OfferedPage] = Field(description="approved pages of the brand an overview may lead to")
+    most_pages: int
+    languages: list[KeyLabel]
+    poll_places: list[PollPlace]
+    poll_rules: PollRules
+    can_change: bool
+    why_not: str | None
+
+
+class OverviewPick(_In):
+    content_id: str = Field(pattern=CID)
+    line: str | None = Field(default=None, max_length=400, description="empty: the main sentence of the piece")
+
+
+class OverviewParts(_In):
+    brand_id: str = Field(min_length=1, max_length=128)
+    picks: list[OverviewPick] = Field(min_length=1, max_length=10)
+    intro: str | None = Field(default=None, max_length=600)
+    closing: str | None = Field(default=None, max_length=600)
+    pages: list[str] = Field(default_factory=list, max_length=10)
+
+
+class OverviewIn(OverviewParts):
+    week: date = Field(strict=False)
+
+
+class OverviewChangeIn(OverviewParts):
+    revision: int = Field(ge=1)
+
+
+class PollIn(_In):
+    brand_id: str = Field(min_length=1, max_length=128)
+    question: str = Field(min_length=1, max_length=500)
+    answers: list[str] = Field(min_length=1, max_length=20)
+    multiple: bool = False
+    ends_on: date | None = Field(default=None, strict=False)
+    purpose: str = Field(min_length=5, max_length=500)
+    language: Literal["en", "hi"] = "en"
+
+
+class PollChangeIn(PollIn):
+    revision: int = Field(ge=1)
+
+
+class OwnPostRevisionIn(_In):
+    brand_id: str = Field(min_length=1, max_length=128)
+    revision: int = Field(ge=1)
+
+
+class OwnPostWithdrawIn(OwnPostRevisionIn):
+    note: str = Field(min_length=5, max_length=500)
+
+
 # ---- quality --------------------------------------------------------------------------------------------------------------------------
 class Criterion(_In):
     key: str = Field(pattern=SLUG)
@@ -453,6 +567,7 @@ class CalibrationPiece(_Out):
     content_id: str
     title: str
     content_type: str
+    made_at: str | None = None
 
 
 class CalibrationView(_Out):
@@ -589,6 +704,12 @@ class DerivedVersion(_Out):
     decide_blocked: str | None
 
 
+class DerivedGuide(_Out):
+    language: str
+    name: str
+    text: str
+
+
 class DerivedView(_Out):
     content_id: str
     language: str
@@ -597,6 +718,7 @@ class DerivedView(_Out):
     languages: list[KeyLabel]
     translations: list[DerivedVersion]
     word_lists: dict[str, list[DerivedTerm]] = Field(description="per language: the terms of the brand from its accepted translations")
+    guides: list[DerivedGuide] = Field(description="the guides of the brand for the region of this piece, one per language")
     shorts: list[DerivedVersion]
     short_choices: list[DerivedChoice]
     short_reason: str | None
@@ -772,6 +894,7 @@ def build_passport_router(svc: Any) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1", tags=["content"], responses=STANDARD_ERRORS)
     passports, related, corrections = (c(svc.db, svc.settings) for c in (Passports, RelatedContent, Corrections))
     native, quality, feedback, derived = (c(svc.db, svc.settings) for c in (NativeVersions, Calibration, ContentFeedback, DerivedVersions))
+    own = OwnPosts(svc.db, svc.settings)
 
     def who(authorization: str | None) -> Principal:
         return svc.principal(authorization, client_ok=True)
@@ -807,6 +930,49 @@ def build_passport_router(svc: Any) -> APIRouter:
                        authorization: str | None = Header(default=None)):
         p = who(authorization)
         return posted(svc, p, request, body, RelatedView, lambda: related.decide(p, content_id, relation_id, body.accept))
+
+    # ---- posts of their own: the overview of a week, a question to the audience ---------------------------------------------
+    P = "/content/posts"
+
+    def parts(body: PollIn | OverviewParts) -> dict[str, Any]:
+        return body.model_dump(mode="json", exclude={"brand_id", "revision", "week"})
+
+    @r.get(P, response_model=OwnPostsView)
+    def own_posts(brand_id: str | None = Query(default=None, max_length=128), tenant_id: str | None = None,
+                  authorization: str | None = Header(default=None)):
+        return call(own.view, who(authorization), brand_id, tenant_id)
+
+    @r.post(P + "/overview", response_model=OwnPostsView)
+    def own_overview(body: OverviewIn, request: Request, authorization: str | None = Header(default=None)):
+        """Join published pieces of a week with their links. Nothing is published by it."""
+        p = who(authorization)
+        return posted(svc, p, request, body, OwnPostsView, lambda: own.overview(p, body.brand_id, week=body.week.isoformat(), **parts(body)))
+
+    @r.post(P + "/overview/{post_id}", response_model=OwnPostsView)
+    def own_overview_change(post_id: str, body: OverviewChangeIn, request: Request, authorization: str | None = Header(default=None)):
+        p = who(authorization)
+        return posted(svc, p, request, body, OwnPostsView, lambda: own.change(p, body.brand_id, post_id, body.revision, overview=parts(body)))
+
+    @r.post(P + "/question", response_model=OwnPostsView)
+    def own_question(body: PollIn, request: Request, authorization: str | None = Header(default=None)):
+        """A question to the audience. A person posts it by hand after its approval."""
+        p = who(authorization)
+        return posted(svc, p, request, body, OwnPostsView, lambda: own.question(p, body.brand_id, parts(body)))
+
+    @r.post(P + "/question/{post_id}", response_model=OwnPostsView)
+    def own_question_change(post_id: str, body: PollChangeIn, request: Request, authorization: str | None = Header(default=None)):
+        p = who(authorization)
+        return posted(svc, p, request, body, OwnPostsView, lambda: own.change(p, body.brand_id, post_id, body.revision, question=parts(body)))
+
+    @r.post(P + "/{post_id}/ask", response_model=OwnPostsView)
+    def own_ask(post_id: str, body: OwnPostRevisionIn, request: Request, authorization: str | None = Header(default=None)):
+        p = who(authorization)
+        return posted(svc, p, request, body, OwnPostsView, lambda: own.ask(p, body.brand_id, post_id, body.revision))
+
+    @r.post(P + "/{post_id}/withdraw", response_model=OwnPostsView)
+    def own_withdraw(post_id: str, body: OwnPostWithdrawIn, request: Request, authorization: str | None = Header(default=None)):
+        p = who(authorization)
+        return posted(svc, p, request, body, OwnPostsView, lambda: own.withdraw(p, body.brand_id, post_id, body.revision, body.note))
 
     # ---- corrections ------------------------------------------------------------------------------------------------------
     @r.get("/content/corrections", response_model=CorrectionList)
