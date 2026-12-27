@@ -36,9 +36,11 @@ from brain_nexus.tests.conftest import T1, T2, TOKEN_TABLE
 B, B_OTHER, B_T2 = "brand-m39yt", "brand-m39yt-other", "brand-b1"
 P_STD, P_REG = "prop-m39yt-std", "prop-m39yt-reg"
 PUB, PUB2, ED, BOT, CLIENT, OTHER, T2PUB = (secrets.token_urlsafe(32) for _ in range(7))
+PLATFORM = secrets.token_urlsafe(32)
 TABLE = {
     **TOKEN_TABLE,
     PUB: {"actor_id": "actor-yt-publisher", "roles": ["publisher"], "tenant_id": T1, "brand_id": B, "human": True},
+    PLATFORM: {"actor_id": "actor-yt-platform", "roles": ["platform_admin"], "tenant_id": "platform-operator", "brand_id": None, "human": True},
     PUB2: {"actor_id": "actor-yt-publisher-2", "roles": ["publisher"], "tenant_id": T1, "brand_id": B,
            "human": True},
     ED: {"actor_id": "actor-yt-editor", "roles": ["brand_editor"], "tenant_id": T1, "brand_id": B, "human": True},
@@ -52,6 +54,7 @@ TABLE = {
 }
 H, H2, H_ED, H_BOT, H_CL, H_OTHER, H_T2 = ({"Authorization": f"Bearer {t}"} for t in
                                            (PUB, PUB2, ED, BOT, CLIENT, OTHER, T2PUB))
+H_PLATFORM = {"Authorization": f"Bearer {PLATFORM}"}
 REDIRECT = "https://app.example.test/oauth/youtube/callback"
 CFG = {"GOOGLE_CLIENT_ID": "m39-test-client.apps.googleusercontent.com", "GOOGLE_PROJECT_ID": "bn-test-project",
        "GOOGLE_REDIRECT_URI": REDIRECT, "BN_YOUTUBE_TOKEN_KEY": secrets.token_hex(32),
@@ -134,7 +137,8 @@ def _secrets_in(mock: MockGoogleTransport) -> list[str]:
 # ---- readiness / config -------------------------------------------------------------------------------------
 def test_readiness_and_capabilities(env):
     c = env["client"]
-    r = c.get("/sandbox/v1/youtube/readiness", headers=H)
+    r = c.get("/sandbox/v1/youtube/readiness", headers=H_PLATFORM)
+    assert c.get("/sandbox/v1/youtube/readiness", headers=H).json()["error_code"] == "PLATFORM_ONLY"  # Mission 45
     assert r.status_code == 200 and r.json()["transport"] == "mock"
     # the test config has no client secret: NOT_READY with exactly that reason (names only, never values)
     assert r.json()["status"] == "NOT_READY" and [x["code"] for x in r.json()["reasons"]] == [
@@ -612,7 +616,7 @@ def test_approval_kill_switch_regulated_and_quota(env, admin_engine, kill_switch
     qj = _submit(c, qa, sha=env["assets"].add(os.urandom(806))).json()
     q2 = tiny.engine.execute(p, qj["job_id"])
     assert q2["state"] == "HELD" and q2["last_code"] == "QUOTA_EXHAUSTED"
-    assert c.get("/sandbox/v1/youtube/quota", headers=H).json()["project_usage"]["videos.insert"] >= 1
+    assert c.get("/sandbox/v1/youtube/quota", headers=H_PLATFORM).json()["project_usage"]["videos.insert"] >= 1
 
 
 @pytest.mark.parametrize("platform,code", [("instagram", "PLATFORM_DISABLED"), ("facebook", "PLATFORM_DISABLED"),

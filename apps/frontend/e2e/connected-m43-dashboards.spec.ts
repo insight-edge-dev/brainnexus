@@ -107,6 +107,18 @@ async function noOutage(page: Page) {
 }
 
 test.describe("media library", () => {
+  test("on a phone each stored file is a card with named values and nothing is cut", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installM37(page, { ...m37Gets(), ...libraryGets() });
+    await page.goto("/media/library");
+    const row = page.locator(`[data-sha="${SHA2}"]`);
+    await expect(row).toContainText("Legal hold");
+    for (const name of ["Stored in", "Size", "Rights", "Retention", "State"]) await expect(row.locator(`td[data-label="${name}"]`)).toBeVisible();
+    const table = page.getByTestId("library-table");
+    expect(await table.evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+
   test("files, usage, duplicates, uploads and the record comparison; an unknown size is not zero", async ({ page }) => {
     const log = await installM37(page, { ...m37Gets(), ...libraryGets() });
     await page.goto("/media/library");

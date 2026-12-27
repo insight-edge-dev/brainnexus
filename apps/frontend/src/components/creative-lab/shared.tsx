@@ -10,6 +10,7 @@ import type { BrandList } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { assetDownloadUrl, assetPreviewUrl } from "../../lib/creative-client";
 import { LANE_C_LABEL, toneBadge, verdictView, type OutputAsset } from "../../lib/creative-lab-client";
+import { roleName } from "../../lib/media-library-client";
 import { NOT_REPORTED } from "../../lib/reported";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -61,8 +62,8 @@ export function LaneNotice() {
     <div className="notice info" data-testid="creative-lab-scope">
       <Icon name="shield" size={16} />
       <div>
-        Outputs are labelled <strong>TEST DATA</strong> unless they were made from recorded provider media. Nothing is published (publish BLOCKED),
-        approved (approval effect NONE) or accepted: a QC pass reads &quot;pending human review&quot; and human acceptance is a separate, independent step.
+        Every file says whether it is a <strong>TEST FIXTURE</strong> or made by an AI service. This check publishes and approves nothing: after a passed check a person
+        still decides.
       </div>
     </div>
   );
@@ -111,7 +112,8 @@ export function AssetMedia({ brand, asset, posterSha, maxHeight = 360, caption }
   const src = assetPreviewUrl(brand, asset.sha);
   const poster = posterSha ? assetPreviewUrl(brand, posterSha) : null;
   const dl = assetDownloadUrl(brand, asset.sha);
-  const label = `${asset.role}${asset.aspect ? ` ${asset.aspect}` : ""}${asset.unitId ? ` · ${asset.unitId}` : ""}`;
+  const name = roleName(asset.role), nth = /^u(\d+)/.exec(asset.unitId ?? "");
+  const label = `${name}${asset.aspect && !name.includes("(") ? ` (${asset.aspect})` : ""}${nth ? ` · ${Number(nth[1])}` : asset.unitId ? ` · ${asset.unitId}` : ""}`;
   const what = (n: string) => (asset.synthetic ? `(TEST DATA ${n})` : `(includes AI-generated media)`);
   let media: ReactNode;
   if (!src) media = <span className="muted small">no preview (invalid asset hash)</span>;
@@ -124,7 +126,7 @@ export function AssetMedia({ brand, asset, posterSha, maxHeight = 360, caption }
   else
     media = dl ? (
       <a className="btn btn-sm" href={dl} download>
-        <Icon name="file" size={14} /> Download {asset.role}
+        <Icon name="file" size={14} /> Download {name.toLowerCase()}
       </a>
     ) : (
       <span className="muted small">not downloadable</span>

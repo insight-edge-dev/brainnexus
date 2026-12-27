@@ -253,7 +253,7 @@ function WhatsApp({ mode }: { mode: ApiMode }) {
   return (
     <section className="card" aria-labelledby="ir-wa-h" data-testid="ir-whatsapp">
       <div className="card-head">
-        <h2 id="ir-wa-h">WhatsApp gateway (experimental)</h2>
+        <h2 id="ir-wa-h">WhatsApp connection (experimental)</h2>
         <span className="badge badge-warn">EXPERIMENTAL · PROPOSED</span>
       </div>
       <div className="card-body stack">
@@ -378,10 +378,10 @@ function Infrastructure({ mode }: { mode: ApiMode }) {
               </dd>
               <dt>Database · work queue · file store</dt>
               <dd>
-                {x.database} · {x.temporal} · {x.objectstore}
+                {x.database ?? NOT_REPORTED} · {x.temporal ?? NOT_REPORTED} · {x.objectstore ?? NOT_REPORTED}
               </dd>
               <dt>Worker heartbeat</dt>
-              <dd>{HEARTBEAT[x.worker_heartbeat] ?? x.worker_heartbeat}</dd>
+              <dd>{x.worker_heartbeat ? (HEARTBEAT[x.worker_heartbeat] ?? x.worker_heartbeat) : NOT_REPORTED}</dd>
               <dt>Watchdog last seen</dt>
               <dd>{x.watchdog_last_seen ? formatUtc(x.watchdog_last_seen) : NOT_REPORTED}</dd>
               <dt>Production · live · paid</dt>

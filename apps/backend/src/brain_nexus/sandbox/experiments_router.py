@@ -28,7 +28,7 @@ class ExperimentPiece(BaseModel):
     state: str
     practice: bool
     published_on: str | None = None
-    counts_until: str | None = None
+    counts_through: str | None = Field(default=None, description="the last day that counts, YYYY-MM-DD")
     value: float | None = Field(default=None, description="from the platform's own report for exactly these days; null: not there")
 
 

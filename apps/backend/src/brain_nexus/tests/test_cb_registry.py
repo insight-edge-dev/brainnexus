@@ -167,3 +167,13 @@ def test_kill_switched_role_denied():
     r = CentralRegistry(pinned_snapshot(), IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY, disabled_roles=frozenset({"A15"}))
     assert r.authorize_step("A15", "C096", "W12").policy_id == "policy.role_disabled"
     assert r.agent_status("A15") is AgentStatus.TESTED
+
+
+@pytest.mark.parametrize("role,own,other", [("A01", "O01", "O02"), ("A02", "O02", "O01")])
+def test_leading_and_planning_roles_act_only_within_their_own_authority(reg, role, own, other):
+    """The role may take its own step of the onboarding; the step of the other one, a text of the writer and an
+    unmapped workflow are refused by the same check that every step passes before it runs."""
+    assert reg.authorize_step(role, own, "W01").decision is Decision.ALLOW
+    for cap, wf in ((other, "W01"), ("C018", "W12"), (own, "W12")):
+        d = reg.authorize_step(role, cap, wf)
+        assert (d.decision, d.policy_id) == (Decision.DENY, "registry.unmapped"), (cap, wf, d)

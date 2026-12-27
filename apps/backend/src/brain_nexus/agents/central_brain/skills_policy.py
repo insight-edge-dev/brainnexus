@@ -17,7 +17,7 @@ per W26 step, in the spec's order:
 Rules (deterministic code, never an LLM):
 
 * Policy only gets **stricter** here. A rule that would add an entitlement (``platform_enabled``) is
-  never applied: the spec gate is "do not invent updated entitlement", and live publishing is OFF.
+  never applied: the step may not assume an entitlement nobody confirmed, and live publishing is OFF.
   An unknown rule (``other``) holds the run for a human ("unknown rule: hold and ask a human").
 * The compliance veto is mandatory: a request to keep affected assets anyway (``override_veto``) is
   refused and recorded; Growth/CEO roles cannot override it.

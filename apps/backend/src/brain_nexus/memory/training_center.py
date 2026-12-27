@@ -22,6 +22,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import row
 from brain_nexus.memory import feedback_learning as FL
 from brain_nexus.memory.library import STATES
+from brain_nexus.memory.withdrawals import piece_title
 
 ABOUT = ("piece", "reference", "knowledge", "instruction")
 PER_STORE = 200
@@ -50,7 +51,7 @@ def overview(db: Any, settings: Any, p: Principal, tenant: str, brand: str) -> d
                              " FROM knowledge_sources WHERE tenant_id = :t AND level = 'client'", a)
         allowed = conn.execute(text("SELECT EXISTS (SELECT 1 FROM brand_knowledge_grants WHERE tenant_id = :t AND brand_id = :b AND status = 'active')"), a).scalar_one()
         pieces = [row(r) for r in conn.execute(text(
-            "SELECT x.execution_id, left(coalesce(x.objective ->> 'topic', x.objective ->> 'title', x.objective ->> 'goal'), 200) AS title, max(k.created_at) AS used_at,"
+            f"SELECT x.execution_id, {piece_title('x')}, max(k.created_at) AS used_at,"
             " count(DISTINCT k.item_ref) FILTER (WHERE k.usage IN ('provided', 'cited')) AS given, count(DISTINCT k.item_ref) FILTER (WHERE k.usage = 'cited') AS named"
             " FROM knowledge_references k JOIN brain_executions x ON x.execution_id = k.execution_id WHERE k.tenant_id = :t AND k.brand_id = :b"
             " GROUP BY x.execution_id, x.objective ORDER BY used_at DESC, x.execution_id LIMIT 5"), a).mappings()]

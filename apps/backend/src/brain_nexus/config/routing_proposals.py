@@ -80,8 +80,8 @@ PROPOSALS["RP-W08-W09-DESCRIPTION-REFERENCES"] = RoutingProposal(
                  "TEAM_REQUIREMENTS_TREE_RC3.json roleMappings (A15,C057,W08) (A15,C057,W09)",
                  "TEAM_REQUIREMENTS_TREE_RC3.json workflows[W08|W09].steps[0] 'Script with timing and claims' (A15)"))
 
-# Batch 8 lane E: profile-aware defaults. RC4 teamDecisions[Q01] (LOCKED): "Draft, research, propose, classify, test,
-# and run no-side-effect sandbox tasks autonomously within caps"; both proposals are no-side-effect (advisory review
+# Batch 8 lane E: profile-aware defaults. RC4 teamDecisions[Q01] (LOCKED): work without
+# side effects may run by itself inside its limits; both proposals are no-side-effect (advisory review
 # recorded as a routing event / a description proposal with applied=false; no plan, approval or status change), so
 # the local sandbox profile (BN_ENV=dev|development, what ./dev.sh exports) runs them by default. Staging and
 # production never run them until their ADR is accepted (the variable is ignored there: fail closed). The test

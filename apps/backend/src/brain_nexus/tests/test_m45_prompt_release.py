@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 import uuid
 from contextlib import contextmanager
@@ -16,6 +17,8 @@ from brain_nexus.agents.central_brain.intelligence import claims_tasks  # noqa: 
 from brain_nexus.agents.central_brain.intelligence import script_task as sc
 from brain_nexus.agents.central_brain.model_tasks import TaskBinding
 from brain_nexus.agents.central_brain.prompt_assembly import TASK_INSTRUCTIONS
+from brain_nexus.core import corrections
+from brain_nexus.tests import m45_content_support as S
 from brain_nexus.tests.conftest import T1, T2
 from brain_nexus.tests.test_m44_script import FACTS, GOOD, Model
 from brain_nexus.tests.test_prompt_api import PR, TABLE, _body, _decide, _idem
@@ -105,6 +108,10 @@ def test_the_next_call_uses_the_approved_version_and_a_rollback_ends_it(client):
     res, sent = call(client)
     assert res.record.prompt_version == {"version_id": out["version_id"], "sha256": out["prompt_sha256"],
                                          "release": out["execution_id"], "sent": True}
+    # what the call was set to stands in the same record as its version and model
+    spec = sc.SCRIPT_WRITING
+    assert {k: res.record.settings[k] for k in ("complexity", "max_output_units", "repair_budget")} == {
+        "complexity": spec.complexity.value, "max_output_units": spec.max_output_units, "repair_budget": spec.repair_budget} and res.record.model_id
     # the fixed rules stay first and whole; the version is a trusted message after them
     assert sent[0] == ("system", True, TASK_INSTRUCTIONS["brain_script_writing"]) == sent0[0]
     assert sent[1][0] == "developer" and sent[1][1] is True and SAID in sent[1][2] and "never replace" in sent[1][2]
@@ -143,6 +150,7 @@ def test_the_outputs_of_a_piece_record_the_version(client, db, settings, admin_e
     why = stages["topic_selection"]["provenance"]
     said = why["prompt_version"]
     assert (said["version_id"], said["sent"]) == (out["version_id"], True), why["fallback_reason"]  # the mock model was asked with it
+    assert why["settings"]["max_output_units"] >= 1 and why["model_id"] == "mock"
     child = stages["agent_delegation"]["evidence"]["execution_id"]
     with db.scoped(T1, BW) as conn:
         assert pr.uses(conn, BW, [out["version_id"]]) == {out["version_id"]: 2}
@@ -151,6 +159,49 @@ def test_the_outputs_of_a_piece_record_the_version(client, db, settings, admin_e
     assert brief["prompt_version"]["version_id"] == out["version_id"] and brief["prompt_version"]["sent"] is False
     lineage = client.get(f"{PR}/registry", headers=H, params={"role_id": "A14", "capability_id": "C018"}).json()["releases"]
     assert next(x for x in lineage if x["execution_id"] == out["execution_id"])["used_by_runs"] == 2
+
+
+def test_what_was_written_with_a_version_is_held_when_it_is_taken_back(client, db, admin_engine):
+    """Approved and not published: held with its publication. Published, or only prepared without this version: left alone."""
+    out = release(client)
+    assert _decide(client, out["approval_id"], H_APP).status_code == 200
+    names = ("held", "waiting", "public", "fell_back", "other")
+    pieces = {n: S.finished(admin_engine, f"Piece {n}", brand=BW, prop="prop-m45pr") for n in names}
+
+    def q(sql: str, **a) -> list:
+        with admin_engine.connect() as x:
+            return x.execute(text(sql), a).all()
+
+    def wrote(n: str, **v) -> None:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("UPDATE brain_executions SET result = jsonb_set(result, '{stages,5,provenance}', CAST(:p AS jsonb)) WHERE execution_id = :e"),
+                      {"e": pieces[n]["run"], "p": json.dumps({"kind": "real", "prompt_version": {"version_id": out["version_id"], "sent": True, **v}})})
+            if n != "waiting":
+                x.execute(text("UPDATE approvals SET decision = 'GO', approver_id = 'm45pr-boss' WHERE approval_id = CAST(:a AS uuid)"), {"a": pieces[n]["approval"]})
+
+    for n in names:
+        wrote(n, **({"sent": False} if n == "fell_back" else {"version_id": "pv-of-another"} if n == "other" else {}))
+    jobs = {n: S.job(admin_engine, pieces[n], state=s, ref=r, brand=BW, prop="prop-m45pr") for n, s, r in (("held", "PENDING", None), ("public", "PUBLISHED", "dQw4w9WgXcQ"), ("other", "PENDING", None))}
+    before = {n: tuple(q('SELECT decision, invalidated_reason FROM approvals WHERE approval_id = CAST(:a AS uuid)', a=pieces[n]['approval'])[0]) for n in names}
+    rb = client.post(f"{PR}/releases/{out['execution_id']}/rollback", headers={**H_APP, **_idem()}, json={"reason": "it promised too much"})
+    assert rb.status_code == 200 and rb.json()["held"] == 1, rb.text
+    now = {n: tuple(q('SELECT decision, invalidated_reason FROM approvals WHERE approval_id = CAST(:a AS uuid)', a=pieces[n]['approval'])[0]) for n in names}
+    assert now["held"] == ("PENDING", "PROMPT_TAKEN_BACK: it promised too much")
+    assert {n: now[n] for n in names if n != "held"} == {n: before[n] for n in names if n != "held"}
+    state = {str(j): (s, k) for j, s, k in q("SELECT job_id, state, last_code FROM publication_jobs WHERE brand_id = :b", b=BW)}
+    assert state[jobs["held"]] == ("HELD", "PROMPT_TAKEN_BACK") and state[jobs["public"]][0] == "PUBLISHED" and state[jobs["other"]][0] == "PENDING"
+    # who approves is told why, also for the piece that nobody had approved yet; the others carry no such note
+    with db.scoped(T1, BW) as conn:
+        said = {n: corrections.look_again(conn, T1, pieces[n]["approval"]) for n in names}
+    assert "it promised too much" in said["held"] and "it promised too much" in said["waiting"] and [said[n] for n in ("public", "fell_back", "other")] == [None] * 3
+    with admin_engine.begin() as x:  # rows of this test only
+        x.execute(text("SET LOCAL session_replication_role = replica"))
+        x.execute(text("DELETE FROM publication_job_events WHERE brand_id = :b"), {"b": BW})
+        x.execute(text("DELETE FROM publication_jobs WHERE brand_id = :b"), {"b": BW})
+        for one in pieces.values():
+            x.execute(text("DELETE FROM approvals WHERE approval_id = CAST(:a AS uuid)"), {"a": one["approval"]})
+            x.execute(text("DELETE FROM brain_executions WHERE execution_id = :e"), {"e": one["run"]})
 
 
 def test_a_version_is_not_called_sent_when_no_model_was_asked(client, db, settings, admin_engine, tmp_path, monkeypatch):

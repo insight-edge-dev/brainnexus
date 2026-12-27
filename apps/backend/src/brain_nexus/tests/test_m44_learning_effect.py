@@ -191,6 +191,40 @@ def test_an_approved_learning_changes_the_next_piece_of_its_brand_only(c, db, se
     assert AL.active(db, ONE, f"{ONE}-one") is None
 
 
+def test_the_tone_a_brand_states_itself_goes_before_what_was_learned(c, db):
+    """Learning fills what the brand leaves open. What says something else is given to no step and is named with the reason."""
+    from brain_nexus.agents.central_brain import brand_voice as bv
+
+    brand, step, other = f"{ONE}-one", "Name the one step a beginner forgets.", "Write in a formal tone."
+    said = lambda: bv.said(db, ONE, brand, platform="youtube")  # noqa: E731
+
+    def tone(value: str | None) -> None:
+        with db.scoped(ONE, brand) as conn:
+            conn.execute(text("UPDATE brands SET settings = (coalesce(settings, '{}') - 'tone') || CAST(:s AS jsonb) WHERE brand_id = :b"),
+                         {"s": json.dumps({"tone": value} if value else {}), "b": brand})
+
+    pid = learn(c, ONE, {"topic_mix": {"bread": 1.0}, "brief_guidance": [f"{other} {step}"]}, "strategy:tone")
+    try:
+        assert said()["voice"]["manner"] == "formal" and said()["not_followed"] == []  # the brand states no tone: the learning counts
+        tone("Warm and friendly")
+        now = said()
+        assert now["voice"]["manner"] == "friendly" and [w["text"] for w in now["wishes"]] == [step]
+        assert now["not_followed"] == [{"source": "approved learning", "text": other, "why": bv.NOT_BRAND}]
+        learned = AL.active(db, ONE, brand)
+        assert [g["text"] for g in learned["guidance"]] == [step] and [g["text"] for g in learned["against_brand"]] == [other]
+        eid, _, _ = script(db, ONE, produce(c, ONE))
+        with db.scoped(ONE, brand) as conn:
+            ctx, steps = conn.execute(text("SELECT context, steps FROM brain_executions WHERE execution_id = CAST(:e AS uuid)"), {"e": eid}).one()
+        guidelines = next(i["value"] for i in ctx["items"] if i["key"] == "brand_guidelines")
+        assert step in [g["content"] for g in guidelines] and other not in json.dumps([guidelines, steps])
+        tone("Formal and precise")  # the same words again: nothing stands against the brand
+        assert said()["not_followed"] == [] and [g["text"] for g in AL.active(db, ONE, brand)["guidance"]] == [f"{other} {step}"]
+    finally:
+        tone(None)
+        A.ok(c.post(f"/sandbox/v1/learning/proposals/{pid}/rollback", headers=W.h(f"{ONE}:approver"),
+                    json={"scope_level": "brand", "tenant_id": ONE, "brand_id": brand, "reason": "test: back"}))
+
+
 def test_the_same_in_hindi(c, db, settings):
     v0 = produce(c, TWO, topic=HI_THEME, language="hi")
     first = v0["topic"]
