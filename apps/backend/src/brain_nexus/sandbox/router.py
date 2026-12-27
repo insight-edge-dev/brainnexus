@@ -12,6 +12,7 @@ from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.models import ApprovalDecisionRequest, BrainObjectiveCreate, ContentRequestCreate
 from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.core.clients import is_platform_admin
 
 
 def _int_param(value: str | None, name: str, default: int, lo: int, hi: int) -> int:
@@ -50,8 +51,15 @@ def build_router(svc: SandboxService) -> APIRouter:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
 
     @r.get("/system/health", response_model=m.HealthResponse)
-    def system_health() -> dict[str, Any]:
-        return svc.system_health()
+    def system_health(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Open without a sign-in, because start scripts ask it. Only a platform administrator reads the parts."""
+        h = svc.system_health()
+        try:
+            whole = is_platform_admin(svc.principal(authorization, client_ok=True))
+        except SandboxError:  # nobody signed in, or no longer
+            whole = False
+        return h if whole else h | {"service": "application"} | dict.fromkeys(
+            ("database", "temporal", "objectstore", "worker_heartbeat", "watchdog_last_seen"))
 
     @r.get("/context", response_model=m.ContextResponse)
     def context(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -174,12 +182,10 @@ def build_router(svc: SandboxService) -> APIRouter:
         return _page(items, request, lim, cursor, {"synthetic": True})
 
     @r.get("/content-requests", response_model=m.ContentRequestList, dependencies=[Depends(client_scope)])
-    def list_content_requests(request: Request, limit: str | None = None, cursor: str | None = None,
+    def list_content_requests(limit: str | None = None, cursor: str | None = None,
                               authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        items = svc.content_requests(p)
-        lim = _int_param(limit, "limit", 50, 1, 100)
-        return _page(items, request, lim, cursor, {"synthetic": True})
+        return svc.content_requests(p, _int_param(limit, "limit", 50, 1, 100), _int_param(cursor, "cursor", 0, 0, 10**9))
 
     @r.get("/content-requests/{request_id}", response_model=m.ContentRequestOut, dependencies=[Depends(client_scope)])
     def get_content_request(request_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:

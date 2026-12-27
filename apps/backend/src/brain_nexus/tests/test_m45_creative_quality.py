@@ -3,6 +3,7 @@ invented words: no provider, no renderer, no database."""
 
 from __future__ import annotations
 
+import io
 import itertools
 import re
 from dataclasses import replace
@@ -489,6 +490,7 @@ def test_a_presenter_is_seen_for_every_word_of_the_ending_and_the_card_comes_aft
                             D.Say("for", ask + 0.4, ask + 0.6), D.Say("later.", ask + 0.6, end))
     face, card = ED.with_card(got, u, 6.5, "Save this for later.", face=say(2.9, 3.9))  # too short for a cut: one framing
     assert (face.kind, face.end_s, card.kind, card.start_s, card.end_s) == ("wide", 3.94, "type", 3.94, 6.5) and card.head == "Save this for later."
+    assert not face.head  # a large line under the face would lie where the captions of the request stand
     long = (got[0], replace(got[1], end_s=4.6))
     face, words, card = ED.with_card(long, u, 6.5, "Save this for later.", face=say(2.9, 4.5))
     assert (face.kind, words.kind, card.kind) == ("wide", "close", "type") and not words.head and len({face.key, words.key, card.key}) == 3
@@ -543,3 +545,91 @@ def test_a_short_line_on_a_long_page_shares_out_its_time(seconds):
     t = ED.Take(brief().units[1], D.Shot("a", "item", 0.0, seconds, head="Match size to distance"), 0, round(seconds * 25), 0.0, ())
     at = ED.step_times(t, 3, 25)
     assert len(at) == 3 and at == sorted(at) and max(b - a for a, b in itertools.pairwise([*at, seconds])) <= 1.6
+
+
+def test_the_name_on_a_cover_stands_on_its_own_field_whatever_lies_under_it():
+    s = replace(_PAGE, brand_name="Harbour Learning", width=1280, height=720, safe={"left_px": 48, "right_px": 48, "top_px": 30, "bottom_px": 40})
+    s.still = ST.Still("thumbnail", "", "forex", True, "seed")
+    html, w = ST._brand(s, 26.7, 300.0, 60.0)
+    assert f"background:{DARK.background};" in html and "left:300.0px" in html and w > 100  # it never moves onto the tag beside it
+
+
+# ---- the same picture never stands too long, and never comes back unchanged ------------------------------------------
+def test_a_diagram_after_a_photograph_is_seen_in_two_different_views():
+    u = brief(units=5).units[2].model_copy(update={"presenter": False})
+    say = D.estimated(f"{u.headline}. " + "one more word " * 8, 12.0)
+    photo, whole, closer = D._staged(u, 12.0, say, D.Has(picture=True, diagram=True), D.SHORT)[:3]
+    assert (photo.kind, whole.kind, closer.kind) == ("picture", "diagram", "diagram")
+    assert whole.head == u.headline and not closer.head and whole.look != closer.look  # with its line, then closer without it
+    assert photo.spoken_head and not whole.spoken_head  # it is read out once: the later page keeps its captions
+
+
+def _wall(size=(960, 540)):
+    """A presenter before a room with something in it: blocks of different light, and a head in the middle."""
+    from PIL import Image, ImageDraw
+
+    im = Image.new("RGB", size, "#26303c")
+    d = ImageDraw.Draw(im)
+    for i in range(0, size[0], 80):
+        d.rectangle((i, 0, i + 39, size[1]), fill="#7d8894" if (i // 80) % 2 else "#48525e")
+    d.ellipse((420, 60, 540, 230), fill="#d2a184")
+    out = io.BytesIO()
+    im.save(out, "PNG")
+    return out.getvalue(), HD.Head(420 / size[0], 60 / size[1], 120 / size[0], 170 / size[1], "motion")
+
+
+def test_two_presenter_shots_in_a_row_never_look_the_same_and_never_cut_the_head():
+    fr, clip = (1080, 1920), (960, 540)
+    poster, head = _wall()
+    v = HD.view(head, clip, fr)
+    first, seen = ED._new_view(poster, head, clip, v, None, fr, fixed=False)
+    assert first == v
+    second, again = ED._new_view(poster, head, clip, v, seen, fr, fixed=False)
+    assert second != v and ED.W.differs(seen, again) >= ED.NEW_FRAMING
+    x, y, w, h = second
+    assert x < head.x and x + w > head.x + head.w and y <= head.y and y + h > head.chin  # the whole head with air
+    assert ED._new_view(poster, head, clip, v, seen, fr, fixed=True)[0] == v  # beside words the face keeps its place
+    third = ED._new_view(poster, head, clip, v, seen, fr, fixed=False, low=0.6)[0]
+    assert (head.chin - third[1]) / third[3] <= 0.6  # never closer than the captions under the chin allow
+
+
+def test_a_photograph_that_comes_back_in_a_later_scene_is_shown_from_another_side(monkeypatch):
+    from PIL import Image
+
+    im = Image.effect_noise((900, 900), 120).convert("RGB")
+    art = SimpleNamespace(part=lambda crop, size: im.crop(tuple(int(v * 900) for v in (crop[0], crop[1], crop[0] + crop[2], crop[1] + crop[3]))).resize(
+        size, Image.Resampling.NEAREST))
+    here = lambda look: (0.05 * look, 0.05 * look, 0.4, 0.4)  # noqa: E731
+
+    def page(spec):
+        spec.placed.append({"crop": here(spec.shot.look)})
+        return f"look {spec.shot.look}"
+
+    monkeypatch.setattr(ED.H, "page_html", page)
+    new = lambda *a: ED._new_framing(replace(_PAGE, image=art, shot=D.Shot("a", "picture"), placed=[]), *a)  # noqa: E731
+    assert new(None) == new(None, []) == "look 0"
+    assert new(None, [(art, here(0))]) != "look 0"  # another scene showed exactly this part
+    assert new((SimpleNamespace(part=art.part), here(0))) != "look 0"  # nor a filmed place or a photograph that looks just like it
+    dark = Image.new("RGB", (900, 900))
+    other = SimpleNamespace(part=lambda _crop, size: dark.resize(size))
+    assert new((other, here(0)), [(other, here(0))]) == "look 0"  # another picture: nothing to avoid
+
+
+_PAGE = H.PageSpec(unit_id="u", width=1080, height=1080, safe={}, palette=DARK, scale=next(iter(P.TYPE_SCALES.values())),
+                   fonts=P.fnt.resolve("b"), family="editorial_split", composition="a")
+
+
+def test_a_very_wide_place_shows_the_small_move_beside_the_blocks():
+    """In a film of 16:9 the low box had one block and nothing that happened later."""
+    assert DIA.halves("leverage", 1090, 522, 1.0) and not DIA.halves("leverage", 936, 900, 1.0) and not DIA.halves("risk_budget", 1752, 526, 1.0)
+    svg, wider = _svg("leverage", w=1090, h=522), _svg("leverage", w=1752, h=526)
+    assert {"± 10", "± 100"} <= set(re.findall(r">([^<]+)<", svg)) and "= 10% of the deposit" in _words(wider)
+    assert max(a for a, _b in DIA.moves(svg)) > 0.6 and "of the deposit" not in _words(_svg("leverage", w=1752, h=526, thumb=True))
+
+
+def test_the_larger_move_comes_late_enough_to_fill_a_second_shot_and_its_reach_is_marked():
+    """The second shot of the wide picture had nothing new after its first second."""
+    svg, upright = _svg("leverage", w=1752, h=526), _svg("leverage", w=936, h=900)
+    assert svg.count('data-anim="slide"') == 2 and 'data-anim="slide"' not in upright  # one light edge to each side
+    late = [a for a, _b in DIA.moves(svg)]
+    assert sum(0.7 < a < 0.95 for a in late) >= 4 > sum(0.7 < a < 0.95 for a in [m[0] for m in DIA.moves(upright)])

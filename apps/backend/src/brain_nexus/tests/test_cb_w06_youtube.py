@@ -55,8 +55,11 @@ from brain_nexus.tests.test_cb_standard_skills import KNOWLEDGE, _ctx
 # Mission 44 (96b29ab, steps start when what they read is done): only ``depends_on`` of four steps changed, from "the step
 # before" to the steps each one really reads (step_dependencies), verified by a field diff of the plan of 9a20375 against
 # 96b29ab. Every selected pair, disposition and rejection text is unchanged. Before: False f9cd2d4c..., True a728fbe2....
-WHATSAPP_PLAN_DIGEST = {False: "aea0543a237b18d26832d89a986a1933b49672c871a359c9f6d6de9b64c51395",
-                        True: "26fca81a46ecd6b65c308fe57d3e716fe1d098485ecd250e7afbedc90ef1823b"}
+# Mission 46 (registry sentences in own words): only ``registry_sha256`` and, in every step, ``gate`` and the line of
+# ``validation`` that repeats it changed, verified by a field diff of plans built with the earlier and the new snapshot; the
+# earlier snapshot still gives the digests before. Before: False aea0543a..., True 26fca81a....
+WHATSAPP_PLAN_DIGEST = {False: "465c89f59ce556223800a920a5c2ed5b199d31084ac71d5d255ba8d0599b1f9b",
+                        True: "1a2ed2d070951951dadc647664ef8e9d10570f3105a5b88bdd5a427fd813900a"}
 LONG_KNOWLEDGE = KNOWLEDGE + [
     {"item_id": f"k{i}", "title": f"Part {i}", "source_ref": f"brand:guide#{i}",
      "content": ("A trading plan writes down entry rules, exit rules and the maximum loss per trade before any order "

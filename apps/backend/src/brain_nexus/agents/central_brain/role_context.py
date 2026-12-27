@@ -278,23 +278,18 @@ def passport(ctx: dict[str, Any], *, task: str, output: Any, prompt: dict[str, A
 
 def keep(db: Any, tenant: str, brand: str, run_id: str, step: str, body: dict[str, Any], capability_id: str | None = None) -> bool:
     """One row per task; the same content twice is one row. A run that is not stored (a test without a run) keeps nothing."""
-    with db.scoped(tenant, brand) as conn:
-        if not _run_exists(conn, run_id):
-            return False
-        n = conn.execute(text(
-            "INSERT INTO run_contexts (context_id, tenant_id, brand_id, execution_id, step_id, role_id, capability_id, body, body_sha256) VALUES"
-            " (:i, :t, :b, CAST(:e AS uuid), :s, :r, :c, CAST(:j AS jsonb), :h) ON CONFLICT (execution_id, step_id, body_sha256) DO NOTHING"),
-            {"i": uuid.uuid4(), "t": tenant, "b": brand, "e": run_id, "s": step[:64], "r": body["role_id"], "c": capability_id,
-             "j": json.dumps(body, default=str), "h": sha(body)}).rowcount
-    return bool(n)
-
-
-def _run_exists(conn: Any, run_id: str) -> bool:
     try:
         uuid.UUID(str(run_id))
     except ValueError:
         return False
-    return conn.execute(text("SELECT 1 FROM brain_executions WHERE execution_id = CAST(:e AS uuid)"), {"e": run_id}).first() is not None
+    with db.scoped(tenant, brand) as conn:  # the run is asked for in the same statement
+        n = conn.execute(text(
+            "INSERT INTO run_contexts (context_id, tenant_id, brand_id, execution_id, step_id, role_id, capability_id, body, body_sha256) SELECT"
+            " CAST(:i AS uuid), :t, :b, execution_id, :s, :r, CAST(:c AS text), CAST(:j AS jsonb), :h FROM brain_executions"
+            " WHERE execution_id = CAST(:e AS uuid) ON CONFLICT (execution_id, step_id, body_sha256) DO NOTHING"),
+            {"i": uuid.uuid4(), "t": tenant, "b": brand, "e": run_id, "s": step[:64], "r": body["role_id"], "c": capability_id,
+             "j": json.dumps(body, default=str), "h": sha(body)}).rowcount
+    return bool(n)
 
 
 def references(ctx: dict[str, Any], body: dict[str, Any], *, step: str, capability_id: str | None, purpose: str) -> list[dict[str, Any]]:

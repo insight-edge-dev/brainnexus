@@ -183,6 +183,28 @@ def propose(conn: Connection, tenant: str, brand: str, content_id: str, actor: s
     return made
 
 
+def described(conn: Connection, tenant: str, brand: str, content_id: str, known: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The relations of a piece that nobody removed, each with the other piece in words and its public address."""
+    from brain_nexus.core.native_versions import format_label
+
+    out = []
+    for r in _relations(conn, tenant, brand, content_id):
+        if r["state"] == "removed":
+            continue
+        to = r["from_content"] == content_id
+        i = r["to_content"] if to else r["from_content"]
+        x, link = known.get(i) or {}, next((y["url"] for y in public_places(conn, tenant, brand, i) if y["url"]), None)
+        out.append({"relation_id": str(r["relation_id"]), "direction": "to" if to else "from", "kind": r["kind"], "kind_label": KINDS[r["kind"]],
+                    "state": r["state"], "source": r["source"], "reason": r["reason"], "decided_by": r["decided_by"],
+                    "piece": {"content_id": i, "title": x.get("title") or "A piece that is not in the list any more",
+                              "format_label": format_label(x.get("format") or ""), "public": link is not None, "link": link}})
+    return out
+
+
+def around(conn: Connection, tenant: str, brand: str, content_id: str) -> list[dict[str, Any]]:
+    return described(conn, tenant, brand, content_id, {x["content_id"]: x for x in _pieces(conn, tenant, brand)})
+
+
 # ---- what people do ------------------------------------------------------------------------------------------------------
 class RelatedContent(PieceStore):
     def view(self, p: Principal, content_id: str, tenant_id: str | None = None) -> dict[str, Any]:
@@ -193,20 +215,11 @@ class RelatedContent(PieceStore):
     def _view(self, conn: Connection, p: Principal, tid: str, brand: str, cid: str) -> dict[str, Any]:
         from brain_nexus.core.native_versions import format_label
 
-        rows = [r for r in _relations(conn, tid, brand, cid) if r["state"] != "removed"]
         known = {x["content_id"]: x for x in _pieces(conn, tid, brand)}
-
-        def other(i: str) -> dict[str, Any]:
-            x, link = known.get(i), next((y["url"] for y in public_places(conn, tid, brand, i) if y["url"]), None)
-            return {"content_id": i, "title": (x or {}).get("title") or "A piece that is not in the list any more",
-                    "format_label": format_label((x or {}).get("format") or ""), "public": link is not None, "link": link}
         why = self.may(p)
         step = next_step(conn, tid, brand, cid)
         return {"content_id": cid, "link": {k: step[k] for k in ("to", "link", "label")},
-                "relations": [{"relation_id": str(r["relation_id"]), "direction": "to" if r["from_content"] == cid else "from",
-                               "kind": r["kind"], "kind_label": KINDS[r["kind"]], "state": r["state"], "source": r["source"],
-                               "reason": r["reason"], "piece": other(r["to_content"] if r["from_content"] == cid else r["from_content"]),
-                               "decided_by": r["decided_by"]} for r in rows],
+                "relations": described(conn, tid, brand, cid, known),
                 "choices": [{"content_id": x["content_id"], "title": x["title"], "format_label": format_label(x["format"])}
                             for x in known.values() if x["content_id"] != cid][:100],
                 "can_change": why is None, "why_not": why}

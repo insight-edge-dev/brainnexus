@@ -78,7 +78,7 @@ C059, C060, C062 and C103 are `PROPOSED_APPLICABLE_ENABLED_ROUTE`.
 
 ## Routing proposals: RC4 `teamDecisions[Q01]` (LOCKED)
 
-The decision reads: "Autonomy within an explicit approved scope only. Draft, research, propose, classify, test, and run no-side-effect sandbox tasks autonomously within caps." Both proposals are no-side-effect: an advisory routing event, or a description proposal with `applied=false`. Neither changes a plan, an approval or a status.
+The decision lets agents act alone only inside an approved scope and within limits, for work without side effects. Both proposals are no-side-effect: an advisory routing event, or a description proposal with `applied=false`. Neither changes a plan, an approval or a status.
 
 `config/routing_proposals.py` (marked block):
 

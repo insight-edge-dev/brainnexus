@@ -162,30 +162,26 @@ def _found(blob: str, cands: dict[str, dict[str, Any]]) -> list[str]:
 def record(db: Any, tenant_id: str, brand_id: str, execution_id: str, rows: list[dict[str, Any]]) -> int:
     if not rows:
         return 0
-    n = 0
-    with db.scoped(tenant_id, brand_id) as conn:
-        for r in rows:
-            res = conn.execute(text(
-                "INSERT INTO knowledge_references (tenant_id, brand_id, execution_id, step_id, role_id, capability_id,"
-                " usage, purpose, level, item_ref, item_id, title, node_id, node_path, source_label, source_kind,"
-                " permission_basis, freshness, claim_support, synthetic, score, distance, query_sha256,"
-                " composer_version, entry_id, entry_version) VALUES (:t, :b, :e, :step, :role, :cap, :usage, :purpose, :level, :ref, :iid,"
-                " :title, :node, :path, :sl, :sk, :pb, :fr, :cs, :syn, :score, :dist, :q, :cv, CAST(:en AS uuid), :ev)"
-                " ON CONFLICT (execution_id, step_id, item_ref) DO NOTHING"),
-                {"t": tenant_id, "b": brand_id, "e": execution_id, "step": r["step_id"], "role": r.get("role_id"),
-                 "cap": r.get("capability_id"), "usage": r["usage"], "purpose": r["purpose"], "level": r["level"],
-                 "ref": r["item_ref"][:200], "iid": str(r["item_id"])[:200],
-                 "title": (r.get("title") or None) and str(r["title"])[:300], "node": r.get("node_id"),
-                 "path": (r.get("node_path") or None) and str(r["node_path"])[:600],
-                 "sl": (r.get("source_label") or None) and str(r["source_label"])[:200],
-                 "sk": (r.get("source_kind") or None) and str(r["source_kind"])[:64],
-                 "pb": (r.get("permission_basis") or None) and str(r["permission_basis"])[:64],
-                 "fr": r.get("freshness") if r.get("freshness") in ("fresh", "aging", "stale", "unknown") else None,
-                 "cs": bool(r.get("claim_support")), "syn": bool(r.get("synthetic", True)),
-                 "score": r.get("score"), "dist": r.get("distance"), "q": r.get("query_sha256"),
-                 "cv": COMPOSER_VERSION, "en": r.get("entry_id"), "ev": r.get("version") if r.get("entry_id") else None})
-            n += res.rowcount or 0
-    return n
+    said = [{"tenant_id": tenant_id, "brand_id": brand_id, "execution_id": execution_id, "step_id": r["step_id"],
+             "role_id": r.get("role_id"), "capability_id": r.get("capability_id"), "usage": r["usage"],
+             "purpose": r["purpose"], "level": r["level"], "item_ref": r["item_ref"][:200],
+             "item_id": str(r["item_id"])[:200], "title": (r.get("title") or None) and str(r["title"])[:300],
+             "node_id": r.get("node_id"), "node_path": (r.get("node_path") or None) and str(r["node_path"])[:600],
+             "source_label": (r.get("source_label") or None) and str(r["source_label"])[:200],
+             "source_kind": (r.get("source_kind") or None) and str(r["source_kind"])[:64],
+             "permission_basis": (r.get("permission_basis") or None) and str(r["permission_basis"])[:64],
+             "freshness": r.get("freshness") if r.get("freshness") in ("fresh", "aging", "stale", "unknown") else None,
+             "claim_support": bool(r.get("claim_support")), "synthetic": bool(r.get("synthetic", True)),
+             "score": r.get("score"), "distance": r.get("distance"), "query_sha256": r.get("query_sha256"),
+             "composer_version": COMPOSER_VERSION, "entry_id": r.get("entry_id"),
+             "entry_version": r.get("version") if r.get("entry_id") else None} for r in rows]
+    cols = ", ".join(said[0])
+    with db.scoped(tenant_id, brand_id) as conn:  # Mission 46: one statement, however much a step was given
+        return conn.execute(text(
+            f"INSERT INTO knowledge_references ({cols}) SELECT {cols}"  # our own column names, no input
+            " FROM jsonb_populate_recordset(CAST(NULL AS knowledge_references), CAST(:rows AS jsonb))"
+            " ON CONFLICT (execution_id, step_id, item_ref) DO NOTHING"),
+            {"rows": json.dumps(said, default=str)}).rowcount or 0
 
 
 def install(cls: Any) -> None:
@@ -207,7 +203,7 @@ def install(cls: Any) -> None:
         if out.get("status") == "PLANNED":
             from brain_nexus.agents.central_brain.contracts import ExecutionContext
 
-            r = self._row(tenant_id, brand_id, execution_id)
+            r = self._row(tenant_id, brand_id, execution_id, events=False)
             ctx = ExecutionContext.model_validate(r["context"])
             cands = candidates(ctx)
             record(self.db, tenant_id, brand_id, execution_id,
@@ -249,7 +245,7 @@ def install(cls: Any) -> None:
             used = _found(json.dumps(inputs, default=str, sort_keys=True), cands)
             pending = getattr(self, "_m41ld_pending", None)
             if pending is not None:
-                pending[(str(execution_id), step_id)] = ({**{ref: cands[ref] for ref in used}, **learned}, got)
+                pending[(str(execution_id), step_id)] = ({**{ref: cands[ref] for ref in used}, **learned}, got, plan)
                 while len(pending) > _PENDING_CAP:
                     pending.popitem(last=False)
         return inputs
@@ -258,11 +254,8 @@ def install(cls: Any) -> None:
                       **kw: Any) -> dict[str, Any]:
         out = execute_step_before(self, execution_id, tenant_id, brand_id, step_id, *a, **kw)
         pending = getattr(self, "_m41ld_pending", None)
-        used, got = (pending.pop((str(execution_id), step_id), None) if pending is not None else None) or (None, None)
+        used, got, plan = (pending.pop((str(execution_id), step_id), None) if pending is not None else None) or (None,) * 3
         if used or got:
-            from brain_nexus.agents.central_brain.contracts import ExecutionPlan
-
-            plan = ExecutionPlan.model_validate(self._row(tenant_id, brand_id, execution_id)["plan"])
             step = next((s for s in plan.steps if s.step_id == step_id), None)
             blob = json.dumps(out, default=str, sort_keys=True)
             cap = step.capability_id if step is not None else None

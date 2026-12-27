@@ -113,7 +113,7 @@ export function baseFixtures(): Fixtures {
       synthetic: true,
     },
     "workflows/executions": { next_cursor: null, items: [], synthetic: true },
-    "content-requests": { next_cursor: null, items: [], synthetic: true },
+    "content-requests": { next_cursor: null, items: [], total: 0, synthetic: true },
     receipts: { next_cursor: null, items: [], synthetic: true },
     audit: { next_cursor: null, chain_valid: true, chain_reason: "fixture chain verified", items: [], synthetic: true },
     providers: {

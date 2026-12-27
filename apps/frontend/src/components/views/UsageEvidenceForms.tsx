@@ -144,8 +144,8 @@ export function UsageEvidenceForms({ mode }: { mode: ApiMode }) {
   return (
     <>
       <EvidenceForm
-        title="Record a rate-card version"
-        intro="A supplied price for one provider meter. Versions are append-only: a correction is a new version. Without a rate card, cost stays Unknown, never 0."
+        title="Enter an example rate of a supplier"
+        intro="An example for test usage only: it never prices a real order. A correction is a new version. A real rate is entered by a platform administrator under Supplier rates and counts after another one approved it."
         testId="w29-rate-form"
         initial={RATE0}
         blocked={blocked}
@@ -161,14 +161,12 @@ export function UsageEvidenceForms({ mode }: { mode: ApiMode }) {
           { key: "rate", label: "Rate per unit" },
           { key: "currency", label: "Currency" },
           { key: "effectiveFrom", label: "Effective from (UTC)" },
-          { key: "source", label: "Source", options: ["SYNTHETIC", "RECORDED"] },
           { key: "sourceRef", label: "Source reference" },
-          { key: "synthetic", label: "Synthetic", check: true },
         ]}
       />
       <EvidenceForm
-        title="Record an FX rate to INR"
-        intro="One currency conversion at one time. A missing FX keeps the converted total Unknown; no rate is ever assumed."
+        title="Enter an example exchange rate to INR"
+        intro="An example for test usage only. A real exchange rate is entered under Supplier rates and approved by a second administrator. A missing one keeps the total Unknown."
         testId="w29-fx-form"
         initial={FX0}
         blocked={blocked}
@@ -179,9 +177,7 @@ export function UsageEvidenceForms({ mode }: { mode: ApiMode }) {
           { key: "fromCurrency", label: "From currency" },
           { key: "rate", label: "Rate (INR per unit)", hint: "required, > 0" },
           { key: "asOf", label: "As of (UTC)" },
-          { key: "source", label: "Source", options: ["SYNTHETIC", "RECORDED"] },
           { key: "sourceRef", label: "Source reference" },
-          { key: "synthetic", label: "Synthetic", check: true },
         ]}
       />
       <EvidenceForm

@@ -103,9 +103,9 @@ def test_a_result_is_taken_back_long_after_and_only_with_its_stored_facts(http, 
     got = by_hand(db, "refunds", v, "reversal", later - timedelta(days=179), later, reverses=f"refunds/{v}/conversion")
     assert (got["counted"], got["practice"]) == (True, False)
     with db.scoped(T1, B) as conn:
-        same = conn.execute(text("SELECT count(DISTINCT (journey_entry_id, job_id, destination, consent_ref, synthetic)), count(*) FROM conversion_events"
+        same = conn.execute(text("SELECT count(DISTINCT (journey_entry_id, job_id, destination, consent_entry, synthetic)), count(*) FROM visit_events"
                                  " WHERE visit=:v"), {"v": v}).one()
-        kept = conn.execute(text("SELECT r.registry, e.reverses IS NULL FROM conversion_events e JOIN registry_entries r ON r.entry_id::text = e.consent_ref"
+        kept = conn.execute(text("SELECT r.registry, e.takes_back IS NULL FROM visit_events e JOIN registry_entries r ON r.entry_id::text = e.consent_entry"
                                  " WHERE e.visit=:v AND e.kind='click'"), {"v": v}).one()
     assert same == (1, 3) and kept == ("consent", True)  # it names the very entry of the consent
 
