@@ -156,7 +156,7 @@ def test_three_clients_run_together_and_one_suspension_stops_only_that_client(c,
 
 def _source(c, name: str) -> str:
     """A fixture source collected every 30 s; its first collection of the day finds new synthetic items."""
-    return ok(c.post(f"{C}/{HW}/knowledge-sources", headers=W.h(f"{HW}:admin1"), json={
+    return ok(c.post(f"{C}/{HW}/knowledge-sources", headers=W.h(f"{HW}:admin1"), json={"ai_use": "allowed",
         "node_id": c.nodes[HW], "name": f"Workout research {name} (synthetic fixture)", "collector": "fixture",
         "permission_basis": "own_property", "rate_limit_per_minute": 60, "sandbox_interval_seconds": 30}),
         201)["source_id"]

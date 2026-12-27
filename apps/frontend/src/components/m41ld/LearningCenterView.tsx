@@ -209,7 +209,7 @@ function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposal
       const r = await learningApi.transition(p.proposal_id, action, { ...scope, reason: reason ?? null }, ldKey(`learning-${action}`));
       onChanged();
       if (action === "evaluate") return `Evaluated v${r.version}: ${evaluationPassed(r.evaluation) ? "every check passed" : "a check failed (it cannot be approved)"} · test data, not evidence.`;
-      if (action === "rollback") return `Rolled back v${r.version}. ${r.restored ? `Version ${shortId(r.restored)} is active again.` : "There is no previous version: the standard settings apply."}`;
+      if (action === "rollback") return `Rolled back v${r.version}. ${r.restored ? `Version ${shortId(r.restored)} is active again.` : r.previous_proposal_id ? "The version before is not used again, because knowledge it was built on was withdrawn or is no longer trusted. The standard settings apply." : "There is no previous version: the standard settings apply."}`;
       return `${kindText(r.kind)}, version ${r.version}, is now ${humanize(r.status).toLowerCase()}.`;
     });
   return (
