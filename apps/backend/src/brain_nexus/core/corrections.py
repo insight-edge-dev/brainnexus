@@ -50,6 +50,11 @@ _COLS = ("correction_id, brand_id, property_id, content_id, content_version, kin
 _ITEM = "item_id, kind, ref, label, platform, link, todo, state, done_by, done_at, note, observed_at, evidence"
 
 
+def minutes(start: datetime, end: datetime | None) -> int | None:
+    """Whole minutes; ``None``: it is not over, or nobody wrote down when it was."""
+    return None if end is None else max(0, round((end - start).total_seconds() / 60))
+
+
 # ---- questions other records ask ------------------------------------------------------------------------------------------
 def open_for(conn: Connection, tenant: str, brand: str, content_id: str) -> dict[str, Any] | None:
     r = conn.execute(text(f"SELECT {_COLS} FROM content_corrections WHERE tenant_id = :t AND brand_id = :b AND content_id = :c AND"
@@ -71,13 +76,16 @@ def holds(conn: Connection, approval: dict[str, Any]) -> str | None:
 
 
 def look_again(conn: Connection, tenant: str, approval_id: Any) -> str | None:
-    """What a person has to look for before this piece is approved again: the mistake that ended its approval."""
+    """What a person has to look for before this piece is approved: the mistake that ended its approval, or the instructions it was
+    written with that were taken back since (``prompt_recall``)."""
+    from brain_nexus.core import prompt_recall
+
     wrong = conn.execute(text(
         "SELECT c.what_is_wrong FROM approvals a JOIN content_correction_items i ON i.tenant_id = a.tenant_id AND i.kind = 'waiting' AND"
         " i.ref = a.approval_id::text JOIN content_corrections c ON c.tenant_id = i.tenant_id AND c.correction_id = i.correction_id WHERE"
         " a.tenant_id = :t AND a.approval_id = CAST(:a AS uuid) AND a.decision = 'PENDING' AND a.invalidated_reason LIKE :o"
         " ORDER BY c.opened_at DESC LIMIT 1"), {"t": tenant, "a": str(approval_id), "o": f"{OPEN}:%"}).scalar() if approval_id else None
-    return f"A mistake was found in another piece of the same place: \u201c{wrong[:300]}\u201d. Look whether this piece has it too." if wrong else None
+    return f"A mistake was found in another piece of the same place: \u201c{wrong[:300]}\u201d. Look whether this piece has it too." if wrong else prompt_recall.note(conn, tenant, approval_id)
 
 
 # ---- what depends on a piece ------------------------------------------------------------------------------------------------
@@ -448,9 +456,15 @@ class Corrections(PieceStore):
         items = [x for x in items if x["kind"] != "waiting"]
         why = self.may(p, TEAM)
         left = sum(x["state"] == "open" for x in items)
+        seen = [datetime.fromisoformat(str(x["observed_at"]).replace("Z", "+00:00")) for x in items if x["kind"] == "published" and x["state"] == "done"
+                and x["observed_at"]]
+        places = [x for x in items if x["kind"] == "published" and x["state"] != "not_needed"]
+        off = max(seen) if places and all(x["state"] == "done" and x["observed_at"] for x in places) else None
         no = self._not_the_closer(conn, p, tid, dict(r)) if r["state"] == "open" and why is None else None
         return {**row(r), "correction_id": str(r["correction_id"]), "kind_label": KINDS[r["kind"]], "items": items, "open_items": left,
-                "waiting": waiting,
+                "waiting": waiting, "times": {
+                    "public_places": len(places), "seen_changed": len(seen), "minutes_public_after": minutes(r["opened_at"], off),
+                    "minutes_until_closed": minutes(r["opened_at"], r["closed_at"])},
                 "can_act": why is None and r["state"] == "open", "why_not": why,
                 "close_blocked": None if r["state"] != "open" else why or (f"{left} point{' is' if left == 1 else 's are'} still open."
                                                                           if left else no[2] if no else None)}

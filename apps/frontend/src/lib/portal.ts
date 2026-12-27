@@ -146,7 +146,7 @@ export function routeBlock(kind: PortalKind | null, pathname: string): string | 
   if (!kind) return null;
   if (kind === "super_admin") return isClientOnlyPage(pathname) ? "This page shows a client its own plan and its own data. Open the client under Clients to see them." : null;
   if (isPlatformRoute(pathname)) {
-    return "Clients, plans and the installation are managed in the Super Admin portal.";
+    return "Clients, plans and the installation are managed in the Super Admin portal by the platform team.";
   }
   if (isInstallationPage(pathname)) return "This page is about the installation itself and is kept by the platform team.";
   if (kind !== "client_viewer" || !findNav(pathname)) return null;

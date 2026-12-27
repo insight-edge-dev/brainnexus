@@ -291,6 +291,7 @@ class StageAI:
             kind = "mock"
         prov = {
             "kind": kind, "task_kind": spec.task_kind, **({"prompt_version": v} if (v := res.record.prompt_version) else {}),
+            "settings": res.record.settings,
             "template": f"{p.template_id}@{p.template_version}", "template_sha256": p.template_sha256,
             "provider_id": p.provider_id if kind != "deterministic" else "none",
             "model_id": p.model_route if kind == "real" else ("mock" if kind == "mock" else "deterministic"),

@@ -35,9 +35,9 @@ export function useTrail(steps: (Step | null | undefined | false | "")[]): void 
 
 export function Trail() {
   const pathname = usePathname() ?? "/";
-  const { portal } = useShellStatus();
+  const { shown } = useShellStatus();
   const { steps } = useContext(Ctx);
-  const me = portal.status === "ok" ? portal.data : null;
+  const me = shown.portal;
   const kind = portalKind(me), view = viewOf(me);
   const found = findPortalNav(kind, pathname);
   if (pathname === "/" || !found) return null;
@@ -46,7 +46,11 @@ export function Trail() {
   const deeper = found.entry.href !== pathname;
   const first = area?.items[0]?.href;
   const name = area?.items.length === 1 && found.entry.href === first ? area.label : found.entry.label; // an area of one page is that page
-  const known = ORDER.flatMap((l) => steps.filter((s) => s.level === l));
+  const all = ORDER.flatMap((l) => steps.filter((s) => s.level === l));
+  // a page of one record ends with that record; the list it belongs to stands before it
+  const last = all.at(-1);
+  const own = deeper && last && !last.href && (last.level === "workflow" || last.level === "task") ? last : null;
+  const known = own ? all.slice(0, -1) : all;
   return (
     <div className="trail">
       {deeper && found.entry.href ? (
@@ -61,9 +65,16 @@ export function Trail() {
               {s.href ? <Link href={s.href}>{s.label}</Link> : <span>{s.label}</span>}
             </li>
           ))}
-          {known.length === 0 && area && area.label !== name ? <li>{first && first !== pathname ? <Link href={first}>{area.label}</Link> : area.label}</li> : null}
-          {known.length === 0 && !area ? <li>{found.group}</li> : null}
-          <li aria-current="page">{name}</li>
+          {all.length === 0 && area && area.label !== name ? <li>{first && first !== pathname ? <Link href={first}>{area.label}</Link> : area.label}</li> : null}
+          {all.length === 0 && !area ? <li>{found.group}</li> : null}
+          {own ? (
+            <>
+              <li>{found.entry.href ? <Link href={found.entry.href}>{name}</Link> : name}</li>
+              <li aria-current="page" data-level={own.level}>{own.label}</li>
+            </>
+          ) : (
+            <li aria-current="page">{name}</li>
+          )}
         </ol>
       </nav>
     </div>

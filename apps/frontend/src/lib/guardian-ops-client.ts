@@ -1,6 +1,6 @@
 /** Mission 45: what is measured, what ends soon, what waits and what warns (/sandbox/v1/guardian). No keys, no content of a client. */
 import type {
-  BackupHealth, BalanceIn, BalanceStatement, BalanceStatementList, EndingList, EndItem, EndReportIn, GuardianAlertDetail, GuardianAlertList, GuardianConnectionList, GuardianLink, GuardianLinkList, GuardianOverview, GuardianPass,
+  BackupHealth, BalanceIn, BalanceStatement, BalanceStatementList, EndingList, EndItem, EndReportIn, GuardianAlertDetail, GuardianAlertList, GuardianConnectionList, GuardianLink, GuardianLinkList, GuardianOverview, GuardianPass, OpenOrderList, SettledOrder, SettleIn,
   LinkCheckIn, PriorityIn, PriorityOut, ProviderErrorList, ProviderHealth, QueueView, Receiver, ReceiverChangeIn, ReceiverDelivery, ReceiverIn, ReceiverList, RefusedRequestList, Renewal, RenewalChangeIn, RenewalDetail,
   RenewalIn, RenewalList, RenewalProofIn, RenewalRetireIn,
 } from "../contracts/generated";
@@ -45,6 +45,8 @@ export const guardianApi = {
   confirmEnding: (i: Pick<EndItem, "item_id" | "tenant_id">) => send<EndItem>(`endings/${seg(i.item_id)}/confirm`, { tenant_id: i.tenant_id }),
   providers: () => sandboxGet<ProviderHealth>("guardian/providers"),
   errors: (days: number) => sandboxGet<ProviderErrorList>(`guardian/provider-errors?days=${days}`),
+  openOrders: () => sandboxGet<OpenOrderList>("guardian/open-orders"),
+  settleOrder: (id: string, b: SettleIn) => send<SettledOrder>(`open-orders/${seg(id)}/settle`, b),
   balance: (b: BalanceIn) => send<BalanceStatement>("balances", b),
   statements: (provider: string) => sandboxGet<BalanceStatementList>(`guardian/balances/${seg(provider)}`),
   backups: () => sandboxGet<BackupHealth>("guardian/backups"),
