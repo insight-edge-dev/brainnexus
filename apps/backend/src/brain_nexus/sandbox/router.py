@@ -162,7 +162,7 @@ def build_router(svc: SandboxService) -> APIRouter:
         return _page(result["items"], request, lim, cursor, {
             "chain_valid": result["chain_valid"], "chain_reason": result["chain_reason"], "synthetic": True})
 
-    @r.get("/calendar", response_model=m.CalendarList)
+    @r.get("/calendar", response_model=m.CalendarList, dependencies=[Depends(client_scope)])
     def calendar(request: Request, limit: str | None = None, cursor: str | None = None,
                  authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
@@ -170,7 +170,7 @@ def build_router(svc: SandboxService) -> APIRouter:
         lim = _int_param(limit, "limit", 50, 1, 100)
         return _page(items, request, lim, cursor, {"synthetic": True})
 
-    @r.get("/content-requests", response_model=m.ContentRequestList)
+    @r.get("/content-requests", response_model=m.ContentRequestList, dependencies=[Depends(client_scope)])
     def list_content_requests(request: Request, limit: str | None = None, cursor: str | None = None,
                               authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
@@ -178,12 +178,12 @@ def build_router(svc: SandboxService) -> APIRouter:
         lim = _int_param(limit, "limit", 50, 1, 100)
         return _page(items, request, lim, cursor, {"synthetic": True})
 
-    @r.get("/content-requests/{request_id}", response_model=m.ContentRequestOut)
+    @r.get("/content-requests/{request_id}", response_model=m.ContentRequestOut, dependencies=[Depends(client_scope)])
     def get_content_request(request_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         return svc.content_request(p, request_id)
 
-    @r.post("/content-requests", status_code=202, response_model=m.ContentRequestCreated)
+    @r.post("/content-requests", status_code=202, response_model=m.ContentRequestCreated, dependencies=[Depends(client_scope)])
     def create_content_request(body: ContentRequestCreate, request: Request,
                                authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
@@ -197,14 +197,14 @@ def build_router(svc: SandboxService) -> APIRouter:
         p = svc.principal(authorization)
         return svc.brain_registry(p)
 
-    @r.post("/brain/executions", status_code=202, response_model=m.BrainExecutionOut)
+    @r.post("/brain/executions", status_code=202, response_model=m.BrainExecutionOut, dependencies=[Depends(client_scope)])
     def brain_execute(body: BrainObjectiveCreate, request: Request, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         key = _idem_key(request)
         status, view = svc.brain_submit(p, body, key, corr(request))
         return JSONResponse(status_code=status, content=m.BrainExecutionOut.model_validate(view).model_dump(mode="json"))
 
-    @r.get("/brain/executions", response_model=m.BrainExecutionList)
+    @r.get("/brain/executions", response_model=m.BrainExecutionList, dependencies=[Depends(client_scope)])
     def brain_executions(request: Request, limit: str | None = None, cursor: str | None = None,
                          authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
@@ -212,7 +212,7 @@ def build_router(svc: SandboxService) -> APIRouter:
         lim = _int_param(limit, "limit", 50, 1, 100)
         return _page(items, request, lim, cursor, {"synthetic": True})
 
-    @r.get("/brain/executions/{execution_id}", response_model=m.BrainExecutionOut)
+    @r.get("/brain/executions/{execution_id}", response_model=m.BrainExecutionOut, dependencies=[Depends(client_scope)])
     def brain_execution(execution_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         return svc.brain_get(p, execution_id)

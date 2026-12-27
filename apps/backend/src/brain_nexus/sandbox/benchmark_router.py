@@ -21,10 +21,11 @@ import re
 from collections.abc import Callable
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Path, Query, Request
+from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.media import media_status
 from brain_nexus.media.media_status import MediaStatus
 from brain_nexus.media.benchmark import LABEL
@@ -177,7 +178,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
                            inputs: Callable[[], Any] | None = None) -> APIRouter:
     """``gateway`` / ``inputs``: injectable factories (tests use fake transports; the default is the configured
     provider gateway with every real-mode gate and the owner's consent registries)."""
-    r = APIRouter(prefix="/sandbox/v1/benchmark")
+    r = APIRouter(prefix="/sandbox/v1/benchmark", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def gw(tenant: str | None = None, brand: str | None = None) -> Any:
         """``tenant`` / ``brand``: whose bought speech a presenter clip may be lip-synced to. A plan needs none."""

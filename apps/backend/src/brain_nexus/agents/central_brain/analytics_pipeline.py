@@ -32,7 +32,7 @@ from brain_nexus.agents.central_brain.contracts import (
     Trust,
 )
 from brain_nexus.agents.central_brain.intent import sanitize
-from brain_nexus.agents.central_brain.skills_analytics import chain_ok
+from brain_nexus.agents.central_brain.skills_analytics import beyond_reporting, chain_ok
 
 if TYPE_CHECKING:
     from brain_nexus.agents.central_brain.service import CentralBrain
@@ -116,7 +116,7 @@ def source_fact(row: dict[str, Any] | None, execution_id: str, approval: dict[st
             "approver_id": (approval or {}).get("approver_id"), "requester_id": row.get("actor_id"),
             "payload_sha256": res.get("payload_sha256"), "approved_sha256": (approval or {}).get("asset_sha256"),
             "verdict": res.get("verdict"), "measurement_changed": bool(res.get("measurement_changed")),
-            "facts": list(res.get("facts") or []), "window_start_at": res.get("window_start_at"),
+            "facts": beyond_reporting(res.get("facts") or []), "window_start_at": res.get("window_start_at"),
             "window_end_at": res.get("window_end_at")}
 
 

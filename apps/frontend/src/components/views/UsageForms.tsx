@@ -42,7 +42,7 @@ interface FormProps {
   onDone: () => void;
 }
 
-const OFFLINE = "Offline Demo Mode: submitting is disabled (no backend). The fields stay editable so the validation can be checked.";
+const OFFLINE = "Offline Demo Mode: nothing can be sent. The fields stay editable so the validation can be checked.";
 
 function Field({ id, label, value, onChange, maxLength = 120, testId }: { id: string; label: string; value: string; onChange: (v: string) => void; maxLength?: number; testId?: string }) {
   return (

@@ -95,6 +95,18 @@ def switch(c, pid: str, who: str = "admin", **on: bool):
     return c.put(f"{P}/{pid}/switches", headers=H(who), json={"expected_version": prop(c, pid)["version"], "switches": on, "reason": "agreed"})
 
 
+def confirm(c, pid: str, who: str = "boss", decision: str = "confirm", **kw):
+    return c.post(f"{P}/{pid}/switches/decision", headers=H(who), json={
+        "expected_version": prop(c, pid)["version"], "decision": decision, "reason": "checked again", **kw})
+
+
+def on_again(c, pid: str, **on: bool) -> dict:
+    """In an active property one administrator asks and another one confirms."""
+    asked = ok(switch(c, pid, **on))
+    assert not any(asked["switches"][f] for f in on) and asked["switch_request"]["functions"] == sorted(on)
+    return ok(confirm(c, pid))
+
+
 def step(c, pid: str, what: str, who: str = "admin"):
     return c.post(f"{P}/{pid}/status", headers=H(who), json={"expected_version": prop(c, pid)["version"], "step": what, "reason": "agreed"})
 
@@ -168,11 +180,49 @@ def test_a_switch_turned_off_stops_what_starts_and_what_waits(c, world):
 
     out = store.execute(author, A, queued["run_id"], never)
     assert (out["status"], out["error_code"]) == ("cancelled", "PROPERTY_SWITCH_OFF")
-    ok(switch(c, MAIN, content=True))
+    on_again(c, MAIN, content=True)
     ok(step(c, MAIN, "pause"))
     no(run(c, world), 409, "PROPERTY_NOT_ACTIVE")
     ok(step(c, MAIN, "request"))
     ok(step(c, MAIN, "activate", "padmin"))
+
+
+def test_a_function_goes_on_again_only_after_a_new_review(c, world, admin_engine):
+    ok(switch(c, MAIN, content=False, research=False))
+    asked = ok(switch(c, MAIN, content=True))
+    assert asked["switches"]["content"] is False and asked["switch_request"]["asked_by"] == f"{A}-admin"
+    assert (asked["may"]["confirm_switches"], prop(c, who="boss")["may"]["confirm_switches"], prop(c, who="viewer")["may"]["confirm_switches"]) \
+        == (False, True, False)
+    no(run(c, world), 409, "PROPERTY_SWITCH_OFF")  # asking starts nothing
+    no(confirm(c, MAIN, "admin"), 403, "SELF_APPROVAL")
+    no(confirm(c, MAIN, "author"), 403, "CLIENT_ADMIN_REQUIRED")
+    no(confirm(c, MAIN, expected_version=asked["version"] - 1), 409, "VERSION_CONFLICT")
+    # the property changes after the request: that review was about another version
+    patch(c, MAIN, name="One main again")
+    assert prop(c)["switch_request"] is None
+    no(confirm(c, MAIN), 409, "NOTHING_ASKED")
+    # sent back: it stays off, and the same request is gone
+    ok(switch(c, MAIN, content=True))
+    assert ok(confirm(c, MAIN, decision="return"))["switches"]["content"] is False
+    no(confirm(c, MAIN), 409, "NOTHING_ASKED")
+    # the rights are looked at again at the moment of the review
+    ok(switch(c, MAIN, content=True))
+    v, held = prop(c)["version"], prop(c)["rights"]
+    with admin_engine.begin() as a:
+        a.execute(text("UPDATE properties SET rights = '{\"basis\": \"unknown\"}' WHERE property_id=:p"), {"p": MAIN})
+    e = no(confirm(c, MAIN, expected_version=v), 409, "NOT_READY")
+    assert e["details"]["checks"][0]["key"] == "rights" and prop(c)["switches"]["content"] is False
+    patch(c, MAIN, rights={k: x for k, x in held.items() if x is not None})
+    done = on_again(c, MAIN, content=True, research=True)
+    assert done["switches"]["content"] and done["switch_request"] is None
+    h = done["history"][0]
+    assert (h["event"], h["actor_id"], h["detail"]["asked_by"], h["detail"]["asked_version"]) == ("switch_confirmed", f"{A}-boss", f"{A}-admin", done["version"] - 1)
+    assert run(c, world).status_code == 202
+    # on and off in one step: off counts at once, on waits
+    both = ok(switch(c, MAIN, research=False, seo=True))
+    assert (both["switches"]["research"], both["switches"]["seo"], both["switch_request"]["functions"]) == (False, False, ["seo"])
+    ok(confirm(c, MAIN, decision="return"))
+    on_again(c, MAIN, research=True)
 
 
 def test_the_person_who_started_waiting_work_loses_the_brand(c, world):
@@ -199,7 +249,59 @@ def test_the_central_brain_asks_the_same_question(c, world):
     r = c.post("/sandbox/v1/brain/executions", headers=H("author"), json=body)
     assert r.status_code != 404, r.text
     no(r, 409, "PROPERTY_SWITCH_OFF")
-    ok(switch(c, MAIN, content=True, research=True))
+    on_again(c, MAIN, content=True, research=True)
+
+
+def test_link_and_search_work_ask_their_own_switch(c, world):
+    """Links and calls to action wait for "cta", search checks for "seo"; the switch of other work does not matter."""
+    from brain_nexus.tests.test_cb_b6f_pipeline import DATA
+
+    def ask(path: str, wf: str):
+        return c.post(f"/sandbox/v1/{path}/runs", headers=H("author"), json={**DATA[wf], "brand_id": ONE})
+
+    for path, wf, function in (("journeys", "W15", "cta"), ("seo-diagnostics", "W13", "seo")):
+        ok(switch(c, MAIN, **{function: False}))
+        no(ask(path, wf), 409, "PROPERTY_SWITCH_OFF")
+        ok(switch(c, MAIN, **{function: True}))
+        no(ask(path, wf), 409, "PROPERTY_SWITCH_OFF")  # asked for, not confirmed yet
+        ok(confirm(c, MAIN))
+        ok(ask(path, wf), 202)
+
+
+def test_work_under_way_when_a_function_is_switched_off(c, world):
+    """What waits does not start. A real run that has begun is not thrown away: what was ordered is still collected, and its next
+    new step is held with the reason, not reported as a defect."""
+    from types import SimpleNamespace
+
+    from brain_nexus.agents.central_brain import production_b9c as PB
+    from brain_nexus.agents.central_brain.production_b9c_handover import _stopped
+
+    svc = c.app.state.sandbox
+    row = {"tenant_id": A, "brand_id": ONE, "property_id": MAIN, "actor_id": f"{A}-boss", "objective": {}}
+    assert _stopped(svc, {**row, "status": "PLANNED"}, True) is None
+    ok(switch(c, MAIN, content=False))
+    for generation in (True, False):
+        assert _stopped(svc, {**row, "status": "PLANNED"}, generation)[0] == "PROPERTY_SWITCH_OFF"
+    assert _stopped(svc, {**row, "status": "RUNNING"}, True) is None
+    assert _stopped(svc, {**row, "status": "RUNNING"}, False)[0] == "PROPERTY_SWITCH_OFF"
+
+    def step_now(status: int, body: dict):
+        from brain_nexus.scenarios.api import Api
+
+        def s_research(rec):
+            Api(None).ok(status, body, 202)
+
+        s = SimpleNamespace(key="research", index=1, name="Research")
+        PB._run_stage(SimpleNamespace(s_research=s_research, req={}), s, {}, None)  # type: ignore[arg-type]
+        return s.status, s.reason
+
+    r = c.post("/sandbox/v1/brain/executions", headers=H("author"), json={
+        "objective": "Plan the next week of posts", "brand_id": ONE, "platform": "whatsapp", "channel_id": f"{ONE}-whatsapp-1"})
+    status, reason = step_now(r.status_code, no(r, 409, "PROPERTY_SWITCH_OFF"))
+    assert status == "HELD" and reason.startswith("PROPERTY_SWITCH_OFF: Content production is switched off")
+    assert step_now(500, {"error_code": "INTERNAL", "message": "broken"})[0] == "FAILED"
+    on_again(c, MAIN, content=True)
+    assert _stopped(svc, {**row, "status": "PLANNED"}, True) is None
 
 
 def test_analysis_and_briefs_are_research_work(c, world):
@@ -208,7 +310,7 @@ def test_analysis_and_briefs_are_research_work(c, world):
     ok(switch(c, MAIN, research=False))
     for path, body in asks:
         no(c.post(f"{path}?brand_id={ONE}", headers=H("author"), json=body), 409, "PROPERTY_SWITCH_OFF")
-    ok(switch(c, MAIN, research=True))
+    on_again(c, MAIN, research=True)
     for path, body in asks:
         assert c.post(f"{path}?brand_id={ONE}", headers=H("author"), json=body).status_code in (200, 201), path
 
@@ -288,7 +390,7 @@ def test_a_way_out_works_only_with_a_connected_account_and_a_confirmed_permissio
     no(route(c, MAIN, account_id=acc, mode="manual", expected_version=1), 409, "VERSION_CONFLICT")
     ok(route(c, MAIN, account_id=acc, mode="manual", expected_version=2))
     assert out(False) is None and out(True) == ("HOLD", "ROUTE_MANUAL_ONLY") and out(False, "channel_update") == ("DENY", "ROUTE_NOT_REGISTERED")
-    ok(switch(c, MAIN, publishing=True))
+    on_again(c, MAIN, publishing=True)
     ok(route(c, MAIN, account_id=acc, mode="automatic", expected_version=3))
     assert out(True) is None
     # one account, one format, one property

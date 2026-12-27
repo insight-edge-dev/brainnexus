@@ -493,12 +493,12 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
       <div className="card-head">
         <div>
           <h2>Posting frequency</h2>
-          <p>Per channel. Until you save your own, the usual values are used.</p>
+          <p>Per channel. Until you save your own, the usual values are used for planning. A gap you saved is also kept when something goes out.</p>
         </div>
       </div>
       <div className="table-wrap">
-        <table data-testid="calendar-config">
-          <caption>Channel posting configuration</caption>
+        <table className="data-table" data-testid="calendar-config">
+          <caption className="sr-only">Channel posting configuration</caption>
           <thead>
             <tr>
               <th scope="col">Channel</th>
@@ -517,12 +517,12 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
                   <span className="row"><Icon name={c.platform === "youtube" ? "youtube" : "whatsapp"} size={14} /> {c.label ?? c.channel_id}</span>
                   <span className="cell-sub mono">{c.channel_id}</span>
                 </th>
-                <td>{c.timezone}</td>
-                <td className="num">{c.posts_per_week}</td>
-                <td className="mono" style={{ overflowWrap: "normal" }}>{c.slots.join(", ")}</td>
-                <td className="num">{c.min_gap_minutes} min</td>
-                <td>{c.source === "configured" ? `configured by ${c.updated_by}` : "usual values"}</td>
-                <td><button type="button" className="btn btn-sm btn-ghost" disabled={!!block} title={block ?? undefined} onClick={() => edit(c)}>Edit</button></td>
+                <td data-label="Timezone">{c.timezone}</td>
+                <td data-label="Posts / week" className="num">{c.posts_per_week}</td>
+                <td data-label="Slots" className="mono" style={{ overflowWrap: "normal" }}>{c.slots.join(", ")}</td>
+                <td data-label="Min gap" className="num">{c.min_gap_minutes} min</td>
+                <td data-label="Source">{c.source === "configured" ? `configured by ${c.updated_by}` : "usual values"}</td>
+                <td className="data-table-open"><button type="button" className="btn btn-sm btn-ghost" disabled={!!block} title={block ?? undefined} onClick={() => edit(c)}>Edit</button></td>
               </tr>
             ))}
           </tbody>

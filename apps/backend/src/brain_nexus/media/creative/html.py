@@ -118,6 +118,8 @@ class PageSpec:
     backdrop: bool = False  # set by the page: a picture runs down to the lower edge of the frame
     environ: Any = None  # ``(w, h, dark, tone) -> markup``: the category's own drawn environment behind the words (directed pieces)
     still: Any = None  # ``stills``: how a directed still page was composed
+    thing: str = ""  # the drawn object of the scene (``objects``), in a film that has no photograph
+    near: bool = False  # the object stands closer and is cut by the frame
     sense: str = ""  # what the scene says, for the place it stands in (``stills.SENSES``)
     mood: str = ""  # "dark" or "light": every drawn page of the piece plays in this light; "": the page's own tone decides
     brand_card: bool = False  # the closing page of a video: the brand signs it

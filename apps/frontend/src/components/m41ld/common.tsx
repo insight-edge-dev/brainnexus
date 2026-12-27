@@ -6,9 +6,9 @@
  * /workspace/niches, /intelligence/knowledge, /intelligence/why, /learning. Every page talks to the backend only
  * through the BFF; Offline Demo Mode shows that it needs Connected Sandbox Mode instead of sample data.
  */
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { LD_LABEL, ldExplain, levelTitle, type Tone } from "../../lib/category-intel";
+import { ChooseClient, type WorkspaceScope } from "../m37/common";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { SyntheticLabel } from "../SyntheticLabel";
@@ -24,37 +24,6 @@ export function LdHeader({ title, subtitle, actions, area }: { title: ReactNode;
   );
 }
 
-const PLATFORM_TABS = [
-  ["/platform/taxonomy", "Taxonomy"],
-  ["/platform/taxonomy/authorizations", "Client access"],
-  ["/platform/knowledge", "Shared knowledge"],
-] as const;
-const CLIENT_TABS = [
-  ["/workspace/niches", "Brand niches"],
-  ["/workspace/strategy", "Content strategy"],
-  ["/intelligence/knowledge", "Knowledge levels"],
-  ["/intelligence/claims", "Claims"],
-  ["/intelligence/withdrawn", "Withdrawn"],
-  ["/intelligence/why", "Why this topic"],
-  ["/intelligence/agents", "Agents"],
-  ["/intelligence/work", "How the work runs"],
-  ["/intelligence/brain", "Central Brain"],
-  ["/learning", "Learning Center"],
-] as const;
-
-export function LdTabs({ area, current }: { area: "platform" | "client"; current: string }) {
-  const tabs = area === "platform" ? PLATFORM_TABS : CLIENT_TABS;
-  return (
-    <nav className="tabs" aria-label={area === "platform" ? "Category intelligence administration" : "Category intelligence"}>
-      {tabs.map(([href, label]) => (
-        <Link key={href} href={href} className="tab" aria-current={current === href ? "page" : undefined} data-testid={`ld-tab-${label.toLowerCase().replace(/\s+/g, "-")}`}>
-          {label}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
 /** A refused or failed action: the backend code, its message and a plain-language hint. */
 export function LdError({ error, testId = "ld-error" }: { error: unknown; testId?: string }) {
   const e = ldExplain(error);
@@ -65,7 +34,7 @@ export function LdError({ error, testId = "ld-error" }: { error: unknown; testId
         <strong>{e.hint ?? "The system refused the request."}</strong> {e.message} (<code>{e.code}</code>)
         {e.correlationId ? (
           <span className="small muted">
-            {" "}· correlation <code>{e.correlationId}</code>
+            {" "}· reference <code>{e.correlationId}</code>
           </span>
         ) : null}
       </div>
@@ -129,12 +98,13 @@ export function LabelLine() {
   );
 }
 
-/** No brand to show: still loading the client's brands, or none in scope (never claimed before the client has loaded). */
-export function NoBrandInScope({ loading, testId, children }: { loading: boolean; testId: string; children?: ReactNode }) {
-  if (loading) return <LoadingState label="Loading the client's brands…" rows={1} />;
+/** No brand to show: an administrator has not chosen a client, the client's brands are loading, or there are none. */
+export function NoBrandInScope({ scope, testId, children }: { scope: WorkspaceScope; testId: string; children?: ReactNode }) {
+  if (scope.choose) return <ChooseClient testId={testId} />;
+  if (!scope.settled || scope.client.state.status === "loading") return <LoadingState label="Loading the client's brands…" rows={1} />;
   return (
     <EmptyState icon="brand" title="No brand to show" testId={testId}>
-      {children}
+      {scope.tenantParam ? "This client has no brand yet." : children}
     </EmptyState>
   );
 }

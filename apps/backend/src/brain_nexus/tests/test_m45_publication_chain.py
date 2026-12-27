@@ -9,19 +9,22 @@ T51) is an outside part and is not shown here.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import text
 
 from brain_nexus.core import approval_decision as AD
 from brain_nexus.core.contracts import Scope
+from brain_nexus.core.guardian import destinations as GD
+from brain_nexus.publishing.registries.store import RegistryStore
 from brain_nexus.tests import test_m44_manual_release as R
 from brain_nexus.tests import test_m45_youtube_release as YR
 from brain_nexus.tests.conftest import T1
 from brain_nexus.tests.test_m44_manual_release import clean, who  # noqa: F401 (fixtures)
 from brain_nexus.tests.test_m44_manual_release import env as release_env  # noqa: F401 (fixture)
 from brain_nexus.tests.test_m44_youtube_from_approved import env, quick  # noqa: F401 (fixtures)
+from brain_nexus.tests.test_m45_guardian_unit import PAGE, Page, public
 from brain_nexus.tests.test_m45_youtube_release import yt  # noqa: F401 (fixture)
 
 STATES = ("REQUESTED", "REVIEWED", "GO", "PLACED")
@@ -177,3 +180,65 @@ def test_the_receipt_of_one_piece_never_closes_another(way, admin_engine):
     sha = way["env"]["s"].engine.get(who("publisher"), one)["asset_sha256"]
     R.refused(step, "ASSET_HASH_MISMATCH", way, "receipt", rid, two, asset_sha256=sha)
     assert stand(admin_engine, rid, two) == before
+
+
+def works(db, monkeypatch, page):
+    """The check of links (T26) asked the page, over a stand-in for the network, and it answered."""
+    monkeypatch.setenv(GD.ENABLED_ENV, "1")
+    monkeypatch.setattr(Page, "certificate_ends_at", datetime.now(timezone.utc) + timedelta(days=60))
+    seen = GD.Destinations(db, transport=Page({page: PAGE}), resolver=public).check_one(T1, R.B, page)
+    assert seen["result"] == "healthy", seen
+
+
+def test_a_link_goes_out_only_to_a_registered_page(yt, db, admin_engine, monkeypatch):  # noqa: F811
+    """A text that links to an unknown page is no job. A page nobody checked is refused before a release takes the one place of the
+    installation. A page taken back later stops the post at the last step."""
+    way = {"env": yt, "rel": yt["rel"], "channel": R.CHANNEL}
+    page = f"https://shop.example/{uuid.uuid4().hex}"
+    words = f"Read more: {page}"
+    assert R.refused(R.item, "DESTINATION_NOT_REGISTERED", yt, admin_engine, words=words).details == {"links": [page]}
+    pages = RegistryStore(db)
+    entry = pages.record(who("author", "brand_editor"), R.B, "destination", page, {"regulated": False})
+    R.refused(R.item, "DESTINATION_NOT_REGISTERED", yt, admin_engine, words=words)  # recorded, not approved yet
+    pages.review(who("approver", "sandbox_approver"), R.B, entry["entry_id"], "APPROVED")
+    job = R.item(yt, admin_engine, words=words)[0]
+    n = R.releases(admin_engine)
+    assert "was not checked" in str(R.refused(ask, "DESTINATION_NOT_CHECKED", way, job)) and R.releases(admin_engine) == n
+    works(db, monkeypatch, page)
+    rid, seen = upto(way, job, "GO"), R.shown(way["rel"], job)
+    pages.revoke(who("author", "brand_editor"), R.B, "destination", page)
+    before = stand(admin_engine, rid, job)
+    R.refused(way["rel"].place, "DESTINATION_NOT_REGISTERED", who("publisher"), rid, **seen, reason="posting now")
+    assert stand(admin_engine, rid, job) == before
+
+
+def test_a_platform_whose_rule_forbids_links_gets_none(yt, db, admin_engine, monkeypatch):  # noqa: F811
+    """T049: the rule counts after another person approved it, for its own platform only, and one person alone does not lift it."""
+    way = {"env": yt, "rel": yt["rel"], "channel": R.CHANNEL}
+    pages, page = RegistryStore(db), f"https://shop.example/{uuid.uuid4().hex}"
+    author, approver = who("author", "brand_editor"), who("approver", "sandbox_approver")
+
+    def rule(platform, allowed):
+        e = pages.record(author, R.B, "link_rule", platform, {"links_allowed": allowed})
+        return lambda: pages.review(approver, R.B, e["entry_id"], "APPROVED")
+
+    pages.review(approver, R.B, pages.record(author, R.B, "destination", page, {"regulated": False})["entry_id"], "APPROVED")
+    works(db, monkeypatch, page)
+    rule("youtube", False)()
+    job = R.item(yt, admin_engine, words=f"Read more: {page}")[0]
+    rid, seen = upto(way, job, "GO"), R.shown(way["rel"], job)
+    try:
+        approve = rule("whatsapp", False)
+        assert R.item(yt, admin_engine, words=f"Read this: {page}")  # not approved yet: nothing changed
+        approve()
+        before = stand(admin_engine, rid, job)
+        R.refused(way["rel"].place, "LINKS_NOT_ALLOWED", who("publisher"), rid, **seen, reason="posting now")
+        assert stand(admin_engine, rid, job) == before
+        R.refused(R.item, "LINKS_NOT_ALLOWED", yt, admin_engine, words=f"And this: {page}")
+        assert R.item(yt, admin_engine)  # a text without a link goes its way
+        pages.revoke(author, R.B, "link_rule", "whatsapp")
+        R.refused(R.item, "LINKS_NOT_ALLOWED", yt, admin_engine, words=f"Once more: {page}")
+    finally:
+        for platform in ("whatsapp", "youtube"):
+            rule(platform, True)()
+    assert R.item(yt, admin_engine, words=f"At last: {page}")

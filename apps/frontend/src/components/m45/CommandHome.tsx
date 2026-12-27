@@ -185,7 +185,7 @@ export function CommandHome({ view, admin }: { view: "owner" | "team"; admin: bo
         <section key="trend" className="card" aria-labelledby="trend-h" data-testid="made-trend">
           <div className="card-head"><div><h2 id="trend-h">Made over time</h2><p>{about}, last {span} beside the {span} before</p></div></div>
           <div className="card-body">
-            <TrendChart label="Pieces made" unit="pieces" now={d.made.series} before={d.made.series_before} days={d.buckets.map((b) => bucketLabel(b, d.bucket))} />
+            <TrendChart label="Pieces made" unit="pieces" now={d.made.series} before={d.made.series_before} days={d.buckets.map((b) => bucketLabel(b, d.bucket))} step={d.bucket === "hour" ? "Hour" : "Day"} />
           </div>
         </section>
       ),

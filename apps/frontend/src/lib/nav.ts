@@ -82,7 +82,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/settings/content", label: "Content Settings", icon: "settings" },
       { href: "/spending", label: "Spending Approvals", icon: "spend" },
       { href: "/automations", label: "Automation Studio", icon: "zap" },
-      { href: "/executions", label: "Executions", icon: "activity" },
+      { href: "/executions", label: "Runs", icon: "activity" },
     ],
   },
   // Mission 45 (T29 to T43): works completely, commercially switched off.
