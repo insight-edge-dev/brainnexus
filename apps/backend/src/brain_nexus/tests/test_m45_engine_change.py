@@ -78,21 +78,37 @@ def voice(db, tenant=A):
     return pp.resolve_safe(f"{tenant}-one", tenant_id=tenant, db=db)[0].narration
 
 
+def stored(c, db, out, tenant=A):  # noqa: F811
+    """What a monitoring run kept about the comparison, read from its own record: the state of each and its sentence."""
+    with db.scoped(tenant) as conn:
+        res = conn.execute(text("SELECT result FROM brain_executions WHERE execution_id = CAST(:e AS uuid)"), {"e": out["execution_id"]}).scalar_one()
+    kept = [r for s in res["steps"] for r in s["rows"] if "comparison_id" in r]
+    shown = next(x for x in ok(c.get(RUNS, headers=H(f"{tenant}:author")))["items"] if x["execution_id"] == out["execution_id"])["steps"][2]["compared"]
+    assert len(shown) == len(kept) and not any(n in " ".join(shown).lower() for n in ("openai", "elevenlabs", "heygen"))  # a client reads what a service does
+    return {r["state"]: r["text"] for r in kept}
+
+
 def orders(db, tenant=A):
     with db.scoped(tenant) as conn:
         return conn.execute(text("SELECT count(*) FROM provider_requests WHERE tenant_id=:t"), {"t": tenant}).scalar_one()
 
 
 def test_too_little_or_worse_is_never_proposed_and_practice_never_counts(c, world, admin_engine, db):  # noqa: F811
-    assert page(c)["options"] == [] and ask(c)["engine_change"] is None
+    first = ask(c)
+    assert page(c)["options"] == [] and first["engine_change"] is None and list(stored(c, db, first)) == ["nothing_to_compare"]
     ordered(admin_engine, A, "openai", 300, ENOUGH, practice=True)
+    assert list(stored(c, db, ask(c))) == ["nothing_to_compare"]  # practice is no second engine
     assert page(c)["options"] == []
     ordered(admin_engine, A, "openai", 300, ENOUGH - 2)
     assert page(c)["options"] == []  # two decisions are missing
+    few = ask(c)
+    assert few["engine_change"] is None and f"about {ENOUGH - 2} and {ENOUGH} pieces" in stored(c, db, few)["not_enough_runs"]
     ordered(admin_engine, A, "openai", 300, 0, 2)
     x, = page(c)["options"]
     assert (x["state"], x["saving_pct"], x["approved_before_pct"], x["approved_after_pct"]) == ("fewer_approved", 67, 100, 80)
-    assert ask(c)["engine_change"] is None and voice(db) == "elevenlabs"
+    worse = ask(c)
+    assert worse["engine_change"] is None and voice(db) == "elevenlabs" and "approved 80 percent of 10 pieces, before 100 percent of 10" in stored(c, db, worse)["fewer_approved"]
+    assert list(stored(c, db, few)) == ["not_enough_runs"]  # an older record says what was known on its day
     ordered(admin_engine, A, "elevenlabs", 900, 0, 5)  # the engine in force is not better any more
     assert page(c)["options"][0]["state"] == "ready" and page(c, B)["options"] == []
 
@@ -138,6 +154,36 @@ def test_an_approval_counts_only_for_what_was_measured(c, world, db, admin_engin
              json={"choice": {"narration": "openai", "quality": "economy"}, "expected_version": page_version(c)}))
     ok(decide(c, db, third))
     assert "openai is in use" in page(c)["changes"][0]["why"] and pp.resolve_safe(f"{A}-one", tenant_id=A, db=db)[0].quality == "economy"
+
+
+def test_a_change_that_people_judge_worse_proposes_to_go_back_and_a_person_does_it(c, world, db, admin_engine):  # noqa: F811
+    ok(c.put("/sandbox/v1/provider-options", headers=H(f"{A}:admin"), params={"brand_id": f"{A}-one"},
+             json={"choice": {"narration": "elevenlabs"}, "expected_version": page_version(c)}))
+    ordered(admin_engine, A, "elevenlabs", 900, 0, 30)  # the engine in use got worse: the other one is as good again
+    out = ask(c)
+    assert "ready" in stored(c, db, out)
+    ok(decide(c, db, out))
+    assert voice(db) == "openai"
+    now = page(c)["changes"][0]["since"]
+    assert (now["state"], now["reviewed"]) == ("not_enough_runs", 0)  # what was made before the change does not judge it
+    ordered(admin_engine, A, "openai", 300, 1, ENOUGH - 2)
+    assert page(c)["changes"][0]["since"]["state"] == "not_enough_runs" and "worse_since_the_change" not in stored(c, db, ask(c))
+    ordered(admin_engine, A, "openai", 300, 0, 1)
+    now = page(c)["changes"][0]["since"]
+    assert (now["state"], now["reviewed"], now["approved_pct"]) == ("fewer_approved", ENOUGH, 10) and now["approved_before_pct"] > 10
+    advice, before = ask(c), orders(db)
+    said = stored(c, db, advice)["worse_since_the_change"]
+    assert f"10 percent of {ENOUGH} pieces" in said and "An administrator of the client decides" in advice["payload"] and advice["engine_change"] is None
+    with db.scoped(A) as conn:
+        steps = conn.execute(text("SELECT result->'steps' FROM brain_executions WHERE execution_id = CAST(:e AS uuid)"), {"e": advice["execution_id"]}).scalar_one()
+    assert [r["decision"] for r in steps[2]["rows"] if "decision" in r] == ["REVERT_PROPOSED"]
+    ok(decide(c, db, advice))
+    assert voice(db) == "openai"  # to accept the record switches nothing
+    ok(c.post(f"{ENGINES}/back", headers=H(f"{A}:admin"), json={"brand_id": f"{A}-one", "execution_id": out["execution_id"], "reason": "Fewer pieces were approved."}))
+    assert voice(db) == "elevenlabs" and page(c)["changes"][0]["since"] is None and "worse_since_the_change" not in stored(c, db, ask(c))
+    last = ask(c)  # over all its pieces the engine looks as good, but it failed here: it is not proposed a second time
+    assert last["engine_change"] is None and "tried_and_worse" in stored(c, db, last) and page(c)["options"][0]["state"] == "tried_and_worse"
+    assert orders(db) == before  # and no provider was asked
 
 
 def page_version(c) -> int:  # noqa: F811
