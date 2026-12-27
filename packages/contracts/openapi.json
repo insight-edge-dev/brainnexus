@@ -3732,6 +3732,17 @@
             ],
             "title": "Brand Id"
           },
+          "brand_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Name"
+          },
           "content_version": {
             "anyOf": [
               {
@@ -3821,6 +3832,17 @@
               }
             ],
             "title": "Property Id"
+          },
+          "property_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Name"
           },
           "regulated": {
             "title": "Regulated",
@@ -6298,6 +6320,15 @@
               "type": "string"
             },
             "title": "Checks",
+            "type": "array"
+          },
+          "compared": {
+            "default": [],
+            "description": "W33 from_records: every engine that was compared, and why it is not put forward",
+            "items": {
+              "type": "string"
+            },
+            "title": "Compared",
             "type": "array"
           },
           "findings": {
@@ -38447,6 +38478,17 @@
             "title": "Setting",
             "type": "string"
           },
+          "since": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SinceChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only for the change that is in force"
+          },
           "taken_back": {
             "anyOf": [
               {
@@ -38510,6 +38552,46 @@
           "detail"
         ],
         "title": "EngineCheck",
+        "type": "object"
+      },
+      "EngineComparison": {
+        "additionalProperties": false,
+        "description": "Mission 45 (T46): one engine beside the one in use, from stored orders and the decisions of people.",
+        "properties": {
+          "comparison_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Comparison Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "not_open",
+              "fewer_approved",
+              "not_cheaper",
+              "not_measured",
+              "not_enough_runs",
+              "nothing_to_compare",
+              "tried_and_worse",
+              "worse_since_the_change"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "comparison_id",
+          "state",
+          "text"
+        ],
+        "title": "EngineComparison",
         "type": "object"
       },
       "EngineLine": {
@@ -38707,7 +38789,8 @@
             "enum": [
               "ready",
               "not_open",
-              "fewer_approved"
+              "fewer_approved",
+              "tried_and_worse"
             ],
             "title": "State",
             "type": "string"
@@ -38715,6 +38798,29 @@
           "to_value": {
             "title": "To Value",
             "type": "string"
+          },
+          "usual_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usual After Ms"
+          },
+          "usual_before_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the usual time from the order to the file",
+            "title": "Usual Before Ms"
           }
         },
         "required": [
@@ -38730,7 +38836,9 @@
           "approved_before_pct",
           "approved_after_pct",
           "reviewed_before",
-          "reviewed_after"
+          "reviewed_after",
+          "usual_before_ms",
+          "usual_after_ms"
         ],
         "title": "EngineOption",
         "type": "object"
@@ -48724,24 +48832,46 @@
       },
       "IdpReadiness": {
         "additionalProperties": false,
+        "description": "Mission 45: only the people of the platform read more than whether it is ready.",
         "properties": {
           "checks": {
-            "items": {
-              "$ref": "#/components/schemas/ReadinessCheck"
-            },
-            "title": "Checks",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReadinessCheck"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checks"
           },
           "env": {
-            "title": "Env",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Env"
           },
           "missing": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Missing",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing"
           },
           "status": {
             "title": "Status",
@@ -48749,10 +48879,7 @@
           }
         },
         "required": [
-          "status",
-          "env",
-          "checks",
-          "missing"
+          "status"
         ],
         "title": "IdpReadiness",
         "type": "object"
@@ -68373,6 +68500,15 @@
             },
             "maxItems": 50,
             "title": "Candidates",
+            "type": "array"
+          },
+          "compared": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EngineComparison"
+            },
+            "maxItems": 50,
+            "title": "Compared",
             "type": "array"
           },
           "decision_actions": {
@@ -116387,6 +116523,59 @@
         "title": "SignupState",
         "type": "object"
       },
+      "SinceChange": {
+        "description": "What people decided about the pieces ordered after the change, beside the engine used before.",
+        "properties": {
+          "approved_before_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Before Pct"
+          },
+          "approved_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Pct"
+          },
+          "reviewed": {
+            "title": "Reviewed",
+            "type": "integer"
+          },
+          "reviewed_before": {
+            "title": "Reviewed Before",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "not_enough_runs",
+              "as_good",
+              "fewer_approved"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reviewed",
+          "approved_pct",
+          "reviewed_before",
+          "approved_before_pct"
+        ],
+        "title": "SinceChange",
+        "type": "object"
+      },
       "SlideLayout": {
         "additionalProperties": false,
         "properties": {
@@ -141092,8 +141281,26 @@
     },
     "/auth/v1/readiness": {
       "get": {
-        "description": "Batch 8 lane D: static IdP configuration checks (check ids and fixed reasons only, never values).",
+        "description": "Batch 8 lane D: static IdP configuration checks (check ids and fixed reasons only, never values). Whoever does not\nwork for the platform reads READY or NOT_READY and nothing else (Mission 45).",
         "operationId": "idp_readiness_view_auth_v1_readiness_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -141104,6 +141311,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Idp Readiness View"

@@ -590,11 +590,13 @@ function PhaseRow({ p }: { p: ContentPhase }) {
           <div key={`${e.stage_index}-${e.code}`} className="notice bad" data-testid="content-phase-error">
             <Icon name="alert" size={14} />
             <div className="small">
-              <strong>
-                [{e.stage_index}] {e.code}
-              </strong>{" "}
+              {e.code ? (
+                <strong>
+                  [{e.stage_index}] {e.code}{" "}
+                </strong>
+              ) : null}
               {e.message}
-              {e.recovery ? <div>Recovery: {e.recovery}</div> : null}
+              {e.recovery ? <div>What to do: {e.recovery}</div> : null}
               <div className="muted">{e.recoverable ? "Recoverable" : "Not recoverable"}</div>
             </div>
           </div>

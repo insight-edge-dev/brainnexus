@@ -472,6 +472,9 @@ class SandboxService:
                 " expires_at, created_at, approver_kind, decision_note, revoked_reason, content_version FROM approvals"
                 " ORDER BY created_at, approval_id"
             )).mappings().all()
+            brands = {b["brand_id"]: b["name"] for b in self._brands_in_scope(conn, p)}
+            pages = dict(conn.execute(text("SELECT property_id, name FROM properties WHERE tenant_id=:t"),
+                                      {"t": p.scope.tenant_id}).tuples().all())
             for r in rows:
                 if p.scope.brand_id is not None and r["brand_id"] != p.scope.brand_id:
                     continue
@@ -479,6 +482,7 @@ class SandboxService:
                     continue
                 item = self._approval_row_to_item(conn, dict(r))
                 item["viewer_is_author"] = is_self_decision(r["author_id"], p.actor_id)  # Batch 4 lane A
+                item["brand_name"], item["property_name"] = brands.get(r["brand_id"]), pages.get(r["property_id"])
                 out.append(item)
             approval_subjects.groups(conn, p.scope.tenant_id, out)  # Mission 44: what each one is about
             ends = urgent.until(conn, p.scope.tenant_id, [i["approval_id"] for i in out if i["decision"] == "PENDING"])

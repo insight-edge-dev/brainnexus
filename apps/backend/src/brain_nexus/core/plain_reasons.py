@@ -4,6 +4,7 @@ code stays in the record; pages show this one."""
 from __future__ import annotations
 
 import re
+from typing import Any
 
 CLEAR = {  # what the code of a stage means, and what a person does
     "TOPIC_ALREADY_PLANNED": ("This topic is already in the brand's calendar, so nothing was made twice.", "start a piece with another topic"),
@@ -44,4 +45,35 @@ def plain(status: str, reason: str, action: str | None) -> tuple[str, str | None
     return said, "look at what stopped it and decide how it goes on" if nxt == "a human resolves the hold" else nxt
 
 
-__all__ = ["CLEAR", "clear", "plain"]
+def _say(text: Any) -> Any:
+    return clear(text, None)[0] if text else text
+
+
+def stages_for_client(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The steps of a run as the people of the client read them. What the run itself wrote, with its codes, stays in the record
+    and is for the people of the platform."""
+    return [{**s, "reason": _say(s["reason"]),
+             "error": {**e, "code": "", "message": _say(e["message"]), "recovery": _say(e["recovery"])} if (e := s.get("error")) else None}
+            for s in stages]
+
+
+def for_client(item: dict[str, Any]) -> dict[str, Any]:
+    """A piece as the people of the client read it: its stored reasons are the plain ones, everywhere."""
+    out = dict(item)
+    for stored, said in (("status_reason", "reason_text"), ("selected_status_reason", "selected_reason_text"),
+                         ("required_action", "next_step"), ("selected_required_action", "selected_next_step")):
+        if stored in out:
+            out[stored] = out[said]
+    if "versions" in out:
+        out["versions"] = [{**v, "status_reason": v["reason_text"]} for v in out["versions"]]
+    return out
+
+
+def lifecycle_for_client(view: dict[str, Any]) -> dict[str, Any]:
+    """Where a piece is, as the people of the client read it. A note that is no stored reason stays as it is."""
+    said, nxt = plain(view["status"], view["reason"], view["required_action"])
+    return {**view, "reason": said, "required_action": nxt,
+            "phases": [{**ph, "note": _say(ph["note"]) if ph["note"] and _LEAD.match(ph["note"]) else ph["note"]} for ph in view["phases"]]}
+
+
+__all__ = ["CLEAR", "clear", "for_client", "lifecycle_for_client", "plain", "stages_for_client"]
