@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import text
 
 from brain_nexus.scenarios import inprocess
+from brain_nexus.tests.m44_support import approve_waiting
 from brain_nexus.tests.m41lg_support import FOREX, authorize_category
 
 OP, CID = "platform-operator", "example-journey-works"
@@ -54,7 +55,7 @@ def c(db, settings, tmp_path_factory, as_in_production):
     mp.undo()
 
 
-def test_an_applicant_launches_step_by_step_and_nothing_starts_before_two_people_agreed(c, admin_engine):
+def test_an_applicant_launches_step_by_step_and_nothing_starts_before_two_people_agreed(c, admin_engine, db, settings):
     # an example price and a plan with a trial, open for applications
     ok(c.put(f"{MY}/platform/plans", headers=H("padmin"), json={"plan_id": "m45s-plan", "name": "Example journey plan", "limits": {
         "max_brands": 2, "max_accounts": 2, "max_automations": 2, "max_concurrent_runs": 2}, "expected_version": None}))
@@ -63,6 +64,7 @@ def test_an_applicant_launches_step_by_step_and_nothing_starts_before_two_people
     known = ok(c.get(f"{X}/prices", headers=H("padmin")))["items"]
     ok(c.post(f"{X}/prices", headers=H("padmin"), json={**NAMED, "status": "EXAMPLE", "expected_version": max([x["version"] for x in known], default=0),
                                                         "credit_price_micropaisa": 900 * M, "charges": {"whatsapp": 3 * M, "static": 6 * M, "carousel": 9 * M, "shorts": 30 * M, "longform": 90 * M}}), 201)
+    approve_waiting(db, settings)
 
     # the application; only a person makes a client of it
     sent = ok(c.post(f"{MY}/sign-up", json={

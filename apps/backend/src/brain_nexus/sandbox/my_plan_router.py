@@ -16,6 +16,7 @@ from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
+from brain_nexus.core.commercial.brand_limits import BrandLimits
 from brain_nexus.core.commercial.invoices import Invoices
 from brain_nexus.core.commercial.payments import MAX_BODY, SECRET_ENV, Payments, payments_on
 from brain_nexus.core.commercial.privacy import Privacy
@@ -32,7 +33,7 @@ Auth = Header(default=None)
 def build_my_plan_router(svc: Any, payments: Payments) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1", tags=["my-plan"], responses=STANDARD_ERRORS)
     x = (svc.db, svc.settings)
-    subs, docs, privacy, signups = Subscriptions(*x), Invoices(*x), Privacy(*x), Signups(*x)
+    subs, docs, privacy, signups, limits = Subscriptions(*x), Invoices(*x), Privacy(*x), Signups(*x), BrandLimits(*x)
 
     def who(authorization: str | None) -> Any:
         """Also a person of the client who only reads: each function takes the client from the sign-in and says who may do it."""
@@ -41,6 +42,14 @@ def build_my_plan_router(svc: Any, payments: Payments) -> APIRouter:
     @r.get("/my-plan", response_model=m.MyPlan)
     def my_plan(authorization: str | None = Auth) -> Any:
         return {**_call(subs.mine, who(authorization)), "payments_on": payments_on()}
+
+    @r.get("/my-plan/brand-limits", response_model=m.BrandLimitList)
+    def my_brand_limits(authorization: str | None = Auth) -> Any:
+        return _call(limits.mine, who(authorization))
+
+    @r.put("/my-plan/brand-limits/{brand_id}", response_model=m.BrandLimitList)
+    def set_my_brand_limit(brand_id: str, body: m.BrandLimitIn, authorization: str | None = Auth) -> Any:
+        return _call(limits.set_mine, who(authorization), brand_id, body.model_dump())
 
     @r.get("/my-plan/invoices", response_model=m.InvoiceList)
     def my_invoices(authorization: str | None = Auth) -> Any:

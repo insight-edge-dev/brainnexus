@@ -86,6 +86,15 @@ class MapMoney(BaseModel):
     requests_without_cost: int
 
 
+class MapBasis(BaseModel):
+    key: Literal["search", "relations", "links", "channels", "rules"]
+    label: str
+    state: Literal["good", "attention", "unknown"] = Field(description="unknown: not recorded, not checked lately or only a stand-in")
+    text: str
+    at: str | None = Field(description="how old the oldest or newest record behind it is; null: there is none")
+    link: str | None
+
+
 class MapPieceStep(BaseModel):
     key: str
     label: str
@@ -165,6 +174,7 @@ class WorkMapOut(BaseModel):
     platforms: list[MapPlatform]
     plan: list[MapPlan] | None
     money: MapMoney | None
+    basis: list[MapBasis] | None = Field(description="what the work of this client or brand stands on; null: not shown here")
     piece: MapPiece | None
 
 

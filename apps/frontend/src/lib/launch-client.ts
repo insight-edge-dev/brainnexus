@@ -17,6 +17,7 @@ import type {
   PropertyRouteIn,
   PropertyStep,
   RouteEvidenceIn,
+  SwitchDecisionIn,
   SwitchesIn,
 } from "../contracts/generated";
 import { intentKey, qs, seg } from "./multiclient-client";
@@ -34,6 +35,7 @@ export const launchApi = {
   create: (tid: string, brandId: string, body: PropertyIn) => sandboxPost<PropertyOut>(`${C(tid)}/brands/${seg(brandId)}/properties`, body, intentKey("property")),
   update: (tid: string, pid: string, body: PropertyPatch) => sandboxPatch<PropertyOut>(P(tid, pid), body),
   switches: (tid: string, pid: string, body: SwitchesIn) => sandboxPut<PropertyOut>(`${P(tid, pid)}/switches`, body),
+  decideSwitches: (tid: string, pid: string, body: SwitchDecisionIn) => sandboxPost<PropertyOut>(`${P(tid, pid)}/switches/decision`, body, intentKey("switch-decision")),
   dryRun: (tid: string, pid: string) => sandboxGet<PropertyDryRun>(`${P(tid, pid)}/dry-run`),
   step: (tid: string, pid: string, body: PropertyStep) => sandboxPost<PropertyOut>(`${P(tid, pid)}/status`, body, intentKey("property-step")),
   propose: (tid: string, pid: string, body: DestinationIn) => sandboxPost<PropertyOut>(`${P(tid, pid)}/destinations`, body, intentKey("destination")),
@@ -120,6 +122,9 @@ const EVENTS: Record<string, string> = {
   created: "Created",
   changed: "Settings changed",
   switched: "Functions switched",
+  switch_requested: "Asked to switch functions on",
+  switch_confirmed: "Functions switched on after a review",
+  switch_returned: "Request to switch on sent back",
   destination_proposed: "Address proposed",
   destination_approved: "Address approved",
   destination_refused: "Address refused",
