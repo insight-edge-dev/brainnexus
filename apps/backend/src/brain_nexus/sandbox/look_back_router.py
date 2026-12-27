@@ -22,7 +22,7 @@ from brain_nexus.publishing.look_back import LookBack
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.service import SandboxError
 
-NextStep = Literal["go_on", "compare", "change", "stop", "wait"]
+NextStep = Literal["go_on", "compare", "change", "stop", "wait", "more"]
 State = Literal["measured", "running", "not_fetched", "private", "withdrawn", "no_platform_figures"]
 
 
@@ -47,9 +47,27 @@ class LookBackFigures(BaseModel):
     results: list[CountedResults]
 
 
+class LookBackCapacity(BaseModel):
+    """What the brand worked off in these hours, counted from its stored runs."""
+    hours: int
+    places: int = Field(description="pieces that may be made at the same time")
+    running: int
+    waiting: int
+    came_in: int
+    finished: int
+    failed: int
+    late: int = Field(description="begun later than two hours after they came in")
+    hours_per_piece: float | None = Field(description="null: nothing was finished, so it is not known")
+    state: Literal["not_measured", "full", "room"]
+
+
+class LookBackKept(LookBackFigures):
+    capacity: LookBackCapacity | None = Field(default=None, description="null in a review written before this was kept")
+
+
 class LookBackReview(BaseModel):
     version: int
-    figures: LookBackFigures = Field(description="as they stood when it was written")
+    figures: LookBackKept = Field(description="as they stood when it was written")
     limits: list[str]
     finding: str
     next_step: NextStep
@@ -98,6 +116,7 @@ class LookBackView(BaseModel):
     practice: bool
     next_steps: list[LookBackChoice]
     people: list[LookBackPerson]
+    capacity: LookBackCapacity
     may_write: bool
     why_not: str | None
     waiting: int

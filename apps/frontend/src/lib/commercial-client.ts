@@ -11,6 +11,7 @@ import type {
   CarryOut,
   CaseDecisionIn,
   ClientsCommercial,
+  ClientMessageAddresses,
   ClientsData,
   CostReport,
   CreditNoteIn,
@@ -26,6 +27,10 @@ import type {
   InterfaceKeyIn,
   InterfaceKeyMade,
   InterfaceKeys,
+  MessageAddresses,
+  MessageAddressIn,
+  MessageDecisionIn,
+  SigningKey,
   InvoiceList,
   MyData,
   MyPlan,
@@ -124,6 +129,8 @@ export const commercialApi = {
   previewDeletion: (t: string, r: string) => sandboxGet<DeletionPreview>(`${c(t)}/deletion/${seg(r)}`),
   carryOut: (t: string, r: string, b: CarryOut) => post<ClientsData>(`${c(t)}/deletion/${seg(r)}/carry-out`, b),
   hold: (t: string, b: HoldIn) => post<ClientsData>(`${c(t)}/legal-holds`, b),
+  messageAddresses: () => sandboxGet<ClientMessageAddresses>(`${P}/messages`),
+  decideMessageAddress: (t: string, id: string, b: MessageDecisionIn) => post<ClientMessageAddresses>(`${P}/messages/${seg(t)}/${seg(id)}`, b),
   applications: () => sandboxGet<SignupQueue>(`${P}/applications`),
   decideApplication: (id: string, b: SignupDecision) => post<SignupQueue>(`${P}/applications/${seg(id)}`, b),
 };
@@ -140,6 +147,10 @@ export const myPlanApi = {
   keys: () => sandboxGet<InterfaceKeys>("my-data/keys"),
   makeKey: (b: InterfaceKeyIn) => post<InterfaceKeyMade>("my-data/keys", b),
   withdrawKey: (id: string) => post<InterfaceKeys>(`my-data/keys/${seg(id)}/withdraw`),
+  messages: () => sandboxGet<MessageAddresses>("my-data/messages"),
+  askMessageAddress: (b: MessageAddressIn) => post<MessageAddresses>("my-data/messages", b),
+  stopMessageAddress: (id: string) => post<MessageAddresses>(`my-data/messages/${seg(id)}/stop`),
+  signingKey: (id: string) => post<SigningKey>(`my-data/messages/${seg(id)}/signing-key`),
   /** The file itself; the server keeps only its fingerprint. */
   async exportFile(withFiles: boolean): Promise<{ blob: Blob; name: string }> {
     let res: Response;
@@ -283,6 +294,10 @@ export const say = (map: Record<string, string>, key: string | null | undefined)
 
 registerErrorText({
   INTERFACE_OFF: "The operator has not switched this on. No other system can read anything.",
+  MESSAGES_OFF: "The operator has not switched this on. No message is sent.",
+  MAKER_NOT_ADMIN: "The team list does not name you as an administrator of the whole client, so a key of yours would end at once.",
+  ADDRESS_EXISTS: "This address is on the list already.",
+  TOO_MANY_ADDRESSES: "The most addresses are in use. Stop one first.",
   TOO_MANY_KEYS: "The most keys that can work at the same time are in use. Withdraw one first.",
   SUBSCRIPTION_SUSPENDED: "The subscription is paused, so no new work can start.",
   SUBSCRIPTION_NOT_STARTED: "The subscription waits for its first payment, so no work can start yet.",

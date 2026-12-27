@@ -56,7 +56,7 @@ class PieceStore:
         if is_client(p):
             return "Client viewer accounts are read-only."
         if is_workload(p) or (person and not p.human):
-            return "Only a person can do this."
+            return "Only a person signed in with an own account can do this."
         if not p.roles & roles:
             return "Your account does not have the role for this."
         return None

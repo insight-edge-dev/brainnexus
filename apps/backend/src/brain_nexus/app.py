@@ -297,6 +297,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.incident_ack_router import build_incident_ack_router  # Mission 45
 
     app.include_router(build_incident_ack_router(sandbox))  # /sandbox/v1/platform/incidents
+    from brain_nexus.sandbox.role_changes_router import build_role_changes_router  # Mission 45
+
+    app.include_router(build_role_changes_router(sandbox))  # /sandbox/v1/platform/role-changes
     from brain_nexus.sandbox.passport_router import build_passport_router
 
     app.include_router(build_passport_router(sandbox))  # /sandbox/v1/content/items/{id}/passport|related|native, corrections, /quality
