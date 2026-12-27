@@ -6300,6 +6300,15 @@
             "title": "Checks",
             "type": "array"
           },
+          "compared": {
+            "default": [],
+            "description": "W33 from_records: every engine that was compared, and why it is not put forward",
+            "items": {
+              "type": "string"
+            },
+            "title": "Compared",
+            "type": "array"
+          },
           "findings": {
             "default": [],
             "items": {
@@ -21496,6 +21505,11 @@
             "title": "Expected Version",
             "type": "integer"
           },
+          "needs_purpose": {
+            "default": false,
+            "title": "Needs Purpose",
+            "type": "boolean"
+          },
           "regenerate": {
             "$ref": "#/components/schemas/ContentActionState"
           },
@@ -25066,6 +25080,19 @@
               }
             ],
             "title": "Feedback"
+          },
+          "other_purpose": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Purpose"
           },
           "paid": {
             "anyOf": [
@@ -36639,6 +36666,11 @@
       },
       "DestinationOut": {
         "properties": {
+          "covers": {
+            "description": "what an approval of this address holds for, in words",
+            "title": "Covers",
+            "type": "string"
+          },
           "decided_at": {
             "anyOf": [
               {
@@ -36731,7 +36763,8 @@
           "decided_by",
           "decided_at",
           "note",
-          "version"
+          "version",
+          "covers"
         ],
         "title": "DestinationOut",
         "type": "object"
@@ -38447,6 +38480,17 @@
             "title": "Setting",
             "type": "string"
           },
+          "since": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SinceChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only for the change that is in force"
+          },
           "taken_back": {
             "anyOf": [
               {
@@ -38510,6 +38554,46 @@
           "detail"
         ],
         "title": "EngineCheck",
+        "type": "object"
+      },
+      "EngineComparison": {
+        "additionalProperties": false,
+        "description": "Mission 45 (T46): one engine beside the one in use, from stored orders and the decisions of people.",
+        "properties": {
+          "comparison_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Comparison Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "not_open",
+              "fewer_approved",
+              "not_cheaper",
+              "not_measured",
+              "not_enough_runs",
+              "nothing_to_compare",
+              "tried_and_worse",
+              "worse_since_the_change"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "comparison_id",
+          "state",
+          "text"
+        ],
+        "title": "EngineComparison",
         "type": "object"
       },
       "EngineLine": {
@@ -38707,7 +38791,8 @@
             "enum": [
               "ready",
               "not_open",
-              "fewer_approved"
+              "fewer_approved",
+              "tried_and_worse"
             ],
             "title": "State",
             "type": "string"
@@ -38715,6 +38800,29 @@
           "to_value": {
             "title": "To Value",
             "type": "string"
+          },
+          "usual_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usual After Ms"
+          },
+          "usual_before_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the usual time from the order to the file",
+            "title": "Usual Before Ms"
           }
         },
         "required": [
@@ -38730,7 +38838,9 @@
           "approved_before_pct",
           "approved_after_pct",
           "reviewed_before",
-          "reviewed_after"
+          "reviewed_after",
+          "usual_before_ms",
+          "usual_after_ms"
         ],
         "title": "EngineOption",
         "type": "object"
@@ -44304,6 +44414,43 @@
           "second"
         ],
         "title": "FxRate",
+        "type": "object"
+      },
+      "Gate": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "enum": [
+              "evidence",
+              "current",
+              "wording",
+              "rights",
+              "repeat",
+              "rules"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "passed",
+              "open",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "outcome",
+          "why"
+        ],
+        "title": "Gate",
         "type": "object"
       },
       "GateChecklistIn": {
@@ -68375,6 +68522,15 @@
             "title": "Candidates",
             "type": "array"
           },
+          "compared": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EngineComparison"
+            },
+            "maxItems": 50,
+            "title": "Compared",
+            "type": "array"
+          },
           "decision_actions": {
             "default": [],
             "items": {
@@ -68621,6 +68777,25 @@
           "requested_by": {
             "title": "Requested By",
             "type": "string"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ROLE",
+                  "OWN_WORK",
+                  "TAKEN_OVER",
+                  "SIGNED",
+                  "CLOSED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the person who asks cannot decide, by the rules of the decision itself; empty: they may",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -68630,7 +68805,8 @@
           "for_publication",
           "asset_hash",
           "content_version",
-          "requested_by"
+          "requested_by",
+          "why_not"
         ],
         "title": "NativeApproval",
         "type": "object"
@@ -71507,6 +71683,23 @@
           "components": {
             "$ref": "#/components/schemas/OpportunityComponents"
           },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "decision": {
+            "enum": [
+              "act",
+              "prepare",
+              "observe"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
           "evidence_item_ids": {
             "items": {
               "type": "string"
@@ -71517,6 +71710,13 @@
           "external_count": {
             "title": "External Count",
             "type": "integer"
+          },
+          "gates": {
+            "items": {
+              "$ref": "#/components/schemas/Gate"
+            },
+            "title": "Gates",
+            "type": "array"
           },
           "label": {
             "title": "Label",
@@ -71560,6 +71760,10 @@
           "topic",
           "label",
           "score",
+          "engine",
+          "confidence",
+          "decision",
+          "gates",
           "components",
           "external_count",
           "own_count",
@@ -88736,6 +88940,19 @@
             ],
             "title": "On No Topic",
             "type": "string"
+          },
+          "other_purpose": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Purpose"
           },
           "pipeline": {
             "enum": [
@@ -116387,6 +116604,59 @@
         "title": "SignupState",
         "type": "object"
       },
+      "SinceChange": {
+        "description": "What people decided about the pieces ordered after the change, beside the engine used before.",
+        "properties": {
+          "approved_before_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Before Pct"
+          },
+          "approved_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Pct"
+          },
+          "reviewed": {
+            "title": "Reviewed",
+            "type": "integer"
+          },
+          "reviewed_before": {
+            "title": "Reviewed Before",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "not_enough_runs",
+              "as_good",
+              "fewer_approved"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reviewed",
+          "approved_pct",
+          "reviewed_before",
+          "approved_before_pct"
+        ],
+        "title": "SinceChange",
+        "type": "object"
+      },
       "SlideLayout": {
         "additionalProperties": false,
         "properties": {
@@ -125824,6 +126094,143 @@
         "title": "StudioVoiceFacts",
         "type": "object"
       },
+      "SubjectEngine": {
+        "description": "One of the twenty ways to look for subjects; ``source`` is empty while nothing is connected.",
+        "properties": {
+          "family": {
+            "enum": [
+              "demand",
+              "audience",
+              "compounding",
+              "conversion"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "found": {
+            "title": "Found",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "looks_at": {
+            "title": "Looks At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "key",
+          "family",
+          "name",
+          "looks_at",
+          "source",
+          "found"
+        ],
+        "title": "SubjectEngine",
+        "type": "object"
+      },
+      "SubjectFound": {
+        "properties": {
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "decision": {
+            "enum": [
+              "act",
+              "prepare",
+              "observe"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "engine_name": {
+            "title": "Engine Name",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "found_by": {
+            "enum": [
+              "plan",
+              "observation",
+              "market"
+            ],
+            "title": "Found By",
+            "type": "string"
+          },
+          "gates": {
+            "items": {
+              "$ref": "#/components/schemas/Gate"
+            },
+            "title": "Gates",
+            "type": "array"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "boolean"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "engine",
+          "engine_name",
+          "confidence",
+          "decision",
+          "gates",
+          "found_by",
+          "run_id",
+          "expires_at",
+          "practice"
+        ],
+        "title": "SubjectFound",
+        "type": "object"
+      },
       "SubjectGuide": {
         "additionalProperties": true,
         "properties": {
@@ -126026,6 +126433,35 @@
           "items"
         ],
         "title": "SubjectSeasonList",
+        "type": "object"
+      },
+      "SubjectsFound": {
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectEngine"
+            },
+            "title": "Engines",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectFound"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "brand_id",
+          "engines",
+          "items"
+        ],
+        "title": "SubjectsFound",
         "type": "object"
       },
       "SubmitBody": {
@@ -247039,6 +247475,89 @@
           }
         },
         "summary": "Signals"
+      }
+    },
+    "/sandbox/v1/research/subjects": {
+      "get": {
+        "description": "Every subject found in the last 30 days: how sure it is, which checks it passed and what to do with it; and the twenty\nengines that look for subjects, also those without a source (Mission 45, TR01-02).",
+        "operationId": "subjects_sandbox_v1_research_subjects_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectsFound"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Subjects"
       }
     },
     "/sandbox/v1/result-origins": {

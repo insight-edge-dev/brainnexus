@@ -5,7 +5,7 @@
  * server's own behaviour is covered by tests/test_m45_intelligence_use.py and tests/test_m45_experiments.py.
  */
 import { expect, test, type Page } from "@playwright/test";
-import type { AgentKnowledgeList, ContextPassport, EngineChange, EngineLine, EngineOption, EngineResults, Experiment, ExperimentList, LearningInsightList, PromptDraft, PromptRegistryOut, PromptSpecialists, PromptTargetList, PromptTrial, ResearchHistory, ResourceUse, RoleExampleList, SignalPiece, WorkRegistry } from "../src/contracts/generated";
+import type { AgentKnowledgeList, ContextPassport, EngineChange, EngineLine, EngineOption, EngineResults, Experiment, ExperimentList, LearningInsightList, PromptDraft, PromptRegistryOut, PromptSpecialists, PromptTargetList, PromptTrial, ResearchHistory, ResourceUse, RoleExampleList, SignalPiece, SubjectsFound, WorkRegistry } from "../src/contracts/generated";
 import { usable } from "./fixtures/a11y";
 import { MOCK_RESEARCH_CONNECTORS } from "../src/mock/research";
 import { CTX_ADMIN, CTX_APPROVER, CTX_EDITOR, CTX_VIEWER, err, installM37, m37Gets, posts, summary, type Handler } from "./fixtures/m37-backend";
@@ -92,7 +92,7 @@ const line = (over: Partial<EngineLine>): EngineLine => ({
   pieces: 11, reviewed: 3, approved: 2, sent_back: 1, rejected: 0, comparable: false, note: "Too few reviewed pieces to compare: 10 per engine are needed, this one has 3.", first_at: T, last_at: T, ...over,
 });
 const CHEAPER = { id: "engine:narration:elevenlabs>openai", setting: "narration" as const, from_value: "elevenlabs", to_value: "openai", saving_pct: 60 };
-const OPTION: EngineOption = { ...CHEAPER, state: "ready", per: "order", charged_before_microcredits: 1_000_000, charged_after_microcredits: 400_000, approved_before_pct: 80, approved_after_pct: 90, reviewed_before: 12, reviewed_after: 11 };
+const OPTION: EngineOption = { ...CHEAPER, state: "ready", per: "order", charged_before_microcredits: 1_000_000, charged_after_microcredits: 400_000, approved_before_pct: 80, approved_after_pct: 90, reviewed_before: 12, reviewed_after: 11, usual_before_ms: 4000, usual_after_ms: 6500 };
 const CHANGE: EngineChange = { ...CHEAPER, execution_id: EXEC, applied: true, why: "Changed from elevenlabs to openai for this brand.", own_before: null, at: T, taken_back: null, can_go_back: true };
 const ENGINES: EngineResults = { brand_id: BR, enough: 10, options: [], changes: [], lines: [line({}), line({ provider_id: "mock", model_id: null, operation: "text", practice: true, charged_microcredits: null, charged_per_order_microcredits: null, pieces: 0, reviewed: 0, approved: 0, sent_back: 0, note: "Practice orders say nothing about the quality or the price of an engine." })] };
 
@@ -127,6 +127,7 @@ const extra: Record<string, unknown> = {
   "prompts/drafts": { brand_id: BR, items: [] },
   "prompts/trials": { brand_id: BR, items: [] },
   "prompts/specialists": specialists(),
+  "research/subjects": { brand_id: BR, engines: [], items: [] },
   "prompts/versions/compare": { brand_id: BR, items: [{ version_id: null, runs: 2, written_by_model: 0, pieces: [{ execution_id: EXEC, topic: "Feeding a starter", at: T, practice: true }] }] },
   "prompts/registry": { detail: "not in this fixture" },
   [`executions/${EXEC}/contexts`]: { brand_id: BR, execution_id: EXEC, items: [PASSPORT], may_evaluate: true },
@@ -325,12 +326,25 @@ test.describe("How the work runs", () => {
     await expect(card.getByTestId("engine-option")).toHaveCount(2);
     await expect(card.getByTestId("engine-option").first()).toContainText("60 percent less");
     await expect(card.getByTestId("engine-option").last()).toContainText("Fewer pieces approved");
+    await expect(card.getByTestId("engine-option").first()).toContainText("Usual time: 4.0 s before, 6.5 s after.");
     await expect(card.getByTestId("engine-back")).toBeDisabled(); // an editor sees who may do it
     await expect(card).toContainText("Taking a change back needs this role");
     await card.getByTestId("engine-ask").click();
     await expect(card.getByTestId("engine-action-done")).toContainText("another person");
     expect(posts(log.calls, "monitoring/runs")[0].body).toEqual({ brand_id: BR, from_records: true });
     await usable(page, "/intelligence/work");
+  });
+
+  test("a change that people judge worse proposes to go back, and too few pieces judge nothing", async ({ page }) => {
+    const since = { state: "fewer_approved" as const, reviewed: 12, approved_pct: 50, reviewed_before: 20, approved_before_pct: 90 };
+    const other: EngineChange = { ...CHANGE, execution_id: "00000000-0000-4000-8000-0000000000e2", setting: "pictures", from_value: "openai_image", to_value: "elevenlabs_image", since: { ...since, state: "not_enough_runs", reviewed: 3 } };
+    await open(page, "/intelligence/work", CTX_APPROVER, { "work-registry/engines": { ...ENGINES, options: [], changes: [{ ...CHANGE, since }, other] } });
+    const said = page.getByTestId("engine-since");
+    await expect(said.first()).toContainText("Going back is proposed");
+    await expect(said.first()).toContainText("approved 50 percent of 12 pieces, with the engine before it 90 percent of 20");
+    await expect(said.last()).toContainText("Not enough runs");
+    await expect(said.last()).not.toContainText("proposed");
+    await usable(page, "/intelligence/work after a change");
   });
 
   test("pictures and moving scenes can be changed as the voice can, scenes by the second", async ({ page }) => {
@@ -451,6 +465,36 @@ test.describe("Approved figures and signals", () => {
     await rows.nth(1).getByTestId("signal-piece-ask").click();
     await expect.poll(() => calls.filter((c) => c.path === "content/requests/from-signal").map((c) => c.body)).toEqual([{ brand_id: BR, run_id: EXEC, signal_id: "crust", format: "carousel" }]);
     await expect(rows.nth(0).getByTestId("signal-piece-sent")).toContainText("waits for an answer");
+  });
+
+  test("every subject found says how sure it is, what failed and what to do; ways without a source are named", async ({ page }) => {
+    const ok = (name: "evidence" | "current" | "rights") => ({ name, outcome: "passed" as const, why: "2 places say so." });
+    const found: SubjectsFound = {
+      brand_id: BR,
+      engines: [
+        { key: "audience_questions", family: "audience", name: "Questions of the audience", looks_at: "what people ask", source: "observations", found: 1 },
+        { key: "daily", family: "demand", name: "Today", looks_at: "what is current for a day or two", source: "observations two places confirm", found: 1 },
+        { key: "referrals", family: "compounding", name: "Passed on by people", looks_at: "what people send to others by themselves", source: null, found: 0 },
+      ],
+      items: [
+        { topic: "Steam in a home oven", engine: "audience_questions", engine_name: "Questions of the audience", confidence: 0.65, decision: "act", gates: [ok("evidence"), ok("current"), ok("rights")], found_by: "observation", run_id: EXEC, expires_at: "2027-01-30T00:00:00.000Z", practice: false },
+        { topic: "A new stone mill", engine: "daily", engine_name: "Today", confidence: 0.45, decision: "observe", gates: [{ name: "evidence", outcome: "failed", why: "Only 1 place says so. 2 are needed." }, ok("current")], found_by: "observation", run_id: EXEC, expires_at: null, practice: true },
+      ],
+    };
+    await open(page, "/research", CTX_EDITOR, { ...base, "research/history": HISTORY, "research/subjects": found });
+    const rows = page.getByTestId("subject-found-row");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText(/Make it now.*65 of 100.*All 3 passed/);
+    await expect(rows.nth(1)).toContainText(/Only watch it.*Support: Only 1 place says so\. 2 are needed\./);
+    await page.getByTestId("subject-engines").locator("summary").click();
+    await expect(page.getByTestId("subject-engines").locator("summary")).toContainText("2 of 3 have a source");
+    await expect(page.getByTestId("subject-engine-row").nth(2)).toContainText("Nothing is connected");
+    await usable(page, "/research");
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(rows.nth(1)).toContainText("2 are needed");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `at ${width}`).toBeLessThanOrEqual(1);
+    }
   });
 
   test("a brand without approved figures is told what has to happen", async ({ page }) => {
