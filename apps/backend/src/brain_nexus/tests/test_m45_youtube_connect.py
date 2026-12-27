@@ -31,6 +31,10 @@ TOKEN, REVOKE = "https://oauth2.googleapis.com/token", "https://oauth2.googleapi
 CHANNELS = "https://www.googleapis.com/youtube/v3/channels"
 
 
+def OK(_key, _act):  # what the approved record of the connector says; test_m46_connector_records asks for the real one
+    return None
+
+
 def who(actor="actor-connect", tenant=T1, brand=M.B, roles=("publisher",), human=True):
     return Principal(actor_id=actor, roles=frozenset(roles), scope=Scope(tenant_id=tenant, brand_id=brand, property_id=None), human=human)
 
@@ -77,13 +81,13 @@ def test_it_does_not_open_and_does_not_need_paid_providers():
 def test_everything_but_connecting_is_refused_before_it_leaves(method, url, kw):
     google = Google()
     with pytest.raises(TransportDisabled):
-        ConnectOnlyTransport(True, SERVER, send=google).request(method, url, **kw)
+        ConnectOnlyTransport(True, SERVER, send=google, record=OK).request(method, url, **kw)
     assert google.seen == []
 
 
 def test_off_means_off_and_the_real_way_out_is_never_used_under_test():
     google, renew = Google(), {"form": {"grant_type": "refresh_token", "refresh_token": "x"}}
-    for t in (ConnectOnlyTransport(False, SERVER, send=google), ConnectOnlyTransport(True, {"BN_ENV": "dev"}, send=google),
+    for t in (ConnectOnlyTransport(False, SERVER, send=google, record=OK), ConnectOnlyTransport(True, {"BN_ENV": "dev"}, send=google, record=OK),
               ConnectOnlyTransport(True, SERVER)):
         with pytest.raises(TransportDisabled):
             t.request("POST", TOKEN, **renew)
@@ -138,7 +142,7 @@ def test_the_template_gives_switch_and_keys_to_the_api_alone():
 @pytest.fixture
 def server(env, db, settings):
     google = Google()
-    tr = ConnectOnlyTransport(True, SERVER, send=google)
+    tr = ConnectOnlyTransport(True, SERVER, send=google, record=OK)
     return google, build_services(db, settings, config=load_youtube_config({**M.CFG, "GOOGLE_CLIENT_SECRET": "stand-in", "BN_YOUTUBE_CONNECT_ENABLED": "1"}.get),
                                   transport=tr, assets=env["assets"])
 
@@ -233,7 +237,7 @@ def test_a_grant_that_can_do_more_or_less_is_given_back(server, admin_engine):
 def test_without_the_client_secret_nobody_is_sent_to_google(env, db, settings, admin_engine):
     google = Google()
     cfg = load_youtube_config({**M.CFG, "GOOGLE_CLIENT_SECRET": ""}.get)
-    s = build_services(db, settings, config=cfg, transport=ConnectOnlyTransport(True, SERVER, send=google), assets=env["assets"])
+    s = build_services(db, settings, config=cfg, transport=ConnectOnlyTransport(True, SERVER, send=google, record=OK), assets=env["assets"])
     with pytest.raises(YouTubeError) as e:
         s.youtube.start(who(), M._account(admin_engine, f"m45-yt-{uuid.uuid4().hex[:8]}"), redirect_uri=None)
     assert e.value.code == "GOOGLE_CLIENT_SECRET_ABSENT" and google.seen == []

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,19 +21,24 @@ from sqlalchemy.exc import ProgrammingError
 
 from brain_nexus.app import create_app
 from brain_nexus.core.authz import DevTokenAuthenticator
+from brain_nexus.media import media_jobs as mj
+from brain_nexus.media.rights import Provenance
+from brain_nexus.media.store import LocalAssetStore
 from brain_nexus.tests.conftest import T1, TOKEN_TABLE, TOKENS
+from brain_nexus.tests.test_m41_lb_cloudinary_store import png
 from brain_nexus.tests.wire_rules import wire_errors
 
 B = "brand-use29"
-ED, APPR, BOTH = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+ED, APPR, BOTH, WHOLE = (secrets.token_urlsafe(32) for _ in range(4))
 TABLE = {
     **TOKEN_TABLE,
     ED: {"actor_id": "actor-use-editor", "roles": ["brand_editor"], "tenant_id": T1, "brand_id": B},
     APPR: {"actor_id": "actor-use-approver", "roles": ["sandbox_approver"], "tenant_id": T1, "brand_id": B},
+    WHOLE: {"actor_id": "actor-use-whole", "roles": ["brand_editor"], "tenant_id": T1, "brand_id": None, "human": True},
     BOTH: {"actor_id": "actor-use-both", "roles": ["brand_editor", "sandbox_approver"], "tenant_id": T1,
            "brand_id": B},
 }
-H, H_APP, H_BOTH = ({"Authorization": f"Bearer {t}"} for t in (ED, APPR, BOTH))
+H, H_APP, H_BOTH, H_WHOLE = ({"Authorization": f"Bearer {t}"} for t in (ED, APPR, BOTH, WHOLE))
 H1 = {"Authorization": f"Bearer {TOKENS['publisher']}"}  # T1 / brand-a1
 U = "/sandbox/v1/usage"
 EXE = "77777777-7777-4777-8777-777777777777"
@@ -163,6 +169,56 @@ def test_run_ends_pending_independent_human_and_escalates_discrepancy(client, ad
     assert client.post(f"{U}/runs", headers={**H1, **_idem()}, json={
         "brand_id": B, "period_start": "2026-12-01T00:00:00.000Z",
         "period_end": "2026-12-31T00:00:00.000Z"}).json()["error_code"] == "SCOPE_DENIED"
+
+
+def _stored(db, tmp_path, brand: str, w: int) -> int:
+    """A stored file of a brand (a synthetic picture), kept and registered the way an upload is; its size in bytes."""
+    data = png(f"stored-{brand}-{uuid.uuid4()}", w, w)
+    st = LocalAssetStore(tmp_path / "store")
+    sha = st.put(T1, brand, data, Provenance(source="synthetic", license_status="SYNTHETIC", synthetic=True), label="stored size").sha256
+    mj.register_outputs(db, st, T1, brand, [sha], actor_id="actor-use-editor", actor_human=True, roles=None)
+    return len(data)
+
+
+def test_a_shared_cost_is_shared_by_what_each_brand_stores(client, db, admin_engine, tmp_path):
+    b2, day = f"brand-use29-{uuid.uuid4().hex[:6]}", "2026-10-1"  # a month of its own: only the lines made here
+    with admin_engine.begin() as c:
+        c.execute(text("INSERT INTO brands VALUES (:b, :t, 'Second brand (stored size)')"), {"b": b2, "t": T1})
+    before = {x["brand_id"]: x["bytes"] for x in client.get(f"{U}/basis/stored-size", headers=H_WHOLE).json()["brands"]}
+    assert before[b2] == 0
+    first, second = _stored(db, tmp_path, B, 60), _stored(db, tmp_path, b2, 20)
+    seen = client.get(f"{U}/basis/stored-size", headers=H_WHOLE)
+    assert seen.status_code == 200 and not wire_errors(seen.json())
+    size = {x["brand_id"]: x["bytes"] for x in seen.json()["brands"]}
+    assert size[B] == before[B] + first and size[b2] == second and seen.json()["total_bytes"] == sum(size.values())
+    rc = {"rate_card_id": f"rc-{b2}", "provider_id": f"mock-{b2}", "meter": "units", "unit": "unit", "version": 1, "rate_per_unit": "2",
+          "currency": "INR", "effective_from": "2026-10-01T00:00:00.000Z", "source": "SYNTHETIC", "source_ref": "stored size fixture", "synthetic": True}
+    assert _post(client, "/rate-cards", rc).status_code == 201
+    line = _line(f"req-{b2}", provider_id=f"mock-{b2}", quantity="50", execution_id=None, asset_sha256=None, occurred_at=f"{day}0T10:00:00.000Z")
+    shared = _post(client, "/records", line, H_WHOLE)
+    assert shared.status_code == 201 and shared.json()["brand_id"] is None, shared.text
+    month = {"brand_id": B, "period_start": f"{day}0T00:00:00.000Z", "period_end": f"{day}1T00:00:00.000Z"}
+    both = _post(client, "/runs", {**month, "basis_from": "stored_size", "allocation_basis": [{"brand_id": B, "weight": "1"}]}, H_WHOLE)
+    assert both.status_code == 422  # a typed weight beside the measured size
+    for path in ("get", "post"):  # one brand never sees what the others store
+        r = client.get(f"{U}/basis/stored-size", headers=H) if path == "get" else _post(client, "/runs", {**month, "basis_from": "stored_size"})
+        assert (r.status_code, r.json()["error_code"]) == (403, "SCOPE_DENIED")
+    made = _post(client, "/runs", {**month, "basis_from": "stored_size"}, H_WHOLE)
+    assert made.status_code == 202, made.text
+    out = made.json()
+    assert out["status"] == "AWAITING_APPROVAL" and out["allocation_decision"] == "ALLOCATED" and out["allocation_balanced"] is True, out
+    assert out["allocation_basis_from"] == "stored_size" and out["allocation_basis_measured_at"]
+    share = {x["brand_id"]: Decimal(x["share_inr"]) for x in out["shares"]}
+    assert sum(share.values()) == Decimal("100") and set(share) == {b for b, n in size.items() if n}  # nothing stored, nothing carried
+    assert abs(share[b2] / share[B] - Decimal(size[b2]) / Decimal(size[B])) < Decimal("0.0001")
+    # the same record, read by a person of one brand: the other brands' sizes and shares are not in it, wherever it is read
+    mine = next(x for x in client.get(f"{U}/runs", headers=H).json()["items"] if x["execution_id"] == out["execution_id"])
+    assert [x["brand_id"] for x in mine["shares"]] == [B] and mine["others_redacted"] is True
+    full = client.get(f"/sandbox/v1/brain/executions/{out['execution_id']}", headers=H)
+    assert full.status_code == 200 and b2 not in full.text
+    assert b2 in client.get(f"/sandbox/v1/brain/executions/{out['execution_id']}", headers=H_WHOLE).text
+    typed = _post(client, "/runs", {**month, "allocation_basis": [{"brand_id": B, "weight": "1"}]}, H_WHOLE).json()
+    assert typed["allocation_basis_from"] == "supplied" and typed["allocation_basis_measured_at"] is None
 
 
 @pytest.mark.parametrize("table", TABLES)

@@ -115,6 +115,18 @@
       "title": "Record Id",
       "type": "string"
     },
+    "region": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Region"
+    },
     "segment": {
       "anyOf": [
         {

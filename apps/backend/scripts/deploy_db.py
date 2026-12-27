@@ -8,7 +8,8 @@
                                           # younger than BN_PREMIGRATE_BACKUP_MAX_AGE_MINUTES, default 180)
   python scripts/deploy_db.py audit-verify  # every tenant's HMAC audit chain (read-only; exit 2 if invalid)
   python scripts/deploy_db.py post-restore --confirm-restored
-                                          # after a restore: revoke sessions, re-apply tombstones from the local and
+                                          # after a restore: hold every publication, account and order that may have gone
+                                          # out since the backup, revoke sessions, re-apply tombstones from the local and
                                           # (Mission 39) the off-host ledger; exit 2 if any ledger is invalid or an
                                           # off-host tombstone is still missing
 
@@ -30,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from brain_nexus.config.environment import DEPLOYED  # noqa: E402
 from brain_nexus.config.settings import load_settings  # noqa: E402
-from brain_nexus.core import audit  # noqa: E402
+from brain_nexus.core import after_restore, audit  # noqa: E402
 from brain_nexus.infra import bootstrap, deploy_safety  # noqa: E402
 from brain_nexus.infra.db import Database  # noqa: E402
 from brain_nexus.memory import revocation, revocation_offhost  # noqa: E402
@@ -127,9 +128,13 @@ def main(argv: list[str]) -> int:
         if "--confirm-restored" not in argv:
             raise SystemExit("post-restore revokes every active session (all users sign in again); "
                              "re-run with --confirm-restored after a restore")
-        with bootstrap._admin_conn(s, s.db.name) as conn, conn.cursor() as cur:
-            revoked = deploy_safety.revoke_restored_sessions(cur)
-            conn.commit()
+        # One transaction: the restored sessions end and everything that may have gone out since the backup is held (Mission 45, T081).
+        try:
+            with bootstrap._admin_conn(s, s.db.name) as conn, conn.transaction(), conn.cursor() as cur:
+                revoked = deploy_safety.revoke_restored_sessions(cur)
+                held = after_restore.hold(cur, again="--again" in argv)
+        except after_restore.NotReady as e:
+            raise SystemExit(f"{e}. Do not route traffic to this copy.") from None
         # M38 lane I (QA501-Q07-03): re-apply revocation tombstones the restored copy lacks, from the ledger kept
         # outside the backup set; an invalid ledger fails closed (exit 2: do not route traffic).
         tomb: dict = {"status": "NOT_CONFIGURED"}
@@ -172,10 +177,10 @@ def main(argv: list[str]) -> int:
             finally:
                 db.dispose()
         print(json.dumps({"environment": s.env, "database": s.db.name, "sessions_revoked": sum(revoked.values()),
-                          "tenants": sorted(revoked), "tombstones": tomb, "tombstones_offhost": offhost}))
+                          "tenants": sorted(revoked), "held": held, "tombstones": tomb, "tombstones_offhost": offhost}))
         return rc
     raise SystemExit("usage: deploy_db.py status|provision|migrate --backup-dir DIR|audit-verify|"
-                     "post-restore --confirm-restored")
+                     "post-restore --confirm-restored [--again]")
 
 
 if __name__ == "__main__":

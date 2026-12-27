@@ -38,7 +38,7 @@ WHOLE: Box = (0.0, 0.0, 1.0, 1.0)
 ENLARGED = 2.2  # a presenter filmed smaller than this never fills a tall frame: it would be soft
 CHART_FRAMES, CHART_FPS = 18, 15  # a chart builds up in a good second
 DIAGRAM_FPS = 15  # of an animated diagram, which builds up while the voice explains it
-SPLIT, ALONE = 0.35, 0.53  # share of a tall frame for a framed presenter: beside a diagram, and alone
+SPLIT, ALONE, TITLED = 0.35, 0.53, 0.45  # share of a tall frame for a framed presenter: beside a diagram, alone, over a line as large as other titles
 CURTAIN_MOST_MS, CURTAIN_S = 1000, 0.36  # shut eyes may be covered for so long; the title card then goes up in so many seconds
 RISE_S = 0.16  # words arrive quickly and then stand still
 
@@ -107,8 +107,8 @@ def with_card(got: tuple[D.Shot, ...], u: ContentUnit, length: float, cta: str, 
         before, start = got[-2] if len(got) > 1 else None, max(ask, last.start_s)
         card = replace(last, start_s=last.end_s, end_s=length, spoken_head=False)
         if before is not None and before.kind in D.FACE and last.end_s - start < ASK_LEAST_S and last.end_s - before.start_s <= D.FACE_WORDS_S + 0.08:
-            # the request is said over the same picture: a large line would lie where its captions stand, so all of it is captions
-            return (*got[:-2], replace(before, end_s=last.end_s, head="", highlight="", spoken_head=False), card)
+            # the request is said over the same picture, in captions: the line above them stands in the room over the captions
+            return (*got[:-2], replace(before, end_s=last.end_s, spoken_head=False), card)
         start = start if last.end_s - start >= ASK_LEAST_S and before is not None and start - before.start_s <= D.FACE_WORDS_S else last.start_s
         spoken = replace(last, kind="wide" if before is not None and before.kind == "close" else "close", head="", highlight="", label="", look=0, start_s=start)
         lead = (*got[:-2], replace(before, end_s=start)) if before is not None else ()
@@ -200,7 +200,7 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
             spec.sense = "level"  # red light belongs to a market; everywhere else a piece keeps its one palette
         spec.environ = None if t.unit.backdrop == "brand_colour" else _environment(brief, direction, t.unit.index, t.shot.graphic, spec.sense)
         if spec.presenter_framed:
-            spec.share = SPLIT if t.shot.graphic else ALONE
+            spec.share = SPLIT if t.shot.graphic else TITLED if t.shot.head else ALONE
         if t.shot.graphic:
             chart = _diagram(brief, direction.of(t.unit.unit_id), t.shot, spec, fr)
     if not has_picture(brief, media, t.unit):
@@ -217,6 +217,8 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
             spec.thing = other
         else:
             spec.near = again
+        if t.shot.graphic and fr[1] > fr[0] and spec.thing != "warning":
+            spec.thing = ""  # the diagram is the picture and takes the room; beside it only a warning says something of its own
     return spec, chart
 
 
@@ -706,7 +708,6 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
                 m = Moving(picture=MO.picture_motion(spec.image, spec.placed[0], None, d, unit.index + k))
             times = step_times(t, n, fps)
             opens = sc is sb.scenes[0] and k == 0  # the first frame is the piece's still in a feed: its line stands there
-            words = _words_in(pr, ["words", *(f"w_{j + 1}" for j in range(n))], [-1.0] * (n + 1) if opens else [0.03, *times], d)
             drift = None if spec.environ is None else MO.around_object(d / "plate.png", *fr, unit.index + k) if spec.thing else MO.PictureMotion(
                 d / "plate.png", 0, 0, *fr, None, MO.KINDS[(unit.index + k) % 5])
             curtain = None
@@ -714,6 +715,8 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
                 (_x, _y, bw, bh) = seen_at[1]
                 Image.open(io.BytesIO(cover.png("full"))).convert("RGB").crop((0, 0, bw, bh)).save(d / "curtain.png")
                 curtain = d / "curtain.png", bh, round(max(0.1, t.lead_s + (shut[unit.unit_id] or 0) / 1000 - 0.12), 3)  # the lower edge goes first: the eyes last
+            first = _head_at(t, curtain[2] if curtain is not None else None, _card_line(brief, t.unit))
+            words = _words_in(pr, ["words", *(f"w_{j + 1}" for j in range(n))], [-1.0] * (n + 1) if opens else [first, *times], d)
             parts.append(_clip(folder / f"{t.shot.key}.mp4", t.frames, fps, fr, d, moving=m, chart=has_chart, steps=words,
                                mark=mark, chart_fps=DIAGRAM_FPS if t.shot.graphic else CHART_FPS, drift=drift, curtain=curtain))
             at = round(t.frames / fps * 1000 * 0.7)
@@ -770,11 +773,21 @@ def _progress(t: Take, fps: int, svg: str) -> list[float]:
     return out[:next((k + 1 for k, p in enumerate(out) if p >= 1.0), n)]  # complete: the last picture stays
 
 
+def _card_line(brief: StructuredCreativeBrief, unit: ContentUnit) -> str:
+    """What the title card over a presenter says."""
+    return brief.topic if unit.index == 0 or not D.short_line(unit.headline, most=40) else unit.headline
+
+
+def _head_at(t: Take, goes: float | None, card: str) -> float:
+    """When the words of a page come in (s). A line that the title card above says already waits until the card goes up: it
+    never stands twice in one picture."""
+    return 0.03 if goes is None or t.shot.head.strip().casefold() != card.strip().casefold() else round(goes + CURTAIN_S / 2, 3)
+
+
 def _curtain(brief: StructuredCreativeBrief, spec: H.PageSpec, t: Take, box: tuple[int, int, int, int], area: SH.Area, u: float) -> H.PageSpec:
     """The title card that stands over the presenter while their eyes are still shut, and goes up when they open: the
     piece's subject in large letters on the category's own place."""
-    line = brief.topic if t.unit.index == 0 or not D.short_line(t.unit.headline, most=40) else t.unit.headline
-    shot = D.Shot("a", "type", head=line, tone=1)
+    shot = D.Shot("a", "type", head=_card_line(brief, t.unit), tone=1)
     return replace(spec, shot=shot, placed=[], presenter_framed=False, image=None, chart_svg="", chart_draw=None, highlight="", brand_card=True,
                    area=replace(area, y=min(area.y, box[3] * 0.12), low=box[3] - 10 * u if box[3] < spec.height else area.low))
 

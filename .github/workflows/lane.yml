@@ -80,6 +80,8 @@ jobs:
         with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: apps/frontend/package-lock.json }
       - working-directory: apps/frontend
         run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+      - name: The encryption program of the copies elsewhere (Mission 45)
+        run: sudo apt-get install -y --no-install-recommends age && age --version
       - name: Disposable cluster settings
         run: |
           printf 'POSTGRES_USER=bn_ci_admin\nPOSTGRES_PASSWORD=ci-disposable-not-a-secret\nPOSTGRES_DB=bn_ci_admin\nPOSTGRES_PORT=5432\n' > "$RUNNER_TEMP/ci.env"
@@ -129,6 +131,12 @@ jobs:
           docker build -q -f apps/frontend/Dockerfile -t brain-nexus-frontend:lane .
       - name: The development sign-in is impossible in both images
         run: bash tools/ci/image_auth_check.sh brain-nexus-frontend:lane brain-nexus-backend:lane
+      - name: The backend image works on its own and holds no package that was taken out
+        if: ${{ !cancelled() }}
+        run: bash tools/ci/backend_image_smoke.sh brain-nexus-backend:lane
+      - name: Known weaknesses of both images
+        if: ${{ !cancelled() }}
+        run: bash tools/ci/image_scan.sh brain-nexus-backend:lane brain-nexus-frontend:lane
       - name: Sign-in of a server with a real Keycloak (disposable, throwaway secrets)
         if: ${{ !cancelled() }}
         run: bash tools/ci/idp_up_check.sh brain-nexus-backend:lane brain-nexus-frontend:lane

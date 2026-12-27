@@ -52,7 +52,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit, takeover
+from brain_nexus.core import after_restore, audit, takeover
 from brain_nexus.core.approval_decision import human_key
 from brain_nexus.core.authz import Principal, account_in_scope, is_client
 from brain_nexus.core.contracts import (Decision, EventStatus, PublishMode, PublishRequest, Route, Scope,
@@ -465,6 +465,8 @@ class PublishingEngine:
             tk = takeover.state(conn, job["tenant_id"], job["brand_id"], lock="share")
             if tk["active"] or int(tk["fence"]) != int(job["takeover_fence"]):
                 return takeover.ACTIVE if tk["active"] else takeover.FENCED
+        if (why := after_restore.publish_refusal(conn, job["tenant_id"], job["account_id"], job["job_id"])):
+            return why  # Mission 45: said here without using up an attempt; the gate decides
         if self._released(conn, job):
             return "MANUAL_RELEASE_OPEN"  # Mission 44: a person is about to post this by hand; the engine keeps off
         acct = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
@@ -696,7 +698,8 @@ class PublishingEngine:
         if job["state"] != "RECONCILE_REQUIRED":
             raise EngineError(409, "NOT_RECONCILABLE", f"publication job is {job['state']}")
         with self.db.scoped(tenant, job["brand_id"]) as conn:
-            if self._released(conn, job):  # Mission 45: a lookup must never settle what a person is posting right now
+            # Mission 45: a lookup must never settle what a person is posting right now, nor what was open when a backup was put back
+            if self._released(conn, job) or after_restore.job_held(conn, tenant, job_id):
                 return job_view({k: v for k, v in job.items() if k != "tenant_id"})
         ad = self.adapter(job["platform"])
         ctx = self._lookup_ctx(p, job, ad)
@@ -801,6 +804,7 @@ class PublishingEngine:
                 self._not_sent(conn, p, cur)
             if not published and (absent := getattr(ad, "confirm_absent", None)) is not None:
                 absent(conn, ctx)  # a person looked: the earlier upload no longer blocks a new one
+            after_restore.decided(conn, p, tenant, "publication", str(job_id), "done" if published else "release", reason)
             out = self._set(conn, cur, p.actor_id, state, code, event, detail={"reason": reason[:500]}, **extra)
             if state == "PUBLISHED":
                 for hook in self.hooks:

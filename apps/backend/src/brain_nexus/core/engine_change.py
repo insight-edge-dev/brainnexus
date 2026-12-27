@@ -4,7 +4,10 @@ approved it (Mission 45, CA44-V4C27; PROPOSED rules).
 ``options`` compares the engine in force with the others that did the same work for this brand: real orders only, enough
 pieces decided by people on both sides, a confirmed charge on both sides. The monitoring run (W33) puts the first usable one
 forward. When its approval is given by somebody else, ``on_decision`` writes the brand's own choice, provided that everything
-still stands as it was measured. ``back`` takes it back. A choice authorizes nothing: no provider is called here, and a
+still stands as it was measured. ``back`` takes it back. It holds for the voice, the pictures and the moving scenes of a piece
+(``WORK``). Scenes have no fixed length, so they are compared by the second; a presenter's clip is no scene and never counts.
+The writer of the script (``script``) is a setting of the brand too, but our own rules place no order that could be compared,
+so nothing is put forward for it. A choice authorizes nothing: no provider is called here, and a
 paid order still needs its own approval, budget and consent.
 """
 
@@ -21,9 +24,20 @@ from brain_nexus.core.clients import ClientError, require_client_admin, row
 from brain_nexus.core.engine_results import ENOUGH, LINES
 
 PREFIX = "engine"
-# the same count per engine instead of per model
-BY_ENGINE = text(LINES.text.replace("coalesce(o.model_id, '') AS model_id", "CAST('' AS text) AS model_id"))
-NAMES = {"narration": "the engine of the voice", "speech_model": "the model of the voice"}
+# the same count per engine instead of per model, with the seconds that were charged; scenes apart from every other clip
+BY_ENGINE = text(LINES.text.replace(
+    "coalesce(o.model_id, '') AS model_id", "CASE WHEN o.model_id = ANY(:scenes) THEN 'scene' ELSE '' END AS model_id").replace(
+    " AS charged_orders,", " AS charged_orders, (sum(o.output_units) FILTER (WHERE o.charge_status = 'CONFIRMED' AND"
+                           " o.cost_microcredits IS NOT NULL))::bigint AS charged_seconds,"))
+NAMES = {"narration": "the engine of the voice", "speech_model": "the model of the voice", "pictures": "the engine of the pictures",
+         "broll": "the engine of the moving scenes"}
+# setting -> (kind of order, its mark in ``BY_ENGINE``, provider -> value of the setting; None: the provider is the value)
+WORK: dict[str, tuple[str, str, dict[str, str] | None]] = {
+    "narration": ("speech", "", None),
+    "pictures": ("image", "", {"openai": "openai_image", "elevenlabs": "elevenlabs_image"}),
+    "broll": ("video", "scene", {"heygen": "video_1", "elevenlabs": "elevenlabs_clip"})}
+SAY = {"openai_image": "OpenAI pictures", "elevenlabs_image": "ElevenLabs pictures", "video_1": "HeyGen scenes",
+       "elevenlabs_clip": "ElevenLabs scenes", "auto": "the automatic choice (HeyGen scenes)"}
 CHANGES = text(
     "SELECT e.execution_id, e.created_at AS at, e.payload #> '{b6f,engine_change}' AS change, e.payload -> 'engine_back' AS back"
     " FROM brain_execution_events e JOIN brain_executions x ON x.execution_id = e.execution_id AND x.tenant_id = e.tenant_id"
@@ -44,17 +58,35 @@ def _selection(conn: Connection, tenant: str, brand: str) -> tuple[Any, dict[str
     return sel, ps.open_options(conn, tenant, pp.in_reach(sel.client_may, sel.avatar, sel.voices))
 
 
+def _scenes() -> list[str]:
+    """The models that make moving scenes; the presenter's and the motion graphics' are others."""
+    from brain_nexus.connectors.adapters.elevenlabs_flows import CLIP_MODELS
+    from brain_nexus.media.benchmark.costs import PRICES
+
+    return [str(PRICES["video_1"]["model_id"]), *sorted(CLIP_MODELS)]
+
+
+def _engine_now(sel: Any, setting: str) -> str:
+    """The engine behind the setting: automatic scenes are HeyGen's, except in economy quality (``provider_routing``)."""
+    v = str(getattr(sel, setting))
+    return v if (setting, v) != ("broll", "auto") else "picture" if sel.quality == "economy" else "video_1"
+
+
 def _judge(setting: str, a: dict[str, Any], b: dict[str, Any], to: str, frm: str, is_open: bool) -> dict[str, Any] | None:
     """One other engine against the one in force. None: there is nothing to say about it yet, or it is not cheaper."""
     seen = [x["approved"] + x["rejected"] + x["sent_back"] for x in (a, b)]
     if min(seen) < ENOUGH or min(x["charged_orders"] for x in (a, b)) < ENOUGH:
         return None
-    cost = [x["charged_microcredits"] / x["charged_orders"] for x in (a, b)]
+    by = "charged_seconds" if setting == "broll" else "charged_orders"
+    if not all(x.get(by) for x in (a, b)):  # a length nobody stored: not comparable
+        return None
+    cost = [x["charged_microcredits"] / x[by] for x in (a, b)]
     share = [x["approved"] / n for x, n in zip((a, b), seen, strict=True)]
     if cost[1] >= cost[0]:
         return None
     state = "fewer_approved" if share[1] < share[0] else "ready" if is_open else "not_open"
     return {"id": f"{PREFIX}:{setting}:{frm}>{to}", "setting": setting, "from_value": frm, "to_value": to, "state": state,
+            "per": "second" if setting == "broll" else "order",
             "charged_before_microcredits": round(cost[0]), "charged_after_microcredits": round(cost[1]),
             "saving_pct": round(100 * (1 - cost[1] / cost[0])), "approved_before_pct": round(100 * share[0]),
             "approved_after_pct": round(100 * share[1]), "reviewed_before": seen[0], "reviewed_after": seen[1]}
@@ -65,9 +97,13 @@ def options(conn: Connection, tenant: str, brand: str) -> list[dict[str, Any]]:
     sel, may = _selection(conn, tenant, brand)
     out: list[dict[str, Any] | None] = []
     at = {"t": tenant, "b": brand}
-    real = {r["provider_id"]: dict(r) for r in conn.execute(BY_ENGINE, at).mappings() if r["operation"] == "speech" and not r["practice"]}
-    if (now := real.get(sel.narration)) is not None:
-        out += [_judge("narration", now, x, k, sel.narration, k in may.get("narration", ())) for k, x in real.items() if k != sel.narration]
+    rows = [dict(r) for r in conn.execute(BY_ENGINE, {**at, "scenes": _scenes()}).mappings() if not r["practice"]]
+    for setting, (operation, mark, names) in WORK.items():
+        real = {names[r["provider_id"]] if names else r["provider_id"]: r for r in rows if (r["operation"], r["model_id"]) == (operation, mark)
+                and (names is None or r["provider_id"] in names)}
+        engine = _engine_now(sel, setting)
+        if (now := real.get(engine)) is not None:
+            out += [_judge(setting, now, x, k, str(getattr(sel, setting)), k in may.get(setting, ())) for k, x in real.items() if k != engine]
     if sel.narration == "elevenlabs" and sel.speech_model:
         by = {r["model_id"]: dict(r) for r in conn.execute(LINES, at).mappings()
               if r["operation"] == "speech" and not r["practice"] and r["provider_id"] == "elevenlabs" and r["model_id"]}
@@ -101,10 +137,11 @@ def proposed(w33: dict[str, Any], steps: list[dict[str, Any]]) -> dict[str, Any]
         for r in o.get("rows") or [] if o.get("capability_id") == "V4C27" else ():
             if r.get("decision") == "PROMOTION_PROPOSED" and (p := _parts(str(r.get("candidate_id")))):
                 pct = round(100 * (r.get("estimated_saving_ratio") or 0))
+                a, b = (SAY.get(v, v) for v in p[1:])
                 return {"id": r["candidate_id"], "setting": p[0], "from_value": p[1], "to_value": p[2], "saving_pct": pct,
-                        "title": f"Cheaper engine for this brand: {p[1]} to {p[2]}",
-                        "text": f"Approving this changes {NAMES[p[0]]} of this brand from {p[1]} to {p[2]}, about {pct} percent"
-                                " cheaper per order. It calls no provider and can be taken back."}
+                        "title": f"Cheaper engine for this brand: {a} to {b}",
+                        "text": f"Approving this changes {NAMES[p[0]]} of this brand from {a} to {b}, about {pct} percent"
+                                f" cheaper per {'second' if p[0] == 'broll' else 'order'}. It calls no provider and can be taken back."}
     return None
 
 
@@ -123,7 +160,7 @@ def on_decision(db: Any, settings: Any, exec_row: dict[str, Any], decision: str,
         conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('engine-change:' || :t || :b))"), {"t": t, "b": b})
         sel, may = _selection(conn, t, b)
         if (now := in_use(sel, key)) != c["from_value"]:
-            return {**base, "why": f"Not changed: {now or 'another setting'} is in use since it was measured."}
+            return {**base, "why": f"Not changed: {SAY.get(str(now), now) or 'another setting'} is in use since it was measured."}
         if c["to_value"] not in may.get(key, ()):
             return {**base, "why": "Not changed: this engine is no longer open to the client."}
         if c["id"] not in {x["id"] for x in options(conn, t, b) if x["state"] == "ready"}:
@@ -136,7 +173,7 @@ def on_decision(db: Any, settings: Any, exec_row: dict[str, Any], decision: str,
                                                   why={"approval_id": str(exec_row["approval_id"]), "engine_change": c["id"]})
         except ClientError as e:
             return {**base, "why": f"Not changed: {e.message}."}
-    return {**base, "applied": True, "own_before": old.get(key), "why": f"Changed from {c['from_value']} to {c['to_value']} for this brand."}
+    return {**base, "applied": True, "own_before": old.get(key), "why": "Changed from {} to {} for this brand.".format(*(SAY.get(c[k], c[k]) for k in ("from_value", "to_value")))}
 
 
 def history(conn: Connection, tenant: str, brand: str) -> list[dict[str, Any]]:

@@ -28,8 +28,10 @@ const PLAN = (o: object = {}) => ({ provider_id: "openai", state: "not_recorded"
 const CHANGED = PLAN({ provider_id: "heygen", state: "changed", orders_wait: true, plan: "Fixture plan B", record_id: PLAN_ID, history: [PLANNED] });
 const RUNWAY = (over: Record<string, unknown> = {}) => ({ provider_id: "openai", unit: "usd_micro", balance: null, as_of: null, source: null, person_name: null, proof: null, used_since: null, used_last_day: 0, orders_total: 3, spike: null, left: null, per_day: null, days_left: null, level: null, state: "unknown", reason: "Nobody has stated a balance.", ...over });
 const FAILED = { request_id: "fx-req-1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", provider_id: "openai", operation: "text", model_id: null, error_class: "quota", provider_code: "fx_quota", http_status: 429, attempts: 1, at: T, retry_after_s: null, needs_settling: true, what_happened: "New orders to this provider wait. It was not tried again." };
+const ENTRY = { record_id: "00000000-0000-4000-8000-0000000000c1", may: ["read"], what: "Made up data of a fixture.", terms_url: "https://terms.example/page", terms_read_on: "2026-12-20", terms: "Made up terms.", until: "2027-06-30", person_name: "Fixture Owner", recorded_by: "fx-other", recorded_at: T, decision: null, decided_person: null, decided_reason: null, decided_by: null, decided_at: null, stopped_person: null, stopped_reason: null, stopped_at: null };
+const CONN = (o: object = {}) => ({ connector_id: "knowledge_rss", label: "Feeds of news and articles", does: ["read"], about: "Public pages and feeds.", state: "none", counts: null, waits: null, you_may_decide: false, history: [], ...o });
 const LOST = { request_id: "00000000-0000-4000-8000-000000000902", tenant_id: "platform-operator", client_name: "Fixture organization", brand_id: "fx-brand-a", brand_name: "Fixture brand", provider_id: "heygen", operation: "video", model_id: "fixture-film", sent_at: T, since: T, needs_person: true, charged: "yes", provider_ref: "fx-film-1", reserved_micro_usd: 2_500_000, why: "Our program stopped before the answer came.", you_may_settle: true };
-const LINK = { url: "https://fixture.example/offer", tenant_id: "fx-client-a", brand_id: "fx-brand-a", state: "not_checked", may_be_published: false, reason: "never checked", search: null, content: { state: "unknown", holds: [], found: [], unknown: [], notice: null, sha256: null, read_at: null }, last_check: null };
+const LINK = { url: "https://fixture.example/offer", tenant_id: "fx-client-a", brand_id: "fx-brand-a", state: "not_checked", may_be_published: false, reason: "never checked", search: null, content: { state: "unknown", holds: [], found: [], unknown: [], notice: null, sha256: null, read_at: null, look_sha256: null, look: null }, last_check: null };
 const CONNECTION = { tenant_id: "fx-client-a", platform: "youtube", account_id: "fx-acc-yt", brand_id: "fx-brand-a", name: "Fixture channel", state: "critical", posts_wait: true, text: "The permission was taken back.", code: "REVOKED", renewed_at: null, since: T, test_connection: true, ends_at: null };
 const REFUSED = { person_tenant: "fx-client-a", actor_id: "fx-editor", aimed_client: "fx-client-b", sort: "outside", refused: 7, most_in_a_quarter: 6, first_at: T, last_at: T, code: "SCOPE_DENIED", route: "GET /sandbox/v1/clients/{tenant_id}" };
 const QUEUED = { run_id: "00000000-0000-4000-8000-0000000000c1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", automation_id: "fx-auto-1", name: "Fixture automation", trigger: "schedule", status: "queued", priority: 2, priority_name: "On schedule", created_at: T, started_at: null, attempt: 1, why: "CLIENT_SHARE", why_text: "This client uses its share of the places." };
@@ -45,6 +47,7 @@ const GETS: Record<string, unknown> = {
   "guardian/overview": { checks: PASS(), measurements: [measure("memory_used", "unknown", null, "percent"), measure("disk_used", "warning", 78, "percent"), measure("waiting", "ok", 0, "runs")], open_alerts: { critical: 1 } },
   "guardian/alerts": { items: [ALERT] },
   "guardian/renewals": { items: [RENEWAL], not_listed: [{ kind: "certificate", name: "Certificate of the application", secret_name: null, blocks_level: null, blocks_key: null }], steps: [30, 15, 7, 3, 1] },
+  "guardian/connectors": { items: [CONN(), CONN({ connector_id: "youtube", label: "YouTube channels of clients", does: ["read", "send"], state: "waiting", waits: ENTRY, you_may_decide: true, history: [ENTRY] })] },
   "guardian/providers": { runway: [RUNWAY(), RUNWAY({ provider_id: "heygen", balance: 9_000_000, left: 9_000_000, as_of: T, source: "person", person_name: "Fixture Owner", proof: "page", used_since: 0, per_day: 1_000_000, days_left: 9, state: "ok", reason: "Enough for now." })], models: [MODEL({}), MODEL({ ordered: "fixture-model-b", served: "fixture-model-c", state: "critical" }), MODEL({ provider_id: "heygen", ordered: "fixture-film", served: null, state: "unknown" })], plans: [PLAN(), CHANGED] },
   "guardian/provider-errors": { days: 7, total: 1, counts: [{ provider_id: "openai", error_class: "quota", count: 1 }], items: [FAILED] },
   "guardian/open-orders": { answer_limit_minutes: 15, items: [LOST, { ...LOST, request_id: "00000000-0000-4000-8000-000000000903", tenant_id: "fx-client-a", client_name: "Fixture client", charged: "unknown", provider_ref: null, you_may_settle: false }] },
@@ -53,7 +56,7 @@ const GETS: Record<string, unknown> = {
   "guardian/refused-requests": { hours: 24, warn_from: 5, items: [REFUSED] },
   "guardian/endings": { items: [ENDED], waiting: [WAITS], sweep: { ...PASS(), at: null, running: false } },
   "guardian/queue": { items: [QUEUED], running: 0, waiting: 1, limits: { places: 4, kept_for_urgent: 1 } },
-  "guardian/backups": { backup_at: null, backup_where: null, failed_at: null, restore_at: null, restore_problems: [], answers: { backup_age: answer("unknown", null, "No backup found."), restore_check: answer("unknown", null, "Never checked."), restore_time: answer("unknown", null, "Not measured."), backup_away: answer("unknown", null, "Not known.") } },
+  "guardian/backups": { away: { key: null, destination: null, sending: false, copies: [], problem: null }, backup_at: null, backup_where: null, failed_at: null, restore_at: null, restore_problems: [], answers: { backup_age: answer("unknown", null, "No backup found."), restore_check: answer("unknown", null, "Never checked."), restore_time: answer("unknown", null, "Not measured."), backup_away: answer("unknown", null, "Not known.") } },
   "studio/catalogue": CATALOGUE,
   "guardian/receivers": { delivery_enabled: false, items: [RECEIVER] },
 };
@@ -249,7 +252,7 @@ test("links: what a page says to search engines stands next to the link and does
 
 test("links: what stands on the page, what stops a real post and what nobody could see", async ({ page }) => {
   const notice = "This page belongs to a made up shop.";
-  const link = (url: string, content: unknown) => ({ ...LINK, url, state: "healthy", may_be_published: true, reason: null, content });
+  const link = (url: string, content: unknown) => ({ ...LINK, url, state: "healthy", may_be_published: true, reason: null, content: { ...LINK.content, look_sha256: "c".repeat(64), ...(content as object) } });
   await open(page, "/workspace/watch/links", CTX_EDITOR, { "guardian/links": { checks_enabled: true, items: [
     link("https://fixture.example/a", { state: "hold", notice: { words: notice, found: "hidden" }, sha256: "a".repeat(64), read_at: T,
       holds: [{ code: "PAGE_NOTICE_MISSING", text: "the registered notice does not stand visibly on the page this piece leads to" }], found: ["A form asks for a payment"], unknown: ["The page runs scripts; what they add or hide was not read"] }),
@@ -265,6 +268,61 @@ test("links: what stands on the page, what stops a real post and what nobody cou
   await expect(said.nth(1)).toContainText("Page read");
   await expect(said.nth(1).getByTestId("link-hold")).toHaveCount(0);
   await usable(page, "links, what stands on the page");
+});
+
+test("connectors: without a record nothing runs; one administrator records it, another one approves it, one is enough to stop it", async ({ page }) => {
+  const on = CONN({ connector_id: "knowledge_website_fetch", label: "Pages of websites", state: "approved", counts: { ...ENTRY, decision: "APPROVED", decided_person: "Second Fixture", decided_reason: "read the terms", decided_by: "fx-second", decided_at: T } });
+  const own = CONN({ connector_id: "knowledge_public_api", label: "Public interfaces", state: "waiting", waits: ENTRY, you_may_decide: false });
+  const list = { items: [...(GETS["guardian/connectors"] as { items: object[] }).items, on, own] };
+  const log = await open(page, "/platform/guardian/providers", CTX_ADMIN, { "guardian/connectors": list }, (c) => (c.method === "POST" && c.path.startsWith("guardian/connectors/") ? { body: on } : undefined));
+  const row = (key: string) => page.locator(`[data-connector="${key}"]`);
+  await expect(row("knowledge_rss")).toContainText("It does not run: nobody recorded what it may do.");
+  await expect(row("knowledge_website_fetch").getByTestId("connector-counts")).toContainText("May read data: Made up data of a fixture. Until 30 Jun 2027.");
+  await expect(row("knowledge_public_api")).toContainText("Another administrator decides.");
+  await row("knowledge_rss").getByTestId("connector-record").click();
+  await page.getByTestId("connector-what").fill("Headlines of public feeds.");
+  await page.getByTestId("connector-url").fill("https://terms.example/feeds");
+  await page.getByTestId("connector-read").fill("2026-12-20");
+  await page.getByTestId("connector-until").fill("2027-06-30");
+  await page.getByTestId("connector-name").fill("Fixture Owner");
+  await say(page, "connector-dialog", "Allowed with the name of the source.");
+  await expect(page.getByTestId("connector-dialog")).toHaveCount(0);
+  await row("youtube").getByTestId("connector-approve").click();
+  await page.getByTestId("connector-decide-name").fill("Second Fixture");
+  await say(page, "connector-decide", "I read the terms too");
+  await expect(page.getByTestId("connector-decide")).toHaveCount(0);
+  await row("knowledge_website_fetch").getByTestId("connector-stop").click();
+  await page.getByTestId("connector-decide-name").fill("Second Fixture");
+  await say(page, "connector-decide", "The terms changed");
+  await expect.poll(() => log.calls.filter((c) => c.method === "POST").map((c) => [c.path, c.body])).toEqual([
+    ["guardian/connectors/knowledge_rss/records", { may: ["read"], what: "Headlines of public feeds.", terms_url: "https://terms.example/feeds", terms_read_on: "2026-12-20", terms: "Allowed with the name of the source.", until: "2027-06-30", person_name: "Fixture Owner" }],
+    ["guardian/connectors/youtube/review", { record_id: ENTRY.record_id, approve: true, person_name: "Second Fixture", reason: "I read the terms too" }],
+    ["guardian/connectors/knowledge_website_fetch/stop", { person_name: "Second Fixture", reason: "The terms changed" }]]);
+});
+
+test("links: a person records the look at a page on a phone, and another one approves it", async ({ page }) => {
+  const look = { entry_id: "00000000-0000-4000-8000-0000000000e1", state: "waiting", looked_by: "fx-other", approved_by: null, looked_on: "2026-12-27", device: "Made up phone", notice: "seen", touch: "too_small", form: "no_form", thanks: "no_form", remark: null };
+  const link = (url: string, content: object) => ({ ...LINK, url, state: "healthy", may_be_published: true, reason: null, content: { ...LINK.content, state: "hold", look_sha256: "c".repeat(64), ...content } });
+  const log = await open(page, "/workspace/watch/links", CTX_EDITOR, { "guardian/links": { checks_enabled: true, items: [link("https://fixture.example/a", {}), link("https://fixture.example/b", { look }), link("https://fixture.example/c", { look: { ...look, state: "out_of_date" } }), link("https://fixture.example/d", { look_sha256: null })] } });
+  const at = page.getByTestId("page-look");
+  await expect(at.nth(0)).toContainText("Not looked at by a person.");
+  await expect(at.nth(1)).toContainText("It counts after another person approved it.");
+  await expect(at.nth(1).getByTestId("page-look-record")).toContainText("Buttons and fields: No, too small or too close together.");
+  await expect(at.nth(2)).toContainText("The page changed since a person looked at it.");
+  await expect(at.nth(3)).toContainText("Check the link first");
+  await at.nth(0).getByTestId("page-look-open").click();
+  await page.getByTestId("page-look-on").fill("2026-12-27");
+  await page.getByTestId("page-look-device").fill("Made up phone, browser");
+  await page.getByTestId("page-look-says-notice").selectOption("seen");
+  await page.getByTestId("page-look-says-touch").selectOption("easy");
+  await page.getByTestId("page-look-says-form").selectOption("refuses_wrong_input");
+  await page.getByTestId("page-look-says-thanks").selectOption("no_form");
+  await expect(page.getByTestId("page-look-save")).toBeDisabled();
+  await page.getByTestId("page-look-says-thanks").selectOption("appears");
+  await page.getByTestId("page-look-save").click();
+  await expect.poll(() => log.calls.filter((c) => c.method === "POST" && c.path === "registries/page_look/entries").map((c) => c.body)).toEqual([{
+    subject_key: "https://fixture.example/a", action: "RECORD", brand_id: "fx-brand-a", note: null,
+    value: { looked_on: "2026-12-27", page_sha256: "c".repeat(64), device: "Made up phone, browser", notice: "seen", touch: "easy", form: "refuses_wrong_input", thanks: "appears" } }]);
 });
 
 test("connections: the Super Admin sees whose requests were refused, a client never asks for it", async ({ page }) => {
@@ -364,6 +422,25 @@ test("backups: nothing found is not known, never good", async ({ page }) => {
   await open(page, "/platform/guardian/backups");
   for (const s of await page.getByTestId("backup-answer").all()) await expect(s).toHaveAttribute("data-state", "unknown");
   await expect(page.getByTestId("guardian-backups")).toContainText("No backup found.");
+  await expect(page.getByTestId("copies-missing")).toContainText("a public key, an approved destination");
+});
+
+test("backups: an encrypted copy says where it lies, who approved that, and that nobody has opened it yet", async ({ page }) => {
+  const away = {
+    key: { keys: [`age1${"q".repeat(58)}`], recorded_by: "Fixture Owner", recorded_at: T }, sending: false, problem: null,
+    destination: { n: 2, kind: "s3", address: "https://store.fixture.example/copies", region: "eu-central-1", keep_days: 90, approved_by: "Fixture Owner", approved_at: T, reason: "Fixture reason" },
+    copies: [{ name: "20261228T010203Z", sha256: "0".repeat(64), bytes: 1_200_000_000, holds: [{ file: "brain_nexus.dump", bytes: 1_100_000_000 }], revision: null, made_at: T, sent_at: T, sent_to: 2, keep_until: T, looked_at: T, found: false, returned_at: null, returned_ok: null }],
+  };
+  await open(page, "/platform/guardian/backups", CTX_ADMIN, { "guardian/backups": { ...(GETS["guardian/backups"] as object), away } });
+  await expect(page.getByTestId("copies-missing")).toContainText("the switch for sending");
+  const copy = page.getByTestId("backup-copy");
+  await expect(copy).toContainText("1.20 GB");
+  await expect(copy).toContainText("Not found, or changed");
+  await expect(copy).toContainText("Nobody has opened it again yet.");
+  await expect(page.getByTestId("guardian-copies-away")).toContainText("approved by Fixture Owner");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await copy.locator("summary").click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 });
 
 test("a changed plan holds the orders until a person tested the right with two answers and a name", async ({ page }) => {

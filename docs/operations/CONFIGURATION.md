@@ -99,6 +99,9 @@ S = secret (never logged, never returned by the API, never in an image, document
 | `BN_WATCHDOG_STATE` | | | Watchdog SQLite state path (read-only for the API; gates W24 resume) |
 | `BN_BACKUP_DIR` | | | Backup location the W27 Guardian checks. Unset = MISSING, so W27 holds (owner decision) |
 | `BN_BACKUP_METRICS_DIR` | | | Folder with the records of the server's backup and restore scripts (`brain_nexus_backup.prom`, `brain_nexus_restore_drill.prom`), read by the page Backups. Unset: only `BN_BACKUP_DIR` is read; with neither the state is "not known". On a server the compose files set it and `BN_BACKUP_METRICS_HOST_DIR` names the folder on the host |
+| `BN_BACKUP_AWAY_SEND` | | | `0` (default) or `1`: send encrypted copies to the destination that a person approved (`BACKUP_AWAY.md`). Without that approval nothing is sent, whatever is set here |
+| `BN_BACKUP_AWAY_S3_FILE` | | | Path of a file outside the repository with the access to the approved store (`access_key_id=`, `secret_access_key=`). Only its path is a setting |
+| `BN_AGE_PROGRAM` | | | Path of the program `age`, when it is not on the `PATH` |
 | `BN_GUARDIAN_CHECK_MINUTES` | | | How often the core worker runs the Guardian checks (1..60, default 5). After three missed passes the pages say that the values are old |
 | `BN_DESTINATION_CHECKS_ENABLED` | | | `0` (default) or `1`: open approved links every six hours. While it is off no link counts as checked, and **a post that carries a link waits** |
 | `BN_ALERT_DELIVERY_ENABLED` | | | `0` (default) or `1`: send alerts to the receivers that a person switched on. Otherwise alerts are only shown in the application |
@@ -216,7 +219,7 @@ live test procedure: `docs/sandbox/WHATSAPP_GATEWAY.md`.
 
 | Variable | S | Meaning |
 |---|---|---|
-| `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING` | | Must be unset or false in **every** environment: a truthy value stops startup (`config.settings.refuse_external_tracing`). Tracing would send prompts/state to an external service and serialize through `orjson` (PYSEC-2026-4403..4406). The deploy compose pins them to `false`. |
+| `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING` | | Must be unset or false in **every** environment: a truthy value stops startup (`config.settings.refuse_external_tracing`). Tracing would send prompts/state to an external service. The deploy compose pins them to `false`. |
 | `LANGSMITH_API_KEY`, `LANGCHAIN_API_KEY` | S | Must not be present at all (startup refuses; the name is reported, never the value). |
 
 ### Deployment templates (staging and production; FM-7)

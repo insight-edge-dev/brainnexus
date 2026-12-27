@@ -19,6 +19,7 @@ import { WhatsAppPackage } from "./WhatsAppPackage";
 import { WhatsAppReceipt } from "./WhatsAppReceipt";
 import { YouTubePackage } from "./YouTubePackage";
 import { ProgressBadge } from "../m44/ProgressBadge";
+import { AfterRestore } from "../m45/AfterRestore";
 import { PUBLICATION_STATES, PUBLISH_ROLES, STATE_TEXT, jobActions, publishingApi, type PublicationJobView } from "../../lib/publishing-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
@@ -72,6 +73,7 @@ export function PublishingTab({ mode, scope, brandId }: { mode: ApiMode; scope: 
     );
   return (
     <div className="stack" data-testid="ws-publishing">
+      <AfterRestore mode={mode} part="posts" />
       <section className="card" aria-labelledby="pub-h">
         <div className="card-head">
           <div>
