@@ -13,6 +13,7 @@ import type { ApiMode } from "../../lib/mode";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { AssignPerson } from "./AssignPerson";
+import { EventKeeping } from "./EventKeeping";
 import { ActionStatus, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { EmptyState, Notice } from "../ui/primitives";
@@ -20,7 +21,7 @@ import { Card, GuardianFrame, StateBadge } from "./GuardianFrame";
 
 const NAME: Record<string, string> = {
   memory_used: "Memory in use", disk_used: "Disk in use", waiting: "Runs that wait", running: "Runs at work", waiting_oldest: "Longest wait", workers: "Workers",
-  watchdog_alive: "Watchdog", watchdog_challenge: "Watchdog: last weekly challenge", unusual_look: "Unusual figures of the day",
+  watchdog_alive: "Watchdog", watchdog_challenge: "Watchdog: last weekly challenge", unusual_look: "Unusual figures of the day", event_keeping: "Old events removed",
   handoffs_complete: "Steps handed over completely", effects_twice: "Posts made twice",
   backup_age: "Age of the newest backup", restore_check: "Last restore check", restore_time: "Time a restore takes", backup_away: "Copy away from the server", runway_days: "Balance lasts",
 };
@@ -170,6 +171,7 @@ export function GuardianOverviewView({ mode, server = false }: { mode: ApiMode; 
             <Card id="measured" title="Measured values" sub={server ? "Warning from 80 % of the memory and 75 % of the disk, when three measurements in a row agree." : undefined}>
               <Measured items={d.measurements.filter((m) => !server || SERVER.includes(m.measure))} />
             </Card>
+            {server ? <EventKeeping mode={mode} /> : null}
           </div>
         )}
       </SectionGate>

@@ -3,6 +3,7 @@
   ./dev.sh activate-benchmark --missing-clip FILM --scene u02 --show            reads only: scene, seconds, prices, wallet
   ./dev.sh activate-benchmark --missing-clip FILM --scene u02 --most-usd 0.90   HUMAN ONLY: the owner's typed sentence
   ./dev.sh benchmark clip ...    HUMAN ONLY, printed by the command above: orders the clip once and composes the film again
+  ./dev.sh benchmark clip --again ...   HUMAN ONLY: composes a finished film again from its own stored files; it cannot order
 
 The first records one authorization for HeyGen alone: one order, at most the reserved price. The second sends it. Both
 refuse an AI or CI session and a pipe. A clip that is there already is used again, without an order.
@@ -10,6 +11,7 @@ refuse an AI or CI session and a pipe. A clip that is there already is used agai
 
 from __future__ import annotations
 
+import os
 import uuid
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -133,6 +135,57 @@ def authorize(a: dict[str, Any], io: dict[str, Any], *, film: str, scene: str, t
     return EXIT_OK
 
 
+def compose(a: Any, settings: Any, db: Any, table: Any, tok: str, media: dict[str, Any], aspect: str, emit: Any) -> int:
+    """The film from stored files alone, with its cover, captions and checks, as a new version beside the earlier ones."""
+    from brain_nexus.media.benchmark import missing_clip as mc
+    from brain_nexus.scenarios import inprocess
+
+    body = {"brand_id": a.brand, "brief_id": a.film, "aspects": [aspect], "require_real": True, "request_artwork": False,
+            "ai_advisory": False, "provider_media": media}
+    with inprocess.build_client(settings, db, table) as c:
+        head = lambda: {"Authorization": f"Bearer {tok}", "Idempotency-Key": str(uuid.uuid4())}  # noqa: E731
+        r = c.post(f"{LAB}/productions", json=body, headers=head())
+        v = r.json()
+        if r.status_code == 200 and v["qc"]["verdict"] == "REPAIR_REQUIRED":  # the usual one repair, from stored files
+            again = c.post(f"{LAB}/qc/{v['summary']['report_id']}/repair", json={"brand_id": a.brand, "ai_advisory": False},
+                           headers=head())
+            v = again.json()["final"] if again.status_code == 200 else v
+    if r.status_code != 200:
+        emit({"event": "film-not-composed", "codes": [v.get("error_code")], "detail": v.get("message"),
+              "next": "every file is stored; the same command composes the film without another order"})
+        return EXIT_HELD
+    emit({"event": "film", "film": a.film, "report_id": v["summary"]["report_id"], "verdict": v["qc"]["verdict"],
+          "score": v["qc"].get("score"), "video_sha256": (v["production"].get("video") or {}).get("primary_sha256"),
+          "presenter_share": mc.share_of(v["production"]), "human_acceptance": "PENDING", "published": False})
+    return EXIT_OK
+
+
+def again(a: Any, bench: Any) -> int:
+    """``./dev.sh benchmark clip --again``: a finished film composed again by the present composer. Nothing can be ordered: real
+    providers are switched off for this process, and neither a picture nor an opinion is asked for."""
+    from brain_nexus.media.benchmark import missing_clip as mc
+    from brain_nexus.scenarios import inprocess
+
+    why = bench.human_guard()
+    codes = [c for c, bad in ((why, why is not None), ("OPERATOR_ID_REQUIRED", not a.operator_id),
+                              ("NOTHING_IS_ORDERED_HERE", bool(a.scene or a.confirm_spend or a.max_microcredits))) if bad]
+    if codes:
+        return bench.refused(codes)
+    os.environ["BN_PROVIDER_REAL_ENABLED"] = "0"
+    try:
+        settings, db, tok, table = bench._client(a, a.operator_id)
+    except inprocess.PersistentDatabaseRefused as e:
+        return bench.refused(["PERSISTENT_DATABASE_REFUSED"], detail=str(e)[:200])
+    try:
+        try:
+            _brief, made = mc.film_of(db, a.tenant, a.brand, a.film)
+        except mc.ClipRefused as e:
+            return bench.refused([e.code], detail=e.message)
+        return compose(a, settings, db, table, tok, mc.stored_media(made), str((made.get("video") or {}).get("aspect") or "9:16"), bench.emit)
+    finally:
+        db.dispose()
+
+
 def order(a: Any, bench: Any) -> int:
     """``./dev.sh benchmark clip``: one order at most, then the film again. ``bench``: the ``benchmark_m41`` module."""
     from brain_nexus.connectors import development_mode as dev
@@ -143,7 +196,7 @@ def order(a: Any, bench: Any) -> int:
     from brain_nexus.scenarios import inprocess
 
     why = bench.human_guard()
-    codes = [c for c, bad in ((why, why is not None), ("OPERATOR_ID_REQUIRED", not a.operator_id),
+    codes = [c for c, bad in ((why, why is not None), ("SCENE_REQUIRED", not a.scene), ("OPERATOR_ID_REQUIRED", not a.operator_id),
                               ("CONFIRM_SPEND_REQUIRED", not a.confirm_spend),
                               ("MAX_MICROCREDITS_REQUIRED", not a.max_microcredits)) if bad]
     if codes:
@@ -169,24 +222,6 @@ def order(a: Any, bench: Any) -> int:
         if got["ordered"]:
             dev.finish(db, settings, who, environ=None, detail="one missing presenter clip")
         bench.emit({"event": "clip", "scene": a.scene, **got})
-        body = {"brand_id": a.brand, "brief_id": a.film, "aspects": [o.aspect], "require_real": True, "request_artwork": False,
-                "ai_advisory": False,
-                "provider_media": mc.media_of(o, got["asset_sha256"])}
-        with inprocess.build_client(settings, db, table) as c:
-            head = lambda: {"Authorization": f"Bearer {tok}", "Idempotency-Key": str(uuid.uuid4())}  # noqa: E731
-            r = c.post(f"{LAB}/productions", json=body, headers=head())
-            v = r.json()
-            if r.status_code == 200 and v["qc"]["verdict"] == "REPAIR_REQUIRED":  # the usual one repair, from stored files
-                again = c.post(f"{LAB}/qc/{v['summary']['report_id']}/repair", json={"brand_id": a.brand, "ai_advisory": False},
-                               headers=head())
-                v = again.json()["final"] if again.status_code == 200 else v
+        return compose(a, settings, db, table, tok, mc.media_of(o, got["asset_sha256"]), o.aspect, bench.emit)
     finally:
         db.dispose()
-    if r.status_code != 200:
-        bench.emit({"event": "film-not-composed", "codes": [v.get("error_code")], "detail": v.get("message"),
-                    "next": "the clip is stored; the same command composes the film without another order"})
-        return EXIT_HELD
-    bench.emit({"event": "film", "film": a.film, "report_id": v["summary"]["report_id"], "verdict": v["qc"]["verdict"],
-                "score": v["qc"].get("score"), "video_sha256": (v["production"].get("video") or {}).get("primary_sha256"),
-                "presenter_share": mc.share_of(v["production"]), "human_acceptance": "PENDING", "published": False})
-    return EXIT_OK
