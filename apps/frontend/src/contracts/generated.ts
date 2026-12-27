@@ -552,10 +552,12 @@ export interface ApprovalItem {
   "synthetic"?: true;
   "title": string;
   "viewer_is_author"?: boolean | null;
+  "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
 }
 
 export interface ApprovalList {
   "counts"?: ApprovalCounts | null;
+  "deciding": Deciding;
   "items": ApprovalItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
@@ -4513,13 +4515,17 @@ export interface CreditHold {
   "amount_microcredits": number;
   "closed_at": string | null;
   "created_at": string;
+  /** the hold of the piece this extra work belongs to */
+  "parent_reservation_id": string | null;
   "piece": string | null;
   "pipeline": string | null;
   "price_version": number | null;
+  "quantity": number | null;
   "refunded_microcredits": number;
   "reservation_id": string;
   "settled_microcredits": number | null;
   "state": "RESERVED" | "SETTLED" | "RELEASED";
+  "unit": string | null;
   "used_by_brand_id": string | null;
   "work_kind": string | null;
 }
@@ -6216,6 +6222,19 @@ export interface GenerationClip {
   "unit_id"?: string | null;
 }
 
+export interface GenerationCreditLine {
+  "microcredits": number;
+  "name": string;
+  "quantity": number;
+  "unit": string;
+}
+
+export interface GenerationCredits {
+  "lines": GenerationCreditLine[];
+  "microcredits": number | null;
+  "problem"?: GenerationProblem | null;
+}
+
 export interface GenerationItem {
   "asset_sha256"?: string | null;
   "duration_ms"?: number | null;
@@ -6269,6 +6288,7 @@ export interface GenerationOut {
 
 export interface GenerationPlanOut {
   "brief_id": string;
+  "credits"?: GenerationCredits | null;
   "dropped": GenerationItem[];
   "max_microcredits": number;
   "network_calls"?: 0;
@@ -11645,10 +11665,14 @@ export interface PriceVersion {
 }
 
 export interface PriceVersions {
+  /** the name under which ``charges`` holds the share for extra work of a piece, in percent */
+  "extra_key": string;
   "in_force": number | null;
   "items": PriceVersion[];
   "pipelines": Record<string, string>;
   "spread_note": string;
+  /** work outside a finished piece and the unit it is counted in; a price may leave it out */
+  "work": Record<string, string>;
 }
 
 export interface PriorityIn {

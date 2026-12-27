@@ -196,7 +196,7 @@ def split(cues: list[Any], b: Band, font: CaptionFont, *, timed: list[tuple[str,
                     break
                 short = at[i] - at[k] < MIN_PART_MS and (k, i) != (0, n)
                 # measured speech: a new sentence (and so a new scene) starts a new part
-                joined = 1.4 * sum(w.endswith(SENTENCE_END) for w in words[k:i - 1]) if timed else 0.0
+                joined = 3.2 * sum(w.endswith(SENTENCE_END) for w in words[k:i - 1]) if timed else 0.0
                 opts.append((best[k][0] + 1.0 + _break_cost(words[i - 1], i == n, words[i] if i < n else "")
                              + (2.0 if short else 0.0) + (1.5 if b.most_ms and at[i] - at[k] > b.most_ms else 0.0) + joined, k, ls))
             best.append(min(opts, key=lambda o: o[0]))

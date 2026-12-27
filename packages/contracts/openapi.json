@@ -3558,6 +3558,25 @@
               }
             ],
             "title": "Viewer Is Author"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ROLE",
+                  "OWN_WORK",
+                  "TAKEN_OVER",
+                  "SIGNED",
+                  "CLOSED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "ROLE",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -3592,6 +3611,9 @@
               }
             ]
           },
+          "deciding": {
+            "$ref": "#/components/schemas/Deciding"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ApprovalItem"
@@ -3618,7 +3640,8 @@
           }
         },
         "required": [
-          "items"
+          "items",
+          "deciding"
         ],
         "title": "ApprovalList",
         "type": "object"
@@ -29291,6 +29314,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "parent_reservation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the hold of the piece this extra work belongs to",
+            "title": "Parent Reservation Id"
+          },
           "piece": {
             "anyOf": [
               {
@@ -29324,6 +29359,17 @@
             ],
             "title": "Price Version"
           },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
           "refunded_microcredits": {
             "title": "Refunded Microcredits",
             "type": "integer"
@@ -29351,6 +29397,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
           },
           "used_by_brand_id": {
             "anyOf": [
@@ -29386,6 +29443,9 @@
           "piece",
           "price_version",
           "work_kind",
+          "parent_reservation_id",
+          "unit",
+          "quantity",
           "created_at",
           "closed_at"
         ],
@@ -39763,6 +39823,73 @@
         "title": "GenerationClip",
         "type": "object"
       },
+      "GenerationCreditLine": {
+        "properties": {
+          "microcredits": {
+            "title": "Microcredits",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "name",
+          "quantity",
+          "microcredits"
+        ],
+        "title": "GenerationCreditLine",
+        "type": "object"
+      },
+      "GenerationCredits": {
+        "description": "The credits of the client this order would hold; none when it works without a subscription.",
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/GenerationCreditLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Microcredits"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenerationProblem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "microcredits",
+          "lines"
+        ],
+        "title": "GenerationCredits",
+        "type": "object"
+      },
       "GenerationItem": {
         "properties": {
           "asset_sha256": {
@@ -40092,6 +40219,16 @@
           "brief_id": {
             "title": "Brief Id",
             "type": "string"
+          },
+          "credits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenerationCredits"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "dropped": {
             "items": {
@@ -74793,6 +74930,11 @@
       },
       "PriceVersions": {
         "properties": {
+          "extra_key": {
+            "description": "the name under which ``charges`` holds the share for extra work of a piece, in percent",
+            "title": "Extra Key",
+            "type": "string"
+          },
           "in_force": {
             "anyOf": [
               {
@@ -74821,12 +74963,22 @@
           "spread_note": {
             "title": "Spread Note",
             "type": "string"
+          },
+          "work": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "work outside a finished piece and the unit it is counted in; a price may leave it out",
+            "title": "Work",
+            "type": "object"
           }
         },
         "required": [
           "items",
           "in_force",
           "pipelines",
+          "work",
+          "extra_key",
           "spread_note"
         ],
         "title": "PriceVersions",

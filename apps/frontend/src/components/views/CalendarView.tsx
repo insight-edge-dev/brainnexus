@@ -522,9 +522,9 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
                 </th>
                 <td data-label="Timezone">{c.timezone}</td>
                 <td data-label="Posts / week" className="num">{c.posts_per_week}</td>
-                <td data-label="Slots" className="mono" style={{ overflowWrap: "normal" }}>{c.slots.join(", ")}</td>
+                <td data-label="Slots" style={{ overflowWrap: "normal" }}><span className="mono">{c.slots.join(", ")}</span></td>
                 <td data-label="Min gap" className="num">{c.min_gap_minutes} min</td>
-                <td data-label="Quiet hours" className="mono" style={{ overflowWrap: "normal" }}>{c.quiet_from && c.quiet_to ? `${c.quiet_from}–${c.quiet_to}` : "none"}</td>
+                <td data-label="Quiet hours" style={{ overflowWrap: "normal" }}>{c.quiet_from && c.quiet_to ? <span className="mono">{`${c.quiet_from}–${c.quiet_to}`}</span> : "none"}</td>
                 <td data-label="Source">{c.source === "configured" ? `configured by ${c.updated_by}` : "usual values"}</td>
                 <td className="data-table-open"><button type="button" className="btn btn-sm btn-ghost" disabled={!!block} title={block ?? undefined} onClick={() => edit(c)}>Edit</button></td>
               </tr>
@@ -715,7 +715,7 @@ function WeekGrid({ days, config, rows, selected, onSelect }: {
   }, [rows]);
   return (
     <div className="table-wrap week-grid">
-      <table data-testid="calendar-grid">
+      <table data-testid="calendar-grid" style={{ minWidth: 960 }}>
         <caption className="sr-only">Calendar entries by channel and day</caption>
         <thead>
           <tr>

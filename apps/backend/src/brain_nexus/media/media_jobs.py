@@ -496,6 +496,9 @@ class MediaJobStore:
             cause = {"SUCCEEDED": "outputs committed", "FAILED": f"failed: {error_code}",
                      "CANCELLED": "cancelled"}[state]
             self._event(conn, new, cur["state"], state, cause, actor)
+            from brain_nexus.core.commercial.work_credits import job_ended
+
+            job_ended(conn, new)
             return new
 
     def request_cancel(self, tenant_id: str, brand_id: str, job_id: str) -> dict[str, Any] | None:

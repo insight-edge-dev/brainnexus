@@ -250,7 +250,11 @@ function Credits({ mode, tenant }: { mode: ApiMode; tenant: string }) {
           cells: [
             <span key="p">
               {x.piece ?? (x.pipeline ? (KIND[x.pipeline] ?? "A piece") : "A piece")}
-              <div className="cell-sub">{x.used_by_brand_id ?? ""}</div>
+              <div className="cell-sub">
+                {x.used_by_brand_id ?? ""}
+                {x.quantity ? ` · up to ${x.quantity}` : ""}
+                {x.parent_reservation_id ? " · extra work for a piece" : ""}
+              </div>
             </span>,
             formatUtc(x.created_at),
             creditsText(x.amount_microcredits),
