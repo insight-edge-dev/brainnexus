@@ -31,6 +31,8 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.clients import ClientError
+from brain_nexus.core.commercial import work_credits as wc
 from brain_nexus.media import media_jobs as mj
 from brain_nexus.media.render import remote
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
@@ -134,6 +136,24 @@ def build_media_jobs_router(svc: SandboxService) -> APIRouter:
     def _err(e: mj.MediaJobError) -> SandboxError:
         return SandboxError(e.status, e.code, e.message, details=e.details or None)
 
+    def _open(tenant: str, key: str) -> bool:
+        with svc.db.scoped(tenant) as conn:
+            return conn.execute(text("SELECT state FROM media_jobs WHERE tenant_id=:t AND idempotency_key=:k"),
+                                {"t": tenant, "k": key}).scalar() in ("QUEUED", "RUNNING")
+
+    def _pay(p: Principal, b: str, body: SubmitBody, params: dict[str, Any], key: str) -> Any:
+        """Mission 45: a new job (or a new attempt) holds the client's credits; they are used or given back when it ends."""
+        t = p.scope.tenant_id
+        with svc.db.scoped(t) as conn:
+            state = conn.execute(text("SELECT state FROM media_jobs WHERE tenant_id=:t AND idempotency_key=:k"), {"t": t, "k": key}).scalar()
+            if state is not None and not (body.retry and state in ("FAILED", "CANCELLED")):
+                return None  # asked again
+            work = wc.of_job(conn, t, b, body.job_type, params, key)
+        try:
+            return wc.hold_order(svc.db, t, b, work, p.actor_id, "media_job") if work is not None else None
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details or None) from e
+
     def _internal(p: Principal, b: str, job_type: str, params: dict[str, Any]) -> dict[str, Any]:
         """Server-derived inputs (never client-supplied): planned presenter timeline, presenter clip row."""
         if job_type == "presenter_timeline":
@@ -183,14 +203,19 @@ def build_media_jobs_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")
         p, b = scope(authorization, body.brand_id, write=True)
         svc.require_client_executable(p.scope.tenant_id)  # Mission 37: suspended clients start nothing
+        t = p.scope.tenant_id
+        held = None
         try:
             params = mj.validate_params(body.job_type, body.params)
             internal = _internal(p, b, body.job_type, params)
+            held = _pay(p, b, body, params, key)
             row, outcome = remote.submit(svc.db, p.scope.tenant_id, b, job_type=body.job_type, params=params,
                                          idempotency_key=key, actor_id=p.actor_id,
                                          correlation_id=getattr(request.state, "correlation_id", "-"),
                                          internal=internal, retry=body.retry)
         except mj.MediaJobError as e:
+            if held is not None and held.new and not _open(t, key):  # no job came into being, or it ended before
+                wc.end_order(svc.db, t, held, 0, "no job was started")
             raise _err(e) from e
         out = MediaJobOut(**row, outcome=outcome).model_dump(mode="json")
         return JSONResponse(status_code=200 if row["terminal"] else 202, content=out)

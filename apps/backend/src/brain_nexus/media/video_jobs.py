@@ -238,6 +238,9 @@ class VideoJobStore:
                           " actor_id) VALUES (:t, :b, :j, :f, :to, :cause, :a)"),
                      {"t": job["tenant_id"], "b": job["brand_id"], "j": job["job_id"], "f": src, "to": to_state,
                       "cause": cause[:300] or "-", "a": actor_id[:120]})
+        from brain_nexus.core.commercial.work_credits import clip_ended
+
+        clip_ended(conn, dict(row))
         return dict(row)
 
     @staticmethod

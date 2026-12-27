@@ -220,6 +220,14 @@ class ApprovalCounts(ResponseModel):
     working_steps: int
 
 
+class Deciding(ResponseModel):
+    """Who may decide about the pieces that wait for an approval."""
+
+    may_decide: bool = Field(description="the caller's account may decide; never about a piece they made themselves")
+    roles: list[str] = Field(description="the roles that may decide")
+    people: int | None = Field(description="people of the client's team with one of these roles; null: not told here")
+
+
 class ApprovalItem(ResponseModel):
     approval_id: str
     brand_id: str | None
@@ -243,12 +251,15 @@ class ApprovalItem(ResponseModel):
     group: Literal["content", "draft", "working_step"] | None = None  # Mission 44, with the two below
     display_title: str | None = None
     about: ApprovalAbout | None = None
+    # Mission 45: why the caller cannot decide about an open approval (``approval_decision.why_not``); null: they may
+    why_not: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = "ROLE"
     synthetic: Literal[True] = True
 
 
 class ApprovalList(Page):
     items: list[ApprovalItem]
     counts: ApprovalCounts | None = None
+    deciding: Deciding
     synthetic: Literal[True] = True
 
 
@@ -1039,6 +1050,13 @@ class PromptVersionOut(ResponseModel):
     sections: dict[str, str]
 
 
+class PromptModelState(ResponseModel):
+    task: str
+    model_now: str | None = None  # None: no model is set up for the task
+    tested_with: list[str] = []
+    test_needed: bool = False  # the version is not used for this task until it was tested with the model of now
+
+
 class PromptReleaseOut(ResponseModel):
     execution_id: str
     status: str
@@ -1053,6 +1071,8 @@ class PromptReleaseOut(ResponseModel):
     reason: str | None = None
     created_at: str | None = None
     used_by_runs: int = 0  # Mission 45: runs of this brand whose output recorded this version
+    trial: Literal["running", "stopped", "proposed", "accepted", "declined"] | None = None  # used for a share of the pieces
+    models: list[PromptModelState] = []  # with which model each task of it was tested
 
 
 class PromptTargetOut(ResponseModel):
@@ -1062,6 +1082,7 @@ class PromptTargetOut(ResponseModel):
     role_name: str
     used_for: list[str]
     active_version_id: str | None = None  # None: the fixed rules alone
+    not_used_for: list[str] = []  # tasks whose model changed after the version was tested: the fixed rules answer alone
 
 
 class PromptTargetList(ResponseModel):

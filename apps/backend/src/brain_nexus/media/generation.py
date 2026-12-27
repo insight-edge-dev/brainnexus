@@ -899,8 +899,10 @@ def open_store(db: Any) -> Any:
 
 
 def order(db: Any, settings: Any, principal: Any, *, brief_id: str, execution_id: str = "",
-          choices: Choices = Choices(), correlation_id: str = "generation", store: Any = None, **ask: Any) -> dict[str, Any]:
-    """Plan, check and make the real media of one stored brief (``ask``: the other arguments of ``open_order``)."""
+          choices: Choices = Choices(), correlation_id: str = "generation", store: Any = None, credits: Any = None,
+          **ask: Any) -> dict[str, Any]:
+    """Plan, check and make the real media of one stored brief (``ask``: the other arguments of ``open_order``). ``credits``: the
+    client's credits for an order that no piece has paid for (``commercial.work_credits``), held before anything is sent."""
     from brain_nexus.connectors.development_mode import started_by
 
     with started_by(principal.actor_id, bool(getattr(principal, "human", False))):
@@ -909,8 +911,17 @@ def order(db: Any, settings: Any, principal: Any, *, brief_id: str, execution_id
         if not pl.check["ok"]:  # before the store is opened
             raise GenerationRefused("GENERATION_NOT_AUTHORIZED", "real media cannot be made now; nothing was sent",
                                     pl.check["problems"])
-        res = generate(gw, principal, store or open_store(db), pl, brief_id=brief_id, correlation_id=correlation_id,
-                       choices=choices, execution_id=execution_id)
+        files = store or open_store(db)
+        if credits is not None:
+            credits.hold(pl)
+        try:
+            res = generate(gw, principal, files, pl, brief_id=brief_id, correlation_id=correlation_id, choices=choices, execution_id=execution_id)
+        except GenerationRefused:  # nothing was sent
+            if credits is not None:
+                credits.let_go()
+            raise
+        if credits is not None:
+            credits.close(res.items)
     return {"brief_id": brief_id, **res.view()}
 
 

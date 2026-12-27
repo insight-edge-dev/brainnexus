@@ -19,8 +19,8 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import prompt_models, role_context, role_needs
 from brain_nexus.agents.central_brain import prompt_release as pr
-from brain_nexus.agents.central_brain import role_context, role_needs
 from brain_nexus.agents.central_brain.intelligence import claims_tasks, script_task  # noqa: F401  (they register their fixed rules)
 from brain_nexus.agents.central_brain.prompt_assembly import TASK_INSTRUCTIONS, EvidenceItem, assemble
 from brain_nexus.agents.central_brain.skills_prompt import (
@@ -194,16 +194,7 @@ class PromptStudio:
         role, cap = draft["role_id"], draft["capability_id"]
         baseline, now = self._active(tenant, brand, role, cap)
         base, new = pr.additions(baseline, now), pr.additions(baseline, merged(now, draft["sections"]))
-        task = tasks_for(role, cap)[-1]
-        ctx = role_context.gather(self.db, self.settings, tenant, brand, role, topic)
-        ev_items = tuple(EvidenceItem(evidence_id=e["ref"], text=e["text"], provenance=f"{e['level']} knowledge: {e['source_label'] or 'no source named'}"[:300],
-                                      trusted=True, tenant_id=tenant, brand_id=brand) for e in ctx["entries"] if e["approved"])
-        added = [x for v in draft["sections"].values() for x in v]
-        done = checks(task, base, new, added, ev_items, tenant, brand)
-        out = {"topic": topic, "task": pr.TITLES[task], "rules": TASK_INSTRUCTIONS[task], "before": base, "after": new, "added": added,
-               "knowledge": [{"ref": e["ref"], "level": e["level"], "title": e["title"] if e["level"] != "shared" else None} for e in ctx["entries"] if e["approved"]],
-               "missing": [role_needs.SOURCES[m] for m in ctx["missing"]], "checks": done, "passed": all(c["after"] for c in done),
-               "changes_something": base != new, "model_asked": False, "limits": LIMITS, "active_version": now.version_id}
+        out = {**self._try(tenant, brand, role, cap, base, new, [x for v in draft["sections"].values() for x in v], topic), "active_version": now.version_id}
         with self.db.scoped(tenant, brand) as conn:
             cur, ev = self._load(conn, draft_id, lock=True)
             self._open(ev)
@@ -211,6 +202,39 @@ class PromptStudio:
                 raise ClientError(409, "CHANGED_MEANWHILE", "Somebody saved this draft while it was tested. Test it again.")
             self._event(conn, p, tenant, brand, cur, "tested", out)
             return self._view(*self._load(conn, draft_id))
+
+    def _try(self, tenant: str, brand: str, role: str, cap: str, base: str, new: str, added: list[str], topic: str) -> dict[str, Any]:
+        """Both requests on one topic, the checks, and the model each task would ask now. No model is asked."""
+        tasks = tasks_for(role, cap)
+        task = tasks[-1]
+        ctx = role_context.gather(self.db, self.settings, tenant, brand, role, topic)
+        ev_items = tuple(EvidenceItem(evidence_id=e["ref"], text=e["text"], provenance=f"{e['level']} knowledge: {e['source_label'] or 'no source named'}"[:300],
+                                      trusted=True, tenant_id=tenant, brand_id=brand) for e in ctx["entries"] if e["approved"])
+        done = checks(task, base, new, added, ev_items, tenant, brand)
+        return {"topic": topic, "task": pr.TITLES[task], "rules": TASK_INSTRUCTIONS[task], "before": base, "after": new, "added": added,
+                "knowledge": [{"ref": e["ref"], "level": e["level"], "title": e["title"] if e["level"] != "shared" else None} for e in ctx["entries"] if e["approved"]],
+                "missing": [role_needs.SOURCES[m] for m in ctx["missing"]], "checks": done, "passed": all(c["after"] for c in done),
+                "changes_something": base != new, "model_asked": False, "limits": LIMITS,
+                "models": [{"task_kind": k, "model_id": prompt_models.configured(tenant, brand, k)} for k in tasks]}
+
+    def test_version(self, p: Principal, tenant: str, brand: str, execution_id: str, topic: str) -> dict[str, Any]:
+        """The same checks for a version that exists, with the model of now: needed after the model of a task changed."""
+        with self.db.scoped(tenant, brand) as conn:
+            r = conn.execute(text("SELECT result FROM brain_executions WHERE execution_id = :e AND brand_id = :b AND spec_workflow_id = 'W21'"),
+                             {"e": uuid_or_422(execution_id, "execution_id"), "b": brand}).scalar()
+        rel = (r or {}).get("release")
+        if not rel:
+            raise ClientError(404, "NOT_FOUND", "there is no such version of this brand")
+        role, cap = r["target_role_id"], r["target_capability_id"]
+        baseline = registered_prompt(self.registry.snapshot, role, cap)
+        new = pr.additions(baseline, baseline.model_copy(update={"sections": rel["sections"]}))
+        added = [x for k in EDITABLE_SECTIONS for x in lines(rel["sections"].get(k, "")) if x not in lines(baseline.sections.get(k, ""))]
+        out = self._try(tenant, brand, role, cap, "", new, added, topic)
+        with self.db.scoped(tenant, brand) as conn:
+            prompt_models.record(conn, tenant, brand, execution_id, rel["version_id"], {m["task_kind"]: m["model_id"] for m in out["models"]}, passed=out["passed"],
+                                 detail={"topic": topic, "checks": [{k: c[k] for k in ("case_id", "after")} for c in out["checks"]]}, actor=p.actor_id)
+            self._audit(conn, p, tenant, brand, "prompt.version_tested", execution_id, {"passed": out["passed"]})
+        return {"execution_id": execution_id, "version_id": rel["version_id"], "test": {**out, "active_version": rel["version_id"]}}
 
     def set_aside(self, p: Principal, tenant: str, brand: str, draft_id: str, reason: str) -> dict[str, Any]:
         with self.db.scoped(tenant, brand) as conn:
@@ -232,6 +256,8 @@ class PromptStudio:
         _, now = self._active(tenant, brand, draft["role_id"], draft["capability_id"])
         if now.version_id != t["active_version"]:
             raise ClientError(409, "VERSION_CHANGED", "Another version became active after the test. Test the draft again.")
+        if any(m["model_id"] != prompt_models.configured(tenant, brand, m["task_kind"]) for m in t.get("models") or []):
+            raise ClientError(409, "MODEL_CHANGED", "The model of this task changed after the test. Test the draft again.")
         ids = [c["case_id"] for c in t["checks"] if c["category"] == "task"]
         flat = [(k, x) for k, v in draft["sections"].items() for x in v]
         why = draft["reason"][:300]
@@ -251,6 +277,10 @@ class PromptStudio:
         with self.db.scoped(tenant, brand) as conn:
             cur, ev = self._load(conn, draft_id, lock=True)
             self._open(ev)
+            t = self._view(cur, ev)["test"] or {}
+            if result.get("version_id"):  # the version is bound to the models it was tested with
+                prompt_models.record(conn, tenant, brand, result["execution_id"], result["version_id"], {m["task_kind"]: m["model_id"] for m in t.get("models") or []},
+                                     passed=True, detail={"draft_id": draft_id, "revision": cur["revision"], "topic": t.get("topic")}, actor=p.actor_id)
             self._event(conn, p, tenant, brand, cur, "sent", {k: result.get(k) for k in ("execution_id", "approval_id", "version_id", "status")})
             return self._view(*self._load(conn, draft_id))
 
