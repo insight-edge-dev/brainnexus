@@ -1904,12 +1904,13 @@ class _Ctx:
             cap, rep = reports[-1]
         else:  # e.g. W10: no claims step is wired; run the same deterministic pipeline on the generated copy
             from brain_nexus.agents.central_brain.claims_b8b import run_claims_pipeline
+            from brain_nexus.agents.central_brain.production_script import stated
 
             ev = [{"item_id": k["item_id"], "text": k["text"], "source_ref": k.get("source_ref", ""),
                    "origin": "human", "approval": "APPROVED", "store": k.get("store", "memory_items")} for k in self._kn_full()]
             cap, origin = "production-stage-9", "production stage (no claims step in this workflow)"
             rep = run_claims_pipeline(SimpleNamespace(binding=None, handle=None, step=None),
-                                      {"text": self._payload()[:20_000] or "(empty)", "evidence": ev},
+                                      {"text": stated(self.st.get("script"), self._payload())[:20_000] or "(empty)", "evidence": ev},
                                       role_id="A16", capability_id="C038").model_dump(mode="json")
         verdicts: dict[str, int] = {}
         for c in rep.get("claims", []):
@@ -2430,11 +2431,12 @@ def _presenter_gate(ctx: Any, out: dict[str, Any]) -> dict[str, Any] | None:
     validated_chunks, claims_source) and returns the gate (with its chunks) when READY, else None (status REFUSED)."""
     from brain_nexus.agents.central_brain.claims_b8b import run_claims_pipeline
     from brain_nexus.agents.central_brain.compliance import claim_ledger
+    from brain_nexus.agents.central_brain.production_script import stated
     from brain_nexus.media.presenter_script import presenter_script_gate
     from brain_nexus.scenarios import claims_adapter
 
     shorts = ctx.spec.key == "shorts"
-    script = ctx._payload()
+    script = stated(ctx.st.get("script"), ctx._payload())  # a presenter does not read out the added web address
     # the run's own claims report (what stage 9 shows the approver) counts only if it covers every material
     # sentence of exactly this script; otherwise the deterministic pipeline is re-run on the script itself
     run_rep = next((r for r in reversed([(s.get("output") or {}).get("claims_pipeline")

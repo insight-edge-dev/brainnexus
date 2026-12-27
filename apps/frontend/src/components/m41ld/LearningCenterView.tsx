@@ -40,7 +40,7 @@ import { memoryApi } from "../../lib/memory-client";
 import type { ApiMode } from "../../lib/mode";
 import type { Optional } from "../../lib/optional";
 import { countText, flagText } from "../../lib/reported";
-import { roleBlock } from "../../lib/roles";
+import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { FormErrors } from "../forms/shared";
 import { ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
@@ -54,7 +54,7 @@ import { Experiments } from "../m45/Experiments";
 import { PeopleLearning } from "../m45/PeopleLearning";
 import { ChangeControlCell, HealthCheckCard } from "../m41lh/ChangeControl";
 
-const PROPOSER = { anyOf: ["tenant_admin", "brand_editor", "publisher", "sandbox_approver", "platform_admin"], what: "Creating a learning proposal" } as const;
+const PROPOSER = ROLE_REQUIREMENTS.learningProposer;
 const APPROVER = { anyOf: ["tenant_admin", "sandbox_approver", "platform_admin"], what: "Approving, activating, rolling back or rejecting a learning proposal" } as const;
 const SHARED = { anyOf: ["platform_admin"], what: "Shared (platform-wide) learning" } as const;
 

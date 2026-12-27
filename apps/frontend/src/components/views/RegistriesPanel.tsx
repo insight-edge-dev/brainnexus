@@ -163,9 +163,15 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
           </>
         )}
         {d.action === "RECORD" && registry === "destination" && (
-          <label className="row">
-            <input type="checkbox" checked={d.regulated} onChange={(e) => set({ regulated: e.target.checked })} /> Regulated destination
-          </label>
+          <>
+            <div className="field">
+              <label htmlFor={`${id}-for`}>What the page is for (optional)</label>
+              <input id={`${id}-for`} className="input" maxLength={200} value={d.purpose} onChange={(e) => set({ purpose: e.target.value })} placeholder="For example: course about risk" data-testid="registry-page-purpose" />
+            </div>
+            <label className="row">
+              <input type="checkbox" checked={d.regulated} onChange={(e) => set({ regulated: e.target.checked })} /> Regulated destination
+            </label>
+          </>
         )}
         {d.action === "RECORD" && registry === "link_rule" && (
           <label className="row">
