@@ -35,7 +35,29 @@ export function sessionOnly(env: Record<string, string | undefined> = process.en
 /** Development-only authentication settings (names only are ever reported). */
 export const DEV_AUTH_SETTINGS: readonly string[] = [
   "BN_SANDBOX_API_TOKEN", "BN_SANDBOX_API_PRINCIPALS", "BN_SANDBOX_DEMO_TOKEN", "BN_PROTO_DEV_TOKENS",
+  "BN_SANDBOX_TOKEN", "BN_SANDBOX_APPROVER_TOKEN", "BN_PROTO_NAMED_APPROVER",
 ];
+
+const OFFLINE = ["offline-demo", "mock"];
+/** The setting that asks for the made-up data of the offline demo, or null. It needs no sign-in, so it is a dev setting. */
+export function offlineDemoSetting(env: Record<string, string | undefined> = process.env): string | null {
+  for (const k of ["BN_API_MODE", "NEXT_PUBLIC_BN_API_MODE"]) {
+    if (OFFLINE.includes((env[k] ?? "").trim().toLowerCase())) return k;
+  }
+  return null;
+}
+
+const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
+/** A development token only ever goes to a backend on this computer (unset: the default, which is one). */
+function localBackend(env: Record<string, string | undefined>): boolean {
+  const base = (env.BN_SANDBOX_API_BASE ?? "").trim();
+  if (!base) return true;
+  try {
+    return LOOPBACK_HOSTS.includes(new URL(base).hostname);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Startup check (instrumentation.ts). Returns the problems (setting NAMES, never values) that make this server's
@@ -50,13 +72,17 @@ export function unsafeAuthConfig(env: Record<string, string | undefined> = proce
   }
   if (sessionOnly(env, buildProfile)) {
     for (const k of DEV_AUTH_SETTINGS) if ((env[k] ?? "").trim() !== "") problems.push(`${k} is a development-only setting`);
+    const offline = offlineDemoSetting(env);
+    if (offline) problems.push(`${offline} asks for the offline demo, which is a development-only setting`);
+  } else if (!localBackend(env)) {
+    problems.push("BN_SANDBOX_API_BASE names another computer while BN_ENV is a development mode");
   }
   return problems;
 }
 
 export function configuredPrincipals(env: Record<string, string | undefined> = process.env): Map<string, string> {
   const out = new Map<string, string>();
-  if (sessionOnly(env)) return out;
+  if (sessionOnly(env) || !localBackend(env)) return out;
   const base = env.BN_SANDBOX_API_TOKEN;
   if (base) out.set(DEFAULT_LABEL, base);
   const raw = env.BN_SANDBOX_API_PRINCIPALS;

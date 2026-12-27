@@ -43,6 +43,7 @@ export function baseFixtures(): Fixtures {
     },
     approvals: {
       next_cursor: "50",
+      deciding: { may_decide: false, people: 2, roles: ["sandbox_approver", "financial_reviewer"] },
       items: [
         {
           approval_id: "fx-approval-0001",
@@ -62,6 +63,7 @@ export function baseFixtures(): Fixtures {
           revoked_reason: null,
           separation_of_duties: "OK",
           viewer_is_author: false,
+          why_not: "ROLE",
           synthetic: true,
         },
         {
@@ -82,6 +84,7 @@ export function baseFixtures(): Fixtures {
           revoked_reason: null,
           separation_of_duties: "OK",
           viewer_is_author: false,
+          why_not: "CLOSED",
           synthetic: true,
         },
       ],

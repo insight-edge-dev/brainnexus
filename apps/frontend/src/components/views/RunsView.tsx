@@ -141,6 +141,7 @@ function EvidenceRun({ r }: { r: B6FRunResult }) {
         {EVIDENCE_WORKFLOWS.find((w) => w.id === r.workflow)?.recorded && (
           <p className="small" data-testid="evidence-basis">{r.from_records ? "Based on what the system had recorded." : "Based on observations somebody typed."}</p>
         )}
+        {r.engine_change ? <p className="small" data-testid="evidence-engine">{r.engine_change}</p> : null}
         <div className="chip-row">
           {(["acceptance_evidence", "applied", "published"] as const).map((k) => (
             <span key={k} className="pill" data-testid="evidence-effect" data-flag={k} data-value={r[k] === undefined ? "UNKNOWN" : String(r[k])}>

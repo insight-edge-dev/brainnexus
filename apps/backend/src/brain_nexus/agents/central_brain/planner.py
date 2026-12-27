@@ -998,3 +998,6 @@ def _s7_select_workflow(self: Planner, obj: NormalizedObjective, ctx: ExecutionC
 
 Planner.select_workflow = _s7_select_workflow  # type: ignore[method-assign]
 # end Mission 41 S7
+
+# Mission 45: A39 C128 runs beside W18 step 4 from a stored comparison (memory.experiments)
+STEP_PIN_ALTERNATIVES[("W18", 4)] = STEP_PIN_ALTERNATIVES.get(("W18", 4), frozenset()) | {"C128"}

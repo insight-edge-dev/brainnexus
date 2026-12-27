@@ -51,17 +51,11 @@ const SEL = { selection_id: "fx-sel-1", node_id: BREAD, is_primary: true, select
 const NICHES = { tenant_id: TEN, brand_id: BR, selections: [SEL], available: [N.food, N.baking, N.bread, N.sour], max_selections: 12, active_knowledge_grants: 1, changes: null, label: LABEL };
 const DETAIL = { ...N.baking, children: [N.bread], versions: [{ version: 1, action: "created", parent_id: FOOD, level: "category", slug: "baking", name: "Baking", status: "active", actor_id: "fx-admin", reason: "sandbox seed", created_at: T }] };
 
-const EXECUTIONS = {
-  items: [
-    {
-      approval_id: null, brand_id: BR, context: null, correlation_id: "fx-corr-1", created_at: T, events: [], execution_id: EXEC, failure: null, intent: null, objective: {},
-      plan: null, property_id: null, result: null, sanitization_notes: [], spec_workflow_id: "W12", status: "AWAITING_APPROVAL", steps: [], synthetic: true,
-      temporal_workflow_id: "fx-wf-1", updated_at: T,
-    },
-  ],
-  next_cursor: null,
-  synthetic: true,
+const RUN = {
+  attempt: 1, automation_id: null, brand_id: BR, correlation_id: "fx-corr-1", created_at: T, duration_ms: null, error_code: null, id: EXEC, kind: "workflow", origin: "simulated",
+  parent: null, published_externally: false, state: "waiting_approval", stored_status: null, test_run: false, title: "Starter care in winter", trigger: null, updated_at: T, workflow: "W12",
 };
+const EXECUTIONS = { counts: [], items: [{ ...RUN, id: "frame", kind: "automation", title: "The frame around it" }, RUN], next_cursor: null };
 function ref(level: string, usage: string, title: string | null, over: Record<string, unknown> = {}) {
   return {
     step_id: "s3", role_id: "A14", capability_id: "C018", usage, purpose: "topic_selection", level, item_ref: `${level}:${usage}`, item_id: `fx-item-${level}`, title,
@@ -149,7 +143,7 @@ function gets(ctx: unknown): Record<string, unknown> {
     "platform/taxonomy/authorizations": MATRIX,
     [`clients/${TEN}/taxonomy`]: CLIENT_TAX,
     [`clients/${TEN}/brands/${BR}/niches`]: NICHES,
-    "brain/executions": EXECUTIONS,
+    executions: EXECUTIONS,
     [`category-knowledge/executions/${EXEC}/why`]: WHY,
     "learning/benchmark": BENCH,
     "learning/proposals": PROPOSALS,
@@ -302,6 +296,9 @@ test.describe("Lane D · knowledge levels composer", () => {
 test.describe("Lane D · why this topic", () => {
   test("references by level with the deterministic rationale; shared text is withheld; a foreign id reads not found", async ({ page }) => {
     const log = await open(page, "/intelligence/why", CTX_EDITOR);
+    await expect(page.getByTestId("why-run")).toHaveText(["Starter care in winter"]); // not the frame of an automation
+    const asked = new URLSearchParams(log.calls.find((c) => c.path === "executions")?.search);
+    expect(asked.get("brand_id")).toBe(BR);
     await page.getByTestId("why-run").first().click();
     const panel = page.getByTestId("why-panel");
     await expect(panel).toHaveAttribute("data-state", "OK");

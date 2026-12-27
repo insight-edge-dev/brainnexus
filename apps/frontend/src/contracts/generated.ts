@@ -161,6 +161,12 @@ export interface Ack {
 
 export type AckStatus = "accepted" | "duplicate" | "held";
 
+export interface ActionTest {
+  "may_be_put_forward": boolean;
+  "state": "COLLECTING" | "NO_DIFFERENCE" | "PEOPLE_LEAVE" | "LEAVING_NOT_MEASURED" | "PRACTICE_ONLY" | "PROVEN" | "NOT_THIS_TEST" | "NOT_CHECKED";
+  "text": string;
+}
+
 export interface ActivationPhaseIn {
   "experimental"?: boolean;
   "feature": string;
@@ -372,6 +378,18 @@ export interface Agreement {
   "within_one_point": number;
 }
 
+export interface AllFeedback {
+  "brand_id": string;
+  "counts": Record<string, number>;
+  "items": FeedbackRow[];
+  "matching": number;
+  "more": boolean;
+  "open": number;
+  "team": boolean;
+  "tenant_id": string;
+  "total": number;
+}
+
 export interface Allowed {
   "allowed": boolean;
   "reason": string | null;
@@ -552,10 +570,12 @@ export interface ApprovalItem {
   "synthetic"?: true;
   "title": string;
   "viewer_is_author"?: boolean | null;
+  "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
 }
 
 export interface ApprovalList {
   "counts"?: ApprovalCounts | null;
+  "deciding": Deciding;
   "items": ApprovalItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
@@ -869,11 +889,14 @@ export interface B6FRunList {
 
 export interface B6FRunResult {
   "acceptance_evidence"?: false;
-  "applied"?: false;
+  /** true only for a cheaper engine that an approval put into force (Mission 45) */
+  "applied"?: boolean;
   "approval_decision"?: string | null;
   "approval_id"?: string | null;
   "approval_level"?: string | null;
   "created_at"?: string | null;
+  /** what the approval of this run changes, in one sentence */
+  "engine_change"?: string | null;
   "evidence_status"?: string | null;
   "execution_id": string;
   "failure_code"?: string | null;
@@ -1914,6 +1937,71 @@ export interface CatalogWallet {
   "remaining_balance"?: number | null;
 }
 
+export interface CenterDocuments {
+  "archived": number;
+  "changed_at": string | null;
+  "expired": number;
+  "failed": number;
+  "in_use": number;
+  "not_ready": number;
+  "not_yet_valid": number;
+  "to_approve": number;
+}
+
+export interface CenterFeedback {
+  /** true: there is more than was counted here; the figures are 'at least' */
+  "more": boolean;
+  "open": number;
+  "total": number;
+}
+
+export interface CenterKnown {
+  "brand": number;
+  "category": number;
+  "client": number;
+  "learning": number;
+  "market": number;
+  "results": number;
+  "rules": number;
+  "voice": boolean;
+}
+
+export interface CenterLearning {
+  "applied": number;
+  "waiting": number;
+}
+
+export interface CenterPiece {
+  "execution_id": string;
+  "given": number;
+  "named": number;
+  "title": string | null;
+  "used_at": string;
+}
+
+export interface CenterQuestions {
+  "last_at": string | null;
+  "n": number;
+}
+
+export interface CenterReferences {
+  "approved": number;
+  "waiting": number;
+}
+
+export interface CenterSources {
+  "active": number;
+  "failing": number;
+  /** null: no source was ever read */
+  "last_read_at": string | null;
+  "paused": number;
+}
+
+export interface CenterWork {
+  "last_finished_at": string | null;
+  "running": number;
+}
+
 export interface CertificationRunCreate {
   "authorized_client_scopes"?: string[];
   "brand_id"?: string | null;
@@ -2336,6 +2424,20 @@ export interface ClientPaidRun {
 export interface ClientRef {
   "name": string;
   "tenant_id": string;
+}
+
+export interface ClientResources {
+  /** brands with a step in this period */
+  "brands": number;
+  /** time the processor worked on the measured steps */
+  "cpu_ms": number | null;
+  "measured": number;
+  /** the most the whole worker held when a measured step ended; an upper limit, not a share */
+  "memory_mb": number | null;
+  /** the most one step used */
+  "most_cpu_ms": number | null;
+  "not_measured": number;
+  "steps": number;
 }
 
 export interface ClientSelection {
@@ -5313,6 +5415,29 @@ export interface EndingList {
   "waiting": WaitingPost[];
 }
 
+export interface EngineBackIn {
+  "brand_id": string;
+  "execution_id": string;
+  "reason": string;
+}
+
+export interface EngineChange {
+  "applied": boolean;
+  "at": string;
+  /** this change is the last one and still in force */
+  "can_go_back": boolean;
+  "execution_id": string;
+  "from_value": string;
+  "id": string;
+  "own_before"?: string | null;
+  /** how much less one order cost, in percent */
+  "saving_pct": number;
+  "setting": "narration" | "speech_model";
+  "taken_back"?: TakenBack | null;
+  "to_value": string;
+  "why": string;
+}
+
 export interface EngineCheck {
   "check": "engine" | "right" | "account" | "price" | "money";
   "detail": string;
@@ -5342,6 +5467,22 @@ export interface EngineLine {
   "usual_ms"?: number | null;
 }
 
+export interface EngineOption {
+  "approved_after_pct": number;
+  "approved_before_pct": number;
+  "charged_after_microcredits": number;
+  "charged_before_microcredits": number;
+  "from_value": string;
+  "id": string;
+  "reviewed_after": number;
+  "reviewed_before": number;
+  /** how much less one order cost, in percent */
+  "saving_pct": number;
+  "setting": "narration" | "speech_model";
+  "state": "ready" | "not_open" | "fewer_approved";
+  "to_value": string;
+}
+
 export interface EngineReport {
   "end": string;
   "items": EngineWork[];
@@ -5350,8 +5491,10 @@ export interface EngineReport {
 
 export interface EngineResults {
   "brand_id": string;
+  "changes": EngineChange[];
   "enough": number;
   "lines": EngineLine[];
+  "options": EngineOption[];
 }
 
 export interface EngineRow {
@@ -5648,6 +5791,7 @@ export interface ExecutionStepOut {
 
 export interface Experiment {
   "account_id": string;
+  "action_test"?: ActionTest | null;
   "brand_id": string;
   "created_at": string;
   "created_by": string;
@@ -5932,6 +6076,13 @@ export interface FeedbackInstruction {
   "step": string;
 }
 
+export interface FeedbackLedTo {
+  "ref": string | null;
+  "state": "open" | "waiting" | "applied" | "closed" | "counted";
+  "text": string;
+  "to": string | null;
+}
+
 export interface FeedbackObservation {
   "at": string;
   "id": string;
@@ -5940,6 +6091,21 @@ export interface FeedbackObservation {
   "practice": boolean;
   "said": string;
   "version"?: number | null;
+}
+
+export interface FeedbackRow {
+  "about": "piece" | "reference" | "knowledge" | "instruction";
+  "at": string;
+  "id": string;
+  "kind": string;
+  "kind_text": string;
+  "led_to": FeedbackLedTo;
+  "practice": boolean;
+  "ref": string | null;
+  "said": string | null;
+  "subject": string | null;
+  "version": number | null;
+  "yours": boolean;
 }
 
 export interface FeedbackStep {
@@ -13593,6 +13759,8 @@ export interface ReferencesOut {
   "items": ReferenceOut[];
   "may_add": boolean;
   "may_decide": boolean;
+  /** false: this person may add a reference, but storing a file needs the editor or publisher role */
+  "may_upload": boolean;
   "note"?: string;
   "synthetic"?: boolean;
   "vocabulary": Record<string, string[]>;
@@ -14325,6 +14493,30 @@ export interface ResolvedTemplate {
   "template_id": string;
 }
 
+export interface ResourceTotal {
+  /** time the processor worked on the measured steps */
+  "cpu_ms": number | null;
+  "measured": number;
+  /** the most the whole worker held when a measured step ended; an upper limit, not a share */
+  "memory_mb": number | null;
+  /** the most one step used */
+  "most_cpu_ms": number | null;
+  "not_measured": number;
+  "steps": number;
+}
+
+export interface ResourceUse {
+  "brand": ResourceTotal;
+  "brand_id": string;
+  /** null: the reader does not see every brand of the client */
+  "client": ClientResources | null;
+  "hours": number;
+  /** roles without a step in this period */
+  "resting": string[];
+  "roles": RoleResources[];
+  "without_role": ResourceTotal;
+}
+
 export interface RestoreIn {
   "expected_latest_version": number;
 }
@@ -14620,6 +14812,20 @@ export interface RoleProposalCreate {
   "timeout_s"?: number;
   "tools": string[];
   "workflow_ids": string[];
+}
+
+export interface RoleResources {
+  /** time the processor worked on the measured steps */
+  "cpu_ms": number | null;
+  "id": string;
+  "measured": number;
+  /** the most the whole worker held when a measured step ended; an upper limit, not a share */
+  "memory_mb": number | null;
+  /** the most one step used */
+  "most_cpu_ms": number | null;
+  "name": string;
+  "not_measured": number;
+  "steps": number;
 }
 
 export interface RolesUpdate {
@@ -17155,6 +17361,12 @@ export interface TakeIn {
   "reason": string;
 }
 
+export interface TakenBack {
+  "at": string;
+  "by": string;
+  "reason": string;
+}
+
 export interface TakeoverIn {
   "reason": string;
 }
@@ -17725,6 +17937,25 @@ export interface TrackInfo {
   "height"?: number | null;
   "kind": "video" | "audio" | "other";
   "width"?: number | null;
+}
+
+export interface TrainingCenter {
+  "brand_id": string;
+  "client_knowledge_allowed": boolean;
+  "documents": CenterDocuments;
+  "feedback": CenterFeedback;
+  "instruction_drafts": number | null;
+  "known": CenterKnown | null;
+  "last_pieces": CenterPiece[];
+  "learning": CenterLearning | null;
+  "memory_waiting": number | null;
+  "questions_30_days": CenterQuestions;
+  "references": CenterReferences;
+  "sources": CenterSources;
+  /** false: a read-only account of the client; null figures are kept for the team */
+  "team": boolean;
+  "tenant_id": string;
+  "work": CenterWork;
 }
 
 export interface TransformBody {
@@ -18539,15 +18770,24 @@ export interface WorkAbility {
 
 export interface WorkAgent {
   "abilities": string[];
+  "advises_in": string[];
   "department": string;
+  "gets": string[];
+  "gives": string[];
+  "group": "approved" | "added";
   "id": string;
+  "in_charge": string;
   "last_at"?: string | null;
   "may_decide": string;
+  "mission": string;
   "name": string;
+  "own_steps_in": string[];
   "runs": number;
   "state": "works" | "proposal" | "stopped" | "out_of_scope" | "not_built";
   "state_text": string;
+  "tests": number;
   "tools": string[];
+  "used_text": string;
   "waited_for_by": string[];
   "waits_for": string[];
   "workflows": string[];

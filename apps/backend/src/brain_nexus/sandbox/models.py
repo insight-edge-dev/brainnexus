@@ -220,6 +220,14 @@ class ApprovalCounts(ResponseModel):
     working_steps: int
 
 
+class Deciding(ResponseModel):
+    """Who may decide about the pieces that wait for an approval."""
+
+    may_decide: bool = Field(description="the caller's account may decide; never about a piece they made themselves")
+    roles: list[str] = Field(description="the roles that may decide")
+    people: int | None = Field(description="people of the client's team with one of these roles; null: not told here")
+
+
 class ApprovalItem(ResponseModel):
     approval_id: str
     brand_id: str | None
@@ -243,12 +251,15 @@ class ApprovalItem(ResponseModel):
     group: Literal["content", "draft", "working_step"] | None = None  # Mission 44, with the two below
     display_title: str | None = None
     about: ApprovalAbout | None = None
+    # Mission 45: why the caller cannot decide about an open approval (``approval_decision.why_not``); null: they may
+    why_not: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = "ROLE"
     synthetic: Literal[True] = True
 
 
 class ApprovalList(Page):
     items: list[ApprovalItem]
     counts: ApprovalCounts | None = None
+    deciding: Deciding
     synthetic: Literal[True] = True
 
 

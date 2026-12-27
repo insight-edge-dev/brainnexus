@@ -5,7 +5,7 @@
  * server's own behaviour is covered by tests/test_m45_intelligence_use.py and tests/test_m45_experiments.py.
  */
 import { expect, test, type Page } from "@playwright/test";
-import type { AgentKnowledgeList, ContextPassport, EngineLine, EngineResults, Experiment, ExperimentList, LearningInsightList, PromptDraft, PromptTargetList, ResearchHistory, WorkRegistry } from "../src/contracts/generated";
+import type { AgentKnowledgeList, ContextPassport, EngineChange, EngineLine, EngineOption, EngineResults, Experiment, ExperimentList, LearningInsightList, PromptDraft, PromptTargetList, ResearchHistory, ResourceUse, WorkRegistry } from "../src/contracts/generated";
 import { usable } from "./fixtures/a11y";
 import { MOCK_RESEARCH_CONNECTORS } from "../src/mock/research";
 import { CTX_ADMIN, CTX_APPROVER, CTX_EDITOR, CTX_VIEWER, err, installM37, m37Gets, posts, summary, type Handler } from "./fixtures/m37-backend";
@@ -67,8 +67,8 @@ const WORK: WorkRegistry = {
     { place: 2, agent_id: "A28", agent: "Channel agent", result: "Publication", condition: "a person approved", state: "stopped", state_text: "Stops before publication, which is switched off" },
   ] }],
   agents: [
-    { id: "A15", name: "Writer", department: "Editorial", state: "works", state_text: "Works", runs: 3, last_at: T, may_decide: "drafts only", tools: ["draft authoring"], waits_for: ["A28"], waited_for_by: [], abilities: ["C021"], workflows: ["W09"] },
-    { id: "A28", name: "Channel agent", department: "Channels", state: "not_built", state_text: "Not built yet", runs: 0, last_at: null, may_decide: "nothing", tools: [], waits_for: [], waited_for_by: ["A15"], abilities: [], workflows: ["W09"] },
+    { id: "A15", name: "Writer", department: "Editorial", state: "works", state_text: "Works", runs: 3, last_at: T, may_decide: "drafts only", tools: ["draft authoring"], waits_for: ["A28"], waited_for_by: [], abilities: ["C021"], workflows: ["W09"], mission: "Writes the words of one piece.", gets: ["an approved brief"], gives: ["a draft"], in_charge: "Editorial lead", tests: 2, group: "approved", own_steps_in: ["W09"], advises_in: [], used_text: "One workflow." },
+    { id: "A28", name: "Channel agent", department: "Channels", state: "not_built", state_text: "Not built yet", runs: 0, last_at: null, may_decide: "nothing", tools: [], waits_for: [], waited_for_by: ["A15"], abilities: [], workflows: ["W09"], mission: "Prepares a piece for one channel.", gets: ["an approved piece"], gives: ["a package for the channel"], in_charge: "Channel lead", tests: 1, group: "added", own_steps_in: [], advises_in: ["W09"], used_text: "Used by no workflow. A person can ask it for advice on a finished run; its answer changes nothing by itself." },
   ],
   abilities: [{ id: "C021", name: "Script", platform: "Cross-platform", department: "Editorial", agent_id: "A15", agent: "Writer", state: "works", state_text: "Works", runs: 3, last_at: T, priority: "P1", workflows: ["W09"], tools: ["draft authoring"], versions: ["1.2.0"], tests: 4, asks_a_model: true }],
   tools: [{ name: "draft authoring", agents: ["Writer"], used_by: ["Script"] }],
@@ -79,9 +79,20 @@ const line = (over: Partial<EngineLine>): EngineLine => ({
   provider_id: "elevenlabs", model_id: "eleven_v3", operation: "speech", practice: false, orders: 12, delivered: 11, failed: 1, unclear: 0, usual_ms: 4000, charged_microcredits: 11_000_000, charged_per_order_microcredits: 1_000_000,
   pieces: 11, reviewed: 3, approved: 2, sent_back: 1, rejected: 0, comparable: false, note: "Too few reviewed pieces to compare: 10 per engine are needed, this one has 3.", first_at: T, last_at: T, ...over,
 });
-const ENGINES: EngineResults = { brand_id: BR, enough: 10, lines: [line({}), line({ provider_id: "mock", model_id: null, operation: "text", practice: true, charged_microcredits: null, charged_per_order_microcredits: null, pieces: 0, reviewed: 0, approved: 0, sent_back: 0, note: "Practice orders say nothing about the quality or the price of an engine." })] };
+const CHEAPER = { id: "engine:narration:elevenlabs>openai", setting: "narration" as const, from_value: "elevenlabs", to_value: "openai", saving_pct: 60 };
+const OPTION: EngineOption = { ...CHEAPER, state: "ready", charged_before_microcredits: 1_000_000, charged_after_microcredits: 400_000, approved_before_pct: 80, approved_after_pct: 90, reviewed_before: 12, reviewed_after: 11 };
+const CHANGE: EngineChange = { ...CHEAPER, execution_id: EXEC, applied: true, why: "Changed from elevenlabs to openai for this brand.", own_before: null, at: T, taken_back: null, can_go_back: true };
+const ENGINES: EngineResults = { brand_id: BR, enough: 10, options: [], changes: [], lines: [line({}), line({ provider_id: "mock", model_id: null, operation: "text", practice: true, charged_microcredits: null, charged_per_order_microcredits: null, pieces: 0, reviewed: 0, approved: 0, sent_back: 0, note: "Practice orders say nothing about the quality or the price of an engine." })] };
+
+const amount = { steps: 4, measured: 3, not_measured: 1, cpu_ms: 1500, most_cpu_ms: 900, memory_mb: 512 };
+const NOTHING = { cpu_ms: null, most_cpu_ms: null, memory_mb: null };
+const RESOURCES: ResourceUse = {
+  brand_id: BR, hours: 24, brand: { ...amount, steps: 9, not_measured: 6 }, client: null, without_role: { steps: 3, measured: 0, not_measured: 3, ...NOTHING }, resting: ["Topic scout"],
+  roles: [{ id: "A15", name: "Writer", ...amount }, { id: "A28", name: "Channel agent", steps: 2, measured: 0, not_measured: 2, ...NOTHING }],
+};
 
 const extra: Record<string, unknown> = {
+  "work-registry/resources": RESOURCES,
   "work-registry/engines": ENGINES,
   "work-registry": WORK,
   "agents/knowledge": AGENTS,
@@ -148,11 +159,17 @@ test.describe("How the work runs", () => {
     await page.getByTestId("work-drawer-close").click();
     await page.getByTestId("work-kind-agents").click();
     await expect(page.getByTestId("work-row")).toHaveCount(2);
+    await expect(page.getByTestId("work-row").first()).toContainText("Writes the words of one piece.");
+    await expect(page.getByTestId("work-unused")).toHaveCount(1); // the one role without a step of its own
+    await page.getByTestId("work-open").first().click();
+    for (const part of ["What it gets", "an approved brief", "What it hands over", "a draft", "In charge", "Editorial lead", "one of the 48 approved names"]) await expect(page.getByTestId("work-drawer")).toContainText(part);
+    await page.getByTestId("work-drawer-close").click();
     await page.getByTestId("work-state").selectOption("not_built");
     await expect(page.getByTestId("work-row")).toHaveCount(1);
     await expect(page.getByTestId("work-row")).toContainText("Channel agent");
     await page.getByTestId("work-open").click();
     await expect(page.getByTestId("work-drawer")).toContainText("Its results are used by");
+    await expect(page.getByTestId("work-drawer")).toContainText("Used by no workflow. A person can ask it for advice on a finished run; its answer changes nothing by itself.");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("work-drawer")).toHaveCount(0);
     await page.getByTestId("work-kind-tools").click();
@@ -170,12 +187,55 @@ test.describe("How the work runs", () => {
     await expect(card.getByRole("link", { name: "Choose the engines" })).toHaveCount(0); // only the platform chooses
   });
 
-  test("the page fits a phone", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await open(page, "/intelligence/work");
-    await expect(page.getByTestId("work-row").first()).toBeVisible();
+  test("a cheaper engine is only asked for, and another person decides", async ({ page }) => {
+    const log = await open(page, "/intelligence/work", CTX_EDITOR, { "work-registry/engines": { ...ENGINES, options: [OPTION, { ...OPTION, id: "x", to_value: "heygen", state: "fewer_approved" }], changes: [CHANGE] } },
+      (c) => (c.method === "POST" && c.path === "monitoring/runs" ? { status: 202, body: { execution_id: EXEC, status: "AWAITING_APPROVAL", engine_change: "Approving this changes the engine." } } : undefined));
+    const card = page.getByTestId("engine-changes");
+    await expect(card.getByTestId("engine-option")).toHaveCount(2);
+    await expect(card.getByTestId("engine-option").first()).toContainText("60 percent less");
+    await expect(card.getByTestId("engine-option").last()).toContainText("Fewer pieces approved");
+    await expect(card.getByTestId("engine-back")).toBeDisabled(); // an editor sees who may do it
+    await expect(card).toContainText("Taking a change back needs this role");
+    await card.getByTestId("engine-ask").click();
+    await expect(card.getByTestId("engine-action-done")).toContainText("another person");
+    expect(posts(log.calls, "monitoring/runs")[0].body).toEqual({ brand_id: BR, from_records: true });
     await usable(page, "/intelligence/work");
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  });
+
+  test("an administrator of the client takes the change back with a reason", async ({ page }) => {
+    const log = await open(page, "/intelligence/work", { ...CTX_EDITOR, roles: ["tenant_admin"] }, { "work-registry/engines": { ...ENGINES, changes: [CHANGE] } },
+      (c) => (c.method === "POST" && c.path === "work-registry/engines/back" ? { body: { ...ENGINES, changes: [] } } : undefined));
+    await expect(page.getByTestId("engine-no-option")).toContainText("No cheaper engine is proven");
+    await page.getByTestId("engine-back").click();
+    await page.getByTestId("engine-dialog-reason").fill("The voice sounds different");
+    await page.getByTestId("engine-dialog-submit").click();
+    await expect.poll(() => posts(log.calls, "work-registry/engines/back").length).toBe(1);
+    expect(posts(log.calls, "work-registry/engines/back")[0].body).toEqual({ brand_id: BR, execution_id: EXEC, reason: "The voice sounds different" });
+  });
+
+  test("processor and memory are shown per agent, and what was not measured is said", async ({ page }) => {
+    const log = await open(page, "/intelligence/work");
+    const card = page.getByTestId("resource-use");
+    await expect(card.getByTestId("resource-row")).toHaveCount(2);
+    await expect(card.getByTestId("resource-row").first()).toContainText("4, 1 not measured");
+    await expect(card.getByTestId("resource-row").first()).toContainText("1.5 s");
+    await expect(card.getByTestId("resource-row").first()).toContainText("512 MB");
+    await expect(card.getByTestId("resource-row").last()).toContainText("not measured");
+    await expect(card.getByTestId("resource-totals")).not.toContainText("The whole client"); // this person works for one brand
+    await expect(card.getByTestId("resource-totals")).toContainText("3 stages of the production, not measured");
+    await card.getByTestId("resource-hours-168").click();
+    await expect.poll(() => log.calls.some((c) => c.path === "work-registry/resources" && c.search.includes("hours=168"))).toBe(true);
+  });
+
+  test("the page fits a desk and a phone with everything on it", async ({ page }) => {
+    await open(page, "/intelligence/work", CTX_EDITOR, { "work-registry/engines": { ...ENGINES, options: [OPTION], changes: [CHANGE] } });
+    await expect(page.getByTestId("work-row").first()).toBeVisible();
+    await expect(page.getByTestId("resource-row").first()).toBeVisible();
+    await usable(page, "/intelligence/work");
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `at ${width}`).toBeLessThanOrEqual(1);
+    }
   });
 });
 
@@ -386,6 +446,14 @@ test.describe("Learning Center · compare two versions", () => {
     await page.getByTestId("experiment-join-button").click();
     await expect.poll(() => posts(log.calls, "learning/experiments/fx-exp-1/pieces").length).toBe(1);
     expect(posts(log.calls, "learning/experiments/fx-exp-1/pieces")[0].body).toEqual({ ...OF, job_id: "fx-job-1" });
+  });
+
+  test("two calls to action: a gain with more people leaving is said and cannot be put forward", async ({ page }) => {
+    const text = "Version B brings more results, but more people leave. It is not put forward.";
+    const measured = experiment({ state: "collecting", variable: "ending", metric: "conversions", action_test: { state: "PEOPLE_LEAVE", text, may_be_put_forward: false }, result: { ...experiment().result, state: "difference", may_be_put_forward: false, measured_a: 10, measured_b: 10, text: "20 of 20 pieces are measured." } });
+    await open(page, "/learning", CTX_EDITOR, { "learning/experiments": experiments([measured]) });
+    await expect(page.getByTestId("experiment-action")).toContainText(text);
+    await expect(page.getByTestId("experiment-promote")).toBeDisabled();
   });
 
   test("the person who may approve approves with a note; a refusal of the server is shown", async ({ page }) => {

@@ -13,7 +13,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from brain_nexus.core import content_index, work_alerts, work_control
+from brain_nexus.core import content_index, engine_change, work_alerts, work_control
 from brain_nexus.core.guardian import connections
 from brain_nexus.core.guardian.checks import Checks
 from brain_nexus.core.guardian.destinations import MAX_AGE, last_checks
@@ -49,8 +49,8 @@ def _connections(conn: Connection, tenant: str, brand: str) -> dict[str, Any]:
 
 
 def read(db: Any, settings: Any, tenant: str, brand: str, now: datetime | None = None) -> dict[str, Any]:
-    """The input of one run, in the shape the run takes. What nobody records (a more efficient way that was tried and checked
-    by another person) stays out: the run then proposes nothing."""
+    """The input of one run, in the shape the run takes. A cheaper engine is put forward only when stored orders and the
+    decisions of people carry it (``engine_change``); otherwise the run proposes nothing."""
     from brain_nexus.core.content_items import ContentCenter
 
     at = now or datetime.now(timezone.utc)
@@ -76,11 +76,12 @@ def read(db: Any, settings: Any, tenant: str, brand: str, now: datetime | None =
             "SELECT approval_id, decision FROM approvals WHERE tenant_id=:t AND brand_id=:b AND approver_human AND decision <>"
             " 'PENDING' AND created_at > :s ORDER BY created_at DESC, approval_id LIMIT :n"),
             {"t": tenant, "b": brand, "s": at - timedelta(days=DAYS), "n": DECISIONS})]
+        cheaper = engine_change.candidates(conn, tenant, brand)
     # each piece stands in one line only, so their sum is the number of pieces of this month
     records = [{"record_id": f"month-{k}", "brand_id": brand, "label": f"Pieces of this month: {label}",
                 "value": float(month[k]) if month and complete else None}
                for k, label in (("proposed", "proposed"), ("approved", "approved"), ("staged", "scheduled"), ("live", "published"))]
-    return {"viewer": "team", "metrics": metrics, "records": records, "decision_actions": decided}
+    return {"viewer": "team", "metrics": metrics, "records": records, "decision_actions": decided, "candidates": cheaper}
 
 
 __all__ = ["DAYS", "read"]
