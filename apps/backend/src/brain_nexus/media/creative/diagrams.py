@@ -799,11 +799,13 @@ def _risk_budget(s: _Stage) -> None:
     s.backdrop()
     u, L = s.u, s.L * 1.12
     H = s.h - keep
-    if s.wide:
+    beside = s.wide and (s.thumb or s.w > 2.6 * s.h)  # the words stand beside the parts; in a lower box under them, over its whole width
+    if beside:
         cols, rows, gx, gy = 10, 10, 0.0, L * 1.5
         gw, gh = s.w * 0.46, H - gy - 4 * u
     else:
-        cols, rows, gx, gy = 10, 10, 0.0, L * 1.5
+        cols, rows = (20, 5) if s.wide else (10, 10)
+        gx, gy = 0.0, L * 1.5
         said_px = s.fit(said, s.w * 0.74, 170 * u, 1)[1]  # the words take what they need, the hundred parts the rest
         gw, gh = s.w, H - gy - max(L * 2.6, said_px * 1.25 + L * 1.75) - 16 * u
     g = 10 * u
@@ -821,7 +823,7 @@ def _risk_budget(s: _Stage) -> None:
                 pts.append((x + cw / 2, y + ch / 2))
             else:
                 row += _rect(x, y, cw, ch, cool, 9 * u)
-        a = 0.02 + r * 0.045
+        a = 0.02 + r * 0.45 / rows
         s.add(_up(a, a + 0.1, row + after, 30 * u))
     pts.sort()
     for k, (x, y) in enumerate(pts):
@@ -829,7 +831,7 @@ def _risk_budget(s: _Stage) -> None:
         s.add(_rect(x - cw / 2, y - ch / 2, cw, ch, "none", 9 * u, f'stroke="{s.acc}" stroke-width="{_n(4 * u)}" stroke-opacity="0.5"'),
               _pop(a, a + 0.12, s.glow(x, y, cw * 1.5, ch * 1.5, s.acc, 0.6) + _rect(x - cw / 2 - 3 * u, y - ch / 2 - 3 * u, cw + 6 * u, ch + 6 * u, hot, 10 * u)))
     mx = sum(x for x, _ in pts) / len(pts)
-    if s.wide:
+    if beside:
         x0 = gw + 54 * u
         fs = s.fit(said, s.w - x0 - 4 * u, H * 0.3, 1)[1]
         got, px = s.fit(part, s.w - x0, L * 1.2, 2)
