@@ -32,7 +32,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_client_admin,
                                       require_platform_admin, row)
 from brain_nexus.core.redaction import secret_kinds
-from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
 from brain_nexus.core.taxonomy import (audit_both, audit_event, authorized_roots, authorized_set, brand_selected_nodes, clean_keywords,
                                        decorate, lineage, node_index, path_label, subtree, tenant_reader, uuid_or_422)
 from brain_nexus.memory import withdrawals
@@ -536,10 +536,11 @@ class Library:
             may_be = sorted(index) if level == "shared" else authorized_set(index, authorized_roots(conn, at.tenant))
             e["may_belong_to"] = [] if e["node_id"] or e["status"] == "deleted" else [
                 {**s, "path": path_label(index, s["node_id"])} for s in suggest(index, may_be, body)]
+            v = next(x for x in e["history"] if x["version"] == shown)
+            mine = is_same_person(conn, at.tenant, p, v["created_by"])
         e["used_by"] = self.uses(at, eid, p)
-        v = next(x for x in e["history"] if x["version"] == shown)
         e["may"] = {"edit": may_write and e["status"] != "deleted", "review": may_write and p.human and v["status"] in ("current", "review")
-                    and v["review_state"] == "unreviewed" and not is_self_decision(v["created_by"], p.actor_id)}
+                    and v["review_state"] == "unreviewed" and not mine}
         return e
 
     def original(self, p: Principal, level: str, tenant_id: str | None, entry_id: str, version: int) -> tuple[bytes, str, str]:
