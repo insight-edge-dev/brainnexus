@@ -68,7 +68,7 @@ function Connected({ mode, kind, id }: { mode: ApiMode; kind: ExecutionKind; id:
       loadingLabel="Loading the execution…"
       rows={3}
     >
-      {() => fault ? <BrokenOrder g={g as ExecutionGraphOut} fault={fault} onRetry={res.retry} /> : <Body mode={mode} tenant={t} desk={{ ...deskOf(mode, scope), at: { tenant: t, brand: (g as ExecutionGraphOut).brand_id } }} g={g as ExecutionGraphOut} view={view} onView={setView} live={every !== null} lost={res.lost} onReconnect={res.poll} onChanged={res.refresh} />}
+      {() => fault ? <BrokenOrder g={g as ExecutionGraphOut} fault={fault} onRetry={res.retry} /> : <Body mode={mode} tenant={t} brand={scope.brands.find((b) => b.brand_id === (g as ExecutionGraphOut).brand_id)?.name ?? (g as ExecutionGraphOut).brand_id} desk={{ ...deskOf(mode, scope), at: { tenant: t, brand: (g as ExecutionGraphOut).brand_id } }} g={g as ExecutionGraphOut} view={view} onView={setView} live={every !== null} lost={res.lost} onReconnect={res.poll} onChanged={res.refresh} />}
     </ResourceGate>
   );
 }
@@ -91,10 +91,10 @@ function BrokenOrder({ g, fault, onRetry }: { g: ExecutionGraphOut; fault: strin
   );
 }
 
-function Body({ mode, tenant, desk, g, view, onView, live, lost, onReconnect, onChanged }: { mode: ApiMode; tenant: string | null; desk: Desk; g: ExecutionGraphOut; view: GraphView; onView: (v: GraphView) => void; live: boolean; lost: Lost | null; onReconnect: () => void; onChanged: () => void }) {
+function Body({ mode, tenant, brand, desk, g, view, onView, live, lost, onReconnect, onChanged }: { mode: ApiMode; tenant: string | null; brand: string; desk: Desk; g: ExecutionGraphOut; view: GraphView; onView: (v: GraphView) => void; live: boolean; lost: Lost | null; onReconnect: () => void; onChanged: () => void }) {
   useTrail([
     tenant && { level: "client", label: tenant, href: `/platform/clients/${encodeURIComponent(tenant)}` },
-    { level: "brand", label: g.brand_id },
+    { level: "brand", label: brand },
     g.automation_id && { level: "workflow", label: "Automation", href: automationHref(g.automation_id, tenant) },
     { level: "task", label: g.title },
   ]);
@@ -164,7 +164,7 @@ function Body({ mode, tenant, desk, g, view, onView, live, lost, onReconnect, on
         title={g.title}
         subtitle={
           <>
-            <StateChip state={g.state} /> {g.media_status ? <MediaBadge of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null} · started {formatUtc(g.created_at)} · {g.brand_id}
+            <StateChip state={g.state} /> {g.media_status ? <MediaBadge of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null} · started {formatUtc(g.created_at)} · {brand}
             {g.started_by ? ` · by ${g.started_by}` : ""}
           </>
         }

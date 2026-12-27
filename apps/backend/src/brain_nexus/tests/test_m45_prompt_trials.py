@@ -206,6 +206,109 @@ def test_practice_pieces_and_pieces_that_changed_on_the_way_carry_nothing(client
     assert start(client, out, code=409)["error_code"] == "TRIED_ALREADY"
 
 
+def tried(c, eng, trial: dict, group: str, n: int) -> list[str]:
+    """``n`` new pieces of this group that went through their first call."""
+    out = []
+    while len(out) < n:
+        r = piece(eng)
+        if pt.arm(trial["trial_id"], r, trial["share"]) == group:
+            call(c, r)
+            out.append(r)
+    return out
+
+
+def refuse(c, eng, run: str, version: str) -> None:
+    """A person refuses the piece in the application itself."""
+    decided(eng, run, version, False)
+    with eng.begin() as conn:
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        a, h_ = conn.execute(text("UPDATE approvals SET decision = 'PENDING', approver_id = NULL, decided_at = NULL WHERE approval_id = (SELECT approval_id FROM brain_executions"
+                                  " WHERE execution_id = CAST(:e AS uuid)) RETURNING approval_id, asset_sha256"), {"e": run}).one()
+    r = c.post(f"/sandbox/v1/approvals/{a}/decision", headers=h("ben"), json={"decision": "reject", "asset_hash": h_, "note": "not good enough"})
+    assert r.status_code == 200 and r.json()["decision"] == "REJECTED", r.text
+
+
+def test_a_clearly_worse_version_is_held_by_itself_and_a_person_decides_how_it_goes_on(client, admin_engine, db):
+    said = "Repeat the title at the end of every part."
+    out = release(client, said)
+    t = start(client, out)
+    v = out["version_id"]
+    new, before = tried(client, admin_engine, t, "new", pt.FEWEST), tried(client, admin_engine, t, "before", pt.FEWEST)
+    open_ = tried(client, admin_engine, t, "new", 1)[0]
+    for r in before:
+        decided(admin_engine, r, "", True)
+    for r in new[:-1]:
+        decided(admin_engine, r, v, False)
+    tried(client, admin_engine, t, "new", 1)  # the next piece looks at the figures: too few pieces, however bad they are
+    now = seen(client, t)
+    assert (now["state"], now["result"]["state"], now["new"]["decided"]) == ("running", "collecting", pt.FEWEST - 1) and not now["can_resume"]
+    act(client, t, "resume", code=409)
+    refuse(client, admin_engine, new[-1], v)  # the last decision that was missing
+    now = seen(client, t)
+    assert (now["state"], now["result"]["state"], now["can_stop"], now["can_resume"], now["can_propose"]) == ("held", "worse", True, True, False)
+    assert [(e["kind"], e["by"]) for e in now["events"]] == [("held", pt.HOLDER)] and "less often" in now["events"][0]["note"]
+    with db.scoped(T1, B) as c:
+        d = c.execute(text("SELECT detail FROM prompt_trial_events WHERE trial_id = CAST(:i AS uuid)"), {"i": t["trial_id"]}).scalar_one()
+        assert (d["new"]["decided"], d["new"]["as_written"], d["before"]["as_written"], d["result"]["state"]) == (pt.FEWEST, 0, pt.FEWEST, "worse") and d["result"]["high"] < 0
+        assert c.execute(text("SELECT count(*) FROM audit_log WHERE tenant_id = :t AND event::text LIKE '%prompt.trial_held%' AND event::text LIKE :i"),
+                         {"t": T1, "i": f"%{t['trial_id']}%"}).scalar_one() == 1
+    # every piece works with the version before now, and no new piece is taken in
+    late = next(p for p in iter(lambda: piece(admin_engine), None) if pt.arm(t["trial_id"], p, 50) == "new")
+    assert said not in call(client, late)[1] and said not in call(client, open_)[1] and late not in {x["execution_id"] for x in seen(client, t)["pieces"]}
+    reg = client.get(f"{PR}/registry", headers=h("ann"), params={"brand_id": B, "role_id": ROLE, "capability_id": CAP}).json()
+    assert next(x for x in reg["releases"] if x["execution_id"] == out["execution_id"])["trial"] == "held"
+    # no other version starts its trial meanwhile, and nothing is proposed from it
+    other = release(client, "Say every name in full once.", approve=False)
+    assert start(client, other, code=409)["error_code"] == "TRIAL_RUNNING"
+    act(client, t, "propose", code=409)
+    for who, code in (("view", 403), ("sam", 404), ("eve", 404)):
+        act(client, t, "resume", who=who, code=code)
+    # the database: the system never lets it go on or decides, a person never writes a hold, and a hold needs its figures
+    put = "INSERT INTO prompt_trial_events (event_id, trial_id, tenant_id, brand_id, kind, note, detail, actor_id) VALUES (gen_random_uuid(), CAST(:i AS uuid), :t, :b, :k, 'by hand', CAST(:d AS jsonb), :a)"
+    figures = json.dumps(d)
+    for kind, actor, detail, why in (("resumed", pt.HOLDER, "{}", "only a person"), ("stopped", "agent:A15", "{}", "only a person"), ("held", "m45tr-ann", figures, "only a person"),
+                                     ("held", pt.HOLDER, "{}", "the figures it rests on"), ("held", pt.HOLDER, figures, "only a running trial")):
+        with pytest.raises(DBAPIError, match=why), db.scoped(T1, B) as c:
+            c.execute(text(put), {"i": t["trial_id"], "t": T1, "b": B, "k": kind, "d": detail, "a": actor})
+    with pytest.raises(DBAPIError, match="is held"), db.scoped(T1, B) as c:
+        c.execute(text("INSERT INTO prompt_trial_pieces (trial_id, piece_id, tenant_id, brand_id, arm, version_id) VALUES (CAST(:t AS uuid), CAST(:p AS uuid), :c, :b, 'new', 'v')"),
+                  {"t": t["trial_id"], "p": late, "c": T1, "b": B})
+    # a person knows the figures and lets it go on: the same figures do not hold it again, as many new ones do
+    assert act(client, t, "resume")["state"] == "running" and said in call(client, late)[1]
+    more = tried(client, admin_engine, t, "new", pt.FEWEST)
+    for r in more[:-1]:
+        decided(admin_engine, r, v, False)
+    tried(client, admin_engine, t, "new", 1)
+    assert seen(client, t)["state"] == "running"
+    decided(admin_engine, more[-1], v, False)
+    last = next(p for p in iter(lambda: piece(admin_engine), None) if pt.arm(t["trial_id"], p, 50) == "new")
+    assert said not in call(client, last)[1]  # held by the call for the next piece, before this piece got the version
+    now = seen(client, t)
+    assert now["state"] == "held" and [e["kind"] for e in now["events"]] == ["held", "resumed", "held"]
+    done = act(client, t, "stop")
+    assert (done["state"], done["can_propose"], done["can_resume"]) == ("stopped", False, False)
+    act(client, t, "resume", code=409)
+    assert act(client, t, "propose", code=409)["error_code"] == "RESULT_DOES_NOT_CARRY"
+    client.post(f"{PR}/releases/{out['execution_id']}/rollback", headers=h("ben"), json={"reason": "end of the test"})
+
+
+def test_a_version_that_is_not_clearly_worse_stays_on_trial(client, admin_engine):
+    said = "Use short words in every part."
+    out = release(client, said)
+    t = start(client, out)
+    for n, r in enumerate(tried(client, admin_engine, t, "new", pt.FEWEST)):
+        decided(admin_engine, r, out["version_id"], n >= 3)
+    for n, r in enumerate(tried(client, admin_engine, t, "before", pt.FEWEST)):
+        decided(admin_engine, r, "", n >= 1)
+    late = next(p for p in iter(lambda: piece(admin_engine), None) if pt.arm(t["trial_id"], p, 50) == "new")
+    assert said in call(client, late)[1]
+    now = seen(client, t)
+    assert (now["state"], now["result"]["state"], now["events"]) == ("running", "no_difference", [])
+    assert (now["new"]["as_written"], now["before"]["as_written"]) == (pt.FEWEST - 3, pt.FEWEST - 1)
+    act(client, t, "stop")
+    client.post(f"{PR}/releases/{out['execution_id']}/rollback", headers=h("ben"), json={"reason": "end of the test"})
+
+
 def test_only_one_trial_at_a_time_and_only_of_the_own_brand(client, admin_engine, db):
     one, two = release(client, "Say the unit of every figure."), release(client, "Name the source of every figure.")
     t = start(client, one, share=5)

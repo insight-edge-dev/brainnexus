@@ -40,6 +40,11 @@ def counts(kind: str, alias: str = "e") -> str:
     return f"(NOT {alias}.needs_second OR EXISTS ({_decision(kind, alias)} AND d.outcome = 'APPROVED'))"
 
 
+def approved(kind: str, alias: str = "e") -> str:
+    """SQL: a second person approved this entry. Stricter than ``counts``: an entry of before 0089, which nobody approved, does not pass."""
+    return f"EXISTS ({_decision(kind, alias)} AND d.outcome = 'APPROVED')"
+
+
 def table_counts(table: str) -> str | None:
     """The same for a table that ``orders.evidence`` reads; ``None``: its entries need no second person."""
     return counts(_OF_TABLE[table]) if table in _OF_TABLE else None
@@ -94,4 +99,4 @@ class SecondPerson:
             return states(conn, kind, p)[b["ref"]]
 
 
-__all__ = ["KINDS", "SecondPerson", "ask", "counts", "states", "table_counts"]
+__all__ = ["KINDS", "SecondPerson", "approved", "ask", "counts", "states", "table_counts"]

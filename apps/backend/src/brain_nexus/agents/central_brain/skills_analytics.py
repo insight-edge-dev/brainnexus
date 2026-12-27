@@ -1,6 +1,6 @@
 """Sandbox implementations for W16 "Native metrics collection and data quality" (+ helpers shared by W17/W18).
 
-Trigger: scheduled platform/account cadence, first-party event or authorized manual import. Nothing is fetched:
+Starts at the planned time of an account, on an own event or with a permitted manual import. Nothing is fetched:
 the request carries RECORDED observations (``recorded_export`` / ``manual_evidence``, each with an evidence
 reference) or explicitly ``synthetic`` ones. Six steps in the spec's order:
 
@@ -45,6 +45,7 @@ METRIC_CATALOG: dict[str, tuple[str, str]] = {
     "views": ("count", "native"), "impressions": ("count", "native"), "reach": ("count", "native"),
     "followers": ("count", "native"), "subscribers": ("count", "native"), "reactions": ("count", "native"),
     "likes": ("count", "native"), "comments": ("count", "native"), "shares": ("count", "native"),
+    "new_followers": ("count", "native"), "unfollows": ("count", "native"), "poll_votes": ("count", "native"),  # C103
     "forwards": ("count", "native"), "saves": ("count", "native"), "replies": ("count", "native"),
     "clicks": ("count", "native"), "watch_time": ("duration", "native"),
     "average_view_duration": ("duration", "native"), "click_through_rate": ("proportion", "native"),
@@ -67,12 +68,12 @@ def beyond_reporting(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 MAX_PER_CHANNEL = 60  # sandbox rate limit per channel and run (the contract caps a run at 200 observations)
 EVIDENCE_CLASS = {"recorded_export": "recorded", "manual_evidence": "manual", "synthetic": "synthetic"}
-W16_GATES = ("Telegram restricted metrics reporting-only unless applicable permission; no platform-derived AI score "
-             "unless allowed.", "Rate-limited; parser errors quarantined; no zero-fill missing.",
-             "Keep native, first-party, calculated and estimated separate; no unsupported metrics.",
-             "Correct source or annotate; do not silently coerce missing/unknown.",
-             "Restricted records isolated from AI memory; revoked data not retrieved.",
-             "No universal rank or unique reach from summed follower totals.")
+W16_GATES = ("Restricted Telegram figures serve reports only and get no AI score, unless permission exists.", "Requests are limited, unreadable data is set aside, and gaps are not filled with "
+                                "zero.",
+             "Native, own, calculated and estimated figures stay apart; unsupported ones are left out.",
+             "Correct the source or add a note; a missing value is never changed quietly.",
+             "AI memory gets no restricted records, and withdrawn data is no longer read.",
+             "No overall rank, and follower numbers are not added up to a reach.")
 
 
 def sha(obj: Any) -> str:

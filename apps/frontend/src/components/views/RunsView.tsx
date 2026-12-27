@@ -14,9 +14,10 @@ import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { B6FRunList, B6FRunResult, BrainExecutionList, BrandList } from "../../contracts/generated";
 import { EVIDENCE_WORKFLOWS, parseRunInput, runsApi, type EvidenceWorkflow } from "../../lib/runs-client";
+import { contentHref } from "../../lib/content-client";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
-import { formatUtc, humanize, shortId } from "../../lib/format";
+import { formatUtc, humanize, workTitle } from "../../lib/format";
 import { MOCK_BRAIN_EXECUTIONS, MOCK_EVIDENCE_RUNS } from "../../mock/runs";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { OwnRecordsOnly } from "../ClientReadGate";
@@ -56,6 +57,16 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
   );
 }
 
+/** What a run was asked for, in one line. */
+function subject(e: BrainExecutionList["items"][number]): string {
+  const said = [e.objective.topic, e.objective.objective].find((x): x is string => typeof x === "string" && !!x.trim());
+  return workTitle(said).slice(0, 140);
+}
+/** The production of a piece has steps of its own, shown on the page of the piece. */
+const isPiece = (e: BrainExecutionList["items"][number]): boolean => e.objective.kind === "production_run_b9c";
+const nameOfWork = (e: BrainExecutionList["items"][number]): string =>
+  typeof e.plan?.workflow_name === "string" ? e.plan.workflow_name : isPiece(e) ? `Production: ${humanize(String(e.objective.pipeline ?? "piece"))}` : "Not planned";
+
 function BrainExecutions({ offline, data, brand }: { offline: boolean; data: BrainExecutionList; brand: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const items = data.items.filter((e) => !brand || e.brand_id === brand);
@@ -64,24 +75,24 @@ function BrainExecutions({ offline, data, brand }: { offline: boolean; data: Bra
       <div className="card-head">
         <div>
           <h2>
-            Central Brain executions <SyntheticLabel />
+            Runs of the Central Brain <SyntheticLabel />
           </h2>
           <p>The newest 50 you may see, of the chosen brand.</p>
         </div>
       </div>
       {items.length === 0 ? (
-        <EmptyState icon="cpu" title="No Central Brain executions for this brand" testId="runs-brain-empty">
-          Start one from <Link href="/studio">Content Studio</Link> with the Central Brain engine.
+        <EmptyState icon="cpu" title="No run for this brand yet" testId="runs-brain-empty">
+          Start one in <Link href="/studio">Content Studio</Link>.
         </EmptyState>
       ) : (
         <div className="card-body stack">
           <div className="table-wrap">
-            <table>
-              <caption>Central Brain executions</caption>
+            <table className="data-table">
+              <caption className="sr-only">Runs of the Central Brain</caption>
               <thead>
                 <tr>
-                  <th scope="col">Execution</th>
-                  <th scope="col">Workflow</th>
+                  <th scope="col">Subject</th>
+                  <th scope="col">Kind of work</th>
                   <th scope="col">Status</th>
                   <th scope="col">Updated</th>
                   <th scope="col">Detail</th>
@@ -90,24 +101,30 @@ function BrainExecutions({ offline, data, brand }: { offline: boolean; data: Bra
               <tbody>
                 {items.map((e) => (
                   <tr key={e.execution_id} data-testid="runs-brain-row" data-status={e.status}>
-                    <th scope="row" className="mono" style={{ fontWeight: 500 }} title={e.execution_id}>
-                      {shortId(e.execution_id, 12)}
+                    <th scope="row" title={e.execution_id}>
+                      <span className="cell-title">{subject(e)}</span>
                     </th>
-                    <td>{e.spec_workflow_id ?? "Not planned"}</td>
-                    <td>
-                      <StatusBadge value={e.status} />
+                    <td data-label="Kind of work"><span>{nameOfWork(e)}</span></td>
+                    <td data-label="Status">
+                      <StatusBadge value={e.status} label={humanize(e.status)} />
                     </td>
-                    <td className="nowrap">{formatUtc(e.updated_at)}</td>
+                    <td className="nowrap" data-label="Updated">{formatUtc(e.updated_at)}</td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        aria-expanded={open === e.execution_id}
-                        onClick={() => setOpen(open === e.execution_id ? null : e.execution_id)}
-                        data-testid="runs-brain-toggle"
-                      >
-                        {open === e.execution_id ? "Hide plan" : "Show plan"}
-                      </button>
+                      {isPiece(e) ? (
+                        <Link className="btn btn-sm" href={contentHref(`pr-${e.execution_id}`, null)} data-testid="runs-brain-piece">
+                          Open the piece
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          aria-expanded={open === e.execution_id}
+                          onClick={() => setOpen(open === e.execution_id ? null : e.execution_id)}
+                          data-testid="runs-brain-toggle"
+                        >
+                          {open === e.execution_id ? "Hide plan" : "Show plan"}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

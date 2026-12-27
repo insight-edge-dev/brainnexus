@@ -2,8 +2,8 @@
 
 The workflows (registry snapshot):
 
-* W06 step 4 "Fact-check report". Gate: critical unsupported claim blocks; return to draft owner.
-* W11 step 3 "Verified copy". Gate: compliance-sensitive statements held.
+* W06 step 4 "Fact-check report". A critical claim without proof stops the piece.
+* W11 step 3 "Verified copy". Statements that touch compliance wait.
 
 A16 owns C019 (source claim ledger) and C038 (content factual QA). The planner routes exactly one capability
 per step, so only C038 is implemented; its report *contains* the claim ledger (``compliance.claim_ledger``).

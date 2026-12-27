@@ -227,6 +227,8 @@ class ModelTaskRecord(BaseModel):
     prompt_sha256: str
     # Mission 45: the approved prompt version this request was put together with; ``sent``: a model was asked with it
     prompt_version: dict[str, Any] | None = None
+    # Mission 45: what the call was set to, next to its version and model; older records have none
+    settings: dict[str, Any] | None = None
     evidence_ids: tuple[str, ...]
     dropped_evidence: tuple[str, ...]
     truncated_evidence: tuple[str, ...]
@@ -265,6 +267,8 @@ class ModelTaskResult(BaseModel):
             provider_id=self.provider_id, model_id=self.model_id, fallback_used=self.fallback_used,
             fallback_reason=self.fallback_reason, attempts=self.attempts, repairs_used=self.repairs_used,
             usage=self.usage, prompt_sha256=self.prompt.sha256, prompt_version=self.prompt_version,
+            settings={"operation": self.task.operation.value, "complexity": self.task.complexity.value, "max_output_units": self.task.max_output_units,
+                      "repair_budget": self.task.repair_budget, "on_invalid": self.task.on_invalid, "claim_gate": self.task.claim_gate},
             evidence_ids=self.prompt.included_ids,
             dropped_evidence=tuple(d.evidence_id for d in self.prompt.dropped if d.action == "dropped"),
             truncated_evidence=tuple(d.evidence_id for d in self.prompt.dropped if d.action == "truncated"),

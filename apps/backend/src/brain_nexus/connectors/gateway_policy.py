@@ -388,6 +388,10 @@ _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 def video_request_problem(r: ProviderRequest) -> str | None:
     """Shape check for a VIDEO request: an avatar clip, or (Mission 44) a generated clip or composition."""
+    if r.provider_id == "elevenlabs":  # Mission 45: the second engine for scenes
+        from brain_nexus.connectors.adapters.elevenlabs_flows import problem
+
+        return problem(r)
     if "clip_kind" in r.options:
         from brain_nexus.connectors.adapters.heygen_studio import clip_problem
 
@@ -494,6 +498,11 @@ def request_problem(r: ProviderRequest, supported: frozenset[Operation] | None =
         from brain_nexus.connectors.model_routing import openai_image_request_problem
 
         if (p := openai_image_request_problem(dict(r.options))) is not None:
+            return "REQUEST_INVALID", p
+    if op is Operation.IMAGE and r.provider_id == "elevenlabs":
+        from brain_nexus.connectors.adapters.elevenlabs_flows import problem
+
+        if (p := problem(r)) is not None:
             return "REQUEST_INVALID", p
     if op is Operation.VIDEO and (p := video_request_problem(r)) is not None:
         return "REQUEST_INVALID", p

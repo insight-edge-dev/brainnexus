@@ -549,7 +549,7 @@ test.describe("Team: invitations and lifecycle", () => {
     await page.goto("/workspace?tab=team");
     await page.locator('[data-testid=team-row][data-actor="fx-writer"]').getByTestId("team-edit").click();
     await page.getByTestId("team-accounts").fill("fx-acc-yt bad id!");
-    await expect(page.getByTestId("team-errors")).toContainText("not an account id");
+    await expect(page.getByTestId("team-errors")).toContainText('"id!" is not the ID of an account');
     await page.getByTestId("team-accounts").fill("fx-acc-yt");
     await page.getByTestId("team-save").click();
     await expect(page.getByTestId("team-action-done")).toContainText("saved");

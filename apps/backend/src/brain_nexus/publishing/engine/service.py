@@ -313,7 +313,10 @@ class PublishingEngine:
                 raise EngineError(422, "VALIDATION_FAILED", "approval_id is a UUID") from None
         with self.db.scoped(tenant, brand) as conn:
             if (unknown := destinations.unregistered(conn, tenant, brand, destinations.links(content), acct["property_id"])):
-                raise EngineError(409, destinations.NOT_REGISTERED, destinations.sentence(unknown), {"links": unknown})
+                raise EngineError(409, destinations.NOT_REGISTERED, destinations.sentence(
+                    unknown, destinations.replacement(conn, tenant, brand, unknown, acct["property_id"])), {"links": unknown})
+            if (bad := destinations.misplaced(conn, tenant, brand, platform, destinations.links(content), destinations.language_of(conn, tenant, aid))):
+                raise EngineError(409, destinations.WRONG_PLACE, bad)
             if destinations.no_links(conn, tenant, brand, platform, destinations.links(content)):
                 raise EngineError(409, destinations.NO_LINKS, destinations.NO_LINKS_TEXT)
             if (bad := self._material(conn, {"tenant_id": tenant, "brand_id": brand, "platform": platform, "approval_id": aid,
@@ -592,7 +595,8 @@ class PublishingEngine:
             if job["state"] not in EXECUTABLE:
                 raise EngineError(409, "CONCURRENT_UPDATE", "publication job changed; reload")
             if blocked is None:
-                blocked = day_limit.not_now(conn, self._request(dp, job, gate_key))  # said here without using up an attempt; the gate decides
+                ask = self._request(dp, job, gate_key)
+                blocked = day_limit.unknown(conn, ask) or day_limit.not_now(conn, ask)  # said here without using up an attempt; the gate decides
             if blocked:
                 out = self._set(conn, job, p.actor_id, "HELD", blocked, "held")
                 return job_view({k: v for k, v in out.items() if k != "tenant_id"})
@@ -617,7 +621,8 @@ class PublishingEngine:
         elif outcome.decision is not Decision.ALLOW:
             # HOLD (regulated GO missing), a kill switch and an owner OFF (Mission 41 lane H) are re-evaluable; every
             # other gate DENY closes the job
-            state = ("HELD" if outcome.decision is Decision.HOLD or outcome.reason in ("KILL_SWITCH", OWNER_TOGGLE_OFF, destinations.NOT_REGISTERED)
+            state = ("HELD" if outcome.decision is Decision.HOLD or outcome.reason in ("KILL_SWITCH", OWNER_TOGGLE_OFF, destinations.NOT_REGISTERED,
+                                                                                     destinations.WRONG_PLACE)
                      else "DENIED")
             code, event = outcome.reason, "gate_" + outcome.decision.value.lower()
         elif outcome.duplicate or res is None:
