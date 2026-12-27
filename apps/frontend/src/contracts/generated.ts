@@ -7357,6 +7357,32 @@ export interface InheritedDecision {
   "rollback_tested"?: boolean | null;
 }
 
+export interface InheritedDecisionItem {
+  /** null: not decided here */
+  "decided_at": string | null;
+  "decision": OwnerDecisionRecord | null;
+  "earlier": OwnerDecisionRecord[];
+  /** its number in the specification, whose text is not part of this software */
+  "item_id": string;
+  "item_sha256": string;
+  "named_at": string | null;
+  /** null: nobody is named */
+  "owner_name": string | null;
+  "recordable": boolean;
+  /** the role the specification makes answerable for the closing of these decisions */
+  "role": string;
+  "set": "inherited" | "founder" | "team";
+  /** fixed: the specification itself settled it */
+  "state": "open" | "decided" | "fixed";
+}
+
+export interface InheritedDecisionList {
+  "items": InheritedDecisionItem[];
+  "not_named": number;
+  "open": number;
+  "total": number;
+}
+
 export interface InsightDecisionIn {
   "brand_id": string;
   "decision"?: "set_aside" | "taken_up_again";
@@ -13939,6 +13965,7 @@ export interface ProviderErrorList {
 
 export interface ProviderHealth {
   "models": ServedModel[];
+  "plans": ProviderPlan[];
   "runway": ProviderRunway[];
 }
 
@@ -14018,6 +14045,51 @@ export interface ProviderOptionsOut {
 export interface ProviderOptionsUpdate {
   "choice": ProviderOptionsChoice;
   "expected_version": number;
+}
+
+export interface ProviderPlan {
+  "history": ProviderPlanRecord[];
+  "orders_wait": boolean;
+  "plan": string | null;
+  "provider_id": string;
+  /** the plan a test refers to */
+  "record_id": string | null;
+  /** changed: nobody tested the right yet */
+  "state": "not_recorded" | "recorded" | "changed" | "tested" | "refused";
+}
+
+export interface ProviderPlanIn {
+  /** true: the same plan, but its conditions changed */
+  "other_conditions"?: boolean;
+  "person_name": string;
+  /** as the account names it */
+  "plan": string;
+  "proof": string;
+  "provider_id": string;
+}
+
+export interface ProviderPlanRecord {
+  "changed": boolean;
+  "commercial_use": boolean | null;
+  "kind": "plan" | "test";
+  "orders_included": boolean | null;
+  "person_name": string | null;
+  "plan": string | null;
+  "proof": string;
+  "record_id": string;
+  "recorded_at": string;
+  "recorded_by": string;
+  "source": "person" | "provider";
+}
+
+export interface ProviderPlanTestIn {
+  /** the plan allows commercial use of the results */
+  "commercial_use": boolean;
+  /** the plan includes the models and functions we order */
+  "orders_included": boolean;
+  "person_name": string;
+  "proof": string;
+  "record_id": string;
 }
 
 export interface ProviderRight {

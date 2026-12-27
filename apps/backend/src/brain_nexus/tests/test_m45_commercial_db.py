@@ -803,7 +803,7 @@ def test_a_real_order_is_costed_and_a_later_rate_never_changes_it(db, settings, 
         assert any(a["invoice_id"] == body["invoice_id"] for a in adj)
     cmp = costs.compare(BOSS, start=today - timedelta(days=1), end=today)
     row = next(e for w in cmp["items"] for e in w["engines"] if e["engine"] == "openai: test-model")
-    assert row["succeeded"] >= 2 and row["few"] and row["usd_micro_per_success"] is not None
+    assert row["succeeded"] >= 2 and row["few"] is (row["succeeded"] < 10) and row["usd_micro_per_success"] is not None
 
 
 def test_orders_from_before_get_their_lines_too(db, settings, admin_engine):
