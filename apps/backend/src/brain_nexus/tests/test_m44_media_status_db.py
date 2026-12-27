@@ -152,7 +152,7 @@ def real_words(engine, run):
 def clear_rights(env, who, brand, shas):
     """A person who did not make the files decides about their rights, over the same route as the page."""
     for sha in shas:
-        call(env, who, f"media/assets/{sha}/rights", 200, "post", {
+        call(env, who, f"creative/assets/{sha}/rights", 200, "post", {
             "brand_id": brand, "decision": "CLEARED", "uses": ["whatsapp"], "evidence_ref": "vault:rights/m44s", "licensor": "the client",
             "reason": "own picture"})
 
