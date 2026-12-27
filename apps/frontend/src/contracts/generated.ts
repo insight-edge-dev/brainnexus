@@ -601,6 +601,7 @@ export interface ApprovalItem {
   "approver_kind": string | null;
   "asset_hash": string | null;
   "brand_id": string | null;
+  "brand_name"?: string | null;
   "content_version"?: number | null;
   "decision": "PENDING" | "GO" | "REJECTED" | "REVOKED";
   "display_title"?: string | null;
@@ -609,6 +610,7 @@ export interface ApprovalItem {
   "kind": "content" | "regulated" | "signal";
   "note": string | null;
   "property_id": string | null;
+  "property_name"?: string | null;
   "regulated": boolean;
   "requested_at": UtcTimestamp;
   "revoked_reason"?: string | null;
@@ -996,6 +998,8 @@ export interface B6FStepSummary {
   "capability_id": string;
   /** what the server read from the records and found good (W31 and W32 from_records) */
   "checks"?: string[];
+  /** W33 from_records: every engine that was compared, and why it is not put forward */
+  "compared"?: string[];
   "findings"?: string[];
   "holds"?: string[];
   "status": string;
@@ -3423,6 +3427,7 @@ export interface ContentActions {
   "cancel_schedule"?: ContentScheduleAction | null;
   "content_version": number | null;
   "expected_version": number;
+  "needs_purpose"?: boolean;
   "regenerate": ContentActionState;
   "reject": ContentActionState;
   "request_revision": ContentActionState;
@@ -3918,6 +3923,7 @@ export interface ContentQuality {
 export interface ContentRegenerateIn {
   "expected_version": number;
   "feedback"?: string | null;
+  "other_purpose"?: string | null;
   "paid"?: ContentPaidVersion | null;
 }
 
@@ -5763,6 +5769,8 @@ export interface DestinationIn {
 }
 
 export interface DestinationOut {
+  /** what an approval of this address holds for, in words */
+  "covers": string;
   "decided_at": string | null;
   "decided_by": string | null;
   "destination_id": string;
@@ -6057,6 +6065,8 @@ export interface EngineChange {
   /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
   "setting": "narration" | "speech_model" | "pictures" | "broll";
+  /** only for the change that is in force */
+  "since"?: SinceChange | null;
   "taken_back"?: TakenBack | null;
   "to_value": string;
   "why": string;
@@ -6066,6 +6076,12 @@ export interface EngineCheck {
   "check": "engine" | "right" | "account" | "price" | "money" | "words";
   "detail": string;
   "ok": boolean;
+}
+
+export interface EngineComparison {
+  "comparison_id": string;
+  "state": "ready" | "not_open" | "fewer_approved" | "not_cheaper" | "not_measured" | "not_enough_runs" | "nothing_to_compare" | "tried_and_worse" | "worse_since_the_change";
+  "text": string;
 }
 
 export interface EngineLine {
@@ -6105,8 +6121,11 @@ export interface EngineOption {
   /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
   "setting": "narration" | "speech_model" | "pictures" | "broll";
-  "state": "ready" | "not_open" | "fewer_approved";
+  "state": "ready" | "not_open" | "fewer_approved" | "tried_and_worse";
   "to_value": string;
+  "usual_after_ms": number | null;
+  /** the usual time from the order to the file */
+  "usual_before_ms": number | null;
 }
 
 export interface EngineReport {
@@ -7018,6 +7037,12 @@ export interface FxRate {
   "source_ref": string | null;
 }
 
+export interface Gate {
+  "name": "evidence" | "current" | "wording" | "rights" | "repeat" | "rules";
+  "outcome": "passed" | "open" | "failed";
+  "why": string;
+}
+
 export interface GateChecklistIn {
   "checklist": string[];
   "evidence"?: EvidenceRef[];
@@ -7721,9 +7746,9 @@ export interface HoldOut {
 }
 
 export interface IdpReadiness {
-  "checks": ReadinessCheck[];
-  "env": string;
-  "missing": string[];
+  "checks"?: ReadinessCheck[] | null;
+  "env"?: string | null;
+  "missing"?: string[] | null;
   "status": string;
 }
 
@@ -10787,6 +10812,7 @@ export interface MonitoringRunCreate {
   "actions"?: CockpitActionIn[];
   "brand_id"?: string | null;
   "candidates"?: OptimizationCandidate[];
+  "compared"?: EngineComparison[];
   "decision_actions"?: string[];
   /** Mission 45: the server reads everything below from the stored records of the brand; send none of it then */
   "from_records"?: boolean;
@@ -11272,8 +11298,12 @@ export interface OperationReport {
 export interface Opportunity {
   "competitors": string[];
   "components": OpportunityComponents;
+  "confidence": number;
+  "decision": "act" | "prepare" | "observe";
+  "engine": string;
   "evidence_item_ids": string[];
   "external_count": number;
+  "gates": Gate[];
   "label": string;
   "latest_published_at": UtcTimestamp;
   "own_count": number | null;
@@ -14075,6 +14105,7 @@ export interface ProductionRunCreate {
   "narration_language"?: "en" | "hi" | null;
   "narration_voice_id"?: string | null;
   "on_no_topic"?: "hold" | "use_requested";
+  "other_purpose"?: string | null;
   "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
   "planned_date"?: string | null;
   "property_id"?: string | null;
@@ -18514,6 +18545,14 @@ export interface SignupState {
   "state": "waiting" | "approved" | "refused";
 }
 
+export interface SinceChange {
+  "approved_before_pct": number | null;
+  "approved_pct": number | null;
+  "reviewed": number;
+  "reviewed_before": number;
+  "state": "not_enough_runs" | "as_good" | "fewer_approved";
+}
+
 export interface SlideLayout {
   "background": string;
   "elements": LayoutElement[];
@@ -19988,6 +20027,28 @@ export interface StudioVoiceFacts {
   "verified_languages": (Record<string, string>)[];
 }
 
+export interface SubjectEngine {
+  "family": "demand" | "audience" | "compounding" | "conversion";
+  "found": number;
+  "key": string;
+  "looks_at": string;
+  "name": string;
+  "source": string | null;
+}
+
+export interface SubjectFound {
+  "confidence": number;
+  "decision": "act" | "prepare" | "observe";
+  "engine": string;
+  "engine_name": string;
+  "expires_at": string | null;
+  "found_by": "plan" | "observation" | "market";
+  "gates": Gate[];
+  "practice": boolean;
+  "run_id": string | null;
+  "topic": string;
+}
+
 export interface SubjectGuide {
   "entry": LibraryEntry;
   "in_force"?: GuideVersion | null;
@@ -20020,6 +20081,12 @@ export interface SubjectSeason {
 export interface SubjectSeasonList {
   "brand_id": string;
   "items": SubjectSeason[];
+}
+
+export interface SubjectsFound {
+  "brand_id": string;
+  "engines": SubjectEngine[];
+  "items": SubjectFound[];
 }
 
 export interface SubmitBody {

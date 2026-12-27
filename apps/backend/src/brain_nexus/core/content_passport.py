@@ -35,7 +35,7 @@ CHECKS = {"facts": "Facts", "words": "Words and quality", "picture": "Picture an
           "platform": "Fits the platform", "rules": "Rules and rights", "delivery": "Ready to hand over"}
 ABSENT = hashlib.sha256(b"null").hexdigest()
 CHANGED = "PASSPORT_CHANGED"
-ENDED, TAKEN_BACK = "NEWS_RAN_OUT", "NEWS_TAKEN_BACK"
+ENDED = "NEWS_RAN_OUT"
 LISTEN = "Listen to it from start to end: are names, figures and special terms said clearly and correctly? If not, ask for a new version."
 # these findings of the render only repeat what the rights decisions say today, and those are asked live
 RIGHTS_FINDINGS = ("R-MANIFEST", "R-ARTWORK")
@@ -277,9 +277,9 @@ def of_run(conn: Connection, tenant: str, row: dict[str, Any], *, bound: dict[st
                   link["label"] if link["to"] else "The last sentence of the piece" if closing else "None",
                   to=link["to"], link=link["link"], line=line, by_hand=by_hand, closing=closing),
         component("destination", dest, f"{platform.capitalize()}, {fmt}", **dest)]
-    back = signal_piece.taken_back(conn, tenant, brand, _obj(row["objective"]))
+    code, why = signal_piece.unapproved(conn, tenant, brand, _obj(row["objective"])) or (ENDED, signal_piece.ended(_obj(row["objective"])))
     live = Live(cid, platform, fmt, brand, row["property_id"], str(row["execution_id"]), parts, offers=offers,
-                ended=back or signal_piece.ended(_obj(row["objective"])), ended_code=TAKEN_BACK if back else ENDED)
+                ended=why, ended_code=code)
     live.checks = _checks(conn, tenant, run, live, w, rights, regulated)
     return live
 
@@ -576,4 +576,4 @@ def stopped(conn: Connection, row: dict[str, Any], regulated: frozenset[str] = f
 
 __all__ = ["ABSENT", "CHANGED", "CHECKS", "ENDED", "LABELS", "Live", "before_decision", "bound", "brand_claim", "check", "component",
            "content_id_of", "differences", "digest", "history", "judged", "latest", "of_approval", "of_run", "piece_key", "record", "run_of_approval",
-           "run_of_id", "seal", "stopped", "TAKEN_BACK"]
+           "run_of_id", "seal", "stopped"]

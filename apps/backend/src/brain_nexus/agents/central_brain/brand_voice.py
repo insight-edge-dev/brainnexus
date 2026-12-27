@@ -226,6 +226,13 @@ def _approved(db: Any, tenant: str, brand: str) -> tuple[str, list[dict[str, str
             [{"source": LEARNED, "text": g["text"][:160], "why": NOT_BRAND} for g in got.get("against_brand") or [] if g["ref"] not in other])
 
 
+def _channel_profile(conn: Any, tenant: str, account_id: str) -> dict[str, Any] | None:
+    """What the channel promises, how often it posts and its series: only from the version a second person approved."""
+    r = conn.execute(text("SELECT version, promise, rhythm, series FROM channel_profiles WHERE tenant_id = :t AND account_id = :a AND state = 'approved'"),
+                     {"t": tenant, "a": account_id}).mappings().first()
+    return dict(r) if r else None
+
+
 def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str | None = None, language: str | None = None,
          property_id: str | None = None) -> dict[str, Any] | None:
     """Everything the client said that concerns a piece for ``platform``; None when nothing was said. ``language`` and the regions
@@ -244,13 +251,14 @@ def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str
             "SELECT account_id, display_name, target_audience, instructions FROM social_accounts WHERE tenant_id = :t AND"
             " brand_id = :b AND platform = :p AND status <> 'archived' ORDER BY account_id"),
             {"t": tenant, "b": brand, "p": platform}).mappings()]
+        named = (run.get("studio") or {}).get("account_id")
+        acc = next((a for a in accounts if a["account_id"] == named), None) if named else accounts[0] if len(accounts) == 1 else None
+        channel = _channel_profile(conn, tenant, acc["account_id"]) if acc else None
     from brain_nexus.memory import subject_guides
 
     guide = subject_guides.for_voice(subject_guides.in_force(db, tenant, brand))
     own, client = (r[0] or {}, r[1] or {}) if r else ({}, {})
     studio = run.get("studio") or {}
-    named = studio.get("account_id")
-    acc = next((a for a in accounts if a["account_id"] == named), None) if named else accounts[0] if len(accounts) == 1 else None
     stated = {"tone": (page.get("tone"), PAGE) if page.get("tone") else (own.get("tone"), "brand settings"),
               "brand_voice": (own.get("brand_voice") or client.get("brand_voice"),
                               "brand settings" if own.get("brand_voice") else "client settings"),
@@ -284,16 +292,26 @@ def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str
     left += no + ([{"source": "language guide", "text": "", "why": no_local}] if no_local else [])
     if ok and local:
         settings["guide"], sources["guide"] = " ".join(x["text"] for x in ok), "brand settings"
+    refs = []
+    if channel is not None:  # approved by a second person; it may name publishing and rhythm, which a wish may not
+        for k in ("promise", "rhythm", "series"):
+            said_there = ", ".join(channel["series"]) if k == "series" else channel[k]
+            ok, no = screen("channel profile", said_there, controls=False) if said_there else ([], [])
+            left += no
+            if ok:
+                settings[k], sources[k] = " ".join(x["text"] for x in ok), f"approved channel profile, version {channel['version']}"
+                refs = [f"channel-profile:{acc['account_id']}:v{channel['version']}"]
     if not (settings or wishes or left):
         return None
     value = {"settings": settings, "sources": sources, "wishes": wishes[:MAX_WISHES], "not_followed": left[:MAX_WISHES],
              "account_id": acc["account_id"] if acc else None,
-             "voice": _with_words(voice_of(settings, wishes[:MAX_WISHES]), words).model_dump(mode="json")}
+             "voice": _with_words(voice_of(settings, wishes[:MAX_WISHES]), words).model_dump(mode="json"), **({"refs": refs} if refs else {})}
     return {**value, "sha256": hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()}
 
 
 # ---- into the context and the steps ------------------------------------------------------------------------------------
-LABELS = {"tone": "Tone", "brand_voice": "Voice", "audience": "Written for", "words": "Words of the brand", "guide": "Language guide"}
+LABELS = {"tone": "Tone", "brand_voice": "Voice", "audience": "Written for", "words": "Words of the brand", "guide": "Language guide",
+          "promise": "What people get from this channel", "rhythm": "How often this channel posts", "series": "Series of this channel"}
 
 
 def into_context(items: list[Any], value: dict[str, Any] | None, language: str | None) -> list[Any]:
@@ -313,7 +331,7 @@ def into_context(items: list[Any], value: dict[str, Any] | None, language: str |
             i = i.model_copy(update={"status": ContextStatus.AVAILABLE, "value": vals, "source": f"{i.source}+db:brands.settings",
                                      "ref_ids": tuple(v["item_id"] for v in vals)})
         out.append(i)
-    return [*out, ContextItem(key=KEY, status=ContextStatus.AVAILABLE, value=value, trust=Trust.UNTRUSTED,
+    return [*out, ContextItem(key=KEY, status=ContextStatus.AVAILABLE, value=value, trust=Trust.UNTRUSTED, ref_ids=tuple(value.get("refs") or ()),
                               source="db:brands.settings+social_accounts+request:content wishes (untrusted)")]
 
 

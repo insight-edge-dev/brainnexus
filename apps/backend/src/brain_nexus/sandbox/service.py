@@ -472,6 +472,9 @@ class SandboxService:
                 " expires_at, created_at, approver_kind, decision_note, revoked_reason, content_version FROM approvals"
                 " ORDER BY created_at, approval_id"
             )).mappings().all()
+            brands = {b["brand_id"]: b["name"] for b in self._brands_in_scope(conn, p)}
+            pages = dict(conn.execute(text("SELECT property_id, name FROM properties WHERE tenant_id=:t"),
+                                      {"t": p.scope.tenant_id}).tuples().all())
             for r in rows:
                 if p.scope.brand_id is not None and r["brand_id"] != p.scope.brand_id:
                     continue
@@ -479,6 +482,7 @@ class SandboxService:
                     continue
                 item = self._approval_row_to_item(conn, dict(r))
                 item["viewer_is_author"] = is_self_decision(r["author_id"], p.actor_id)  # Batch 4 lane A
+                item["brand_name"], item["property_name"] = brands.get(r["brand_id"]), pages.get(r["property_id"])
                 out.append(item)
             approval_subjects.groups(conn, p.scope.tenant_id, out)  # Mission 44: what each one is about
             ends = urgent.until(conn, p.scope.tenant_id, [i["approval_id"] for i in out if i["decision"] == "PENDING"])
@@ -517,7 +521,7 @@ class SandboxService:
         if not p.roles & AD.DECIDER_ROLES:  # Mission 39 lane H: sandbox_approver or financial_reviewer
             raise SandboxError(403, "FORBIDDEN", "only an approver or a financial reviewer can decide this")
         try:
-            out = self._decide_approval(p, approval_id, body)
+            out = self._decide_approval(p, approval_id, body, correlation_id)
         except _SelfDecisionRefused as e:
             self._audit_decision_refused(p, e.row, SELF_APPROVAL, body, correlation_id)
             raise SandboxError(409, SELF_APPROVAL, SELF_APPROVAL_MESSAGE) from None
@@ -532,7 +536,8 @@ class SandboxService:
             piece_control.after_decision(self.db, self.settings, p.scope.tenant_id, out["approval_id"])  # Mission 45
         return out
 
-    def _decide_approval(self, p: Principal, approval_id: str, body: ApprovalDecisionRequest) -> dict[str, Any]:
+    def _decide_approval(self, p: Principal, approval_id: str, body: ApprovalDecisionRequest,
+                         correlation_id: str | None = None) -> dict[str, Any]:
         with self.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
             row = conn.execute(text(
                 "SELECT approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id,"
@@ -611,6 +616,7 @@ class SandboxService:
                 from brain_nexus.agents.central_brain import prompt_trials
 
                 prompt_trials.after_decision(conn, self.settings, self.brain.registry, row["tenant_id"], row["brand_id"], row["approval_id"])
+                self._audit_decided(conn, p, dict(row), decision, body.for_publication, correlation_id)
         signoffs = out.state.view()
         if decision == "PENDING":  # a sign-off was recorded; more independent approval is required
             return {"approval_id": str(row["approval_id"]), "decision": "PENDING", "approver_id": p.actor_id,
@@ -631,6 +637,20 @@ class SandboxService:
             "receipt": receipt, "synthetic": True,
             "capacity": out.capacity, "signoff_id": out.signoff_id, "signoffs": signoffs,  # Mission 39 lane H
         }
+
+    def _audit_decided(self, conn: Any, p: Principal, row: dict[str, Any], decision: str, for_publication: bool,
+                       correlation_id: str | None) -> None:
+        """Mission 45: a decision that counts stands in the audit chain under the name of the person who took it, in the same
+        transaction; the entry leads to the piece where the approval belongs to one."""
+        aid = str(row["approval_id"])
+        ref = approval_subjects.content_ids(conn, row["tenant_id"], [aid]).get(aid) or f"approval:{aid}"
+        env = audit.audit_envelope(
+            tenant_id=row["tenant_id"], brand_id=row["brand_id"], property_id=row["property_id"],
+            actor_id=p.actor_id, event_type="approval.decided", task_id=aid, correlation_id=correlation_id or f"approval-decision:{aid}",
+            idempotency_key=f"approval-decided:{aid}", payload_ref=ref, status=EventStatus.accepted)
+        audit.append(conn, self.settings.audit_hmac_key, self.settings.audit_key_id, env, {
+            "approval_id": aid, "decision": decision, "subject_ref": row["subject_ref"], "author_id": row["author_id"],
+            "asset_sha256": row["asset_sha256"], "for_publication": for_publication, "synthetic": bool(row["synthetic"])})
 
     def _audit_decision_refused(self, p: Principal, row: dict[str, Any], error_code: str,
                                 body: ApprovalDecisionRequest, correlation_id: str | None) -> None:
