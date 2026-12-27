@@ -1885,6 +1885,8 @@ export interface ChannelConfigItem {
   "min_gap_minutes": number;
   "platform": string;
   "posts_per_week": number;
+  "quiet_from": string | null;
+  "quiet_to": string | null;
   "slots": string[];
   "source": "configured" | "sandbox_default";
   "timezone": string;
@@ -1899,6 +1901,10 @@ export interface ChannelConfigList {
 export interface ChannelConfigUpdate {
   "min_gap_minutes"?: number;
   "posts_per_week": number;
+  /** on the clock of the channel; nothing is posted from here */
+  "quiet_from"?: string | null;
+  /** until here; may be on the next day */
+  "quiet_to"?: string | null;
   "slots": string[];
   "timezone": string;
 }
@@ -3714,25 +3720,29 @@ export interface ConversionAck {
   "counted": boolean;
   "duplicate": boolean;
   "event_id": string;
-  "kind": "click" | "conversion" | "reversal";
+  "kind": "click" | "qualified" | "conversion" | "reversal";
+  "origin": "known" | "unknown";
   "practice": boolean;
 }
 
 export interface ConversionEventBody {
   "brand_id"?: string | null;
+  /** a qualified visit names the definition in force */
+  "definition"?: string | null;
   "evidence_ref": string;
-  "journey": string;
-  "kind": "click" | "conversion" | "reversal";
+  /** empty: a result of which nobody knows the piece */
+  "journey"?: string | null;
+  "kind": "click" | "qualified" | "conversion" | "reversal";
   "occurred_at": UtcTimestamp;
   "reverses"?: string | null;
-  "visit": string;
+  "visit"?: string | null;
 }
 
 export interface ConversionEventRow {
   "event_id": string;
   "evidence_ref": string | null;
   "journey": string;
-  "kind": "click" | "conversion" | "reversal";
+  "kind": "click" | "qualified" | "conversion" | "reversal";
   "occurred_at": string;
   "practice": boolean;
   "recorded_via": "callback" | "person";
@@ -3757,12 +3767,14 @@ export interface ConversionJourney {
   "piece": string;
   "platform": string;
   "practice": boolean;
+  "qualified": QualifiedVisits[];
   "source": string | null;
   "stopped": string | null;
 }
 
 export interface ConversionReport {
   "brand_id": string;
+  "definitions": VisitDefinition[];
   "end": string;
   "events": ConversionEventRow[];
   "forecast": null;
@@ -3771,6 +3783,7 @@ export interface ConversionReport {
   "sources": ConversionSource[];
   "start": string;
   "totals": ConversionFigures[];
+  "unknown": UnknownResults;
 }
 
 export interface ConversionSource {
@@ -12192,6 +12205,7 @@ export interface PropertyList {
 
 export interface PropertyMay {
   "activate": boolean;
+  "confirm_switches": boolean;
   "decide_destination": boolean;
   "edit": boolean;
   "propose_destination": boolean;
@@ -12225,6 +12239,7 @@ export interface PropertyOut {
   "routes": PropertyRoute[];
   "slug": string;
   "status": "draft" | "requested" | "active" | "paused" | "archived";
+  "switch_request": SwitchRequest | null;
   "switches": Record<string, boolean>;
   "updated_at": string;
   "updated_by": string | null;
@@ -12443,6 +12458,7 @@ export interface ProviderErrorList {
 }
 
 export interface ProviderHealth {
+  "models": ServedModel[];
   "runway": ProviderRunway[];
 }
 
@@ -12827,6 +12843,12 @@ export interface PurposeRouteOut {
   "status": "OWNER_VERIFIED" | "PENDING_OWNER" | "NOT_CONFIGURED";
   "verified_at": string | null;
   "warnings": string[];
+}
+
+export interface QualifiedVisits {
+  "definition": string;
+  "how": "reported" | "by_hand" | "practice";
+  "visits": number;
 }
 
 export interface QualityCheck {
@@ -13322,6 +13344,29 @@ export interface ReferencesOut {
   "vocabulary": Record<string, string[]>;
 }
 
+export interface RefusedRequest {
+  "actor_id": string;
+  /** empty: the request named no client that exists */
+  "aimed_client": string;
+  "code": string;
+  "first_at": string;
+  "last_at": string;
+  "most_in_a_quarter": number;
+  /** the client this person belongs to */
+  "person_tenant": string;
+  "refused": number;
+  /** the pattern of the address, without any id */
+  "route": string;
+  /** outside: data of others; power: a right this person does not have */
+  "sort": "outside" | "power";
+}
+
+export interface RefusedRequestList {
+  "hours": number;
+  "items": RefusedRequest[];
+  "warn_from": number;
+}
+
 export interface RegistryEntryCreate {
   "action"?: "RECORD" | "REVOKE";
   "brand_id"?: string | null;
@@ -13345,7 +13390,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;
@@ -14817,6 +14862,17 @@ export interface SeoDiagnosticsRunCreate {
   "reference_candidates"?: ReferenceCandidate[];
   "search_console_rows"?: GscRow[];
   "variant"?: "cannibalization" | "sitemap" | "structured_data" | "page_experience" | "image_seo" | "video_seo" | "content_freshness" | "followup_metric_definitions" | null;
+}
+
+export interface ServedModel {
+  "at": string;
+  "ordered": string;
+  "provider_id": string;
+  "request_id": string;
+  /** null: the answer names no model */
+  "served": string | null;
+  "state": "ok" | "warning" | "critical" | "unknown";
+  "tenant_id": string;
 }
 
 export interface ServerRequest {
@@ -16759,6 +16815,19 @@ export interface SweepOut {
   "synthetic"?: boolean;
 }
 
+export interface SwitchDecisionIn {
+  "decision": "confirm" | "return";
+  "expected_version": number;
+  "reason": string;
+}
+
+export interface SwitchRequest {
+  "asked_at": string;
+  "asked_by": string;
+  "functions": ("research" | "content" | "publishing" | "analytics" | "seo" | "website" | "cta")[];
+  "reason": string;
+}
+
 export interface SwitchesIn {
   "expected_version": number;
   "reason": string;
@@ -17466,6 +17535,23 @@ export interface UniversePart {
   "waiting": number;
 }
 
+export interface UnknownResult {
+  "evidence_ref": string | null;
+  "occurred_at": string;
+  "recorded_via": "callback" | "person";
+  "reported_as": string | null;
+  "result_id": string;
+  "source": string;
+  "taken_back": boolean;
+}
+
+export interface UnknownResults {
+  "by_hand": number;
+  "items": UnknownResult[];
+  "reported": number;
+  "taken_back": number;
+}
+
 export interface UploadedAssetResponse {
   "brand_id": string;
   "byte_size": number;
@@ -17790,6 +17876,14 @@ export interface VideoRef {
   "upload_date"?: string | null;
   "video_id": string;
   "visible_on_page"?: boolean | null;
+}
+
+export interface VisitDefinition {
+  "definition": string;
+  "in_force": boolean;
+  "label": string;
+  "meaning": string;
+  "recorded_at": string;
 }
 
 export interface VoiceChoice {
