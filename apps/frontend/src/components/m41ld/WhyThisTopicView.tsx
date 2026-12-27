@@ -35,6 +35,12 @@ function Header() {
   );
 }
 
+/** What the piece is about, in its own words; never a code. */
+function subjectOf(r: BrainExecutionList["items"][number]): string {
+  const say = (o: Record<string, unknown> | null, k: string) => (o && typeof o[k] === "string" ? (o[k] as string).trim() : "");
+  return say(r.intent, "topic") || say(r.objective, "topic") || say(r.objective, "title") || say(r.objective, "objective").slice(0, 120) || "Subject not recorded";
+}
+
 function initialExecution(): string {
   if (typeof window === "undefined") return "";
   const v = new URLSearchParams(window.location.search).get("execution_id") ?? "";
@@ -75,18 +81,18 @@ function Connected({ mode }: { mode: ApiMode }) {
               <div className="grid grid-main section" style={{ alignItems: "start" }}>
                 <section className="card" aria-labelledby={`${id}-h`}>
                   <div className="card-head">
-                    <h2 id={`${id}-h`}>Executions of this brand</h2>
+                    <h2 id={`${id}-h`}>Pieces and tasks of this brand</h2>
                   </div>
                   <div className="card-body stack">
                     {runs.state.status === "error" && runs.state.error ? (
                       <p className="small muted" data-testid="why-runs-error">
-                        The execution list is not available to this principal ({runs.state.error.error_code}). Enter an execution id instead.
+                        The list could not be read, or your role may not see it. You can still open one piece by its number.
                       </p>
                     ) : !runs.state.data ? (
-                      <p className="small muted">Loading recent executions…</p>
+                      <p className="small muted">Loading the latest pieces…</p>
                     ) : recent.length === 0 ? (
                       <p className="small muted" data-testid="why-runs-empty">
-                        No recent execution of this brand.
+                        Nothing was made for this brand yet.
                       </p>
                     ) : (
                       <ul className="list" data-testid="why-runs">
@@ -94,7 +100,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                           <li key={r.execution_id} className="list-row" style={{ padding: "0.4rem 0" }}>
                             <button type="button" className="btn btn-ghost btn-sm grow" style={{ justifyContent: "flex-start" }} aria-pressed={chosen === r.execution_id} onClick={() => setChosen(r.execution_id)} data-testid="why-run">
                               <span className="list-title">
-                                {r.spec_workflow_id ?? "workflow not reported"} · {shortId(r.execution_id)}
+                                {subjectOf(r)}
                               </span>
                             </button>
                             <span className="small muted">
@@ -112,7 +118,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                       }}
                     >
                       <label className="small" htmlFor={`${id}-x`}>
-                        Execution id
+                        Number of a piece or task
                       </label>
                       <input id={`${id}-x`} className="input" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="00000000-0000-0000-0000-000000000000" data-testid="why-execution-input" />
                       <button type="submit" className="btn btn-sm" disabled={!UUID_RE.test(typed.trim())} data-testid="why-execution-open">
@@ -125,7 +131,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                   <WhyThisTopicPanel key={`${tenant}|${brand}|${chosen}`} mode={mode} tenantId={tenant} brandId={brand} executionId={chosen} />
                 ) : (
                   <section className="card card-pad">
-                    <EmptyState icon="info" title="Choose an execution" testId="why-choose" />
+                    <EmptyState icon="info" title="Choose a piece to see why it has this subject" testId="why-choose" />
                   </section>
                 )}
               </div>
@@ -211,10 +217,10 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
       <section className="card card-pad" data-testid="why-panel" data-state={e.status === 404 ? "NOT_FOUND" : e.status === 403 ? "FORBIDDEN" : "ERROR"}>
         <p className="small" style={{ margin: 0 }}>
           {e.status === 404
-            ? "This execution is not found in this brand (row-level security shows only the brand's own executions)."
+            ? "This piece was not found in this brand."
             : e.status === 403
-              ? "Not permitted for this principal: only members of the execution's own client and brand see its references."
-              : "The references could not be loaded."}{" "}
+              ? "Your role may not see this. Only people of this client and brand can."
+              : "What was used could not be loaded."}{" "}
           {e.message} (<code>{e.error_code}</code>)
           {e.status !== 403 && e.status !== 404 ? (
             <>
@@ -232,7 +238,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
     return (
       <section className="card card-pad">
         <p className="muted" role="status">
-          <span className="spinner" aria-hidden="true" /> Loading the references…
+          <span className="spinner" aria-hidden="true" /> Loading what was used…
         </p>
       </section>
     );
@@ -245,7 +251,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
             {w.topic ? <>Topic: {w.topic}</> : "Topic not recorded"} <SyntheticMark synthetic={w.synthetic} />
           </h2>
           <p className="small muted">
-            {w.workflow_id ?? "workflow not reported"} · execution <code title={w.execution_id}>{shortId(w.execution_id)}</code> · {humanize(w.status)}
+            {humanize(w.status)} · number <code title={w.execution_id}>{shortId(w.execution_id)}</code>
           </p>
         </div>
       </div>
@@ -265,26 +271,26 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
         {w.client_voice ? <ClientVoice x={w.client_voice} /> : null}
         <ContextPassports mode={mode} tenantId={tenantId} brandId={brandId} executionId={executionId} />
         <div className="grid grid-kpi">
-          <KpiCard icon="layers" label="Assembled as context" value={countText(countOf(w.counts, "context"))} />
-          <KpiCard icon="file" label="Provided to a step" value={countText(countOf(w.counts, "provided"))} />
+          <KpiCard icon="layers" label="Found for this piece" value={countText(countOf(w.counts, "context"))} />
+          <KpiCard icon="file" label="Given to a step" value={countText(countOf(w.counts, "provided"))} />
           <KpiCard icon="check" label="Cited by a step" value={countText(countOf(w.counts, "cited"))} />
         </div>
         {groups.length === 0 ? (
-          <EmptyState icon="search" title="No knowledge reference was recorded for this execution." testId="why-empty">
-            The steps used neither category knowledge nor brand memory; nothing is shown in its place.
+          <EmptyState icon="search" title="No knowledge was used for this piece." testId="why-empty">
+            Neither knowledge of the industry nor the memory of the brand was used.
           </EmptyState>
         ) : (
           groups.map((g) => (
             <div key={g.level} className="stack" data-testid="why-group" data-level={g.level}>
               <h3 className="small" style={{ margin: 0 }}>
-                <LevelBadge level={g.level} /> {g.refs.length} reference(s)
+                <LevelBadge level={g.level} /> {g.refs.length} {g.refs.length === 1 ? "use" : "uses"}
               </h3>
               <div className="table-wrap">
                 <table>
                   <thead>
                     <tr>
                       <th scope="col">Item</th>
-                      <th scope="col">Step</th>
+                      <th scope="col">Used for</th>
                       <th scope="col">Use</th>
                       <th scope="col">Source</th>
                       <th scope="col">Freshness</th>
@@ -297,12 +303,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
                           {referenceTitle(r)} <SyntheticMark synthetic={r.synthetic} />
                           <div className="cell-sub">{r.node_path ?? levelTitle(r.level)}</div>
                         </td>
-                        <td className="small">
-                          {r.step_id}
-                          <div className="cell-sub">
-                            {r.role_id ?? "role not reported"} · {r.capability_id ?? "capability not reported"} · {humanize(r.purpose)}
-                          </div>
-                        </td>
+                        <td className="small" title={r.step_id}>{humanize(r.purpose)}</td>
                         <td className="small">
                           {usageText(r.usage)}
                           <div className="cell-sub">{r.claim_support ? "may support a claim" : "context only"}</div>

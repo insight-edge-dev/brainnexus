@@ -38,7 +38,7 @@ export const JOINED: JoinedPages[] = [
   set("AI Services", "plug", { "/providers": "Services", "/readiness": "Agents", "/platform/readiness": "Connections", "/platform/provider-selection": "Which service is used" }),
   set("Strategy & Trends", "brand", { "/workspace/strategy": "Content strategy", "/workspace/niches": "Subjects of the brand", "/intelligence": "Trends", "/research": "Research", "/articles": "Articles" }),
   set("Knowledge", "globe", { "/intelligence/feed": "Feed", "/intelligence/library": "Library", "/intelligence/sources": "Sources", "/intelligence/guides": "Guides", "/intelligence/competitors": "Competitors", "/intelligence/playground": "Ask" }),
-  set("Memory & Learning", "cpu", { "/intelligence/brain": "Central brain", "/intelligence/knowledge": "What we know", "/intelligence/claims": "Claims", "/intelligence/withdrawn": "Withdrawn", "/intelligence/why": "Why this topic", "/learning": "Learning", "/memory": "Brand memory" }),
+  set("Memory & Learning", "cpu", { "/intelligence/brain": "Central brain", "/intelligence/knowledge": "What we know", "/intelligence/claims": "Claims", "/intelligence/withdrawn": "Withdrawn", "/intelligence/why": "Why this topic", "/intelligence/agents": "What the agents know", "/intelligence/work": "How the work runs", "/learning": "Learning", "/memory": "Brand memory" }),
   set("Creative Tools", "layers", { "/creative/briefs": "Briefs", "/creative/qc": "Quality check", "/quality": "How we judge", "/creative/references": "References", "/creative/ratings": "Rate pieces", "/creative/dna": "Creative DNA", "/think-tank": "Think tank" }),
   set("Rights & Evidence", "shield", { "/policy": "Rules and rights", "/evidence": "Evidence" }),
 ];

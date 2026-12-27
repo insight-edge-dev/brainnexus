@@ -47,7 +47,7 @@ const loadEverything = () => contentApi.list({ limit: 1 });
 function Header({ admin }: { admin: boolean }) {
   return (
     <PageHeader
-      eyebrow={admin ? "Super Admin · every client" : "Client portal"}
+      eyebrow={admin ? "Every client" : "Your content"}
       title="Operations Center"
       subtitle="What waits for a decision, what is stuck, what is scheduled and what is published. Open an item to see its files and its actions."
       actions={

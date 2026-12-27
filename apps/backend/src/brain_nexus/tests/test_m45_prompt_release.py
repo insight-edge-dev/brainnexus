@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import prompt_release as pr
 from brain_nexus.agents.central_brain.intelligence.base import run_brain_task
+from brain_nexus.agents.central_brain.intelligence import claims_tasks  # noqa: F401  (registers its rules)
 from brain_nexus.agents.central_brain.intelligence import script_task as sc
 from brain_nexus.agents.central_brain.model_tasks import TaskBinding
 from brain_nexus.agents.central_brain.prompt_assembly import TASK_INSTRUCTIONS

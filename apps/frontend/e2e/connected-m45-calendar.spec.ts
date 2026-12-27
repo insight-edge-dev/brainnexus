@@ -4,6 +4,7 @@
  * (tests/test_m45_calendar.py).
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { baseFixtures } from "./fixtures/connected-backend";
 import { CTX_EDITOR, CTX_VIEWER, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
 import { standOf } from "../src/lib/calendar-view";
@@ -214,8 +215,11 @@ test("every view fits every width, and works with the keyboard", async ({ page }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${view} at ${width}`).toBeLessThanOrEqual(1);
       if (view === "week" && width >= 1366) // all seven days beside the menu, without scrolling sideways
         expect(await page.locator(".week-grid").evaluate((e) => e.scrollWidth - e.clientWidth), `week at ${width}`).toBeLessThanOrEqual(1);
+      if (width === 390) // the posting frequency: one card per channel, nothing cut off
+        expect(await page.locator(".table-wrap", { has: page.getByTestId("calendar-config") }).evaluate((e) => e.scrollWidth - e.clientWidth), "posting frequency").toBeLessThanOrEqual(1);
       if (SHOTS && [1920, 1366, 768, 390].includes(width)) await page.screenshot({ path: `${SHOTS}/calendar-${view}-${width}.png`, fullPage: true });
     }
+    await usable(page, `calendar, ${view}`);
   }
   await page.getByTestId("calendar-entry").first().focus();
   await page.keyboard.press("Enter");

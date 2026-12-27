@@ -171,6 +171,7 @@ export interface ActivationPhaseIn {
 export interface ActivityEntry {
   "action": string;
   "actor_id": string | null;
+  "actor_name": string | null;
   "at": string;
   "brand_id": string | null;
   "client_name": string;
@@ -182,8 +183,13 @@ export interface ActivityEntry {
 export interface ActivityList {
   "days": number;
   "items": ActivityEntry[];
-  "people": string[];
+  "people": ActivityPerson[];
   "total": number;
+}
+
+export interface ActivityPerson {
+  "actor_id": string;
+  "name": string | null;
 }
 
 export interface AddOn {
@@ -3877,7 +3883,7 @@ export interface CostOut {
 export interface CostReport {
   "adjustments": AdjustmentOut[];
   "end": string;
-  "group": "provider" | "client" | "brand" | "platform" | "role" | "department" | "workflow" | "format" | "piece" | "attempt" | "operation" | "model" | "day" | "part";
+  "group": "provider" | "client" | "brand" | "platform" | "role" | "department" | "workflow" | "format" | "piece" | "attempt" | "operation" | "model" | "day" | "part" | "file";
   "group_count": number;
   "groups": CostGroup[];
   "order_count": number | null;
@@ -4910,6 +4916,8 @@ export interface DerivedView {
   "shorts": DerivedVersion[];
   "translations": DerivedVersion[];
   "why_not": string | null;
+  /** per language: the terms of the brand from its accepted translations */
+  "word_lists": Record<string, DerivedTerm[]>;
 }
 
 export interface DesignAsk {
@@ -9645,6 +9653,8 @@ export interface OrderEnded {
 export interface OrderOut {
   /** the paid account that was used, as a person named it; null: not named */
   "account": string | null;
+  /** the stored file this order made; null: none, or not known */
+  "asset_sha256": string | null;
   "attempt": number | null;
   "brand_id": string | null;
   "brand_name": string | null;
@@ -9704,6 +9714,22 @@ export interface OverviewPerformance {
   "reason": string;
   "reported": boolean;
   "views": number | null;
+}
+
+export interface OwnNameIn {
+  "display_name": string;
+  "expected_version": number;
+}
+
+export interface OwnProfileOut {
+  "actor_id": string;
+  "brands": ProfileBrand[];
+  "client_name": string | null;
+  "display_name": string | null;
+  "every_brand": boolean;
+  "may_rename": boolean;
+  "reason": string | null;
+  "version": number | null;
 }
 
 export interface OwnerDecisionGroup {
@@ -11726,6 +11752,11 @@ export interface ProductionStageModel {
 export interface ProductionStatusCount {
   "count": number;
   "status": string;
+}
+
+export interface ProfileBrand {
+  "brand_id": string;
+  "name": string;
 }
 
 export interface ProfileStatus {

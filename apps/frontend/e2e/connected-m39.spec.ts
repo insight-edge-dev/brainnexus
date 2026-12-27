@@ -625,7 +625,7 @@ test.describe("Super Admin: integration readiness", () => {
     await expect(page.getByTestId("ir-yt-credentials")).toContainText("GOOGLE_CLIENT_SECRET: absent");
     await expect(page.getByTestId("ir-yt-credentials")).toContainText("YOUTUBE_API_KEY: present");
     await expect(page.getByTestId("ir-yt-quota")).toContainText("1,700");
-    await expect(page.getByTestId("ir-workers")).toContainText("not reported poller(s)");
+    await expect(page.getByTestId("ir-workers")).toContainText("General worker: not reported");
     await expect(page.getByTestId("ir-health")).toContainText("HOLD");
     await expect(page.getByTestId("connection-error")).toHaveCount(0);
     expect(log.external).toEqual([]);

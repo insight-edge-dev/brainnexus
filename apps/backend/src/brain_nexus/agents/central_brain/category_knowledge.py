@@ -220,8 +220,9 @@ def install(cls: Any) -> None:
     def _build_inputs(self: Any, plan: Any, step_id: str, ctx: Any, obj: Any, prior: dict[str, dict[str, Any]],
                       execution_id: str = "") -> dict[str, Any]:
         got = None  # Mission 45: what the role of this step may read, read now
-        if plan.workflow_id in REFERENCE_WORKFLOWS and execution_id and ctx.scope.brand_id:
-            ctx, got = role_context.for_step(self.db, self.settings, ctx, next(s.role_id for s in plan.steps if s.step_id == step_id),
+        db = getattr(self, "db", None)  # a step asked without a database keeps the context it was given
+        if db is not None and plan.workflow_id in REFERENCE_WORKFLOWS and execution_id and ctx.scope.brand_id:
+            ctx, got = role_context.for_step(db, self.settings, ctx, next(s.role_id for s in plan.steps if s.step_id == step_id),
                                              obj.intent.topic, obj.keywords)
         if plan.workflow_id in REFERENCE_WORKFLOWS and _ck(ctx):
             # the brand's own knowledge first (memory_items, then the B7-F approved memory chunks, whose later merge

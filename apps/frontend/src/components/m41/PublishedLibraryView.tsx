@@ -28,7 +28,7 @@ const LIMIT = 25;
 function Header({ admin }: { admin: boolean }) {
   return (
     <PageHeader
-      eyebrow={admin ? "Super Admin · every client" : "Client portal"}
+      eyebrow={admin ? "Every client" : "Your content"}
       title="Published Library"
       subtitle="Pieces that a platform has confirmed as published. Planned or private pieces and tests are never listed here."
       actions={

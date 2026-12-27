@@ -115,7 +115,7 @@ export function CreativeBriefsView({ mode, initialBrief = null }: { mode: ApiMod
               }}
             />
             {!brand ? (
-              <EmptyState title="No brand in scope">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
+              <EmptyState title="No brand to show">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
             ) : (
               <>
                 <BatchForm

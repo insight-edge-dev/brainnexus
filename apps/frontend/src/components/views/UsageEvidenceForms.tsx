@@ -144,7 +144,7 @@ export function UsageEvidenceForms({ mode }: { mode: ApiMode }) {
   return (
     <>
       <EvidenceForm
-        title="Record a rate-card version (W29)"
+        title="Record a rate-card version"
         intro="A supplied price for one provider meter. Versions are append-only: a correction is a new version. Without a rate card, cost stays Unknown, never 0."
         testId="w29-rate-form"
         initial={RATE0}
@@ -167,7 +167,7 @@ export function UsageEvidenceForms({ mode }: { mode: ApiMode }) {
         ]}
       />
       <EvidenceForm
-        title="Record an FX rate to INR (W29)"
+        title="Record an FX rate to INR"
         intro="One currency conversion at one time. A missing FX keeps the converted total Unknown; no rate is ever assumed."
         testId="w29-fx-form"
         initial={FX0}
@@ -185,7 +185,7 @@ export function UsageEvidenceForms({ mode }: { mode: ApiMode }) {
         ]}
       />
       <EvidenceForm
-        title="Record a provider invoice line (W29)"
+        title="Record a provider invoice line"
         intro="A line from a provider invoice export, used for reconciliation. Blank quantity or amount stays Unknown. Nothing is paid."
         testId="w29-invoice-form"
         initial={INV0}

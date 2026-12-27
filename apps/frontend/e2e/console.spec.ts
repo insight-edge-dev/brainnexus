@@ -129,7 +129,7 @@ test("dashboard: scope switcher keeps a valid snake_case scope", async ({ page }
   const out = page.getByTestId("scope-output");
   await expect(out).toContainText('"tenant_id":"tenant-synthetic-1"');
   await expect(page.getByLabel("Property")).toBeDisabled();
-  await page.getByLabel("Brand").selectOption("brand-synthetic-a");
+  await page.getByLabel("Brand", { exact: true }).selectOption("brand-synthetic-a");
   await page.getByLabel("Property").selectOption("property-synthetic-a2");
   await expect(out).toContainText('"property_id":"property-synthetic-a2"');
   await expect(out).toContainText("— valid");

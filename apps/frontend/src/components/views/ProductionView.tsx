@@ -293,7 +293,7 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState(0);
   const t = topic.trim();
-  const reason = disabledReason ?? (!brand ? "No brand in scope" : t && (t.length < 3 || t.length > 200) ? "A topic needs 3 to 200 characters" : null);
+  const reason = disabledReason ?? (!brand ? "Choose a brand first" : t && (t.length < 3 || t.length > 200) ? "A topic needs 3 to 200 characters" : null);
   async function start() {
     setBusy(true);
     setError(null);

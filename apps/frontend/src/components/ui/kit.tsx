@@ -5,8 +5,9 @@
  * details beside the page and the one tag for a state. With PageHeader, EmptyState, LoadingState, Notice (primitives),
  * SectionGate (m41/common), Pager and ReasonDialog (m37/common) and surface.tsx a page needs no design of its own.
  */
-import { useEffect, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { Icon } from "./Icon";
+import { useModal } from "../../lib/use-modal";
 
 /** The states a record can be in, told apart everywhere with the same word and tone. */
 const STATES = {
@@ -85,11 +86,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, onOpen, openLabel
 /** Details of one record beside the page. The browser keeps the focus inside; Escape and a click beside it close it. */
 export function Drawer({ title, subtitle, onClose, children, foot, testId = "drawer" }: { title: string; subtitle?: string; onClose: () => void; children: ReactNode; foot?: ReactNode; testId?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    return () => d?.close();
-  }, []);
+  useModal(ref);
   return (
     <dialog ref={ref} className="drawer" aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === ref.current) onClose(); }} data-testid={testId}>
       <div className="drawer-head">
