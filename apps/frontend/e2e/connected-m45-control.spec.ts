@@ -65,6 +65,24 @@ const walk: Handler = (c) => {
   return { body: w.map({ below: LEVELS[deep], level: LEVELS[deep - 1], path: P(deep + 1), state: "person", children: [w.node(next.level, next.id, next.label, "person", { person: 1 })], counts: { ...w.zero, person: 1 }, last_news: w.WT }) };
 };
 
+const BASIS = [
+  { key: "search", label: "Search figures", state: "good", text: "1 source, all with figures that are recent enough.", at: w.WT, link: "/search-figures" },
+  { key: "links", label: "Links and websites", state: "attention", text: "1 link does not work, posts with it wait.", at: w.WT, link: "/platform/guardian/links" },
+  { key: "channels", label: "Connected channels", state: "unknown", text: "No channel is connected.", at: null, link: "/platform/guardian/connections" },
+];
+test("a client's place says what its work stands on, and what is not known does not look good", async ({ page }) => {
+  await open(page, "admin", "/platform?client=fx-client-a", {}, (c) => (c.path === "work/map" ? { body: w.map({ below: "brand", level: "client", path: P(2), basis: BASIS }) } : undefined));
+  const rows = page.getByTestId("map-basis-row");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("Good");
+  await expect(rows.nth(1)).toContainText("Needs a person");
+  await expect(rows.nth(1).getByRole("link")).toHaveAttribute("href", "/platform/guardian/links");
+  await expect(rows.nth(2)).toContainText("Not known");
+  await expect(rows.nth(2)).toContainText("no date");
+  await expect(page.getByTestId("work-map")).not.toContainText(CODES);
+  await fits(page, "map-basis");
+});
+
 test("the platform page leads from all clients down to one piece and its orders, and back up", async ({ page }) => {
   const log = await open(page, "admin", "/platform", {}, walk);
   const map = page.getByTestId("work-map");
@@ -187,7 +205,7 @@ test("a client reads that work is paused, not why, and gets no button", async ({
 
 // ---- one piece by hand --------------------------------------------------------------------------------------------------
 test("a piece is taken over, its words become a new version, and it is handed back for another person's decision", async ({ page }) => {
-  const mine = { active: true, mine: true, holder: "fx-editor", holder_name: "Fixture Editor", since: w.WT, reason: "The title is wrong", fence: 1, actions: { take: { allowed: false, reason: null }, edit: w.yes, reassign: w.yes, hand_back: w.yes } };
+  const mine = { active: true, mine: true, holder: "fx-editor", holder_name: "Fixture Editor", since: w.WT, reason: "The title is wrong", fence: 1, actions: { take: { allowed: false, reason: null }, edit: w.yes, evidence: w.yes, reassign: w.yes, hand_back: w.yes } };
   let now = w.piece();
   let stale = true;
   const at = `work/pieces/${CID}`;
@@ -219,11 +237,44 @@ test("a piece is taken over, its words become a new version, and it is handed ba
 test("while somebody else has the piece nobody is offered to change it", async ({ page }) => {
   const why = "Only the person who has the piece can do this.";
   const no = { allowed: false, reason: why };
-  await open(page, "editor", `/content/${CID}`, { [`work/pieces/${CID}`]: w.piece({ active: true, holder: "fx-second", holder_name: "Fixture Second", since: w.WT, reason: "The picture is wrong", fence: 4, actions: { take: no, edit: no, reassign: no, hand_back: no } }) });
+  await open(page, "editor", `/content/${CID}`, { [`work/pieces/${CID}`]: w.piece({ active: true, holder: "fx-second", holder_name: "Fixture Second", since: w.WT, reason: "The picture is wrong", fence: 4, actions: { take: no, edit: no, evidence: no, reassign: no, hand_back: no } }) });
   await expect(page.getByTestId("piece-holder")).toContainText("Fixture Second has this piece");
   await expect(page.getByTestId("piece-take")).toHaveCount(0);
   await expect(page.getByTestId("piece-edit")).toBeDisabled();
   await expect(page.getByTestId("piece-edit-reason")).toContainText(why);
+});
+
+test("evidence goes to whoever decides, and an order without an outcome lets the piece only be stopped", async ({ page }) => {
+  const at = `work/pieces/${CID}`;
+  const mine = { active: true, mine: true, holder: "fx-editor", holder_name: "Fixture Editor", since: w.WT, reason: "The title is wrong", fence: 1, actions: { take: { allowed: false, reason: null }, edit: w.yes, evidence: w.yes, reassign: w.yes, hand_back: w.yes } };
+  const text = "1 order to an outside service for this piece has no known outcome yet.";
+  const added = { event: "evidence_added", actor: "fx-editor", actor_name: "Fixture Editor", to_actor: null, to_name: null, reason: null, detail: { source: "Yearly report, page 4", url: "https://fixture.test/report" }, fence: 1, at: w.WT };
+  let now = w.piece(mine);
+  const log = await open(page, "editor", `/content/${CID}`, {}, (c) => {
+    if (c.path === at) return { body: now };
+    if (c.path === `${at}/evidence`) return { body: (now = w.piece({ ...mine, events: [added], unclear: { count: 1, since: w.WT, providers: null, text } })) };
+    if (c.path === `${at}/hand-back`) return { body: (now = w.piece()) };
+    return undefined;
+  });
+  await page.getByTestId("piece-evidence").click();
+  const dialog = page.getByTestId("piece-evidence-dialog");
+  const add = dialog.getByRole("button", { name: "Add it" });
+  await dialog.getByTestId("piece-evidence-source").fill("Yearly report, page 4");
+  await dialog.getByTestId("piece-evidence-url").fill("http://fixture.test/report");
+  await expect(add).toBeDisabled();
+  await dialog.getByTestId("piece-evidence-url").fill("https://fixture.test/report");
+  await add.click();
+  await expect(page.getByTestId("piece-unclear")).toContainText(text);
+  expect(posts(log.calls, `${at}/evidence`).map((c) => c.body)).toEqual([{ fence: 1, source: "Yearly report, page 4", url: "https://fixture.test/report", note: null }]);
+  await page.getByTestId("piece-events").locator("summary").click();
+  await expect(page.getByTestId("piece-events").getByRole("link", { name: "Open the source" })).toHaveAttribute("href", "https://fixture.test/report");
+  await page.getByTestId("piece-back").click();
+  const back = page.getByTestId("piece-back-dialog");
+  await expect(back.getByTestId("piece-go-on")).toBeDisabled();
+  await expect(back.getByTestId("piece-back-unclear")).toContainText(text);
+  await back.getByTestId("piece-stop").check();
+  await say(page, "piece-back-dialog", "It is out of date");
+  await expect.poll(() => posts(log.calls, `${at}/hand-back`).map((c) => c.body)).toEqual([{ fence: 1, outcome: "stop", note: "It is out of date" }]);
 });
 
 // ---- a decision ---------------------------------------------------------------------------------------------------------
@@ -232,7 +283,7 @@ test("a decision page shows evidence, options and the exact version; against the
   let state = "open";
   const log = await open(page, "approver", "/approvals/fx-approval-c1", { "work/assignments": w.who("approval", "fx-approval-c1"), [`work/pieces/${CID}`]: w.piece() }, (c) => {
     if (c.path === CARD) return { body: w.decision(state === "open" ? { earlier: [{ approval_id: "fx-approval-c0", approved: true, at: w.WT, by: "Fixture Approver", counts: false, note: "The first words", same_piece: true, title: "Budgeting basics (fixture)" }] } : { state, decided_by: "Fixture Approver", options: [], recommendation: { because: [], headline: "Decided", option: null } }) };
-    if (c.path === `work/pieces/${CID}`) return { body: w.piece({ actions: { take: { allowed: false, reason: "Only an editor of the brand may do this." }, edit: w.yes, reassign: w.yes, hand_back: w.yes } }) };
+    if (c.path === `work/pieces/${CID}`) return { body: w.piece({ actions: { take: { allowed: false, reason: "Only an editor of the brand may do this." }, edit: w.yes, evidence: w.yes, reassign: w.yes, hand_back: w.yes } }) };
     if (c.path === `content/items/${CID}/approve`) return (state = "approved"), { body: { approval_decision: "GO", approval_id: "fx-approval-c1", item: {} } };
     return undefined;
   });

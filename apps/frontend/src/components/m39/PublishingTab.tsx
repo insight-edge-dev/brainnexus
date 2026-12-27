@@ -13,6 +13,7 @@ import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { ERROR_TEXT } from "../../lib/multiclient-client";
+import { MadePublic } from "./MadePublic";
 import { ManualRelease } from "./ManualRelease";
 import { WhatsAppPackage } from "./WhatsAppPackage";
 import { WhatsAppReceipt } from "./WhatsAppReceipt";
@@ -306,6 +307,7 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                     <ManualRelease platform="youtube" jobId={j.job_id} version={j.version} roles={scope.roles} onDone={refresh} />
                   </>
                 ) : null}
+                {j.progress && (j.progress.key === "UPLOADED_PRIVATE" || j.progress.key === "MADE_PUBLIC") ? <MadePublic jobId={j.job_id} brandId={j.brand_id} roles={scope.roles} onDone={refresh} /> : null}
                 {j.platform === "whatsapp" && j.synthetic && j.state === "RECONCILE_REQUIRED" ? (
                   <WhatsAppReceipt jobId={j.job_id} assetSha256={j.asset_sha256} roles={scope.roles} onDone={refresh} />
                 ) : null}

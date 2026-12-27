@@ -20,7 +20,7 @@ NOW = {"in_use": "Still approved and in use", "withdrawn": "Withdrawn since then
        "unknown": "Not found any more"}
 
 
-def _stored(db: Any, settings: Any, tenant: str, brand: str) -> dict[str, int | bool]:
+def stored(db: Any, settings: Any, tenant: str, brand: str) -> dict[str, int | bool]:
     from brain_nexus.agents.central_brain import role_context
     from brain_nexus.memory import active_learning
     from brain_nexus.memory.category_knowledge import authorized_roots, authorized_set, brand_selected_nodes, children_map, lineage, node_index, subtree
@@ -53,7 +53,7 @@ def _stored(db: Any, settings: Any, tenant: str, brand: str) -> dict[str, int | 
 
 
 def roles(db: Any, settings: Any, registry: Any, tenant: str, brand: str) -> dict[str, Any]:
-    have = _stored(db, settings, tenant, brand)
+    have = stored(db, settings, tenant, brand)
     with db.scoped(tenant, brand) as conn:
         last = {r["role_id"]: row(r) for r in conn.execute(text(
             "SELECT role_id, max(created_at) AS last_at, count(*) AS times, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(body -> 'entries') e"
