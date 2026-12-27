@@ -15,11 +15,12 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from brain_nexus.agents.central_brain.context import ContextEngine, _instruction_like, topic_tags
+from brain_nexus.agents.central_brain.context import ContextEngine, _instruction_like, asked_tags, topic_tags
 from brain_nexus.agents.central_brain.contracts import ObjectiveRequest
 from brain_nexus.agents.central_brain.intent import normalize as objective_normalize
 from brain_nexus.agents.central_brain.service import CentralBrain
 from brain_nexus.core.authz import AuthError
+from brain_nexus.memory.brand_memory import BrandMemory
 from brain_nexus.memory.embeddings import EmbeddingRefused
 from brain_nexus.memory.intelligence import MemoryIntelligence
 from brain_nexus.memory.retrieval import BrainMemoryRetrieval
@@ -160,6 +161,27 @@ def test_empty_memory_leaves_context_byte_identical(db, brain):
     o2 = objective_normalize(other, False)
     assert brain.context_engine.assemble(pub(FA), other, o2, [], {}).context_version == \
         ContextEngine(db).assemble(pub(FA), other, o2, [], {}).context_version
+
+
+LONG = "Seven quiet habits that keep busy parents calm while small children help knead, shape and decorate weekend rolls"
+
+
+@pytest.mark.parametrize("subject", ["Calm weekend rolls", LONG])
+def test_the_category_at_the_end_of_an_order_finds_its_approved_knowledge(db, brain, admin_engine, subject):
+    """A long subject pushed the category out of the first twelve words: its approved knowledge was not found (M45)."""
+    brand = "brand-f7d"
+    with admin_engine.begin() as c:
+        c.execute(text("INSERT INTO brands VALUES (:b, :t, 'Brand F7D (b7f)') ON CONFLICT DO NOTHING"), {"b": brand, "t": T1})
+    mem, fact = BrandMemory(db), "Lukewarm water wakes dried yeast within ten minutes."
+    if not mem.knowledge(pub(brand), brand, ("knowledge",)):
+        mem.add_knowledge(ed(brand), brand, kind="knowledge", title="Dried yeast", content=fact, source_ref="doc:f7d-1", tags=("home-baking",))
+        mem.add_knowledge(ed(brand), brand, kind="knowledge", title="Invoices", content="Invoices are sent on Fridays.", source_ref="doc:f7d-2", tags=("bookkeeping",))
+    r = req(f"Topic: {subject}\n\nRun the standard content pipeline for whatsapp: {subject}. Angle: the basics. Category: home-baking.", brand)
+    obj = objective_normalize(r, False)
+    assert len(obj.keywords) <= 12 and ("home-baking" in obj.keywords) is (subject != LONG)  # the keywords stay as they were
+    assert "home-baking" in asked_tags(obj) and not {"category", "angle"} & (set(asked_tags(obj)) - set(topic_tags(obj.keywords)))
+    ctx = brain.context_engine.assemble(pub(brand), r, obj, [], {})
+    assert [k["content"] for k in ctx.get("topic_knowledge").value or []] == [fact]
 
 
 def test_context_evidence_is_ranked_scoped_and_provenanced(db, brain):

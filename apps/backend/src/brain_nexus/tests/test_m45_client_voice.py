@@ -190,7 +190,8 @@ def test_the_posting_frequency_becomes_times(n, times):
 def test_tone_audience_and_wishes_shape_the_draft_of_every_format(api, db, pipeline):
     topic = f"Risk management basics for forex {pipeline}"
     kw = {"topic": topic, "studio": {"account_id": "acc-m45v"}} if pipeline in ("shorts", "longform") else {"topic": topic}
-    run, plain = start(api, V, pipeline, wishes=WISHES, **kw), start(api, N, pipeline, topic=topic)
+    kw["other_purpose"] = "The same subject in each format"
+    run, plain = start(api, V, pipeline, wishes=WISHES, **kw), start(api, N, pipeline, topic=topic, other_purpose=kw["other_purpose"])
     ex, other = generated(db, run, V), generated(db, plain, N)
     said = voice_of(ex)
     assert voice_of(other) is None and "client_voice" not in json.dumps(other["context"])
@@ -214,10 +215,57 @@ def test_tone_audience_and_wishes_shape_the_draft_of_every_format(api, db, pipel
 def test_the_wish_orders_the_approved_facts(api, db):
     topic = "Forex trading risk explained"
     a = generated(db, start(api, V, "whatsapp", topic=topic, wishes="Put leverage first."), V)
-    b = generated(db, start(api, V, "whatsapp", topic=topic + " again", wishes="Put journals first."), V)
+    b = generated(db, start(api, V, "whatsapp", topic=topic + " again", wishes="Put journals first.", other_purpose="The same facts in another order"), V)
     pts = [[k["item_id"] for s in x["steps"] if s["capability_id"] == "C018" for k in s["output"]["key_points"]] for x in (a, b)]
     texts = [[k["text"].lower() for s in x["steps"] if s["capability_id"] == "C018" for k in s["output"]["key_points"]] for x in (a, b)]
     assert pts[0] != pts[1] and "leverage" in " ".join(texts[0][:2])
+
+
+def _profile(db, settings, version: int, state: str, promise: str, account: str = "acc-m45vw", tenant: str = T1, brand: str = V) -> None:
+    eng = create_engine(settings.admin_dsn(settings.db.name))
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO channel_profiles (tenant_id, brand_id, account_id, version, description, promise, rhythm, series, looks_after,"
+                       " recovery_owner, recovery_second, written_by) VALUES (:t, :b, :a, :v, 'Short lessons for beginners', :p,"
+                       " 'We publish a new lesson every Tuesday', ARRAY['Risk in five minutes', 'Words of the market'], 'm45v-a', 'm45v-b', 'm45v-c', 'm45v-a')"),
+                  {"t": tenant, "b": brand, "a": account, "v": version, "p": promise})
+        if state != "proposed":
+            c.execute(text("UPDATE channel_profiles SET state=:s, decided_by='m45v-second', decided_at=clock_timestamp(), decision_note='seen by two people'"
+                           " WHERE account_id=:a AND version=:v"), {"s": state, "a": account, "v": version})
+    eng.dispose()
+
+
+def test_a_draft_reads_what_its_channel_promises_only_from_the_approved_profile(api, db, settings):
+    def read(account="acc-m45vw", tenant=T1, brand=V):
+        run = {"studio": {"account_id": account}}
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(bv, "_run_of", lambda *_: run)
+            return bv.said(db, tenant, brand, platform="whatsapp" if account == "acc-m45vw" else "youtube") or {"settings": {}, "sources": {}}
+
+    eng = create_engine(settings.admin_dsn(settings.db.name))
+    with eng.begin() as c:  # the only WhatsApp channel of this brand, so its pieces are for it without anybody naming it
+        c.execute(text("INSERT INTO social_accounts (account_id, tenant_id, brand_id, platform, handle, display_name, status, created_by)"
+                       " VALUES ('acc-m45vw', :t, :b, 'whatsapp', 'acc-m45vw', 'acc-m45vw', 'draft', 'm45-test')"), {"t": T1, "b": V})
+    before = read()
+    _profile(db, settings, 1, "refused", "A promise that was refused by the second person")
+    _profile(db, settings, 2, "proposed", "A promise that still waits for a decision")
+    assert read() == before and "refs" not in before  # neither a refused nor a waiting one is read, and nothing else changes
+    _profile(db, settings, 1, "approved", "The profile of another client's channel", account="acc-m45o", tenant=T2, brand=O)
+    assert read() == before and "promise" not in read("acc-m45v2")["settings"]
+    with eng.begin() as c:
+        c.execute(text("UPDATE channel_profiles SET state='approved', decided_by='m45v-second', decided_at=clock_timestamp() WHERE account_id='acc-m45vw' AND version=2"))
+    eng.dispose()
+    run = start(api, V, "whatsapp", topic="What a trading journal is good for")
+    ex = generated(db, run, V)
+    said, item = voice_of(ex), next(i for i in ex["context"]["items"] if i["key"] == bv.KEY)
+    assert said["settings"]["promise"] == "A promise that still waits for a decision"
+    assert said["settings"]["rhythm"] == "We publish a new lesson every Tuesday" and said["settings"]["series"] == "Risk in five minutes, Words of the market"
+    assert said["sources"]["rhythm"] == "approved channel profile, version 2" and item["ref_ids"] == ["channel-profile:acc-m45vw:v2"]
+    assert "How often this channel posts: We publish a new lesson every Tuesday" in bv.lines_for_model(said)
+    why = api.get(f"/sandbox/v1/category-knowledge/executions/{ex["execution_id"]}/why?brand_id={V}", headers=h(V))
+    assert why.status_code == 200, why.text
+    assert "The approved channel profile, version 2, was read: its promise, how often it posts, its series." in why.json()["rationale"]
+    assert {s["name"]: s["source"] for s in why.json()["client_voice"]["settings"]}["series"] == "approved channel profile, version 2"
+    assert "promise" in read()["settings"] and "promise" not in read("acc-m45v2")["settings"]
 
 
 def test_an_article_says_who_it_is_for(api, db):
@@ -236,7 +284,7 @@ def test_a_piece_is_in_the_language_of_its_brand(api, db):
     run = start(api, H, "whatsapp", topic="रोज़ की बचत की आदत")
     assert run["language"] == "hi" and generated(db, run, H)["objective"]["language"] == "hi"
     assert start(api, H, "whatsapp", topic="Risk management basics for forex traders", language="en")["language"] == "en"
-    assert start(api, V, "whatsapp", topic="Risk management for forex learners")["language"] is None
+    assert start(api, V, "whatsapp", topic="Risk management for forex learners", other_purpose="In the language of the brand")["language"] is None
     no = start(api, X, "whatsapp", 409, topic="Risk management for forex learners")
     assert no["error_code"] == "LANGUAGE_UNSUPPORTED" and "brand" in no["message"]
 
