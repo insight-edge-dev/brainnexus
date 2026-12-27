@@ -375,15 +375,31 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
     app.include_router(build_auth_admin_router(sandbox, rt, rt.admin))
     # ---- end Batch 8 lane D ----
 
+    from starlette.concurrency import run_in_threadpool
+
+    from brain_nexus.core import access_refusals as AX
+    from brain_nexus.core.rate_limit import internal_call
+
+    refusals = AX.Refusals(sandbox.db, sandbox.settings)
+
     @app.middleware("http")
     async def _bn_session_cookie(request: Request, call_next):
         tok = _REQUEST_AUTH.set(_RequestAuth(cookie=request.cookies.get(SESSION_COOKIE),
                                              method=request.method.upper(), origin=request.headers.get("origin")))
         # Mission 45: the brand this request names; ``SandboxService.principal`` compares it with the person's access
         asked = ASKED.set(asked_of(request.method, request.url.path, request.query_params, request.headers))
+        asker = AX.Asker()
+        who = AX.ASKER.set(asker)
         try:
-            return await call_next(request)
+            response = await call_next(request)
+            code = getattr(request.state, "refusal", None)
+            if response.status_code == 403 and code and asker.person is not None and not internal_call(request.scope):
+                route = getattr(request.scope.get("route"), "path", None) or "unmatched"  # the pattern: no ids, no content
+                await run_in_threadpool(refusals.record, asker.person, code, f"{request.method} {route}",
+                                        AX.named_client(request.url.path, request.query_params))
+            return response
         finally:
+            AX.ASKER.reset(who)
             ASKED.reset(asked)
             _REQUEST_AUTH.reset(tok)
 

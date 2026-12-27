@@ -187,9 +187,13 @@ class ProductionRunCreate(_In):
     ai_scope: Literal["all", "script"] = "all"
     # Mission 45: how the client would like the piece (untrusted; ``brand_voice``): wording, emphasis and order only
     wishes: str | None = Field(default=None, max_length=2000)
+    # Mission 45 (PROPOSED): an update for a WhatsApp channel that is words and no file; nothing is drawn, spoken or rendered
+    text_only: bool = False
 
     @model_validator(mode="after")
     def _made_by_pipeline(self) -> "ProductionRunCreate":
+        if self.text_only and (self.pipeline != "whatsapp" or self.design or self.studio):
+            raise ValueError("only a WhatsApp update can be text only, and it has no design, presenter or voice")
         from brain_nexus.agents.central_brain.production_design import FORMAT, MAKES
 
         want = self.design.format if self.design else None
@@ -560,6 +564,7 @@ _STATE_KEYS = ("channel", "tenant_id", "entry", "run", "approval_id", "payload_s
                "draft_wording",  # sentences no named person has approved: such a piece can never be published
                "design",  # Mission 43: brief, quality report and score of the designed media
                "script", "real_hold",  # Mission 44: the words of a real run, or why it stopped
+               "text_only",  # Mission 45: the piece is words and no file (``media_status.TEXT_ONLY``)
                "paid", "media_cost",  # Mission 45: the confirmed maximum of a client's paid run; what its media cost
                "presenter_pipeline")  # Mission 38 lane F: automatic presenter pipeline (resumable)
 
@@ -778,6 +783,8 @@ class ProductionCoordinator:
             drop |= {"language"}
         if not body.wishes:
             drop |= {"wishes"}
+        if not body.text_only:
+            drop |= {"text_only"}
         if body.studio is None:
             drop |= {"studio"}
         drop |= {k for k in ("design",) if body.design is None} | ({"ai_scope"} if body.ai_scope == "all" else set())
@@ -1437,6 +1444,17 @@ class _Ctx:
         """Replaced by the coordinator with a version that also stores the fact at once."""
         self.st[key] = value
 
+    def _words_only(self) -> None:
+        """Ends a stage that makes no part of a piece of words only. The run says itself that it was meant to have no file."""
+        if not self.req.get("text_only"):
+            return
+        from brain_nexus.media.creative.language import draft
+
+        notice, lang = (self.st.get("script") or {}).get("notice"), self.req.get("language") or "en"
+        self.st["text_only"] = True
+        self.st["draft_wording"] = [f"notice:{lang}"] if notice and draft(lang, notice) else []
+        raise _NotApplicable("TEXT_ONLY: this piece is words only; nothing is drawn, spoken or rendered")
+
     # helpers
     def reuse_problem(self, kind: str, artifact_id: str) -> str | None:
         """M38 lane I hook: ``None`` if the derived artefact may be reused, else a coded hold reason."""
@@ -1904,12 +1922,13 @@ class _Ctx:
             cap, rep = reports[-1]
         else:  # e.g. W10: no claims step is wired; run the same deterministic pipeline on the generated copy
             from brain_nexus.agents.central_brain.claims_b8b import run_claims_pipeline
+            from brain_nexus.agents.central_brain.production_script import stated
 
             ev = [{"item_id": k["item_id"], "text": k["text"], "source_ref": k.get("source_ref", ""),
                    "origin": "human", "approval": "APPROVED", "store": k.get("store", "memory_items")} for k in self._kn_full()]
             cap, origin = "production-stage-9", "production stage (no claims step in this workflow)"
             rep = run_claims_pipeline(SimpleNamespace(binding=None, handle=None, step=None),
-                                      {"text": self._payload()[:20_000] or "(empty)", "evidence": ev},
+                                      {"text": stated(self.st.get("script"), self._payload())[:20_000] or "(empty)", "evidence": ev},
                                       role_id="A16", capability_id="C038").model_dump(mode="json")
         verdicts: dict[str, int] = {}
         for c in rep.get("claims", []):
@@ -1950,6 +1969,7 @@ class _Ctx:
     # 11 -----------------------------------------------------------------------------------------------------------
     @_needs("full")
     def s_creative_direction(self, rec: StageRecord) -> dict[str, Any]:
+        self._words_only()
         if (who := studio_choice(self.co.svc, self.p, self.runner.out_dir.name, self.req)) is not None:
             rec.evidence["presenter_and_voice"] = {k: who[k] for k in (
                 "selection_id", "status", "mode", "avatar_id", "voice_id", "presenter_engine", "simulated")}
@@ -1967,6 +1987,7 @@ class _Ctx:
     # 12 -----------------------------------------------------------------------------------------------------------
     @_needs("full")
     def s_image_generation(self, rec: StageRecord) -> dict[str, Any]:
+        self._words_only()
         from brain_nexus.agents.central_brain import production_design as pd
         from brain_nexus.media.provider_tasks import provider_image_size
 
@@ -2083,6 +2104,9 @@ class _Ctx:
     # 14 -----------------------------------------------------------------------------------------------------------
     @_needs("full")
     def s_video_composition(self, rec: StageRecord) -> dict[str, Any]:
+        if self.req.get("text_only"):
+            self.st["package"] = self._package(rec, [])
+            self._words_only()
         composed: list[dict[str, Any]] = []
         rendered = False
         try:
@@ -2252,7 +2276,7 @@ class _Ctx:
                                                                      (design or {}).get("assets") or []],
                                  design_quality=made or None,
                                  presenter=self.st.get("presenter"), render_status=statuses or None,
-                                 financial=is_financial(self.st.get("full")))
+                                 financial=is_financial(self.st.get("full")), text_only=bool(self.req.get("text_only")))
         except Exception as e:  # noqa: BLE001 - a package defect is recorded, never hidden
             return {"content_type": self.spec.key, "complete": False, "missing": [], "failing": ["package_error"],
                     "error": f"{type(e).__name__}: {str(e)[:300]}", "items": [], "synthetic": True,
@@ -2311,7 +2335,7 @@ class _Ctx:
         from brain_nexus.core import takeover
 
         files = sorted((self.st.get("design") or {}).get("main_sha256") or [])
-        if not files:
+        if not files and self.st.get("text_only") is not True:
             raise _Held("NOTHING_TO_REVIEW: no finished file was made", rec.evidence)
         words = self.st["script"]["sha256"]
         sha = production_script.piece_sha(words, files)
@@ -2430,11 +2454,12 @@ def _presenter_gate(ctx: Any, out: dict[str, Any]) -> dict[str, Any] | None:
     validated_chunks, claims_source) and returns the gate (with its chunks) when READY, else None (status REFUSED)."""
     from brain_nexus.agents.central_brain.claims_b8b import run_claims_pipeline
     from brain_nexus.agents.central_brain.compliance import claim_ledger
+    from brain_nexus.agents.central_brain.production_script import stated
     from brain_nexus.media.presenter_script import presenter_script_gate
     from brain_nexus.scenarios import claims_adapter
 
     shorts = ctx.spec.key == "shorts"
-    script = ctx._payload()
+    script = stated(ctx.st.get("script"), ctx._payload())  # a presenter does not read out the added web address
     # the run's own claims report (what stage 9 shows the approver) counts only if it covers every material
     # sentence of exactly this script; otherwise the deterministic pipeline is re-run on the script itself
     run_rep = next((r for r in reversed([(s.get("output") or {}).get("claims_pipeline")

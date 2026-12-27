@@ -38,7 +38,7 @@ export const ADMIN_REASON_TEXT: Record<string, string> = {
   ADMIN_SCOPE_REQUIRED: "Only an administrator of the whole organization can manage people. Sign in without a brand.",
   // Mission 45: platform administrators
   PLATFORM_ADMIN_REQUIRED: "Only a platform administrator sees this.",
-  FORBIDDEN: "Only a human internal principal may administer.",
+  FORBIDDEN: "Only a person of the platform team may do this.",
 };
 
 const SAFE_ID = /^[A-Za-z0-9_.:-]+$/;

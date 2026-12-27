@@ -20,10 +20,12 @@ const RENEWAL = {
   asset_id: "00000000-0000-4000-8000-0000000000b1", tenant_id: "platform-operator", brand_id: null, kind: "domain", name: "fixture.example", vendor: "Fixture registrar", owner_name: "Fixture Owner", secret_name: null, end_known: "date", ends_on: "2026-12-20", auto_renew: "unknown", payment: "unknown",
   proof: "Fixture invoice", proof_on: "2026-01-01", blocks_level: "global", blocks_key: "*", status: "ran_out", days_left: -7, blocks_now: true, version: 3, created_by: "fx-admin", created_at: T, updated_at: T, retired_at: null,
 };
+const MODEL = (o: object) => ({ provider_id: "openai", ordered: "fixture-model", served: "fixture-model-2026-03-05", state: "ok", request_id: "00000000-0000-4000-8000-000000000901", tenant_id: "fx-client", at: T, ...o });
 const RUNWAY = (over: Record<string, unknown> = {}) => ({ provider_id: "openai", unit: "usd_micro", balance: null, as_of: null, source: null, person_name: null, proof: null, used_since: null, used_last_day: 0, orders_total: 3, spike: null, left: null, per_day: null, days_left: null, level: null, state: "unknown", reason: "Nobody has stated a balance.", ...over });
 const FAILED = { request_id: "fx-req-1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", provider_id: "openai", operation: "text", model_id: null, error_class: "quota", provider_code: "fx_quota", http_status: 429, attempts: 1, at: T, retry_after_s: null, needs_settling: true, what_happened: "New orders to this provider wait. It was not tried again." };
 const LINK = { url: "https://fixture.example/offer", tenant_id: "fx-client-a", brand_id: "fx-brand-a", state: "not_checked", may_be_published: false, reason: "never checked", last_check: null };
 const CONNECTION = { tenant_id: "fx-client-a", platform: "youtube", account_id: "fx-acc-yt", brand_id: "fx-brand-a", name: "Fixture channel", state: "critical", posts_wait: true, text: "The permission was taken back.", code: "REVOKED", renewed_at: null, since: T, test_connection: true, ends_at: null };
+const REFUSED = { person_tenant: "fx-client-a", actor_id: "fx-editor", aimed_client: "fx-client-b", sort: "outside", refused: 7, most_in_a_quarter: 6, first_at: T, last_at: T, code: "SCOPE_DENIED", route: "GET /sandbox/v1/clients/{tenant_id}" };
 const QUEUED = { run_id: "00000000-0000-4000-8000-0000000000c1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", automation_id: "fx-auto-1", name: "Fixture automation", trigger: "schedule", status: "queued", priority: 2, priority_name: "On schedule", created_at: T, started_at: null, attempt: 1, why: "CLIENT_SHARE", why_text: "This client uses its share of the places." };
 const ENDED = {
   item_id: "00000000-0000-4000-8000-0000000000d1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", job_id: "fx-job-1", ending_id: "fx-end-1", platform: "youtube", platform_ref: null, todo: "take_down_or_renew", state: "open", created_at: T,
@@ -37,10 +39,11 @@ const GETS: Record<string, unknown> = {
   "guardian/overview": { checks: PASS(), measurements: [measure("memory_used", "unknown", null, "percent"), measure("disk_used", "warning", 78, "percent"), measure("waiting", "ok", 0, "runs")], open_alerts: { critical: 1 } },
   "guardian/alerts": { items: [ALERT] },
   "guardian/renewals": { items: [RENEWAL], not_listed: [{ kind: "certificate", name: "Certificate of the application", secret_name: null, blocks_level: null, blocks_key: null }], steps: [30, 15, 7, 3, 1] },
-  "guardian/providers": { runway: [RUNWAY(), RUNWAY({ provider_id: "heygen", balance: 9_000_000, left: 9_000_000, as_of: T, source: "person", person_name: "Fixture Owner", proof: "page", used_since: 0, per_day: 1_000_000, days_left: 9, state: "ok", reason: "Enough for now." })] },
+  "guardian/providers": { runway: [RUNWAY(), RUNWAY({ provider_id: "heygen", balance: 9_000_000, left: 9_000_000, as_of: T, source: "person", person_name: "Fixture Owner", proof: "page", used_since: 0, per_day: 1_000_000, days_left: 9, state: "ok", reason: "Enough for now." })], models: [MODEL({}), MODEL({ ordered: "fixture-model-b", served: "fixture-model-c", state: "critical" }), MODEL({ provider_id: "heygen", ordered: "fixture-film", served: null, state: "unknown" })] },
   "guardian/provider-errors": { days: 7, total: 1, counts: [{ provider_id: "openai", error_class: "quota", count: 1 }], items: [FAILED] },
   "guardian/links": { checks_enabled: false, items: [LINK] },
   "guardian/connections": { items: [CONNECTION] },
+  "guardian/refused-requests": { hours: 24, warn_from: 5, items: [REFUSED] },
   "guardian/endings": { items: [ENDED], waiting: [WAITS], sweep: { ...PASS(), at: null, running: false } },
   "guardian/queue": { items: [QUEUED], running: 0, waiting: 1, limits: { places: 4, kept_for_urgent: 1 } },
   "guardian/backups": { backup_at: null, backup_where: null, failed_at: null, restore_at: null, restore_problems: [], answers: { backup_age: answer("unknown", null, "No backup found."), restore_check: answer("unknown", null, "Never checked."), restore_time: answer("unknown", null, "Not measured."), backup_away: answer("unknown", null, "Not known.") } },
@@ -144,6 +147,16 @@ test("a renewal is recorded with its new end and its proof, and a refused one st
   expect(posts(log.calls, path)[1].body).toMatchObject({ version: 3, end_known: "date", ends_on: "2027-12-20", proof: "Fixture invoice of the registrar" });
 });
 
+test("providers: another model than the ordered one is said, and no name is never good", async ({ page }) => {
+  await open(page, "/platform/guardian/providers", CTX_ADMIN, {});
+  const m = page.getByTestId("served-model");
+  await expect(m).toHaveCount(3);
+  await expect(m.nth(0).getByTestId("state")).toHaveText("As ordered");
+  await expect(m.nth(1).getByTestId("state")).toHaveText("Another model");
+  await expect(m.nth(1)).toContainText("The answer names fixture-model-c");
+  await expect(m.nth(2).getByTestId("state")).toHaveText("Not named");
+});
+
 test("balances: unknown is never good, and a stated balance needs an amount, a name and a proof", async ({ page }) => {
   const log = await open(page, "/platform/guardian/providers", CTX_ADMIN, {}, (c) => (c.path === "guardian/balances" && c.method === "POST" ? { body: { provider_id: "openai", unit: "usd_micro", amount: 12_500_000, as_of: T, person_name: "Fixture Owner", proof: "account page", recorded_by: "fx-admin", recorded_at: T } } : undefined));
   const openai = page.locator('[data-provider="openai"]');
@@ -167,6 +180,20 @@ test("links: with checks switched off nothing counts as checked and the button s
   await expect(page.getByTestId("links-off")).toContainText("posts with a link wait");
   await expect(page.getByTestId("link").getByTestId("state")).toHaveText("Not checked");
   await expect(page.getByTestId("link-check")).toBeDisabled();
+});
+
+test("connections: the Super Admin sees whose requests were refused, a client never asks for it", async ({ page }) => {
+  await open(page, "/platform/guardian/connections");
+  await expect(page.getByTestId("refused")).toHaveAttribute("data-sort", "outside");
+  await expect(page.getByTestId("refused")).toContainText("fx-editor");
+  await expect(page.getByTestId("refused")).toContainText("7 requests");
+  await expect(page.getByTestId("refused")).toContainText("aimed at fx-client-b");
+  const asked: string[] = [];
+  page.on("request", (q) => { if (q.url().includes("refused-requests")) asked.push(q.url()); });
+  await page.goto("/workspace/watch/connections");
+  await expect(page.getByTestId("connection").first()).toBeVisible();
+  await expect(page.getByTestId("refused")).toHaveCount(0);
+  expect(asked).toEqual([]);
 });
 
 test("connections: a lost account says that its posts wait and leads to where it is disconnected", async ({ page }) => {

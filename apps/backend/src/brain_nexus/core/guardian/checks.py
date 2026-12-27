@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.core.clients import ClientStore, operator_tenant
+from brain_nexus.core.access_refusals import Refusals
 from brain_nexus.core.guardian import alerts as AL
 from brain_nexus.core.guardian import access_records, backups, connections, feed
 from brain_nexus.core.guardian import measure as ME
@@ -27,12 +28,14 @@ from brain_nexus.core.guardian.inventory import Inventory
 from brain_nexus.core.guardian.provider_errors import ProviderErrors
 from brain_nexus.core.guardian.receivers import Receivers
 from brain_nexus.core.guardian.runway import Runway
+from brain_nexus.core.guardian.served_models import ServedModels
 
 EVERY_ENV = "BN_GUARDIAN_CHECK_MINUTES"
 SOURCE = "check"
 LOG = logging.getLogger("brain_nexus.guardian")
-NAMES = {"renewals": "Renewals", "links": "Links", "connections": "Connections", "access_keys": "Dates of access keys", "missed_runs": "Automations that did not run",
+NAMES = {"renewals": "Renewals", "links": "Links", "connections": "Connections", "access_keys": "Dates of access keys", "refused_requests": "Refused requests", "missed_runs": "Automations that did not run",
          "waiting_runs": "Runs that wait too long", "knowledge_feed": "Imports of knowledge", "runway": "Balances of the providers", "provider_errors": "Errors of the providers",
+         "served_models": "Models the providers used",
          "backups": "Backups", "capacity": "Server and workers", "reminders": "Reminders", "receivers": "Sending of alerts"}
 
 
@@ -70,6 +73,8 @@ class Checks:
         self.capacity = parts.get("capacity") or Capacity(db, settings)
         self.receivers = parts.get("receivers") or Receivers(db, settings)
         self.endings = Endings(db, settings)
+        self.refusals = Refusals(db, settings)
+        self.models = ServedModels(db, settings)
         self.start_run = parts.get("start_run")
 
     def _one(self, name: str, tenant: str, fn: Callable[[], Any], failed: list[str]) -> Any:
@@ -116,7 +121,9 @@ class Checks:
             self._one("waiting_runs", t, lambda t=t: relaunch_waiting(self.db, t, at, self.start_run), failed)
         self._one("runway", op, lambda: self.runway.check(at), failed)
         self._one("provider_errors", op, lambda: self.errors.check(at), failed)
+        self._one("served_models", op, self.models.check, failed)
         self._one("backups", op, lambda: backups.check(self.db, at), failed)
+        self._one("refused_requests", op, lambda: self.refusals.check(at), failed)
         self._one("capacity", op, lambda: self.capacity.check(at), failed)
         for t in [op, *tenants]:
             self._one("reminders", t, lambda t=t: self._remind(t, at), failed)

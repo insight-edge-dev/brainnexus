@@ -182,7 +182,7 @@ _LOOKS: dict[str, _Def] = {
     "insurance": _Def(
         "insurance and banking", "insur\\w*|insurance|term plan|health insurance|travel insurance|banking|banks?|loans?|home loans?|education loans?|emi|"
         "credit cards?|credit scores?|mortgages?|premiums?|claims? process|fixed deposits?|upi|net banking",
-        "policy|policies|cover|claims?|accounts?|interest rates?|finance|financial", ("बीमा", "बैंक", "लोन", "ऋण", "ईएमआई", "क्रेडिट"),
+        "policy|policies|cover|(?:insurance|settle|fil(?:e|ing)|motor|health|damage)(?: (?:a|the|your|an?))? claims?|claims? (?:settle\\w*|form|ratio|adjust\\w*)|accounts?|interest rates?|finance|financial", ("बीमा", "बैंक", "लोन", "ऋण", "ईएमआई", "क्रेडिट"),
         ("medical",),
         {"settings": (
             "A modern bank branch with a consultation desk in the foreground, glass partitions, quiet waiting chairs and soft morning "
@@ -230,7 +230,7 @@ _LOOKS: dict[str, _Def] = {
          "thumbs": ("A stethoscope beside a tablet on a clean clinic desk, bright soft daylight, one strong shadow",
                     "A doctor's hands around a glass of water in a bright consultation room")}),
     "fitness": _Def(
-        "fitness", "fitness|gym|work ?outs?|exercis\\w*|yoga|squats?|push[- ]?ups?|muscles?|strength training|cardio|running(?! (?:an?|the|your|costs?|out))|marathon|warm[- ]?up|warming "
+        "fitness", "fitness|gym|work ?outs?|exercis\\w*|yoga|squats?|push[- ]?ups?|muscles?|strength training|cardio|running(?= (?:shoes?|tracks?|plans?|clubs?|coach\\w*|pace|form|technique|injur\\w*|routines?|gear|distances?|for (?:beginners|fitness|health|weight)))|(?:go|start|love|of|distance|trail) running|^running$|runners?|marathon|warm[- ]?up|warming "
         "up|stretching|resistance (?:bands?|training)|rest days?|weight loss|pilates|reps|repetitions|bodyweight|athlet\\w*",
         "strength|progress\\w*|coach|sports?|endurance|recovery", ("फिटनेस", "जिम", "व्यायाम", "कसरत", "योग", "वर्कआउट", "दौड़"),
         ("gym", "kitchen", "farm"),

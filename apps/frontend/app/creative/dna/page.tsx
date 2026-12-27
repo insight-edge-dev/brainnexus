@@ -1,3 +1,4 @@
+import { ClientReadGate } from "../../../src/components/ClientReadGate";
 import { CreativeDnaView } from "../../../src/components/creative-lab/CreativeDnaView";
 import { getApiMode } from "../../../src/lib/mode";
 
@@ -5,5 +6,9 @@ import { getApiMode } from "../../../src/lib/mode";
 export const dynamic = "force-dynamic";
 
 export default function CreativeDnaPage() {
-  return <CreativeDnaView mode={getApiMode()} />;
+  return (
+    <ClientReadGate mode={getApiMode()}>
+      <CreativeDnaView mode={getApiMode()} />
+    </ClientReadGate>
+  );
 }

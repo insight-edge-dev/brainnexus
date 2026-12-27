@@ -55,7 +55,7 @@ export function WeeklyCourse({ accountId, items, block, onDone }: { accountId: s
         {missing.length ? <button type="button" className="btn btn-sm" disabled={act.busy || !!block} title={block ?? undefined} onClick={() => void fetchMissing()} data-testid="weekly-fetch">{act.busy ? "Fetching…" : `Fetch ${missing.length} missing ${missing.length === 1 ? "week" : "weeks"}`}</button> : null}
       </div>
       <ActionStatus a={act} testId="weekly-action" />
-      <TrendChart label={`${YT_METRIC_LABEL[metric]} per week`} now={stored.map(value)} days={weeks} empty={<p>{missing.length === WEEKS ? "No week is stored yet." : "YouTube did not report this figure for these weeks."}</p>} />
+      <TrendChart label={`${YT_METRIC_LABEL[metric]} per week`} now={stored.map(value)} days={weeks} step="Week" empty={<p>{missing.length === WEEKS ? "No week is stored yet." : "YouTube did not report this figure for these weeks."}</p>} />
       <p className="small muted" data-testid="weekly-gaps">{missing.length ? `${missing.length} of ${WEEKS} weeks have no stored figures. They stay empty and are not counted as zero.` : "Every week has stored figures. A figure YouTube does not report stays empty."}</p>
     </section>
   );

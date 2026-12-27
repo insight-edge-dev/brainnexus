@@ -46,6 +46,7 @@ import { contentHref } from "../../lib/content-client";
 import { assetPreviewUrl } from "../../lib/creative-client";
 import { executionHref } from "../../lib/executions-client";
 import { fileKind, libraryHref, stepItem, viewingOrder } from "../../lib/run-files";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { MediaDeck } from "../m43/MediaViewer";
 import { maybe, msText, scoreText, type Maybe } from "../../lib/creative-lab-client";
 import { NOT_REPORTED } from "../../lib/reported";
@@ -757,13 +758,13 @@ export function BenchmarkView({ mode }: { mode: ApiMode }) {
                 holds. Nothing is published or uploaded to a platform; YouTube thumbnails are produced, never uploaded. Human acceptance is always PENDING here.
               </div>
             </div>
-            <MockRunForm
+            <OwnRecordsOnly><MockRunForm
               mode={mode}
               onStarted={(r) => {
                 setSelected(r.run_id);
                 list.refresh();
               }}
-            />
+            /></OwnRecordsOnly>
             <RunsCard list={list.state.data ?? NO_RUNS} current={current} onSelect={setSelected} />
             {run.state.status === "error" ? (
               <div data-testid="benchmark-run-error">

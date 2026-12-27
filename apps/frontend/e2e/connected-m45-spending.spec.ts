@@ -6,6 +6,7 @@
 import { expect, test } from "@playwright/test";
 import type { ClientSpendingOut, PaidOffer, ProviderHoldOut, SpendingApproval } from "../src/contracts/generated";
 import { CID, detail, m41Gets, REAL } from "./fixtures/m41-backend";
+import { usable } from "./fixtures/a11y";
 import { modeOf } from "../src/lib/spending-client";
 import { CTX_EDITOR, err, installM37, m37Gets, type Call } from "./fixtures/m37-backend";
 
@@ -147,4 +148,5 @@ test("a person without the right sees the hold and no choice", async ({ page }) 
   await page.goto(`/executions/production/${RUN}`);
   await expect(page.getByTestId("provider-hold")).toContainText("An editor, publisher or administrator of the client decides");
   await expect(page.getByTestId("hold-wait")).toHaveCount(0);
+  await usable(page, "a run that waits for a provider");
 });

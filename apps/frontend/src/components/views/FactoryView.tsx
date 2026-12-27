@@ -9,6 +9,7 @@ import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize } from "../../lib/format";
 import { countText, reported } from "../../lib/reported";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -197,7 +198,7 @@ function OfflineFactory({ mode }: { mode: ApiMode }) {
             </div>
           </div>
         </section>
-        <FactoryProposalForm brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
+        <OwnRecordsOnly><FactoryProposalForm brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
         {items.length === 0 ? (
           <EmptyState icon="cpu" title="No factory proposals yet" testId="w22-empty">
             A short spike, a duplicate role or a request for credentials stops before any approval is created.

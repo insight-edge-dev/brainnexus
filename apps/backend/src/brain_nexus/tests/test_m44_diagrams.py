@@ -264,11 +264,11 @@ FITS = [
     ("लीवरेज छोटी जमा राशि से बड़ी पोज़िशन खोलता है।", "forex", "leverage"),
     ("हर ट्रेड में खाते का सिर्फ़ छोटा हिस्सा जोखिम में रखें।", "forex", "risk_budget"),
     ("मार्केट ट्रेंड में है या साइडवेज़ चल रहा है?", "forex", "trend_range"),
-    ("Cooking at home costs less than ordering in.", "food", "compare_bars"),
+    ("Cooking at home costs 60% less than ordering in.", "food", "compare_bars"),
     ("An LED bulb lasts longer than an old one and uses half as much power.", "home", "compare_bars"),
     ("Renovate your kitchen in four simple steps.", "interiors", "steps_flow"),
     ("First we scan the tooth, then we design the crown, and finally we fit it.", "dental clinic", "steps_flow"),
-    ("Small savings add up over time.", "personal finance", "growth_curve"),
+    ("Small savings add up over twenty years of time.", "personal finance", "growth_curve"),
     ("One third of your plate should be vegetables.", "nutrition", "share_ring"),
     ("Nearly 40% of home energy goes into heating water.", "energy", "share_ring"),
     ("In week one you walk; by week eight you run five kilometres.", "fitness", "timeline_path"),
@@ -360,9 +360,10 @@ def test_the_picture_takes_the_figure_the_voice_says():
     assert D.params_for("position_size", "Then the size follows.", "Risk 1% of the account on a trade.") == {"limit": 10, "distance": 2}
     assert D.params_for("leverage", "With leverage of 1:20 the position is far larger.") == {"times": 20}
     assert D.params_for("share_ring", "Most of the garden is shade.") == {"part": 70, "figure": False}
-    assert D.params_for("compare_bars", "Cooking at home costs less than ordering in.") == {"values": [35, 90], "labels": ["Cooking at home", "Ordering in"]}
-    assert D.params_for("compare_bars", "An LED bulb lasts longer than an old one.") == {"values": [90, 35], "labels": ["LED bulb", "Old one"]}
-    assert D.params_for("compare_bars", "An LED bulb lasts longer than an old one and uses half as much power.")["values"] == [90, 35]
+    assert D.params_for("compare_bars", "Cooking at home costs 60% less than ordering in.") == {"values": [40, 100], "labels": ["Cooking at home", "Ordering in"]}
+    assert D.params_for("compare_bars", "An LED bulb lasts five times longer than an old one.")["values"] == [100, 20]
+    assert D.params_for("compare_bars", "The small van costs 400 a month, the large van costs more than 800 a month.").get("values") in (None, [400, 800])
+    assert D.params_for("compare_bars", "An LED bulb uses half as much power as an old one.")["values"] == [50, 100]
     assert D.params_for("steps_flow", "Do it in four easy steps.") == {"labels": ["Step 1", "Step 2", "Step 3", "Step 4"]}
     assert D.params_for("checklist_ticks", "Check these three things.") == {}
     for k in D.KINDS:
@@ -373,3 +374,9 @@ def test_the_picture_takes_the_figure_the_voice_says():
 def test_bars_need_two_things_with_a_name(text):
     """Bars called "Option A" and "Option B" say nothing; without two names in the sentence there is no such picture."""
     assert D.sides_of(text) == [] and D.pick(text) != "compare_bars"
+
+
+@pytest.mark.parametrize("text", ["A second look costs less than a wrong contract.", "Cooking at home costs less than ordering in.", "Small savings add up over time.", "Most of the garden is shade."])
+def test_no_chart_is_drawn_for_a_sentence_without_a_figure(text):
+    """Bars of invented height are an invented figure, whatever is written under them."""
+    assert D.pick(text) not in D.FIGURED

@@ -2,7 +2,7 @@
  * Mission 45: journeys and conversions (/sandbox/v1/conversions). Journeys and callback sources are recorded and approved in
  * the registries (lib/registries-client.ts). The backend decides what counts; this file only asks and names.
  */
-import type { ConversionAck, ConversionEventBody, ConversionEventRow, ConversionReport, JourneyChoices } from "../contracts/generated";
+import type { ConversionAck, ConversionEventBody, ConversionEventRow, ConversionReport, JourneyChoices, ResultLearningView, ResultProposal, ResultProposeIn } from "../contracts/generated";
 import { registerErrorText } from "./multiclient-client";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 
@@ -10,6 +10,8 @@ export const conversionsApi = {
   report: (brandId: string, start: string, end: string) => sandboxGet<ConversionReport>(`conversions?${new URLSearchParams({ brand_id: brandId, start, end })}`),
   choices: (brandId: string) => sandboxGet<JourneyChoices>(`conversions/choices?${new URLSearchParams({ brand_id: brandId })}`),
   record: (body: ConversionEventBody, key: string) => sandboxPost<ConversionAck>("conversions/events", body, key),
+  suggestions: (brandId: string) => sandboxGet<ResultLearningView>(`conversions/learning?${new URLSearchParams({ brand_id: brandId })}`),
+  suggest: (body: ResultProposeIn, key: string) => sandboxPost<ResultProposal>("conversions/learning", body, key),
 };
 
 export const HOW = {
@@ -48,5 +50,9 @@ registerErrorText({
   ALREADY_COUNTED: "This visit already has this step. Nothing was counted twice.",
   MIXED_SOURCES: "The other steps of this visit came from the website.",
   EVENT_TIME: "The time must be after the publication, not in the future and at most 30 days ago.",
+  NO_FINDING: "The figures do not name this piece now. Load the page again.",
+  NOT_LEARNABLE: "The topic of this piece cannot be used as guidance.",
+  ALREADY_ACTIVE: "Topics like this one already come first.",
+  TOO_MUCH_GUIDANCE: "Many topics from results are in use. Take one version back in the Learning Center first.",
   PERSONAL_DATA: "Name the record, never a person: no e-mail address and no long number.",
 });

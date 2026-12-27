@@ -1,5 +1,5 @@
 /**
- * Mission 43: a Super Admin opens a client's media, connections, analytics or cockpit page directly.
+ * A Super Admin opens a page about one brand for a client (Mission 43; Mission 45: every such page of the menu).
  *
  * The page address names the client and the brand (`/media?tenant=…&brand=…`). While it does, the requests of these pages
  * carry both, and the backend decides (core/client_read.py): platform administrators only, reads only, every read recorded.
@@ -11,8 +11,14 @@ export interface ClientRead {
   brand_id: string;
 }
 
-export const CLIENT_READ_PAGES = ["/media", "/platforms", "/analytics", "/cockpit"] as const;
-const COVERED = /^(brands|channels|creative|media|platforms|analytics|cockpit)(?=[/?]|$)/;
+export const CLIENT_READ_PAGES = [
+  "/media", "/platforms", "/analytics", "/cockpit", "/calendar", "/intelligence", "/research", "/articles", "/benchmark", "/budget", "/credits", "/usage",
+  "/evidence", "/factory", "/handoffs", "/continuity", "/lifecycle", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings",
+  "/creative/dna", "/think-tank", "/memory", "/pipeline", "/production", "/recovery", "/studio", "/runs", "/policy", "/security",
+] as const;
+/** The parts of the interface that answer for the named client (`client_scope` in the backend; test_m45_client_pages.py). */
+const COVERED =
+  /^(brands|channels|creative|media|platforms|analytics|cockpit|calendar|intelligence|research|articles|benchmark|credits|usage|evidence|factory|context\/handoffs|continuity|lifecycle|policy|security|content-requests|brain\/executions|think-tank|memory|knowledge|pipeline|production|recovery|publishing)(?=[/?]|$)/;
 const ID = /^[A-Za-z0-9_.-]{1,128}$/;
 
 export function isClientReadPage(pathname: string | null | undefined): boolean {

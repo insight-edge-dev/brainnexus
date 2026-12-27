@@ -16,6 +16,7 @@ from brain_nexus.core.guardian import inventory as INV
 from brain_nexus.core.guardian import provider_errors as PE
 from brain_nexus.core.guardian import receivers as RC
 from brain_nexus.core.guardian import runway as RW
+from brain_nexus.sandbox.wire_times import wire_detail, wire_time
 from brain_nexus.workflows.automation import places as PL
 
 NOW = datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc)
@@ -259,17 +260,34 @@ def test_dates_are_days_not_moments():
     assert INV.today(datetime(2026, 12, 31, 23, 59, tzinfo=timezone(timedelta(hours=-5)))) == date(2027, 1, 1)
 
 
+def test_a_time_has_one_form_whatever_it_was_read_from():
+    want = "2026-12-27T00:30:00.123Z"
+    for v in (datetime(2026, 12, 27, 0, 30, 0, 123456, tzinfo=timezone.utc), "2026-12-27T00:30:00.123456+00:00",
+              "2026-12-27T06:00:00.123456+05:30", "2026-12-27T00:30:00.123456", want):
+        assert wire_time(v) == want
+    assert wire_time(None) is None
+    with pytest.raises(ValueError):
+        wire_time("yesterday")
+    assert wire_detail({"ends_at": "2026-12-27T06:00:00+05:30", "text": "2026-12-27T06:00:00+05:30", "list": [{"until": 1, "x_until": None}]}) == {
+        "ends_at": "2026-12-27T00:30:00.000Z", "text": "2026-12-27T06:00:00+05:30", "list": [{"until": 1, "x_until": None}]}
+
+
 # ---- the restore check leaves a record that the page reads --------------------------------------------------------
-def test_a_restore_check_leaves_its_result_good_or_bad(tmp_path):
+def restore_script():
     import importlib.util
     from pathlib import Path
-
-    from brain_nexus.core.guardian import backups as B
 
     path = Path(__file__).resolve().parents[3] / "scripts" / "restore_verify.py"
     spec = importlib.util.spec_from_file_location("restore_verify_m45", path)
     rv = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(rv)
+    return rv
+
+
+def test_a_restore_check_leaves_its_result_good_or_bad(tmp_path):
+    from brain_nexus.core.guardian import backups as B
+
+    rv = restore_script()
     rv.write_record(tmp_path, "20261227T010000Z", 0.0, verified=False, problems=["the restored database has no tables"])
     got = B.read(env={"BN_BACKUP_DIR": str(tmp_path)})
     assert got["restore_ok"] is False and got["restore_problems"] == ["the restored database has no tables"]

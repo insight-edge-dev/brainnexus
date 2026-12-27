@@ -298,7 +298,7 @@ export function IntelligenceView({ mode }: { mode: ApiMode }) {
           {bid && <Toolbar brandId={bid} canWrite={canWrite} onChanged={bump} />}
         </div>
         {!bid ? (
-          <EmptyState icon="brand" title="No brand yet: create one for this client first." />
+          <EmptyState icon="brand" title="No brand yet" />
         ) : (
           <>
             <div className="tabs" role="tablist" aria-label="Intelligence Hub sections" data-testid="intelligence-tabs" style={{ flexWrap: "wrap" }}>

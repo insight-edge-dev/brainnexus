@@ -6,11 +6,11 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from typing import Any, Callable, Literal
+from typing import Annotated, Any, Callable, Literal
 
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from brain_nexus.agents.central_brain.contracts import AgentFactoryParams, CapacityLimitsIn, FactoryTargetIn, WorkloadSampleIn
 from brain_nexus.core import brand_places as BP
@@ -22,6 +22,11 @@ from brain_nexus.sandbox.service import SandboxError, SandboxService
 from brain_nexus.workflows.automation.places import limits
 
 Hours = Literal[6, 24, 72]
+
+
+def _number(v: Any) -> Any:
+    """An address carries text: "24" is 24."""
+    return int(v) if isinstance(v, str) and v.isdigit() else v
 
 
 class PlacesEntry(BaseModel):
@@ -92,7 +97,8 @@ def add(r: APIRouter, svc: SandboxService, brand_of: Callable[[Principal, str | 
             raise SandboxError(e.status, e.code, e.message, details=e.details) from None
 
     @r.get("/places", response_model=BrandPlaces)
-    def places(brand_id: str | None = None, hours: Hours = 24, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    def places(brand_id: str | None = None, hours: Annotated[Hours, BeforeValidator(_number)] = 24,
+               authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = team(authorization)
         b = brand_of(p, brand_id)
         with svc.db.scoped(p.scope.tenant_id, b) as conn:

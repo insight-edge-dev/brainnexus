@@ -450,6 +450,8 @@ class ClientSpending:
     def _format(body: Any) -> str:
         from brain_nexus.agents.central_brain.production_design import FORMAT
 
+        if body.text_only:
+            return "text_only"
         return (body.design.format if body.design else None) or FORMAT[body.pipeline][0]
 
     def _known(self, tenant: str, idem: str) -> bool:
