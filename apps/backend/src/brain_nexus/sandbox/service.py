@@ -31,6 +31,7 @@ from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_m
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
+from brain_nexus.publishing import urgent
 from brain_nexus.sandbox.api_state import ApiState
 from brain_nexus.sandbox.models import (
     AgentItem,
@@ -480,6 +481,9 @@ class SandboxService:
                 item["viewer_is_author"] = is_self_decision(r["author_id"], p.actor_id)  # Batch 4 lane A
                 out.append(item)
             approval_subjects.groups(conn, p.scope.tenant_id, out)  # Mission 44: what each one is about
+            ends = urgent.until(conn, p.scope.tenant_id, [i["approval_id"] for i in out if i["decision"] == "PENDING"])
+        for i in out:
+            i["urgent_until"] = ends.get(i["approval_id"])
         return out
 
     def approval_rights(self, p: Principal, items: list[dict[str, Any]]) -> dict[str, Any]:

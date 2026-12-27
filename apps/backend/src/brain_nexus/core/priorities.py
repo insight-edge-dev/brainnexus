@@ -16,6 +16,7 @@ from brain_nexus.core import work_control
 from brain_nexus.core.authz import CLIENT_ROLES, Principal
 from brain_nexus.core.clients import ClientError, ClientStore, require_platform_admin, row, target_tenant
 from brain_nexus.core.content_strategy import NEAR, crowded, in_force, steps_of
+from brain_nexus.core.plan_records import in_decided_order, named, with_questions
 from brain_nexus.core.properties import PropertyStore, launch_ref
 from brain_nexus.core.work_people import WORK_ROLES, open_for, people
 
@@ -31,7 +32,8 @@ def _item(kind: str, brand: dict[str, Any], today: date, halt: dict[str, Any] | 
         conflicts.append({"text": halt["message"], "evidence": f"the stop of the work ({halt['level']})"})
     state = ("stopped" if halt else "open" if not due else "late" if date.fromisoformat(due) < today else
              "this_week" if date.fromisoformat(due) <= today + NEAR else "later")
-    return {"kind": kind, "tenant_id": brand["tenant_id"], "brand_id": brand["brand_id"], "property_id": None, "rank": 1, "unit": None,
+    ref = f"launch:{v['property_id']}" if kind == "launch" else f"goal:{v['property_id']}:{v['metric']}"
+    return {"ref": ref, "waits_for": [], "question_id": None, "behind": None, "kind": kind, "tenant_id": brand["tenant_id"], "brand_id": brand["brand_id"], "property_id": None, "rank": 1, "unit": None,
             "target": None, "strategy_version": None, "approved_by": None, **v, "owner_name": team.get(owner, owner) if owner else None,
             "state": state, "conflicts": conflicts, "gaps": gaps}
 
@@ -40,21 +42,21 @@ class PriorityList:
     def __init__(self, db: Any, settings: Any):
         self.db, self.settings = db, settings
 
-    def _client(self, conn: Connection, p: Principal, tenant: str, only: str | None, today: date) -> tuple[list[dict[str, Any]], int]:
+    def _client(self, conn: Connection, p: Principal | None, tenant: str, only: str | None, today: date) -> tuple[list[dict[str, Any]], int]:
         store, out, without = PropertyStore(self.db, self.settings), [], 0
         for b in conn.execute(text("SELECT tenant_id, brand_id, name FROM brands WHERE tenant_id = :t AND (CAST(:b AS text) IS NULL OR"
                                    " brand_id = :b) ORDER BY name"), {"t": tenant, "b": only}).mappings().all():
             brand, mine = dict(b), []
             now = in_force(conn, tenant, b["brand_id"])
-            for s in steps_of(conn, tenant, b["brand_id"], now, today) if now else []:
-                mine.append({"kind": "step", "property_id": None, "unit": None, "gaps": [], **s})
-            without += not mine
+            steps = steps_of(conn, tenant, b["brand_id"], now, today) if now else []
+            mine += [{"kind": "step", "property_id": None, "unit": None, "gaps": [], **s} for s in steps if s["state"] != "done"]
+            without += not steps
             halt = work_control.stop(conn, tenant, b["brand_id"])
             team = {x["actor_id"]: x["name"] for x in people(conn, tenant, b["brand_id"], WORK_ROLES)}
             rows = [row(x) for x in conn.execute(text(
                 "SELECT property_id, name, status FROM properties WHERE tenant_id = :t AND brand_id = :b AND status <> 'archived'"
                 " AND (CAST(:p AS text) IS NULL OR property_id = :p) ORDER BY name, property_id"),
-                {"t": tenant, "b": b["brand_id"], "p": p.scope.property_id}).mappings()]
+                {"t": tenant, "b": b["brand_id"], "p": p.scope.property_id if p else None}).mappings()]
             given = open_for(conn, tenant, "task", [launch_ref(r["property_id"]) for r in rows])
             for r in rows:
                 whole = store.record(conn, p, tenant, r["property_id"])
@@ -68,11 +70,16 @@ class PriorityList:
                                       goal="Still open: " + ", ".join(m["label"].lower() for m in missing), owner=a["assignee"] if a else None,
                                       due=a["due_at"][:10] if a and a["due_at"] else None, metric="open points", target=0, unit=None))
             out += [{**x, "brand_name": b["name"]} for x in mine]
-        return crowded(out), without
+        return with_questions(conn, tenant, crowded(out)), without
+
+    @staticmethod
+    def ordered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        # what nobody answers for or has no date comes first: it cannot be late and would otherwise never be seen
+        items.sort(key=lambda x: (not x["gaps"], x["due"] or "", x["rank"], x.get("client_name", ""), x["title"]))
+        return in_decided_order(items)
 
     def _answer(self, items: list[dict[str, Any]], without: int, today: date) -> dict[str, Any]:
-        # what nobody answers for or has no date comes first: it cannot be late and would otherwise never be seen
-        items.sort(key=lambda x: (not x["gaps"], x["due"] or "", x["rank"], x["client_name"], x["title"]))
+        items = [{k: v for k, v in x.items() if k not in ("after", "done")} for x in named(self.ordered(items))]
         return {"as_of": today.isoformat(), "items": items[:MOST], "more": max(0, len(items) - MOST), "brands_without_steps": without,
                 "incomplete": sum(1 for x in items if x["gaps"])}
 

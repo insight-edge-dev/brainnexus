@@ -200,6 +200,10 @@ test.describe("client workspace", () => {
     await expect(page.getByTestId("acc-filter-status").locator("option")).toHaveText(["All", "Draft", "Waits for its owner", "Connected for testing", "Suspended", "Archived"]);
     await expect(page.locator("main")).not.toContainText(/connected synthetic|vault:\/\/ only|credential reference/i);
     await expect(page.locator('[data-account="fx-acc-ig"] [data-testid="platform-state"]')).toContainText("Disabled by client scope");
+    for (const width of process.env.BN_E2E_SHOTS ? [390, 1440] : []) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.screenshot({ path: `${process.env.BN_E2E_SHOTS}/accounts-${width}.png`, fullPage: true });
+    }
     await page.getByTestId("acc-platform").selectOption("instagram");
     await expect(page.getByTestId("acc-platform-reason")).toContainText("other_platforms_off");
     await page.getByTestId("acc-platform").selectOption("youtube");

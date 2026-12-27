@@ -385,14 +385,17 @@ def _known_fields(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def chapters(brief: dict[str, Any], video: dict[str, Any], first: str = "Introduction") -> list[tuple[int, str]]:
-    """``(start second, title)`` of a long video, from the times it was really rendered with."""
+    """``(start second, title)`` of a long video, from the times it was really rendered with. No chapter is shorter than ten
+    seconds, the last one included: a shorter scene belongs to the chapter before it, as in the marks of the file itself."""
     heads = {u["unit_id"]: (u.get("headline") or "").rstrip(".") for u in brief.get("units") or []}
     out: list[tuple[int, str]] = []
     for s in video.get("scenes") or []:
-        at, title = int(s["start_ms"]) // 1000, first if not out else heads.get(s["unit_id"], "")
-        if title and (not out or at - out[-1][0] >= 10):  # the platform's shortest chapter
+        at, title = int(s["start_ms"]), first if not out else heads.get(s["unit_id"], "")
+        if title and (not out or at - out[-1][0] >= 10_000):  # the platform's shortest chapter
             out.append((at, title[:80]))
-    return out
+    if len(out) > 1 and video.get("duration_ms") and int(video["duration_ms"]) - out[-1][0] < 10_000:
+        out.pop()
+    return [(at // 1000, title) for at, title in out]
 
 
 def with_chapters(description: str, marks: list[tuple[int, str]]) -> str:
@@ -400,9 +403,9 @@ def with_chapters(description: str, marks: list[tuple[int, str]]) -> str:
     line = re.compile(r"^\s*\d{1,2}:\d{2}(:\d{2})?\s+\S")
     rows = (description or "").splitlines()
     idx = [i for i, r in enumerate(rows) if line.match(r)]
-    if not idx or len(marks) < 3:
+    if not idx:
         return description
-    new = [f"{s // 60}:{s % 60:02d} {t}" for s, t in marks]
+    new = [f"{s // 60}:{s % 60:02d} {t}" for s, t in marks] if len(marks) >= 3 else []  # planned times are never left standing
     return "\n".join([*rows[:idx[0]], *new, *(r for i, r in enumerate(rows[idx[0]:], idx[0]) if i not in idx)])
 
 
