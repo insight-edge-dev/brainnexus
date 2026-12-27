@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from brain_nexus.core.service_names import ServiceId
 from brain_nexus.media.media_status import MediaStatus
 from brain_nexus.publishing.progress import JobProgress
 from brain_nexus.core.contracts import Scope, UtcTimestamp, format_utc
@@ -274,6 +275,7 @@ class ApprovalItem(ResponseModel):
     about: ApprovalAbout | None = None
     # Mission 45: why the caller cannot decide about an open approval (``approval_decision.why_not``); null: they may
     why_not: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = "ROLE"
+    urgent_until: UtcTimestamp | None = None  # Mission 45 (C097): an open approval of approved news, and the end of that news
     synthetic: Literal[True] = True
 
 
@@ -340,7 +342,7 @@ class ReceiptList(Page):
 
 
 class SpendProviderItem(ResponseModel):
-    provider_id: str
+    provider_id: ServiceId
     kind: Literal["mock", "real"]
     cap_microcredits: int
     reserved_microcredits: int
@@ -554,8 +556,17 @@ class ChannelConfigItem(ResponseModel):
     updated_by: str | None
 
 
+class CalendarPage(ResponseModel):
+    """A page or channel of the brand (its property) that something can be planned for."""
+    property_id: str
+    name: str
+    kind: Literal["branded", "generic", "adjacent"]
+    status: Literal["draft", "requested", "active", "paused"]
+
+
 class ChannelConfigList(ResponseModel):
     items: list[ChannelConfigItem]
+    pages: list[CalendarPage] = Field(default_factory=list)  # Mission 45 (TR01-01)
     synthetic: Literal[True] = True
 
 
@@ -600,6 +611,8 @@ class CalendarEntryOut(ResponseModel):
     conflicts: list[str] = Field(default_factory=list)  # entries on the same channel nearer than its smallest gap
     time_passed: bool = False  # its time has gone by and nothing of it is published
     publication_planned_for: UtcTimestamp | None = None  # when its open publication may go out at the earliest
+    property_name: str | None = None  # the page or channel it is for; None: not named
+    property_kind: Literal["branded", "generic", "adjacent"] | None = None
     synthetic: Literal[True] = True
 
 

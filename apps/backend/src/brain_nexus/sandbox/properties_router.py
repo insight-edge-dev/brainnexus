@@ -30,7 +30,7 @@ from brain_nexus.sandbox.multiclient_router import STANDARD_ERRORS
 from brain_nexus.sandbox.service import SandboxError
 
 Function = Literal["research", "content", "publishing", "analytics", "seo", "website", "cta"]
-Kind = Literal["branded", "generic"]
+Kind = Literal["branded", "generic", "adjacent"]
 Presence = Literal["website", "social_only", "independent_media"]
 Status = Literal["draft", "requested", "active", "paused", "archived"]
 AccessRole = Literal["viewer", "analyst", "approver", "editor", "publisher", "full"]
@@ -116,6 +116,7 @@ class PropertyStep(_In):
     expected_version: int = Field(ge=0)
     step: Literal["request", "activate", "return", "pause", "archive"]
     reason: str = Reason
+    confirms_who_runs_it: bool = Field(default=False, description="activate: this person read the words that could not be compared and confirms them")
 
 
 class DestinationIn(_In):
@@ -292,6 +293,7 @@ class PropertyDryRun(BaseModel):
     routes: list[DryRunRoute]
     client_active: bool
     changed_anything: Literal[False]
+    to_confirm: str | None = Field(default=None, description="words about who runs it that nobody could compare; who activates confirms them")
 
 
 class BrandPoint(BaseModel):

@@ -18,6 +18,7 @@ from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.authz import AuthError, is_client
 from brain_nexus.core.client_read import client_scope, for_client, is_reader, is_whole_client
 from brain_nexus.core.clients import ClientError, is_platform_admin
+from brain_nexus.core.service_names import ServiceId
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.service import SandboxError
 
@@ -106,8 +107,8 @@ class WorkRegistry(BaseModel):
 
 
 class EngineLine(BaseModel):
-    provider_id: str
-    model_id: str | None = None
+    provider_id: ServiceId
+    model_id: ServiceId | None = None
     operation: str
     practice: bool
     orders: int

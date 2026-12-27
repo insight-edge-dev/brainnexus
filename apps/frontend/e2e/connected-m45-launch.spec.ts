@@ -52,7 +52,7 @@ function world(start: Prop[], mayEdit = true) {
     if (!m[2] && c.method === "GET") return { body: p };
     if (m[2] === "/dry-run") {
       const missing = missingOf(p);
-      return { body: { property_id: p.property_id, ready: !missing.length, client_active: true, checks: ALL.map((k) => ({ key: k, label: `Point ${k}`, ok: !missing.includes(k), detail: `Detail of ${k}.` })), functions: [{ function: "content", label: "Content production", wanted: (p.switches as Record<string, boolean>).content, would_run: false, result: "It would be open for work after the activation." }], routes: [] } };
+      return { body: { property_id: p.property_id, to_confirm: (p.identity as Record<string, string>).disclosure?.includes("partnership") ? "The sentence about who runs it says: “In partnership with Northwind”. It cannot be compared with the record." : null, ready: !missing.length, client_active: true, checks: ALL.map((k) => ({ key: k, label: `Point ${k}`, ok: !missing.includes(k), detail: `Detail of ${k}.` })), functions: [{ function: "content", label: "Content production", wanted: (p.switches as Record<string, boolean>).content, would_run: false, result: "It would be open for work after the activation." }], routes: [] } };
     }
     if (!m[2]) return save(p, Object.fromEntries(Object.entries(b).filter(([k]) => k !== "expected_version")));
     if (m[2] === "/switches/decision") return save(p, { switch_request: null, switches: { ...(p.switches as object), ...(b.decision === "confirm" ? Object.fromEntries((p.switch_request as { functions: string[] }).functions.map((f) => [f, true])) : {}) } });
@@ -142,6 +142,48 @@ test.describe("launching a client", () => {
     expect(sent).toMatchObject({ status: "requested", languages: ["en"], regions: ["IN"], approvers: ["fx-approver"], rights: { basis: "owned" }, goals: [{ metric: "approved posts", target: 30, unit: "posts", days: 90, owner: "fx-approver", due_on: "2099-03-31" }] });
     expect((sent.switches as Record<string, boolean>).content).toBe(true);
     expect((sent.switches as Record<string, boolean>).publishing).toBe(false);
+  });
+
+  test("a page about a neighbouring subject names that subject and who runs it", async ({ page }) => {
+    const w = world([]);
+    const log = await installM37(page, gets(), w.answer);
+    await page.goto("/onboarding");
+    await page.locator('[data-brand="fx-brand-b"]').getByTestId("add-property").click();
+    await page.getByTestId("new-property-name").fill("Kitchen tools");
+    await page.getByTestId("new-property-kind").selectOption("adjacent");
+    await page.getByTestId("new-property-save").click();
+    await expect(page.getByTestId("launch-property")).toContainText("neighbouring subject");
+    expect(posts(log.calls, `${C}/brands/fx-brand-b/properties`)[0].body).toEqual({ name: "Kitchen tools", kind: "adjacent" });
+    await expect(page.getByTestId("property-steps")).toContainText("about a subject next to the brand's");
+    await page.getByTestId("p-description").fill("How to choose what a kitchen needs");
+    await page.getByTestId("p-audience").fill("People who cook at home");
+    await next(page);
+    await expect(page.getByTestId("field-error")).toHaveText(["Name the subject next to the one of the brand.", "A property like this says openly who runs it."]);
+    await page.getByTestId("p-niche").fill("Tools for the kitchen");
+    await page.getByTestId("p-disclosure").fill("Run by Example Ltd.");
+    await usable(page, "a page about a neighbouring subject");
+    if (process.env.BN_E2E_SHOTS) await page.screenshot({ path: `${process.env.BN_E2E_SHOTS}/adjacent-identity-${page.viewportSize()!.width}.png`, fullPage: true });
+    await next(page);
+    await expect(page.getByTestId("panel-places")).toBeVisible();
+    expect(posts(log.calls, `${C}/properties/fx-prop-new`, "PATCH")[0].body).toMatchObject({ kind: "adjacent", identity: { niche: "Tools for the kitchen", disclosure: "Run by Example Ltd." } });
+  });
+
+  test("words about who runs it that nobody could compare are read and confirmed by the one who activates", async ({ page }) => {
+    const all = { identity: { description: "x", disclosure: "In partnership with Northwind." }, languages: ["en"], regions: ["IN"], approvers: ["fx-approver"], rights: { basis: "owned" }, switches: { content: true }, goals: [{ metric: "posts", target: 3, unit: "posts", days: 30, owner: "fx-approver", due_on: "2099-03-31" }] };
+    const w = world([property("fx-p1", { ...all, kind: "generic", status: "requested", requested_by: "fx-other", requested_at: T, may: { edit: true, propose_destination: true, decide_destination: true, request: false, activate: true, confirm_switches: false } })]);
+    const log = await installM37(page, gets(), w.answer);
+    await page.goto("/workspace?tab=properties");
+    await page.getByTestId("step-start").click();
+    await expect(page.getByTestId("to-confirm")).toContainText("In partnership with Northwind");
+    await page.getByTestId("move-activate").click();
+    const dialog = page.getByTestId("move-dialog");
+    await page.getByTestId("move-dialog-reason").fill("I called them");
+    await expect(page.getByTestId("move-dialog-submit")).toBeDisabled();
+    await dialog.getByTestId("confirm-who-runs-it").check();
+    if (process.env.BN_E2E_SHOTS) await page.screenshot({ path: `${process.env.BN_E2E_SHOTS}/who-runs-it-${page.viewportSize()!.width}.png`, fullPage: true });
+    await page.getByTestId("move-dialog-submit").click();
+    await expect.poll(() => posts(log.calls, `${C}/properties/fx-p1/status`).length).toBe(1);
+    expect(posts(log.calls, `${C}/properties/fx-p1/status`)[0].body).toMatchObject({ step: "activate", confirms_who_runs_it: true });
   });
 
   test("a goal names who answers for it and until when; without that the launch does not go on", async ({ page }) => {
@@ -365,7 +407,7 @@ test.describe("access of one person", () => {
     let now = access();
     const broken: string[] = [];
     page.on("pageerror", (e) => broken.push(e.message));
-    const w = world([property("fx-p1"), property("fx-p2", { brand_id: "fx-brand-b", name: "Second page" })]);
+    const w = world([property("fx-p1"), property("fx-p2", { brand_id: "fx-brand-b", name: "Second page", kind: "adjacent" })]);
     const log = await installM37(page, gets(), (c) => {
       if (c.path === `${C}/team/fx-approver/access` && c.method === "GET") return { body: now };
       if (c.path === `${C}/team/fx-approver/access`) {
@@ -388,6 +430,7 @@ test.describe("access of one person", () => {
     await page.getByTestId("access-pick-fx-brand-a").check();
     await page.getByTestId("access-role-fx-brand-a").selectOption("approver");
     await page.getByTestId("access-until-fx-brand-a").fill("2099-01-31");
+    await expect(page.locator('[data-testid="access-row"][data-key="fx-brand-b|fx-p2"]')).toContainText("only Second page (neighbouring subject)");
     await page.getByTestId("access-pick-fx-brand-b|fx-p2").check();
     await expect(page.getByTestId("access-role-fx-brand-b|fx-p2").locator("option")).toHaveText(["Look only", "Look and analyse", "Approve"]);
     await page.getByTestId("access-save").click();
@@ -396,6 +439,7 @@ test.describe("access of one person", () => {
     await expect.poll(() => broken.length || page.getByTestId("access-now").count()).toBe(1);
     expect(broken).toEqual([]);
     await expect(page.getByTestId("access-now")).toContainText("Sees 2 chosen areas.");
+    await expect(page.getByTestId("access-grants")).toContainText("Second page (neighbouring subject)");
     const sent = posts(log.calls, `${C}/team/fx-approver/access`, "PUT")[0].body as { grants: { expires_at: string | null }[] };
     expect(sent).toMatchObject({ expected_version: 3, include_new_brands: false, include_role: null, access_expires_at: null, reason: "works on one brand", grants: [{ brand_id: "fx-brand-a", role: "approver" }, { brand_id: "fx-brand-b", property_id: "fx-p2", role: "viewer", expires_at: null }] });
     expect(new Date(sent.grants[0].expires_at!).getTime()).toBeGreaterThan(Date.parse("2099-01-31T00:00:00Z"));
