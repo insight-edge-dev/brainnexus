@@ -25,8 +25,10 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc
+from brain_nexus.publishing import made_public
 from brain_nexus.publishing.conversions import current
 from brain_nexus.publishing.progress import called_back
+from brain_nexus.publishing.progress import private as hidden
 from brain_nexus.publishing.youtube.analytics import ANALYTICS_METRICS, LIVE, SNAKE, YouTubeAnalytics, state_of
 from brain_nexus.publishing.youtube.connections import YouTubeError
 
@@ -153,15 +155,17 @@ class PiecePerformance:
             " AND s.source='analytics_api' AND s.created_at <= :at ORDER BY s.revision"),
             {"t": tenant, "a": account_id, "at": now, "past": False}).mappings()}  # the highest revision of a series stays
         back = called_back(conn, tenant, [(r["brand_id"], r["job_id"]) for r in rows if not r["synthetic"]])
+        shown = made_public.confirmed(conn, tenant, [(r["brand_id"], r["job_id"]) for r in rows if not r["synthetic"] and hidden(r["receipt"])])
         out = []
         for r in rows:
-            at = _published_at(r)
+            seen = shown.get(str(r["job_id"]))  # its days begin when the public could see it
+            at = seen["public_at"] if seen else _published_at(r)
             if at is None:
                 continue
             first = at.astimezone(timezone.utc).date()
             last = first + timedelta(days=days - 1)
             s = figures.get((r["platform_ref"], first, last, r["synthetic"]))
-            private = not r["synthetic"] and (r["receipt"] or {}).get("privacy_status") == "private"
+            private = not r["synthetic"] and hidden(r["receipt"]) and not seen
             fits = s is not None and s["created_at"].date() > last  # an answer from before the last day was over is not the whole time
             state = "withdrawn" if back.get(str(r["job_id"])) == "WITHDRAWN" else "private" if private else "running" if last >= now.date() else "measured" if fits else "not_fetched"
             seconds = r["ms"] / 1000 if r["ms"] else None

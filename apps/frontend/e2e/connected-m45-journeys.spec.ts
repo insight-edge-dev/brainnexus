@@ -17,10 +17,22 @@ const REPORT = {
   brand_id: "fx-brand-1", start: "2026-11-28", end: "2026-12-27", forecast: null, forecast_note: "No forecast is made. An estimate would be shown apart and never added here.",
   totals: [total("reported", 12, 3, 1), total("by_hand", 2, 1), total("practice", 5, 0)],
   journeys: [
-    { journey: "course", name: "Course page", platform: "whatsapp", job_id: JOB, piece: "Three budgeting rules (fixture)", destination: PAGE, source: "shop-site", expires_on: "2027-01-31", practice: false, stopped: null, figures: [{ ...total("reported", 12, 3, 1), last_at: T }] },
-    { journey: "old", name: "Old page", platform: "youtube", job_id: JOB, piece: "Fixture short", destination: PAGE, source: null, expires_on: "2026-12-01", practice: true, stopped: "the journey has ended", figures: [] },
+    { journey: "course", name: "Course page", platform: "whatsapp", job_id: JOB, piece: "Three budgeting rules (fixture)", destination: PAGE, source: "shop-site", expires_on: "2027-01-31", practice: false, stopped: null, qualified: [{ how: "reported", definition: "def-2", visits: 4 }, { how: "reported", definition: "def-1", visits: 1 }], figures: [{ ...total("reported", 12, 3, 1), last_at: T }] },
+    { journey: "old", name: "Old page", platform: "youtube", job_id: JOB, piece: "Fixture short", destination: PAGE, source: null, expires_on: "2026-12-01", practice: true, stopped: "the journey has ended", qualified: [], figures: [] },
   ],
   sources: [{ source: "shop-site", provider: "own-website", provider_account: "shop.example", destination: PAGE, key_ref: "BN_CALLBACK_KEY_SHOP", key_present: false }],
+  definitions: [
+    { definition: "def-2", label: "Read the page", meaning: "Open for one minute.", recorded_at: T, in_force: true },
+    { definition: "def-1", label: "Opened the page", meaning: "Open for ten seconds.", recorded_at: "2026-12-01T09:00:00.000Z", in_force: false },
+  ],
+  unknown: {
+    reported: 1, by_hand: 1, taken_back: 1,
+    items: [
+      { result_id: "u-1", recorded_via: "callback", source: "own-website, shop.example", reported_as: "summer-sale", occurred_at: T, evidence_ref: null, taken_back: false },
+      { result_id: "u-2", recorded_via: "person", source: "", reported_as: null, occurred_at: T, evidence_ref: "shop export, line 4", taken_back: false },
+      { result_id: "u-3", recorded_via: "person", source: "", reported_as: null, occurred_at: T, evidence_ref: "shop export, line 9", taken_back: true },
+    ],
+  },
   events: [event("e-1", "click", "visit-one"), event("e-2", "click", "visit-two"), event("e-3", "conversion", "visit-two")],
 };
 const CHOICES = { pieces: [{ job_id: JOB, platform: "whatsapp", title: "Three budgeting rules (fixture)", practice: false, destinations: [PAGE] }], destinations: [PAGE], sources: [{ source: "shop-site", destination: PAGE }], consents: ["website-visitors"] };
@@ -47,9 +59,18 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
   const rows = page.getByTestId("journey-row");
   await expect(rows.nth(1)).toContainText("Not counting now: the journey has ended.");
   await expect(page.getByTestId("journey-source")).toContainText("no key named BN_CALLBACK_KEY_SHOP, so nothing is accepted");
+  await expect(page.locator('[data-testid=journey-total][data-how="by_hand"]')).toContainText("2 clicks · 1 result"); // the results of unknown origin are not in it
+  await expect(rows.nth(0).getByTestId("journey-qualified").nth(0)).toContainText("Reported by the website: 4 qualified visits (Read the page)");
+  await expect(rows.nth(0).getByTestId("journey-qualified").nth(1)).toContainText("1 qualified visit (Opened the page, definition recorded 1 Dec 2026"); // never one sum
+  await expect(page.getByTestId("journey-definition")).toContainText("“Read the page”: Open for one minute.");
+  const lost = page.getByTestId("journey-unknown");
+  await expect(lost.locator("summary")).toContainText("Origin unknown: 2 results · 1 taken back");
+  await lost.locator("summary").click();
+  await expect(lost).toContainText("They count for no piece and are in none of the figures above.");
+  await expect(lost.getByTestId("journey-unknown-row").nth(0)).toContainText("own-website, shop.example · reported as “summer-sale”");
   await page.getByTestId("journey-days").selectOption("7");
   await expect.poll(() => new Set(log.calls.filter((c) => c.path === "conversions").map((c) => new URLSearchParams(c.search).get("start"))).size).toBe(2);
-  for (const width of [1920, 1366, 768, 390]) {
+  for (const width of [1920, 1440, 1366, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const over = await page.getByTestId("journey-results").evaluate((e) => [e.scrollWidth - e.clientWidth, document.documentElement.scrollWidth - window.innerWidth]);
     expect(Math.max(...over)).toBeLessThanOrEqual(1);
@@ -59,7 +80,7 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
 });
 
 test("by hand: a result belongs to a click that is still open; a person never types the code of a visit", async ({ page }) => {
-  const log = await analytics(page, CTX_EDITOR, REPORT, (c) => (c.path === "conversions/events" ? { body: { event_id: JOB, kind: "conversion", counted: true, duplicate: false, practice: false } } : undefined));
+  const log = await analytics(page, CTX_EDITOR, REPORT, (c) => (c.path === "conversions/events" ? { body: { event_id: JOB, kind: "conversion", counted: true, duplicate: false, practice: false, origin: "known" } } : undefined));
   await page.getByTestId("journey-record").locator("summary").click();
   await page.getByTestId("journey-record-kind").selectOption("conversion");
   await expect(page.getByTestId("journey-record-before").locator("option")).toHaveCount(2); // the second click already has its result
@@ -70,6 +91,62 @@ test("by hand: a result belongs to a click that is still open; a person never ty
   await page.getByTestId("journey-record-go").click();
   await expect(page.getByTestId("journey-record-done")).toContainText("Recorded and counted once.");
   expect(posts(log.calls, "conversions/events")[0].body).toMatchObject({ journey: "course", visit: "visit-one", kind: "conversion", evidence_ref: "shop export, week 52", reverses: null });
+});
+
+test("by hand: a result of unknown origin names no piece, and a qualified visit names its definition", async ({ page }) => {
+  const log = await analytics(page, CTX_EDITOR, REPORT, (c) => {
+    if (c.path !== "conversions/events") return undefined;
+    const b = c.body as { journey: string | null; kind: string };
+    return { body: { event_id: JOB, kind: b.kind, counted: b.journey !== null, duplicate: false, practice: false, origin: b.journey ? "known" : "unknown" } };
+  });
+  await page.getByTestId("journey-record").locator("summary").click();
+  const kind = page.getByTestId("journey-record-kind");
+  await kind.selectOption("qualified");
+  await expect(kind.locator("option:checked")).toHaveText("Qualified visit: Read the page");
+  await page.getByTestId("journey-record-before").selectOption("e-1");
+  await page.getByTestId("journey-record-at").fill("2026-12-26T12:00");
+  await page.getByTestId("journey-record-evidence").fill("site report");
+  await page.getByTestId("journey-record-go").click();
+  await expect(page.getByTestId("journey-record-done")).toContainText("Recorded and counted once.");
+  await page.getByTestId("journey-record-journey").selectOption({ label: "Nobody knows which piece" });
+  await expect(kind.locator("option")).toHaveText(["Result", "Result taken back"]);
+  await kind.selectOption("reversal");
+  await expect(page.getByTestId("journey-record-before").locator("option")).toHaveCount(2); // the one recorded by a person that still stands
+  await kind.selectOption("conversion");
+  await expect(page.getByTestId("journey-record-before")).toHaveCount(0);
+  await page.getByTestId("journey-record-at").fill("2026-12-26T12:00");
+  await page.getByTestId("journey-record-evidence").fill("shop export, line 12");
+  await page.getByTestId("journey-record-go").click();
+  await expect(page.getByTestId("journey-record-done")).toContainText("It counts for no piece.");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `recording at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await page.getByTestId("journey-record").screenshot({ path: `${SHOTS}/journey-record-${width}.png` });
+  }
+  expect(posts(log.calls, "conversions/events").map((c) => c.body)).toMatchObject([
+    { journey: "course", visit: "visit-one", kind: "qualified", definition: "def-2" }, { journey: null, visit: null, kind: "conversion", definition: null, reverses: null }]);
+});
+
+test("what a qualified visit is: recorded in words, with a fixed subject", async ({ page }) => {
+  const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "registries/consent/entries": { items: [], next_cursor: null }, "registries/visit_rule/entries": { items: [], next_cursor: null } }, (c) =>
+    c.method === "GET" && /polic/.test(c.path) ? { body: policy } : c.method === "POST" && c.path === "registries/visit_rule/entries"
+      ? { status: 201, body: { entry_id: JOB, registry: "visit_rule", subject_key: "qualified-visit", action: "RECORD", value: {}, note: null, author_id: "fx-editor", author_role: "publisher", synthetic: false, entry_sha256: "a".repeat(64), created_at: T, review: null, current: true, status: "PENDING_REVIEW", published: false } } : undefined);
+  await page.goto("/policy");
+  await page.getByTestId("registry-tab-visit_rule").click();
+  await expect(page.getByTestId("registry-subject")).toHaveValue("qualified-visit");
+  await page.getByTestId("registry-title").fill("Read the page");
+  await page.getByTestId("registry-counts").fill("short");
+  await expect(page.getByTestId("registry-submit")).toBeDisabled();
+  await page.getByTestId("registry-counts").fill("Open for one minute.");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `definition at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await page.getByTestId("registries-panel").screenshot({ path: `${SHOTS}/visit-rule-${width}.png` });
+  }
+  await page.getByTestId("registry-submit").click();
+  await expect(page.getByTestId("registry-recorded")).toContainText("check of another approver");
+  expect(posts(log.calls, "registries/visit_rule/entries")[0].body).toMatchObject({ subject_key: "qualified-visit", action: "RECORD", value: { label: "Read the page", meaning: "Open for one minute." } });
 });
 
 test("what the results suggest is proposed by a person, stored, and says that nothing changes yet", async ({ page }) => {
@@ -93,9 +170,12 @@ test("what the results suggest is proposed by a person, stored, and says that no
 });
 
 test("nothing registered: the page says what a journey is; a client viewer gets no form", async ({ page }) => {
-  await analytics(page, CTX_EDITOR, { ...REPORT, journeys: [], sources: [], events: [], totals: [total("reported", 0, 0), total("by_hand", 0, 0), total("practice", 0, 0)] });
+  await analytics(page, CTX_EDITOR, { ...REPORT, journeys: [], sources: [], events: [], definitions: [], unknown: { reported: 0, by_hand: 0, taken_back: 0, items: [] }, totals: [total("reported", 0, 0), total("by_hand", 0, 0), total("practice", 0, 0)] });
   await expect(page.getByTestId("journey-empty")).toContainText("No journey is registered.");
-  await expect(page.getByTestId("journey-record")).toHaveCount(0);
+  await expect(page.getByTestId("journey-unknown")).toHaveCount(0);
+  await expect(page.getByTestId("journey-definition")).toContainText("so none is counted");
+  await page.getByTestId("journey-record").locator("summary").click(); // without a journey only a result of unknown origin can be recorded
+  await expect(page.getByTestId("journey-record-journey").locator("option")).toHaveText(["Choose a journey", "Nobody knows which piece"]);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await analytics(page, CTX_VIEWER, REPORT);
   await expect(page.getByTestId("journey-record-go")).toHaveCount(0);

@@ -457,16 +457,16 @@ function EntryDetail({ entryId, block, topics, onChanged, onClose }: { entryId: 
 }
 
 function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; config: ChannelConfigItem[]; block: string | null; onSaved: () => void }) {
-  const ids = { tz: useId(), ppw: useId(), slots: useId(), gap: useId() };
+  const ids = { tz: useId(), ppw: useId(), slots: useId(), gap: useId(), from: useId(), to: useId() };
   const [editing, setEditing] = useState<ChannelConfigItem | null>(null);
-  const [form, setForm] = useState({ tz: "", ppw: 0, slots: "", gap: 60 });
+  const [form, setForm] = useState({ tz: "", ppw: 0, slots: "", gap: 60, from: "", to: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function edit(c: ChannelConfigItem) {
     setEditing(c);
     setError(null);
-    setForm({ tz: c.timezone, ppw: c.posts_per_week, slots: c.slots.join(", "), gap: c.min_gap_minutes });
+    setForm({ tz: c.timezone, ppw: c.posts_per_week, slots: c.slots.join(", "), gap: c.min_gap_minutes, from: c.quiet_from ?? "", to: c.quiet_to ?? "" });
   }
   async function save() {
     if (!editing) return;
@@ -478,6 +478,8 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
         posts_per_week: form.ppw,
         slots: form.slots.split(",").map((s) => s.trim()).filter(Boolean),
         min_gap_minutes: form.gap,
+        quiet_from: form.from || null,
+        quiet_to: form.to || null,
       });
       setEditing(null);
       onSaved();
@@ -493,7 +495,7 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
       <div className="card-head">
         <div>
           <h2>Posting frequency</h2>
-          <p>Per channel. Until you save your own, the usual values are used for planning. A gap you saved is also kept when something goes out.</p>
+          <p>Per channel. Until you save your own, the usual values are used for planning. A gap and quiet hours you saved are also kept when something goes out.</p>
         </div>
       </div>
       <div className="table-wrap">
@@ -506,6 +508,7 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
               <th scope="col" className="num">Posts / week</th>
               <th scope="col">Slots</th>
               <th scope="col" className="num">Min gap</th>
+              <th scope="col">Quiet hours</th>
               <th scope="col">Source</th>
               <th scope="col"><span className="sr-only">Edit</span></th>
             </tr>
@@ -519,8 +522,9 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
                 </th>
                 <td data-label="Timezone">{c.timezone}</td>
                 <td data-label="Posts / week" className="num">{c.posts_per_week}</td>
-                <td data-label="Slots" className="mono" style={{ overflowWrap: "normal" }}>{c.slots.join(", ")}</td>
+                <td data-label="Slots" style={{ overflowWrap: "normal" }}><span className="mono">{c.slots.join(", ")}</span></td>
                 <td data-label="Min gap" className="num">{c.min_gap_minutes} min</td>
+                <td data-label="Quiet hours" style={{ overflowWrap: "normal" }}>{c.quiet_from && c.quiet_to ? <span className="mono">{`${c.quiet_from}–${c.quiet_to}`}</span> : "none"}</td>
                 <td data-label="Source">{c.source === "configured" ? `configured by ${c.updated_by}` : "usual values"}</td>
                 <td className="data-table-open"><button type="button" className="btn btn-sm btn-ghost" disabled={!!block} title={block ?? undefined} onClick={() => edit(c)}>Edit</button></td>
               </tr>
@@ -547,6 +551,14 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
             <div className="field">
               <label htmlFor={ids.gap}>Minimum gap between posts (minutes)</label>
               <input id={ids.gap} className="input" type="number" min={0} max={1440} value={form.gap} onChange={(e) => setForm({ ...form, gap: Number(e.target.value) })} />
+            </div>
+            <div className="field">
+              <label htmlFor={ids.from}>Quiet hours from (empty: none)</label>
+              <input id={ids.from} className="input" type="time" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} data-testid="config-quiet-from" />
+            </div>
+            <div className="field">
+              <label htmlFor={ids.to}>Quiet hours until</label>
+              <input id={ids.to} className="input" type="time" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} data-testid="config-quiet-to" />
             </div>
           </div>
           <div className="btn-row">
@@ -703,7 +715,7 @@ function WeekGrid({ days, config, rows, selected, onSelect }: {
   }, [rows]);
   return (
     <div className="table-wrap week-grid">
-      <table data-testid="calendar-grid">
+      <table data-testid="calendar-grid" style={{ minWidth: 960 }}>
         <caption className="sr-only">Calendar entries by channel and day</caption>
         <thead>
           <tr>

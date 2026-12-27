@@ -22,7 +22,7 @@ const HELD: Record<string, string> = {
   CONFLICTING_EVIDENCE: "The two places say different things, so this waits until somebody clears it up.",
   PENDING_EVIDENCE: "Only one place says so. Enter it again together with a second, different place that confirms it.",
   NO_CANDIDATE_SIGNAL: "Nothing could be used: the observation is too old or incomplete.",
-  TRADE_CALL_REFUSED: "It reads like a call to buy or sell. That is never used. Write what people ask about instead.",
+  TRADE_CALL_REFUSED: "It reads like a call to buy or sell. That is never used. This check is strict on purpose and sometimes refuses an ordinary sentence: then say it without the words for buying, selling and prices. Write what people ask about instead.",
 };
 
 /** The same entry is sent under the same key again after a lost connection, so it is never stored twice. */

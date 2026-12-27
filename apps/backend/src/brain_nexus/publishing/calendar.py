@@ -182,7 +182,7 @@ class CalendarStore:
 
         with self.db.scoped(tenant_id, brand_id) as conn:
             rows = {r["channel_id"]: dict(r) for r in conn.execute(text(
-                "SELECT channel_id, platform, timezone, posts_per_week, slots, min_gap_minutes, updated_by, updated_at"
+                "SELECT channel_id, platform, timezone, posts_per_week, slots, min_gap_minutes, quiet_from, quiet_to, updated_by, updated_at"
                 " FROM channel_schedule_config WHERE brand_id=:b"), {"b": brand_id}).mappings()}
             home = brand_voice.timezone_of(conn, tenant_id, brand_id) or DEFAULT_TIMEZONE  # Mission 45: the brand's time
         out = []
@@ -194,13 +194,22 @@ class CalendarStore:
                         "posts_per_week": r["posts_per_week"] if r else d["posts_per_week"],
                         "slots": list(r["slots"]) if r else list(d["slots"]),
                         "min_gap_minutes": r["min_gap_minutes"] if r else DEFAULT_MIN_GAP_MINUTES,
+                        "quiet_from": r["quiet_from"] if r else None, "quiet_to": r["quiet_to"] if r else None,
                         "source": "configured" if r else "sandbox_default",
                         "updated_by": r["updated_by"] if r else None})
         return out
 
     def set_config(self, tenant_id: str, brand_id: str, actor: str, channel: dict[str, Any], *, tz: str,
-                   posts_per_week: int, slots: list[str], min_gap_minutes: int, correlation_id: str) -> None:
+                   posts_per_week: int, slots: list[str], min_gap_minutes: int, correlation_id: str,
+                   quiet_from: str | None = None, quiet_to: str | None = None) -> None:
+        from brain_nexus.publishing.day_limit import in_quiet
+
         check_timezone(tz)
+        if (quiet_from is None) != (quiet_to is None) or quiet_from is not None and quiet_from == quiet_to or any(
+                q is not None and not SLOT.match(q) for q in (quiet_from, quiet_to)):
+            raise CalendarError(422, "VALIDATION_FAILED", "quiet hours have a first and a last time (HH:MM) that differ, or neither")
+        if (bad := [s for s in slots if in_quiet(s, quiet_from, quiet_to)]):
+            raise CalendarError(422, "SLOT_IN_QUIET_HOURS", f"the posting time {', '.join(bad)} is in the quiet hours")
         if not slots or len(slots) > 6 or any(not SLOT.match(s) for s in slots) or len(set(slots)) != len(slots):
             raise CalendarError(422, "VALIDATION_FAILED", "slots: 1-6 distinct HH:MM values")
         if not 0 <= posts_per_week <= 21:
@@ -208,14 +217,16 @@ class CalendarStore:
         with self.db.scoped(tenant_id, brand_id) as conn:
             conn.execute(text(
                 "INSERT INTO channel_schedule_config (tenant_id, brand_id, channel_id, platform, timezone, posts_per_week,"
-                " slots, min_gap_minutes, updated_by) VALUES (:t, :b, :c, :p, :tz, :n, :s, :g, :a)"
+                " slots, min_gap_minutes, quiet_from, quiet_to, updated_by) VALUES (:t, :b, :c, :p, :tz, :n, :s, :g, :qf, :qt, :a)"
                 " ON CONFLICT (tenant_id, brand_id, channel_id) DO UPDATE SET timezone=:tz, posts_per_week=:n,"
-                " slots=:s, min_gap_minutes=:g, updated_by=:a, updated_at=now()"),
+                " slots=:s, min_gap_minutes=:g, quiet_from=:qf, quiet_to=:qt, updated_by=:a, updated_at=now()"),
                 {"t": tenant_id, "b": brand_id, "c": channel["channel_id"], "p": channel["platform"], "tz": tz,
-                 "n": posts_per_week, "s": sorted(slots), "g": min_gap_minutes, "a": actor})
+                 "n": posts_per_week, "s": sorted(slots), "g": min_gap_minutes, "a": actor,
+                 "qf": quiet_from, "qt": quiet_to})
             self._event(conn, tenant_id, brand_id, actor, "config_updated",
                         {"channel_id": channel["channel_id"], "timezone": tz, "posts_per_week": posts_per_week,
-                         "slots": sorted(slots), "min_gap_minutes": min_gap_minutes}, correlation_id=correlation_id)
+                         "slots": sorted(slots), "min_gap_minutes": min_gap_minutes, "quiet_from": quiet_from,
+                         "quiet_to": quiet_to}, correlation_id=correlation_id)
 
     # ---- entries --------------------------------------------------------------------------------
     def list_entries(self, tenant_id: str, brand_id: str | None, *, start: date | None = None,
