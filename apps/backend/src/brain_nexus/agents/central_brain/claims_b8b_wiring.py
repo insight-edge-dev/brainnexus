@@ -208,7 +208,7 @@ def evidence_from_context(ctx: Any) -> list[dict[str, Any]]:
         out.setdefault(str(k["item_id"]), {
             "item_id": str(k["item_id"]), "text": str(k["content"])[:4000],
             "source_ref": str(k.get("source_ref") or "")[:500], "origin": "human", "approval": "APPROVED",
-            "store": "memory_chunks" if mem else "memory_items"})
+            "store": "memory_chunks" if mem else "other" if str(k["item_id"]).startswith("signal:") else "memory_items"})
     me = ctx.get("memory_evidence")
     for i in ((me.value or {}).get("items") or []) if me else []:
         if i.get("usage") == "claim_support" or not i.get("content"):
