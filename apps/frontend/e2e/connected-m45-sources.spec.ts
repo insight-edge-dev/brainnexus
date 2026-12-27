@@ -3,6 +3,7 @@
  * real API and database: e2e-integration/knowledge-journeys.spec.ts.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { libraryBackend } from "./fixtures/m45-library";
 import { CTX_EDITOR, T, err, installM37, posts, type Call, type Reply } from "./fixtures/m37-backend";
 
@@ -33,7 +34,7 @@ function backend({ internet = false, may = true } = {}) {
     const end = notes.filter((x) => x.kind === "concluded" && x.holds);
     return {
       brand_id: "fx-brand-a", may_change: may, notes, aspects: { themes: "Themes", gaps: "What they leave out" },
-      competitors: rivals.map((r) => ({ ...r, observed: notes.filter((x) => x.kind === "observed" && x.holds).length, concluded: end.length, last_observed_on: "2026-12-20" })),
+      competitors: rivals.map((r) => ({ ...r, observed: notes.filter((x) => x.kind === "observed" && x.holds).length, concluded: end.length, last_observed_on: notes.length ? "2026-12-20" : null })),
       study: { made_by: "fixed_rules", enough: end.length > 0, reason: end.length ? null : "Write down what you see first; then what you conclude from it.", patterns: [], not_seen: ["Titles"], entry_id: handed ? id(1) : null, entry_state: handed ? "waits_for_review" : null,
         steps: end.map((x) => ({ text: `Fill this gap with our own material: ${x.body}`, why: "Concluded from 1 observation at Mill (themes).", certainty: x.certainty, evidence: x.based_on })) },
     };
@@ -238,10 +239,12 @@ for (const [w, h] of [[1920, 1080], [1366, 768], [1024, 768], [768, 1024], [390,
     await page.getByTestId("sources-table-open").first().click();
     await expect(page.getByTestId("source-settings")).toBeVisible();
     await fits();
+    if (w === 1366) await usable(page, "/intelligence/sources");
     await page.goto("/intelligence/guides");
     await page.getByTestId("guide-node").selectOption(NODE);
     await page.getByTestId("guide-write").click();
     await fits();
+    if (w === 1366) await usable(page, "/intelligence/guides");
     await page.goto("/intelligence/competitors");
     await page.getByTestId("rival-new").click();
     await page.getByTestId("rival-name").fill("A competitor with a very long name that has to wrap");
@@ -250,4 +253,5 @@ for (const [w, h] of [[1920, 1080], [1366, 768], [1024, 768], [768, 1024], [390,
     await page.getByTestId("note-new-observed").click();
     await expect(page.getByTestId("note-form")).toBeVisible();
     await fits();
+    if (w === 1366) await usable(page, "/intelligence/competitors");
   });

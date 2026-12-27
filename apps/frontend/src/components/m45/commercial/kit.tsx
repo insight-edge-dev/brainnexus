@@ -1,12 +1,13 @@
 "use client";
 
 /** What the commercial pages share (Mission 45): a table, a dialog that asks for typed values, and the frame of a page. */
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import type { ApiMode } from "../../../lib/mode";
 import { useSandbox } from "../../../lib/use-sandbox";
 import { ActionError, ConnectedOnly } from "../../m37/common";
 import { Notice, PageHeader } from "../../ui/primitives";
 import { ResourceGate } from "../../ui/resource";
+import { useModal } from "../../../lib/use-modal";
 
 export type Values = Record<string, string>;
 
@@ -66,13 +67,7 @@ export function AskDialog({
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    return () => {
-      if (d?.open) d.close();
-    };
-  }, []);
+  useModal(ref);
   const set = (name: string, value: string) => setV((x) => ({ ...x, [name]: value }));
   const shown = asks.filter((f) => !f.when || f.when(v));
   const wrong = Object.fromEntries(shown.map((f) => [f.name, problem(f, v)]));

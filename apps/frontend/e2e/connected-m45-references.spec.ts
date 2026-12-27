@@ -4,6 +4,7 @@
  * rules themselves are tested in the backend (test_m45_references_db.py).
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { CTX_EDITOR, installM37, m37Gets, posts, type Call, type Reply } from "./fixtures/m37-backend";
 
 const ID = "11111111-2222-4333-8444-555555555555";
@@ -153,4 +154,5 @@ test("the page keeps to the width of a phone", async ({ page }) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}: scrolls sideways`).toBeLessThanOrEqual(1);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/references-${width}.png`, fullPage: true });
   }
+  await usable(page, "references");
 });

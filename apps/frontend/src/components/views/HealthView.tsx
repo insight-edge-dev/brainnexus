@@ -16,6 +16,7 @@ import { healthApi, type WatchdogStateOut } from "../../lib/health-client";
 import { countText } from "../../lib/reported";
 import { useActorRoles } from "../forms/shared";
 import { WatchdogIncidents } from "../m45/WatchdogIncidents";
+import { partName } from "../../lib/part-names";
 
 function stateTone(v: string): string {
   const u = v.toUpperCase();
@@ -53,7 +54,7 @@ function WatchdogPanel({ w, canAcknowledge }: { w: WatchdogStateOut; canAcknowle
             <tbody>
               {services.map((v) => (
                 <tr key={`${v.scope}:${v.service_id}`} data-testid="watchdog-service" data-state={v.state}>
-                  <th scope="row"><code>{v.service_id}</code></th>
+                  <th scope="row">{partName(v.service_id)}</th>
                   <td>{v.scope}</td>
                   <td><span className={`badge badge-${stateTone(v.state) === "ok" ? "ok" : stateTone(v.state) === "warn" ? "warn" : "bad"}`}>{v.state}</span></td>
                   <td>{v.cadence_s} s / {v.grace_s} s</td>
@@ -64,6 +65,18 @@ function WatchdogPanel({ w, canAcknowledge }: { w: WatchdogStateOut; canAcknowle
           </table>
         </div>
       )}
+      {services.length > 0 ? (
+        <details className="small card-pad" data-technical>
+          <summary>Technical details</summary>
+          <ul>
+            {services.map((v) => (
+              <li key={`${v.scope}:${v.service_id}`}>
+                {partName(v.service_id)}: <code>{v.service_id}</code>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       <WatchdogIncidents incidents={incidents} freezes={freezes} canAcknowledge={canAcknowledge} />
     </div>
   );

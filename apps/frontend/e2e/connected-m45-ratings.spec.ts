@@ -3,6 +3,7 @@
  * once and then shows the next one. Fixture backend; the rules are tested in test_m45_ratings.py.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { CTX_EDITOR, installM37, m37Gets, posts, type Call, type Reply } from "./fixtures/m37-backend";
 
 const NEXT = "creative/ratings/next";
@@ -76,4 +77,5 @@ test("who may not rate only looks; the page keeps to the width of a phone", asyn
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}: scrolls sideways`).toBeLessThanOrEqual(1);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/ratings-${width}.png`, fullPage: true });
   }
+  await usable(page, "ratings");
 });

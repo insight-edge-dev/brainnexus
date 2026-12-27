@@ -391,7 +391,7 @@ export function MediaTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope
         <div className="field">
           <label htmlFor={ids.b}>Brand</label>
           <select id={ids.b} className="select" data-testid="media-brand" value={brand} onChange={(e) => (setOffset(0), setBrand(e.target.value))}>
-            {scope.brands.length > 1 ? <option value="">All brands in scope</option> : null}
+            {scope.brands.length > 1 ? <option value="">Every brand</option> : null}
             {scope.brands.map((b) => (
               <option key={b.brand_id} value={b.brand_id}>
                 {b.name}

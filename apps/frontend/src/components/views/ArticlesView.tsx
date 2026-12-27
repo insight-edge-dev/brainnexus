@@ -137,7 +137,7 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
   const secs = splitList(sections);
   const kref = splitList(refs);
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   for (const e of [lenErr("Title", title, 5, 120), lenErr("Purpose", purpose, 10, 400), lenErr("Audience", audience, 3, 200), lenErr("Primary keyword", keyword, 2, 60)]) if (e) errors.push(e);
   if (sec.length > 5) errors.push("Secondary keywords: at most 5");
   if (secs.length > 6) errors.push("Sections: at most 6");

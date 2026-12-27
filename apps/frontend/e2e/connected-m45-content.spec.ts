@@ -4,6 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import type { ClientSelectionView, CorrectionList, DerivedVersion, DerivedView, PassportView, SearchView } from "../src/contracts/generated";
+import { usable } from "./fixtures/a11y";
 import { installM37, posts } from "./fixtures/m37-backend";
 import { CID, m41Gets } from "./fixtures/m41-backend";
 
@@ -23,7 +24,7 @@ const short = (o: Partial<DerivedVersion> = {}): DerivedVersion =>
   });
 const derived = (o: Partial<DerivedView> = {}): DerivedView => ({
   can_change: true, content_id: CID, language: "en", languages: [{ key: "hi", label: "Hindi" }], lines: [{ key: "title", label: "Title", text: "Three steps" }, { key: "hook", label: "First sentence", text: "What first?" }],
-  sample: false, short_choices: [{ number: 1, heading: "One", seconds: 20 }, { number: 2, heading: "Two", seconds: 30 }], short_reason: null, shorts: [], translations: [], why_not: null, ...o,
+  sample: false, short_choices: [{ number: 1, heading: "One", seconds: 20 }, { number: 2, heading: "Two", seconds: 30 }], short_reason: null, shorts: [], translations: [], why_not: null, word_lists: { hi: [{ source: "steps", target: "कदम" }, { source: "margin", target: "मार्जिन" }] }, ...o,
 });
 const passport: PassportView = {
   approval: { approval_id: "fx-approval-c1", confirmed: [], decision: "GO", for_publication: true, passport_version: 1, state: "covers", stopped_by: null, voided_because: null },
@@ -69,6 +70,9 @@ test("a translation is written line by line; what is missing is said, and the wr
   });
   await expect(page.getByTestId("translation-none")).toBeVisible();
   await page.getByTestId("translation-edit").click();
+  await expect(page.getByTestId("translation-known")).toBeVisible();
+  await expect(page.getByLabel("Word 1", { exact: true })).toHaveValue("steps");
+  await expect(page.getByLabel("Word 2", { exact: true })).toHaveCount(0); // this piece does not use it
   await page.getByTestId("translation-title").fill("हिंदी शीर्षक");
   await expect(page.getByTestId("translation-save")).toBeDisabled(); // nobody is named yet
   await page.getByTestId("translation-translator").fill("Fixture Person");
@@ -76,7 +80,7 @@ test("a translation is written line by line; what is missing is said, and the wr
   await expect(page.getByTestId("derived-problems")).toContainText("First sentence is not translated.");
   await expect(page.getByTestId("translation-accept")).toBeDisabled();
   await expect(page.getByTestId("derived-blocked")).toHaveText("Another person decides about it.");
-  expect(posts(log.calls, `${D}/translation`)[0].body).toEqual({ language: "hi", translator: "Fixture Person", terms: [], words: { title: "हिंदी शीर्षक", hook: "" } });
+  expect(posts(log.calls, `${D}/translation`)[0].body).toEqual({ language: "hi", translator: "Fixture Person", terms: [{ source: "steps", target: "कदम" }], words: { title: "हिंदी शीर्षक", hook: "" } });
   expect(log.external).toEqual([]);
 });
 
@@ -114,6 +118,7 @@ test("only the receipt of exactly the approved version counts as published", asy
   await open(page, /Passport/, {});
   const rows = page.getByTestId("passport-publications").getByRole("listitem");
   await expect(rows.nth(0)).toContainText("confirmed by the platform");
+  await usable(page, "a piece, passport");
   await expect(rows.nth(1)).toContainText("another version than the approved one");
   await expect(rows.nth(1)).not.toContainText("confirmed");
   await expect(rows.nth(2)).toContainText("practice, not a publication");
@@ -157,10 +162,12 @@ for (const [width, height] of SIZES) {
     await open(page, /Languages/, { "client-studio/selections": selections(), "search-figures": figures, [D]: derived({ translations: [translation()], shorts: [short()] }) });
     await expect(page.getByTestId("short")).toBeVisible();
     expect(await fits()).toBeLessThanOrEqual(0);
+    if (width === SIZES[0][0]) await usable(page, "a piece, languages");
     for (const [path, id] of [["/client-studio", "selection"], ["/search-figures", "search-source"]]) {
       await page.goto(path);
       await expect(page.getByTestId(id)).toBeVisible();
       expect(await fits(), path).toBeLessThanOrEqual(0);
+      if (width === SIZES[0][0]) await usable(page, path);
     }
   });
 }

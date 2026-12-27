@@ -12,6 +12,7 @@ import { ldKey } from "../../lib/category-intel";
 import { formatUtc } from "../../lib/format";
 import { ENTRY_STATE, bookApi, libraryApi } from "../../lib/library-client";
 import type { ApiMode } from "../../lib/mode";
+import { dateText } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
@@ -97,7 +98,7 @@ function Book({ mode, place, tenant, brand }: { mode: ApiMode; place: KnowledgeP
                             {c.name}
                           </button>
                           <div className="small muted">
-                            {c.observed} seen, {c.concluded} concluded{c.last_observed_on ? `, last looked at on ${c.last_observed_on}` : ""}
+                            {c.observed} seen, {c.concluded} concluded{c.last_observed_on ? `, last looked at on ${dateText(c.last_observed_on)}` : ""}
                           </div>
                         </div>
                         <StateTag state={c.status === "active" ? "observed" : c.status === "archived" ? "archived" : "off"}>{STATUS[c.status]}</StateTag>
@@ -154,7 +155,7 @@ function One({ mode, place, d, r, busy, editing, onEdit, change, api, brand }: {
                 <li key={n.note_id} data-testid="note" data-holds={n.holds} style={n.holds ? undefined : { opacity: 0.7 }}>
                   <div className="small muted">
                     {d.aspects[n.aspect] ?? n.aspect}
-                    {n.observed_on ? ` · seen on ${n.observed_on}` : ""}
+                    {n.observed_on ? ` · seen on ${dateText(n.observed_on)}` : ""}
                     {n.certainty ? ` · ${SURE[n.certainty]}` : ""} {n.synthetic ? <SyntheticLabel /> : null}
                   </div>
                   <div style={{ whiteSpace: "pre-wrap" }}>{n.body}</div>
@@ -230,7 +231,7 @@ function One({ mode, place, d, r, busy, editing, onEdit, change, api, brand }: {
           )}
         </div>
       </div>
-      <div className="grid-2">
+      <div className="grid grid-2">
         {column("observed", "Seen", "Nothing written down yet. Start with one thing you saw, on which day, and where.", null)}
         {column("concluded", "Concluded", "Nothing concluded yet.", good.length ? null : "First write down what you saw. A conclusion names what it rests on.")}
       </div>
