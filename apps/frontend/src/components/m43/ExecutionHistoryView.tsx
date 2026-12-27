@@ -8,7 +8,7 @@ import "./execution.css";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
 import type { ExecutionPage } from "../../contracts/generated";
-import { FLOW_STATES, flowState } from "../../lib/flow-graph";
+import { FLOW_STATES, runState } from "../../lib/flow-graph";
 import { KIND_LABEL, STARTED, durationText, executionHref, executionsApi, type ExecutionKind, type HistoryQuery } from "../../lib/executions-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
@@ -22,7 +22,7 @@ import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 const NONE = { kind: "", state: "", workflow: "", role_id: "", since: "", until: "", q: "", include_children: false };
 
 export function StateChip({ state }: { state: string }) {
-  const s = flowState(state);
+  const s = runState(state);
   return (
     <span className={`ex-state tone-${s.tone}`} data-state={state}>
       <span aria-hidden="true">{s.mark}</span> {s.label}
@@ -122,9 +122,9 @@ function Connected({ mode, own }: { mode: ApiMode; own: boolean }) {
               <option value="">Every state</option>
               {Object.entries(FLOW_STATES)
                 .filter(([k]) => k !== "not_started")
-                .map(([k, v]) => (
+                .map(([k]) => (
                   <option key={k} value={k}>
-                    {v.label}
+                    {runState(k).label}
                   </option>
                 ))}
             </select>
@@ -171,8 +171,8 @@ function Connected({ mode, own }: { mode: ApiMode; own: boolean }) {
         <>
           <div className="ex-counts" aria-label="Runs per state" data-testid="ex-counts">
             {data.counts.map((c) => (
-              <button key={c.state} type="button" className={`ex-count tone-${flowState(c.state).tone}`} aria-pressed={f.state === c.state} onClick={() => set({ state: f.state === c.state ? "" : c.state })}>
-                <strong>{c.count}</strong> {flowState(c.state).label}
+              <button key={c.state} type="button" className={`ex-count tone-${runState(c.state).tone}`} aria-pressed={f.state === c.state} onClick={() => set({ state: f.state === c.state ? "" : c.state })}>
+                <strong>{c.count}</strong> {runState(c.state).label}
               </button>
             ))}
           </div>

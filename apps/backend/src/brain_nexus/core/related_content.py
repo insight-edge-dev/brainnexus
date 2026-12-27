@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.content_items import FORMAT_LABELS, ContentError
 from brain_nexus.core.piece_store import PieceStore, approvals_of, uid
+from brain_nexus.publishing import made_public
 
 KINDS = {"long_version": "The full video", "article": "The article", "post": "The post", "next_part": "The next part",
          "background": "Background"}
@@ -48,14 +49,16 @@ def public_places(conn: Connection, tenant: str, brand: str, content_id: str) ->
     taken down in a correction. A practice run is no publication."""
     ids = approvals_of(conn, tenant, brand, content_id)
     rows = conn.execute(text(
-        "SELECT job_id, platform, account_id, platform_ref, updated_at FROM publication_jobs j WHERE tenant_id = :t AND brand_id = :b"
+        "SELECT job_id, platform, account_id, platform_ref, updated_at, coalesce(receipt->>'privacy_status', 'public') = 'private' AS private FROM publication_jobs j WHERE tenant_id = :t AND brand_id = :b"
         " AND approval_id = ANY(CAST(:a AS uuid[])) AND state = 'PUBLISHED' AND NOT synthetic AND platform_ref IS NOT NULL AND"
-        " receipt IS NOT NULL AND coalesce(receipt->>'privacy_status', 'public') <> 'private' AND NOT EXISTS (SELECT 1 FROM"
+        " receipt IS NOT NULL AND NOT EXISTS (SELECT 1 FROM"
         " content_correction_items i WHERE i.tenant_id = j.tenant_id AND i.kind = 'published' AND i.ref = j.job_id::text AND"
         " i.todo = 'take_down' AND i.state = 'done') ORDER BY updated_at DESC"), {"t": tenant, "b": brand, "a": ids}).mappings().all() \
         if ids else []
-    return [{"job_id": str(r["job_id"]), "platform": r["platform"], "account_id": r["account_id"],
-             "url": url_of(r["platform"], r["platform_ref"]), "published_at": r["updated_at"]} for r in rows]
+    shown = made_public.confirmed(conn, tenant, [(brand, r["job_id"]) for r in rows if r["private"]])
+    return [{"job_id": str(r["job_id"]), "platform": r["platform"], "account_id": r["account_id"], "url": url_of(r["platform"], r["platform_ref"]),
+             "published_at": shown[str(r["job_id"])]["public_at"] if r["private"] else r["updated_at"]}
+            for r in rows if not r["private"] or str(r["job_id"]) in shown]
 
 
 def _relations(conn: Connection, tenant: str, brand: str, content_id: str) -> list[dict[str, Any]]:

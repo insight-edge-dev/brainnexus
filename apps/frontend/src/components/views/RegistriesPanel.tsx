@@ -10,7 +10,7 @@
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { RegistryEntryList, RegistryEntryView } from "../../contracts/generated";
-import { EMPTY_REGISTRY_DRAFT, REGISTRIES, REGISTRY_STATUS_TEXT, registriesApi, registryBody, registryDraftErrors, reviewBlock, type RegistryDraft, type RegistryName } from "../../lib/registries-client";
+import { EMPTY_REGISTRY_DRAFT, FIXED_SUBJECT, REGISTRIES, REGISTRY_STATUS_TEXT, registriesApi, registryBody, registryDraftErrors, reviewBlock, type RegistryDraft, type RegistryName } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, shortId } from "../../lib/format";
@@ -109,7 +109,7 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<RegistryEntryView | null>(null);
-  const draft = { ...d, registry };
+  const draft = { ...d, registry, subject: FIXED_SUBJECT[registry] ?? d.subject };
   const errors = registryDraftErrors(draft);
   const meta = REGISTRIES.find((r) => r.id === registry)!;
   const set = (p: Partial<RegistryDraft>) => setD((x) => ({ ...x, ...p }));
@@ -147,7 +147,7 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
               {Object.entries(YT_METRIC_LABEL).map(([k, t]) => <option key={k} value={`youtube:${k}`}>YouTube: {t}</option>)}
             </select>
           ) : (
-            <input id={`${id}-subject`} className="input" maxLength={500} value={d.subject} onChange={(e) => set({ subject: e.target.value })} data-testid="registry-subject" />
+            <input id={`${id}-subject`} className="input" maxLength={500} value={draft.subject} readOnly={registry in FIXED_SUBJECT} onChange={(e) => set({ subject: e.target.value })} data-testid="registry-subject" />
           )}
         </div>
         {d.action === "RECORD" && registry === "consent" && (
@@ -183,6 +183,13 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
             <label key={k} className="field">
               <span>{label}</span>
               <input className="input" maxLength={max} value={d[k]} onChange={(e) => set({ [k]: e.target.value })} data-testid={`registry-${k}`} />
+            </label>
+          ))}
+        {d.action === "RECORD" && registry === "visit_rule" &&
+          ([["title", "Short name", 60, "For example: Read the page"], ["counts", "What has to happen on the page", 300, "For example: open for 30 seconds and read to the end"]] as const).map(([k, label, max, example]) => (
+            <label key={k} className="field">
+              <span>{label}</span>
+              <input className="input" maxLength={max} value={d[k]} placeholder={example} onChange={(e) => set({ [k]: e.target.value })} data-testid={`registry-${k}`} />
             </label>
           ))}
         {d.action === "RECORD" && !offline && brandId && (registry === "callback_source" || registry === "journey") && <MeasuringFields kind={registry} brandId={brandId} d={d} set={set} />}
@@ -256,7 +263,7 @@ export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: str
     <section className="card" data-testid="registries-panel">
       <div className="card-head">
         <div>
-          <h2>Consent, pages, link rules, sources, journeys and figures</h2>
+          <h2>Consent, pages, link rules, sources, journeys, visits and figures</h2>
           <p>A publication links only to a page that is registered here. An entry counts when another person has approved it; a revocation applies at once.</p>
         </div>
       </div>
