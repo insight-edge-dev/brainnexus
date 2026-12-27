@@ -41,7 +41,7 @@ interface ShellStatusValue {
   setMenuOpen: (open: boolean) => void;
 }
 
-type Who = { name: string; role: string; portal: Pick<PortalMe, "portal" | "platform_role" | "client_role"> };
+type Who = { name: string; role: string; portal: Pick<PortalMe, "portal" | "platform_role" | "client_role" | "look"> };
 /** `nobody`: a page for people without a session, and there is none. `who` may come from the page before until the server has answered. */
 export interface Shown { nobody: boolean; waiting: boolean; who: Who | null; portal: Who["portal"] | null }
 
@@ -90,7 +90,7 @@ export function ShellStatusProvider({ mode, dev, children }: { mode: ApiMode; de
   const asking = (s: { status: string }) => s.status === "loading" || s.status === "idle";
   const me = portal.state.status === "ok" ? portal.state.data : null;
   useEffect(() => {
-    if (session && me) keepWho({ name: sessionDisplayName(session), role: rolesText(session.roles), portal: { portal: me.portal, platform_role: me.platform_role, client_role: me.client_role } });
+    if (session && me) keepWho({ name: sessionDisplayName(session), role: rolesText(session.roles), portal: { portal: me.portal, platform_role: me.platform_role, client_role: me.client_role, look: me.look } });
     else if (!asking(auth.state) && !session) forgetWho();
   }, [session, me, auth.state]);
   const kept = useSyncExternalStore(never, keptWho, () => null);

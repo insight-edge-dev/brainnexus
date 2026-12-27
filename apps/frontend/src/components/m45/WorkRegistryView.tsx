@@ -2,7 +2,7 @@
 
 /** /intelligence/work (Mission 45): every workflow, agent, ability and tool with what it depends on and whether it really works. */
 import { useCallback, useState, type ReactNode } from "react";
-import type { RoleExampleList, WorkAbility, WorkAgent, WorkFlow, WorkRegistry, WorkTool } from "../../contracts/generated";
+import type { ContentFormat, RoleExampleList, WorkAbility, WorkAgent, WorkFlow, WorkRegistry, WorkTool } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -61,6 +61,27 @@ function Connected({ mode }: { mode: ApiMode }) {
   );
 }
 
+/** A part for every platform belongs to each of them; work inside the application belongs to none. */
+const fits = (c: WorkAbility, platform: string, format: string, formats: ContentFormat[]) =>
+  !platform || (format ? c.formats.includes(format) : formats.some((f) => f.platform === platform && c.formats.includes(f.key)));
+
+/** The figure of the chosen platform, or in words that there is none; never an empty place. */
+function figureText(c: WorkAbility, platform: string): ReactNode {
+  const at = (c.figures ?? []).filter((f) => !platform || f.platform === platform);
+  const some = at.filter((f) => f.names.length);
+  if (some.length) return platform ? some[0].names.join(", ") : some.map((f) => `${f.platform}: ${f.names.join(", ")}`).join("; ");
+  return <span className="muted">No figure. {new Set(at.map((f) => f.gap)).size === 1 ? at[0]?.gap : "The details say why, per platform."}</span>;
+}
+
+function Figures({ x }: { x: WorkAbility }) {
+  const by = new Map<string, string[]>(); // platforms with the same answer stand together
+  for (const f of x.figures ?? []) {
+    const text = f.names.length ? f.names.join(", ") : `none. ${f.gap}`;
+    by.set(text, [...(by.get(text) ?? []), ...(f.platform ? [f.platform] : [])]);
+  }
+  return <ul style={{ margin: 0, paddingLeft: "1.1rem" }} data-testid="work-figures">{Array.from(by, ([text, at]) => <li key={text}>{at.length ? `${at.join(", ")}: ` : ""}{text}</li>)}</ul>;
+}
+
 const used = (x: { runs: number; last_at?: string | null }) => (x.runs && x.last_at ? `${x.runs}, last ${formatUtc(x.last_at)}` : "not yet");
 const state = (x: Part) => <ToneBadge tone={STATE_TONE[x.state]}>{x.state_text}</ToneBadge>;
 
@@ -73,17 +94,20 @@ function Registry({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
   const examples = useSandbox<RoleExampleList | null>(mode, loadExamples);
   const [search, setSearch] = useState("");
   const [only, setOnly] = useState("");
+  const [place, setPlace] = useState({ platform: "", format: "" });
   const [open, setOpen] = useState<Part | null>(null);
   return (
     <ResourceGate resources={[res]} header={null} loadingLabel="Loading the workflows and agents…" rows={3}>
       {() => {
         const d = res.state.data as WorkRegistry;
         const works = (x: Part[]) => `${x.filter((p) => p.state === "works").length} work today`;
-        const items: Part[] = kind === "tools" ? [] : d[kind];
+        const formats = d.formats ?? [];
+        const parts = d.abilities.filter((c) => fits(c, place.platform, place.format, formats));
+        const items: Part[] = kind === "tools" ? [] : kind === "abilities" ? parts : d[kind];
         const texts = Array.from(new Map(items.map((x) => [x.state, x.state_text])));
         const tools = d.tools.filter((t) => t.name.toLowerCase().includes(search.trim().toLowerCase()));
         const shown = kind === "tools" ? tools.length : pick(items, search, only).length;
-        const total = kind === "tools" ? d.tools.length : items.length;
+        const total = kind === "tools" ? d.tools.length : d[kind].length;
         const row = <T extends Part>(rows: T[], caption: string, columns: Column<T>[]) => (
           <DataTable<T> caption={caption} columns={columns} rows={pick(rows, search, only)} rowKey={(x) => x.id} onOpen={setOpen} openLabel="Details" none={<EmptyState icon="search" title="Nothing fits this choice." testId="work-none" />} testId="work" />
         );
@@ -100,7 +124,7 @@ function Registry({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
                 search={search}
                 onSearch={setSearch}
                 count={`${shown} of ${total}`}
-                onReset={search || only ? () => { setSearch(""); setOnly(""); } : undefined}
+                onReset={search || only || place.platform ? () => { setSearch(""); setOnly(""); setPlace({ platform: "", format: "" }); } : undefined}
                 testId="work-filters"
               >
                 <Segments<Kind>
@@ -110,6 +134,12 @@ function Registry({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
                   options={[{ id: "workflows", label: "Workflows" }, { id: "agents", label: "Agents" }, { id: "abilities", label: "Abilities" }, { id: "tools", label: "Tools" }]}
                   testId="work-kind"
                 />
+                {kind === "abilities" ? (
+                  <>
+                    <FilterSelect label="Platform" value={place.platform} onChange={(platform) => { setPlace({ platform, format: "" }); setOnly(""); }} options={[{ value: "", label: "Every platform" }, ...Array.from(new Set(formats.map((f) => f.platform)), (p) => ({ value: p, label: p }))]} testId="work-platform" />
+                    {place.platform ? <FilterSelect label="Format" value={place.format} onChange={(format) => { setPlace({ ...place, format }); setOnly(""); }} options={[{ value: "", label: "Every format" }, ...formats.filter((f) => f.platform === place.platform).map((f) => ({ value: f.key, label: f.name }))]} testId="work-format" /> : null}
+                  </>
+                ) : null}
                 {kind === "tools" ? null : <FilterSelect label="State" value={only} onChange={setOnly} options={[{ value: "", label: "Every state" }, ...texts.map(([value, label]) => ({ value, label }))]} testId="work-state" />}
               </FilterRow>
               {kind === "workflows"
@@ -129,10 +159,11 @@ function Registry({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
                       { id: "r", head: "Steps for this brand", cell: used },
                     ])
                   : kind === "abilities"
-                    ? row<WorkAbility>(d.abilities, "Abilities", [
+                    ? row<WorkAbility>(parts, "Abilities", [
                         { id: "n", head: "Ability", cell: (c) => <>{c.name}<div className="cell-sub">{c.platform}</div></> },
                         { id: "s", head: "State", cell: state },
                         { id: "a", head: "Done by", cell: (c) => c.agent },
+                        { id: "f", head: "Figure", cell: (c) => figureText(c, place.platform) },
                         { id: "v", head: "Version", cell: (c) => c.versions.join(", ") || "none", wide: true },
                         { id: "r", head: "Steps for this brand", cell: used },
                       ])
@@ -235,6 +266,12 @@ function Details({ x, d, examples, onChanged, onClose }: { x: Part; d: WorkRegis
           {"agent_id" in x ? (
             <>
               {line("Done by", x.agent)}
+              {line("The role gets", d.agents.find((a) => a.id === x.agent_id)?.gets.join(", ") || "not said")}
+              {line("The role hands over", d.agents.find((a) => a.id === x.agent_id)?.gives.join(", ") || "not said")}
+              {line("Checked by", x.checked_by?.length ? `${list(x.checked_by, d.agents)}; a person approves the finished piece` : "no checking role waits for it; a person approves the finished piece")}
+              {x.formats?.length ? line("Part of the formats", (d.formats ?? []).filter((f) => x.formats.includes(f.key)).map((f) => `${f.platform}: ${f.name}`).join("; ")) : null}
+              {line("Figures", <Figures x={x} />)}
+              {line("What comes back", x.figures?.some((f) => f.names.length) ? "These figures of the finished pieces, and the corrections and decisions of people. A figure belongs to the whole piece; it does not prove what one part did." : "The corrections and decisions of people. There is no figure to learn from.")}
               {line("Version", x.versions.join(", ") || "not built")}
               {line("Automatic tests", x.tests)}
               {line("Way of working", x.versions.length === 0 ? "not built" : x.asks_a_model ? "may ask a model, within the limits of the brand" : "fixed rules, no model")}

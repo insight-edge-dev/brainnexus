@@ -36,6 +36,7 @@ import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { BrandSelect, errText, FormErrors } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
+import { AppName } from "../shell/Look";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 import { ApiUnavailable, ResourceGate, SectionState } from "../ui/resource";
 import { OfflineSampleNotice } from "../ui/workflow";
@@ -58,7 +59,7 @@ function Header() {
     <PageHeader
       eyebrow="Brand"
       title="Brand Memory"
-      subtitle="What Brain Nexus remembers about this brand and where each item comes from. Nothing is shared with other brands, and what an AI wrote counts as unchecked until a person approves it."
+      subtitle={<>What <AppName /> remembers about this brand and where each item comes from. Nothing is shared with other brands, and what an AI wrote counts as unchecked until a person approves it.</>}
     />
   );
 }
