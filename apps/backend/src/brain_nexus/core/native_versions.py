@@ -17,6 +17,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import Connection, text
 
+from brain_nexus.core import own_posts
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import row
 from brain_nexus.core.content_items import FORMAT_LABELS, ContentError
@@ -33,6 +34,7 @@ class Format:
     fields: tuple[str, ...]
     needs: str | None = None  # picture | video | vertical_video | wide_video | link
     note: str | None = None
+    own: bool = False  # a post of its own, never offered for a piece (``core.own_posts``)
 
 
 NO_API = "The platform offers no way to post this from here: a person posts it by hand."
@@ -42,6 +44,7 @@ FORMATS: dict[tuple[str, str], Format] = {(f.platform, f.key): f for f in (
     Format("whatsapp", "video", "WhatsApp update with a video", ("text",), "video", NO_API),
     Format("whatsapp", "link", "WhatsApp update with a link", ("text",), "link", NO_API),
     Format("whatsapp", "poll", "WhatsApp poll", ("poll_question", "poll_options"), note=NO_API),
+    Format("whatsapp", "roundup", "WhatsApp weekly overview", ("text",), note=NO_API, own=True),
     Format("youtube", "short", "YouTube Short", ("title", "description", "tags"), "vertical_video"),
     Format("youtube", "long_video", "YouTube video", ("title", "description", "tags"), "wide_video"),
     Format("youtube", "community", "YouTube community post", ("text",), note=NO_API))}
@@ -103,10 +106,7 @@ def wrong_words(platform: str, w: dict[str, Any]) -> list[str]:
     if tags and lim and lim.value and formats._tags_len(tags) > lim.value:
         out.append(f"The tags are longer than {lim.value} characters together.")
     if w.get("poll_options") is not None and w.get("poll_question") is not None:
-        if not w["poll_question"]:
-            out.append("The poll has no question.")
-        if len(w["poll_options"]) < 2 or len(set(w["poll_options"])) < len(w["poll_options"]):
-            out.append("A poll needs at least two different answers.")
+        out += own_posts.poll_problems(w)
     return out
 
 
@@ -146,7 +146,7 @@ def adapt(f: Format, src: dict[str, Any], s: Settings, link_line: str | None) ->
     if "description" in f.fields:
         out |= {"title": title, "description": whole(full, None), "tags": s.tags}
     if "poll_question" in f.fields:
-        out |= {"poll_question": src["hook"] or title, "poll_options": [p["heading"] for p in points][:12]}
+        out["poll_question"], out["poll_options"] = own_posts.draft([p["heading"] for p in points], src["language"])
     return Body.model_validate(out).model_dump()
 
 
@@ -256,6 +256,8 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
     from brain_nexus.core import corrections
     from brain_nexus.media import rights_records
 
+    if own_posts.own(n):
+        return own_posts.live(conn, tenant, n)
     f, body, brand = FORMATS[(n["platform"], n["format"])], n["body"], n["brand_id"]
     run = CP.run_of_id(conn, tenant, n["source_run_id"])
     assert run is not None  # the foreign key keeps it
@@ -305,17 +307,20 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
     wrong = []
     if src["ai"] and not ai and "poll_question" not in f.fields:
         wrong.append("The text does not say that the piece was made with AI.")
-    if src["notice"] and src["notice"] not in said:
+    silent = f.key == "poll" and bool(src["notice"] or src["ai"])  # a poll has no place for a line of its own: a person decides
+    if src["notice"] and src["notice"] not in said and not silent:
         wrong.append("The required notice is missing.")
     if blocked := [s for s, r in rights.items() if f.platform not in r["uses"]]:
         wrong.append(f"The rights of {len(blocked)} file(s) are not cleared for {f.platform.capitalize()}.")
-    checks.append(CP.check("rules", "fail", *wrong) if wrong else CP.check("rules", "pass", "The notices are there and the rights are cleared."))
+    checks.append(CP.check("rules", "fail", *wrong) if wrong else CP.check("rules", "open", own_posts.NO_ROOM) if silent else CP.check(
+        "rules", "pass", "The notices are there and the rights are cleared."))
     stop = ("This version was withdrawn." if n["withdrawn"] else "The piece has a newer version. Make this version again from it."
             if newest and newest["run_id"] != str(n["source_run_id"]) else "A correction is open for this piece." if corrections.open_for(
                 conn, tenant, brand, n["content_id"]) or corrections.open_for(conn, tenant, brand, out.content_id) else None)
     again = None if stop else corrections.look_again(conn, tenant, conn.execute(text("SELECT approval_id FROM approvals WHERE tenant_id = :t AND subject_ref = :s"),
                                                                                  {"t": tenant, "s": subject(n)}).scalar())
-    checks.append(CP.check("delivery", "fail", stop) if stop else CP.check("delivery", "open", again) if again else CP.check("delivery", "pass", f.note or "Nothing is in the way."))
+    look = [x for x in (again, own_posts.LOOK if f.key == "poll" else None) if x]
+    checks.append(CP.check("delivery", "fail", stop) if stop else CP.check("delivery", "open", *look) if look else CP.check("delivery", "pass", f.note or "Nothing is in the way."))
     out.checks = checks
     return out
 
@@ -334,9 +339,11 @@ def status(conn: Connection, tenant: str, brand: str, approval_id: Any) -> dict[
     n = of_subject(conn, tenant, a["subject_ref"]) if a else None
     if a is None or n is None:
         return None
+    mine = {**a, "stored": None, "same_words": a["asset_sha256"] == digest({"body": n["body"]})}
+    if own_posts.own(n):
+        return MS.make(own_posts.origin(n), development_test=output_class.is_test_client(conn, tenant), approval=mine)  # type: ignore[arg-type]
     run = run_of_id(conn, tenant, n["source_run_id"])
     assert run is not None
-    mine = {**a, "stored": None, "same_words": a["asset_sha256"] == digest({"body": n["body"]})}
     state = ((run["result"] or {}).get("state") or {}) if isinstance(run["result"], dict) else {}
     draft, real = bool(state.get("draft_wording")), judged(run)["real"]
     files = [s for v in (n["body"].get("files") or {}).values() for s in v]
@@ -359,6 +366,8 @@ def publishable(conn: Connection, tenant: str, brand: str, approval_id: Any) -> 
     n = of_subject(conn, tenant, ref) if ref else None
     if n is None:
         return None
+    if own_posts.own(n):
+        return own_posts.for_job(n, digest({"body": n["body"]}))
     run = run_of_id(conn, tenant, n["source_run_id"])
     assert run is not None  # the foreign key keeps it
     src, body = _source(conn, tenant, run), n["body"]
@@ -371,6 +380,22 @@ def publishable(conn: Connection, tenant: str, brand: str, approval_id: Any) -> 
             "real_words": judged(run)["real"], "by_hand": n["format"] in ("poll", "community"),
             "native": {"platform": n["platform"], "format": n["format"], "title": body.get("title") or "", "description": body.get("description") or "",
                        "tags": body.get("tags") or [], "piece_approval": state.get("approval_id")}}
+
+
+def end_approvals(conn: Connection, tenant: str, n: dict[str, Any], why: str) -> None:
+    """The words an approval was about are gone: a waiting request ends, a given approval is void."""
+    from brain_nexus.core import takeover
+
+    for a in conn.execute(text("SELECT approval_id, decision FROM approvals WHERE tenant_id = :t AND subject_ref = :s FOR UPDATE"),
+                          {"t": tenant, "s": subject(n)}).mappings().all():
+        if a["decision"] == "GO":
+            from brain_nexus.core import approval_decision as AD
+
+            have = AD.load(conn, a["approval_id"], lock=True)
+            assert have is not None
+            AD.void(conn, have, why)
+        if a["decision"] in ("GO", "PENDING"):
+            takeover.revoke_pending(conn, str(a["approval_id"]), "system:native-version", why)
 
 
 # ---- what people do ------------------------------------------------------------------------------------------------------------
@@ -402,7 +427,7 @@ class NativeVersions(PieceStore):
             out.append(self._one(conn, it.tid, n))
         out.sort(key=lambda x: (x["withdrawn"], x["label"]))
         offered = []
-        for f in FORMATS.values():
+        for f in (x for x in FORMATS.values() if not x.own):
             missing = ("This piece is not finished yet." if piece is None else NEEDS["link"] if f.needs == "link" and not link else
                        NEEDS[f.needs] if f.needs and f.needs != "link" and not files.get(f.needs) else None)
             s, ref = profile(conn, it.tid, it.brand, run["property_id"] if run else None, f.platform, f.key)
@@ -425,7 +450,7 @@ class NativeVersions(PieceStore):
         now = live(conn, tid, n, have)
         body = n["body"]
         return {"native_id": f"nv-{n['native_id']}", "revision": n["revision"], "platform": f.platform, "format": f.key, "label": f.label,
-                "body": {k: body.get(k) for k in Body.model_fields}, "fields": list(f.fields), "files": body.get("files") or {}, "language": body.get("language"),
+                "body": Body(**{k: body[k] for k in Body.model_fields if k in body}).model_dump(), "fields": list(f.fields), "files": body.get("files") or {}, "language": body.get("language"),
                 "link": body.get("link"), "note": f.note, "withdrawn": n["withdrawn"], "created_by": n["created_by"],
                 "created_at": row(n)["created_at"], "settings_from": n["profile_ref"], "checks": now.checks, "passport_sha256": now.sha256,
                 "changed_after_approval": bool(have and have["passport_sha256"] != now.sha256),
@@ -437,7 +462,7 @@ class NativeVersions(PieceStore):
         """``language``: another language than that of the piece; it needs an accepted translation of exactly this version."""
         it = self.acts(p, content_id)
         f = FORMATS.get((platform, fmt))
-        if f is None or platform not in ENABLED:
+        if f is None or f.own or platform not in ENABLED:
             d = DESCRIPTORS.get(platform)
             raise ContentError(409, "PLATFORM_OFF", f"{d.label if d else platform} is switched off here. Nothing is made for it." if
                                platform not in ENABLED else "This format does not exist for the platform.")
@@ -511,21 +536,6 @@ class NativeVersions(PieceStore):
             raise ContentError(404, "NOT_FOUND", "this version was not found")
         return n
 
-    def _end_approvals(self, conn: Connection, it: Any, n: dict[str, Any], why: str) -> None:
-        """The words an approval was about are gone: a waiting request ends, a given approval is void."""
-        from brain_nexus.core import takeover
-
-        for a in conn.execute(text("SELECT approval_id, decision FROM approvals WHERE tenant_id = :t AND subject_ref = :s FOR UPDATE"),
-                              {"t": it.tid, "s": subject(n)}).mappings().all():
-            if a["decision"] == "GO":
-                from brain_nexus.core import approval_decision as AD
-
-                have = AD.load(conn, a["approval_id"], lock=True)
-                assert have is not None
-                AD.void(conn, have, why)
-            if a["decision"] in ("GO", "PENDING"):
-                takeover.revoke_pending(conn, str(a["approval_id"]), "system:native-version", why)
-
     def edit(self, p: Principal, content_id: str, native_id: str, revision: int, body: dict[str, Any]) -> dict[str, Any]:
         it = self.acts(p, content_id)
         with self.db.scoped(it.tid, it.brand) as conn:
@@ -546,7 +556,7 @@ class NativeVersions(PieceStore):
 
             run = run_of_id(conn, it.tid, n["source_run_id"])
             assert run is not None
-            self._end_approvals(conn, it, n, "CONTENT_CHANGED: a new revision of this version was written")
+            end_approvals(conn, it.tid, n, "CONTENT_CHANGED: a new revision of this version was written")
             self._store(conn, p, it, run, f, native_id=n["native_id"], revision=revision + 1, body=new)
             return self._view(conn, p, it)
 
@@ -560,7 +570,7 @@ class NativeVersions(PieceStore):
 
             run = run_of_id(conn, it.tid, n["source_run_id"])
             assert run is not None
-            self._end_approvals(conn, it, n, f"WITHDRAWN: {note}")
+            end_approvals(conn, it.tid, n, f"WITHDRAWN: {note}")
             self._store(conn, p, it, run, FORMATS[(n["platform"], n["format"])], native_id=n["native_id"], revision=revision + 1,
                         body=n["body"], withdrawn=True, note=note.strip())
             return self._view(conn, p, it)
@@ -615,4 +625,4 @@ class NativeVersions(PieceStore):
             return self._view(conn, p, it)
 
 
-__all__ = ["Body", "FORMATS", "NativeVersions", "Settings", "adapt", "format_label", "live", "passport_of", "publishable", "wrong_words"]
+__all__ = ["Body", "FORMATS", "NativeVersions", "Settings", "adapt", "end_approvals", "format_label", "live", "passport_of", "publishable", "wrong_words"]

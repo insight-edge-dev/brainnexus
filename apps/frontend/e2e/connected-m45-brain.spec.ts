@@ -155,6 +155,23 @@ test.describe("How the work runs", () => {
     await expect(page.getByTestId("work-row")).toHaveCount(1);
     await expect(page.getByTestId("work-row")).toContainText("1 of 2");
     await expect(page.locator("main")).not.toContainText(/\b[ACW]\d{2,3}\b/); // the reference number is in the details only
+    const wide = page.viewportSize()!;
+    await page.setViewportSize({ width: 820, height: 900 });
+    // on a tablet a name is not broken inside its words: every word stands on one line
+    const broken = await page.getByTestId("work-row").locator("th").first().evaluate((th) => {
+      const out: string[] = [], walk = document.createTreeWalker(th, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode())
+        for (const w of (n.textContent ?? "").matchAll(/\S+/g)) {
+          const r = document.createRange();
+          r.setStart(n, w.index);
+          r.setEnd(n, w.index + w[0].length);
+          if (new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size > 1) out.push(w[0]);
+        }
+      return out;
+    });
+    expect(broken).toEqual([]);
+    expect((await page.getByTestId("work-row").locator("th").first().boundingBox())!.width).toBeGreaterThanOrEqual(130);
+    await page.setViewportSize(wide);
     await page.getByTestId("work-open").click();
     await expect(page.getByTestId("work-steps").locator("li")).toHaveCount(2);
     await expect(page.getByTestId("work-drawer")).toContainText("Reference");

@@ -20,7 +20,7 @@ CONTENT = ("content_passport_approvals", "content_passports", "content_relations
 
 GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "guardian_receivers",
             "guardian_incident_events", "guardian_incidents", "guardian_balances", "guardian_destination_checks", "guardian_asset_blocks", "guardian_asset_events", "guardian_assets", "guardian_measurements",
-            "guardian_alert_events", "guardian_alerts")  # Mission 45
+            "guardian_alert_events", "guardian_alerts", "provider_plan_waits", "provider_plan_records")  # Mission 45
 PLANS = ("prompt_trial_pieces", "prompt_trial_events", "prompt_trials", "prompt_model_tests", "brand_planning_decisions", "brand_planning_entries")  # Mission 45, 0088
 RELEASES = ("release_events", "release_decisions", "release_records")
 
@@ -116,8 +116,8 @@ def drop_publishing_facts(c) -> None:
     if c.execute(text("SELECT to_regclass('visit_opt_outs')")).scalar():  # 0098
         c.execute(text("DELETE FROM visit_opt_outs"))
     c.execute(text(f"DELETE FROM {_visit_events(c)} WHERE kind = 'qualified'"))
-    c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin'))"))
-    c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin')"))
+    c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'playlist'))"))
+    c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'playlist')"))
     c.execute(text("UPDATE channel_schedule_config SET quiet_from = NULL, quiet_to = NULL WHERE quiet_from IS NOT NULL"))
     if c.execute(text("SELECT to_regclass('youtube_video_viewing')")).scalar():
         c.execute(text("DELETE FROM youtube_video_viewing"))

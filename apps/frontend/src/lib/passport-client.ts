@@ -19,8 +19,13 @@ import type {
   NativeBodyIn,
   NativeSettingsIn,
   NativeView,
+  OverviewChangeIn,
+  OverviewIn,
+  OwnPostsView,
   PassportCheck,
   PassportView,
+  PollChangeIn,
+  PollIn,
   QualityRatingIn,
   RelatedView,
   RelationIn,
@@ -68,6 +73,17 @@ export const passportApi = {
   decide: (approvalId: string, body: ApprovalDecisionRequest) => sandboxApi.decideApproval(approvalId, body, key()),
 };
 
+/** Posts that are no version of one piece: the overview of a week, a question to the audience. */
+export const postsApi = {
+  view: (brand_id: string, tenant_id: string | null) => sandboxGet<OwnPostsView>(`content/posts${qs({ brand_id, tenant_id: tenant_id ?? undefined })}`),
+  overview: (body: OverviewIn) => sandboxPost<OwnPostsView>("content/posts/overview", body, key()),
+  changeOverview: (id: string, body: OverviewChangeIn) => sandboxPost<OwnPostsView>(`content/posts/overview/${encodeURIComponent(id)}`, body, key()),
+  question: (body: PollIn) => sandboxPost<OwnPostsView>("content/posts/question", body, key()),
+  changeQuestion: (id: string, body: PollChangeIn) => sandboxPost<OwnPostsView>(`content/posts/question/${encodeURIComponent(id)}`, body, key()),
+  ask: (id: string, brand_id: string, revision: number) => sandboxPost<OwnPostsView>(`content/posts/${encodeURIComponent(id)}/ask`, { brand_id, revision }, key()),
+  withdraw: (id: string, brand_id: string, revision: number, note: string) => sandboxPost<OwnPostsView>(`content/posts/${encodeURIComponent(id)}/withdraw`, { brand_id, revision, note }, key()),
+};
+
 export const qualityApi = {
   view: (brand_id: string, tenant_id: string | null) => sandboxGet<CalibrationView>(`quality/calibration${qs({ brand_id, tenant_id: tenant_id ?? undefined })}`),
   feedback: (brand_id: string, tenant_id: string | null) => sandboxGet<FeedbackSummary>(`quality/feedback${qs({ brand_id, tenant_id: tenant_id ?? undefined })}`),
@@ -101,7 +117,7 @@ registerErrorText({
   OBSERVATION_MISSING: "Say when you looked at the platform.",
   SIGNED_IN_PERSON_REQUIRED: "Sign in with your own account to do this.",
   ...Object.fromEntries(
-    ["ALREADY_ACCEPTED", "ALREADY_ASKED", "ALREADY_DONE", "ALREADY_RELATED", "CORRECTION_CLOSED", "CORRECTION_EXISTS", "DOES_NOT_FIT", "FORMAT_NOT_POSSIBLE", "NOTHING_CHANGED", "NOT_FINISHED", "NO_WORDS",
+    ["DAY_IS_OVER", "LATER_THAN_THE_WEEK", "NOTHING_THIS_WEEK", "NOT_A_WEEK", "NOT_PUBLIC", "ONE_LANGUAGE", "PIECE_TWICE", "WEEK_NOT_STARTED", "ALREADY_ACCEPTED", "ALREADY_ASKED", "ALREADY_DONE", "ALREADY_RELATED", "CORRECTION_CLOSED", "CORRECTION_EXISTS", "DOES_NOT_FIT", "FORMAT_NOT_POSSIBLE", "NOTHING_CHANGED", "NOT_FINISHED", "NO_WORDS",
       "OBSERVATION_TIME", "PLATFORM_OFF", "PUBLIC_PLACE_STAYS", "RIGHT_VERSION_MISSING", "SAME_PIECE", "VERSION_EXISTS", "WITHDRAWN", "NO_RUBRIC", "OWN_PIECE", "SCORES_MISSING", "ALREADY_RATED", "NO_LIMIT", "NOTHING_SAID", "CORRECTION_INCOMPLETE", "EXAMPLE_WITHOUT_REASON", "NOT_FINISHED_YET", "TRANSLATION_MISSING"].map((c) => [c, NOT_DONE]),
   ),
 });

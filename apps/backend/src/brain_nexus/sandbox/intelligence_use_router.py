@@ -119,6 +119,11 @@ class PassportAccess(BaseModel):
     niches: list[str]
 
 
+class PassportGuide(BaseModel):
+    name: str
+    version: str
+
+
 class ContextPassport(BaseModel):
     context_id: str
     task: str
@@ -132,6 +137,7 @@ class ContextPassport(BaseModel):
     missing: list[str]
     market: list[PassportSignal]
     voice_version: str | None = None
+    language_guide: PassportGuide | None = Field(default=None, description="the guide for the language and region that this step read")
     rules_version: int | None = None
     learning: list[PassportLearning]
     results: list[PassportResult]

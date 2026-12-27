@@ -41,7 +41,7 @@ function catalog(): Map<string, NavEntry> {
 // of the platform, so they come last.
 const SUPER_ADMIN: Layout = [
   { label: "Platform", items: ["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/settings/content", "/avatar-studio"] },
-  { label: "Content", items: ["/operations", "/activity", "/content", "/content/requests", "/approvals", "/content/corrections", "/quality", "/calendar", "/media/library", "/content/published"] },
+  { label: "Content", items: ["/operations", "/activity", "/content", "/content/requests", "/content/posts", "/approvals", "/content/corrections", "/quality", "/calendar", "/media/library", "/content/published", "/content/playlists"] },
   { label: "Automation", items: ["/automations", "/executions", "/intelligence/brain"] },
   { label: "Results", items: ["/analytics", "/search-figures", "/cockpit"] },
   { label: "Commercial", items: ["/platform/commercial", "/platform/commercial/prices", "/platform/commercial/costs", "/platform/commercial/rates", "/platform/commercial/supplier-bills", "/platform/commercial/applications", "/platform/commercial/data"] },
@@ -69,7 +69,7 @@ const CLIENT: Layout = [
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
   { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/center", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/intelligence/competitors", "/intelligence/playground", "/intelligence/brain", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/agents", "/intelligence/work", "/intelligence/feedback", "/learning", "/memory"] },
   // a fixed list: a new page of the console never gets into a client's menu by itself (Mission 45)
-  { label: "More tools", folded: true, items: ["/workspace/watch", "/client-studio", "/spending", "/studio", "/production", "/content/corrections", "/quality", "/search-figures", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/plan", "/my-data"] },
+  { label: "More tools", folded: true, items: ["/workspace/watch", "/client-studio", "/spending", "/studio", "/production", "/content/posts", "/content/playlists", "/content/corrections", "/quality", "/search-figures", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/plan", "/my-data"] },
 ];
 
 /**

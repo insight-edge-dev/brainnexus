@@ -559,6 +559,34 @@ class ChannelConfigList(ResponseModel):
     synthetic: Literal[True] = True
 
 
+class ActiveTime(ResponseModel):
+    start: str
+    end: str
+    hours: int
+    visits: int
+
+
+class ActiveTimes(ResponseModel):
+    """At which times of the day readers opened the links of published pieces, on the clock of the channel."""
+    channel_id: str
+    platform: str
+    timezone: str
+    state: Literal["known", "none", "too_few"]
+    basis: Literal["channel", "platform"]
+    since_days: int
+    visits: int
+    days: int
+    pieces: int
+    times: list[ActiveTime]
+    text: str
+    plan_slots: list[str]
+    plan_text: str
+
+
+class ActiveTimesList(ResponseModel):
+    items: list[ActiveTimes]
+
+
 class CalendarEntryOut(ResponseModel):
     entry_id: str
     brand_id: str

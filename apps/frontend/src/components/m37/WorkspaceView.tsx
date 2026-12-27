@@ -55,6 +55,7 @@ import { useShellStatus } from "../shell/ShellStatus";
 import { EmptyState, KpiCard, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate, SectionState } from "../ui/resource";
 import { BrandWords } from "../m45/BrandWords";
+import { LanguageGuides } from "../m45/LanguageGuides";
 import { AnalyticsTab, AuditTab, MediaTab, NotificationsTab, TeamTab, useUnreadCount } from "../m38/WorkspaceTabs";
 import { ConnectionsTab } from "../m39/ConnectionsTab";
 import { PublishingTab } from "../m39/PublishingTab";
@@ -305,6 +306,7 @@ function BrandSettings({ mode, scope, brandId }: { mode: ApiMode; scope: Workspa
         <>
           <BrandForm key={`${brandId}-${(b.state.data as BrandOut).version}`} tid={tid} b={b.state.data as BrandOut} roles={scope.roles} a={saveAction} onSaved={b.refresh} />
           <BrandWords tid={tid} b={b.state.data as BrandOut} roles={scope.roles} a={wordAction} onSaved={b.refresh} />
+          <LanguageGuides tid={tid} b={b.state.data as BrandOut} roles={scope.roles} onSaved={b.refresh} />
         </>
       )}
     </ResourceGate>

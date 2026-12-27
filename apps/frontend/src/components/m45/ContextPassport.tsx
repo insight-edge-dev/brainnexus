@@ -125,6 +125,12 @@ function Card({ p }: { p: Passport }) {
           <dd>{p.answered_by === "provider" ? "a model" : p.answered_by ? "the written rules (no model was asked)" : "not recorded"}</dd>
           <dt>Brand voice</dt>
           <dd>{p.voice_version ? <>version <code>{shortId(p.voice_version, 8)}</code></> : "none stored, or not needed by this agent"}</dd>
+          {p.language_guide ? (
+            <>
+              <dt>Language guide</dt>
+              <dd data-testid="passport-guide">{p.language_guide.name}, version <code>{shortId(p.language_guide.version, 8)}</code></dd>
+            </>
+          ) : null}
           {p.rules_version ? (
             <>
               <dt>Rules of the brand</dt>
