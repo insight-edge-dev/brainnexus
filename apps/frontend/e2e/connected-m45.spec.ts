@@ -81,6 +81,35 @@ test.describe("platform administrators", () => {
   });
 });
 
+test.describe("People & access as a client's administrator", () => {
+  const OWN = { ...ACCESS, tenant_id: "fx-client-a", can_administer: true, reason: null, assignable_roles: ["brand_editor", "client_viewer"] };
+  for (const width of [1440, 390])
+    test(`the form says what is still needed, and a list that fails says so (${width})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      let down = true;
+      const log = await installM37(page, { ...m38Gets(CTX_EDITOR), "admin/access": OWN, "admin/memberships": { items: [] }, "admin/denials": { items: [] } }, (c) =>
+        c.path.startsWith("admin/sessions") ? (down ? err(503, "UNAVAILABLE", "try again later") : { status: 200, body: { items: [] } }) : undefined);
+      await page.goto("/admin");
+      const form = page.getByTestId("admin-grant-form");
+      await expect(form.getByTestId("admin-grant-missing")).toContainText("the identifier, the name, at least one role");
+      await expect(form.getByTestId("admin-grant-submit")).toBeDisabled();
+      await expect(form.getByLabel("Identifier from the sign-in service")).toHaveClass(/input/);
+      const card = await page.getByTestId("admin-memberships").boundingBox();
+      const field = await form.getByLabel("Name in the records").boundingBox();
+      expect(field!.x - card!.x).toBeGreaterThanOrEqual(12);
+      await form.getByLabel("Identifier from the sign-in service").fill("somebody");
+      await form.getByLabel("Name in the records").fill("some-body");
+      await form.locator('[data-role="brand_editor"]').check();
+      await expect(form.getByTestId("admin-grant-submit")).toBeEnabled();
+      await expect(page.getByTestId("admin-sessions-error")).toContainText("could not be loaded");
+      down = false;
+      await page.getByTestId("admin-sessions-error").getByRole("button", { name: "Try again" }).click();
+      await expect(page.getByTestId("admin-sessions")).toContainText("Nobody is signed in");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
+    });
+});
+
 const PREVIEW = {
   tenant_id: "fx-client-a", old_plan_id: "fx-plan-std", new_plan_id: "fx-plan-big", new_plan_name: "Fixture Big", client_version: 3, limits_version: 4, changes: 2,
   limits: [

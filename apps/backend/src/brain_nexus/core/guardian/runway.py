@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.connectors import speech_credits
+from brain_nexus.connectors.client_spend import NAMES
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, operator_tenant, row
 from brain_nexus.core.guardian import alerts as AL
@@ -165,24 +166,25 @@ class Runway:
         """Measure, store and warn. A provider nobody ever used and nobody stated anything about is shown, not warned about."""
         items, found = self.read(now), []
         for x in items:
-            name = x["provider_id"]
+            pid = x["provider_id"]
+            name = NAMES.get(pid, pid)
             if x["state"] in ("warning", "critical"):
                 title = (f"The balance of {name} is used up" if x["level"] == "used_up" else
                          f"The balance of {name} lasts about {x['days_left']:g} more day(s)")
-                found.append(AL.Finding(SOURCE, "runway.low", f"runway:{name}", x["state"], title,
+                found.append(AL.Finding(SOURCE, "runway.low", f"runway:{pid}", x["state"], title,
                                         f"Stated on {x['as_of'][:10]}; the use of the last {USE_DAYS} days is counted.",
                                         "Top up with the provider yourself, then state the new balance. Nothing is bought automatically.",
-                                        "/platform/guardian/providers", "provider", name, None, x["level"]))
+                                        "/platform/guardian/providers", "provider", pid, None, x["level"]))
             elif x["state"] == "unknown" and (x["orders_total"] or x["as_of"]):
-                found.append(AL.Finding(SOURCE, "runway.unknown", f"runway:{name}", "warning",
+                found.append(AL.Finding(SOURCE, "runway.unknown", f"runway:{pid}", "warning",
                                         f"Nobody knows how long the balance of {name} lasts", x["reason"],
                                         "Look at the account of the provider and state the balance with its date.",
-                                        "/platform/guardian/providers", "provider", name, None, "unknown"))
+                                        "/platform/guardian/providers", "provider", pid, None, "unknown"))
             if x["spike"]:
-                found.append(AL.Finding(SOURCE, "runway.spike", f"runway:{name}:spike", "warning",
+                found.append(AL.Finding(SOURCE, "runway.spike", f"runway:{pid}:spike", "warning",
                                         f"{name} used {x['spike']:g} times more in the last day than usual",
                                         "Compared with an average day of the week before.", "See which work ordered it.",
-                                        "/platform/guardian/providers", "provider", name))
+                                        "/platform/guardian/providers", "provider", pid))
         op = operator_tenant()
         self.store.ensure_operator()
         with self.db.scoped(op) as conn:

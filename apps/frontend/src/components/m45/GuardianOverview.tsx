@@ -20,6 +20,7 @@ import { Card, GuardianFrame, StateBadge } from "./GuardianFrame";
 
 const NAME: Record<string, string> = {
   memory_used: "Memory in use", disk_used: "Disk in use", waiting: "Runs that wait", running: "Runs at work", waiting_oldest: "Longest wait", workers: "Workers",
+  handoffs_complete: "Steps handed over completely", effects_twice: "Posts made twice",
   backup_age: "Age of the newest backup", restore_check: "Last restore check", restore_time: "Time a restore takes", backup_away: "Copy away from the server", runway_days: "Balance lasts",
 };
 const SERVER = ["memory_used", "disk_used", "workers", "running", "waiting", "waiting_oldest"];

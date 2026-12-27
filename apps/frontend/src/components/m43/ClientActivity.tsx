@@ -16,6 +16,7 @@ import { contentRequestsApi, REQUEST_STATE_LABEL, type ClientContentRequestList 
 import { STARTED } from "../../lib/executions-client";
 import { formatLocalTime, formatUtc, humanize, platformLabel, relativeTime } from "../../lib/format";
 import { automationsApi } from "../../lib/multiclient-client";
+import { useLive } from "../../lib/use-live";
 import { pollMs, usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { whoDecides } from "../../lib/who-decides";
@@ -97,6 +98,8 @@ export function ClientActivity({ readOnly, deciding, children }: { readOnly: boo
   const reloads = [review, scheduled, runs, requests, published].map((x) => x.refresh);
   usePoll(review.poll, pollMs(false), !!review.state.data && !quick);
   usePoll(runs.poll, pollMs(false), !!runs.state.data && !quick);
+  useLive(review.poll, ["approvals", "content", "runs"], !!review.state.data && !quick);
+  useLive(runs.poll, ["runs"], !!runs.state.data && !quick);
   const parts: ActivityParts = {
     review: (
       <Section id="activity-review" title={readOnly ? "Waiting for your team's review" : deciding?.may_decide ? "Waiting for your review" : "Waiting for an approver"} href="/content?status=awaiting_approval" link="All">

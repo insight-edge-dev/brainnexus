@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import Connection, text
@@ -30,6 +31,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, require_client_admin, row, target_tenant
 from brain_nexus.core.property_gate import FUNCTIONS, WORDS, _place
 from brain_nexus.core.separation import is_same_person
+from brain_nexus.core.work_people import WORK_ROLES, people
 from brain_nexus.infra.db import Database
 
 # How a new property starts. Always a draft with nothing switched on.
@@ -157,6 +159,11 @@ class PropertyStore:
             " ORDER BY created_at DESC, event_id LIMIT 50"), q).mappings()]
         admin = is_platform_admin(p) or (self._is_admin(p, tid))
         out["switch_request"] = asked = self._asked(conn, tid, r)
+        said = {out["requested_by"], (asked or {}).get("asked_by"), *(x["actor_id"] for x in out["history"]),
+                *(x["evidence_by"] for x in out["routes"]), *(x[k] for x in out["destinations"] for k in ("proposed_by", "decided_by"))}
+        out["people"] = [dict(x) for x in conn.execute(text(
+            "SELECT actor_id, display_name AS name FROM client_team_members WHERE tenant_id=:t AND actor_id = ANY(:a)"
+            " AND display_name IS NOT NULL ORDER BY actor_id"), {"t": tid, "a": sorted(said - {None})}).mappings()]
         out["may"] = {"confirm_switches": admin and asked is not None and asked["asked_by"] != p.actor_id,
                       "edit": admin and r["status"] != "archived",
                       "request": admin and r["status"] in ("draft", "paused"),
@@ -244,7 +251,9 @@ class PropertyStore:
             values = dict(body)
             if (source := values.pop("copy_from", None)) is not None:
                 o = self._row(conn, p, tid, source)
-                values = {**{k: o[k] for k in COPIED}, **{k: v for k, v in values.items() if v is not None}}
+                taken = {k: o[k] for k in COPIED}
+                taken["goals"] = [{k: v for k, v in g.items() if k not in ("owner", "due_on")} for g in o["goals"]]
+                values = {**taken, **{k: v for k, v in values.items() if v is not None}}
             self._check_values(conn, tid, brand, values)
             pid = insert(conn, tid, brand, values, p.actor_id, origin="copied" if source else "person", source_ref=None)
             ClientStore(self.db, self.settings)._audit_both(conn, p, tid, "property.created",
@@ -253,7 +262,36 @@ class PropertyStore:
             return self._view(conn, p, tid, pid)
 
     @staticmethod
-    def _check_values(conn: Connection, tid: str, brand: str, v: dict[str, Any]) -> None:
+    def _check_goals(conn: Connection, tid: str, brand: str, goals: list[dict[str, Any]], before: list[dict[str, Any]]) -> None:
+        """Who answers for a goal works for this brand; a new date is not already over. Both may still be open."""
+        who = {g["owner"] for g in goals if g.get("owner")}
+        if who and (lost := sorted(who - {x["actor_id"] for x in people(conn, tid, brand, WORK_ROLES)})):
+            raise ClientError(422, "GOAL_OWNER_UNKNOWN", "who answers for a goal must be an active member of the team who works for this brand",
+                              {"unknown": lost})
+        known, today = {g.get("due_on") for g in before}, datetime.now(timezone.utc).date().isoformat()
+        if late := sorted({g["due_on"] for g in goals if g.get("due_on") and g["due_on"] < today} - known):
+            raise ClientError(422, "GOAL_DATE_OVER", "the date of a goal must be today or later", {"dates": late})
+
+    @staticmethod
+    def _open_points(conn: Connection, tid: str, r: dict[str, Any]) -> list[str]:
+        """What a goal still lacks to be somebody's task. It is told and does not stop the activation."""
+        here = {x["actor_id"] for x in people(conn, tid, r["brand_id"], WORK_ROLES)} if any(g.get("owner") for g in r["goals"]) else set()
+        today = datetime.now(timezone.utc).date().isoformat()
+        out: list[str] = []
+        for g in r["goals"]:
+            lacks = [w for k, w in (("owner", "nobody who answers for it"), ("due_on", "no date")) if not g.get(k)]
+            if lacks:
+                out.append(f"Goal \"{g['metric']}\" has {' and '.join(lacks)}.")
+            if g.get("owner") and g["owner"] not in here:
+                out.append(f"Goal \"{g['metric']}\": {g['owner']} no longer works for this brand.")
+            if g.get("due_on") and g["due_on"] < today:
+                out.append(f"Goal \"{g['metric']}\": its date, {g['due_on']}, is over.")
+        return out
+
+    @staticmethod
+    def _check_values(conn: Connection, tid: str, brand: str, v: dict[str, Any], before: dict[str, Any] | None = None) -> None:
+        if v.get("goals"):
+            PropertyStore._check_goals(conn, tid, brand, v["goals"], (before or {}).get("goals") or [])
         if v.get("approvers"):
             who = set(v["approvers"])
             known = {r["actor_id"] for r in conn.execute(text(
@@ -276,7 +314,7 @@ class PropertyStore:
                 if r["risk_class"] == "REGULATED" and r["status"] != "draft":
                     raise ClientError(409, "REGULATED_STAYS", "only a draft can lose the mark for regulated topics")
                 new["risk_class"] = "REGULATED" if body["regulated"] else "STANDARD"
-            self._check_values(conn, tid, r["brand_id"], new)
+            self._check_values(conn, tid, r["brand_id"], new, r)
             if new:
                 back = r["status"] == "requested"
                 r = self._set(conn, r, p.actor_id, **new, **({"status": "draft", "requested_by": None, "requested_at": None}
@@ -534,6 +572,8 @@ class PropertyStore:
             return {"key": key, "label": label, "ok": bool(ok), "detail": "Ready." if ok else detail}
 
         lost = [a for a in r["approvers"] if not access_grants.still_has_brand(conn, tid, a, r["brand_id"])]
+        names = dict(conn.execute(text("SELECT actor_id, display_name FROM client_team_members WHERE tenant_id=:t AND actor_id = ANY(:a)"),
+                                  {"t": tid, "a": lost}).tuples().all()) if lost else {}
         brand = conn.execute(text("SELECT status FROM brands WHERE brand_id=:b"), {"b": r["brand_id"]}).scalar()
         idn, rights = r["identity"], r["rights"]
         return [
@@ -545,7 +585,8 @@ class PropertyStore:
             item("languages", "Languages and regions", r["languages"] and r["regions"], "Choose at least one language and one region."),
             item("goals", "Goals", r["goals"], "Set at least one goal with a number."),
             item("approvers", "Approvers", r["approvers"] and not lost,
-                 "Choose at least one approver." if not lost else "An approver no longer works for this brand: " + ", ".join(lost)),
+                 "Choose at least one approver." if not lost else "Cannot decide for this brand at the moment: "
+                 + ", ".join(names.get(a) or a for a in lost) + ". Give access to the brand under People and access, or choose somebody else."),
             item("rights", "Rights", rights.get("basis") in RIGHTS_BASIS[:3], "Say whose material this property uses."),
             item("functions", "Functions", any(v is True for v in r["switches"].values()), "Choose at least one function."),
             *self._function_checks(conn, tid, r)]
@@ -570,7 +611,8 @@ class PropertyStore:
                                   "result": "Stays off." if not want else bad.get(f) or (
                                       "Would be open for work." if not bad else "Waits for the open points above.")})
             return {"property_id": pid, "version": r["version"], "status": r["status"], "ready": not bad, "checks": checks,
-                    "functions": functions, "routes": routes, "client_active": client == "active", "changed_anything": False}
+                    "functions": functions, "routes": routes, "client_active": client == "active", "changed_anything": False,
+                    "open_points": self._open_points(conn, tid, r)}
 
     # ---- activation --------------------------------------------------------------------------------------------------
     def move(self, p: Principal, tenant_id: str | None, pid: str, body: dict[str, Any]) -> dict[str, Any]:

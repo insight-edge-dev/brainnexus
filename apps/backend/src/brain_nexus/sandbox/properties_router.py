@@ -15,10 +15,11 @@ Nothing here starts work, publishes, connects an account or calls a provider.
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 
 from brain_nexus.core.access_grants import AccessStore
 from brain_nexus.core.brand_basics import BrandBasics
@@ -42,6 +43,13 @@ Id = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:
 Reason = Field(min_length=3, max_length=500)
 
 
+def _day(v: str) -> str:
+    return date.fromisoformat(v).isoformat()
+
+
+Day = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$"), AfterValidator(_day)]
+
+
 class _In(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -59,6 +67,8 @@ class PropertyGoal(_In):
     target: float = Field(ge=0, le=10**12)
     unit: str = Field(min_length=1, max_length=40)
     days: int = Field(ge=7, le=730)
+    owner: Id | None = None  # the member of the team who answers for it
+    due_on: Day | None = None
 
 
 class PropertyRights(_In):
@@ -233,11 +243,17 @@ class PropertyList(BaseModel):
     total: int
 
 
+class NamedPerson(BaseModel):
+    actor_id: str
+    name: str
+
+
 class PropertyOut(PropertyRow):
     destinations: list[DestinationOut]
     routes: list[PropertyRoute]
     history: list[PropertyEvent]
     switch_request: SwitchRequest | None
+    people: list[NamedPerson] = Field(default=[], description="the people this answer mentions; somebody outside the team is missing")
     may: PropertyMay
 
 
@@ -276,6 +292,7 @@ class PropertyDryRun(BaseModel):
     routes: list[DryRunRoute]
     client_active: bool
     changed_anything: Literal[False]
+    open_points: list[str] = Field(default_factory=list)  # told, does not stop the activation
 
 
 class BrandPoint(BaseModel):

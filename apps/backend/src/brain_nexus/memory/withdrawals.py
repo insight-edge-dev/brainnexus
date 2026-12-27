@@ -154,7 +154,7 @@ def listing(db: Any, p: Principal, brand_id: str, *, limit: int = 100) -> list[d
                                       else {"s": r["subject_id"]}).scalar() if q else None
             r["what"] = EVENTS.get(r["source_event"], "Knowledge of the brand")
             r["pieces"] = [row(x) for x in conn.execute(text(
-                "SELECT e.execution_id, coalesce(e.objective ->> 'topic', e.objective ->> 'title', e.objective ->> 'goal') AS title,"
+                f"SELECT e.execution_id, {piece_title('e')},"
                 " e.status, e.created_at FROM derived_artifact_holds h JOIN brain_executions e ON e.execution_id::text = h.artifact_id"
                 " WHERE h.tombstone_id = CAST(:i AS uuid) AND h.artifact_kind = 'brain_execution' ORDER BY e.created_at DESC LIMIT 50"),
                 {"i": r["tombstone_id"]}).mappings()]
@@ -164,6 +164,12 @@ def listing(db: Any, p: Principal, brand_id: str, *, limit: int = 100) -> list[d
             r["can_release"] = (r["released_by"] is None and r["subject_kind"] in revocation.REINSTATABLE - {"claim_challenge"}
                                 and p.human and "brand_editor" in p.roles and r["actor_id"] != p.actor_id)
     return rows
+
+
+def piece_title(x: str) -> str:
+    """SQL: how a list names a run (``x``: its table). An order from the studio has only its text: the first line is its subject."""
+    return (f"left(coalesce({x}.objective ->> 'topic', {x}.objective ->> 'title', {x}.objective ->> 'goal',"
+            f" nullif(regexp_replace(split_part({x}.objective ->> 'objective', chr(10), 1), '^Topic: *', ''), '')), 200) AS title")
 
 
 def not_a_doubt(db: Any, p: Principal, brand_id: str, tombstone_id: Any) -> None:
