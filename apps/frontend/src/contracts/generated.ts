@@ -472,6 +472,12 @@ export interface AnswerIn {
   "ref": string;
 }
 
+export interface Applications {
+  "approved": number;
+  "refused": number;
+  "waiting": number;
+}
+
 export interface ApprovalAbout {
   "content_id": string | null;
   "execution": ApprovalAboutExecution | null;
@@ -1174,6 +1180,17 @@ export interface BenchmarkStep {
   "step": "copy" | "artwork" | "narration" | "presenter" | "composition" | "qc" | "store";
 }
 
+export interface BesideThePrice {
+  "currency": string;
+  "fee_micro": number | null;
+  "invoices": number;
+  "provider_id": string;
+  "tax_micro": number | null;
+  "without_fee": number;
+  /** invoices that name no tax, or not its amount */
+  "without_tax": number;
+}
+
 export interface BillingCase {
   /** differences that a person accepted before; not counted again */
   "booked_micro": number;
@@ -1318,6 +1335,33 @@ export interface BrandItem {
   "synthetic"?: true;
   "tenant_id": string;
   "voice_summary": string;
+}
+
+export interface BrandLimit {
+  "brand_id": string;
+  "brand_name": string;
+  "changed_at": string | null;
+  "changed_by": string | null;
+  "left_microcredits": number | null;
+  /** null: no limit of its own; the brand shares the client's credits */
+  "month_microcredits": number | null;
+  "reason": string | null;
+  /** used, and held for pieces in work, by pieces that were started this month */
+  "used_microcredits": number;
+  /** 0: never set */
+  "version": number;
+}
+
+export interface BrandLimitIn {
+  "expected_version": number;
+  /** null: take the limit away; 0: nothing may start */
+  "month_microcredits": number | null;
+  "reason": string;
+}
+
+export interface BrandLimitList {
+  "items": BrandLimit[];
+  "may_change": boolean;
 }
 
 export interface BrandList {
@@ -1885,6 +1929,8 @@ export interface ChannelConfigItem {
   "min_gap_minutes": number;
   "platform": string;
   "posts_per_week": number;
+  "quiet_from": string | null;
+  "quiet_to": string | null;
   "slots": string[];
   "source": "configured" | "sandbox_default";
   "timezone": string;
@@ -1899,6 +1945,10 @@ export interface ChannelConfigList {
 export interface ChannelConfigUpdate {
   "min_gap_minutes"?: number;
   "posts_per_week": number;
+  /** on the clock of the channel; nothing is posted from here */
+  "quiet_from"?: string | null;
+  /** until here; may be on the next day */
+  "quiet_to"?: string | null;
   "slots": string[];
   "timezone": string;
 }
@@ -2621,6 +2671,7 @@ export interface CommandOverviewOut {
   "channels": ChannelNow[];
   "clients": number;
   "days": number;
+  "deciding": Deciding;
   "decisions": WaitingDecision[];
   "decisions_total": number;
   "from": string;
@@ -3077,6 +3128,7 @@ export interface ContentItemDetail {
   "language"?: string | null;
   "links": ContentLinks;
   "live_publishing": "OFF";
+  "may_decide"?: boolean;
   "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
   "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
@@ -3153,6 +3205,7 @@ export interface ContentItemSummary {
   "format_label": string | null;
   "holds": number;
   "language"?: string | null;
+  "may_decide"?: boolean;
   "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
   "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
@@ -3714,25 +3767,29 @@ export interface ConversionAck {
   "counted": boolean;
   "duplicate": boolean;
   "event_id": string;
-  "kind": "click" | "conversion" | "reversal";
+  "kind": "click" | "qualified" | "conversion" | "reversal";
+  "origin": "known" | "unknown";
   "practice": boolean;
 }
 
 export interface ConversionEventBody {
   "brand_id"?: string | null;
+  /** a qualified visit names the definition in force */
+  "definition"?: string | null;
   "evidence_ref": string;
-  "journey": string;
-  "kind": "click" | "conversion" | "reversal";
+  /** empty: a result of which nobody knows the piece */
+  "journey"?: string | null;
+  "kind": "click" | "qualified" | "conversion" | "reversal";
   "occurred_at": UtcTimestamp;
   "reverses"?: string | null;
-  "visit": string;
+  "visit"?: string | null;
 }
 
 export interface ConversionEventRow {
   "event_id": string;
   "evidence_ref": string | null;
   "journey": string;
-  "kind": "click" | "conversion" | "reversal";
+  "kind": "click" | "qualified" | "conversion" | "reversal";
   "occurred_at": string;
   "practice": boolean;
   "recorded_via": "callback" | "person";
@@ -3757,12 +3814,14 @@ export interface ConversionJourney {
   "piece": string;
   "platform": string;
   "practice": boolean;
+  "qualified": QualifiedVisits[];
   "source": string | null;
   "stopped": string | null;
 }
 
 export interface ConversionReport {
   "brand_id": string;
+  "definitions": VisitDefinition[];
   "end": string;
   "events": ConversionEventRow[];
   "forecast": null;
@@ -3771,6 +3830,7 @@ export interface ConversionReport {
   "sources": ConversionSource[];
   "start": string;
   "totals": ConversionFigures[];
+  "unknown": UnknownResults;
 }
 
 export interface ConversionSource {
@@ -3889,6 +3949,8 @@ export interface CostOut {
 
 export interface CostReport {
   "adjustments": AdjustmentOut[];
+  /** taxes and payment fees of real invoices; in no total of this report */
+  "beside_the_price": BesideThePrice[];
   "end": string;
   "group": "provider" | "client" | "brand" | "platform" | "role" | "department" | "workflow" | "format" | "piece" | "attempt" | "operation" | "model" | "day" | "part" | "file";
   "group_count": number;
@@ -4686,6 +4748,15 @@ export interface DataUseIn {
   "use_id": string;
 }
 
+export interface Deciding {
+  /** the caller's account may decide; never about a piece they made themselves */
+  "may_decide": boolean;
+  /** people of the client's team with one of these roles; null: not told here */
+  "people": number | null;
+  /** the roles that may decide */
+  "roles": string[];
+}
+
 export interface DecisionAdvice {
   "because": string[];
   "headline": string;
@@ -4845,6 +4916,11 @@ export interface DeliveryBody {
   "asset_sha256": string;
   "brand_id"?: string | null;
   "profile_id"?: "vp9_opus_webm" | "av1_opus_webm" | null;
+}
+
+export interface DepartmentCost {
+  "costs": CostSum;
+  "department": string;
 }
 
 export interface DerivedBody {
@@ -5907,6 +5983,21 @@ export interface FigureDifference {
   "trait_label": string;
 }
 
+export interface FinancialReviewIn {
+  "expected_content_version": number;
+  "reason": string;
+}
+
+export interface FinancialReviewOut {
+  "approval_id": string;
+  "content_version": number;
+  "decision": "PENDING";
+  "previous_decision": "GO";
+  /** signatures for a publication still count; those of a rehearsal ended */
+  "signatures_kept": boolean;
+  "synthetic": true;
+}
+
 export interface FireList {
   "items": (Record<string, unknown>)[];
   "limit": number;
@@ -6047,6 +6138,7 @@ export interface FxRate {
   "in_force": boolean;
   "rate": string | null;
   "recorded_by": string;
+  "second": Second;
   "source_ref": string | null;
 }
 
@@ -6246,6 +6338,19 @@ export interface GraphPosition {
   "y": number;
 }
 
+export interface GrowthReport {
+  "active_clients": number;
+  "applications": Applications;
+  "costs": CostSum;
+  "departments": DepartmentCost[];
+  "end": string;
+  "new_clients": number;
+  "running_subscriptions": number;
+  "shared_costs": ReportedCost[];
+  "start": string;
+  "subscription_events": Record<string, number>;
+}
+
 export interface GscRow {
   "clicks"?: number | null;
   "impressions"?: number | null;
@@ -6405,6 +6510,7 @@ export interface GuardianLink {
   "last_check": LinkCheck | null;
   "may_be_published": boolean;
   "reason": string | null;
+  "search": LinkSearch | null;
   "state": "healthy" | "unhealthy" | "not_checked";
   "tenant_id": string;
   "url": string;
@@ -8370,6 +8476,13 @@ export interface LinkCheckIn {
   "url": string;
 }
 
+export interface LinkSearch {
+  "points": string[];
+  "read_at": string;
+  "robots_read": boolean;
+  "state": "ok" | "warning" | "unknown";
+}
+
 export interface LocalizeBody {
   "brand_id"?: string | null;
   "glossary"?: GlossaryTerm[];
@@ -9588,6 +9701,26 @@ export interface OnboardingResult {
   "synthetic"?: true;
 }
 
+export interface OperationClient {
+  "client_name": string;
+  "costs": CostSum;
+  "credits_used_microcredits": number;
+  "pieces": number;
+  "pieces_delivered": number;
+  "tenant_id": string;
+}
+
+export interface OperationReport {
+  "beside_the_price": BesideThePrice[];
+  "clients": OperationClient[];
+  "costs": CostSum;
+  "end": string;
+  "shared_costs": ReportedCost[];
+  "start": string;
+  /** orders that name neither a piece nor an agent; in no other sum */
+  "without_a_purpose": CostSum;
+}
+
 export interface Opportunity {
   "competitors": string[];
   "components": OpportunityComponents;
@@ -10458,6 +10591,7 @@ export interface PlanVersion {
   "reason": string;
   "recorded_at": string;
   "recorded_by": string;
+  "second": Second;
   "status": "EXAMPLE" | "OWNER_SET";
   "terms": PlanTerms;
   "version": number;
@@ -11446,6 +11580,7 @@ export interface PriceVersion {
   "recorded_at": string;
   "recorded_by": string;
   "rolls_back_to": number | null;
+  "second": Second;
   "spread_micropaisa": number | null;
   "status": "EXAMPLE" | "OWNER_SET";
   "version": number;
@@ -12192,6 +12327,7 @@ export interface PropertyList {
 
 export interface PropertyMay {
   "activate": boolean;
+  "confirm_switches": boolean;
   "decide_destination": boolean;
   "edit": boolean;
   "propose_destination": boolean;
@@ -12225,6 +12361,7 @@ export interface PropertyOut {
   "routes": PropertyRoute[];
   "slug": string;
   "status": "draft" | "requested" | "active" | "paused" | "archived";
+  "switch_request": SwitchRequest | null;
   "switches": Record<string, boolean>;
   "updated_at": string;
   "updated_by": string | null;
@@ -12443,6 +12580,7 @@ export interface ProviderErrorList {
 }
 
 export interface ProviderHealth {
+  "models": ServedModel[];
   "runway": ProviderRunway[];
 }
 
@@ -12829,6 +12967,12 @@ export interface PurposeRouteOut {
   "warnings": string[];
 }
 
+export interface QualifiedVisits {
+  "definition": string;
+  "how": "reported" | "by_hand" | "practice";
+  "visits": number;
+}
+
 export interface QualityCheck {
   "detail"?: string;
   "name": string;
@@ -12919,13 +13063,18 @@ export interface RateCard {
   "currency": string;
   "effective_from": string;
   "example": boolean;
+  /** whether the rate has payment fees in it; null: nobody said */
+  "fees": "NOT_INCLUDED" | "INCLUDED" | "NOT_KNOWN" | null;
   "in_force": boolean;
   "meter": string;
   "provider_id": string;
   "rate_card_id": string;
   "rate_per_unit": string | null;
   "recorded_by": string;
+  "second": Second;
   "source_ref": string | null;
+  /** whether the rate has taxes in it; null: nobody said */
+  "taxes": "NOT_INCLUDED" | "INCLUDED" | "NOT_KNOWN" | null;
   "unit": string;
   "version": number;
 }
@@ -12940,10 +13089,12 @@ export interface RateIn {
   "effective_from": UtcTimestamp;
   "example": boolean;
   "expected_version": number;
+  "fees"?: "NOT_INCLUDED" | "INCLUDED" | "NOT_KNOWN";
   "meter": string;
   "provider_id": string;
   "rate_per_unit": number | string;
   "source_ref": string;
+  "taxes"?: "NOT_INCLUDED" | "INCLUDED" | "NOT_KNOWN";
   "unit": string;
 }
 
@@ -13322,6 +13473,29 @@ export interface ReferencesOut {
   "vocabulary": Record<string, string[]>;
 }
 
+export interface RefusedRequest {
+  "actor_id": string;
+  /** empty: the request named no client that exists */
+  "aimed_client": string;
+  "code": string;
+  "first_at": string;
+  "last_at": string;
+  "most_in_a_quarter": number;
+  /** the client this person belongs to */
+  "person_tenant": string;
+  "refused": number;
+  /** the pattern of the address, without any id */
+  "route": string;
+  /** outside: data of others; power: a right this person does not have */
+  "sort": "outside" | "power";
+}
+
+export interface RefusedRequestList {
+  "hours": number;
+  "items": RefusedRequest[];
+  "warn_from": number;
+}
+
 export interface RegistryEntryCreate {
   "action"?: "RECORD" | "REVOKE";
   "brand_id"?: string | null;
@@ -13345,7 +13519,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;
@@ -13846,6 +14020,20 @@ export interface RenewalProofIn {
 export interface RenewalRetireIn {
   "reason": string;
   "version": number;
+}
+
+export interface ReportedCost {
+  "amount_micro": number;
+  "category": string;
+  "cost_id": string;
+  "currency": string;
+  "example": boolean;
+  "fee_micro": number | null;
+  "name": string;
+  "period_end": string;
+  "period_start": string;
+  "purpose": "OPERATION" | "GROWTH" | null;
+  "tax_micro": number | null;
 }
 
 export interface RequestedAction {
@@ -14715,6 +14903,27 @@ export interface SearchView {
   "why_not": string | null;
 }
 
+export interface Second {
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "kind": "CREDIT_PRICE" | "PLAN_TERMS" | "SUPPLIER_RATE" | "EXCHANGE_RATE" | "SHARED_COST";
+  /** the person who looks entered it, and so can never decide */
+  "own": boolean;
+  "person_name": string | null;
+  "reason": string | null;
+  "ref": string;
+  /** not_needed: entered before a second person was asked */
+  "state": "not_needed" | "waiting" | "approved" | "refused";
+}
+
+export interface SecondIn {
+  "kind": "CREDIT_PRICE" | "PLAN_TERMS" | "SUPPLIER_RATE" | "EXCHANGE_RATE" | "SHARED_COST";
+  "outcome": "APPROVED" | "REFUSED";
+  "person_name": string;
+  "reason": string;
+  "ref": string;
+}
+
 export interface SecurityControlsOut {
   "controls_kept": string[];
   "events": string[];
@@ -14819,6 +15028,17 @@ export interface SeoDiagnosticsRunCreate {
   "variant"?: "cannibalization" | "sitemap" | "structured_data" | "page_experience" | "image_seo" | "video_seo" | "content_freshness" | "followup_metric_definitions" | null;
 }
 
+export interface ServedModel {
+  "at": string;
+  "ordered": string;
+  "provider_id": string;
+  "request_id": string;
+  /** null: the answer names no model */
+  "served": string | null;
+  "state": "ok" | "warning" | "critical" | "unknown";
+  "tenant_id": string;
+}
+
 export interface ServerRequest {
   "at": string;
   "billable"?: boolean;
@@ -14916,21 +15136,30 @@ export interface SharedCost {
   "amount_micro": number;
   "basis": "EQUAL" | "USAGE" | "WEIGHTS" | "NOT_SHARED_YET";
   "category": string;
+  /** a correction of this cost waits for a second person; until then this one counts */
+  "correction_waits": boolean;
   "cost_id": string;
   "currency": string;
   "example": boolean;
+  /** payment fees beside the amount; null: not named */
+  "fee_micro": number | null;
   "inr_micropaisa": number | null;
   "name": string;
   "period_end": string;
   "period_start": string;
   "provider_id": string | null;
+  /** the report it belongs to; null: nobody said */
+  "purpose": "OPERATION" | "GROWTH" | null;
   "reason": string;
   "recorded_at": string;
   "recorded_by": string;
   "replaced": boolean;
   "replaces": string | null;
+  "second": Second;
   "shares": ShareOut[];
   "source_ref": string;
+  /** beside the amount, never in it; null: not named */
+  "tax_micro": number | null;
 }
 
 export interface SharedCostIn {
@@ -14939,14 +15168,18 @@ export interface SharedCostIn {
   "category": "subscription" | "compute" | "storage" | "research" | "other";
   "currency": string;
   "example": boolean;
+  "fee_micro"?: number | null;
   "name": string;
   "period_end": string;
   "period_start": string;
   "provider_id"?: string | null;
+  "purpose"?: "OPERATION" | "GROWTH" | null;
   "reason": string;
   "replaces"?: string | null;
   "shares"?: ShareIn[];
   "source_ref": string;
+  /** as the document names it; null: it names none */
+  "tax_micro"?: number | null;
 }
 
 export interface SharedCosts {
@@ -15032,6 +15265,8 @@ export interface SignoffRequirement {
   "missing": string[];
   "policy": string;
   "policy_source": string;
+  /** who else has to sign before it can be approved for publication or released */
+  "publication_missing": string[];
   "regulated_content": boolean;
   "run_min_approvers": number | null;
   "satisfied": boolean;
@@ -16660,12 +16895,16 @@ export interface SupplierInvoice {
   "case_id": string | null;
   "currency": string;
   "example": boolean;
+  "fee_micro": number | null;
   "invoice_id": string;
   "lines": SupplierInvoiceLine[];
   "period_end": string;
   "period_start": string;
+  "price_micro": number | null;
   "provider_id": string;
   "revision": number;
+  /** null: the invoice names no tax, or not its amount */
+  "tax_micro": number | null;
 }
 
 export interface SupplierInvoiceIn {
@@ -16681,6 +16920,8 @@ export interface SupplierInvoiceIn {
 
 export interface SupplierInvoiceLine {
   "amount": string | null;
+  /** null: nobody said; it is compared like a price */
+  "charge": "PRICE" | "TAX" | "PAYMENT_FEE" | null;
   "line_id": string;
   "meter": string;
   "quantity": string | null;
@@ -16704,6 +16945,7 @@ export interface SupplierInvoices {
 export interface SupplierLineIn {
   /** negative: the provider gives it back */
   "amount"?: number | string | null;
+  "charge"?: "PRICE" | "TAX" | "PAYMENT_FEE";
   "line_id": string;
   "meter": string;
   "quantity"?: number | string | null;
@@ -16757,6 +16999,19 @@ export interface SweepOut {
   "purge_requested": string[];
   "soft_deleted": string[];
   "synthetic"?: boolean;
+}
+
+export interface SwitchDecisionIn {
+  "decision": "confirm" | "return";
+  "expected_version": number;
+  "reason": string;
+}
+
+export interface SwitchRequest {
+  "asked_at": string;
+  "asked_by": string;
+  "functions": ("research" | "content" | "publishing" | "analytics" | "seo" | "website" | "cta")[];
+  "reason": string;
 }
 
 export interface SwitchesIn {
@@ -17466,6 +17721,23 @@ export interface UniversePart {
   "waiting": number;
 }
 
+export interface UnknownResult {
+  "evidence_ref": string | null;
+  "occurred_at": string;
+  "recorded_via": "callback" | "person";
+  "reported_as": string | null;
+  "result_id": string;
+  "source": string;
+  "taken_back": boolean;
+}
+
+export interface UnknownResults {
+  "by_hand": number;
+  "items": UnknownResult[];
+  "reported": number;
+  "taken_back": number;
+}
+
 export interface UploadedAssetResponse {
   "brand_id": string;
   "byte_size": number;
@@ -17792,6 +18064,14 @@ export interface VideoRef {
   "visible_on_page"?: boolean | null;
 }
 
+export interface VisitDefinition {
+  "definition": string;
+  "in_force": boolean;
+  "label": string;
+  "meaning": string;
+  "recorded_at": string;
+}
+
 export interface VoiceChoice {
   "client_may_choose": Record<string, boolean>;
   "consent": PersonConsent;
@@ -17831,6 +18111,8 @@ export interface WaitingDecision {
   "client_name": string | null;
   "content_id": string;
   "level": "high" | "normal";
+  /** it waits for an approval and the caller may give it */
+  "may_decide": boolean;
   "since": string | null;
   "status": string;
   "tenant_id": string;

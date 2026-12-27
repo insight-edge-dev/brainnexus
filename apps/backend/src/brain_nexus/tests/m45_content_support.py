@@ -30,6 +30,8 @@ SPECS: dict[str, dict[str, Any]] = {
     "approver": {"actor_id": "m45c-approver", "roles": ["sandbox_approver"], "tenant_id": T1, "brand_id": A},
     "boss": {"actor_id": "m45c-boss", "roles": ["tenant_admin", "sandbox_approver"], "tenant_id": T1},  # no brand of its own
     "second": {"actor_id": "m45c-second", "roles": ["sandbox_approver"], "tenant_id": T1, "brand_id": A},
+    "finance": {"actor_id": "m45c-finance", "roles": ["financial_reviewer"], "tenant_id": T1, "brand_id": A},
+    "finance_other": {"actor_id": "m45c-finance-other", "roles": ["financial_reviewer"], "tenant_id": T2, "brand_id": OTHER},
     "token": {"actor_id": "m45c-token", "roles": [*MAKER, "sandbox_approver", "tenant_admin"], "tenant_id": T1, "brand_id": A},
     "bot": {"actor_id": "m45c-bot", "roles": MAKER, "tenant_id": T1, "brand_id": A, "human": False},
     "viewer": {"actor_id": "m45c-viewer", "roles": ["client_viewer"], "tenant_id": T1, "brand_id": A},

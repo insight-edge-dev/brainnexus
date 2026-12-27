@@ -43,7 +43,7 @@ from brain_nexus.core import piece_control  # Mission 45
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, row, target_tenant
-from brain_nexus.core.commercial import subscriptions, wallet
+from brain_nexus.core.commercial import brand_limits, subscriptions, wallet
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.core.guardian.inventory import blocked as ran_out
 from brain_nexus.core.work_control import PAUSED, STOP_STAGES, TAKEN_OVER
@@ -80,6 +80,7 @@ EXPLAIN = {
     "VALIDATION_FAILED": "the approved definition no longer validates (limits, accounts or providers changed)",
     "ACCOUNT_BUDGET_EXCEEDED": "the account's monthly budget would be exceeded",
     "CLIENT_CREDITS_USED_UP": "the client's credits for this month would not be enough",
+    "BRAND_CREDITS_USED_UP": "the brand has reached its limit of credits for this month",
     "SUBSCRIPTION_NOT_STARTED": "the client's subscription waits for its first payment",
     "SUBSCRIPTION_SUSPENDED": "the client's subscription is suspended; nothing new starts until it is paid or restored",
     "SUBSCRIPTION_ENDED": "the client's subscription has ended; nothing new starts",
@@ -1084,6 +1085,11 @@ class AutomationStore:
             out.append({"scope": "client_credits", "ref": tid, "code": "CLIENT_CREDITS_USED_UP", "status": 402,
                         "message": "the client's credits are not enough for this piece", "limit": free, "reserved": 0, "ceiling": need,
                         "remaining": free, "fits": need <= free, "details": {"needed": need, "available": free}})
+            room = brand_limits.left(conn, tid, a["brand_id"])
+            if room is not None:
+                out.append({"scope": "brand_credits", "ref": a["brand_id"], "code": "BRAND_CREDITS_USED_UP", "status": 402,
+                            "message": "the brand has reached its limit of credits for this month", "limit": room, "reserved": 0, "ceiling": need,
+                            "remaining": room, "fits": need <= room, "details": {"needed": need, "available": room}})
         if lim["spend_limit_microcredits"] or credits:
             used = conn.execute(text(
                 "SELECT coalesce(sum(estimated_cost_microcredits), 0) FROM automation_runs WHERE tenant_id=:t"

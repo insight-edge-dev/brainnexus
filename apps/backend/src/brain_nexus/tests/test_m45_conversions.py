@@ -112,6 +112,11 @@ def event(j="course-real", v=None, kind="click", at=None, reverses=None, **kw):
             "occurred_at": (at or NOW() - timedelta(minutes=1)).isoformat(), "reverses": reverses, **kw}
 
 
+def lost(**kw):
+    """A result of which the source knows no piece."""
+    return {**event(kind="conversion"), "journey": None, "visit": None, **kw}
+
+
 def report(http, name="ed"):
     r = http.get("/sandbox/v1/conversions", headers=H(name))
     assert r.status_code == 200, r.text
@@ -127,7 +132,7 @@ def test_one_visit_counts_once_and_a_reversal_takes_back(http, ready):
     before, v = totals(http)["reported"], visit()
     click, sale = event(v=v), event(v=v, kind="conversion", at=NOW() - timedelta(seconds=30))
     assert send(http, sale).json()["error_code"] == "ORDER"  # no result without its click
-    assert send(http, click).json() | {"event_id": ""} == {"event_id": "", "kind": "click", "counted": True, "duplicate": False, "practice": False}
+    assert send(http, click).json() | {"event_id": ""} == {"event_id": "", "kind": "click", "counted": True, "duplicate": False, "practice": False, "origin": "known"}
     assert send(http, sale).json()["counted"] is True
     again = send(http, sale)
     assert again.status_code == 200 and (again.json()["counted"], again.json()["duplicate"]) == (False, True)
@@ -220,7 +225,9 @@ def test_another_brand_sees_and_counts_nothing(http, ready, db):
 
 def test_the_database_itself_keeps_events(http, ready, db, admin_engine):
     send(http, event())
-    for sql in ("UPDATE conversion_events SET kind='click'", "DELETE FROM conversion_events"):
+    send(http, lost())
+    for sql in ("UPDATE conversion_events SET kind='click'", "DELETE FROM conversion_events", "UPDATE unknown_results SET reported_as=NULL",
+                "DELETE FROM unknown_results"):
         with pytest.raises(DBAPIError), db.scoped(T1, B) as conn:
             conn.execute(text(sql))
         with pytest.raises(DBAPIError), admin_engine.begin() as c:

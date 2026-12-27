@@ -346,6 +346,7 @@ class FetchResult:
     charset: str | None
     body: bytes
     record: FetchRecord
+    robots_tag: str | None = None  # what the answer itself says to search engines
 
 
 def _redact_path(path: str) -> str:
@@ -527,7 +528,8 @@ class EgressFetcher:
             rec = FetchRecord(corr, connector_id, brand_id, host, _redact_path(path), ip, hops, "FETCHED", None,
                               resp.status, n, ctype, int((self.clock() - started) * 1000), synthetic)
             self._record(rec)
-            return FetchResult(host, resp.status, ctype, m.group(1).lower() if m else None, resp.body, rec)
+            return FetchResult(host, resp.status, ctype, m.group(1).lower() if m else None, resp.body, rec,
+                               (resp.headers.get("x-robots-tag") or "")[:500] or None)
 
 
 def db_kill_switch(db: Any) -> Callable[[str], bool]:

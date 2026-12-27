@@ -9,6 +9,7 @@ import type { ApiMode } from "../../../lib/mode";
 import { useSandbox } from "../../../lib/use-sandbox";
 import { ActionError } from "../../m37/common";
 import { EmptyState, LoadingState, Notice } from "../../ui/primitives";
+import { BrandLimits } from "./BrandLimits";
 import { Card, CommercialPage, DataTable } from "./kit";
 import { CreditEntries, CreditNumbers, Documents, History, PlanFacts } from "./shared";
 
@@ -75,6 +76,7 @@ export function MyPlanView({ mode }: { mode: ApiMode }) {
                 ) : null}
               </Card>
             ) : null}
+            {s || r.credits.exists ? <BrandLimits mode={mode} load={myPlanApi.brandLimits} save={myPlanApi.setBrandLimit} /> : null}
             {r.sees_documents ? <MyDocuments mode={mode} /> : null}
             {r.sees_documents && r.history.length ? (
               <Card title="What happened to the subscription">
