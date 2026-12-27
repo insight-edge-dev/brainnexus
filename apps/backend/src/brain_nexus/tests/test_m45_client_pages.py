@@ -56,7 +56,8 @@ def test_the_administrator_sees_what_the_clients_own_editor_sees(api, brand, db,
         assert no(c.get(path, headers=h("other"), params=q)) == (403, "SCOPE_DENIED"), path
         # a read-only account of the client is stopped here or already by its role
         assert c.get(path, headers=h("viewer"), params={**q, "tenant_id": OTHER}).status_code == 403, path
-        assert no(c.get(path, headers=h("super"), params={"tenant_id": TN})) == (422, "BRAND_REQUIRED"), path
+        code = no(c.get(path, headers=h("super"), params={"tenant_id": TN}))  # some routes need a brand from everybody
+        assert code in ((422, "BRAND_REQUIRED"), (422, "VALIDATION_FAILED")), (path, code)
         assert no(c.get(path, headers=h("super"), params={"tenant_id": TN, "brand_id": brand(OTHER)})) == (404, "NOT_FOUND"), path
 
 
