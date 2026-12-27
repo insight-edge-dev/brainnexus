@@ -191,7 +191,8 @@ def cost(o: dict[str, Any], s: dict[str, Any] | None) -> tuple[str, int | None]:
     if not_charged(o):
         return "not_charged", 0
     if o["state"] == "RECONCILED":
-        return ("unknown", None) if o["cost_microcredits"] is None else ("reconciled", int(o["cost_microcredits"]))
+        return ("unknown", None) if o["cost_microcredits"] is None else (
+            "estimated" if s.get("status") == "ESTIMATED" else "reconciled", int(o["cost_microcredits"]))
     if o["state"] == "SUCCEEDED" and o["cost_microcredits"] is not None:
         return ("measured" if s.get("status") == "KNOWN" else "estimated"), int(o["cost_microcredits"])
     return ("unknown", None) if s.get("estimate") is None else ("estimated", int(s["estimate"]))

@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import prompt_release
+from brain_nexus.agents.central_brain import prompt_models, prompt_release
 from brain_nexus.agents.central_brain.contracts import (
     PromptChangeIn,
     PromptDefectIn,
@@ -46,7 +46,8 @@ from brain_nexus.sandbox.step_summary import execution_steps
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 ROLLBACK_ROLES = WRITE_ROLES | {"sandbox_approver"}
-NOTE = ("An approved version is used from the next model call of this brand on: it is added to the fixed rules of the task and "
+NOTE = ("An approved version is used from the next model call of this brand on, or only for a share of its pieces while it is "
+        "on trial: it is added to the fixed rules of the task and "
         "never replaces them. A rollback counts from the next call on as well. The test results are typed in by a person and "
         "are marked as synthetic; they never count as proof for a release.")
 
@@ -81,6 +82,11 @@ def prompt_summary(view: dict[str, Any], decision: str | None = None) -> dict[st
             "rollback_target_version_id": (rel.get("rollback") or {}).get("target_version_id"),
             "active_pointer_moved": False, "created_at": view.get("created_at"), "published": False,
             "synthetic": True}
+
+
+def models_of(conn: Any, tenant: str, brand: str, execution_id: str, role: str, cap: str) -> list[dict[str, Any]]:
+    return [{"task": prompt_release.TITLES[m["task_kind"]], **{k: v for k, v in m.items() if k != "task_kind"}} for m in
+            prompt_models.state(conn, tenant, brand, execution_id, prompt_release.tasks_of(role, cap))]
 
 
 def _version(v: Any) -> dict[str, Any]:
@@ -133,9 +139,11 @@ def build_prompt_router(svc: SandboxService) -> APIRouter:
         out = []
         for role, cap in dict.fromkeys(prompt_release.TARGET_OF.values()):
             now = find.active(p.scope.tenant_id, b, role, cap)
+            with svc.db.scoped(p.scope.tenant_id, b) as conn:
+                waits = [m["task"] for m in models_of(conn, p.scope.tenant_id, b, now.execution_id, role, cap) if m["test_needed"]] if now else []
             out.append({"role_id": role, "capability_id": cap, "role_name": reg.agents[role].name,
                         "used_for": [prompt_release.TITLES[k] for k in prompt_release.tasks_of(role, cap)],
-                        "active_version_id": now.version_id if now else None})
+                        "active_version_id": now.version_id if now else None, "not_used_for": waits})
         return {"items": out, "synthetic": True}
 
     @r.get("/registry", response_model=m.PromptRegistryOut, dependencies=reads)
@@ -153,7 +161,8 @@ def build_prompt_router(svc: SandboxService) -> APIRouter:
         active = resolve_active(baseline, releases)
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             runs = prompt_release.uses(conn, b, [x["version_id"] for x in releases if x.get("version_id")])
-        items = [{"used_by_runs": runs.get(x.get("version_id") or "", 0)} | {k: x.get(k) for k in ("execution_id", "status", "state", "release_id", "version_id",
+            models = {x["execution_id"]: models_of(conn, p.scope.tenant_id, b, x["execution_id"], role_id, capability_id) for x in releases if x.get("version_id")}
+        items = [{"models": models.get(x["execution_id"], []), "trial": x.get("trial"), "used_by_runs": runs.get(x.get("version_id") or "", 0)} | {k: x.get(k) for k in ("execution_id", "status", "state", "release_id", "version_id",
                                         "parent_version_id", "prompt_sha256", "rollback_target_version_id",
                                         "risk_class", "approval_id", "reason")} | {"created_at": _ts(x.get("created_at"))}
                  for x in releases]

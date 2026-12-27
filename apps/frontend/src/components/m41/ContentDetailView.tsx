@@ -66,6 +66,7 @@ import { PieceControl } from "../m45/PieceControl";
 import { ContactSheet, FileView, Lightbox, isTextMime, useSwipe, type ViewerItem } from "../m43/MediaViewer";
 import { PieceKeeping } from "../m45/PieceKeeping";
 import { PieceSources } from "../m45/PieceSources";
+import { PieceTrace } from "../m45/PieceTrace";
 import { RealRun } from "../m45/RealRun";
 import { useShellStatus } from "../shell/ShellStatus";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -195,7 +196,12 @@ function Detail({ mode, contentId, tenant, initialVersion, startTab }: { mode: A
               <div role="tabpanel" data-testid={`content-panel-${tab}`}>
                 {tab === "preview" ? <PreviewPanel key={`${d.content_id}:${d.selected_version}:${focus ?? ""}`} mode={mode} d={d} tenant={tenant} initial={focus} /> : null}
                 {tab === "script" ? <ScriptPanel d={d} /> : null}
-                {tab === "sources" ? <PieceSources d={d} /> : null}
+                {tab === "sources" ? (
+                  <div className="stack">
+                    <PieceSources d={d} />
+                    {d.about.internal ? <PieceTrace mode={mode} contentId={d.content_id} tenant={tenant} stamp={`${d.versions_count}:${d.status}`} /> : null}
+                  </div>
+                ) : null}
                 {tab === "timeline" ? <TimelinePanel d={d} /> : null}
                 {tab === "quality" ? <QualityPanel d={d} /> : null}
                 {tab === "passport" ? <PassportPanel mode={mode} contentId={d.content_id} tenant={tenant} stamp={`${d.versions_count}:${d.status}`} /> : null}

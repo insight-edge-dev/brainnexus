@@ -80,7 +80,7 @@ def test_a_reference_is_measured_described_decided_and_then_used(env):
     assert led["visual"]["palette"]["scheme"] in ("brand_dark", "ink_contrast")
     listed = c.get(URL, params={"brand_id": B1}, headers=_h(tok.author.token)).json()
     assert next(x for x in listed["items"] if x["reference_id"] == rid)["used_in_briefs"] == 1
-    assert next(g for g in listed["guides"] if g["format_kind"] == "carousel")["guide"]["refs"] == [rid] and listed["may_add"] and not listed["may_decide"]
+    assert next(g for g in listed["guides"] if g["format_kind"] == "carousel")["guide"]["refs"] == [rid] and listed["may_add"] and listed["may_upload"] and not listed["may_decide"]
     # the first piece stays what it was, also when it is asked for again; without references a brief is made as before
     assert _brief(env, B1, "ref-before")["brief_sha256"] == before["brief_sha256"]
     assert _brief(env, B1, "ref-off", use_references=False)["guide"] is None

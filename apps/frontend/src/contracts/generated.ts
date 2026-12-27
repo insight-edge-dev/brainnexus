@@ -372,6 +372,18 @@ export interface Agreement {
   "within_one_point": number;
 }
 
+export interface AllFeedback {
+  "brand_id": string;
+  "counts": Record<string, number>;
+  "items": FeedbackRow[];
+  "matching": number;
+  "more": boolean;
+  "open": number;
+  "team": boolean;
+  "tenant_id": string;
+  "total": number;
+}
+
 export interface Allowed {
   "allowed": boolean;
   "reason": string | null;
@@ -552,10 +564,12 @@ export interface ApprovalItem {
   "synthetic"?: true;
   "title": string;
   "viewer_is_author"?: boolean | null;
+  "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
 }
 
 export interface ApprovalList {
   "counts"?: ApprovalCounts | null;
+  "deciding": Deciding;
   "items": ApprovalItem[];
   "next_cursor"?: string | null;
   "synthetic"?: true;
@@ -1914,6 +1928,71 @@ export interface CatalogWallet {
   "remaining_balance"?: number | null;
 }
 
+export interface CenterDocuments {
+  "archived": number;
+  "changed_at": string | null;
+  "expired": number;
+  "failed": number;
+  "in_use": number;
+  "not_ready": number;
+  "not_yet_valid": number;
+  "to_approve": number;
+}
+
+export interface CenterFeedback {
+  /** true: there is more than was counted here; the figures are 'at least' */
+  "more": boolean;
+  "open": number;
+  "total": number;
+}
+
+export interface CenterKnown {
+  "brand": number;
+  "category": number;
+  "client": number;
+  "learning": number;
+  "market": number;
+  "results": number;
+  "rules": number;
+  "voice": boolean;
+}
+
+export interface CenterLearning {
+  "applied": number;
+  "waiting": number;
+}
+
+export interface CenterPiece {
+  "execution_id": string;
+  "given": number;
+  "named": number;
+  "title": string | null;
+  "used_at": string;
+}
+
+export interface CenterQuestions {
+  "last_at": string | null;
+  "n": number;
+}
+
+export interface CenterReferences {
+  "approved": number;
+  "waiting": number;
+}
+
+export interface CenterSources {
+  "active": number;
+  "failing": number;
+  /** null: no source was ever read */
+  "last_read_at": string | null;
+  "paused": number;
+}
+
+export interface CenterWork {
+  "last_finished_at": string | null;
+  "running": number;
+}
+
 export interface CertificationRunCreate {
   "authorized_client_scopes"?: string[];
   "brand_id"?: string | null;
@@ -2085,6 +2164,16 @@ export interface ClaimOut {
   "used_by": number;
   /** runs that wait because of it */
   "waiting": number;
+}
+
+export interface ClaimPathView {
+  "brand_id": string;
+  "claims": PathClaimUse[];
+  "content_id": string;
+  "missing": PathMissing[];
+  "other_knowledge": PathKnowledge[];
+  "publications": PathPublication[];
+  "versions": PathVersion[];
 }
 
 export interface ClaimSourceIn {
@@ -3726,6 +3815,8 @@ export interface ContextPassport {
   "market": PassportSignal[];
   "missing": string[];
   "own": PassportOwn[];
+  /** approved events, seasons and search words that fit the subject of the task */
+  "plans"?: PassportPlan[];
   "prompt_sha256"?: string | null;
   "read_at": string;
   "recorded_at": string;
@@ -5932,6 +6023,13 @@ export interface FeedbackInstruction {
   "step": string;
 }
 
+export interface FeedbackLedTo {
+  "ref": string | null;
+  "state": "open" | "waiting" | "applied" | "closed" | "counted";
+  "text": string;
+  "to": string | null;
+}
+
 export interface FeedbackObservation {
   "at": string;
   "id": string;
@@ -5940,6 +6038,21 @@ export interface FeedbackObservation {
   "practice": boolean;
   "said": string;
   "version"?: number | null;
+}
+
+export interface FeedbackRow {
+  "about": "piece" | "reference" | "knowledge" | "instruction";
+  "at": string;
+  "id": string;
+  "kind": string;
+  "kind_text": string;
+  "led_to": FeedbackLedTo;
+  "practice": boolean;
+  "ref": string | null;
+  "said": string | null;
+  "subject": string | null;
+  "version": number | null;
+  "yours": boolean;
 }
 
 export interface FeedbackStep {
@@ -9754,6 +9867,34 @@ export interface OnboardingResult {
   "synthetic"?: true;
 }
 
+export interface OpenOrder {
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "charged": "yes" | "no" | "unknown";
+  "client_name": string | null;
+  "model_id": string | null;
+  /** false: the answer may still come */
+  "needs_person": boolean;
+  "operation": string;
+  "provider_id": string;
+  /** the number of the order at the provider, where it is known */
+  "provider_ref": string | null;
+  "request_id": string;
+  /** stays reserved until the order is settled */
+  "reserved_micro_usd": number | null;
+  "sent_at": string;
+  "since": string;
+  "tenant_id": string;
+  "why": string;
+  /** only a billing approver of this client may */
+  "you_may_settle": boolean;
+}
+
+export interface OpenOrderList {
+  "answer_limit_minutes": number;
+  "items": OpenOrder[];
+}
+
 export interface OperationClient {
   "client_name": string;
   "costs": CostSum;
@@ -10190,6 +10331,16 @@ export interface PassportOwn {
   "title"?: string | null;
 }
 
+export interface PassportPlan {
+  "approved_by": string;
+  "kind": "event" | "word" | "season";
+  "ref": string;
+  "says": string;
+  "source": string;
+  "title": string;
+  "use": "given" | "found";
+}
+
 export interface PassportPublication {
   "at": string;
   "exact": boolean;
@@ -10241,6 +10392,100 @@ export interface PassportView {
   "publications": PassportPublication[];
   "recorded_version": number | null;
   "why_not": string | null;
+}
+
+export interface PathClaim {
+  /** the figure comes from a calculation that was done again */
+  "calculated": boolean;
+  "claim_id": string;
+  "confirmed_by": string[];
+  "entered_by": string;
+  "kind": "fact" | "number" | "regulated";
+  "sources": PathSource[];
+  "state": string;
+  "state_text": string;
+  "statement": string;
+}
+
+export interface PathClaimUse {
+  /** a statement of the piece rests on it; else it was only given to an agent */
+  "cited": boolean;
+  "claim": PathClaim;
+  "level": "brand" | "client" | "shared";
+  "practice": boolean;
+  "source"?: string | null;
+  "title": string;
+  "versions": number[];
+}
+
+export interface PathFigure {
+  "label": string;
+  "value": number;
+}
+
+export interface PathFigures {
+  "from_day": string;
+  "practice": boolean;
+  "read_at": string;
+  "to_day": string;
+  "values": PathFigure[];
+}
+
+export interface PathKnowledge {
+  /** a statement of the piece rests on it; else it was only given to an agent */
+  "cited": boolean;
+  "level": "brand" | "client" | "shared";
+  "practice": boolean;
+  "source"?: string | null;
+  "title": string;
+  "versions": number[];
+}
+
+export interface PathLinkResult {
+  "clicks": number;
+  "how": "reported" | "by_hand" | "practice";
+  "how_text": string;
+  "last_at"?: string | null;
+  "results": number;
+}
+
+export interface PathMissing {
+  "step": "claims" | "sources" | "versions" | "publications" | "figures";
+  "text": string;
+}
+
+export interface PathPublication {
+  "address"?: string | null;
+  /** it carried exactly the approved version */
+  "exact": boolean;
+  "figures"?: PathFigures | null;
+  "job_id": string;
+  "link_results": PathLinkResult[];
+  "placed_by"?: string | null;
+  "platform": string;
+  "platform_ref"?: string | null;
+  "practice": boolean;
+  "published_at"?: string | null;
+  "state": string;
+  "version"?: number | null;
+}
+
+export interface PathSource {
+  "quote": string;
+  "title": string;
+  "url"?: string | null;
+}
+
+export interface PathVersion {
+  "approval_id"?: string | null;
+  "decided_at"?: string | null;
+  "decided_by"?: string | null;
+  "decision"?: string | null;
+  "execution_id"?: string | null;
+  "made_at"?: string | null;
+  /** the passport the decision was about */
+  "passport_version"?: number | null;
+  "version": number;
 }
 
 export interface PatternCount {
@@ -10619,6 +10864,28 @@ export interface PlanOut {
   "version": number;
 }
 
+export interface PlanPerson {
+  "actor_id": string;
+  "name": string;
+}
+
+export interface PlanStep {
+  "approved_by": string;
+  "brand_id": string;
+  "conflicts": StepConflict[];
+  "due": string;
+  "goal": string;
+  "metric": string;
+  "owner": string;
+  "owner_name": string;
+  "rank": number;
+  "state": "late" | "this_week" | "later" | "stopped";
+  "strategy_version": number;
+  "target": number | null;
+  "tenant_id": string;
+  "title": string;
+}
+
 export interface PlanTerms {
   "add_ons"?: AddOn[];
   "credits_month_microcredits": number;
@@ -10663,6 +10930,109 @@ export interface PlanWithTerms {
   "plan_id": string;
   "terms": PlanVersion | null;
   "version": number;
+}
+
+export interface PlanningDate {
+  "from": string;
+  "to": string;
+}
+
+export interface PlanningDateIn {
+  "from": string;
+  "to": string;
+}
+
+export interface PlanningDecisionIn {
+  "brand_id": string;
+  "decision": "approved" | "rejected" | "withdrawn";
+  "note": string;
+  "tenant_id"?: string | null;
+}
+
+export interface PlanningEntry {
+  "all_year"?: boolean | null;
+  "basis": "person" | "figures";
+  "created_at": string;
+  "created_by": string;
+  "dates": PlanningDate[];
+  "decided_at"?: string | null;
+  "decided_by"?: string | null;
+  "entry_id": string;
+  "figures"?: PlanningFigures | null;
+  /** MM-DD, of a season */
+  "from_day"?: string | null;
+  /** what people want with a search word */
+  "intent"?: "learn" | "compare" | "do" | "find" | null;
+  "kind": "event" | "word" | "season";
+  "kind_label": string;
+  "language": string;
+  /** so many days before the event its subjects are preferred */
+  "lead_days"?: number | null;
+  "note"?: string | null;
+  /** counts for the choice of a topic today */
+  "now": boolean;
+  /** written by the reader, who cannot approve it */
+  "own": boolean;
+  /** the part of a piece a search word is meant for */
+  "place"?: "title" | "description" | "words" | "article" | "tags" | null;
+  "remark"?: string | null;
+  "source": string;
+  "state": "waiting" | "approved" | "rejected" | "withdrawn";
+  "title": string;
+  "to_day"?: string | null;
+}
+
+export interface PlanningEntryIn {
+  "brand_id": string;
+  "dates"?: PlanningDateIn[];
+  /** needed for a search word */
+  "intent"?: "learn" | "compare" | "do" | "find" | null;
+  "kind": "event" | "word" | "season";
+  "language"?: string;
+  "lead_days"?: number | null;
+  /** needed for a search word */
+  "place"?: "title" | "description" | "words" | "article" | "tags" | null;
+  "remark"?: string | null;
+  "season"?: PlanningSeasonIn | null;
+  /** where the person knows it from */
+  "source": string;
+  "tenant_id"?: string | null;
+  "title": string;
+}
+
+export interface PlanningFigures {
+  "asked_by": string;
+  "months": PlanningMonth[];
+  "videos": number;
+}
+
+export interface PlanningFiguresIn {
+  "brand_id": string;
+  "language"?: string;
+  "tenant_id"?: string | null;
+  /** the subject */
+  "title": string;
+}
+
+export interface PlanningList {
+  "brand_id": string;
+  "can_approve": boolean;
+  "can_write": boolean;
+  "items": PlanningEntry[];
+  "tenant_id": string;
+}
+
+export interface PlanningMonth {
+  /** year and month, 2026-01 */
+  "month": string;
+  /** views per day and video */
+  "views": number;
+}
+
+export interface PlanningSeasonIn {
+  "all_year": boolean;
+  "from_day"?: string | null;
+  "to_day"?: string | null;
 }
 
 export interface PlansWithTerms {
@@ -11651,6 +12021,13 @@ export interface PriceVersions {
   "spread_note": string;
 }
 
+export interface Priorities {
+  "as_of": string;
+  "brands_without_steps": number;
+  "items": PriorityStep[];
+  "more": number;
+}
+
 export interface PriorityIn {
   /** 0 urgent, 1 a person waits, 2 on schedule, 3 can wait */
   "priority": number;
@@ -11662,6 +12039,25 @@ export interface PriorityOut {
   "priority": number;
   "priority_name": string;
   "run_id": string;
+}
+
+export interface PriorityStep {
+  "approved_by": string;
+  "brand_id": string;
+  "brand_name": string;
+  "client_name": string;
+  "conflicts": StepConflict[];
+  "due": string;
+  "goal": string;
+  "metric": string;
+  "owner": string;
+  "owner_name": string;
+  "rank": number;
+  "state": "late" | "this_week" | "later" | "stopped";
+  "strategy_version": number;
+  "target": number | null;
+  "tenant_id": string;
+  "title": string;
 }
 
 export interface PrivacyRequest {
@@ -12193,6 +12589,13 @@ export interface PromptEvalCaseCreate {
   "split": "train" | "held_out";
 }
 
+export interface PromptModelState {
+  "model_now"?: string | null;
+  "task": string;
+  "test_needed"?: boolean;
+  "tested_with"?: string[];
+}
+
 export interface PromptOptimizationCreate {
   "brand_id": string;
   "changes": PromptChangeCreate[];
@@ -12270,6 +12673,7 @@ export interface PromptReleaseOut {
   "approval_id"?: string | null;
   "created_at"?: string | null;
   "execution_id": string;
+  "models"?: PromptModelState[];
   "parent_version_id"?: string | null;
   "prompt_sha256"?: string | null;
   "reason"?: string | null;
@@ -12278,6 +12682,7 @@ export interface PromptReleaseOut {
   "rollback_target_version_id"?: string | null;
   "state": "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "ROLLED_BACK" | "NOT_RELEASED";
   "status": string;
+  "trial"?: "running" | "stopped" | "proposed" | "accepted" | "declined" | null;
   "used_by_runs"?: number;
   "version_id"?: string | null;
 }
@@ -12306,6 +12711,7 @@ export interface PromptTargetList {
 export interface PromptTargetOut {
   "active_version_id"?: string | null;
   "capability_id": string;
+  "not_used_for"?: string[];
   "role_id": string;
   "role_name": string;
   "used_for": string[];
@@ -12322,6 +12728,8 @@ export interface PromptTest {
   "limits": string;
   "missing": string[];
   "model_asked": false;
+  /** the model each task would ask at the time of the test; none was asked */
+  "models"?: PromptTestModel[];
   "passed": boolean;
   "rules": string;
   "task": string;
@@ -12341,11 +12749,115 @@ export interface PromptTestIn {
   "topic": string;
 }
 
+export interface PromptTestModel {
+  "model_id"?: string | null;
+  "task_kind": string;
+}
+
+export interface PromptTrial {
+  "before": PromptTrialGroup;
+  "can_decide": boolean;
+  "can_propose": boolean;
+  "can_stop": boolean;
+  "capability_id": string;
+  "events": PromptTrialEvent[];
+  "execution_id": string;
+  "new": PromptTrialGroup;
+  "pieces": PromptTrialPiece[];
+  "reason": string;
+  "result": PromptTrialResult;
+  "role_id": string;
+  "share": number;
+  "started_at": string;
+  "started_by": string;
+  "state": "running" | "stopped" | "proposed" | "accepted" | "declined";
+  "trial_id": string;
+  "used_for": string[];
+  "version_id": string;
+}
+
+export interface PromptTrialDecisionIn {
+  "accept": boolean;
+  "brand_id": string;
+  "note": string;
+  /** administrators of the platform name the client here */
+  "tenant_id"?: string | null;
+}
+
+export interface PromptTrialEvent {
+  "at": string;
+  "by": string;
+  "kind": "stopped" | "proposed" | "accepted" | "declined";
+  "note": string;
+}
+
+export interface PromptTrialGroup {
+  /** of these: approved without a change */
+  "as_written": number;
+  /** real pieces a person decided about */
+  "decided": number;
+  /** the version changed on the way (stopped or taken back): not counted */
+  "mixed": number;
+  "pieces": number;
+  "practice": number;
+  /** null: no piece yet */
+  "version_id"?: string | null;
+}
+
+export interface PromptTrialIn {
+  "brand_id": string;
+  "execution_id": string;
+  "reason": string;
+  /** percent of the new pieces of this brand that get the version */
+  "share": number;
+  /** administrators of the platform name the client here */
+  "tenant_id"?: string | null;
+}
+
+export interface PromptTrialList {
+  "brand_id": string;
+  "items": PromptTrial[];
+}
+
+export interface PromptTrialNoteIn {
+  "brand_id": string;
+  "note": string;
+  /** administrators of the platform name the client here */
+  "tenant_id"?: string | null;
+}
+
+export interface PromptTrialPiece {
+  "arm": "new" | "before";
+  "at": string;
+  "decision": "open" | "approved" | "refused" | "changed" | "taken_back";
+  "execution_id": string;
+  "mixed": boolean;
+  "model_id"?: string | null;
+  "practice": boolean;
+  "topic"?: string | null;
+  "version_id": string;
+}
+
+export interface PromptTrialResult {
+  "high"?: number | null;
+  "low"?: number | null;
+  "may_be_proposed": boolean;
+  "needed": number;
+  "state": "collecting" | "better" | "no_difference" | "worse";
+  "text": string;
+}
+
 export interface PromptVersionOut {
   "parent_version_id"?: string | null;
   "prompt_sha256": string;
   "sections": Record<string, string>;
   "source": "registry" | "release";
+  "version_id": string;
+}
+
+export interface PromptVersionTest {
+  "execution_id": string;
+  "test": PromptTest;
   "version_id": string;
 }
 
@@ -13593,6 +14105,8 @@ export interface ReferencesOut {
   "items": ReferenceOut[];
   "may_add": boolean;
   "may_decide": boolean;
+  /** false: this person may add a reference, but storing a file needs the editor or publisher role */
+  "may_upload": boolean;
   "note"?: string;
   "synthetic"?: boolean;
   "vocabulary": Record<string, string[]>;
@@ -15214,6 +15728,19 @@ export interface SessionView {
   "user"?: SessionUser | null;
 }
 
+export interface SettleIn {
+  /** what the bill of the provider shows; null: nothing was charged */
+  "charged_usd": string | null;
+  "evidence": string;
+  "tenant_id": string;
+}
+
+export interface SettledOrder {
+  "charged_micro_usd": number;
+  "request_id": string;
+  "settled": true;
+}
+
 export interface ShadowIn {
   "brand_id"?: string | null;
   "corpus"?: "benchmark" | "recorded_references";
@@ -15884,6 +16411,15 @@ export interface StatusUpdate {
   "status": "active" | "suspended" | "disabled";
 }
 
+export interface Step {
+  "due": string;
+  "goal": string;
+  "metric": "views" | "impressions" | "reach" | "likes" | "comments" | "shares" | "saves" | "clicks" | "subscribers_gained" | "watch_time_minutes" | "average_view_duration" | "engagement_rate" | "click_through_rate" | "reactions" | "replies";
+  "owner": string;
+  "target"?: number | null;
+  "title": string;
+}
+
 export interface StepAgent {
   "capability": string | null;
   "capability_id": string | null;
@@ -15906,6 +16442,11 @@ export interface StepAsset {
   "role": string | null;
   "sha256": string;
   "synthetic": boolean;
+}
+
+export interface StepConflict {
+  "evidence": string;
+  "text": string;
 }
 
 export interface StepCost {
@@ -16089,6 +16630,7 @@ export interface StoryboardShot {
 }
 
 export interface Strategy {
+  "assumptions"?: string[];
   "audience": string;
   "avoid"?: string[];
   "channels": Rhythm[];
@@ -16096,6 +16638,7 @@ export interface Strategy {
   "kpis"?: Kpi[];
   "languages": ("en" | "hi")[];
   "pillars": Pillar[];
+  "steps"?: Step[];
   "tone"?: string[];
 }
 
@@ -16131,8 +16674,12 @@ export interface StrategyOverview {
   "brand_id": string;
   "can_write": boolean;
   "in_force": string | null;
+  /** the steps of the version in force */
+  "next_steps": PlanStep[];
   "note": string;
   "planned_items": number;
+  /** who can be given a step; empty for a reader */
+  "team": PlanPerson[];
   "tenant_id": string;
   "used_by_runs": number;
   "versions": StrategyVersion[];
@@ -16181,6 +16728,8 @@ export interface StrategyVersion {
   "decision_note": string | null;
   "edited_by": string;
   "expired": boolean;
+  /** what the plan leaves open */
+  "gaps": string[];
   "payload": Strategy;
   "payload_sha256": string;
   "ref": string;
@@ -16871,6 +17420,27 @@ export interface SubjectGuides {
   "guides": SubjectGuide[];
   "may_change": LibraryMayFeed;
   "parts": Record<string, string>;
+}
+
+export interface SubjectSeason {
+  "basis"?: "person" | "figures" | null;
+  "confirmed_at"?: string | null;
+  "confirmed_by"?: string | null;
+  /** MM-DD; the season may run over the new year */
+  "from_day"?: string | null;
+  "in_season"?: boolean | null;
+  "source"?: string | null;
+  "state": "all_year" | "seasonal" | "not_known";
+  "subject": string;
+  "text": string;
+  "to_day"?: string | null;
+  /** an entry exists that nobody confirmed yet */
+  "waiting": boolean;
+}
+
+export interface SubjectSeasonList {
+  "brand_id": string;
+  "items": SubjectSeason[];
 }
 
 export interface SubmitBody {
@@ -17727,6 +18297,25 @@ export interface TrackInfo {
   "width"?: number | null;
 }
 
+export interface TrainingCenter {
+  "brand_id": string;
+  "client_knowledge_allowed": boolean;
+  "documents": CenterDocuments;
+  "feedback": CenterFeedback;
+  "instruction_drafts": number | null;
+  "known": CenterKnown | null;
+  "last_pieces": CenterPiece[];
+  "learning": CenterLearning | null;
+  "memory_waiting": number | null;
+  "questions_30_days": CenterQuestions;
+  "references": CenterReferences;
+  "sources": CenterSources;
+  /** false: a read-only account of the client; null figures are kept for the team */
+  "team": boolean;
+  "tenant_id": string;
+  "work": CenterWork;
+}
+
 export interface TransformBody {
   "brand_id"?: string | null;
   "format": "short_video" | "long_video";
@@ -18428,6 +19017,7 @@ export interface WhyInfluenceOut {
   "hook_style"?: string | null;
   "learning": WhyLearningOut[];
   "measured_results": (Record<string, unknown>)[];
+  "plans"?: WhyPlanOut[];
   "signals"?: WhySignalOut[];
   "synthetic_numbers_ignored": number;
   "writing_guidance"?: string[];
@@ -18439,6 +19029,15 @@ export interface WhyLearningOut {
   "synthetic"?: boolean | null;
   "target_key"?: string | null;
   "uses"?: string[] | null;
+}
+
+export interface WhyPlanOut {
+  "approved_by": string;
+  "kind": "event" | "word" | "season";
+  "ref": string;
+  "says": string;
+  "source": string;
+  "title": string;
 }
 
 export interface WhySaidOut {

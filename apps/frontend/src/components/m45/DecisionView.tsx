@@ -140,7 +140,7 @@ function Card({ d, mode, tenant, back, onChange }: { d: DecisionCard; mode: ApiM
             <div className="card-body stack">
               <AssignPerson kind="approval" refId={d.approval_id} tenant={tenant} mayGive={d.state === "open"} onChange={onChange} />
               <dl className="kv">
-                <Kv label="People who may decide" value={d.owner.people.map((x) => x.name).join(", ") || "Nobody: an approver who did not work on it is missing"} />
+                <Kv label="People who may decide" value={d.owner.people.map((x) => x.name).join(", ") || (d.signatures.missing.some((m) => m.includes("financial reviewer")) ? "Nobody: no other person of the team has the role Financial reviewer" : "Nobody: an approver who did not work on it is missing")} />
                 <Kv label="Signatures" value={`${d.signatures.have} of ${d.signatures.needed}${d.signatures.missing.length ? ` · missing: ${d.signatures.missing.join(", ")}` : ""}`} />
                 <Kv label="Request ends" value={d.deadline.expires_at ? localText(d.deadline.expires_at) : "No end is set"} />
                 <Kv label="Planned day" value={d.deadline.planned_for} />

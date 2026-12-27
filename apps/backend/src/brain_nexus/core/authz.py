@@ -66,7 +66,12 @@ class DevTokenAuthenticator:
     """Static dev bearer tokens. Refuses to exist outside BN_ENV in {dev,test}."""
 
     def __init__(self, table: dict[str, dict]):
-        env = canonical_env(os.environ.get("BN_ENV"))
+        named = (os.environ.get("BN_ENV") or "").strip()
+        if not named:
+            # A server whose BN_ENV was forgotten must not become a development machine by itself (Mission 45).
+            raise RuntimeError("BN_ENV is not set: development sign-in exists only where BN_ENV names "
+                               "development or test")
+        env = canonical_env(named)
         if env not in ALLOWED_ENVS:
             # Staging/production need a real identity provider (not specified yet): refuse, never fall back.
             raise RuntimeError("dev token authenticator is forbidden outside development/test")
