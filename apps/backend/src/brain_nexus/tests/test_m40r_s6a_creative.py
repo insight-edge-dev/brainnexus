@@ -209,7 +209,7 @@ def test_variant_format_is_refused_elsewhere_never_run_as_the_default(reg):
 
 
 def test_no_new_pair_and_media_steps_are_pin_alternatives(reg):
-    assert len(sk.SANDBOX_EXECUTION_POLICY) == 141 and len({i.capability_id for i in sk.IMPLEMENTATIONS}) == 141
+    assert len(sk.SANDBOX_EXECUTION_POLICY) == 142 and len({i.capability_id for i in sk.IMPLEMENTATIONS}) == 142
     from brain_nexus.media.render import capability_runtime as CR
 
     for role, cap, wf, idx in (("A22", "C063", "W10", 4), ("A43", "C030", "W12", 4)):

@@ -21,6 +21,7 @@ CONTENT = ("content_passport_approvals", "content_passports", "content_relations
 GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "guardian_receivers",
             "guardian_incident_events", "guardian_incidents", "guardian_balances", "guardian_destination_checks", "guardian_asset_blocks", "guardian_asset_events", "guardian_assets", "guardian_measurements",
             "guardian_alert_events", "guardian_alerts")  # Mission 45
+PLANS = ("prompt_trial_pieces", "prompt_trial_events", "prompt_trials", "prompt_model_tests", "brand_planning_decisions", "brand_planning_entries")  # Mission 45, 0088
 RELEASES = ("release_events", "release_decisions", "release_records")
 
 
@@ -101,14 +102,16 @@ def approve_waiting(db, settings) -> int:
 
 
 def drop_publishing_facts(c) -> None:
-    """What the 0086 downgrade refuses to lose (inside a transaction with the triggers off)."""
+    """What the 0086 and 0092 downgrades refuse to lose (inside a transaction with the triggers off)."""
     if c.execute(text("SELECT to_regclass('unknown_results')")).scalar() is None:
         return
     c.execute(text("DELETE FROM unknown_results"))
     c.execute(text("DELETE FROM conversion_events WHERE kind = 'qualified'"))
-    c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public'))"))
-    c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public')"))
+    c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience'))"))
+    c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience')"))
     c.execute(text("UPDATE channel_schedule_config SET quiet_from = NULL, quiet_to = NULL WHERE quiet_from IS NOT NULL"))
+    if c.execute(text("SELECT to_regclass('youtube_video_viewing')")).scalar():
+        c.execute(text("DELETE FROM youtube_video_viewing"))
 
 
 def drop_m45_conversions(engine) -> None:
@@ -141,7 +144,7 @@ def drop_m44_rows(engine) -> None:
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))
         for t in ("channel_profiles", "channel_format_settings", "work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
-                  *RELEASES, *GUARDIAN, "access_refusals", *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
+                  *RELEASES, *GUARDIAN, "access_refusals", *PLANS, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         for t in ("manual_release_decisions", "manual_releases"):  # 0059, 0064: a release that another file recorded

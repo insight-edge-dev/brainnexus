@@ -169,6 +169,22 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
               <label htmlFor={`${id}-for`}>What the page is for (optional)</label>
               <input id={`${id}-for`} className="input" maxLength={200} value={d.purpose} onChange={(e) => set({ purpose: e.target.value })} placeholder="For example: course about risk" data-testid="registry-page-purpose" />
             </div>
+            <label className="field">
+              <span>Languages of the texts it may stand in (empty: every)</span>
+              <input className="input" maxLength={60} value={d.languages} placeholder="For example: en, hi" onChange={(e) => set({ languages: e.target.value })} data-testid="registry-page-languages" />
+            </label>
+            <label className="field">
+              <span>Platform it may stand on</span>
+              <select className="select" value={d.platforms} onChange={(e) => set({ platforms: e.target.value as RegistryDraft["platforms"] })} data-testid="registry-page-platforms">
+                <option value="">Every platform</option>
+                <option value="whatsapp">WhatsApp only</option>
+                <option value="youtube">YouTube only</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Page that takes its place (optional, registered itself)</span>
+              <input className="input" maxLength={500} value={d.replacement} onChange={(e) => set({ replacement: e.target.value })} data-testid="registry-page-replacement" />
+            </label>
             <label className="row">
               <input type="checkbox" checked={d.regulated} onChange={(e) => set({ regulated: e.target.checked })} /> Regulated destination
             </label>
@@ -180,7 +196,7 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
           </label>
         )}
         {d.action === "RECORD" && registry === "metric" &&
-          ([["title", "Short name", 60], ["counts", "What it counts", 300], ["countWindow", "Which days it covers (optional)", 100], ["sourceUrl", "Where the platform describes it (https)", 500]] as const).map(([k, label, max]) => (
+          ([["title", "Short name", 60], ["counts", "What it counts", 300], ["countWindow", "Which days it covers (optional)", 100], ["sourceUrl", "Where the platform describes it (https)", 500], ["numerator", "For a rate: what is divided", 200], ["denominator", "For a rate: what it is divided by", 200], ["refresh", "How often the platform renews it (optional)", 200], ["splitBy", "How it can be split (optional)", 200], ["permission", "The right it needs (optional)", 200]] as const).map(([k, label, max]) => (
             <label key={k} className="field">
               <span>{label}</span>
               <input className="input" maxLength={max} value={d[k]} onChange={(e) => set({ [k]: e.target.value })} data-testid={`registry-${k}`} />
@@ -220,7 +236,8 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
 }
 
 function ConnectedEntries({ registry, brandId, actorId, reviewerBlock }: { registry: RegistryName; brandId: string; actorId: string | null; reviewerBlock: string | null }) {
-  const load = useCallback(() => (brandId ? registriesApi.entries(registry, brandId) : Promise.resolve(EMPTY)), [registry, brandId]);
+  const tenant = useClientRead()?.tenant_id ?? null;
+  const load = useCallback(() => (brandId ? registriesApi.entries(registry, brandId, tenant) : Promise.resolve(EMPTY)), [registry, brandId, tenant]);
   const s = useSandbox<RegistryEntryList>("connected-sandbox", load);
   if (s.state.status === "error" && s.state.error) return <ConnectionError error={s.state.error} onRetry={s.retry} />;
   if (!s.state.data) return <LoadingState label="Loading registry entries…" rows={2} />;

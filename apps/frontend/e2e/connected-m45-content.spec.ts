@@ -3,10 +3,11 @@
  * hermetic fixture backend. What the backend allows and stores is proved by test_m45_*.
  */
 import { expect, test, type Page } from "@playwright/test";
-import type { ClientSelectionView, CorrectionList, DerivedVersion, DerivedView, PassportView, SearchView } from "../src/contracts/generated";
+import type { CorrectionList, DerivedVersion, DerivedView, PassportView, SearchView } from "../src/contracts/generated";
 import { usable } from "./fixtures/a11y";
 import { installM37, posts } from "./fixtures/m37-backend";
 import { CID, m41Gets } from "./fixtures/m41-backend";
+import { selections } from "./fixtures/selections";
 
 const T = "2026-12-26T09:00:00.000Z";
 const H = "a".repeat(64);
@@ -33,13 +34,6 @@ const passport: PassportView = {
   publications: ["exact", "other", "practice"].map((job_id) => ({ job_id, at: T, exact: job_id !== "other", has_receipt: true, platform: "youtube", platform_ref: "x", practice: job_id === "practice", state: "PUBLISHED" })),
   recorded_version: 1, why_not: null,
 };
-const selections = (o: Partial<ClientSelectionView["items"][number]> = {}): ClientSelectionView => ({
-  can_import: true, ready: true, why_not: null,
-  items: [{
-    draft: { channels: 1, properties: 1, monthly_inr: 0, first_month_inr: 0, wishes: [{ property: "Fixture property", platform: "Fixture platform", tier: "balanced", volume: "Some", summary: "Pictures", deliverables: [] }], budget_inr: 0, live: false, paid: false, publish: false, pricing_version: "fx" },
-    imported_at: T, imported_by: "fx-editor", issued_at: T, receipt_id: "fx-receipt", receipt_sha256: H, reference: "FX-1", review_blocked: "Another person decides about it.", review_note: null, reviewed_at: null, reviewed_by: null, state: "draft", ...o,
-  }],
-});
 const figures: SearchView = {
   brand_id: "fx-brand-a", can_change: true, can_decide: true, countries: [{ key: "ind", label: "India" }], why_not: null,
   sources: [{
@@ -129,22 +123,16 @@ test("one list shows every piece that needs a new approval, also after the corre
   const one = (correction_id: string, state: "open" | "closed", waiting: ReturnType<typeof held>[]): CorrectionList["items"][number] => ({
     brand_id: "fx-brand-a", can_act: false, close_blocked: null, closed_at: null, closed_by: null, closed_note: null, content_id: CID, content_version: 1, correction_id, items: [], kind: "wrong_fact", kind_label: "A fact is wrong",
     open_items: 0, opened_at: T, opened_by: "fx-editor", property_id: null, remedy: "withdraw", state, waiting, what_is_right: null, what_is_wrong: "The share is wrong.", why_not: null,
+    times: { public_places: 2, seen_changed: state === "closed" ? 2 : 1, minutes_public_after: state === "closed" ? 95 : null, minutes_until_closed: state === "closed" ? 130 : null },
   });
   const list: CorrectionList = { can_open: true, kinds: [], why_not: null, items: [one("fx-1", "open", [held("a", "waiting"), held("b", "waiting", true)]), one("fx-2", "closed", [held("a", "waiting"), held("c", "approved_again")])] };
   await installM37(page, m41Gets("editor", { "content/corrections": list }));
   await page.goto("/content/corrections");
+  await expect(page.getByTestId("correction-times").nth(0)).toHaveText("What was not sent yet stopped at once. Seen gone or changed at 1 of 2 public places.");
+  await expect(page.getByTestId("correction-times").nth(1)).toContainText("Gone or changed on every platform after 1 h 35 min. Closed after 2 h 10 min.");
   const all = page.getByTestId("held-pieces");
   await expect(all.getByTestId("held-piece")).toHaveCount(2); // the same piece once, the approved one not
   await expect(all.getByRole("link", { name: "Piece b" })).toHaveAttribute("href", `/content/${CID}?tab=platforms`);
-});
-
-test("a selection of the Client Studio is a draft that another person decides about", async ({ page }) => {
-  await installM37(page, m41Gets("editor", { "client-studio/selections": selections() }));
-  await page.goto("/client-studio");
-  await expect(page.getByTestId("selection-badge")).toBeVisible();
-  await expect(page.getByTestId("selection")).toContainText("everything is off");
-  await expect(page.getByTestId("selection-accept")).toBeDisabled();
-  await expect(page.getByTestId("selection-blocked")).toHaveText("Another person decides about it.");
 });
 
 test("Google is off, and the page says what is missing", async ({ page }) => {

@@ -88,7 +88,7 @@ test("portal: the journey's client pages are in the navigation, platform adminis
   expect(external).toEqual([]);
 });
 
-test("Super Admin surfaces are refused by the backend for a client principal, and the pages show that answer", async ({ page }) => {
+test("Super Admin surfaces are refused by the backend for a client principal, and the pages open nothing of them", async ({ page }) => {
   const external = await loopbackOnly(page);
   for (const path of ["platform/taxonomy/nodes", "platform/taxonomy/authorizations", "platform/knowledge/shared", "platform/knowledge/promotions", "platform/clients"]) {
     const r = await getJson(page, path);
@@ -96,8 +96,8 @@ test("Super Admin surfaces are refused by the backend for a client principal, an
   }
   for (const route of ["/platform/taxonomy", "/platform/knowledge"]) {
     await page.goto(route);
-    await expect(page.getByTestId("portal-guard"), route).toHaveAttribute("data-mode", "explain", { timeout: 15_000 });
-    await expect(page.getByTestId("access-denied"), route).toContainText("PLATFORM_ADMIN_REQUIRED", { timeout: 15_000 });
+    await expect(page.getByTestId("portal-guard"), route).toHaveAttribute("data-mode", "block", { timeout: 15_000 });
+    await expect(page.locator("main").getByRole("button"), route).toHaveCount(0);
   }
   expect(external).toEqual([]);
 });

@@ -254,6 +254,7 @@ class DecisionCard(BaseModel):
     title: str
     group: Literal["content", "draft", "working_step"]
     content_id: str | None
+    text: str | None = Field(default=None, description="all the words of a draft that has no page of its own")
     state: Literal["open", "approved", "rejected", "withdrawn", "expired", "superseded"]
     state_reason: str
     requested_at: str

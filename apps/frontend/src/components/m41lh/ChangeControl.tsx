@@ -21,7 +21,7 @@ export function ChangeControlCell({ p }: { p: LearningProposalOut }) {
   return (
     <div data-testid="learning-change-control" data-held={cc?.held ? "true" : "false"} data-origin={p.origin ?? "human"}>
       <div className="cell-sub">{originText(p.origin)}</div>
-      {p.base_proposal_id ? <div className="cell-sub">made against version {shortId(p.base_proposal_id)}</div> : <div className="cell-sub">made against the code defaults (no active version)</div>}
+      {p.base_proposal_id ? <div className="cell-sub">made against version {shortId(p.base_proposal_id)}</div> : <div className="cell-sub">compared with the standard settings (nothing is in use yet)</div>}
       {p.corrects_proposal_id ? <div className="cell-sub">corrects held proposal {shortId(p.corrects_proposal_id)}</div> : null}
       {cc?.held ? (
         <div data-testid="learning-hold">

@@ -51,7 +51,7 @@ export function Sparkline({ values }: { values: (number | null)[] }) {
   return (
     <svg className="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true" focusable="false">
       <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--cyan)" stopOpacity="0.28" /><stop offset="1" stopColor="var(--cyan)" stopOpacity="0" /></linearGradient>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--accent)" stopOpacity="0.28" /><stop offset="1" stopColor="var(--accent)" stopOpacity="0" /></linearGradient>
       </defs>
       {s.areas.map((d, i) => <path key={i} d={d} fill={`url(#${id})`} />)}
       <path className="chart-line" d={linePath(s.points)} />
@@ -60,7 +60,7 @@ export function Sparkline({ values }: { values: (number | null)[] }) {
 }
 
 /** Values over time with the period before as a dashed line. Hover, touch and arrow keys read a day; the table says the same. */
-export function TrendChart({ label, now, before, days, unit, empty, step = "Day" }: { label: string; now: (number | null)[]; before?: (number | null)[]; days: string[]; unit?: string; empty?: ReactNode; /** what one point stands for */ step?: "Hour" | "Day" | "Week" }) {
+export function TrendChart({ label, now, before, days, unit, empty, step = "Day" }: { label: string; now: (number | null)[]; before?: (number | null)[]; days: string[]; unit?: string; empty?: ReactNode; /** what one point stands for */ step?: "Hour" | "Day" | "Week" | "Part of the video" }) {
   const [at, setAt] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const measured = now.some((v) => v !== null);
@@ -93,10 +93,10 @@ export function TrendChart({ label, now, before, days, unit, empty, step = "Day"
         >
           <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true" style={{ height: H }}>
             {[0, 1, 2, 3, 4].map((i) => <line key={i} className="chart-grid" x1="0" x2={W} y1={(H * i) / 4} y2={(H * i) / 4} />)}
-            {a.areas.map((d, i) => <path key={i} d={d} fill="var(--cyan-soft)" />)}
+            {a.areas.map((d, i) => <path key={i} d={d} fill="var(--accent-soft)" />)}
             {b ? <path className="chart-before" d={linePath(b.points)} /> : null}
             <path className="chart-line" d={linePath(a.points)} />
-            {at !== null ? <line x1={x(at)} x2={x(at)} y1="0" y2={H} stroke="var(--text-3)" strokeWidth="1" vectorEffect="non-scaling-stroke" /> : null}
+            {at !== null ? <line x1={x(at)} x2={x(at)} y1="0" y2={H} stroke="var(--ink-3)" strokeWidth="1" vectorEffect="non-scaling-stroke" /> : null}
           </svg>
           {at !== null ? (
             <div className="chart-tip" style={at > days.length / 2 ? { right: `${100 - (x(at) / W) * 100 + 2}%` } : { left: `${(x(at) / W) * 100 + 2}%` }}>
@@ -171,12 +171,12 @@ export function UniverseMap({ title, subtitle, center, channels, onOpen, badge, 
   const body = (
     <>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={channels.map((c) => `${c.label}: ${c.note}`).join(". ") || none}>
-        <defs><radialGradient id="universe-glow"><stop offset="0" stopColor="#b2edfa" stopOpacity="0.55" /><stop offset="0.4" stopColor="#4cb3c2" stopOpacity="0.2" /><stop offset="1" stopColor="#4cb3c2" stopOpacity="0" /></radialGradient></defs>
+        <defs><radialGradient id="universe-glow"><stop offset="0" stopColor="var(--accent-text)" stopOpacity="0.55" /><stop offset="0.4" stopColor="var(--map-ring)" stopOpacity="0.2" /><stop offset="1" stopColor="var(--map-ring)" stopOpacity="0" /></radialGradient></defs>
         {[1, 2, 3].map((k) => <ellipse key={k} className="universe-ring" cx={cx} cy={cy} rx={(rx * k) / 3} ry={(ry * k) / 3} opacity={0.12 + k * 0.035} />)}
         <circle cx={cx} cy={cy} r="82" fill="url(#universe-glow)" />
         {channels.map((c, i) => { const p = at(i); return <g key={c.id}><path className="universe-link" data-on={c.active > 0} d={`M${cx} ${cy}L${p.x} ${p.y}`} />{c.active > 0 ? <circle className="universe-pulse" r="2.8" style={{ offsetPath: `path("M${cx} ${cy}L${p.x} ${p.y}")` }} /> : null}</g>; })}
         {channels.map((c, i) => { const p = at(i); return <g key={c.id} className="universe-node" data-tone={c.tone} style={{ cursor: "pointer" }} onClick={() => onOpen(c.id)}><circle cx={p.x} cy={p.y} r="17" /><text x={p.x} y={p.y + 0.5} fontWeight="700" style={{ fontSize: 10 }}>{c.short}</text><text x={p.x} y={p.y < cy - 60 ? p.y - 27 : p.y + 28}>{c.label}</text></g>; })}
-        <circle cx={cx} cy={cy} r="31" fill="#173f4b" stroke="#a0f0ef" strokeWidth="1.5" /><text x={cx} y={cy + 0.5} fontWeight="700">{center}</text>
+        <circle cx={cx} cy={cy} r="31" fill="var(--map-node)" stroke="var(--accent-text)" strokeWidth="1.5" /><text x={cx} y={cy + 0.5} fontWeight="700">{center}</text>
       </svg>
       <div className="universe-chips">
         {channels.map((c) => <button key={c.id} type="button" className="btn btn-sm btn-ghost" onClick={() => onOpen(c.id)} data-testid={`universe-${c.id}`}><span className={`dot ${c.tone === "off" ? "idle" : c.tone}`} aria-hidden="true" />{c.label}<span className="muted">{c.note}</span></button>)}

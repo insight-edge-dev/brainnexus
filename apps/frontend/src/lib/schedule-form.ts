@@ -9,14 +9,14 @@ export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export function scheduleErrors(kind: string, times: string, weekdays: number[], tz: string): string[] {
   const e: string[] = [];
-  if (!tz.trim()) e.push("Timezone: required (IANA name, e.g. Asia/Kolkata)");
+  if (!tz.trim()) e.push("Time zone: required, like Asia/Kolkata");
   if (kind === "daily" || kind === "weekly") {
     const t = times.split(",").map((x) => x.trim()).filter(Boolean);
     if (t.length === 0 || t.length > 12) e.push("Times: 1–12 values");
-    if (t.some((x) => !HHMM.test(x))) e.push("Times: HH:MM (24-hour), comma-separated");
+    if (t.some((x) => !HHMM.test(x))) e.push("Times: like 09:00, 17:30 (HH:MM)");
   }
   if (kind === "weekly" && weekdays.length === 0) e.push("Weekdays: choose at least one");
-  if (kind === "interval" && times.trim() && !HHMM.test(times.trim())) e.push("Anchor: HH:MM");
+  if (kind === "interval" && times.trim() && !HHMM.test(times.trim())) e.push("Counted from: a time like 06:00");
   return e;
 }
 

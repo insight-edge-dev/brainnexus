@@ -77,7 +77,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     if authn is None and _b7b_env(settings.env) in _B7B_DEPLOYED:
         authn = RefuseBearerAuthenticator()
     authn = authn or DevTokenAuthenticator.from_env()
-    app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version="0.0.0-proto")
+    from brain_nexus.core.release_manifest import RELEASE
+
+    app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version=RELEASE)
     # Mission 38 lane H: structured JSON logs (correlation_id, tenant/brand, redacted; config/logs.py).
     from brain_nexus.config import logs as _bn_logs
 
@@ -254,6 +256,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.experiments_router import build_experiments_router
 
     app.include_router(build_experiments_router(sandbox))  # /sandbox/v1/learning/experiments
+    from brain_nexus.sandbox.planning_router import build_planning_router
+
+    app.include_router(build_planning_router(sandbox))  # /sandbox/v1/planning
     app.include_router(build_intelligence_use_router(sandbox))  # agents/knowledge, executions/*/contexts, learning/insights, prompts/drafts
     app.include_router(build_work_registry_router(sandbox))  # work-registry: workflows, agents, abilities, tools
     # ---- Mission 41 Lane C (operator-approved beyond RC4): /sandbox/v1/creative/lab ----
@@ -285,6 +290,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.passport_router import build_passport_router
 
     app.include_router(build_passport_router(sandbox))  # /sandbox/v1/content/items/{id}/passport|related|native, corrections, /quality
+    from brain_nexus.sandbox.claim_path_router import build_claim_path_router
+
+    app.include_router(build_claim_path_router(sandbox))  # /sandbox/v1/content/items/{id}/path
     from brain_nexus.sandbox.search_router import build_search_router
 
     app.include_router(build_search_router(sandbox))  # /sandbox/v1/search-figures, /client-studio/selections
@@ -317,6 +325,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_intelligence_ops_router(sandbox))  # imports, retry, quarantine, source health, insights
     from brain_nexus.sandbox.library_router import build_library_router  # Mission 45
     app.include_router(build_library_router(sandbox))  # what people feed: jobs, library, versions, archive
+    from brain_nexus.sandbox.training_center_router import build_training_center_router
+    app.include_router(build_training_center_router(sandbox))  # the overview of all of it, and all feedback of people
     from brain_nexus.sandbox.knowledge_playground import build_playground_router
     app.include_router(build_playground_router(sandbox))  # a question to the knowledge, stored without its text
     from brain_nexus.sandbox.competitor_book import build_competitor_book_router
@@ -366,6 +376,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.webhooks_router import build_webhooks_router  # home lane B: signed provider webhooks
     app.include_router(build_webhooks_router(sandbox))  # home lane B: /sandbox/v1/webhooks (HMAC, durable dedup)
     from brain_nexus.sandbox.conversions_router import build_conversions_router  # Mission 45
+    from brain_nexus.sandbox.growth_router import build_growth_router  # Mission 45
+    app.include_router(build_growth_router(sandbox))  # /sandbox/v1/next-steps
     app.include_router(build_conversions_router(sandbox))  # /sandbox/v1/conversions + …/webhooks/conversions (HMAC)
     from brain_nexus.sandbox.publishing_router import build_publishing_routers  # Mission 39 lane YT
     for _r in build_publishing_routers(sandbox):  # /sandbox/v1/publishing (engine) + /sandbox/v1/youtube

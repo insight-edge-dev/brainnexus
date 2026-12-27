@@ -14,9 +14,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.agents.central_brain import production_b9c as pb
+from brain_nexus.core import approval_decision as AD
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Scope
-from brain_nexus.core.piece_control import check
+from brain_nexus.core.piece_control import check, held_by
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, T2
 from brain_nexus.workflows.automation import places as PL
@@ -481,6 +482,35 @@ def test_the_database_keeps_the_fence(c, db, admin_engine):
         assert conn.execute(text("SELECT count(*) FROM piece_takeovers")).scalar_one() == 0
 
 
+def test_the_rights_of_a_whole_page_are_those_of_each_approval(c, db, admin_engine):
+    """The list reads every source once; the decision reads one approval. Both name the same people."""
+    cid = make(c, 408, "Two readings of one rule")
+    ok(take(c, cid))
+    ok(edit(c, cid, body="Write the plan down before you begin."))
+    held = str(item(c, cid)["approval_id"])
+    with admin_engine.connect() as conn:
+        user = conn.execute(text("INSERT INTO users (issuer, subject) VALUES ('m45p-test', :s) RETURNING user_id"), {"s": uuid.uuid4().hex}).scalar_one()
+        conn.execute(text("INSERT INTO tenant_memberships (user_id, tenant_id, actor_id, roles, kind, created_by) VALUES"
+                          " (:u, :t, 'm45p-editor', ARRAY['brand_editor'], 'internal', 'm45p')"), {"u": user, "t": T1})
+        rows = [dict(r) for r in conn.execute(text("SELECT * FROM approvals WHERE tenant_id=:t"), {"t": T1}).mappings()]
+        each = {str(r["approval_id"]): AD.forbidden_keys(conn, r, AD._run_for(conn, T1, str(r["approval_id"]))) for r in rows}
+        assert AD._forbidden_all(conn, T1, rows) == each
+        assert {f"user:{user}", "actor:m45p-editor", "actor:m45p-author"} <= each[held]
+        for who in ("approver", "editor"):
+            p = Principal(actor_id=SPECS[who]["actor_id"], roles=frozenset(SPECS[who]["roles"]), human=True, scope=Scope(tenant_id=T1, brand_id=None, property_id=None))
+            said = AD.why_not_all(conn, p, T1, rows)
+            assert said[held] == "TAKEN_OVER"
+            for r in rows:
+                a = str(r["approval_id"])
+                assert (said[a] == "TAKEN_OVER") is (held_by(conn, T1, approval_id=a) is not None)
+                assert said[a] == "TAKEN_OVER" or (said[a] == "OWN_WORK") is bool({AD.human_key(conn, T1, p.actor_id), f"actor:{p.actor_id}"} & each[a])
+        conn.rollback()
+    ok(back(c, cid))
+    for who, why in (("approver", None), ("editor", "OWN_WORK"), ("author", "ROLE")):
+        got = ok(c.get("/sandbox/v1/approvals?limit=100&order=newest", headers=H(who)))["items"]
+        assert next(i for i in got if i["approval_id"] == held)["why_not"] == why
+
+
 # ---- the decision card --------------------------------------------------------------------------------------------------
 D = "/sandbox/v1/work/decisions"
 
@@ -526,6 +556,51 @@ def test_the_card_of_a_decision(c, db):
     again = ok(c.get(f"{D}/{past['approval_id']}", headers=H("approver")))["earlier"][0]
     assert again["approval_id"] == first["approval_id"] and again["counts"] is False
     ok(back(c, cid, who="second", fence=held["fence"]))
+
+
+def test_a_draft_without_a_page_of_its_own_shows_all_its_words(c, admin_engine):
+    """The list shows the beginning and says so by three dots; the page of the decision shows everything, to this client only."""
+    run, aid, words = uuid.uuid4(), uuid.uuid4(), "Write the plan down before you begin. " * 40 + "The last sentence."
+    with admin_engine.begin() as conn:
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text("INSERT INTO approvals (approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id, risk_class,"
+                          " level, decision, source, synthetic) VALUES (:a, :t, :b, :p, :s, :h, 'agent:A15', 'standard', 'sandbox_review',"
+                          " 'PENDING', 'SYNTHETIC', true)"), {"a": aid, "t": T1, "b": BA, "p": PA, "s": f"brain:{run}:W07", "h": "a" * 64})
+        conn.execute(text("INSERT INTO brain_executions (execution_id, tenant_id, brand_id, property_id, actor_id, correlation_id, idempotency_key,"
+                          " request_sha256, temporal_workflow_id, spec_workflow_id, status, objective, plan, result, approval_id) VALUES (:e, :t, :b,"
+                          " :p, 'm45p-author', 'c', :k, :h, :k, 'W07', 'RUNNING', '{}', CAST(:n AS jsonb), CAST(:r AS jsonb), :a)"),
+                     {"e": run, "t": T1, "b": BA, "p": PA, "k": f"m45p-{run}", "h": "0" * 64, "a": aid,
+                      "n": json.dumps({"workflow_id": "W07", "workflow_name": "A draft"}), "r": json.dumps({"title": "A plan", "payload": words})})
+    listed = ok(c.get("/sandbox/v1/approvals?limit=100&order=newest", headers=H("approver")))["items"]
+    short = next(i for i in listed if i["approval_id"] == str(aid))["about"]["words"]
+    assert short.endswith(" …") and len(short) < len(words)
+    card = ok(c.get(f"{D}/{aid}", headers=H("approver")))
+    assert card["text"] == words and card["content_id"] is None and card["evidence"][0]["state"] == "warn"
+    assert card["recommendation"]["option"] == "look"  # nobody is told that a text nobody checked is in order
+    assert c.get(f"{D}/{aid}", headers=H("other")).status_code == 404
+    assert ok(c.get(f"{D}/{item(c, make(c, 409, 'A piece with its own page'))['approval_id']}", headers=H("approver")))["text"] is None
+
+
+def test_the_runs_of_a_client_can_be_read_by_the_page(c):
+    """A page refuses an answer with a time in another form: one stage of one production run hid every run of the client."""
+    from brain_nexus.tests.test_m41_content_api import _wire
+
+    from brain_nexus.sandbox.models import _canonical_echo_ts
+
+    cid = make(c, 411, "Why a pause helps")
+    ok(take(c, cid))
+    ok(edit(c, cid))  # the new version is written by the hand of a person, in another place of the code
+    run = item(c, cid)["production_run_id"]
+    listed = ok(c.get("/sandbox/v1/brain/executions?limit=50", headers=H("author")))
+    _wire(listed)
+    mine = next(i for i in listed["items"] if i["execution_id"] == run)
+    assert mine["result"] is None and mine["steps"] == [] and mine["status"]
+    whole = ok(c.get(f"/sandbox/v1/brain/executions/{run}", headers=H("author")))
+    _wire(whole)
+    assert whole["result"]["stages"] and any(s["started_at"] for s in whole["result"]["stages"])
+    # what older records hold
+    old = {"started_at": "2026-12-25T01:24:33.123456+05:30", "note": "2026-12-25T01:24:33+00:00", "ends_at": None}
+    assert _canonical_echo_ts(old) == {"started_at": "2026-12-24T19:54:33.123Z", "note": "2026-12-25T01:24:33+00:00", "ends_at": None}
 
 
 def test_the_recommendation_never_says_approve_when_something_is_wrong_or_unknown():

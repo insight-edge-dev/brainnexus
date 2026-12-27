@@ -7,6 +7,6 @@ const one = (v: string | string[] | undefined): string | null => (typeof v === "
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
-  const at: Spot = { client: one(q.client), brand: one(q.brand), channel: one(q.channel) };
+  const at: Spot = { client: one(q.client) ?? one(q.tenant), brand: one(q.brand), channel: one(q.channel) };
   return <UniverseView mode={getApiMode()} at={at} />;
 }

@@ -17,6 +17,7 @@ import {
   RETRYABLE_RUN_STATUSES,
   automationHref,
   automationsApi,
+  inWords,
   isRunMoving,
   microcredits,
   secondsText,
@@ -25,6 +26,7 @@ import {
   type RunStage,
 } from "../../lib/multiclient-client";
 import { executionHref } from "../../lib/executions-client";
+import { decisionHref } from "../../lib/work-client";
 import { contentHref } from "../../lib/content-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
@@ -44,7 +46,7 @@ function Header({ automationId, run, tenant = null }: { automationId: string; ru
   return (
     <PageHeader
       eyebrow="Automation Studio · Run"
-      title={run ? `Run ${shortId(run.run_id)}` : "Run"}
+      title={run ? `Run of ${run.created_at ? formatUtc(run.created_at) : "an unknown time"}` : "Run"}
       subtitle="The progress of one run, stage by stage. Its result waits for the approval of an independent person, and nothing is published."
       actions={
         <>
@@ -117,7 +119,7 @@ function FireCard({ fire }: { fire: NonNullable<RunDetail["fire"]> }) {
     <section className="card mt-2" aria-labelledby="fire-h" data-testid="run-fire" data-outcome={fire.outcome ?? ""}>
       <div className="card-head">
         <h2 id="fire-h">Started by the schedule</h2>
-        <StatusBadge value={fire.outcome ?? "not_reported"} />
+        <StatusBadge value={fire.outcome ?? "not_reported"} label={humanize(fire.outcome ?? "not_reported")} />
       </div>
       <div className="card-body stack">
         <dl className="kv">
@@ -133,8 +135,7 @@ function FireCard({ fire }: { fire: NonNullable<RunDetail["fire"]> }) {
           <dd>
             {fire.reason ? (
               <>
-                <code>{fire.reason}</code>
-                {fire.explanation ? ` — ${fire.explanation}` : ERROR_TEXT[fire.reason] ? ` — ${ERROR_TEXT[fire.reason]}` : ""}
+                {fire.explanation ?? inWords(fire.reason)}
               </>
             ) : (
               "none"
@@ -149,7 +150,7 @@ function FireCard({ fire }: { fire: NonNullable<RunDetail["fire"]> }) {
                 {h.reason ? (
                   <>
                     {" "}
-                    (<code>{h.reason}</code>){h.explanation ? ` — ${h.explanation}` : ""}
+                    ({h.explanation ?? inWords(h.reason)})
                   </>
                 ) : null}
               </li>
@@ -188,7 +189,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
       {wrongAutomation ? (
         <div className="notice warn" data-testid="run-other-automation">
           <div>
-            This run belongs to automation <code>{r.automation_id}</code>.{" "}
+            This run belongs to another automation.{" "}
             <Link href={automationHref(r.automation_id, scope.tenantParam, r.brand_id, `/runs/${encodeURIComponent(r.run_id)}`)}>Open it there</Link>.
           </div>
         </div>
@@ -196,7 +197,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
       <section className="card" aria-labelledby="run-h" data-testid="run-detail" data-status={r.status} data-polling={moving ? "true" : "false"}>
         <div className="card-head">
           <h2 id="run-h">
-            <StatusBadge value={r.status} /> <span className="small muted">{humanize(r.trigger)} · v{r.automation_version} · attempt {reported(r.attempt)}</span>
+            <StatusBadge value={r.status} label={humanize(r.status)} /> <span className="small muted">{humanize(r.trigger)} · v{r.automation_version} · attempt {reported(r.attempt)}</span>
           </h2>
           <div className="btn-row" data-testid="run-recovery">
             {["queued", "running", "awaiting_approval"].includes(r.status) && !own ? (
@@ -235,12 +236,8 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
             </p>
           ) : null}
           <dl className="kv">
-            <dt>Run</dt>
-            <dd>
-              <code>{r.run_id}</code>
-            </dd>
-            <dt>Production run</dt>
-            <dd data-testid="run-production-id">{r.production_run_id ? <code>{r.production_run_id}</code> : NOT_REPORTED}</dd>
+            <dt>Piece</dt>
+            <dd data-testid="run-piece">{r.production_run_id ? <Link href={contentHref(`pr-${r.production_run_id}`, tp)}>Open the piece</Link> : "None was made in this run so far."}</dd>
             <dt>Created · started · finished</dt>
             <dd>
               {r.created_at ? formatUtc(r.created_at) : NOT_REPORTED} · {r.started_at ? formatUtc(r.started_at) : NOT_REPORTED} · {r.finished_at ? formatUtc(r.finished_at) : NOT_REPORTED}
@@ -261,16 +258,15 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
             <dd data-testid="run-approval">
               {approvalId ? (
                 <>
-                  waiting for approval <code title={approvalId}>{shortId(approvalId, 12)}</code>: an independent human decides it in{" "}
-                  <Link href="/approvals" data-testid="run-approval-link">
-                    Approvals
-                  </Link>{" "}
-                  (never here).
+                  A second person decides about it, never this page.{" "}
+                  <Link href={decisionHref(approvalId, tp)} data-testid="run-approval-link">
+                    Open the decision
+                  </Link>
                 </>
               ) : r.status === "awaiting_approval" ? (
-                "waiting for approval (request id not reported)"
+                "It waits for an approval; the request is not reported."
               ) : (
-                "no approval request reported for this run"
+                "No approval was asked for in this run."
               )}
             </dd>
             <dt>Cost</dt>
@@ -285,6 +281,13 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
               {why.length ? <MissingList items={why} testId="run-simulated-why" /> : null}
             </dd>
           </dl>
+          <details className="support small">
+            <summary>Details for support</summary>
+            <p>
+              Run: <code>{r.run_id}</code>
+              {r.production_run_id ? <> · Piece: <code data-testid="run-production-id">{r.production_run_id}</code></> : null}
+            </p>
+          </details>
           {own ? (
             <div className="notice" data-testid="run-own-hands">
               <div>
@@ -298,9 +301,8 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
             <div className="notice bad" role="alert" data-testid="run-detail-failure" data-code={failCode ?? ""}>
               <div>
                 <strong>
-                  <code>{failCode ?? "error not reported"}</code>
+                  {failCode ? ERROR_TEXT[failCode] ?? r.failure?.explanation ?? inWords(failCode) : "The reason was not reported."}
                 </strong>
-                {failCode && (ERROR_TEXT[failCode] || r.failure?.explanation) ? ` — ${ERROR_TEXT[failCode] ?? r.failure?.explanation}` : ""}
                 {r.failure?.explanation && ERROR_TEXT[failCode ?? ""] && r.failure.explanation !== ERROR_TEXT[failCode ?? ""] ? (
                   <div className="small" data-testid="run-failure-explanation">
                     {r.failure.explanation}
@@ -345,7 +347,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
                   </span>
                   <div className="grow">
                     <div className="list-title">
-                      {humanize(s.stage)} <StatusBadge value={s.status} />
+                      {humanize(s.stage)} <StatusBadge value={s.status} label={humanize(s.status)} />
                     </div>
                     <div className="list-sub">
                       started {s.started_at ? formatUtc(s.started_at) : NOT_REPORTED} · finished {s.finished_at ? formatUtc(s.finished_at) : NOT_REPORTED}
@@ -353,8 +355,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
                     </div>
                     {s.error_code ? (
                       <div className="small" data-testid="run-stage-error" data-code={s.error_code}>
-                        <code>{s.error_code}</code>
-                        {ERROR_TEXT[s.error_code] ? ` — ${ERROR_TEXT[s.error_code]}` : ""}
+                        {inWords(s.error_code)}
                       </div>
                     ) : null}
                     {s.explanation ? (

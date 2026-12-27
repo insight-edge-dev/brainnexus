@@ -35,6 +35,7 @@ from typing import Any
 from fastapi import Request  # module level: FastAPI resolves the (string) annotation of the route below
 
 from brain_nexus.config.observability import MetricsConfig, load_metrics_config
+from brain_nexus.core.release_manifest import RELEASE
 from brain_nexus.infra.metrics import CONTENT_TYPE, Cached, Family, Registry, Sample, Unavailable, status_class
 
 MEDIA_STATES = ("QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED")
@@ -143,7 +144,7 @@ class AppMetrics:
                                   ("method", "route", "status_class"))
         self.latency = r.histogram("bn_http_request_duration_seconds", "HTTP request latency by route template",
                                    ("method", "route"))
-        r.gauge("bn_build_info", "build/environment marker", ("env", "version")).set(1, env=env, version="0.0.0-proto")
+        r.gauge("bn_build_info", "build/environment marker", ("env", "version")).set(1, env=env, version=RELEASE)
         self.started = time.time()
         r.gauge("bn_process_start_time_seconds", "process start (unix seconds)").set(self.started)
 

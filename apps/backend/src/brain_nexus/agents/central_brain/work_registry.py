@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import execution_audit
+from brain_nexus.agents.central_brain import execution_audit, role_contracts, supporting_requests
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.core.clients import row
 
@@ -44,6 +44,15 @@ def _add(a: dict[str, Any] | None, b: dict[str, Any]) -> dict[str, Any]:
     return {"runs": a["runs"] + b["runs"], "last_at": max(a["last_at"], b["last_at"])}
 
 
+def _flows(own: list[str], advises: list[str]) -> str:
+    """Whether a workflow uses this role, in one sentence. A role without a step is not made to look used."""
+    if own:
+        return "Has a step of its own in the workflows below."
+    if advises:
+        return "Used by no workflow. A person can ask it for advice on a finished run; its answer changes nothing by itself."
+    return "Used by no workflow."
+
+
 def view(db: Any, registry: CentralRegistry, tenant: str, brand: str) -> dict[str, Any]:
     found, steps = execution_audit.audit(registry), execution_audit.workflow_steps(registry)
     with db.scoped(tenant, brand) as conn:
@@ -71,6 +80,14 @@ def view(db: Any, registry: CentralRegistry, tenant: str, brand: str) -> dict[st
     for a in registry.agents.values():
         for d in a.dependencies:
             waited_by.setdefault(d, []).append(a.id)
+    own: dict[str, set[str]] = {}
+    for w in registry.workflows.values():
+        for s in w.steps:
+            own.setdefault(s.owner_id, set()).add(w.id)
+    advises: dict[str, set[str]] = {}
+    for (r, c, wid) in supporting_requests.on_request() if supporting_requests.available() else ():
+        if registry.authorize_step(r, c, wid).decision.value == "ALLOW":
+            advises.setdefault(r, set()).add(wid)
     workflows = [{"id": w.id, "name": w.name, "starts_when": w.trigger, "when_it_fails": w.exceptions, **_state(found["workflows"][w.id]), **_used(runs.get(w.id)),
                   "steps_that_work": found["workflows"][w.id]["executable_steps"],
                   "steps": [{"place": s.index, "agent_id": s.owner_id, "agent": name[s.owner_id], "result": s.output, "condition": s.gate,
@@ -78,6 +95,9 @@ def view(db: Any, registry: CentralRegistry, tenant: str, brand: str) -> dict[st
     agents = [{"id": a.id, "name": a.name, "department": a.department, "may_decide": a.authority, "tools": sorted(a.allowed_tools),
                "waits_for": sorted(a.dependencies), "waited_for_by": sorted(waited_by.get(a.id, [])), "abilities": sorted(
                    {*a.owned_capabilities, *(c.id for c in registry.capabilities.values() if c.owner_id == a.id)}), "workflows": sorted(of_role.get(a.id, ())),
+               "mission": a.contract.mission, "gets": list(a.contract.gets), "gives": list(a.contract.gives), "in_charge": a.owner,
+               "tests": len(a.test_references), "group": role_contracts.group(a.id), "own_steps_in": sorted(own.get(a.id, ())),
+               "advises_in": sorted(advises.get(a.id, ())), "used_text": _flows(sorted(own.get(a.id, ())), sorted(advises.get(a.id, ()))),
                **_state(found["agents"][a.id]), **_used(by_role.get(a.id))} for a in registry.agents.values()]
     abilities = [{"id": c.id, "name": c.name, "platform": c.platform, "department": c.department, "agent_id": c.owner_id, "agent": name[c.owner_id],
                   "priority": c.priority, "workflows": sorted(in_flow.get(c.id, ())), "tools": sorted({t for i in impls.get(c.id, []) for t in i.tools}),

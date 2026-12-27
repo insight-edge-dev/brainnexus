@@ -96,7 +96,7 @@ test("approvals and the published list: a rehearsal is named so and never reads 
   ];
   await installM37(page, {
     ...m41Gets("editor"),
-    approvals: { items, next_cursor: null, synthetic: true, counts: null },
+    approvals: { ...base, items, next_cursor: null, counts: null },
     "content/published": {
       explanation: "fixture", items: [{ account_id: "fx-acc", approval_id: "fx-approval-0003", asset_sha256: SLIDE1, brand_id: "fx-brand-a", format: "short_video", job_id: "fx-job", media_status: CLEARED, platform: "youtube", platform_ref: "fx-ref", published_at: T, tenant_id: "fx-client-a" }],
       limit: 25, live_publishing: "OFF", not_publications: { prepared_schedules: 0, synthetic_deliveries: 0, synthetic_receipts: 0 }, offset: 0, rule: "fixture", total: 1,

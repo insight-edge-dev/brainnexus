@@ -13,13 +13,13 @@
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import { ERROR_TEXT, INTERVALS, automationHref, automationsApi, secondsText, type FireRow, type ScheduleDetail, type SchedulePatch } from "../../lib/multiclient-client";
+import { INTERVALS, automationHref, automationsApi, inWords, secondsText, type FireRow, type ScheduleDetail, type SchedulePatch } from "../../lib/multiclient-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { OVERLAP_POLICIES, WEEKDAYS, buildSpec, describeSpec, scheduleErrors } from "../../lib/schedule-form";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Notice, StatusBadge } from "../ui/primitives";
-import { ActionError, RoleNote, useAction } from "../m37/common";
+import { ActionError, RoleNote, TimeZones, useAction } from "../m37/common";
 
 export function TemporalBadge({ state }: { state: string | null | undefined }) {
   const cls = state === "active" ? "badge-ok" : state === "paused" ? "badge-warn" : state === "absent" ? "badge-bad" : "badge-neutral";
@@ -52,14 +52,14 @@ export function SchedulePanel({
   if (d.state.status === "error" && d.state.error && d.state.error.status === 404)
     return (
       <div className="notice warn small" data-testid="sched-detail-not-found" data-code={d.state.error.error_code}>
-        <div>This schedule does not exist any more, or your account may not see it (<code>{d.state.error.error_code}</code>).</div>
+        <div>This schedule does not exist any more, or your account may not see it.</div>
       </div>
     );
   if (d.state.status === "error" && d.state.error)
     return (
       <div className="notice bad small" data-testid="sched-detail-error" data-code={d.state.error.error_code}>
         <div>
-          Schedule details could not be loaded: {d.state.error.message} (<code>{d.state.error.error_code}</code>).{" "}
+          Schedule details could not be loaded: {d.state.error.message}{" "}
           <button type="button" className="btn btn-sm" onClick={d.retry}>
             Retry
           </button>
@@ -194,12 +194,11 @@ function FireHistory({ fires, automationId, tp }: { fires: FireRow[] | null; aut
           const busy = f.detail?.tenant_busy ?? null;
           return (
             <li key={f.fire_id ?? `${f.slot}-${f.source}-${i}`} data-testid="sched-fire" data-outcome={f.outcome ?? ""} data-reason={f.reason ?? ""}>
-              {f.slot ? formatUtc(f.slot) : NOT_REPORTED} · {reported(f.source)} · <StatusBadge value={f.outcome ?? "not_reported"} />
+              {f.slot ? formatUtc(f.slot) : NOT_REPORTED} · {reported(f.source)} · <StatusBadge value={f.outcome ?? "not_reported"} label={humanize(f.outcome ?? "not_reported")} />
               {f.reason ? (
                 <>
                   {" "}
-                  <code>{f.reason}</code>
-                  {f.explanation ? ` — ${f.explanation}` : ERROR_TEXT[f.reason] ? ` — ${ERROR_TEXT[f.reason]}` : ""}
+                  {f.explanation ?? inWords(f.reason)}
                 </>
               ) : null}
               {" "}· attempts {reported(f.attempts)}
@@ -266,7 +265,7 @@ function ScheduleEditForm({ tp, s, onSaved }: { tp: string | null; s: ScheduleDe
       <div className="form-grid">
         {kind !== "interval" ? (
           <div className="field">
-            <label htmlFor={`${id}-t`}>Times (HH:MM, comma-separated)</label>
+            <label htmlFor={`${id}-t`}>Times of day, like 09:00, 17:30</label>
             <input id={`${id}-t`} className="input" data-testid="sched-edit-times" value={times} onChange={(e) => setTimes(e.target.value)} />
           </div>
         ) : (
@@ -282,20 +281,21 @@ function ScheduleEditForm({ tp, s, onSaved }: { tp: string | null; s: ScheduleDe
               </select>
             </div>
             <div className="field">
-              <label htmlFor={`${id}-a`}>Anchor (HH:MM)</label>
+              <label htmlFor={`${id}-a`}>Counted from (time of day)</label>
               <input id={`${id}-a`} className="input" data-testid="sched-edit-anchor" value={anchor} onChange={(e) => setAnchor(e.target.value)} />
             </div>
           </>
         )}
         <div className="field">
-          <label htmlFor={`${id}-tz`}>Timezone (IANA)</label>
-          <input id={`${id}-tz`} className="input" data-testid="sched-edit-tz" value={tz} maxLength={64} onChange={(e) => setTz(e.target.value)} />
+          <label htmlFor={`${id}-tz`}>Time zone</label>
+          <input id={`${id}-tz`} className="input" data-testid="sched-edit-tz" list={`${id}-zones`} value={tz} maxLength={64} onChange={(e) => setTz(e.target.value)} />
+          <TimeZones id={`${id}-zones`} />
         </div>
         <div className="field">
-          <label htmlFor={`${id}-m`}>Missed run policy</label>
+          <label htmlFor={`${id}-m`}>When a run was missed</label>
           <select id={`${id}-m`} className="select" data-testid="sched-edit-missed" value={missed} onChange={(e) => setMissed(e.target.value as typeof missed)}>
-            <option value="skip">Skip missed slots</option>
-            <option value="run_once">Run the latest missed slot once</option>
+            <option value="skip">Leave it out</option>
+            <option value="run_once">Run the last missed one, once</option>
           </select>
         </div>
         <div className="field">

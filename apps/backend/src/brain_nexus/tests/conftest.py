@@ -62,10 +62,11 @@ def _refusals_are_not_counted():
     0085 while records exist. ``test_m45_access_refusals`` takes this back for itself and proves the counting."""
     from brain_nexus.core.access_refusals import Refusals
 
-    real = Refusals.record
-    Refusals.record = lambda *a, **k: False
+    real, looking = Refusals.record, Refusals.not_found
+    Refusals.record = Refusals.not_found = lambda *a, **k: False
+    Refusals.really_not_found = looking
     yield real
-    Refusals.record = real
+    Refusals.record, Refusals.not_found = real, looking
 
 
 def principal(actor="actor-a1", roles=("publisher",), tenant=T1, brand=B1, prop=P_STD, human=False) -> Principal:
@@ -239,7 +240,7 @@ _GUARDED = ("member_access_grants", "property_events", "platform_admin_requests"
 def downgradable(admin_engine):
     """The shared throwaway database without the rows that other test modules left behind and that the guards of the later
     migrations refuse to drop. For the round trips of older migrations: each proves its own guard, not those of the others."""
-    from brain_nexus.tests.m44_support import CONTENT, GUARDIAN, RELEASES, drop_publishing_facts
+    from brain_nexus.tests.m44_support import CONTENT, GUARDIAN, PLANS, RELEASES, drop_publishing_facts
 
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))  # append-only triggers, this transaction only
@@ -248,15 +249,21 @@ def downgradable(admin_engine):
         # 0070: every approval of a piece records its passport; 0084: settings of a channel and what a figure means
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))
-        for t in (*RELEASES, *GUARDIAN, "access_refusals", *CONTENT, "channel_format_settings", "channel_profiles", *_GUARDED):
+        for t in (*RELEASES, *GUARDIAN, "access_refusals", *PLANS, *CONTENT, "channel_format_settings", "channel_profiles", *_GUARDED):
             c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM brain_execution_events WHERE kind = 'step_leased'"))  # 0051 checks every row on the way up
         for t in ("shared_knowledge_items", "client_intelligence_items"):  # 0079 checks every row on the way down
             c.execute(text(f"DELETE FROM {t} WHERE entry_id IS NOT NULL"))
+        for t in ("owner_toggle_events", "media_upload_tasks", "media_asset_holds", "client_content_requests", "creative_dna_profiles",  # 0044, 0045, 0048
+                  "creative_qc_reports", "media_storage_objects"):  # 0044, 0041
+            c.execute(text(f"DELETE FROM {t}"))
+        c.execute(text("DELETE FROM learning_proposals WHERE status = 'HELD' OR origin = 'self_heal' OR corrects_proposal_id IS NOT NULL"))  # 0045
+        c.execute(text("DELETE FROM media_jobs WHERE job_type = 'creative_render'"))  # 0044
+        c.execute(text("DELETE FROM media_asset_events WHERE event = 'PURGED' OR state_after = 'PURGED'"))  # 0041
+        c.execute(text("DELETE FROM media_assets WHERE backend = 'cloudinary'"))
         c.execute(text("DELETE FROM content_revisions WHERE kind = 'manual_edit'"))
         c.execute(text("DELETE FROM semantic_vectors WHERE NOT synthetic"))
         c.execute(text("UPDATE provider_requests SET credits_reserved = NULL WHERE credits_reserved IS NOT NULL"))
-        c.execute(text("DELETE FROM provider_selection_versions WHERE rule_id IN"
-                       " (SELECT rule_id FROM provider_selection_rules WHERE account_id IS NOT NULL)"))
-        c.execute(text("DELETE FROM provider_selection_rules WHERE account_id IS NOT NULL"))
+        for t in ("provider_selection_versions", "provider_selection_rules"):  # 0049
+            c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM provider_activation_records WHERE kind = 'BILLING_APPROVE' AND max_microcredits > 5000000"))

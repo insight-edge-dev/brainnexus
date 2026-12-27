@@ -113,7 +113,7 @@ export function UsageRecordForm({ brandId, offline, onDone }: FormProps) {
       <div className="card-head">
         <div>
           <h2>
-            Record a synthetic usage line (W29) <SyntheticLabel />
+            Record made-up usage for a test <SyntheticLabel />
           </h2>
           <p>Supplied usage evidence only: nothing is fetched from a provider. A blank quantity is Unknown, never 0. A non-synthetic line is refused unless its quantity is exactly 0 (the real spend cap is 0).</p>
         </div>
@@ -143,7 +143,7 @@ export function UsageRecordForm({ brandId, offline, onDone }: FormProps) {
         <FormErrors errors={errors} testId="w29-record-form-errors" />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={offline || s.busy || errors.length > 0} onClick={() => s.submit(usageRecordBody(draft))} data-testid="w29-record-submit">
-            <Icon name="activity" size={14} /> {s.busy ? "Recording…" : "Record usage line (W29)"}
+            <Icon name="activity" size={14} /> {s.busy ? "Recording…" : "Record usage line"}
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}
@@ -194,7 +194,7 @@ export function UsageRunForm({ brandId, offline, actorId, onDone }: FormProps) {
         <RequesterNotice actorId={actorId} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={offline || s.busy || errors.length > 0} onClick={() => s.submit(usageRunBody(draft))} data-testid="w29-run-submit">
-            <Icon name="activity" size={14} /> {s.busy ? "Submitting…" : "Submit metering run (W29)"}
+            <Icon name="activity" size={14} /> {s.busy ? "Submitting…" : "Add up the usage"}
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}

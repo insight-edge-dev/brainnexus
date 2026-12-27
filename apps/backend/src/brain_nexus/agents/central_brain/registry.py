@@ -19,6 +19,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from brain_nexus.agents.central_brain import role_contracts
 from brain_nexus.agents.central_brain.contracts import AgentStatus, AgentView, PolicyDecision
 from brain_nexus.core.contracts import Decision
 
@@ -41,6 +42,9 @@ class AgentDef:
     workflow_references: tuple[str, ...]
     manifest_version: str | None
     execution_status: str | None
+    owner: str | None = None
+    test_references: tuple[str, ...] = ()
+    contract: role_contracts.Contract | None = None  # what the role is for, gets and gives (Mission 45)
 
 
 @dataclass(frozen=True)
@@ -112,7 +116,10 @@ class CentralRegistry:
             self.agents[a["id"]] = AgentDef(
                 a["id"], a["name"], a["department"], a["authority"], tuple(a["allowed_tools"]),
                 tuple(a["owned_capabilities"]), tuple(a["dependencies"]), tuple(a["workflow_references"]),
-                a.get("manifest_version"), a.get("execution_status"))
+                a.get("manifest_version"), a.get("execution_status"), a.get("reporting_to"),
+                tuple(a.get("test_references") or ()), role_contracts.CONTRACTS.get(a["id"]))
+            problems += role_contracts.problems(a["id"], owner=a.get("reporting_to"), authority=a["authority"],
+                                                tests=tuple(a.get("test_references") or ()))
         self.capabilities = {}
         for c in s.get("capabilities", []):
             if c["id"] in self.capabilities:

@@ -38,6 +38,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core import takeover as TK
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, is_client_person, is_platform_admin, row
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.work_control import PAUSED, TAKEN_OVER, stop
 from brain_nexus.core.work_people import names, people, person
 
@@ -141,7 +142,7 @@ def _close(conn: Connection, store: Any, run_id: str, *, ok: bool, run_status: s
     if r["status"] not in ("PLANNED", "RUNNING"):
         return False
     res = _json(r["result"]) or {}
-    now = datetime.now(timezone.utc).isoformat()
+    now = format_utc(datetime.now(timezone.utc))
     for s in res.get("stages") or []:
         if s.get("index") == 16 or not ok and s.get("status") in ("PENDING", "WAITING"):
             s.update(status="PASS" if ok else "HELD", reason=reason[:600], finished_at=now, error=None if ok else s.get("error"))
@@ -504,7 +505,7 @@ class PieceControl:
             st["script"] = {**script, **words, "notice": words["notice"], "sha256": sha, "edited_by": whom}
         if isinstance(st.get("package"), dict):
             st["package"] = self._package(st["package"], title, whole, self._limit(fmt), financial)
-        stages, stamp = [], datetime.now(timezone.utc).isoformat()
+        stages, stamp = [], format_utc(datetime.now(timezone.utc))
         for x in res.get("stages") or []:
             x = {**x, "cost": {}, "provenance": {k: v for k, v in (x.get("provenance") or {}).items()
                                                   if k not in ("reservation", "requests", "advisory_tasks")}}

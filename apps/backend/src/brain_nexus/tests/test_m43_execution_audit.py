@@ -23,7 +23,7 @@ AGENTS = {"PROPOSED_ONLY": {"A07", "A30", "A31", "A49", "A56", "A57", "A58", "A5
 CAPABILITIES = {
     "PROPOSED_ONLY": {"C010", "C055", "C057", "C061", "C095", "O49", "O56", "O57", "O58", "O59", "O60"},
     "BLOCKED_BY_POLICY": {"C012", "C054", "C098", "C102"},  # after, or part of, a real publication
-    "NO_PATH": {"C053", "C097", "C099", "C100", "C120", "C123", "C124", "C128", "C129"}}  # external input or decision
+    "NO_PATH": {"C053", "C097", "C099", "C100", "C120", "C123", "C124", "C129"}}  # external input or decision
 WORKFLOWS = {"W06": (7, 10), "W12": (4, 6), "W14": (3, 6)}  # every step before the publication runs
 
 
@@ -51,7 +51,7 @@ def test_every_agent_capability_and_workflow_has_a_state():
     assert {k: v for k, v in a.items() if k != "EXECUTABLE"} == AGENTS and len(a["EXECUTABLE"]) == 55
     off = c.pop("DISABLED_BY_SCOPE")
     assert off == {i for i, x in reg().capabilities.items() if x.platform in ea.DISABLED_PLATFORMS} and len(off) == 31
-    assert {k: v for k, v in c.items() if k != "EXECUTABLE"} == CAPABILITIES and len(c["EXECUTABLE"]) == 130
+    assert {k: v for k, v in c.items() if k != "EXECUTABLE"} == CAPABILITIES and len(c["EXECUTABLE"]) == 131
     blocked = {i: (v["executable_steps"], v["steps"]) for i, v in result()["workflows"].items() if v["state"] != "EXECUTABLE"}
     assert blocked == WORKFLOWS and w["BLOCKED_BY_POLICY"] == set(WORKFLOWS) and len(w["EXECUTABLE"]) == 31
 
@@ -71,7 +71,7 @@ def test_an_executable_state_is_authorized_and_backed_by_existing_tests():
             mod, fn = t.split("::")[:2]
             src = seen.setdefault(mod, (tests / Path(mod).name).with_suffix(".py").read_text(encoding="utf-8"))
             assert re.search(rf"def {re.escape(fn.split('[')[0])}\b", src), t
-    assert n == 239
+    assert n == 240
 
 
 def test_registered_only_is_reported_as_no_path():

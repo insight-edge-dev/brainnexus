@@ -6,13 +6,14 @@ timestamps with milliseconds and Z. Not T04 and not the frozen baseline.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from brain_nexus.media.media_status import MediaStatus
 from brain_nexus.publishing.progress import JobProgress
-from brain_nexus.core.contracts import Scope, UtcTimestamp
+from brain_nexus.core.contracts import Scope, UtcTimestamp, format_utc
 
 Sha256 = str
 
@@ -220,6 +221,14 @@ class ApprovalCounts(ResponseModel):
     working_steps: int
 
 
+class Deciding(ResponseModel):
+    """Who may decide about the pieces that wait for an approval."""
+
+    may_decide: bool = Field(description="the caller's account may decide; never about a piece they made themselves")
+    roles: list[str] = Field(description="the roles that may decide")
+    people: int | None = Field(description="people of the client's team with one of these roles; null: not told here")
+
+
 class ApprovalItem(ResponseModel):
     approval_id: str
     brand_id: str | None
@@ -243,12 +252,15 @@ class ApprovalItem(ResponseModel):
     group: Literal["content", "draft", "working_step"] | None = None  # Mission 44, with the two below
     display_title: str | None = None
     about: ApprovalAbout | None = None
+    # Mission 45: why the caller cannot decide about an open approval (``approval_decision.why_not``); null: they may
+    why_not: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = "ROLE"
     synthetic: Literal[True] = True
 
 
 class ApprovalList(Page):
     items: list[ApprovalItem]
     counts: ApprovalCounts | None = None
+    deciding: Deciding
     synthetic: Literal[True] = True
 
 
@@ -395,7 +407,7 @@ class BrainRegistryResponse(ResponseModel):
 
 import re as _re  # noqa: E402
 
-_ECHO_TS = _re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?(?:\.(\d{1,6}))?Z$")
+_ECHO_TS = _re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$")
 
 
 def _canonical_echo_ts(value: Any, key: str = "") -> Any:
@@ -405,8 +417,10 @@ def _canonical_echo_ts(value: Any, key: str = "") -> Any:
         return {k: _canonical_echo_ts(v, k) for k, v in value.items()}
     if isinstance(value, list):
         return [_canonical_echo_ts(v, key) for v in value]
-    if isinstance(value, str) and key.endswith("_at"):
+    if isinstance(value, str) and key.endswith(("_at", "_until")):
         m = _ECHO_TS.match(value)
+        if m and m.group(4) != "Z":  # a stage of a production run writes its time with +00:00
+            return format_utc(datetime.fromisoformat(value))
         if m:
             return f"{m.group(1)}:{m.group(2) or '00'}.{(m.group(3) or '').ljust(3, '0')[:3]}Z"
     return value
@@ -1039,6 +1053,13 @@ class PromptVersionOut(ResponseModel):
     sections: dict[str, str]
 
 
+class PromptModelState(ResponseModel):
+    task: str
+    model_now: str | None = None  # None: no model is set up for the task
+    tested_with: list[str] = []
+    test_needed: bool = False  # the version is not used for this task until it was tested with the model of now
+
+
 class PromptReleaseOut(ResponseModel):
     execution_id: str
     status: str
@@ -1053,6 +1074,8 @@ class PromptReleaseOut(ResponseModel):
     reason: str | None = None
     created_at: str | None = None
     used_by_runs: int = 0  # Mission 45: runs of this brand whose output recorded this version
+    trial: Literal["running", "stopped", "proposed", "accepted", "declined"] | None = None  # used for a share of the pieces
+    models: list[PromptModelState] = []  # with which model each task of it was tested
 
 
 class PromptTargetOut(ResponseModel):
@@ -1062,6 +1085,7 @@ class PromptTargetOut(ResponseModel):
     role_name: str
     used_for: list[str]
     active_version_id: str | None = None  # None: the fixed rules alone
+    not_used_for: list[str] = []  # tasks whose model changed after the version was tested: the fixed rules answer alone
 
 
 class PromptTargetList(ResponseModel):

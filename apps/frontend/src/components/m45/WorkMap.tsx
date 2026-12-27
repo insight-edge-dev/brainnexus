@@ -15,7 +15,7 @@ import { humanize, relativeTime } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
-import { LEVELS_WORD, LEVEL_WORD, STATE_TONE, STATE_WORD, decisionHref, localText, placeAt, placeFrom, placeQuery, workApi, type Place, type WorkState } from "../../lib/work-client";
+import { LEVELS_WORD, LEVEL_WORD, STATE_TONE, STATE_WORD, decisionHref, localText, placeAt, placeFrom, placeOf, placeQuery, workApi, type Place, type WorkState } from "../../lib/work-client";
 import { SectionGate } from "../m41/common";
 import { useShellStatus } from "../shell/ShellStatus";
 import { incidentHref } from "./IncidentsView";
@@ -45,7 +45,8 @@ export function WorkMap({ mode }: { mode: ApiMode }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/platform";
   const text = query?.toString() ?? "";
-  const place = useMemo(() => placeFrom(new URLSearchParams(text)), [text]);
+  const admin = useShellStatus().portal.data?.platform_role === "platform_admin";
+  const place = useMemo(() => placeOf(placeFrom(new URLSearchParams(text)), admin), [text, admin]);
   const load = useCallback(() => workApi.map(place), [place]);
   const map = useSandbox<WorkMapOut>(mode, load);
   usePoll(map.poll, 20_000, mode === "connected-sandbox");

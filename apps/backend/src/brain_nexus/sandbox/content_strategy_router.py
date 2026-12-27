@@ -142,7 +142,16 @@ class StrategyRows(_Out):
     items: list[StrategyRow]
 
 
+class ReleaseNumber(_Out):
+    part: Literal["server", "manifest", "specification", "open_work"]
+    release: str | None
+    text: str
+
+
 class ReleaseState(_Out):
+    release: str
+    one_number: bool | None
+    numbers: list[ReleaseNumber]
     state: Literal["NO_MANIFEST", "UNSIGNED", "VALID", "INVALID", "CHANGED", "UNKNOWN_KEY", "REVOKED_KEY"]
     text: str
     manifest: dict[str, Any] | None

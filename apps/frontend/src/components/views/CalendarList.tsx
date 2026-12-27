@@ -9,6 +9,7 @@ import { MediaBadge } from "../m44/MediaBadge";
 import { ProgressBadge } from "../m44/ProgressBadge";
 import { Icon } from "../ui/Icon";
 import { StatusBadge } from "../ui/primitives";
+import { SeasonMark, type Seasons } from "../m45/Season";
 
 export type Placed = { entry: CalendarEntryOut; day: string; time: string };
 
@@ -23,7 +24,7 @@ export function EntryWarnings({ e }: { e: CalendarEntryOut }) {
   );
 }
 
-export function CalendarList({ rows, zone, config, labels, selected, onSelect }: { rows: Placed[]; zone: Zone; config: ChannelConfigItem[]; labels: Record<string, string>; selected: string | null; onSelect: (id: string) => void }) {
+export function CalendarList({ rows, zone, config, labels, selected, onSelect, seasons }: { rows: Placed[]; zone: Zone; config: ChannelConfigItem[]; labels: Record<string, string>; selected: string | null; onSelect: (id: string) => void; seasons?: Seasons }) {
   const days = [...new Set(rows.map((r) => r.day))].sort();
   const channel = (id: string) => config.find((c) => c.channel_id === id)?.label ?? id;
   return (
@@ -52,6 +53,7 @@ export function CalendarList({ rows, zone, config, labels, selected, onSelect }:
                     {e.media_status ? <MediaBadge of={e} /> : null}
                     <ProgressBadge p={e.publication_progress} />
                     <EntryWarnings e={e} />
+                    {seasons ? <SeasonMark seasons={seasons} subject={e.topic} day={e.planned_date} /> : null}
                   </span>
                 </li>
               ))}

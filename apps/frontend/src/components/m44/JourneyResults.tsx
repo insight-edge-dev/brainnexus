@@ -15,6 +15,9 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { useActorRoles } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { platformLabel } from "../../lib/format";
+import { ChannelGrowth } from "../m45/ChannelGrowth";
+import { ChannelFound } from "../m45/ChannelFound";
+import { NextSteps } from "../m45/NextSteps";
 
 const KIND = { click: "Click", qualified: "Qualified visit", conversion: "Result", reversal: "Result taken back" } as const;
 /** The choice "nobody knows which piece": never the name of a journey. */
@@ -29,6 +32,7 @@ export function JourneyResults({ brandId }: { brandId: string }) {
   const roles = useActorRoles("connected-sandbox");
   const r = state.data;
   return (
+    <>
     <section className="card" data-testid="journey-results" aria-labelledby="journey-results-h">
       <div className="card-head">
         <div>
@@ -51,6 +55,8 @@ export function JourneyResults({ brandId }: { brandId: string }) {
         {r && roles && !roles.includes("client_viewer") ? <Suggestions key={JSON.stringify(r.totals)} brandId={brandId} /> : null}
       </div>
     </section>
+    {roles && !roles.includes("client_viewer") ? <><ChannelGrowth brandId={brandId} /><NextSteps brandId={brandId} /><ChannelFound brandId={brandId} /></> : null}
+    </>
   );
 }
 

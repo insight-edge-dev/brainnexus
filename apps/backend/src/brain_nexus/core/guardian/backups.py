@@ -55,7 +55,7 @@ def read(now: datetime | None = None, env: dict[str, str] | None = None) -> dict
     """The newest verified backup and the newest restore check, wherever they were recorded."""
     at, e = now or datetime.now(timezone.utc), os.environ if env is None else env
     out: dict[str, Any] = {"backup_at": None, "backup_where": None, "backup_whole": None, "failed_at": None, "restore_at": None,
-                           "restore_ok": None, "restore_seconds": None, "restore_problems": [], "readable": False}
+                           "restore_ok": None, "restore_compared": None, "restore_seconds": None, "restore_problems": [], "readable": False}
     if (path := e.get(DIR_ENV)):
         base = Path(path)
         try:
@@ -79,6 +79,7 @@ def read(now: datetime | None = None, env: dict[str, str] | None = None) -> dict
             r = None
         if isinstance(r, dict):
             out.update(restore_at=_at(checks[-1].stem), restore_ok=r.get("verified") is True, restore_seconds=r.get("seconds"),
+                       restore_compared=r["compared"].get("rows") if isinstance(r.get("compared"), dict) else None,
                        restore_problems=[str(x)[:300] for x in r.get("problems") or []][:10])
     m = _metrics(e.get(METRICS_ENV))
     if (v := m.get("brain_nexus_backup_last_success_timestamp_seconds")) is not None:
@@ -91,6 +92,7 @@ def read(now: datetime | None = None, env: dict[str, str] | None = None) -> dict
         t = datetime.fromtimestamp(v, tz=timezone.utc)
         if out["restore_at"] is None or t >= out["restore_at"]:
             out.update(restore_at=t, restore_ok=True, restore_problems=[],
+                       restore_compared=None if (n := m.get("brain_nexus_restore_drill_compared_rows")) is None else int(n),
                        restore_seconds=m.get("brain_nexus_restore_drill_duration_seconds"))
     return out
 
@@ -118,7 +120,11 @@ def judge(b: dict[str, Any], now: datetime) -> dict[str, dict[str, Any]]:
     elif age(b["restore_at"]) > RESTORE_MAX.total_seconds():
         restore = (age(b["restore_at"]) / 86400, "warning", "The last restore check is older than 8 days.")
     else:
-        restore = (age(b["restore_at"]) / 86400, "ok", "A backup was restored; its tables, walls between clients and audit trail were checked.")
+        rows = b.get("restore_compared")
+        restore = (age(b["restore_at"]) / 86400, "ok",
+                   "A backup was restored; its tables, walls between clients and audit trail were checked. " + (
+                       f"All {rows:,} rows are what the database held when the backup was made." if isinstance(rows, int) else
+                       "Its rows were not compared with the database: this backup holds no count of them."))
     sec = b["restore_seconds"] if isinstance(b["restore_seconds"], (int, float)) and b["restore_ok"] else None
     long = sec is not None and sec > RESTORE_TIME_MAX.total_seconds()
     took = (None if sec is None else sec / 60, "unknown" if sec is None else "warning" if long else "ok",

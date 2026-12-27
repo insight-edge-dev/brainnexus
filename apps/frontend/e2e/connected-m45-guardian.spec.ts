@@ -6,6 +6,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
 import { CTX_ADMIN, CTX_EDITOR, err, installM37, m37Gets, posts, type Handler } from "./fixtures/m37-backend";
+import { CATALOGUE } from "./fixtures/studio";
 
 const T = "2026-12-26T09:00:00.000Z";
 const now = () => new Date(Date.now() - 60_000).toISOString();
@@ -47,6 +48,7 @@ const GETS: Record<string, unknown> = {
   "guardian/endings": { items: [ENDED], waiting: [WAITS], sweep: { ...PASS(), at: null, running: false } },
   "guardian/queue": { items: [QUEUED], running: 0, waiting: 1, limits: { places: 4, kept_for_urgent: 1 } },
   "guardian/backups": { backup_at: null, backup_where: null, failed_at: null, restore_at: null, restore_problems: [], answers: { backup_age: answer("unknown", null, "No backup found."), restore_check: answer("unknown", null, "Never checked."), restore_time: answer("unknown", null, "Not measured."), backup_away: answer("unknown", null, "Not known.") } },
+  "studio/catalogue": CATALOGUE,
   "guardian/receivers": { delivery_enabled: false, items: [RECEIVER] },
 };
 const open = async (page: Page, path: string, ctx: unknown = CTX_ADMIN, over: Record<string, unknown> = {}, handler?: Handler) => {
@@ -173,6 +175,33 @@ test("balances: unknown is never good, and a stated balance needs an amount, a n
   await page.getByTestId("balance-dialog-submit").click();
   await expect(page.getByTestId("balance-done")).toContainText("Recorded for OpenAI");
   expect(posts(log.calls, "guardian/balances")[0].body).toMatchObject({ provider_id: "openai", amount: 12_500_000, person_name: "Fixture Owner", proof: "Page of the account" });
+});
+
+test("a balance is read from the provider by a person: refused with its reason while reading is off, then stored with its time", async ({ page }) => {
+  await open(page, "/platform/guardian/providers", CTX_ADMIN);
+  await expect(page.getByTestId("read-balance-last")).toHaveText("ElevenLabs: not read yet.");
+  await expect(page.getByTestId("read-balance")).toBeDisabled();
+  await expect(page.getByTestId("read-balance-why")).toContainText("switched off");
+  await expect(page.getByTestId("read-balance-why").getByRole("link")).toHaveAttribute("href", "/avatar-studio/lists");
+
+  const on = { ...CATALOGUE, switch: { ...CATALOGUE.switch, on: true } };
+  let asked = 0;
+  const read = { ...on, credits: { allowed: 131_000, used: 2_500, held: 500, spent_since: 0, left: 128_000, read_at: T } };
+  const log = await open(page, "/platform/guardian/providers", CTX_ADMIN, {}, (c) => {
+    if (c.path === "studio/catalogue") return { body: asked > 1 ? read : on };
+    if (c.path !== "studio/catalogue/credits" || c.method !== "POST") return undefined;
+    asked += 1;
+    return asked === 1 ? err(502, "BALANCE_NOT_READ", "The balance was not read: the provider did not answer. What was read before stays.") : { body: read };
+  });
+  await page.getByTestId("read-balance").click();
+  await expect(page.getByTestId("read-balance-error")).toContainText("What was read before stays.");
+  await expect(page.getByTestId("read-balance-last")).toHaveText("ElevenLabs: not read yet.");
+  await page.getByTestId("read-balance").click();
+  await expect(page.getByTestId("read-balance-done")).toContainText("read and stored");
+  await expect(page.getByTestId("read-balance-last")).toContainText("128,000 credits left of 131,000 credits");
+  expect(posts(log.calls, "studio/catalogue/credits")).toHaveLength(2);
+  await page.reload();
+  await expect(page.getByTestId("read-balance-last")).toContainText("128,000 credits left");
 });
 
 test("links: with checks switched off nothing counts as checked and the button says why", async ({ page }) => {

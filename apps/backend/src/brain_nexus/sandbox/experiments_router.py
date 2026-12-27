@@ -48,6 +48,13 @@ class ExperimentResult(BaseModel):
     may_be_put_forward: bool
 
 
+class ActionTest(BaseModel):
+    """Only for two calls to action compared by results: the same figures with the people who left."""
+    state: Literal["COLLECTING", "NO_DIFFERENCE", "PEOPLE_LEAVE", "LEAVING_NOT_MEASURED", "PRACTICE_ONLY", "PROVEN", "NOT_THIS_TEST", "NOT_CHECKED"]
+    text: str
+    may_be_put_forward: bool
+
+
 class ExperimentEvent(BaseModel):
     kind: Literal["approved", "stopped", "promoted"]
     note: str
@@ -76,6 +83,7 @@ class Experiment(BaseModel):
     next_version: Arm | None = None
     pieces: list[ExperimentPiece]
     result: ExperimentResult
+    action_test: ActionTest | None = None
     events: list[ExperimentEvent]
     proposal_id: str | None = None
 
@@ -140,7 +148,7 @@ def build_experiments_router(svc: Any) -> APIRouter:
     from brain_nexus.memory.learning_center import LearningCenter
 
     r = APIRouter(prefix="/sandbox/v1/learning/experiments", tags=["learning"], responses=STANDARD_ERRORS)
-    x = Experiments(LearningCenter(svc.db, svc.settings))
+    x = Experiments(LearningCenter(svc.db, svc.settings), brain=svc.brain)
 
     def call(fn: Any, authorization: str | None, *a: Any, **kw: Any) -> Any:
         try:

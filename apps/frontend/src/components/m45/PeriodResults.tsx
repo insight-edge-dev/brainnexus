@@ -11,6 +11,7 @@ import { addDays } from "../../lib/calendar-days";
 import { contentApi, type ContentStatus } from "../../lib/content-client";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
+import { useClientRead } from "../ClientReadGate";
 import { SectionGate } from "../m41/common";
 import { KpiCard } from "../ui/primitives";
 
@@ -48,10 +49,13 @@ export function PeriodResults({ mode }: { mode: ApiMode }) {
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
   const [days, setDays] = useState<Period>(7);
   const { from, to, before } = periodDays(today, days);
-  const load = useCallback(
-    () => Promise.all([contentApi.list({ created_from: from, created_to: to, limit: 1 }), contentApi.list({ created_from: before, created_to: from, limit: 1 })]),
-    [from, to, before],
-  );
+  // a Super Admin who looks at one client gets the figures of this client and brand, not those of everybody
+  const read = useClientRead();
+  const tenant = read?.tenant_id, brand = read?.brand_id;
+  const load = useCallback(() => {
+    const whose = { tenant_id: tenant, brand_id: brand, limit: 1 };
+    return Promise.all([contentApi.list({ ...whose, created_from: from, created_to: to }), contentApi.list({ ...whose, created_from: before, created_to: from })]);
+  }, [from, to, before, tenant, brand]);
   const r = useSandbox(mode, load);
   if (mode !== "connected-sandbox") return null;
   return (
