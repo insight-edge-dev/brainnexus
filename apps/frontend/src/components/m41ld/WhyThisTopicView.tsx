@@ -10,6 +10,7 @@
  * source, never their text (another client may be the origin); brand memory titles are withheld from client viewers.
  * The panel is exported for reuse in an execution detail page.
  */
+import { useSearchParams } from "next/navigation";
 import { useCallback, useId, useState } from "react";
 import type { ExecutionPage, WhyClientVoiceOut, WhyInfluenceOut, WhyThisTopic } from "../../contracts/generated";
 import { UUID_RE, clientKnowledgeApi, countOf, groupReferences, joinUses, knowledgeFreshnessText, knowledgeFreshnessTone, levelTitle, referenceTitle, usageText } from "../../lib/category-intel";
@@ -40,9 +41,9 @@ function Header() {
 const RUNS = { kind: "", state: "", workflow: "", role_id: "", since: "", until: "", q: "", include_children: true, cursor: null };
 const NONE: ExecutionPage = { counts: [], items: [], next_cursor: null };
 
-function initialExecution(): string {
-  if (typeof window === "undefined") return "";
-  const v = new URLSearchParams(window.location.search).get("execution_id") ?? "";
+/** The piece that the address names. From the router: after a click on a link the window still shows the old address. */
+function useNamedExecution(): string {
+  const v = useSearchParams()?.get("execution_id") ?? "";
   return UUID_RE.test(v) ? v : "";
 }
 
@@ -59,7 +60,9 @@ export function WhyThisTopicView({ mode }: { mode: ApiMode }) {
 
 function Connected({ mode }: { mode: ApiMode }) {
   const scope = useWorkspaceScope(mode);
-  const [chosen, setChosen] = useState<string>(initialExecution);
+  const asked = useNamedExecution();
+  const [picked, setChosen] = useState<string | null>(null);
+  const chosen = picked ?? asked;
   const [typed, setTyped] = useState("");
   const id = useId();
   const brand = scope.brandId;

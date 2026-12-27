@@ -112,6 +112,38 @@ test("whole points make a Short; accepting it leads to one content request", asy
   expect(posts(log.calls, `${D}/fx-derived-2/decision`)[0].body).toEqual({ revision: 1, accept: true, note: "Good and short." });
 });
 
+test("a Short is cut out of this film, watched, accepted by another person and then used as an upright version", async ({ page }) => {
+  const cut = {
+    checks: [{ key: "frame", ok: true, text: "The picture is upright." }, { key: "captions", ok: true, text: "The captions stand in the free area." }],
+    files: { video: H, srt: "b".repeat(64), vtt: "c".repeat(64), poster: "d".repeat(64) }, film_sha256: "e".repeat(64), synthetic: true, windows: [{ key: "point_1", start_ms: 3000, end_ms: 23000 }],
+  };
+  const made = (o: Partial<DerivedVersion> = {}) => short({ revision: 2, body: { ...short().body, seconds: 21, cut }, ...o });
+  let now = derived({ shorts: [short()] });
+  const log = await open(page, /Languages/, {}, (c) => {
+    if (c.path === D && c.method === "GET") return { body: now };
+    if (c.path === `${D}/fx-derived-2/cut`) return { body: (now = derived({ shorts: [made({ decide_blocked: "Another person decides about it." })] })) };
+    if (c.path === `content/items/${CID}/native` && c.method === "POST") return { status: 409, body: { error_code: "NATIVE_NOT_POSSIBLE", message: "The film changed.", request_id: "fx" } };
+  });
+  await expect(page.getByTestId("short-film")).toHaveCount(0);
+  await page.getByTestId("short-cut").click();
+  const film = page.getByTestId("short-film");
+  await expect(film.locator("video")).toHaveAttribute("src", new RegExp(H));
+  await expect(film).toContainText("TEST FIXTURE");
+  await expect(page.getByTestId("short-checks").getByRole("listitem")).toHaveText(["Checked: The picture is upright.", "Checked: The captions stand in the free area."]);
+  await expect(page.getByTestId("short-length")).toContainText("21 seconds long");
+  await expect(page.getByTestId("short-accept")).toBeDisabled(); // whoever cut it does not accept it
+  await expect(page.getByTestId("short-native")).toHaveCount(0);
+  await expect(page.getByTestId("short-cut")).toHaveCount(0);
+  expect(posts(log.calls, `${D}/fx-derived-2/cut`)[0].body).toEqual({ revision: 1 });
+  await usable(page, "a piece, a cut Short");
+  now = derived({ shorts: [made({ state: "accepted" })] });
+  await page.reload();
+  await page.getByRole("tab", { name: /Languages/ }).click();
+  await page.getByTestId("short-native").click();
+  await expect(page.getByText("The film changed.")).toBeVisible(); // a refusal is no success
+  expect(posts(log.calls, `content/items/${CID}/native`)[0].body).toEqual({ platform: "youtube", format: "short", language: null });
+});
+
 test("only the receipt of exactly the approved version counts as published", async ({ page }) => {
   await open(page, /Passport/, {});
   await expect(page.getByTestId("passport-checks")).toBeVisible();
