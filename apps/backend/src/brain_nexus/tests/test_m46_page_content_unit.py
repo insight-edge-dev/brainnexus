@@ -9,6 +9,7 @@ import pytest
 
 from brain_nexus.core.guardian import destinations as DE
 from brain_nexus.core.guardian import page_content as PC
+from brain_nexus.core.guardian import page_look as PL
 from brain_nexus.publishing.registries.store import RegistryError, validate
 from brain_nexus.tests.test_m45_guardian_unit import Page, public
 
@@ -39,6 +40,11 @@ def holds(body: bytes, *more: dict, own=frozenset(), notice: str | None = NOTICE
     return PC.judge(URL, got(body, notice=notice, age_h=age_h, sent_on=sent_on), known(*more, notice=notice, **kw), NOW, own)
 
 
+def looked(seen: dict, decision: str | None = "APPROVED", **kw) -> dict:
+    v = {"looked_on": "2026-12-28", "page_sha256": seen["look"], "device": "A made up phone", "notice": "seen", "touch": "easy", "form": "no_form", "thanks": "no_form", **kw}
+    return {"entry_id": "e1", "value": v, "decision": decision, "author_id": "one", "reviewer_id": "two" if decision else None}
+
+
 # ---- the notice ------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("notice", [
     f"<p>{NOTICE}</p>", f"<footer><small>{NOTICE.upper()}</small></footer>", "<p>This page <b>belongs</b> to a\n   made&nbsp;up shop.<br>It earns from links.</p>",
@@ -65,7 +71,7 @@ def test_a_title_is_no_notice_and_a_page_without_a_closed_head_is_read():
 def test_without_a_registered_notice_nothing_is_fine():
     assert holds(page(), notice=None) == [PC.NOTICE_UNKNOWN]
     assert PC.judge(URL, None, {}, NOW) == [PC.NOTICE_UNKNOWN, PC.NOT_READ]
-    assert set(PC.SENTENCE) == {PC.NOTICE_UNKNOWN, PC.NOT_READ, PC.NOTICE_MISSING, PC.FORM, PC.PRESET, PC.SENDS_ON, PC.BUTTON, PC.PHONES}
+    assert set(PC.SENTENCE) == {PC.NOTICE_UNKNOWN, PC.NOT_READ, PC.NOTICE_MISSING, PC.NOTICE_UNSURE, PC.FORM, PC.PRESET, PC.SENDS_ON, PC.BUTTON, PC.PHONES, PL.MISSING, PL.OLD, PL.PROBLEM}
 
 
 def test_an_old_reading_and_one_for_other_words_count_as_none():
@@ -152,9 +158,43 @@ def test_a_page_not_laid_out_for_phones_waits():
 
 def test_what_the_reading_cannot_see_is_unknown():
     body = page('<iframe src="https://video.test/1"></iframe><button onclick="go()">Go</button><script>1</script><form><input type="checkbox" checked name="x"></form>')
-    v = PC.view(URL, got(body), known(), NOW)
+    v = PC.view(URL, got(body), known(), NOW, look=looked(got(body)))
     assert v["state"] == "open" and v["holds"] == [] and len(v["unknown"]) == 4 and "video.test" in " ".join(v["unknown"])
-    assert PC.view(URL, got(page()), known(), NOW)["state"] == "ok"
+    assert PC.view(URL, got(page()), known(), NOW, look=looked(got(page())))["state"] == "ok"
+
+
+# ---- the look of a person --------------------------------------------------------------------------------------------------
+def test_a_look_counts_for_this_very_page_after_another_person_approved_it():
+    seen, own = got(page()), frozenset()
+    ask = lambda look, now=seen: PC.every_hold(URL, now, known(), NOW, own, look)  # noqa: E731
+    assert ask(None) == ask(looked(seen, None)) == ask(looked(seen, "REJECTED")) == [PL.MISSING]
+    assert ask(looked(seen)) == []
+    for bad in ({"notice": "not_seen"}, {"touch": "too_small"}, {"form": "accepts_wrong_input", "thanks": "appears"}, {"form": "refuses_wrong_input", "thanks": "does_not_appear"}):
+        assert ask(looked(seen, **bad)) == [PL.PROBLEM]
+    for other in (page("<p>One word more</p>"), page('<a class="btn" href="/x">Go</a>'), page("<form><input name=q></form>"), page(head=PHONE + "<style>p{padding:9px}</style>"), page('<div class="a"></div>')):
+        assert ask(looked(seen), got(other)) == [PL.OLD]
+    assert ask(looked(seen), got(page("<!-- made at 12:01 --><script></script>")))[-1:] != [PL.OLD]  # what no visitor sees changes nothing
+    assert PC.every_hold("https://www.youtube.com/@made-up", None, {}, NOW, own, None) == []
+
+
+def test_a_look_answers_what_the_reading_could_not_decide_and_never_more():
+    unsure = got(page(head=PHONE + "<style>p{font-size:6px}</style>"))
+    ask = lambda seen, look: PC.every_hold(URL, seen, known(), NOW, frozenset(), look)  # noqa: E731
+    assert ask(unsure, None) == [PC.NOTICE_UNSURE, PL.MISSING] and ask(unsure, looked(unsure)) == []
+    assert ask(unsure, looked(unsure, notice="not_seen")) == [PC.NOTICE_UNSURE, PL.PROBLEM]
+    hidden = got(page(head=PHONE + "<style>p{display:none}</style>"))
+    assert ask(hidden, looked(hidden)) == [PC.NOTICE_MISSING]  # it is hidden for certain: no answer of a person changes that
+    pay = got(page("<form><button>Pay now</button></form>"))
+    assert ask(pay, looked(pay)) == [PC.FORM]
+
+
+@pytest.mark.parametrize("bad", [{"looked_on": "2020-01-01"}, {"looked_on": "soon"}, {"page_sha256": "x"}, {"device": "x"}, {"touch": "fine"}, {"form": "no_form", "thanks": "appears"},
+                                 {"form": "refuses_wrong_input"}, {"notice": None}, {"other": 1}])
+def test_what_a_look_says(bad):
+    good = {"looked_on": datetime.now(timezone.utc).date().isoformat(), "page_sha256": "a" * 64, "device": "A made up phone", "notice": "seen", "touch": "easy", "form": "no_form", "thanks": "no_form"}
+    assert validate("page_look", URL, "RECORD", good) == good
+    with pytest.raises(RegistryError):
+        validate("page_look", URL, "RECORD", {**good, **bad})
 
 
 def test_a_page_of_a_platform_is_not_asked_and_a_similar_name_is():

@@ -83,8 +83,7 @@ REQUIRED_WHEN_DEPLOYED = ("BN_PG_HOST", "BN_PG_PORT", "BN_DB_NAME", "BN_DB_OWNER
 
 
 # FM-7: third-party tracing exporters (LangSmith / LangChain). Enabling one would send prompts and state to an
-# external service (an unauthorized external request) and routes payloads through the vulnerable orjson
-# (PYSEC-2026-4403..4406, no fixed release). Refused in EVERY environment; names only in the error.
+# external service (an unauthorized external request). Refused in EVERY environment; names only in the error.
 TRACING_FLAGS = ("LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING")
 TRACING_CREDENTIALS = ("LANGSMITH_API_KEY", "LANGCHAIN_API_KEY")
 

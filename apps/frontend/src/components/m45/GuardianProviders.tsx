@@ -11,6 +11,7 @@ import { studioApi } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
+import { ConnectorRecordsCard } from "../m46/ConnectorRecords";
 import { EmptyState, Notice } from "../ui/primitives";
 import { Card, GuardianFrame, StateBadge } from "./GuardianFrame";
 
@@ -59,6 +60,7 @@ export function ProviderHealthView({ mode }: { mode: ApiMode }) {
       <ReadBalance mode={mode} onRead={r.retry} />
       {r.state.data ? <Plans rows={r.state.data.plans} onChange={r.refresh} /> : null}
       {r.state.data ? <Models rows={r.state.data.models} /> : null}
+      <ConnectorRecordsCard mode={mode} />
       <OpenOrders mode={mode} />
       <Errors mode={mode} />
       {stating ? <BalanceForm key={stating.provider_id} x={stating} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setStating(null))} onSend={(amount, name, at, proof) => void act.run(async () => { await guardianApi.balance({ provider_id: stating.provider_id, unit: stating.unit, amount, as_of: at, person_name: name, proof }); setStating(null); r.refresh(); return `Recorded for ${pname(stating.provider_id)}.`; })} /> : null}
@@ -298,7 +300,7 @@ export function BackupsView({ mode }: { mode: ApiMode }) {
   return (
     <GuardianFrame mode={mode} section="backups" title="Backups" subtitle="Read from the records of the backup and restore scripts. A backup counts once a restore of it was checked.">
       <SectionGate state={b.state} retry={b.retry} what="The backups" testId="backups-state">
-        {(d) => (
+        {(d) => (<>
           <Card id="backups" title="State of the backups">
             <ul className="list">
               {Q.map(([k, label, unit]) => { const a = d.answers[k]; return a ? (
@@ -311,9 +313,46 @@ export function BackupsView({ mode }: { mode: ApiMode }) {
             {d.restore_problems.length ? <Notice tone="bad">{d.restore_problems.join(" · ")}</Notice> : null}
             <details className="small"><summary>How to make a backup and check it</summary><pre style={{ whiteSpace: "pre-wrap", margin: "6px 0 0" }}>./dev.sh sandbox backup{"\n"}./dev.sh sandbox restore-check</pre><p>The check restores the newest backup into a database of its own, checks its tables, walls between clients and audit trail, and removes that database again.</p></details>
           </Card>
-        )}
+          <CopiesAway a={d.away} />
+        </>)}
       </SectionGate>
     </GuardianFrame>
+  );
+}
+
+const sizeText = (n: number) => (n >= 1e8 ? `${(n / 1e9).toFixed(2)} GB` : `${(n / 1e6).toFixed(1)} MB`);
+
+/** Encrypted copies that survive the loss of this computer. What is decided is typed by a person in a terminal, never here. */
+function CopiesAway({ a }: { a: BackupHealth["away"] }) {
+  const { key, destination: to } = a;
+  const missing = [key ? null : "a public key", to ? null : "an approved destination", to && !a.sending ? "the switch for sending" : null].filter(Boolean);
+  return (
+    <Card id="copies-away" title="Encrypted copies away from this computer">
+      {a.problem ? <Notice tone="bad">{a.problem}</Notice> : null}
+      <p data-testid="copies-missing">{missing.length ? `Still missing: ${missing.join(", ")}. Until then nothing is sent.` : "Everything is decided. A copy is sent when a person or a timer starts it."}</p>
+      <dl className="kv">
+        <dt>Public key</dt><dd>{key ? `${key.keys.map((k) => `${k.slice(0, 12)}…`).join(", ")}, recorded by ${key.recorded_by}, ${formatUtc(key.recorded_at)}` : "none"}</dd>
+        <dt>Destination</dt><dd style={{ overflowWrap: "anywhere" }}>{to ? `${to.kind === "disk" ? "Disk" : "Store"} ${to.address} (${to.region}), approved by ${to.approved_by}, ${formatUtc(to.approved_at)}` : "none"}</dd>
+        <dt>Kept</dt><dd>{to ? `${to.keep_days} days. Nothing is deleted by the application.` : "not decided"}</dd>
+      </dl>
+      {a.copies.length ? (
+        <ul className="list">
+          {a.copies.map((c) => (
+            <li key={c.name} className="list-row" data-testid="backup-copy" data-copy={c.name}>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <div className="list-title">{c.name} · {sizeText(c.bytes)}</div>
+                <div className="list-sub" style={{ whiteSpace: "normal" }}>
+                  {c.sent_at ? `Sent ${formatUtc(c.sent_at)}, keep until ${c.keep_until ? formatUtc(c.keep_until) : "not known"}. ${c.found ? "Found unchanged" : "Not found, or changed,"} ${c.looked_at ? formatUtc(c.looked_at) : ""}.` : "Encrypted on this computer, not sent."}{" "}
+                  {c.returned_at ? `${c.returned_ok ? "Opened and compared" : "Opened, and it did not fit,"} ${formatUtc(c.returned_at)}.` : "Nobody has opened it again yet."}
+                </div>
+                <details className="small"><summary>What it holds</summary><ul>{c.holds.map((h) => <li key={h.file}>{h.file}, {sizeText(h.bytes)}</li>)}</ul><p style={{ overflowWrap: "anywhere" }}>SHA-256 {c.sha256}</p></details>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : <EmptyState icon="info" title="No encrypted copy yet" />}
+      <details className="small"><summary>How a copy is made</summary><pre style={{ whiteSpace: "pre-wrap", margin: "6px 0 0" }}>./dev.sh sandbox away status{"\n"}./dev.sh sandbox away make{"\n"}./dev.sh sandbox away send</pre><p>The key and the destination are decided by a person in a terminal. This computer knows only the public key and cannot open a copy again.</p></details>
+    </Card>
   );
 }
 

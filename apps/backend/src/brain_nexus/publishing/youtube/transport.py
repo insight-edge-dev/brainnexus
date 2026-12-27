@@ -23,7 +23,7 @@ import json
 import os
 import urllib.error
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import urlencode, urlsplit
@@ -128,6 +128,19 @@ def connect_allowed(flag: bool, environ: Mapping[str, str] | None = None) -> tup
     return True, "allowed"
 
 
+Record = Callable[[str, str], tuple[str, str] | None]  # ``core.connector_records.asker``: None = the approved record allows it
+
+
+def _record_says(record: Record | None, method: str, url: str) -> str | None:
+    """Why the approved record of the connector does not allow this request (Mission 46, T07). Giving access back is always possible."""
+    if url == "https://oauth2.googleapis.com/revoke":
+        return None
+    if record is None:
+        return "nobody said which approved record allows this connector"
+    no = record("youtube", "read" if method == "GET" or url == "https://oauth2.googleapis.com/token" else "send")
+    return no and no[1]
+
+
 CONNECT_GRANTS = frozenset({"authorization_code", "refresh_token"})
 
 
@@ -149,8 +162,8 @@ class ConnectOnlyTransport:
     name = "connect-only"
     synthetic = False
 
-    def __init__(self, flag: bool, environ: Mapping[str, str] | None = None, send: Any = exchange):
-        self._flag, self._environ, self._send = flag, environ, send
+    def __init__(self, flag: bool, environ: Mapping[str, str] | None = None, send: Any = exchange, record: Record | None = None):
+        self._flag, self._environ, self._send, self._record = flag, environ, send, record
 
     def request(self, method: str, url: str, *, headers: Mapping[str, str] | None = None,
                 params: Mapping[str, Any] | None = None, form: Mapping[str, str] | None = None,
@@ -162,6 +175,8 @@ class ConnectOnlyTransport:
             raise TransportDisabled(f"connecting a channel is disabled: {why}; nothing was sent")
         if not _connects(method, url, params or {}, form or {}, json_body is not None or body is not None):
             raise TransportDisabled("this server may only connect a channel; publishing and reading results are off; nothing was sent")
+        if (no := _record_says(self._record, method, url)) is not None:
+            raise TransportDisabled(f"connecting a channel is refused: {no}; nothing was sent")
         return self._send(method, url, headers=headers, params=params, form=form, timeout_s=timeout_s)
 
 
@@ -171,9 +186,10 @@ class RealGoogleTransport:
     name = "real"
     synthetic = False
 
-    def __init__(self, flag: bool, environ: Mapping[str, str] | None = None):
+    def __init__(self, flag: bool, environ: Mapping[str, str] | None = None, record: Record | None = None):
         self._flag = flag
         self._environ = environ
+        self._record = record
 
     def request(self, method: str, url: str, *, headers: Mapping[str, str] | None = None,
                 params: Mapping[str, Any] | None = None, form: Mapping[str, str] | None = None,
@@ -184,6 +200,8 @@ class RealGoogleTransport:
         u = urlsplit(url)
         if u.scheme != "https" or u.hostname not in ALLOWED_HOSTS or u.username or u.password:
             raise TransportDisabled("host is not an allowlisted Google API endpoint; nothing was sent")
+        if (no := _record_says(self._record, method, url)) is not None:
+            raise TransportDisabled(f"YouTube is refused: {no}; nothing was sent")
         return exchange(method, url, headers=headers, params=params, form=form, json_body=json_body, body=body,
                         timeout_s=timeout_s)  # pragma: no cover - never real under test
 

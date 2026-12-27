@@ -51,7 +51,8 @@ EVERY_S, LEASE_MINUTES = 30.0, 2
 NOT_PUBLIC = {"local", "localhost", "internal", "intranet", "lan", "home", "corp", "test", "invalid", "arpa", "onion"}
 _LOG = logging.getLogger("brain_nexus.client_messages")
 WORDS = {"TIMEOUT": "It did not answer in time.", "HTTP_STATUS": "It answered with an error.", "REDIRECT_REFUSED": "It sends on to another address; that is not followed.",
-         "DNS_FAILED": "The name was not found.", "DNS_EMPTY": "The name was not found.", "KILL_SWITCH": "The operator has stopped all messages.", "INTERNAL": "It was not sent because of a fault here; it is tried again."}
+         "DNS_FAILED": "The name was not found.", "DNS_EMPTY": "The name was not found.", "KILL_SWITCH": "The operator has stopped all messages.", "INTERNAL": "It was not sent because of a fault here; it is tried again.",
+         "RESTORED": "A backup was put back, so this message was not sent again. Read the list of pieces once."}
 
 
 def messages_on(env: Any = None) -> bool:
@@ -105,7 +106,8 @@ class ClientMessages:
 
     def __init__(self, db: Any, settings: Any, fetcher: Callable[[str], EgressFetcher] | None = None):
         self.db, self.settings, self.clients = db, settings, ClientStore(db, settings)
-        self.fetcher = fetcher or (lambda host: EgressFetcher({CONNECTOR: _policy(host)}, kill_switch=db_kill_switch(db)))
+        self.fetcher = fetcher or (lambda host: EgressFetcher({CONNECTOR: _policy(host)}, kill_switch=db_kill_switch(db),
+                                                                record=lambda _key, _act: None))  # a second person approved this very address
 
     # ---- what the pages show -----------------------------------------------------------------------------------------------------
     @staticmethod

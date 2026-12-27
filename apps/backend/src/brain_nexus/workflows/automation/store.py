@@ -37,7 +37,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.agents.central_brain.brand_voice import house_language
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import access_grants, audit, property_gate
+from brain_nexus.core import access_grants, audit, limit_refusals, property_gate
 from brain_nexus.core import owner_toggles as OT  # Mission 41 lane H (QA501-Q03-03)
 from brain_nexus.core import piece_control  # Mission 45
 from brain_nexus.core import takeover as TK
@@ -432,7 +432,7 @@ class AutomationStore:
         else:
             defn = body["definition"]
         self._account_scope(p, self._defn_accounts(defn))  # Mission 39 lane H
-        with self.db.scoped(tid, brand) as conn:
+        with limit_refusals.noted(self.db, self.settings, tid, brand, p.actor_id, "max_automations"), self.db.scoped(tid, brand) as conn:
             st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tid}).scalar()
             if st in ("suspended", "archived"):
                 raise ClientError(403, f"CLIENT_{st.upper()}", f"client is {st}")

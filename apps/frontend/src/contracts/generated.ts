@@ -999,8 +999,38 @@ export interface BackupAnswer {
   "value": number | null;
 }
 
+export interface BackupAway {
+  "copies": BackupCopy[];
+  "destination": CopyDestination | null;
+  "key": CopyKey | null;
+  "problem": string | null;
+  /** the switch BN_BACKUP_AWAY_SEND */
+  "sending": boolean;
+}
+
+export interface BackupCopy {
+  "bytes": number;
+  /** false: at the last look it was missing or changed */
+  "found": boolean | null;
+  "holds": CopyFile[];
+  /** a date for the person who keeps the destination; nothing is deleted by the application */
+  "keep_until": string | null;
+  "looked_at": string | null;
+  "made_at": string;
+  /** the time of the backup it holds */
+  "name": string;
+  /** when a copy was opened with the private key, restored and compared */
+  "returned_at": string | null;
+  "returned_ok": boolean | null;
+  "revision": string | null;
+  "sent_at": string | null;
+  "sent_to": number | null;
+  "sha256": string;
+}
+
 export interface BackupHealth {
   "answers": Record<string, BackupAnswer>;
+  "away": BackupAway;
   "backup_at": string | null;
   "backup_where": string | null;
   "failed_at": string | null;
@@ -3136,6 +3166,71 @@ export interface ConnectorCredentialOut {
   "tools"?: string[];
 }
 
+export interface ConnectorEntry {
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "decided_person": string | null;
+  "decided_reason": string | null;
+  /** null: it waits for the second person */
+  "decision": "APPROVED" | "REFUSED" | null;
+  "may": ("read" | "send")[];
+  "person_name": string;
+  "record_id": string;
+  "recorded_at": string;
+  "recorded_by": string;
+  "stopped_at": string | null;
+  "stopped_person": string | null;
+  "stopped_reason": string | null;
+  /** what the terms allow and forbid, in the words of the person who read them */
+  "terms": string;
+  "terms_read_on": string;
+  "terms_url": string;
+  /** the last day the connector may run */
+  "until": string;
+  /** which data, and for what */
+  "what": string;
+}
+
+export interface ConnectorRecordIn {
+  "may": ("read" | "send")[];
+  "person_name": string;
+  "terms": string;
+  "terms_read_on": string;
+  "terms_url": string;
+  "until": string;
+  "what": string;
+}
+
+export interface ConnectorReviewIn {
+  "approve": boolean;
+  "person_name": string;
+  "reason": string;
+  "record_id": string;
+}
+
+export interface ConnectorState {
+  "about": string;
+  "connector_id": string;
+  "counts": ConnectorEntry | null;
+  /** what its code can do at all; a record never allows more */
+  "does": ("read" | "send")[];
+  "history": ConnectorEntry[];
+  "label": string;
+  /** only approved and ends_soon let it run */
+  "state": "none" | "waiting" | "refused" | "approved" | "ends_soon" | "ended" | "stopped";
+  "waits": ConnectorEntry | null;
+  "you_may_decide": boolean;
+}
+
+export interface ConnectorStateList {
+  "items": ConnectorState[];
+}
+
+export interface ConnectorStopIn {
+  "person_name": string;
+  "reason": string;
+}
+
 export interface ConsentEntry {
   "allowed_uses": string[];
   "avatar_id": string;
@@ -4154,9 +4249,9 @@ export interface ConversionReport {
   "brand_id": string;
   "definitions": VisitDefinition[];
   "end": string;
+  /** the next four weeks, apart from every figure and never added; it does not depend on the period asked for */
+  "estimates": ResultEstimate[];
   "events": ConversionEventRow[];
-  "forecast": null;
-  "forecast_note": string;
   "journeys": ConversionJourney[];
   /** visits of the period that asked not to be measured; they are in no other figure */
   "opted_out": number;
@@ -4173,6 +4268,29 @@ export interface ConversionSource {
   "provider": string;
   "provider_account": string;
   "source": string;
+}
+
+export interface CopyDestination {
+  "address": string;
+  "approved_at": string;
+  "approved_by": string;
+  "keep_days": number;
+  "kind": "disk" | "s3";
+  "n": number;
+  "reason": string;
+  "region": string;
+}
+
+export interface CopyFile {
+  "bytes": number;
+  "file": string;
+}
+
+export interface CopyKey {
+  /** public keys; the private ones are never known here */
+  "keys": string[];
+  "recorded_at": string;
+  "recorded_by": string;
 }
 
 export interface CorrectionCloseIn {
@@ -5871,6 +5989,16 @@ export interface ErrorBody {
   "retryable"?: boolean;
 }
 
+export interface EstimateBefore {
+  "came": number;
+  "end": string;
+  "high": number;
+  "inside": boolean;
+  "low": number;
+  "start": string;
+  "value": number;
+}
+
 export interface EstimateClip {
   "bound_seconds": number;
   "chars": number;
@@ -6949,6 +7077,8 @@ export interface GrowthSeries {
   "platform": string;
   "points": GrowthPoint[];
   "practice": boolean;
+  /** the figure is about this country or region only; null: the whole channel */
+  "region": string | null;
   "stands": boolean;
   "unit": string;
 }
@@ -9361,6 +9491,10 @@ export interface LinkCheckIn {
 export interface LinkContent {
   "found": string[];
   "holds": LinkHold[];
+  /** null: not looked at by a person */
+  "look": LinkLook | null;
+  /** the digest of what a visitor sees: a look of a person counts as long as it stays the same */
+  "look_sha256": string | null;
   "notice": LinkNotice | null;
   "read_at": string | null;
   /** the digest of the page as it was read */
@@ -9372,6 +9506,20 @@ export interface LinkContent {
 export interface LinkHold {
   "code": string;
   "text": string;
+}
+
+export interface LinkLook {
+  "approved_by": string | null;
+  "device": string;
+  "entry_id": string;
+  "form": "refuses_wrong_input" | "accepts_wrong_input" | "no_form";
+  "looked_by": string;
+  "looked_on": string;
+  "notice": "seen" | "not_seen";
+  "remark": string | null;
+  "state": "in_order" | "problem" | "out_of_date" | "waiting" | "rejected";
+  "thanks": "appears" | "does_not_appear" | "no_form";
+  "touch": "easy" | "too_small";
 }
 
 export interface LinkNotice {
@@ -11710,6 +11858,8 @@ export interface PiecePerformanceItem {
   "synthetic": boolean;
   "title": string | null;
   "video_id": string;
+  /** null: no figure is weak, too few videos to say so, or a client account is reading */
+  "weak": WeakFigure | null;
 }
 
 export interface PiecePerformanceView {
@@ -15676,7 +15826,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin" | "platform_rules" | "playlist";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin" | "platform_rules" | "playlist" | "page_look";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;
@@ -16499,6 +16649,68 @@ export interface ResourceUse {
 
 export interface RestoreIn {
   "expected_latest_version": number;
+}
+
+export interface RestoredDecisionIn {
+  /** where the person looked and what was there */
+  "compared": string;
+  "decision": "release" | "done";
+  /** done, for a post: its number on the platform, which the platform confirms */
+  "platform_ref"?: string | null;
+}
+
+export interface RestoredItem {
+  "account_name": string | null;
+  /** how often it had been sent when the backup was made */
+  "attempts": number | null;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "compared": string | null;
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "file": string | null;
+  "handle": string | null;
+  "held_at": string;
+  "hold_id": string;
+  "kind": "publication" | "account" | "paid_run" | "orders";
+  /** the last post of this account, or the last order of this client, that the backup knows of */
+  "last_known_at": string | null;
+  "most_micro_usd": number | null;
+  "planned_for": string | null;
+  "platform": string | null;
+  "ref": string;
+  "started_at": string | null;
+  "started_by": string | null;
+  /** settled: the post was closed through its own work order */
+  "state": "waiting" | "released" | "done" | "settled";
+  "you_may_decide": boolean;
+}
+
+export interface RestoredList {
+  /** false: this database is a restored copy and post-restore has not run, so nothing goes out at all */
+  "checked": boolean;
+  "earlier": RestoredItem[];
+  /** more than these wait */
+  "more": boolean;
+  "waiting": RestoredItem[];
+}
+
+export interface ResultEstimate {
+  "assumption": string;
+  /** null: four weeks ago there was too little for an estimate */
+  "before": EstimateBefore | null;
+  "end": string;
+  "from_end": string;
+  "from_start": string;
+  "high": number | null;
+  "how": "reported" | "by_hand" | "practice";
+  "low": number | null;
+  /** counted results it is made from */
+  "results": number;
+  "start": string;
+  "state": "estimated" | "too_few" | "too_short";
+  "text": string;
+  "value": number | null;
 }
 
 export interface ResultFinding {
@@ -21082,6 +21294,37 @@ export interface WatchdogStateOut {
   "status": "OK" | "MISSING" | "STALE" | "INVALID";
   "synthetic"?: true;
   "truncated"?: boolean;
+}
+
+export interface WeakFigure {
+  "applied": false;
+  "file_sha256": string | null;
+  "median": number;
+  "metric": string;
+  "of": number;
+  "part": "opening" | "picture" | "title";
+  "part_label": string;
+  "status": "PROPOSED";
+  "test": WeakTest;
+  "test_text": string;
+  "text": string;
+  "value": number;
+  "version": number;
+  "version_sha256": string;
+  /** the title or the first sentence of this version; null: a picture, or not stored */
+  "words": string | null;
+}
+
+export interface WeakTest {
+  "account_id": string;
+  "brand_id": string;
+  "format": string;
+  "metric": string;
+  "pieces_per_version": number;
+  "question": string;
+  "variable": "opening" | "picture" | "title";
+  "version_a": string;
+  "window_days": number;
 }
 
 export interface Webhook {
