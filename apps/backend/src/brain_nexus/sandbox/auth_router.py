@@ -204,6 +204,13 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
         except AuthError as e:
             if on_denied is not None:  # batch 8 lane D: denied-login audit (reason + subject hash only)
                 on_denied(e)
+            brands = getattr(e, "own_brands", None)
+            if brands:  # Mission 45: which of their own brands; no session exists yet
+                names = memberships.brand_names(e.login_scope.tenant_id, brands) if hasattr(memberships, "brand_names") else {}
+                return JSONResponse(status_code=403, content={
+                    "error_code": e.code.value, "reason": "BRAND_REQUIRED",
+                    "message": "choose one of your brands of this client to sign in",
+                    "brands": [{"brand_id": b, "name": names.get(b) or b} for b in brands]})
             return _auth_error(e)
         sessions.revoke(bn_session)  # never reuse a pre-login session (fixation)
         m = res.membership
@@ -375,15 +382,31 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
     app.include_router(build_auth_admin_router(sandbox, rt, rt.admin))
     # ---- end Batch 8 lane D ----
 
+    from starlette.concurrency import run_in_threadpool
+
+    from brain_nexus.core import access_refusals as AX
+    from brain_nexus.core.rate_limit import internal_call
+
+    refusals = AX.Refusals(sandbox.db, sandbox.settings)
+
     @app.middleware("http")
     async def _bn_session_cookie(request: Request, call_next):
         tok = _REQUEST_AUTH.set(_RequestAuth(cookie=request.cookies.get(SESSION_COOKIE),
                                              method=request.method.upper(), origin=request.headers.get("origin")))
         # Mission 45: the brand this request names; ``SandboxService.principal`` compares it with the person's access
         asked = ASKED.set(asked_of(request.method, request.url.path, request.query_params, request.headers))
+        asker = AX.Asker()
+        who = AX.ASKER.set(asker)
         try:
-            return await call_next(request)
+            response = await call_next(request)
+            code = getattr(request.state, "refusal", None)
+            if response.status_code == 403 and code and asker.person is not None and not internal_call(request.scope):
+                route = getattr(request.scope.get("route"), "path", None) or "unmatched"  # the pattern: no ids, no content
+                await run_in_threadpool(refusals.record, asker.person, code, f"{request.method} {route}",
+                                        AX.named_client(request.url.path, request.query_params))
+            return response
         finally:
+            AX.ASKER.reset(who)
             ASKED.reset(asked)
             _REQUEST_AUTH.reset(tok)
 

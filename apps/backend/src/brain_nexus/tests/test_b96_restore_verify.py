@@ -66,7 +66,7 @@ def dump_dir(admin_engine, settings, tmp_path):
                                        event_type="b96.restore_drill",
                                        task_id=f"b96-{i}", correlation_id=str(uuid.uuid4()),
                                        idempotency_key=f"b96-{tenant}-{i}", payload_ref="b96:drill")
-            audit.append(c, key, key_id, env, {"i": i})
+            audit.append(c, key, key_id, env, {"i": i, "note": "₹ 500 – हिन्दी"})
     name = _harness_container(settings)
     d = tmp_path / "backup"
     d.mkdir()
@@ -77,6 +77,14 @@ def dump_dir(admin_engine, settings, tmp_path):
     (d / "SHA256SUMS").write_text(f"{hashlib.sha256(dump.read_bytes()).hexdigest()}  ./{dump.name}\n",
                                   encoding="utf-8")
     return d, tenant
+
+
+def test_what_the_database_says_is_read_as_utf8_on_every_computer(monkeypatch):
+    rv, seen = _load(), []
+    monkeypatch.setattr(rv.subprocess, "run", lambda *a, **kw: seen.append(kw))
+    rv._docker("exec", "x")
+    rv._docker("exec", "x", text=False)
+    assert [k["encoding"] for k in seen] == ["utf-8", None] and not any(k.get("text") for k in seen)
 
 
 def test_restore_drill_matches_source_and_proves_audit_hmac(admin_engine, settings, dump_dir, tmp_path, monkeypatch,

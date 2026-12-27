@@ -791,6 +791,7 @@ export const ERROR_TEXT: Record<string, string> = {
   ROUTE_OFF: "This way out is switched off in the step Accounts.",
   ROUTE_MANUAL_ONLY: "Here a person has to start each publication; it does not run by itself.",
   ROUTE_NOT_VERIFIED: "The permission for this account is not confirmed yet.",
+  NOTHING_ASKED: "There is no open request any more. If the property was changed in the meantime, it has to be asked again.",
   ROUTE_COLLISION: "This account does this for another property already.",
   ACCOUNT_OF_OTHER_PROPERTY: "This account belongs to another property.",
   ACCOUNT_NOT_CONNECTED: "Connect the account first, in the workspace under Connected accounts.",

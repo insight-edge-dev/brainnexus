@@ -25,7 +25,7 @@
 # Persistent sandbox database (bn_sandbox_dev)
 #   ./dev.sh sandbox init              first-time setup: local secrets, roles, DB, migrations, idempotent seed
 #   ./dev.sh sandbox migrate|status|backup|guard-check
-#   ./dev.sh sandbox restore-check     restores the newest backup into a throwaway container, compares it, keeps the result
+#   ./dev.sh sandbox restore-check     restores the newest backup into a throwaway container, checks it, keeps the result
 #   ./dev.sh sandbox restore TS --confirm bn_sandbox_dev   puts a backup back; the present database is KEPT under another name
 #   ./dev.sh sandbox reset             DESTRUCTIVE: interactive confirmation, backup first, backend must be stopped
 # Tests (never touch bn_sandbox_dev; backend tests use a throwaway Postgres container)
@@ -1335,6 +1335,8 @@ cmd_cloudinary() {
 # ./dev.sh benchmark run --mode live ...   HUMAN ONLY: interactive terminal; every activation record, approved cap
 #                                          and remaining budget is checked before anything is submitted
 # ./dev.sh benchmark status --tenant T --brand B [--run-id ID] [--evidence]
+# ./dev.sh benchmark clip ...              HUMAN ONLY: one missing presenter clip for a finished film (activate-benchmark
+#                                          --missing-clip prints the whole line)
 cmd_benchmark() {
   local p; p="$(py)"
   local sub="${1:-plan}"; [ $# -gt 0 ] && shift
@@ -1342,7 +1344,7 @@ cmd_benchmark() {
     # offline (no database, no network): no sandbox environment needed
     plan) ( cd "$BACKEND" && PYTHONPATH="$BACKEND/src" "$p" scripts/benchmark_m41.py plan "$@" ) ;;
     readiness) ( cd "$BACKEND" && PYTHONPATH="$BACKEND/src" "$p" scripts/m41_provider_readiness.py "$@" ) ;;
-    run|status)
+    run|status|clip)
       sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)"
       # the store the API reads, so that the finished files are seen in the dashboards
       export BN_MEDIA_STORE_DIR="${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}"; mkdir -p "$BN_MEDIA_STORE_DIR" "$PRODUCTION_RUNS_DIR"
@@ -1351,7 +1353,7 @@ cmd_benchmark() {
       else
         with_backend_env "$p" scripts/benchmark_m41.py "$sub" --allow-persistent-sandbox "$@"
       fi ;;
-    *) die "usage: ./dev.sh benchmark plan|readiness|run|status ... (see the Lane E comment block in dev.sh)" ;;
+    *) die "usage: ./dev.sh benchmark plan|readiness|run|status|clip ... (see the Lane E comment block in dev.sh)" ;;
   esac
 }
 [ "${1:-}" = benchmark ] && { shift; cmd_benchmark "$@"; exit $?; }
@@ -1364,6 +1366,8 @@ cmd_benchmark() {
 #   --root PATH  with one of these three, from a worktree: the .env and .local of the main project are used, not copied
 # ./dev.sh activate-benchmark --check           offline, read-only: everything that is missing, and the highest cost
 # ./dev.sh activate-benchmark --again D01,D06   HUMAN ONLY: make finished pieces anew (paid again); without it they are used again
+# ./dev.sh activate-benchmark --missing-clip FILM --scene u02 --show            reads only: scene, seconds, prices, wallet
+# ./dev.sh activate-benchmark --missing-clip FILM --scene u02 --most-usd 0.90   HUMAN ONLY: one typed sentence for this one clip
 # ./dev.sh activate-benchmark --stop            anyone, at any time: stop all paid orders of the client now
 # ./dev.sh activate-benchmark [--stage smoke|full]   HUMAN ONLY: one typed sentence of the owner (mode development), or
 #                                               every decision of the three people (mode staging)
