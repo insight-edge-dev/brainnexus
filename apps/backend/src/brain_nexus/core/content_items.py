@@ -49,7 +49,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0120_day_digest"
+SCHEMA_REVISION = "0116_ai_use_permission"
 
 
 def run_root(key: str) -> str:
@@ -431,6 +431,7 @@ class _Tenant:
     archive: dict[str, dict[str, Any]]    # content_id -> its last archive event
     correcting: set[str] = field(default_factory=set)  # items with an open correction that needs a corrected version
     taken: dict[str, dict[str, Any]] = field(default_factory=dict)  # content_id: who has it in hand (Mission 45)
+    why_not: dict[str, str | None] = field(default_factory=dict)  # open approval -> why the person who looks cannot decide it (Mission 46)
 
 
 def _costs_visible(p: Principal) -> bool:
@@ -537,7 +538,7 @@ class ContentCenter:
             shas = list({s for s in ((r["state"] or {}).get("payload_sha256") for r in prod.values())
                          if isinstance(s, str) and SHA.match(s)})
             approvals = {str(r["approval_id"]): dict(r) for r in conn.execute(text(
-                "SELECT approval_id, brand_id, property_id, author_id, decision, asset_sha256, approver_id,"
+                "SELECT approval_id, brand_id, property_id, author_id, subject_ref, decision, asset_sha256, approver_id,"
                 " approver_kind, approver_human, decision_note, content_version, revoked_reason, created_at,"
                 " expires_at FROM approvals WHERE tenant_id=:t AND approval_id = ANY(:a)"),
                 {"t": tid, "a": aids}).mappings()} if aids else {}
@@ -571,6 +572,7 @@ class ContentCenter:
                   ) -> dict[str, dict[str, Any]]:
         """The current view of the named items, computed from their records; an id that is not an item is left out."""
         d = self._load(tid, brand, content_ids)
+        self._deciding(p, d)
         items = self._assemble(d)
         rows = [self._summary(p, d, c, items[c]) for c in content_ids if c in items]
         self._mark_outputs(tid, rows)
@@ -1013,6 +1015,7 @@ class ContentCenter:
             raise ContentError(404, "NOT_FOUND", "content item not found")
         (tid, scope_brand), = self.scopes(p, tenant_id)
         d = self._load(tid, scope_brand, [content_id], tests=tests)
+        self._deciding(p, d)
         versions = self._assemble(d).get(content_id)
         if not versions:
             raise ContentError(404, "NOT_FOUND", "content item not found")
@@ -1449,6 +1452,17 @@ class ContentCenter:
                 "real_spend_authorized": bool(state.get("paid") or state.get("script"))}
 
     # ---- actions -----------------------------------------------------------------------------------------------
+    def _deciding(self, p: Principal | None, d: _Tenant) -> None:
+        """Mission 46: ask the decision itself about all open approvals of a page at once, so that no button is offered which it refuses:
+        also to a second account of whoever made or asked for the piece, and to a person who signed this version already."""
+        from brain_nexus.core.approval_decision import is_decider, why_not_all
+
+        rows = [a for a in d.approvals.values() if a["decision"] == "PENDING"]
+        if p is None or not rows or is_platform_admin(p) or p.scope.tenant_id != d.tid or not is_decider(p):
+            return  # refused by the role alone
+        with self.db.scoped(d.tid, p.scope.brand_id) as conn:
+            d.why_not = why_not_all(conn, p, d.tid, rows, [uuid.UUID(e) for e in d.prod])
+
     @staticmethod
     def _no_decision(p: Principal, d: _Tenant, cur: _Version, facts: Facts, ap: dict[str, Any] | None) -> str | None:
         """Why this person cannot decide about this version, or None. One rule for the lists and for the piece's own page."""
@@ -1469,8 +1483,11 @@ class ContentCenter:
             return f"{facts.taken_over} has taken over this piece; it is decided after it was handed back."
         if ap["decision"] != "PENDING":
             return f"The approval is already {ap['decision']}."
-        if p.actor_id in (ap["author_id"], (cur.prun or {}).get("actor_id")):
+        why = d.why_not.get(str(ap["approval_id"]))
+        if why == "OWN_WORK" or p.actor_id in (ap["author_id"], (cur.prun or {}).get("actor_id")):
             return "Separation of duties: the requester or author of this content cannot decide it."
+        if why == "SIGNED":
+            return "You signed this version already. Another person has to sign it too."
         return None
 
     def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]

@@ -10,7 +10,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { LibraryConsequence, LibraryEntries, LibraryEntry, LibraryEntryDetail, LibraryEntryVersion } from "../../contracts/generated";
 import { ldKey } from "../../lib/category-intel";
 import { formatUtc, humanize } from "../../lib/format";
-import { BASIS_TEXT, ENTRY_STATE, KIND_TEXT, PURPOSE_TEXT, REVIEW_TEXT, SCOPE_TEXT, TRUST_TEXT, dayEnd, dayOf, dayStart, fileProblem, isOpen, libraryApi, words } from "../../lib/library-client";
+import { AI_USE_TEXT, BASIS_TEXT, ENTRY_STATE, KIND_TEXT, PURPOSE_TEXT, REVIEW_TEXT, SCOPE_TEXT, TRUST_TEXT, dayEnd, dayOf, dayStart, fileProblem, isOpen, libraryApi, words } from "../../lib/library-client";
 import { toBase64 } from "../../lib/m43-ops";
 import { bytesText } from "../../lib/media-library-client";
 import type { ApiMode } from "../../lib/mode";
@@ -23,6 +23,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { DataTable, Drawer, FilterRow, FilterSelect } from "../ui/kit";
 import { EmptyState, Notice } from "../ui/primitives";
 import { StageLine } from "./KnowledgeFeedView";
+import { AiUseDecide } from "./AiUse";
 import { BrandAccess, DetailsFields, KnowledgePage, type Area, type DetailsForm, type KnowledgePlace } from "./knowledge-place";
 
 const PAGE = 25;
@@ -333,6 +334,11 @@ function EntryDrawer({ mode, place, id, brandName, onClose, onChanged }: { mode:
               ) : (
                 <div className="stack">
                   <Facts d={d} place={place} />
+                  {d.may.edit && d.purpose !== "guide" ? (
+                    <div data-testid="entry-ai-use-decide">
+                      <AiUseDecide owner={place.owner} items={[{ kind: "entry", id: d.entry_id, brand_id: d.brand_id }]} now={d.ai_use} onDone={() => (entry.refresh(), onChanged())} />
+                    </div>
+                  ) : null}
                   {d.may.edit ? (
                     <div>
                       <button type="button" className="btn btn-sm" onClick={() => setEditing(true)} data-testid="entry-edit">
@@ -522,6 +528,7 @@ function Facts({ d, place }: { d: LibraryEntryDetail; place: KnowledgePlace }) {
       <Kv label="For which agents" value={d.agents.length ? d.agents.map((x) => place.agents.find((y) => y.role_id === x)?.name ?? "an agent that no longer exists").join(", ") : "all"} />
       <Kv label="Trust" value={TRUST_TEXT[d.trust]} />
       <Kv label="Why we may use it" value={BASIS_TEXT[d.permission_basis]} />
+      {d.purpose === "guide" ? null : <Kv label="May AI read it?" value={`${AI_USE_TEXT[d.ai_use][0]}. ${d.ai_use === "unknown" ? AI_USE_TEXT.unknown[2] : `${d.ai_use_by ?? "Somebody"}, ${d.ai_use_at ? formatUtc(d.ai_use_at) : "time not reported"}: ${d.ai_use_note ?? "no reason given"}`}`} testId="entry-ai-use" />}
       <Kv label="Approval" value={d.current ? REVIEW_TEXT[d.current.review_state] : "nothing is in use yet"} />
       <Kv label="Valid" value={d.valid_from || d.valid_until ? `${d.valid_from ? `from ${dateText(d.valid_from)} ` : ""}${d.valid_until ? `until ${dateText(d.valid_until)}` : ""}` : "always"} />
       <Kv label="Added" value={`by ${d.created_by}, ${formatUtc(d.created_at)}`} />
@@ -601,7 +608,7 @@ function VersionRow({ v, shown, mayUse, busy, onShow, onUse }: { v: LibraryEntry
   );
 }
 
-function NewVersion({ d, place, busy, onSend }: { d: LibraryEntryDetail; place: KnowledgePlace; busy: boolean; onSend: (b: { filename: string; content_base64: string }) => void }) {
+function NewVersion({ d, place, busy, onSend }: { d: LibraryEntryDetail; place: KnowledgePlace; busy: boolean; onSend: (b: { filename: string; content_base64: string; after_version?: number }) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
   if (d.kind === "address") return null;
@@ -621,7 +628,7 @@ function NewVersion({ d, place, busy, onSend }: { d: LibraryEntryDetail; place: 
           if (!file) return;
           const wrong = fileProblem(file, place.options);
           setProblem(wrong);
-          if (!wrong) onSend({ filename: file.name, content_base64: toBase64(new Uint8Array(await file.arrayBuffer())) });
+          if (!wrong) onSend({ filename: file.name, content_base64: toBase64(new Uint8Array(await file.arrayBuffer())), after_version: d.history.length ? Math.max(...d.history.map((h) => h.version)) : undefined });
           if (input.current) input.current.value = "";
         }}
       />
