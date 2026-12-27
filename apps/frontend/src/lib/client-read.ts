@@ -19,7 +19,7 @@ export const CLIENT_READ_PAGES = [
 /** The parts of the interface that answer for the named client (`client_scope` in the backend, test_m45_client_pages.py; `content/items`
  * filters by client and brand itself: without them the results on /analytics counted the pieces of every client). */
 const COVERED =
-  /^(brands|channels|creative|media|platforms|analytics|cockpit|calendar|intelligence|research|articles|benchmark|credits|usage|evidence|factory|context\/handoffs|continuity|lifecycle|policy|security|content-requests|content\/items|brain\/executions|think-tank|memory|knowledge|pipeline|production|recovery|publishing|registries)(?=[/?]|$)/;
+  /^(brands|channels|creative|media|platforms|analytics|cockpit|calendar|intelligence|research|articles|benchmark|credits|usage|evidence|factory|context\/handoffs|continuity|lifecycle|policy|security|content-requests|content\/items|brain\/executions|think-tank|memory|knowledge|pipeline|production|recovery|publishing|registries|conversions|next-steps|channel-growth|result-origins|platform-rules)(?=[/?]|$)/;
 const ID = /^[A-Za-z0-9_.-]{1,128}$/;
 
 export function isClientReadPage(pathname: string | null | undefined): boolean {

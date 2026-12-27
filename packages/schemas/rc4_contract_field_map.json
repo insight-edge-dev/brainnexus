@@ -1283,7 +1283,7 @@
       "contract": "K05",
       "field": "property_id",
       "note": "assets are stored per tenant and brand",
-      "projected_from": "brain_executions.property_id, approvals.property_id",
+      "projected_from": "media_asset_scopes.property_id, else brain_executions and approvals",
       "source": "reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json#/contracts/4/fields/property_id",
       "status": "PROJECTED",
       "tier": "field"

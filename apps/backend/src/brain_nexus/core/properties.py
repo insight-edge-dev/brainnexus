@@ -26,9 +26,10 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import access_grants
+from brain_nexus.core import access_grants, places
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, require_client_admin, row, target_tenant
+from brain_nexus.core.places import FORMATS
 from brain_nexus.core.property_gate import FUNCTIONS, WORDS, _place
 from brain_nexus.core.separation import is_same_person
 from brain_nexus.core.work_people import WORK_ROLES, people
@@ -41,8 +42,6 @@ RIGHTS_BASIS = ("owned", "licensed", "mixed", "unknown")
 TEXT_FIELDS = ("name", "kind", "presence", "identity", "languages", "regions", "goals", "approvers", "rights")
 COPIED = ("kind", "presence", "languages", "regions", "goals", "rights")  # a template never brings people, places or accounts
 JSON_FIELDS = frozenset({"identity", "goals", "rights"})
-FORMATS = ("channel_update", "whatsapp_text", "whatsapp_image", "whatsapp_carousel", "youtube_short", "youtube_longform", "static_graphic",
-           "carousel", "presenter_video", "article", "text_post", "static_post", "short_video", "long_video")
 ANY_FORMAT = "all_formats"  # reading figures and answering concern the account, not one format
 ACTIONS = ("publish", "read_analytics", "reply")
 APPROVER_ROLES = frozenset({"sandbox_approver", "sandbox_reviewer", "financial_reviewer", "tenant_admin"})
@@ -57,6 +56,11 @@ ROUTE_COLS = ("route_id, platform, account_id, format, action, mode, evidence_st
 # a connected account: by the platform's own record, not by what somebody typed
 CONNECTED = ("(a.status = 'connected_synthetic' OR (a.status IN ('draft', 'pending_authorization') AND EXISTS (SELECT 1 FROM"
              " youtube_connections y WHERE y.tenant_id = a.tenant_id AND y.account_id = a.account_id AND y.status = 'connected')))")
+
+
+def launch_ref(property_id: str) -> str:
+    """Under this name one person has the whole launch of a property (``work_assignments``, kind ``task``)."""
+    return f"launch:{property_id}"
 
 
 def _slug(name: str) -> str:
@@ -159,6 +163,11 @@ class PropertyStore:
             " ORDER BY created_at DESC, event_id LIMIT 50"), q).mappings()]
         admin = is_platform_admin(p) or (self._is_admin(p, tid))
         out["switch_request"] = asked = self._asked(conn, tid, r)
+        said = {out["requested_by"], (asked or {}).get("asked_by"), *(x["actor_id"] for x in out["history"]),
+                *(x["evidence_by"] for x in out["routes"]), *(x[k] for x in out["destinations"] for k in ("proposed_by", "decided_by"))}
+        out["people"] = [dict(x) for x in conn.execute(text(
+            "SELECT actor_id, display_name AS name FROM client_team_members WHERE tenant_id=:t AND actor_id = ANY(:a)"
+            " AND display_name IS NOT NULL ORDER BY actor_id"), {"t": tid, "a": sorted(said - {None})}).mappings()]
         out["may"] = {"confirm_switches": admin and asked is not None and asked["asked_by"] != p.actor_id,
                       "edit": admin and r["status"] != "archived",
                       "request": admin and r["status"] in ("draft", "paused"),
@@ -267,9 +276,16 @@ class PropertyStore:
         if late := sorted({g["due_on"] for g in goals if g.get("due_on") and g["due_on"] < today} - known):
             raise ClientError(422, "GOAL_DATE_OVER", "the date of a goal must be today or later", {"dates": late})
 
+    def record(self, conn: Connection, p: Principal, tid: str, pid: str) -> dict[str, Any]:
+        return self._row(conn, p, tid, pid)
+
+    def missing(self, conn: Connection, tid: str, r: dict[str, Any]) -> list[dict[str, Any]]:
+        """The open points of a launch, by the same list as the activation."""
+        return [c for c in self._checks(conn, tid, r) if not c["ok"]]
+
     @staticmethod
-    def _open_points(conn: Connection, tid: str, r: dict[str, Any]) -> list[str]:
-        """What a goal still lacks to be somebody's task. It is told and does not stop the activation."""
+    def _goal_gaps(conn: Connection, tid: str, r: dict[str, Any]) -> list[str]:
+        """What a goal still lacks to be somebody's task. A property goes live only with goals somebody answers for."""
         here = {x["actor_id"] for x in people(conn, tid, r["brand_id"], WORK_ROLES)} if any(g.get("owner") for g in r["goals"]) else set()
         today = datetime.now(timezone.utc).date().isoformat()
         out: list[str] = []
@@ -453,16 +469,19 @@ class PropertyStore:
         if body["action"] not in ACTIONS or body["format"] not in (FORMATS if body["action"] == "publish" else (ANY_FORMAT,)):
             raise ClientError(422, "VALIDATION_FAILED", "unknown format or action", {"formats": list(FORMATS)})
         mode = body["mode"]
+        no = places.refusal(body["platform"], body["format"], body["action"], mode != "off")
         with self.db.scoped(tid) as conn:
             r = self._row(conn, p, tid, pid, lock=True)
             if r["status"] == "archived":
                 raise ClientError(409, "PROPERTY_ARCHIVED", "an archived property cannot be changed")
             if mode != "off":
                 self._client_open(conn, tid, r["brand_id"])
-            account = self._account(conn, tid, r, body["platform"], body["account_id"])
             key = {"p": pid, "pl": body["platform"], "a": body["account_id"], "f": body["format"], "ac": body["action"]}
             cur = conn.execute(text(f"SELECT {ROUTE_COLS} FROM property_routes WHERE property_id=:p AND platform=:pl AND"
                                     " account_id=:a AND format=:f AND action=:ac FOR UPDATE"), key).mappings().first()
+            if no and (cur is None or mode != "off"):  # a way out that was registered before can always be switched off
+                raise ClientError(*no, {"formats": [f.key for f in places.FORMATS_OF.get(body["platform"], ())]})
+            account = self._account(conn, tid, r, body["platform"], body["account_id"])
             if cur is None:
                 if mode != "off":
                     raise ClientError(409, "ROUTE_NOT_VERIFIED", "register the way first and have its permission confirmed")
@@ -480,6 +499,12 @@ class PropertyStore:
                     raise ClientError(409, "ROUTE_NOT_VERIFIED", "another person first confirms the permission of this account")
                 if not account["connected"]:
                     raise ClientError(409, "ACCOUNT_NOT_CONNECTED", "this account is not connected")
+                conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('way:' || :t || ':' || :a))"), {"t": tid, "a": body["account_id"]})
+                if body["action"] == "publish" and conn.execute(text(
+                        "SELECT 1 FROM property_routes WHERE tenant_id=:t AND account_id=:a AND action='publish' AND mode <> 'off' AND"
+                        " property_id <> :p AND format = ANY(:f)"), {"t": tid, "a": body["account_id"], "p": pid, "f": places.same_way(
+                            body["platform"], body["format"])}).first():
+                    raise ClientError(409, "ROUTE_COLLISION", "another property already uses this account for the same posts")
             try:
                 with conn.begin_nested():
                     conn.execute(text("UPDATE property_routes SET mode=:m, updated_by=:by, updated_at=now(), version=version+1"
@@ -570,7 +595,7 @@ class PropertyStore:
         names = dict(conn.execute(text("SELECT actor_id, display_name FROM client_team_members WHERE tenant_id=:t AND actor_id = ANY(:a)"),
                                   {"t": tid, "a": lost}).tuples().all()) if lost else {}
         brand = conn.execute(text("SELECT status FROM brands WHERE brand_id=:b"), {"b": r["brand_id"]}).scalar()
-        idn, rights = r["identity"], r["rights"]
+        idn, rights, goals = r["identity"], r["rights"], self._goal_gaps(conn, tid, r)
         return [
             item("brand", "Brand", brand == "active", "The brand itself is not active."),
             item("identity", "Who it is", r["name"] and idn.get("description") and idn.get("audience"),
@@ -578,7 +603,7 @@ class PropertyStore:
             *([item("disclosure", "Who runs it", idn.get("disclosure"),
                     "A generic property says openly who runs it. Write that sentence.")] if r["kind"] == "generic" else []),
             item("languages", "Languages and regions", r["languages"] and r["regions"], "Choose at least one language and one region."),
-            item("goals", "Goals", r["goals"], "Set at least one goal with a number."),
+            item("goals", "Goals", r["goals"] and not goals, " ".join(goals) or "Set at least one goal with a number."),
             item("approvers", "Approvers", r["approvers"] and not lost,
                  "Choose at least one approver." if not lost else "Cannot decide for this brand at the moment: "
                  + ", ".join(names.get(a) or a for a in lost) + ". Give access to the brand under People and access, or choose somebody else."),
@@ -606,8 +631,7 @@ class PropertyStore:
                                   "result": "Stays off." if not want else bad.get(f) or (
                                       "Would be open for work." if not bad else "Waits for the open points above.")})
             return {"property_id": pid, "version": r["version"], "status": r["status"], "ready": not bad, "checks": checks,
-                    "functions": functions, "routes": routes, "client_active": client == "active", "changed_anything": False,
-                    "open_points": self._open_points(conn, tid, r)}
+                    "functions": functions, "routes": routes, "client_active": client == "active", "changed_anything": False}
 
     # ---- activation --------------------------------------------------------------------------------------------------
     def move(self, p: Principal, tenant_id: str | None, pid: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -646,6 +670,13 @@ class PropertyStore:
                                            "pause": "paused", "archive": "archived"}[step], {"reason": body["reason"]})
             return self._view(conn, p, tid, pid)
 
+    def places(self, p: Principal, tenant_id: str | None, brand_id: str | None = None) -> dict[str, Any]:
+        """Every property on every platform, also where it is off."""
+        tid = target_tenant(p, tenant_id)
+        items = [i for i in self.list(p, tid, brand_id) if i["status"] != "archived"]
+        with self.db.scoped(tid) as conn:
+            return places.view(conn, tid, items)
+
     def launch(self, p: Principal, tenant_id: str | None) -> dict[str, Any]:
         """Where the launch of this client stands: the next open step of every property. The wizard resumes from this."""
         tid = target_tenant(p, tenant_id)
@@ -671,4 +702,4 @@ class PropertyStore:
                 "properties": out, "may_edit": self._is_admin(p, tid)}
 
 
-__all__ = ["ACTIONS", "FORMATS", "PropertyStore", "STARTS_AS", "event", "insert"]
+__all__ = ["ACTIONS", "FORMATS", "PropertyStore", "STARTS_AS", "event", "insert", "launch_ref"]

@@ -173,7 +173,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
         if exc.status == 403:
             request.state.refusal = exc.error_code  # Mission 45 (O46): counted by the middleware of the sign-in
-        return _sandbox_error(exc.status, exc.error_code, exc.message, cid, exc.retryable, exc.details)
+        answer = _sandbox_error(exc.status, exc.error_code, exc.message, cid, exc.retryable, exc.details)
+        if exc.status == 429 and exc.details and exc.details.get("retry_after_seconds"):
+            answer.headers["Retry-After"] = str(exc.details["retry_after_seconds"])
+        return answer
 
     from brain_nexus.media.media_jobs import MediaJobUnavailable  # Mission 38 lane B
 
@@ -191,19 +194,24 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         return _sandbox_error(exc.status, exc.code, exc.message[:300], cid, exc.retryable,
                               {"codes": list(exc.codes)} if exc.codes else None)
 
+    def _refused(request: Request) -> str:
+        """A client's other systems (/interface/) get the same shape in words of their own."""
+        return ("the request holds a value that cannot be used" if request.url.path.startswith("/interface/")
+                else "request failed sandbox contract validation")
+
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
-        if request.url.path.startswith("/sandbox/"):
-            return _sandbox_error(422, "VALIDATION_FAILED", "request failed sandbox contract validation", cid,
+        if request.url.path.startswith(("/sandbox/", "/interface/")):
+            return _sandbox_error(422, "VALIDATION_FAILED", _refused(request), cid,
                                   details={"errors": [str(e.get("msg", "invalid")) for e in exc.errors()]})
         return _err(ErrorCode.VALIDATION_FAILED, "request failed canonical contract validation", str(uuid.uuid4()))
 
     @app.exception_handler(ValidationError)
     async def _pydantic_validation(request: Request, exc: ValidationError):
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
-        if request.url.path.startswith("/sandbox/"):
-            return _sandbox_error(422, "VALIDATION_FAILED", "request failed sandbox contract validation", cid,
+        if request.url.path.startswith(("/sandbox/", "/interface/")):
+            return _sandbox_error(422, "VALIDATION_FAILED", _refused(request), cid,
                                   details={"errors": [str(e.get("msg", "invalid")) for e in exc.errors()]})
         return _err(ErrorCode.VALIDATION_FAILED, "request failed canonical contract validation", str(uuid.uuid4()))
 
@@ -398,6 +406,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     _payments = Payments(sandbox.db, sandbox.settings)  # the stand-in gateway: no money moves
     app.include_router(build_commercial_router(sandbox, _payments))  # /sandbox/v1/platform/commercial
     app.include_router(build_my_plan_router(sandbox, _payments))  # /sandbox/v1/{my-plan,my-data,payments/webhook,sign-up}
+    from brain_nexus.sandbox.client_interface_router import build_client_interface_router  # T43, V4C24: switched off by default
+    app.include_router(build_client_interface_router(sandbox))  # …/my-data/keys and /interface/v1 for a client's other systems
 
     @app.get("/healthz")
     def healthz() -> dict:

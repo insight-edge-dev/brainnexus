@@ -5,11 +5,12 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 
-from brain_nexus.publishing import channel_growth, next_steps, result_origin
+from brain_nexus.core.client_read import client_scope
+from brain_nexus.publishing import channel_growth, next_steps, platform_rules, result_origin
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 Purpose = Literal["none", "resource", "comparison", "inquiry", "registration", "follow"]
@@ -136,6 +137,7 @@ class GrowthAccount(_M):
     last_day: str | None
     audience: AudienceEntry | None
     withdrawn: AudienceWithdrawn | None
+    rules: str | None = None  # why the official rules of the platform hold every real post, or nothing
     automatic: list[AutomaticFormat]
 
 
@@ -183,6 +185,61 @@ class ResultOrigins(_M):
     found_later: list[FoundLater]
 
 
+class RulesSeen(_M):
+    """What our AI saw on the page. Without a day nobody could read it."""
+
+    platform: str
+    topic: Literal["content", "tools"]
+    source_url: str
+    looked_on: str | None
+    sha256: str | None
+    read: str
+    follows: str | None
+    looked_by: str
+    reviewed_by: str | None
+
+
+class RulesValue(_M):
+    source_url: str
+    looked_on: str
+    until: str
+    sha256: str
+    follows: str
+    applies_to: str | None = None
+
+
+class RulesRecord(_M):
+    entry_id: str
+    status: Literal["ACTIVE", "PENDING_REVIEW", "REJECTED"]
+    value: RulesValue
+    recorded_by: str
+    recorded_at: str
+    reviewed_by: str | None
+    reviewed_at: str | None
+
+
+class RulesItem(_M):
+    platform: str
+    platform_label: str
+    in_use: bool
+    topic: Literal["content", "tools"]
+    topic_label: str
+    subject_key: str
+    hosts: list[str]
+    seen: RulesSeen | None
+    record: RulesRecord | None
+    hold: Literal["PLATFORM_RULES_UNKNOWN", "PLATFORM_RULES_TOO_OLD", "PLATFORM_RULES_CHANGED"] | None
+    why: str | None
+
+
+class PlatformRules(_M):
+    """The official rules of each platform (G46-01): who looked, on which day, and what follows for us."""
+
+    brand_id: str
+    max_days: int
+    items: list[RulesItem]
+
+
 class ChannelGrowth(_M):
     brand_id: str
     accounts: list[GrowthAccount]
@@ -191,7 +248,7 @@ class ChannelGrowth(_M):
 
 
 def build_growth_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1", tags=["growth"])
+    r = APIRouter(prefix="/sandbox/v1", tags=["growth"], dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def where(authorization: str | None, brand_id: str | None) -> tuple[str, str]:
         p = svc.principal(authorization)
@@ -208,6 +265,10 @@ def build_growth_router(svc: SandboxService) -> APIRouter:
     @r.get("/next-steps", response_model=NextSteps)
     def steps(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         return next_steps.view(svc.db, *where(authorization, brand_id))
+
+    @r.get("/platform-rules", response_model=PlatformRules)
+    def rules(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return platform_rules.view(svc.db, *where(authorization, brand_id))
 
     @r.get("/result-origins", response_model=ResultOrigins)
     def origins(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:

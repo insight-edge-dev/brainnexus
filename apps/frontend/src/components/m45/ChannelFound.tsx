@@ -11,6 +11,7 @@ import { accountsApi, type AccountRow } from "../../lib/multiclient-client";
 import { registriesApi } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
+import { useClientRead } from "../ClientReadGate";
 import { newKey, useActorRoles } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { RegistryReview } from "./RegistryReview";
@@ -30,10 +31,12 @@ export function ChannelFound({ brandId }: { brandId: string }) {
 }
 
 function Found({ brandId }: { brandId: string }) {
+  const reading = useClientRead();
+  const tenant = reading?.tenant_id ?? null;
   const load = useCallback(async (): Promise<Loaded> => {
-    const [entries, accounts] = await Promise.all([registriesApi.entries("discovery", brandId), accountsApi.list(null, { brand_id: brandId, limit: 100 })]);
+    const [entries, accounts] = await Promise.all([registriesApi.entries("discovery", brandId), accountsApi.list(tenant, { brand_id: brandId, limit: 100 })]);
     return { entries, accounts: accounts.items as AccountRow[] };
-  }, [brandId]);
+  }, [brandId, tenant]);
   const { state, refresh } = useSandbox<Loaded>("connected-sandbox", load);
   const roles = useActorRoles("connected-sandbox");
   const act = useAction();
@@ -68,7 +71,7 @@ function Found({ brandId }: { brandId: string }) {
           {notes.map((e) => <Note key={e.entry_id} e={e} name={name} brandId={brandId} roles={roles} onDone={refresh} />)}
         </ul>
       ) : <p className="small muted" style={{ margin: 0 }} data-testid="channel-found-none">Nobody has written down a look yet, so it is unknown where the channel is found.</p>}
-      {!accounts.length ? <p className="small muted" data-testid="channel-found-no-account">This brand has no account yet. Set one up first.</p> : block ? <RoleNote reason={block} testId="channel-found-role" /> : (
+      {reading ? null : !accounts.length ? <p className="small muted" data-testid="channel-found-no-account">This brand has no account yet. Set one up first.</p> : block ? <RoleNote reason={block} testId="channel-found-role" /> : (
         <form className="stack" data-testid="channel-found-form" onSubmit={(e) => { e.preventDefault(); if (!missing && !act.busy) void save(); }}>
           <div className="grid grid-2">
             <label className="field">

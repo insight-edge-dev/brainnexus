@@ -197,6 +197,8 @@ test.describe("client workspace", () => {
     await page.goto("/workspace");
     await page.getByTestId("ws-tab-accounts").click();
     await expect(page.getByTestId("acc-row")).toHaveCount(2);
+    await expect(page.getByTestId("acc-filter-status").locator("option")).toHaveText(["All", "Draft", "Waits for its owner", "Connected for testing", "Suspended", "Archived"]);
+    await expect(page.locator("main")).not.toContainText(/connected synthetic|vault:\/\/ only|credential reference/i);
     await expect(page.locator('[data-account="fx-acc-ig"] [data-testid="platform-state"]')).toContainText("Disabled by client scope");
     await page.getByTestId("acc-platform").selectOption("instagram");
     await expect(page.getByTestId("acc-platform-reason")).toContainText("other_platforms_off");
@@ -204,7 +206,7 @@ test.describe("client workspace", () => {
     await page.getByTestId("acc-handle").fill("@fixture");
     await page.getByTestId("acc-name").fill("Fixture channel");
     await page.getByTestId("acc-cred").fill("sk-" + "abcdefghijklmnopqrstuvwx");
-    await expect(page.getByTestId("acc-errors")).toContainText("raw credential");
+    await expect(page.getByTestId("acc-errors")).toContainText("looks like a password or key");
     await expect(page.getByTestId("acc-submit")).toBeDisabled();
     await page.getByTestId("acc-cred").fill("vault://clients/fx/youtube/main");
     await page.getByTestId("acc-submit").click();
@@ -215,7 +217,7 @@ test.describe("client workspace", () => {
     await expect(page.getByTestId("acc-transition-dialog-submit")).toBeDisabled();
     await page.getByTestId("acc-transition-dialog-reason").fill("ready for authorization");
     await page.getByTestId("acc-transition-dialog-submit").click();
-    await expect(page.getByTestId("acc-status-done")).toContainText(/pending authorization/i);
+    await expect(page.getByTestId("acc-status-done")).toContainText("Account fx-acc-yt is now: waits for its owner.");
     expect(posts(log.calls, "accounts/fx-acc-yt/status")[0].body).toEqual({ status: "pending_authorization", reason: "ready for authorization", expected_version: 1 });
   });
 

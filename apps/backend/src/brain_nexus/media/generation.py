@@ -122,7 +122,7 @@ def moving_needs(brief: Any, sel: Any) -> tuple[ClipNeed, ...]:
         return ()
     out: list[ClipNeed] = []
     aspect = brief.visual.primary_aspect
-    if brief.format_key == "hybrid_short" and sel.broll == "video_1":
+    if brief.format_key == "hybrid_short" and sel.broll in ("video_1", "elevenlabs_clip"):
         from brain_nexus.media.creative.asset_plan import plan_assets
 
         for n in plan_assets(brief, max_images=0, max_clips=2):
@@ -248,12 +248,18 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
     def held(n: Need, prov: str, why: str) -> None:
         out[n.need_id] = PreparedSample(n.need_id, prov, None, "HELD", why)
 
+    def before(p: Any) -> str:
+        return str(L._priors(gw, tenant, brand, {"x": PreparedSample("x", p.request.provider_id, p.request, "PREPARED", "")}).get("x", ""))
+
+    def bought(p: Any) -> bool:
+        return gw is not None and p.request is not None and before(p) == "SUCCEEDED"
+
     def failed_before(p: Any) -> bool:
         """The same order failed for another try of the piece. The gateway never sends it again, so this try asks for it as
         the next replacement; its own failure stays a failure."""
         if gw is None or p.request is None:
             return False
-        was = L._priors(gw, tenant, brand, {"x": PreparedSample("x", p.request.provider_id, p.request, "PREPARED", "")}).get("x", "")
+        was = before(p)
         return was.startswith(("FAILED", "RECONCILED")) and \
             p.request.idempotency_key not in {x["request_key"] for x in links(gw.db, tenant, brand, brief_ids=[brief_id])}
 
@@ -282,13 +288,18 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
         if isinstance(n, ClipNeed):
             inc = pv._increment()
 
-            def clip(_e: Any, n: ClipNeed = n, variant: int = variant) -> Any:
-                p, comp = ct.prepare_clip(n, increment=inc, variant=variant, run_id=run, **about)
-                return PreparedSample(n.need_id, "heygen", p.request, p.status, p.reason, p.spec_sha256,
+            def clip(e: Any, n: ClipNeed = n, variant: int = variant) -> Any:
+                # the step is how HeyGen bills; the second engine is paid by the second
+                p, comp = ct.prepare_clip(n, increment=inc if e.provider_id == "heygen" else 1, variant=variant, run_id=run, provider_id=e.provider_id, **about)
+                return PreparedSample(n.need_id, e.provider_id, p.request, p.status, p.reason, p.spec_sha256,
                                       {"project": comp.data if comp else None})
 
             def moving(v: int, n: ClipNeed = n, clip: Any = clip) -> Any:
-                c, p = _pick(gw, n, selection, content_type, left(), lambda e: clip(e, variant=v))
+                sel = selection
+                for e in pr.ENGINES if n.role == "b_roll" and selection.broll in ("video_1", "elevenlabs_clip") else ():
+                    if e.role == "b_roll" and e.provider_id != "local" and e.key != selection.broll and bought(clip(e, variant=v)):
+                        sel = selection.model_copy(update={"broll": e.key})  # made before another engine was chosen: it stays
+                c, p = _pick(gw, n, sel, content_type, left(), lambda e: clip(e, variant=v))
                 if p is None:
                     p = PreparedSample(n.need_id, "local", None, "NOT_APPLICABLE", "OWN_ENGINE: " + "; ".join(c.reasons))
                 p.detail["route"] = c.record()
@@ -296,7 +307,7 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
 
             out[n.need_id] = first_open(variant, moving)
             continue
-        prov = {"artwork": selection.text, "narration": selection.narration, "presenter": selection.presenter}[n.role]
+        prov = {"artwork": selection.artwork, "narration": selection.narration, "presenter": selection.presenter}[n.role]
         if prov in ("none", "mock"):
             held(n, prov, f"PROVIDER_NOT_SELECTED: no real provider is selected for {n.role}")
             continue
@@ -315,11 +326,14 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
 
             # like speech and clips (``billable_key``): a picture of the same piece is one order, whichever try asks for it;
             # where that order failed for another try, this one asks in its own name (its own failure stays a failure)
-            p = picture(_task(same or brief_id, n))
+            p, sel = picture(_task(same or brief_id, n)), selection
             if same and failed_before(p):
                 p = picture(_task(brief_id, n))
-            out[n.need_id] = PreparedSample(n.need_id, prov, p.request, p.status, p.reason, p.spec_sha256, {
-                "route": pr.choose(pr.Ask("artwork", content_type), selection).record()})
+            for e in pr.ENGINES if same else ():  # made before another engine was chosen: it stays
+                if e.role == "artwork" and e.provider_id != prov and bought(paid := picture(_task(same, n), prov=e.provider_id)):
+                    p, sel = paid, selection.model_copy(update={"pictures": e.key})
+            out[n.need_id] = PreparedSample(n.need_id, sel.artwork, p.request, p.status, p.reason, p.spec_sha256, {
+                "route": pr.choose(pr.Ask("artwork", content_type), sel).record()})
         elif n.role == "narration":
             why = {"route": pr.choose(pr.Ask("narration", content_type, n.language), selection).record()}
             if prov == "heygen":
@@ -493,7 +507,7 @@ class Plan:
                               "prepared": p.status == "PREPARED", "reason": p.reason, "route": p.detail.get("route")}
                              for k, p in self.prepared.items()],
                 "dropped": [i.view() for i in self.dropped],
-                "selection": {"artwork": self.selection.text, "narration": self.selection.narration,
+                "selection": {"artwork": self.selection.artwork, "narration": self.selection.narration,
                               "presenter": self.selection.presenter, "presenter_audio": self.selection.presenter_audio}}
 
 
@@ -565,7 +579,7 @@ def generate(gw: Any, principal: Any, store: Any, plan: Plan, *, brief_id: str, 
         if it.asset_sha256:
             link(db, t, b, it, **origin)
             mj.register_outputs(db, store, t, b, [it.asset_sha256], actor_id=principal.actor_id, actor_human=True,
-                                roles={it.asset_sha256: ASSET_ROLE[n.role]})
+                                roles={it.asset_sha256: ASSET_ROLE[n.role]}, run=execution_id)
         # a charge nobody can confirm, or a required part that is missing: no more money goes into this piece
         if it.status == "UNCERTAIN" or (n.required and it.status in ("FAILED", "NOT_SENT")):
             stopped = f"{n.need_id} {it.status}"
@@ -581,7 +595,7 @@ def generate(gw: Any, principal: Any, store: Any, plan: Plan, *, brief_id: str, 
     done = all(i.status == "READY" for i in items if i.required)
     s = plan.selection
     return Generation(run_id_for(brief_id), "COMPLETE" if done else "INCOMPLETE", items + plan.dropped, inputs,
-                      plan.max_microcredits, {"artwork": s.text, "narration": s.narration, "presenter": s.presenter,
+                      plan.max_microcredits, {"artwork": s.artwork, "narration": s.narration, "presenter": s.presenter,
                                               "presenter_audio": s.presenter_audio}, stopped)
 
 
@@ -678,7 +692,7 @@ def _clip(gw: Any, principal: Any, store: Any, plan: Plan, n: AssetNeed, it: Ite
         if speech.asset_sha256:
             link(gw.db, t, b, speech, **origin)
             mj.register_outputs(gw.db, store, t, b, [speech.asset_sha256], actor_id=principal.actor_id, actor_human=True,
-                                roles={speech.asset_sha256: ASSET_ROLE["narration"]})
+                                roles={speech.asset_sha256: ASSET_ROLE["narration"]}, run=origin.get("execution_id"))
         if speech.status != "READY" or not speech.duration_ms:
             it.status = "UNCERTAIN" if speech.status == "UNCERTAIN" else "FAILED"
             it.reason = "SPEECH_LENGTH_UNKNOWN: the finished speech is stored, but its length could not be measured" \

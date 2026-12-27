@@ -12,6 +12,7 @@ import { formatUtc, humanize, platformLabel } from "../../lib/format";
 import { growthApi, registriesApi } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
+import { useClientRead } from "../ClientReadGate";
 import { newKey, useActorRoles } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { FilterSelect } from "../ui/kit";
@@ -40,6 +41,7 @@ function Growth({ brandId }: { brandId: string }) {
   const load = useCallback(() => growthApi.view(brandId), [brandId]);
   const { state, refresh } = useSandbox<View>("connected-sandbox", load);
   const roles = useActorRoles("connected-sandbox");
+  const reading = useClientRead();
   const v = state.data;
   if (state.error) return <ActionError error={state.error} testId="channel-growth-error" />;
   if (!v) return <p className="small muted" role="status">Loading the channels…</p>;
@@ -50,7 +52,7 @@ function Growth({ brandId }: { brandId: string }) {
       <section className="stack" aria-labelledby="audience-h" data-testid="audience">
         <h3 id="audience-h" style={{ margin: 0 }}>Is the audience tired of posts?</h3>
         <p className="small muted" style={{ margin: 0 }}>A person looks at who left and what people answer, and says until when posting may go on. Another person approves it. Without it nothing goes out by itself; a person can still release a piece.</p>
-        {v.accounts.length ? v.accounts.map((a) => <Audience key={a.account_id} a={a} brandId={brandId} roles={roles} onDone={refresh} />) : <p className="small muted" style={{ margin: 0 }} data-testid="audience-none">This brand has no account yet. <Link href="/workspace?tab=accounts">Set up an account</Link></p>}
+        {v.accounts.length ? v.accounts.map((a) => <Audience key={a.account_id} a={a} brandId={brandId} roles={roles} onDone={refresh} />) : <p className="small muted" style={{ margin: 0 }} data-testid="audience-none">This brand has no account yet. {reading ? null : <Link href="/workspace?tab=accounts">Set up an account</Link>}</p>}
       </section>
     </>
   );
@@ -84,6 +86,7 @@ function Figures({ v }: { v: View }) {
 }
 
 function Invitations({ v }: { v: View }) {
+  const reading = useClientRead();
   const name = (id: string) => v.accounts.find((a) => a.account_id === id)?.name ?? id;
   return (
     <section className="stack" aria-labelledby="invitations-h" data-testid="invitations">
@@ -93,7 +96,7 @@ function Invitations({ v }: { v: View }) {
           {v.invitations.map((x) => (
             <li key={x.content_id} className="list-row" data-testid="invitation" data-status={x.status}>
               <div className="stack" style={{ gap: 4, minWidth: 0, overflowWrap: "anywhere" }}>
-                <span className="small"><strong><Link href={contentHref(x.content_id, null)}>{x.title}</Link></strong> ({platformLabel(x.platform)}) invites to <strong>{name(x.account_id)}</strong>: “{x.words}” → {x.destination}</span>
+                <span className="small"><strong><Link href={contentHref(x.content_id, reading?.tenant_id ?? null)}>{x.title}</Link></strong> ({platformLabel(x.platform)}) invites to <strong>{name(x.account_id)}</strong>: “{x.words}” → {x.destination}</span>
                 <span className="small muted">{STATE[x.status]}. {x.figures ? figures(x.figures) : "Not measured: no counted journey starts at this piece."}</span>
               </div>
             </li>
@@ -107,6 +110,7 @@ function Invitations({ v }: { v: View }) {
 
 function Audience({ a, brandId, roles, onDone }: { a: GrowthAccount; brandId: string; roles: string[] | null; onDone: () => void }) {
   const act = useAction();
+  const reading = useClientRead();
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ looked: "", on: "", until: "" });
   const block = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor);
@@ -131,11 +135,12 @@ function Audience({ a, brandId, roles, onDone }: { a: GrowthAccount; brandId: st
       </span>
       {a.automatic.length ? a.automatic.map((x) => (
         <span key={x.format} className="small" data-testid="audience-automatic" data-ready={x.missing.length === 0}>
-          {humanize(x.format)} by itself: {x.missing.length ? <>held. Missing: {x.missing.map((m) => MISSING[m]).join(", ")}. {x.missing.some((m) => m !== "AUDIENCE") ? <Link href="/calendar">Set the limits in the calendar</Link> : null}</> : "all limits are known. Posting for real is switched off."}
+          {humanize(x.format)} by itself: {x.missing.length ? <>held. Missing: {x.missing.map((m) => MISSING[m]).join(", ")}. {!reading && x.missing.some((m) => m !== "AUDIENCE") ? <Link href="/calendar">Set the limits in the calendar</Link> : null}</> : a.rules ? "held, see below." : "all limits are known. Posting for real is switched off."}
         </span>
       )) : <span className="small muted">No format of this account goes out by itself; a person starts every post.</span>}
+      {a.rules ? <span className="small" data-testid="audience-rules">Held for real posts: {a.rules}. {reading ? null : <Link href="/policy">Read the rules on the policy page</Link>}</span> : null}
       {e?.status === "PENDING_REVIEW" ? <RegistryReview registry="audience" brandId={brandId} entry={e} roles={roles} onDone={onDone} testId="audience" /> : null}
-      {block ? <RoleNote reason={block} testId="audience-role" /> : open ? (
+      {reading ? null : block ? <RoleNote reason={block} testId="audience-role" /> : open ? (
         <form className="stack" data-testid="audience-form" onSubmit={(x) => { x.preventDefault(); if (!missing && !act.busy) send("RECORD"); }}>
           <div className="grid grid-2">
             <label className="field"><span>What you looked at, and what you saw</span><input className="input" maxLength={300} value={f.looked} onChange={(x) => setF({ ...f, looked: x.target.value })} data-testid="audience-looked" /></label>
