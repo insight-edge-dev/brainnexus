@@ -300,6 +300,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.role_changes_router import build_role_changes_router  # Mission 45
 
     app.include_router(build_role_changes_router(sandbox))  # /sandbox/v1/platform/role-changes
+    from brain_nexus.sandbox.resellers_router import build_resellers_router  # Mission 45
+
+    app.include_router(build_resellers_router(sandbox))  # /sandbox/v1/platform/resellers + /portal/look/preview
     from brain_nexus.sandbox.passport_router import build_passport_router
 
     app.include_router(build_passport_router(sandbox))  # /sandbox/v1/content/items/{id}/passport|related|native, corrections, /quality

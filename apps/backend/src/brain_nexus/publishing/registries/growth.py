@@ -33,6 +33,7 @@ AUDIENCE_DAYS = 31  # a look at the audience is no answer for longer
 FORCED = re.compile(r"\b(must|have to|need to|required to) (join|follow|subscribe)|\b(join|follow|subscribe) (to|and) (unlock|win|get paid)"
                     r"|\bonly (for )?(members|followers|subscribers)\b|जुड़ना (ज़रूरी|जरूरी|अनिवार्य)", re.IGNORECASE)
 LANGUAGE = re.compile(r"[a-z]{2}")
+PAGE_FORMS = frozenset({"payment", "sign_in", "personal_data"})  # ``core.guardian.page_content.FORMS``
 LOCALE = re.compile(r"[a-z]{2}(-[A-Z]{2})?")
 # words that press the reader or promise a result: no honest invitation needs them
 PRESSING = re.compile(r"\b(guarantee[ds]?|risk[- ]?free|100 ?%|act now|hurry|last chance|don'?t miss|only today|before it'?s too late|limited time"
@@ -191,16 +192,20 @@ def audience(subject: str, v: Mapping[str, Any]) -> dict[str, Any]:
 
 # ---- details of a page and of a figure ---------------------------------------------------------------------------------------
 def page_details(subject: str, v: Mapping[str, Any]) -> dict[str, Any]:
-    """In which languages and on which platforms a page may stand (nothing said: everywhere), and the page that takes its place."""
+    """In which languages and on which platforms a page may stand (nothing said: everywhere), the notice that has to stand on it, what its
+    forms may ask for, and the page that takes its place. Without a notice the page is registered, but no real piece leads to it."""
     out: dict[str, Any] = {}
     for field, known, what in (("languages", lambda x: LANGUAGE.fullmatch(x), "languages are two small letters each, for example en"),
-                               ("platforms", lambda x: x in PLACES, "the platforms are whatsapp and youtube")):
+                               ("platforms", lambda x: x in PLACES, "the platforms are whatsapp and youtube"),
+                               ("forms", lambda x: x in PAGE_FORMS, "a form may ask for payment, sign_in or personal_data")):
         x = v.get(field)
         if not x:
             continue
         if not isinstance(x, list) or len(x) > 20 or not all(isinstance(i, str) and known(i) for i in x):
             raise ValueError(what)
         out[field] = sorted(set(x))
+    if (notice := words(v, "notice", 10, 500, "the notice as it stands on the page", True)):
+        out["notice"] = notice
     other = v.get("replacement")
     if other:
         from brain_nexus.publishing.destinations import norm
