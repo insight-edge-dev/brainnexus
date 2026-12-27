@@ -1651,6 +1651,8 @@ export interface CalendarEntryOut {
   "platform": string;
   "priority": number;
   "property_id": string | null;
+  "property_kind"?: "branded" | "generic" | "adjacent" | null;
+  "property_name"?: string | null;
   "publication_planned_for"?: UtcTimestamp | null;
   "publication_progress"?: JobProgress | null;
   "schedule_execution_id": string | null;
@@ -1712,6 +1714,13 @@ export interface CalendarNeighbour {
   "slot_local": string;
   "timezone": string;
   "topic": string;
+}
+
+export interface CalendarPage {
+  "kind": "branded" | "generic" | "adjacent";
+  "name": string;
+  "property_id": string;
+  "status": "draft" | "requested" | "active" | "paused";
 }
 
 export interface CalendarPlanCreate {
@@ -2056,6 +2065,7 @@ export interface ChannelConfigItem {
 
 export interface ChannelConfigList {
   "items": ChannelConfigItem[];
+  "pages"?: CalendarPage[];
   "synthetic"?: true;
 }
 
@@ -3972,7 +3982,7 @@ export interface ConversionAck {
   "counted": boolean;
   "duplicate": boolean;
   "event_id": string;
-  "kind": "click" | "qualified" | "conversion" | "reversal" | "opt_out";
+  "kind": "click" | "qualified" | "conversion" | "reversal" | "opt_out" | "page";
   "origin": "known" | "unknown";
   "practice": boolean;
 }
@@ -4016,6 +4026,7 @@ export interface ConversionJourney {
   "job_id": string;
   "journey": string;
   "name": string;
+  "paths": JourneyPath[];
   "piece": string;
   "platform": string;
   "practice": boolean;
@@ -7645,6 +7656,16 @@ export interface JourneyChoices {
   "sources": JourneySource[];
 }
 
+export interface JourneyPath {
+  "how": "reported" | "practice";
+  "moves": PageMove[];
+  "pages": PageVisits[];
+  /** pages that too few visits opened to be listed */
+  "rare": number;
+  /** visits that went on to another registered page */
+  "visits": number;
+}
+
 export interface JourneyPiece {
   "destinations": string[];
   "job_id": string;
@@ -8031,7 +8052,7 @@ export interface LaunchProperty {
   "brand_id": string;
   "brand_name": string | null;
   "from_form"?: string | null;
-  "kind": "branded" | "generic";
+  "kind": "branded" | "generic" | "adjacent";
   "missing": string[];
   "name": string;
   "property_id": string;
@@ -8714,6 +8735,7 @@ export interface LibraryOptions {
 }
 
 export interface LibraryPlace {
+  "kind": "branded" | "generic" | "adjacent";
   "name": string;
   "property_id": string;
 }
@@ -9171,6 +9193,7 @@ export interface MadeFor {
   "named_at": string;
   "named_by": string;
   "property_id": string | null;
+  "property_kind"?: "branded" | "generic" | "adjacent" | null;
   "property_name": string | null;
 }
 
@@ -10734,6 +10757,17 @@ export interface PageLinks {
   "updated_at"?: string | null;
   "url": string;
   "video"?: VideoRef | null;
+}
+
+export interface PageMove {
+  "came_from": string;
+  "page": string;
+  "visits": number;
+}
+
+export interface PageVisits {
+  "page": string;
+  "visits": number;
 }
 
 export interface PaidOffer {
@@ -13473,7 +13507,7 @@ export interface PropertyIn {
   "copy_from"?: string | null;
   "goals"?: PropertyGoal[] | null;
   "identity"?: PropertyIdentity | null;
-  "kind"?: "branded" | "generic" | null;
+  "kind"?: "branded" | "generic" | "adjacent" | null;
   "languages"?: string[] | null;
   "name": string;
   "presence"?: "website" | "social_only" | "independent_media" | null;
@@ -13494,7 +13528,7 @@ export interface PropertyItem {
   "created_by": string | null;
   "goals": PropertyGoal[];
   "identity": PropertyIdentity;
-  "kind": "branded" | "generic";
+  "kind": "branded" | "generic" | "adjacent";
   "languages": string[];
   "name": string;
   "open_destinations": number;
@@ -13541,7 +13575,7 @@ export interface PropertyOut {
   "goals": PropertyGoal[];
   "history": PropertyEvent[];
   "identity": PropertyIdentity;
-  "kind": "branded" | "generic";
+  "kind": "branded" | "generic" | "adjacent";
   "languages": string[];
   "may": PropertyMay;
   "name": string;
@@ -13569,7 +13603,7 @@ export interface PropertyPatch {
   "expected_version": number;
   "goals"?: PropertyGoal[] | null;
   "identity"?: PropertyIdentity | null;
-  "kind"?: "branded" | "generic" | null;
+  "kind"?: "branded" | "generic" | "adjacent" | null;
   "languages"?: string[] | null;
   "name"?: string | null;
   "presence"?: "website" | "social_only" | "independent_media" | null;

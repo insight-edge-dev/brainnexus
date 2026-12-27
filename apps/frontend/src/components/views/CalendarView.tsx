@@ -10,6 +10,7 @@ import type {
   CalendarEntryList,
   CalendarEntryOut,
   CalendarExecutionSummary,
+  CalendarPage,
   ChannelConfigItem,
   ChannelConfigList,
   ContextResponse,
@@ -39,6 +40,7 @@ import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { withKind } from "../../lib/property-kind";
 import { useLinkedVariant } from "../forms/VariantField";
 import { countText } from "../../lib/reported";
 import { SeasonMark, useSeasons, type Seasons } from "../m45/Season";
@@ -101,8 +103,8 @@ function ExecutionOutcome({ ex }: { ex: CalendarExecutionSummary }) {
   const tone = ex.status === "HELD" || ex.status === "FAILED" || ex.status === "DENIED" ? "warn" : "info";
   return (
     <Notice tone={tone} icon="workflows">
-      <span data-testid="calendar-outcome">
-        {ex.spec_workflow_id ?? "Central Brain"} · <StatusBadge value={ex.status} label={ex.status === "PREPARED" ? "Prepared — not published" : undefined} /> ·
+      <span data-testid="calendar-outcome" data-workflow={ex.spec_workflow_id ?? undefined}>
+        Central Brain · <StatusBadge value={ex.status} label={ex.status === "PREPARED" ? "Prepared — not published" : undefined} /> ·
         execution <span className="mono">{shortId(ex.execution_id)}</span>
         {ex.entry_ids && ex.entry_ids.length > 0 && <> · {ex.entry_ids.length} entries proposed ({calendarProposalCounts(ex)})</>}
         {ex.failure_message && <> · {ex.failure_message}</>}
@@ -117,7 +119,25 @@ function ExecutionOutcome({ ex }: { ex: CalendarExecutionSummary }) {
   );
 }
 
-function PlanPanel({ brandId, start, channels, block, onDone }: { brandId: string; start: string; channels: ChannelConfigItem[]; block: string | null; onDone: () => void }) {
+/** For which page or channel of the brand the work is (TR01-01). With only one there is nothing to choose. */
+function PagePick({ pages, value, busy, onPick, testId }: { pages: CalendarPage[]; value: string; busy: boolean; onPick: (id: string) => void; testId: string }) {
+  const id = useId();
+  if (pages.length < 2) return null;
+  const now = pages.find((p) => p.property_id === value);
+  return (
+    <div className="field">
+      <label htmlFor={id}>For which page or channel</label>
+      <select id={id} className="select" value={value} disabled={busy} data-testid={testId} onChange={(e) => onPick(e.target.value)}>
+        <option value="">Choose…</option>
+        {pages.map((p) => <option key={p.property_id} value={p.property_id}>{withKind(p.name, p.kind)}</option>)}
+      </select>
+      {now && now.status !== "active" ? <span className="field-hint" data-testid={`${testId}-waits`}>It is not active yet: nothing is written for it before a person activates it.</span> : null}
+    </div>
+  );
+}
+
+function PlanPanel({ brandId, start, channels, pages, block, onDone }: { brandId: string; start: string; channels: ChannelConfigItem[]; pages: CalendarPage[]; block: string | null; onDone: () => void }) {
+  const [page, setPage] = useState("");
   const ids = { horizon: useId(), research: useId() };
   const [horizon, setHorizon] = useState(7);
   const [research, setResearch] = useState("");
@@ -133,6 +153,7 @@ function PlanPanel({ brandId, start, channels, block, onDone }: { brandId: strin
       const ex = await sandboxApi.planCalendar(
         {
           brand_id: brandId,
+          ...(page ? { property_id: page } : {}),
           start_date: start,
           horizon_days: horizon,
           research_inputs: lines.map((text, i) => ({
@@ -177,9 +198,10 @@ function PlanPanel({ brandId, start, channels, block, onDone }: { brandId: strin
             <textarea id={ids.research} className="textarea" rows={3} maxLength={4000} value={research} onChange={(e) => setResearch(e.target.value)} disabled={busy}
               placeholder="What you would like to have a piece about" />
           </div>
+          <PagePick pages={pages} value={page} busy={busy} onPick={setPage} testId="plan-page" />
         </div>
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !!block} data-testid="plan-button">
+          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !!block || (pages.length > 1 && !page)} data-testid="plan-button">
             <Icon name="zap" size={14} /> {busy ? "Planning…" : "Propose plan"}
           </button>
         </div>
@@ -208,7 +230,8 @@ const ENTRY_FORMATS: Record<string, { value: "text_post" | "short_video" | "long
 const ALL_ENTRY_FORMATS = [...new Set(Object.values(ENTRY_FORMATS).flatMap((l) => l.map((f) => f.value as string)))];
 
 /** Manual entry: a human picks the channel, slot, topic and format. Drafting runs W12, W09, W08 or W10 later. */
-function AddEntryPanel({ brandId, start, config, block, onDone }: { brandId: string; start: string; config: ChannelConfigItem[]; block: string | null; onDone: () => void }) {
+function AddEntryPanel({ brandId, start, config, pages, block, onDone }: { brandId: string; start: string; config: ChannelConfigItem[]; pages: CalendarPage[]; block: string | null; onDone: () => void }) {
+  const [page, setPage] = useState("");
   const ids = { channel: useId(), date: useId(), slot: useId(), topic: useId(), format: useId() };
   const [channelId, setChannelId] = useState("");
   const [day, setDay] = useState(start);
@@ -234,7 +257,7 @@ function AddEntryPanel({ brandId, start, config, block, onDone }: { brandId: str
     setError(null);
     try {
       const e = await sandboxApi.createCalendarEntry(
-        { brand_id: brandId, channel_id: channel.channel_id, planned_date: day, slot_local: slot.slice(0, 5), topic: topic.trim(), format: fmt.value },
+        { brand_id: brandId, ...(page ? { property_id: page } : {}), channel_id: channel.channel_id, planned_date: day, slot_local: slot.slice(0, 5), topic: topic.trim(), format: fmt.value },
         newKey(),
       );
       setCreated(e);
@@ -277,6 +300,7 @@ function AddEntryPanel({ brandId, start, config, block, onDone }: { brandId: str
             <label htmlFor={ids.slot}>Local time ({channel?.timezone ?? "channel timezone"})</label>
             <input id={ids.slot} className="input" type="time" value={slot} onChange={(e) => setSlot(e.target.value)} disabled={busy} />
           </div>
+          <PagePick pages={pages} value={page} busy={busy} onPick={setPage} testId="entry-page" />
           <div className="field span-2">
             <label htmlFor={ids.topic}>Topic</label>
             <input id={ids.topic} className="input" type="text" maxLength={200} value={topic} onChange={(e) => setTopic(e.target.value)} disabled={busy}
@@ -285,7 +309,7 @@ function AddEntryPanel({ brandId, start, config, block, onDone }: { brandId: str
         </div>
         {channel ? <SlotMeaning brandId={brandId} channelId={channel.channel_id} date={day} slot={slot.slice(0, 5)} zone={null} /> : null}
         <div className="btn-row">
-          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !channel || topic.trim().length < 3 || !!block} data-testid="add-entry-button">
+          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !channel || topic.trim().length < 3 || !!block || (pages.length > 1 && !page)} data-testid="add-entry-button">
             <Icon name="calendar" size={14} /> {busy ? "Adding…" : "Add entry"}
           </button>
         </div>
@@ -293,7 +317,7 @@ function AddEntryPanel({ brandId, start, config, block, onDone }: { brandId: str
         {error && <Notice tone="bad">{error}</Notice>}
         {created && (
           <Notice tone="info" icon="calendar">
-            Added {created.topic} · {created.workflow_id} · {humanize(created.format)} · {ENTRY_STATUS_LABEL[created.status] ?? created.status}. Open it in the calendar to draft it.
+            Added {created.topic} · {humanize(created.format)} · {ENTRY_STATUS_LABEL[created.status] ?? created.status}. Open it in the calendar to draft it.
           </Notice>
         )}
       </div>
@@ -354,6 +378,7 @@ function EntryDetail({ entryId, block, topics, seasons, onChanged, onClose }: { 
             {platformLabel(e.platform)} · <span className="mono">{e.channel_id}</span> · {e.planned_date} {e.slot_local} {e.timezone}
             {e.scheduled_at_utc ? ` (${formatUtc(e.scheduled_at_utc)})` : ""} · {humanize(e.format)} · priority {e.priority}
           </p>
+          {e.property_name ? <p className="small" style={{ margin: 0 }} data-testid="detail-page">For {withKind(e.property_name, e.property_kind)}</p> : null}
           <SeasonMark seasons={seasons} subject={e.topic} day={e.planned_date} long />
         </div>
         <div className="row">
@@ -390,7 +415,7 @@ function EntryDetail({ entryId, block, topics, seasons, onChanged, onClose }: { 
           {(e.status === "PLANNED" || e.status === "REJECTED") && (
             <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!block} data-testid="generate-button"
               onClick={() => act(() => sandboxApi.generateEntry(e.entry_id, newKey()))}>
-              <Icon name="studio" size={14} /> {busy ? "Working…" : `Draft with ${e.workflow_id}`}
+              <Icon name="studio" size={14} /> {busy ? "Working…" : "Write the draft"}
             </button>
           )}
           {e.status === "APPROVED" && (
@@ -822,6 +847,7 @@ function ConnectedCalendar() {
     );
   }
   const channels = config.state.data.items;
+  const pages = config.state.data.pages ?? [];
   const placed: Placed[] = entries.state.data.items.map((entry) => ({ entry, ...shownAt(entry, zone, mine) })).filter((r) => r.day >= from && r.day <= to);
   const rows = placed.filter((r) => matches(r.entry, filter));
   const items = rows.map((r) => r.entry);
@@ -833,8 +859,8 @@ function ConnectedCalendar() {
   // for an account that may only look they stay closed, with the reason in the line itself
   const tools = (
     <>
-      <PhoneFold title="Propose a plan" testId="fold-plan"><PlanPanel brandId={brand} start={start} channels={channels} block={block} onDone={refreshAll} /></PhoneFold>
-      <PhoneFold title="Add an entry" testId="fold-add" startOpen={asked.has("variant")}><AddEntryPanel brandId={brand} start={start} config={channels} block={block} onDone={refreshAll} /></PhoneFold>
+      <PhoneFold title="Propose a plan" testId="fold-plan"><PlanPanel key={brand} brandId={brand} start={start} channels={channels} pages={pages} block={block} onDone={refreshAll} /></PhoneFold>
+      <PhoneFold title="Add an entry" testId="fold-add" startOpen={asked.has("variant")}><AddEntryPanel key={brand} brandId={brand} start={start} config={channels} pages={pages} block={block} onDone={refreshAll} /></PhoneFold>
       <PhoneFold title="Posting frequency" testId="fold-frequency"><ConfigPanel brandId={brand} config={channels} block={block} onSaved={refreshAll} /></PhoneFold>
     </>
   );

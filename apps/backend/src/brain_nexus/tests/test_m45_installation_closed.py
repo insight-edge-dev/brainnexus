@@ -148,6 +148,27 @@ def test_the_words_for_a_client_change_no_other_text_and_nothing_for_the_platfor
                                              "link": None, "list": ["presenter service refused it", "a clip"]}
 
 
+def test_a_refusal_says_what_a_service_does_and_not_who_runs_it(env, monkeypatch):
+    from brain_nexus.core.clients import operator_tenant
+    from brain_nexus.core.service_names import refusal
+    from brain_nexus.media import video_jobs as vjobs
+
+    c, w = env
+    a = w.clients[0]
+    said, more = "HeyGen refused the clip: BN_HEYGEN_CATALOG is not set", {"codes": ["CLOUDINARY_NOT_AUTHORIZED"], "errors": ["an ElevenLabs voice", "OpenAI is away"]}
+
+    def refuse(*_a, **_k):
+        raise vjobs.JobError(409, "JOB_IN_FLIGHT", said)
+
+    monkeypatch.setattr(vjobs, "cancel", refuse)
+    r = c.post(f"/sandbox/v1/creative/video/presenter/jobs/{'0' * 8}-0000-4000-8000-{'0' * 12}/cancel", headers=w.h(f"{a}-one:editor"), json={"brand_id": f"{a}-one"})
+    assert (r.status_code, r.json()["error_code"]) == (409, "JOB_IN_FLIGHT")
+    assert r.json()["message"] == "Presenter service refused the clip: a setting of the platform is not set"
+    assert refusal(operator_tenant(), said, more) == (said, more)  # the platform's own people read it as it is
+    assert refusal(None, said, more)[1] == {"codes": ["CLOUDINARY_NOT_AUTHORIZED"], "errors": ["a voice service voice", "text and picture service is away"]}
+    assert refusal(a, "open aims and a cloudy day", None) == ("open aims and a cloudy day", None)
+
+
 @pytest.mark.parametrize("path", ["/guardian/links", "/guardian/queue", "/guardian/renewals"])
 def test_the_lists_of_the_guardian_hold_nothing_of_another_client(env, path):
     """Their pages belong to the platform. What the server answers a client's administrator is that client's own."""

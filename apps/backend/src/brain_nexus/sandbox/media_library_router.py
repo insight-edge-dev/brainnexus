@@ -151,6 +151,7 @@ class LibraryMadeBy(_Out):
 class LibraryPlace(_Out):
     property_id: str
     name: str
+    kind: Literal["branded", "generic", "adjacent"]
 
 
 class LibraryAssetDetail(LibraryAsset):

@@ -10404,6 +10404,33 @@
             ],
             "title": "Property Id"
           },
+          "property_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "branded",
+                  "generic",
+                  "adjacent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Kind"
+          },
+          "property_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Name"
+          },
           "publication_planned_for": {
             "anyOf": [
               {
@@ -10825,6 +10852,47 @@
           "minutes"
         ],
         "title": "CalendarNeighbour",
+        "type": "object"
+      },
+      "CalendarPage": {
+        "additionalProperties": false,
+        "description": "A page or channel of the brand (its property) that something can be planned for.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "branded",
+              "generic",
+              "adjacent"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "requested",
+              "active",
+              "paused"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property_id",
+          "name",
+          "kind",
+          "status"
+        ],
+        "title": "CalendarPage",
         "type": "object"
       },
       "CalendarPlanCreate": {
@@ -12906,6 +12974,13 @@
               "$ref": "#/components/schemas/ChannelConfigItem"
             },
             "title": "Items",
+            "type": "array"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarPage"
+            },
+            "title": "Pages",
             "type": "array"
           },
           "synthetic": {
@@ -25659,7 +25734,8 @@
               "qualified",
               "conversion",
               "reversal",
-              "opt_out"
+              "opt_out",
+              "page"
             ],
             "title": "Kind",
             "type": "string"
@@ -25931,6 +26007,13 @@
             "title": "Name",
             "type": "string"
           },
+          "paths": {
+            "items": {
+              "$ref": "#/components/schemas/JourneyPath"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
           "piece": {
             "title": "Piece",
             "type": "string"
@@ -25984,6 +26067,7 @@
           "expires_on",
           "practice",
           "stopped",
+          "paths",
           "qualified",
           "figures"
         ],
@@ -48336,6 +48420,53 @@
         "title": "JourneyChoices",
         "type": "object"
       },
+      "JourneyPath": {
+        "additionalProperties": false,
+        "description": "The registered pages that visits opened after the page of the journey, as sums.",
+        "properties": {
+          "how": {
+            "enum": [
+              "reported",
+              "practice"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/PageMove"
+            },
+            "title": "Moves",
+            "type": "array"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/PageVisits"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "rare": {
+            "description": "pages that too few visits opened to be listed",
+            "title": "Rare",
+            "type": "integer"
+          },
+          "visits": {
+            "description": "visits that went on to another registered page",
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "how",
+          "visits",
+          "pages",
+          "moves",
+          "rare"
+        ],
+        "title": "JourneyPath",
+        "type": "object"
+      },
       "JourneyPiece": {
         "additionalProperties": false,
         "properties": {
@@ -50837,7 +50968,8 @@
           "kind": {
             "enum": [
               "branded",
-              "generic"
+              "generic",
+              "adjacent"
             ],
             "title": "Kind",
             "type": "string"
@@ -55723,6 +55855,15 @@
       "LibraryPlace": {
         "additionalProperties": false,
         "properties": {
+          "kind": {
+            "enum": [
+              "branded",
+              "generic",
+              "adjacent"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -55734,7 +55875,8 @@
         },
         "required": [
           "property_id",
-          "name"
+          "name",
+          "kind"
         ],
         "title": "LibraryPlace",
         "type": "object"
@@ -58435,6 +58577,22 @@
               }
             ],
             "title": "Property Id"
+          },
+          "property_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "branded",
+                  "generic",
+                  "adjacent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Kind"
           },
           "property_name": {
             "anyOf": [
@@ -68667,6 +68825,49 @@
           "breadcrumb"
         ],
         "title": "PageLinks",
+        "type": "object"
+      },
+      "PageMove": {
+        "additionalProperties": false,
+        "properties": {
+          "came_from": {
+            "title": "Came From",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "came_from",
+          "page",
+          "visits"
+        ],
+        "title": "PageMove",
+        "type": "object"
+      },
+      "PageVisits": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "visits"
+        ],
+        "title": "PageVisits",
         "type": "object"
       },
       "PaidOffer": {
@@ -85401,7 +85602,8 @@
               {
                 "enum": [
                   "branded",
-                  "generic"
+                  "generic",
+                  "adjacent"
                 ],
                 "type": "string"
               },
@@ -85575,7 +85777,8 @@
           "kind": {
             "enum": [
               "branded",
-              "generic"
+              "generic",
+              "adjacent"
             ],
             "title": "Kind",
             "type": "string"
@@ -85886,7 +86089,8 @@
           "kind": {
             "enum": [
               "branded",
-              "generic"
+              "generic",
+              "adjacent"
             ],
             "title": "Kind",
             "type": "string"
@@ -86125,7 +86329,8 @@
               {
                 "enum": [
                   "branded",
-                  "generic"
+                  "generic",
+                  "adjacent"
                 ],
                 "type": "string"
               },

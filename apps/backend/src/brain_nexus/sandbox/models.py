@@ -554,8 +554,17 @@ class ChannelConfigItem(ResponseModel):
     updated_by: str | None
 
 
+class CalendarPage(ResponseModel):
+    """A page or channel of the brand (its property) that something can be planned for."""
+    property_id: str
+    name: str
+    kind: Literal["branded", "generic", "adjacent"]
+    status: Literal["draft", "requested", "active", "paused"]
+
+
 class ChannelConfigList(ResponseModel):
     items: list[ChannelConfigItem]
+    pages: list[CalendarPage] = Field(default_factory=list)  # Mission 45 (TR01-01)
     synthetic: Literal[True] = True
 
 
@@ -600,6 +609,8 @@ class CalendarEntryOut(ResponseModel):
     conflicts: list[str] = Field(default_factory=list)  # entries on the same channel nearer than its smallest gap
     time_passed: bool = False  # its time has gone by and nothing of it is published
     publication_planned_for: UtcTimestamp | None = None  # when its open publication may go out at the earliest
+    property_name: str | None = None  # the page or channel it is for; None: not named
+    property_kind: Literal["branded", "generic", "adjacent"] | None = None
     synthetic: Literal[True] = True
 
 

@@ -30,7 +30,7 @@ from brain_nexus.sandbox.multiclient_router import STANDARD_ERRORS
 from brain_nexus.sandbox.service import SandboxError
 
 Function = Literal["research", "content", "publishing", "analytics", "seo", "website", "cta"]
-Kind = Literal["branded", "generic"]
+Kind = Literal["branded", "generic", "adjacent"]
 Presence = Literal["website", "social_only", "independent_media"]
 Status = Literal["draft", "requested", "active", "paused", "archived"]
 AccessRole = Literal["viewer", "analyst", "approver", "editor", "publisher", "full"]

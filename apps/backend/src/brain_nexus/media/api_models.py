@@ -91,6 +91,7 @@ class MadeFor(_Out):
     """For which page or channel a file was made, and for whom (Mission 45). No property: for the whole brand, said by a person."""
     property_id: str | None
     property_name: str | None
+    property_kind: Literal["branded", "generic", "adjacent"] | None = None
     audience: str | None
     basis: Literal["work", "only_property", "made_from", "person"]
     named_by: str
