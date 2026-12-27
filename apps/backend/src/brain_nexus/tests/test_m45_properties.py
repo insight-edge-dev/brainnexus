@@ -502,6 +502,56 @@ def test_a_generic_property_says_who_runs_it_and_other_clients_see_nothing(c, wo
     no(switch(c, pid, seo=False), 409, "PROPERTY_ARCHIVED")
 
 
+def test_a_page_about_a_neighbouring_subject_goes_the_whole_way(c, db, world, admin_engine):
+    """TR01-01: named and set up, activated by a second person, planned for in the calendar, written for its own people, in the download."""
+    new = ok(c.post(f"{CL}/brands/{ONE}/properties", headers=H("admin"), json={"name": "Kitchen tools", "kind": "adjacent", **FILLED}), 201)
+    pid = new["property_id"]
+    assert new["kind"] == "adjacent"
+    assert next(x for x in ok(c.get(f"{CL}/launch", headers=H("admin")))["properties"] if x["property_id"] == pid)["kind"] == "adjacent"
+    ok(switch(c, pid, content=True))
+
+    def missing() -> set[str]:
+        return {x["key"] for x in ok(c.get(f"{P}/{pid}/dry-run", headers=H("admin")))["checks"] if not x["ok"]}
+
+    assert missing() == {"disclosure", "subject"}
+    assert no(step(c, pid, "request"), 409, "NOT_READY")["details"]["checks"]
+    who = {**FILLED["identity"], "audience": "People who cook at home", "niche": "Tools for the kitchen", "disclosure": "Run by the bakery."}
+    ok(c.patch(f"{P}/{pid}", headers=H("admin"), json={"expected_version": prop(c, pid)["version"], "identity": who}))
+    assert missing() == set()
+
+    cal, day = "/sandbox/v1/calendar", (datetime.now(timezone.utc) + timedelta(days=30)).date().isoformat()
+
+    def plan(slot: str, **over):
+        return c.post(f"{cal}/entries", headers=H("author"), json={"brand_id": ONE, "channel_id": f"{ONE}-whatsapp-1", "planned_date": day,
+                                                                   "slot_local": slot, "timezone": "UTC", "topic": "How to choose a kitchen knife", **over})
+
+    page = next(x for x in ok(c.get(f"{cal}/config", headers=H("author"), params={"brand_id": ONE}))["pages"] if x["property_id"] == pid)
+    assert (page["name"], page["kind"], page["status"]) == ("Kitchen tools", "adjacent", "draft")
+    entry = ok(plan("09:00", property_id=pid), 201)["entry_id"]
+    seen = next(x for x in ok(c.get(f"{cal}/entries", headers=H("author"), params={"brand_id": ONE, "start": day, "end": day}))["items"] if x["entry_id"] == entry)
+    assert (seen["property_id"], seen["property_name"], seen["property_kind"]) == (pid, "Kitchen tools", "adjacent")
+    no(plan("12:00", property_id=f"{B}-one-main"), 404, "PROPERTY_NOT_FOUND")
+    no(c.post(f"{cal}/entries/{entry}/generate", headers=H("author")), 409, "PROPERTY_NOT_ACTIVE")  # planned, but nothing is written before two people said yes
+
+    ok(step(c, pid, "request"))
+    no(step(c, pid, "activate"), 403, "SELF_APPROVAL")
+    assert ok(step(c, pid, "activate", "boss"))["status"] == "active"
+    ran = ok(c.post(f"{cal}/entries/{entry}/generate", headers=H("author")), 202)["execution"]["execution_id"]
+    with db.scoped(A, ONE) as conn:
+        made = conn.execute(text("SELECT property_id, context FROM brain_executions WHERE execution_id::text = :e"), {"e": ran}).mappings().one()
+    voice = next(i["value"] for i in made["context"]["items"] if i["key"] == "client_voice")
+    assert made["property_id"] == pid and (voice["settings"]["audience"], voice["sources"]["audience"]) == ("People who cook at home", "the page or channel")
+
+    sheet = c.get(f"{CL}/export?what=properties", headers=H("admin"))
+    assert next(x for x in sheet.text.splitlines() if "Kitchen tools" in x).split(",")[2].strip('"') == "neighbouring subject"
+    no(c.get(f"/sandbox/v1/clients/{B}/properties/{pid}", headers=H(f"{B}:admin")), 404, "PROPERTY_NOT_FOUND")  # the wall between clients is the same
+    assert c.post(f"{CL}/brands/{ONE}/properties", headers=H("admin"), json={"name": "Something else", "kind": "sideways"}).status_code == 422
+    with pytest.raises(IntegrityError, match="properties_kind_check"), admin_engine.begin() as conn:
+        conn.execute(text("UPDATE properties SET kind = 'sideways' WHERE property_id = :p"), {"p": pid})
+    ok(step(c, pid, "archive"))
+    no(plan("15:00", property_id=pid), 404, "PROPERTY_NOT_FOUND")
+
+
 def test_a_suspended_client_can_still_switch_things_off(c, world):
     other = f"/sandbox/v1/clients/{B}"
     pid = f"{B}-one-main"

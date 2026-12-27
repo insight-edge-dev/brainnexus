@@ -2,7 +2,9 @@
 
 Export      the client's administrator gets one file (ZIP) at once: what the client gave, what was made for it and what was
             decided, from a fixed list of tables and columns. ``manifest.json`` names every file with its hash. Secrets, keys,
-            what a supplier costs and the inner working of the application are never in it.
+            what a supplier costs and the inner working of the application are never in it. Every file is named with the state of its
+            licence, also one that is not in the ZIP. What the client gave and what was made for it is handed out in every state; material
+            of somebody else (``third_party``) only with a cleared licence, because handing it on would be a use of its own.
 Deletion    asked for by the client's administrator, approved by another person (a platform administrator), carried out after
             a waiting period, never while a legal hold exists. ``privacy_rules`` says for every table whether it is erased or why
             it stays. The database function checks all of this again. The result is counted afterwards and kept as proof.
@@ -34,6 +36,7 @@ from brain_nexus.core.commercial import invoices, subscriptions
 from brain_nexus.core.commercial.common import audit_both, client_of, known_client, now_utc, sees_documents, words
 from brain_nexus.core.notifications import notify
 from brain_nexus.core.separation import is_same_person
+from brain_nexus.media import rights_records
 
 MIN_WAIT_DAYS, MAX_WAIT_DAYS = 7, 90
 MAX_FILES_BYTES = 500 * 1024 * 1024
@@ -174,13 +177,29 @@ class Privacy:
                 if name == "media":
                     media = rows
                 counts[name] = len(rows)
-                add(f"data/{name}.json", json.dumps(rows, ensure_ascii=False, indent=1, default=str).encode())
+                if name != "media":
+                    add(f"data/{name}.json", json.dumps(rows, ensure_ascii=False, indent=1, default=str).encode())
             with self.db.scoped(t) as conn:
                 docs = {"documents": invoices.of_client(conn, t, client=True),
                         "subscription": subscriptions._view(conn, subscriptions.advance(conn, t), client=True)}
             add("data/plan_and_documents.json", json.dumps(docs, ensure_ascii=False, indent=1, default=str).encode())
-            left_out = self._media_files(z, t, media, files) if with_files else {"files": len(media), "why": "files were not asked for"}
+            for b in {x["brand_id"] for x in media}:  # as it is today: a later clearance, a revocation and an end all count
+                with self.db.scoped(t, b) as conn:
+                    for x in media:
+                        if x["brand_id"] == b:
+                            now = rights_records.effective(conn, t, b, x["sha256"])
+                            x["licence_today"] = {"cleared": now["status"] == "CLEARED", "for": now["uses"], "until": now["expires_at"], "why_not": now["reasons"]}
+            if with_files:
+                left_out = self._media_files(z, t, media, files)
+            else:
+                left_out = {"files": len(media), "why": "files were not asked for"}
+                for x in media:
+                    x |= {"file": None, "why_not_included": "files were not asked for"}
+            add("data/media.json", json.dumps(media, ensure_ascii=False, indent=1, default=str).encode())
+            unclear = [{k: x[k] for k in ("asset_id", "file", "label", "source", "license_status", "licence_today", "why_not_included")}
+                       for x in media if not x["licence_today"]["cleared"]]
             manifest = {"client": t, "made_at": now_utc().isoformat(), "rows": counts, "files": files, "media_not_included": left_out,
+                        "files_without_a_cleared_licence": unclear,
                         "never_included": "keys and secrets, what a supplier costs, how the application works inside, other clients"}
             z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=1))
         out.seek(0)
@@ -202,12 +221,18 @@ class Privacy:
     def _media_files(z: zipfile.ZipFile, tenant: str, media: list[dict[str, Any]], files: dict[str, Any]) -> dict[str, Any]:
         from brain_nexus.media.store import AssetNotFound, LocalAssetStore, MediaStoreError
 
-        root, missing, too_much, room = os.environ.get(STORE_ENV), 0, 0, MAX_FILES_BYTES
+        root, missing, too_much, held, room = os.environ.get(STORE_ENV), 0, 0, 0, MAX_FILES_BYTES
         store = LocalAssetStore(root) if root else None
         for m in media:
+            m |= {"file": None, "why_not_included": None}
+            if m["source"] == "third_party" and not m["licence_today"]["cleared"]:
+                held += 1
+                m["why_not_included"] = "material of somebody else without a cleared licence"
+                continue
             size = int(m["byte_size"] or 0)
             if size > room:
                 too_much += 1
+                m["why_not_included"] = "over the size of one export"
                 continue
             try:
                 if store is None:
@@ -215,14 +240,17 @@ class Privacy:
                 data = store.get(tenant, m["brand_id"], m["sha256"])
             except (LookupError, RuntimeError, ValueError, OSError, MediaStoreError):
                 missing += 1
+                m["why_not_included"] = "not on this server"
                 continue
             room -= len(data)
             name = f"files/{m['brand_id']}/{m['sha256'][:24]}.{(m['mime_type'] or 'application/bin').split('/')[-1].split('+')[0]}"
+            m["file"] = name
             if name in files:
                 continue
             z.writestr(zipfile.ZipInfo(name), data)  # pictures and films are packed already
             files[name] = {"sha256": m["sha256"], "bytes": len(data)}
-        return {"files": missing + too_much, "why": f"{missing} not on this server, {too_much} over the size of one export"}
+        return {"files": missing + too_much + held,
+                "why": f"{missing} not on this server, {too_much} over the size of one export, {held} of somebody else without a cleared licence"}
 
     def ask_deletion(self, p: Principal, reason: str) -> dict[str, Any]:
         t, why = self._admin(p), words(reason, "reason", 5)

@@ -31,3 +31,22 @@ test("the monitoring run reads what is recorded, unless somebody types observati
   await expect.poll(() => posts(log.calls, "monitoring/runs").length).toBe(2);
   expect(posts(log.calls, "monitoring/runs")[1].body).toEqual({ records: [], brand_id: "fx-brand-a", note: null });
 });
+
+for (const [id, prefix, words] of [["W31", "subscriptions", "It changes nothing and takes no money."], ["W32", "tenancy", "It changes and deletes nothing."]] as const)
+  test(`the check of ${prefix} against the records starts with one button`, async ({ page }) => {
+    const list = (items: unknown[]) => ({ items, next_cursor: null, synthetic: true });
+    const run = { ...RUN, spec_workflow_id: id, workflow: id, steps: [{ step: 1, capability_id: "V4C23", status: "COMPLETED", findings: [], holds: [], checks: ["Documents: they agree"] }] };
+    const log = await installM37(
+      page,
+      { ...m37Gets(CTX_EDITOR), brands: list([{ brand_id: "fx-brand-a", tenant_id: "fx-client-a", name: "Fixture brand", synthetic: true }]), "brain/executions": list([]), "certification/runs": list([]), [`${prefix}/runs`]: list([run]) },
+      (c) => (c.path === `${prefix}/runs` && c.method === "POST" ? { status: 202, body: run } : undefined),
+    );
+    await page.goto("/runs");
+    await page.getByTestId("evidence-workflow-select").selectOption(id);
+    await expect(page.getByTestId("evidence-pages")).toBeVisible(); // where the same is worked on by hand
+    await expect(page.getByTestId("evidence-form")).toContainText(words);
+    await expect(page.getByTestId("evidence-checks")).toContainText("Documents: they agree");
+    await page.getByTestId("evidence-submit").click();
+    await expect.poll(() => posts(log.calls, `${prefix}/runs`).length).toBe(1);
+    expect(posts(log.calls, `${prefix}/runs`)[0].body).toEqual({ from_records: true, brand_id: "fx-brand-a", note: null });
+  });

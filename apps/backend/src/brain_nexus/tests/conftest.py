@@ -252,6 +252,7 @@ def downgradable(admin_engine):
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))
         for t in (*RELEASES, *GUARDIAN, "access_refusals", "published_reviews", *PLANS, *CONTENT, "channel_format_settings", "channel_profiles", *_GUARDED):
             c.execute(text(f"DELETE FROM {t}"))
+        c.execute(text("UPDATE properties SET kind = 'generic' WHERE kind = 'adjacent'"))  # 0104
         c.execute(text("DELETE FROM brain_execution_events WHERE kind = 'step_leased'"))  # 0051 checks every row on the way up
         for t in ("shared_knowledge_items", "client_intelligence_items"):  # 0079 checks every row on the way down
             c.execute(text(f"DELETE FROM {t} WHERE entry_id IS NOT NULL"))

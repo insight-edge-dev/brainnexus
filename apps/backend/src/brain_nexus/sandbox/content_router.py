@@ -44,6 +44,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
 from brain_nexus.core.content_items import STATUSES, ContentCenter
 from brain_nexus.core.content_requests import ContentRequests
+from brain_nexus.core.service_names import ServiceId
 from brain_nexus.media.client_spending import ClientSpending
 from brain_nexus.media.media_status import NAME_PREFIX, MediaStatus, file_name
 from brain_nexus.media.media_status import Origin as MediaOrigin
@@ -114,6 +115,8 @@ class ContentItemSummary(_Out):
     status_label: str
     status_reason: str
     required_action: str | None
+    reason_text: str | None = None  # the reason in words, without a code: what the pages show
+    next_step: str | None = None
     stalled: bool
     version: int
     versions_count: int
@@ -217,6 +220,7 @@ class ContentVersion(_Out):
     status: ContentStatus
     status_label: str
     status_reason: str
+    reason_text: str | None = None
     created_at: str | None
     production_run_id: str | None
     automation_run_id: str | None
@@ -556,8 +560,8 @@ class ContentProvider(_Out):
     stage_index: int
     stage: str
     kind: Literal["real", "simulated", "computed"]
-    provider_id: str | None
-    model_id: str | None
+    provider_id: ServiceId | None
+    model_id: ServiceId | None
     origin: str | None
 
 
@@ -689,6 +693,8 @@ class ContentItemDetail(ContentItemSummary):
     selected_status_label: str
     selected_status_reason: str
     selected_required_action: str | None
+    selected_reason_text: str | None = None
+    selected_next_step: str | None = None
     versions: list[ContentVersion]
     timeline: list[ContentPhase]
     assets: list[ContentAsset]

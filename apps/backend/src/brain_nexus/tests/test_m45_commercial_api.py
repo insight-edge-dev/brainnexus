@@ -179,6 +179,7 @@ BODY = {
     ("POST", "/clients/{tenant_id}/deletion/{request_id}/carry-out"): {"confirm": A},
     ("POST", "/clients/{tenant_id}/legal-holds"): NAMED,
     ("POST", "/applications/{request_id}"): {**NAMED, "approve": False},
+    ("POST", "/messages/{tenant_id}/{target_id}"): {**NAMED, "outcome": "allow"},
 }
 
 
@@ -192,7 +193,7 @@ def test_every_address_of_the_operator_refuses_everybody_else(c, world):
             assert key[0] == "GET" or key in BODY, f"a new address without a test of its refusals: {key}"
             seen.add(key)
             url = path.replace(T, A).replace("{plan_id}", "m45cx-plan")
-            for name in ("request_id", "case_id", "hold_id", "invoice_id"):
+            for name in ("request_id", "case_id", "hold_id", "invoice_id", "target_id"):
                 url = url.replace("{" + name + "}", U)
             body = {} if key[0] == "GET" else {"json": BODY[key]}
             for who in (f"{A}:admin", f"{A}:author", f"{A}:viewer", f"{B}:admin", "bot"):
@@ -513,6 +514,46 @@ def test_a_client_takes_its_data_along_without_secrets_or_costs(c, world, admin_
     assert (last["kind"], last["state"]) == ("EXPORT", "done") and last["result"]["sha256"] == r.headers["x-content-sha256"]
     log = ok(c.get(f"{MY}/my-data/support-log", headers=H(f"{A}:admin")))["items"]
     assert any(not x["read_only"] for x in log)  # what the platform's people changed for this client
+
+
+def test_every_file_of_the_export_is_named_with_its_licence(c, world, admin_engine):
+    """What the client gave is always handed out; material of somebody else only with a licence that is cleared today."""
+    import os
+
+    from brain_nexus.media.rights import Provenance
+    from brain_nexus.media.store import LocalAssetStore
+
+    store, sha = LocalAssetStore(os.environ["BN_MEDIA_STORE_DIR"]), {}
+    for n, (name, source, decision, days) in enumerate((("own", "manual_upload", None, None), ("theirs", "third_party", None, None), ("cleared", "third_party", "CLEARED", 9),
+                                                        ("ended", "third_party", "CLEARED", -1), ("taken back", "third_party", "REVOKED", None))):
+        prov = Provenance(source=source)
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + bytes([0, 0, 0, 1 + n, 0, 0, 0, 1, 8, 2, 0, 0, 0])
+        sha[name], aid = store.put(A, f"{A}-one", png, prov, label=name).sha256, uuid.uuid4()
+        with admin_engine.begin() as conn:
+            conn.execute(text("SET LOCAL session_replication_role = replica"))  # one licence has ended since it was cleared
+            conn.execute(text("INSERT INTO media_assets (asset_id, tenant_id, brand_id, sha256, backend, storage_key, byte_size, mime_type, label, source, license_status,"
+                              " synthetic, provenance, rights_status, retention_days, expires_at, registered_by, registered_human) VALUES (:a, :t, :b, :s, 'local', 'k', :z,"
+                              " 'image/png', :n, :src, 'UNKNOWN', false, CAST(:p AS jsonb), 'BLOCKED', 30, now() + interval '30 days', 'x', true)"),
+                         {"a": aid, "t": A, "b": f"{A}-one", "s": sha[name], "z": len(png), "n": name, "src": source, "p": prov.model_dump_json()})
+            if decision:
+                conn.execute(text("INSERT INTO media_rights_decisions (decision_id, asset_id, tenant_id, brand_id, sha256, decision, uses, evidence_ref, licensor, expires_at,"
+                                  " created_at, reason, decided_by, actor_human) VALUES (:d, :a, :t, :b, :s, :dec, :u, :e, 'Example owner', now() + make_interval(days => :x), now() - interval '20 days', 'example', 'y',"
+                                  " true)"), {"d": uuid.uuid4(), "a": aid, "t": A, "b": f"{A}-one", "s": sha[name], "dec": decision, "x": days,
+                                              "u": ["whatsapp", "youtube"] if decision == "CLEARED" else [], "e": "vault:rights/1" if decision == "CLEARED" else None})
+    for with_files in (True, False):
+        r = c.post(f"{MY}/my-data/export", headers=H(f"{A}:admin"), json={"with_files": with_files})
+        assert r.status_code == 200, r.text[:300]
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+            media, manifest, names = json.loads(z.read("data/media.json")), json.loads(z.read("manifest.json")), set(z.namelist())
+        got = {x["label"]: x for x in media if x["label"] in sha}
+        assert {k: x["licence_today"]["cleared"] for k, x in got.items()} == {"own": False, "theirs": False, "cleared": True, "ended": False, "taken back": False}
+        assert all(x["licence_today"]["why_not"] for k, x in got.items() if k != "cleared") and got["cleared"]["licence_today"]["until"]
+        assert {k for k, x in got.items() if x["file"]} == ({"own", "cleared"} if with_files else set())
+        assert all(x["file"] in names for x in got.values() if x["file"]) and all(bool(x["file"]) != bool(x["why_not_included"]) for x in got.values())
+        assert {x["label"] for x in manifest["files_without_a_cleared_licence"]} >= {"own", "theirs", "ended", "taken back"}
+        assert not any(sha[k][:24] in n for n in names for k in ("theirs", "ended", "taken back"))
+        if with_files:
+            assert "3 of somebody else without a cleared licence" in manifest["media_not_included"]["why"]
 
 
 def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothing(c, world, admin_engine):

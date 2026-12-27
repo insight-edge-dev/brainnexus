@@ -12,6 +12,7 @@ import {
   FUNCTIONS,
   LANGUAGE_CODE,
   LANGUAGES,
+  KIND_WORDS,
   PRESENCE,
   PROPERTY_STATUS,
   PUBLISH_FORMATS,
@@ -118,7 +119,7 @@ export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, onC
             {p.name} <PropertyBadge status={p.status} />
           </h2>
           <p>
-            {p.brand_name} · {p.kind === "generic" ? "generic, without the brand's name" : "branded"}
+            {p.brand_name} · {KIND_WORDS[p.kind]}
             {p.carried_over ? " · was already working before properties were introduced" : ""}
           </p>
           <p className="small" data-testid="readiness" style={{ margin: 0 }}>
@@ -178,7 +179,8 @@ function Identity({ p, a, save, can, kept }: StepProps) {
     name: v.name.trim().length < 2 ? "Give the property a name of at least two letters." : null,
     description: v.description.trim() || p.carried_over ? null : "Say in one or two sentences what this property is about.",
     audience: v.audience.trim() || p.carried_over ? null : "Say who it is for, for example: people with their first job.",
-    disclosure: v.kind === "generic" && !v.disclosure.trim() ? "A generic property says openly who runs it." : null,
+    disclosure: v.kind !== "branded" && !v.disclosure.trim() ? "A property like this says openly who runs it." : null,
+    niche: v.kind === "adjacent" && !v.niche.trim() ? "Name the subject next to the one of the brand." : null,
   });
   const text = (s: string) => (s.trim() ? s.trim() : undefined);
   return (
@@ -193,10 +195,11 @@ function Identity({ p, a, save, can, kept }: StepProps) {
     >
       <fieldset disabled={!can || a.busy} className="form-grid" style={{ border: 0, padding: 0, margin: 0 }}>
         <Field id={`${id}-n`} label="Name" error={shown.name}><input id={`${id}-n`} className="input" data-testid="p-name" value={v.name} maxLength={120} onChange={set("name")} /></Field>
-        <Field id={`${id}-k`} label="Type" hint="A generic property has its own name and says openly who runs it.">
+        <Field id={`${id}-k`} label="Type" hint="A generic page and one about a neighbouring subject say openly who runs them.">
           <select id={`${id}-k`} className="select" data-testid="p-kind" value={v.kind} onChange={(e) => setV({ ...v, kind: e.target.value as typeof v.kind })}>
             <option value="branded">Branded: carries the brand&apos;s name</option>
             <option value="generic">Generic: a page of its own</option>
+            <option value="adjacent">Neighbouring: about a subject next to the brand&apos;s</option>
           </select>
         </Field>
         <Field id={`${id}-p`} label="Where it lives">
@@ -204,11 +207,11 @@ function Identity({ p, a, save, can, kept }: StepProps) {
             {Object.entries(PRESENCE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </Field>
-        <Field id={`${id}-c`} label="Subject"><input id={`${id}-c`} className="input" value={v.niche} maxLength={200} placeholder="for example: budgeting for beginners" onChange={set("niche")} /></Field>
+        <Field id={`${id}-c`} label="Subject" error={shown.niche}><input id={`${id}-c`} className="input" data-testid="p-niche" value={v.niche} maxLength={200} placeholder="for example: budgeting for beginners" onChange={set("niche")} /></Field>
         <Field id={`${id}-d`} label="What it is about" error={shown.description}><textarea id={`${id}-d`} className="textarea" data-testid="p-description" value={v.description} maxLength={1000} onChange={set("description")} /></Field>
         <Field id={`${id}-a`} label="Who it is for" error={shown.audience}><textarea id={`${id}-a`} className="textarea" data-testid="p-audience" value={v.audience} maxLength={500} onChange={set("audience")} /></Field>
         <Field id={`${id}-t`} label="How it speaks"><input id={`${id}-t`} className="input" value={v.tone} maxLength={300} placeholder="for example: calm, plain words" onChange={set("tone")} /></Field>
-        {v.kind === "generic" ? (
+        {v.kind !== "branded" ? (
           <Field id={`${id}-o`} label="Who runs it" error={shown.disclosure} hint="This sentence is shown to the public, for example: “Run by Example Ltd.”"><input id={`${id}-o`} className="input" data-testid="p-disclosure" value={v.disclosure} maxLength={500} onChange={set("disclosure")} /></Field>
         ) : null}
         <label className="check-row">

@@ -18,9 +18,9 @@ from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, T2
 from brain_nexus.workflows.automation import places as PL
 
-BA, BC, BB = "brand-m45c-a", "brand-m45c-c", "brand-m45c-b"
+BA, BC, BB, BL = "brand-m45c-a", "brand-m45c-c", "brand-m45c-b", "brand-m45c-long"
 SPECS = {
-    "author": {"actor_id": "m45c-author", "roles": ["publisher", "brand_editor", "sandbox_approver"], "tenant_id": T1, "brand_id": BA},
+    "author": {"actor_id": "m45c-author", "roles": ["publisher", "brand_editor", "sandbox_approver"], "tenant_id": T1},
     "approver": {"actor_id": "m45c-approver", "roles": ["sandbox_approver"], "tenant_id": T1},
     "admin": {"actor_id": "m45c-admin", "roles": ["tenant_admin"], "tenant_id": T1},
     "viewer": {"actor_id": "m45c-viewer", "roles": ["client_viewer"], "tenant_id": T1, "brand_id": BA},
@@ -42,7 +42,7 @@ def c(db, settings, admin_engine, tmp_path_factory):
     mp.setenv("BN_PROVIDER_CONFIG", str(tmp_path_factory.mktemp("m45c-cfg") / "absent.json"))
     mp.setenv("BN_AUTOMATION_TEMPORAL_SYNC", "0")
     mp.setattr(brand_places_router, "memory_used", lambda: 40.0)
-    for t, b in ((T1, BA), (T1, BC), (T2, BB)):
+    for t, b in ((T1, BA), (T1, BC), (T1, BL), (T2, BB)):
         inprocess.seed_brand(settings, db, tenant_id=t, brand_id=b, property_id=f"prop-{b}")
     with admin_engine.begin() as conn:
         conn.execute(text("INSERT INTO client_entitlements (tenant_id, max_concurrent_runs, updated_by) VALUES (:t, 4, 'm45c')"
@@ -144,6 +144,94 @@ def test_a_quiet_brand_gets_fewer_places_after_a_second_person_agreed_and_the_qu
         with admin_engine.begin() as conn:
             conn.execute(text("UPDATE automation_runs SET status='cancelled', finished_at=now() WHERE run_id = ANY(:r)"),
                          {"r": [*going, *other]})
+
+
+def _time_passes(admin_engine, brand: str, *, minutes: int, runs_too: bool = False) -> None:
+    """The stored times move back, as if this much time had gone by."""
+    with admin_engine.begin() as conn:
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text("UPDATE brand_places SET since = since - make_interval(mins => :m), ended_at = ended_at - make_interval(mins => :m)"
+                          " WHERE brand_id=:b"), {"m": minutes, "b": brand})
+        if runs_too:
+            conn.execute(text("UPDATE automation_runs SET created_at = created_at - make_interval(mins => :m), started_at = started_at -"
+                              " make_interval(mins => :m), finished_at = finished_at - make_interval(mins => :m) WHERE brand_id=:b"),
+                         {"m": minutes, "b": brand})
+
+
+def _start(db, admin_engine, brand: str) -> int:
+    """Every waiting run of the brand asks the queue for a place, the oldest first. How many run afterwards."""
+    q = "SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND status='running'"
+    with db.scoped(T1) as conn:
+        waiting = [dict(r) for r in conn.execute(text("SELECT * FROM automation_runs WHERE tenant_id=:t AND brand_id=:b AND status='queued'"
+                                                      " ORDER BY created_at"), {"t": T1, "b": brand}).mappings()]
+    for r in waiting:
+        with db.scoped(T1) as conn:
+            n = conn.execute(text(q), {"t": T1}).scalar_one()
+            if PL.why_wait(conn, T1, r, running=n, client_limit=BP.client_limit(conn, T1), lock=True) is None:
+                conn.execute(text("UPDATE automation_runs SET status='running', started_at=now() WHERE run_id=:r"), {"r": r["run_id"]})
+    with db.scoped(T1) as conn:
+        return conn.execute(text(q + " AND brand_id=:b"), {"t": T1, "b": brand}).scalar_one()
+
+
+def _end_running(admin_engine, brand: str, n: int) -> None:
+    with admin_engine.begin() as conn:
+        conn.execute(text("UPDATE automation_runs SET status='succeeded', finished_at=now() WHERE run_id IN (SELECT run_id FROM automation_runs"
+                          " WHERE brand_id=:b AND status='running' ORDER BY started_at LIMIT :n)"), {"b": brand, "n": n})
+
+
+def test_long_overload_raises_the_places_within_every_limit_and_they_go_back_without_losing_work(c, db, admin_engine, monkeypatch):
+    """R07-02: a brand with two places gets six hours of far more work than it can do."""
+    b = BL
+    monkeypatch.setenv("BN_MAX_RUNNING_RUNS", "64")
+    agree = lambda r: ok(decide(c, r["approval_id"], sha=hash_of(db, r["approval_id"])))  # noqa: E731
+    try:
+        runs(admin_engine, b, [("succeeded", 120 * i + 5, 120 * i + 4, 120 * i - 5) for i in range(1, 12)])
+        agree(ok(review(c, brand=b), 202))
+        assert places(c, brand=b)["in_force"] == 2
+        # three windows of two hours: twelve pieces arrive in each, four are made, the rest waits
+        for k in (3, 2, 1):
+            runs(admin_engine, b, [("succeeded", 120 * k - 5, 120 * k - 10, 120 * k - 70)] * 4 + [("queued", 120 * k - 5, None, None)] * 8)
+        assert [w["backlog_end"] for w in places(c, brand=b)["windows"]][-3:] == [8, 16, 24]
+        assert _start(db, admin_engine, b) == 2  # the approved number holds, however much waits
+        with admin_engine.begin() as conn:  # they were only started to see the limit
+            conn.execute(text("UPDATE automation_runs SET status='queued', started_at=NULL WHERE brand_id=:b AND status='running'"), {"b": b})
+        quick = ok(review(c, brand=b, provider_pieces_per_hour=100), 202)
+        assert quick["approval_id"] is None and places(c, brand=b)["in_force"] == 2  # the number was changed a moment ago
+        _time_passes(admin_engine, b, minutes=45)
+        for allowed in (None, 3):  # what the provider allows is not known, or less than what arrives: never raised
+            r = ok(review(c, brand=b, provider_pieces_per_hour=allowed), 202)
+            assert r["approval_id"] is None and r["recommended_workers"] == 2, r
+        up = ok(review(c, brand=b, provider_pieces_per_hour=100), 202)
+        assert (up["action"], up["current_workers"], up["recommended_workers"]) == ("scale_up", 2, 4) and up["approval_id"], up
+        assert places(c, brand=b)["in_force"] == 2  # until a second person agreed
+        agree(up)
+        assert places(c, brand=b)["in_force"] == 4 and _start(db, admin_engine, b) == 4
+        _time_passes(admin_engine, b, minutes=45)
+        most = ok(review(c, brand=b, provider_pieces_per_hour=100), 202)
+        assert most["approval_id"] is None and places(c, brand=b)["in_force"] == 4  # the limit of the client, although work still waits
+        # the rush is over: what waited is done or gone, four are still at work
+        with admin_engine.begin() as conn:
+            conn.execute(text("UPDATE automation_runs SET status='cancelled', finished_at=now() WHERE brand_id=:b AND status='queued'"), {"b": b})
+        _time_passes(admin_engine, b, minutes=48 * 60, runs_too=True)
+        with admin_engine.begin() as conn:
+            conn.execute(text("UPDATE automation_runs SET created_at=now() - interval '5 minutes', started_at=now() - interval '4 minutes'"
+                              " WHERE brand_id=:b AND status='running'"), {"b": b})
+        runs(admin_engine, b, [("succeeded", 120 * i + 5, 120 * i + 4, 120 * i - 5) for i in range(1, 12)])
+        down = ok(review(c, brand=b), 202)
+        assert (down["action"], down["current_workers"], down["recommended_workers"]) == ("scale_down", 4, 2) and down["approval_id"], down
+        agree(down)
+        assert places(c, brand=b)["in_force"] == 2 and places(c, brand=b)["running"] == 4  # nothing that runs is stopped
+        runs(admin_engine, b, [("queued", 1, None, None)])
+        for n, at_work in ((2, 2), (1, 2)):  # a new piece starts only when fewer than two are at work
+            assert why(db, b) == "BRAND_LIMIT"
+            _end_running(admin_engine, b, n)
+            assert _start(db, admin_engine, b) == at_work
+        assert places(c, brand=b)["waiting"] == 0
+        assert [(h["places_before"], h["places"]) for h in [places(c, brand=b)["current"], *places(c, brand=b)["earlier"]]] == [(4, 2), (2, 4), (4, 2)]
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text("UPDATE automation_runs SET status='cancelled', finished_at=now() WHERE brand_id=:b AND status IN ('queued', 'running')"),
+                         {"b": b})
 
 
 def test_an_approval_for_a_state_that_has_changed_applies_nothing(c, db, settings, admin_engine):

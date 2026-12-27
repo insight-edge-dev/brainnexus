@@ -54,6 +54,11 @@ const NAMES: Record<string, string> = {
   openai: "OpenAI",
   elevenlabs: "ElevenLabs",
   heygen: "HeyGen",
+  // what the server says to a client in place of a name
+  "presenter service": "Presenter service",
+  "voice service": "Voice service",
+  "text and picture service": "Text and picture service",
+  "media storage": "Media storage",
   mock: "Simulated (no provider)",
   none: "Not used",
   provider_tts: "The presenter provider's own voice",
