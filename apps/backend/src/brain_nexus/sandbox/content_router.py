@@ -44,6 +44,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
 from brain_nexus.core.content_items import STATUSES, ContentCenter
 from brain_nexus.core.content_requests import ContentRequests
+from brain_nexus.core.resellers import own_look
 from brain_nexus.media.client_spending import ClientSpending
 from brain_nexus.media.media_status import NAME_PREFIX, MediaStatus, file_name
 from brain_nexus.media.media_status import Origin as MediaOrigin
@@ -803,6 +804,18 @@ class ContentOverview(_Out):
     generated_at: str
 
 
+class PortalLogo(_Out):
+    version: int = Field(description="asks for the file again when the look changed (/portal/look/preview)")
+    on_dark: bool = Field(description="false: it stands on a light plate")
+
+
+class PortalLook(_Out):
+    name: str
+    button_colour: str | None
+    accent_colour: str | None
+    logo: PortalLogo | None
+
+
 class PortalMe(_Out):
     portal: Literal["super_admin", "client"]
     platform_role: Literal["platform_admin", "platform_operator", "platform_reviewer", "platform_member"] | None
@@ -816,6 +829,7 @@ class PortalMe(_Out):
     operator_tenant_id: str
     permissions: list[str]
     notes: list[str]
+    look: PortalLook | None = Field(default=None, description="how the application looks for the people of this client; null: as always")
 
 
 # ---- request models ------------------------------------------------------------------------------------------------
@@ -1234,7 +1248,8 @@ def build_content_router(svc: Any) -> APIRouter:
 
     @r.get("/portal/me", response_model=PortalMe)
     def portal_me(authorization: str | None = Header(default=None)):
-        return portal_view(reader(authorization))
+        p = reader(authorization)
+        return {**portal_view(p), "look": own_look(svc.db, p.scope.tenant_id)}
 
     # ---- actions -----------------------------------------------------------------------------------------------
     def _current(p: Principal, content_id: str, tenant_id: str | None, expected: int):
@@ -1345,7 +1360,14 @@ def build_content_router(svc: Any) -> APIRouter:
                 o |= provider_hold.other_choices(conn, row)  # T23: a provider was away and a person chose another engine
         o["wishes"] = _asked_for(d, src, said)
         topic = (src["state"] or {}).get("selected_topic") or o.get("topic")
-        keep = ("automation_id", "language", "narration_language", "narration_voice_id", "studio", "design", "wishes", "text_only")
+        keep = ("automation_id", "language", "narration_language", "narration_voice_id", "studio", "design", "wishes", "text_only", "from_signal")
+        if o.get("from_signal"):  # the news of an update ran out: refused before anything changes
+            from brain_nexus.agents.central_brain import signal_piece
+
+            try:
+                signal_piece.for_run(svc.db, tenant, src["brand_id"], signal_piece.SignalRef.model_validate(o["from_signal"]))
+            except signal_piece.SignalRefused as e:
+                raise SandboxError(409, e.code, e.message) from None
         mode = {"ai_mode": "real", "ai_scope": "script"} if real else {
             "ai_mode": "deterministic" if o.get("ai_mode") == "deterministic" else "mock",
             **({"max_microcredits": o["max_microcredits"]} if o.get("max_microcredits") and o.get("ai_mode") != "real" else {})}

@@ -19,7 +19,8 @@ V1 = "/sandbox/v1/"
 PAGES = ("calendar", "intelligence", "research", "articles", "benchmark", "credits", "usage", "evidence", "factory",
          "context/handoffs", "continuity", "lifecycle", "think-tank", "pipeline", "production", "recovery", "policy",
          "security", "content-requests", "brain/executions", "creative/ratings", "creative/references", "registries",
-         "conversions", "next-steps", "channel-growth", "result-origins", "platform-rules")
+         "conversions", "next-steps", "channel-growth", "result-origins", "playlists", "platform-rules", "seo-diagnostics",
+         "journeys", "subscriptions", "tenancy", "monitoring", "certification", "launch-readiness")
 MARK = "Platform administrators only: read this client"
 
 

@@ -24,7 +24,7 @@ def shape(engine) -> tuple[set, bool]:
 def test_round_trip_and_refusal(settings, admin_engine):
     drop_m44_rows(admin_engine)
     up = shape(admin_engine)
-    assert {t for t, _c in up[0]} == {*GUARDIAN, "automation_runs", "provider_requests"} and up[1]
+    assert {t for t, _c in up[0]} == {*(t for t in GUARDIAN if t.startswith("guardian_")), "automation_runs", "provider_requests"} and up[1]
     try:
         _alembic("downgrade", REV + "-1")
         cols, fn = shape(admin_engine)

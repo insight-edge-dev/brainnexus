@@ -184,6 +184,10 @@ def test_a_page_that_takes_the_place_is_approved_itself_and_never_exchanged(http
 
 def test_the_link_of_a_text_leads_to_a_page_of_its_language_and_platform(http, admin_engine, db):  # noqa: F811
     page = f"https://shop.example/{uuid.uuid4().hex}"
+    with admin_engine.begin() as c:  # pages that another test file of the same run left behind for this brand
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'destination' AND brand_id = :b)"), {"b": B2})
+        c.execute(text("DELETE FROM registry_entries WHERE registry = 'destination' AND brand_id = :b"), {"b": B2})
     entry(http, "destination", page, {"regulated": False, "languages": ["hi"], "platforms": ["whatsapp"]}, brand="2")
     with db.scoped(T1, B2) as conn:
         def choose(platform, language):

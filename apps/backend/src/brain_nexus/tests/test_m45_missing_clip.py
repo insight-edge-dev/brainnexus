@@ -46,6 +46,18 @@ def test_what_the_person_reads_and_why_a_limit_refuses():
     assert there.reserved == 0 and mc.why_not(there, 1) is None and "Nothing is ordered" in mc.lines(there, 1)[-1]
 
 
+def test_a_clip_that_was_paid_for_is_found_by_every_later_version():
+    """The order is known by this key. Another key for the same words, face and voice would buy the clip a second time, so
+    a change of it is a decision about money and not a detail."""
+    from brain_nexus.media import video_tasks as vt
+
+    task = vt.AvatarVideoTask(task_id="bf-1-pres-u02", script="Keep every loss small.", avatar_id="look_1", voice_id="v_en", aspect_ratio="16:9",
+                              use="short_presenter", language="en", engine="presenter_premium", audio_sha256="a" * 64, audio_duration_ms=6_900,
+                              audio_provider="elevenlabs")
+    assert vt.billable_key("t1", "b1", mc.PROVIDER, task) == "media:video:1b38ff1843ab3d3fe1a920ea2dd43d979b3dc4f9"
+    assert vt.billable_key("t1", "b1", mc.PROVIDER, task.model_copy(update={"task_id": "another-film-u02"})) == "media:video:1b38ff1843ab3d3fe1a920ea2dd43d979b3dc4f9"
+
+
 def test_the_limit_as_a_person_types_it():
     import missing_clip as cli
 
@@ -177,6 +189,16 @@ def test_one_clip_is_ordered_once_and_the_film_is_composed_again(owner, desk, db
     rc, said = run()  # the same line again, although the authorization has ended: the stored clip, no order
     assert rc in (0, 2) and x.fake.calls["heygen"] == before["heygen"] + 1, said
     assert said.get("refused", {}).get("codes") == ["CLIP_ALREADY_IN_THE_FILM"]
+
+    # a later version of the composer draws the same film again from the stored files alone: the clip is bought once
+    own: dict = {}
+    for (role, unit), sha in media.items():
+        own |= {"artwork_sha256": sha} if unit is None else {role: {**own.get(role, {}), unit: sha}}
+    r = x.client.post(f"{LAB}/productions", headers=x.head(), json={"brand_id": x.b, "brief_id": film, "aspects": [o.aspect], "require_real": True,
+                                         "request_artwork": False, "ai_advisory": False, "provider_media": own})
+    assert r.status_code == 200, r.text[:900]
+    assert mc.share_of(r.json()["production"]) == pytest.approx(share, abs=0.02)
+    assert x.fake.calls == {**before, "heygen": before["heygen"] + 1}
 
 
 @needs_renderer

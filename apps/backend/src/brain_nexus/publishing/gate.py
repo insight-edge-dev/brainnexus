@@ -346,8 +346,8 @@ class PublishGate:
         # Mission 45: on a server something goes live only from a build that named people cleared for this place.
         if (why := live_refusal(conn, self.settings.env, s.tenant_id, s.brand_id, s.property_id, req.route.platform)):
             return PublishOutcome(Decision.DENY, why)
-        if (why := platform_rules.refusal(conn, s.tenant_id, s.brand_id or "", req.route.platform, req.approval_id)):
-            return PublishOutcome(Decision.HOLD, why)  # Mission 46 (G46-01): the official rules are unknown, too old or changed
+        if (why := platform_rules.release_refusal(conn, s.tenant_id, s.brand_id or "", req.route.platform, req.approval_id, req.destinations)):
+            return PublishOutcome(Decision.HOLD, why)  # Mission 46 (G46-01, T048): the official rules, and the pages it leads to
         if (wait := day_limit.not_now(conn, req)):
             return PublishOutcome(Decision.HOLD, wait)
         from brain_nexus.media import media_status

@@ -726,7 +726,7 @@ dialog.quick-view { width: min(980px, calc(100vw - 2rem)); max-height: calc(100v
 
 /* ---------- components/ui/kit.tsx: filters, table that becomes cards, drawer ---------- */
 .dot.live { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
-.data-table tbody th { overflow-wrap: anywhere; } .data-table-open { text-align: right; }
+.data-table tbody th { overflow-wrap: anywhere; min-width: 9rem; } /* beside many columns a name is not broken inside its words */ .data-table-open { text-align: right; }
 dialog.drawer { position: fixed; inset: 0 0 0 auto; width: min(560px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; border-left: 1px solid var(--line-firm); background: var(--surface-2); color: var(--ink); box-shadow: var(--lift); }
 dialog.drawer[open] { display: flex; flex-direction: column; animation: drawer-in 0.18s ease-out; }
 dialog.drawer::backdrop { background: color-mix(in srgb, var(--veil) 60%, transparent); }
@@ -741,7 +741,7 @@ dialog.drawer::backdrop { background: color-mix(in srgb, var(--veil) 60%, transp
   .data-table, .data-table caption, .data-table tbody, .data-table tr, .data-table th, .data-table td { display: block; width: 100%; }
   .data-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   .data-table tr { padding: 12px 14px; border-bottom: 1px solid var(--line-soft); } .data-table tr:last-child { border-bottom: 0; }
-  .data-table tbody th, .data-table tbody td { padding: 3px 0; border: 0; text-align: left; }
+  .data-table tbody th, .data-table tbody td { padding: 3px 0; border: 0; text-align: left; min-width: 0; }
   .data-table td[data-label] { display: flex; justify-content: space-between; gap: 14px; } .data-table td[data-label]::before { content: attr(data-label); flex: none; color: var(--ink-3); } .data-table td[data-label] > * { min-width: 0; text-align: right; }
   .data-table td[data-wide] { display: none; } .data-table-open .btn { width: 100%; margin-top: 6px; }
 }

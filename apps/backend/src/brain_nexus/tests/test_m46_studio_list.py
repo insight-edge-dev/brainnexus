@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections import Counter
 from contextlib import contextmanager
 
 from sqlalchemy import event, text
@@ -109,6 +110,8 @@ def test_one_draft_asks_the_database_a_bounded_number_of_questions(client, db, c
         event.remove(db.engine, "begin", began)
     with capsys.disabled():
         print("\nSTATEMENTS", len(said), "TRANSACTIONS", len(begun))
+        for s, n in Counter(" ".join(s.split())[:150] for s in said).most_common(60):  # what is asked most often, to find what is asked twice
+            print(f"{n:4} {s}")
     assert r.status_code == 202 and r.json()["status"] == "APPROVAL_PENDING"
     assert sum("INSERT INTO knowledge_references" in s for s in said) <= 5  # one for the plan and one for each step
-    assert len(said) <= 470 and len(begun) <= 120
+    assert len(said) <= 470 and len(begun) <= 120, (len(said), len(begun))

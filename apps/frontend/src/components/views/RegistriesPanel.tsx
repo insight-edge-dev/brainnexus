@@ -10,7 +10,7 @@
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { RegistryEntryList, RegistryEntryView } from "../../contracts/generated";
-import { EMPTY_REGISTRY_DRAFT, FIXED_SUBJECT, REGISTRIES, REGISTRY_STATUS_TEXT, registriesApi, registryBody, registryDraftErrors, reviewBlock, type RegistryDraft, type RegistryName } from "../../lib/registries-client";
+import { EMPTY_REGISTRY_DRAFT, FIXED_SUBJECT, PAGE_FORMS, REGISTRIES, REGISTRY_STATUS_TEXT, registriesApi, registryBody, registryDraftErrors, reviewBlock, type RegistryDraft, type RegistryName } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, shortId } from "../../lib/format";
@@ -194,6 +194,19 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
             <label className="row">
               <input type="checkbox" checked={d.regulated} onChange={(e) => set({ regulated: e.target.checked })} /> Regulated destination
             </label>
+            <label className="field">
+              <span>Notice that has to stand on the page</span>
+              <textarea className="input" rows={3} maxLength={500} value={d.notice} onChange={(e) => set({ notice: e.target.value })} placeholder="Exactly as it stands there: who runs the page and what it earns" data-testid="registry-page-notice" />
+              <span className="field-hint">The page is read with every check of the link. Real posts wait until these words stand visibly on it.</span>
+            </label>
+            <fieldset className="field">
+              <legend>What forms on the page may ask for (nothing ticked: none of these)</legend>
+              {PAGE_FORMS.map((f) => (
+                <label key={f.id} className="row">
+                  <input type="checkbox" checked={d.forms.includes(f.id)} onChange={(e) => set({ forms: e.target.checked ? [...d.forms, f.id] : d.forms.filter((x) => x !== f.id) })} data-testid={`registry-form-${f.id}`} /> {f.label}
+                </label>
+              ))}
+            </fieldset>
           </>
         )}
         {d.action === "RECORD" && registry === "link_rule" && (

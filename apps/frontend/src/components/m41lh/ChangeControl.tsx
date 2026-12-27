@@ -29,7 +29,7 @@ export function ChangeControlCell({ p }: { p: LearningProposalOut }) {
           <ul className="small" style={{ margin: "0.25rem 0 0", paddingLeft: "1.1rem" }}>
             {reasons.map((r, i) => (
               <li key={i}>
-                <code>{r.code}</code>: {r.detail || ccText(r.code)}
+                {r.detail || ccText(r.code)}
               </li>
             ))}
           </ul>
@@ -38,7 +38,7 @@ export function ChangeControlCell({ p }: { p: LearningProposalOut }) {
       ) : null}
       {cc?.replayed ? (
         <div className="cell-sub" data-testid="learning-replay">
-          {replayText(cc)} · checksum {shortId(cc.replay_sha256 ?? null, 12)}
+          {replayText(cc)}
         </div>
       ) : null}
       <div className="cell-sub" data-testid="learning-recheck">
@@ -46,9 +46,9 @@ export function ChangeControlCell({ p }: { p: LearningProposalOut }) {
       </div>
       {lineage.length ? (
         <div className="cell-sub" data-testid="learning-lineage">
-          lineage:{" "}
+          rests on:{" "}
           {lineage
-            .map((l) => `${humanize(l.kind).toLowerCase()} ${shortId(l.id)}${l.verdict ? ` (${l.verdict})` : ""}`)
+            .map((l) => `${humanize(l.kind).toLowerCase()}${l.verdict ? ` (${l.verdict})` : ""}`)
             .join(" · ")}
         </div>
       ) : null}

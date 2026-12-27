@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 from collections import OrderedDict
+from textwrap import shorten
 from typing import Any
 
 from sqlalchemy import text
@@ -114,7 +115,7 @@ def candidates(ctx: Any) -> dict[str, dict[str, Any]]:
     for i in ((me.value or {}).get("items") or []) if me else []:
         prov = i.get("provenance") or {}
         out[f"mem:{i['chunk_id']}"] = {
-            "level": "brand", "item_id": str(i["chunk_id"]), "title": (i.get("content") or "")[:120] or None,
+            "level": "brand", "item_id": str(i["chunk_id"]), "title": shorten(i.get("content") or "", 120, placeholder=" …") or None,
             "node_id": None, "node_path": None, "source_label": prov.get("source_ref"),
             "source_kind": prov.get("source_kind"), "permission_basis": "brand_owned", "freshness": None,
             "synthetic": bool(i.get("synthetic", True)), "claim_support": i.get("usage") == "claim_support",

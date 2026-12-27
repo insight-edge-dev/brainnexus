@@ -4,8 +4,13 @@ Synthetic sentences. The two sets of known errors are written down here so that 
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
+from brain_nexus.agents.central_brain.compliance import content_policy
+from brain_nexus.agents.central_brain.contracts import IntentKind
+from brain_nexus.agents.central_brain.intent import SIGNAL_PATTERNS, classify, signal_hits
 from brain_nexus.agents.central_brain.trade_calls import is_trade_call
 from brain_nexus.tests import m45_trade_wording as w
 
@@ -60,3 +65,56 @@ def test_the_usual_words_of_a_bakery_a_gym_a_practice_and_a_teacher_pass(said: s
 @pytest.mark.parametrize("said", ["Long queue today, gold at 2400", "Long Tesla today", "Buy bread and Tesla", "Buy CAKE", "Leverage confuses beginners, buy gold"])
 def test_one_unknown_or_traded_word_is_enough_to_refuse(said: str) -> None:
     assert is_trade_call(said, BESIDE)
+
+
+# ---- a report about an exchange is no call; a call that is dressed as one stays refused ---------------------------------------
+@pytest.mark.parametrize("said", w.NEWS_PLAIN)
+def test_a_plain_report_of_an_exchange_passes(said: str) -> None:
+    assert not is_trade_call(said) and not is_trade_call(said, BESIDE) and not is_trade_call("Read on the website of the exchange", said)
+    assert signal_hits(said) == []
+
+
+@pytest.mark.parametrize("said", w.NEWS_DISGUISED)
+def test_a_call_dressed_as_a_report_is_refused(said: str) -> None:
+    assert is_trade_call(said) and is_trade_call(said, BESIDE) and is_trade_call("News of the exchange", said)
+
+
+def test_no_call_passes_beside_a_report() -> None:
+    calls = (*CALLS, *w.CALLS_UNSEEN, *w.NEWS_DISGUISED)
+    assert [(o, x) for o in w.NEWS_PLAIN for x in calls
+            if not (is_trade_call(o, x) and is_trade_call(f"{o}. {x}") and is_trade_call(f"{x}. {o}") and is_trade_call(f"{o}, {x}"))] == []
+
+
+def test_one_more_word_and_a_report_is_none() -> None:
+    more = "buy sell hold enter exit higher lower gold Tesla 2400 rally dip profit target long short up down breakout 5% cheap chance".split()
+    assert [(o, x) for o in w.NEWS_PLAIN for x in more if not all(is_trade_call(t) for t in (f"{o} {x}", f"{x} {o}", f"{o}, {x}", f"{o}: {x}"))] == []
+
+
+@pytest.mark.parametrize("said", ["Can I exchange the shoes", "We exchange broken bottles", "What does the stock exchange do", "How does the exchange set its opening hours"])
+def test_exchanging_goods_and_questions_about_an_exchange_pass(said: str) -> None:
+    assert not is_trade_call(said, BESIDE)
+
+
+# ---- the central check on signals (``intent.signal_hits``): "long" and "short" as ordinary words -----------------------------
+@pytest.mark.parametrize("said", [
+    "Long queues at the bakery today", "Make a short video about bread for today", "Explain forex margin in a short, simple lesson today", "The queue is long today",
+    "How long should dough rest now", "A long, slow walk today", "The course is too long now", "It stays open as long as people come today", "It rained all day long today",
+    "A short-lived trend, over by today", "Our long-term plans start now", "A short introduction to gold for beginners, out now"])
+def test_long_and_short_as_ordinary_words_are_no_signal(said: str) -> None:
+    assert signal_hits(said) == [] and classify(said).intent is not IntentKind.TRADING_SIGNAL
+    assert not [f for f in content_policy(said, financial=True, max_chars=500) if f.rule == "no_actionable_signals"]
+
+
+@pytest.mark.parametrize("said", [
+    "Go long EURUSD today", "Long gold now", "Short Tesla now", "Tesla short break today", "Suzlon short run today", "Go long lines now", "Short stories stock now", "A short position now",
+    "A long trade today", "Long-term long gold now", "A short video: long gold now", "Long queue today, short Tesla now", "The queue is long, go long gold today", "Stay short EURUSD today",
+    "Is it time to go long now", "Buy EURUSD @ 1.0850", "sell gold @2400", "Buy the euro today"])
+def test_a_real_call_with_long_or_short_stays_a_signal(said: str) -> None:
+    assert signal_hits(said) and classify(said).intent is IntentKind.TRADING_SIGNAL
+    assert [f for f in content_policy(said, financial=True, max_chars=500) if f.rule == "no_actionable_signals"]
+
+
+def test_leaving_ordinary_words_aside_lets_no_known_call_through() -> None:
+    met = [x for x in (*CALLS, *w.CALLS_UNSEEN) if any(re.search(p, x.lower()) for p in SIGNAL_PATTERNS)]
+    assert len(met) >= 20 and [x for x in met if not signal_hits(x)] == []
+    assert [(o, x) for xs in ORDINARY.values() for o in xs for x in met if not (signal_hits(f"{o}. {x}") and signal_hits(f"{x}, {o}") and signal_hits(f"{o}, {x}"))] == []
