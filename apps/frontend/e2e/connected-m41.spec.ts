@@ -45,6 +45,7 @@ test.describe("Two portals (Mission 41 LA)", () => {
       await page.goto(path);
       await expect(page.getByTestId("portal-guard"), path).toContainText("Super Admin portal");
       await expect(page.getByTestId("portal-guard")).toHaveAttribute("data-mode", "block");
+      await expect(page.getByTestId("access-denied")).toHaveCount(0);
       await expect(page.locator("main").getByRole("button")).toHaveCount(0);
     }
     expect(log.calls.filter((c) => /^(platform|youtube|whatsapp|providers|watchdog|guardian)\b/.test(c.path)).map((c) => c.path)).toEqual([]);

@@ -578,7 +578,7 @@ def test_a_draft_without_a_page_of_its_own_shows_all_its_words(c, admin_engine):
     assert card["text"] == words and card["content_id"] is None and card["evidence"][0]["state"] == "warn"
     assert card["recommendation"]["option"] == "look"  # nobody is told that a text nobody checked is in order
     assert c.get(f"{D}/{aid}", headers=H("other")).status_code == 404
-    assert ok(c.get(f"{D}/{item(c, make(c, 409, 'A piece with its own page'))['approval_id']}", headers=H("approver")))["text"] is None
+    assert ok(c.get(f"{D}/{item(c, make(c, 412, 'A piece with its own page'))['approval_id']}", headers=H("approver")))["text"] is None
 
 
 def test_the_runs_of_a_client_can_be_read_by_the_page(c):
@@ -594,7 +594,10 @@ def test_the_runs_of_a_client_can_be_read_by_the_page(c):
     listed = ok(c.get("/sandbox/v1/brain/executions?limit=50", headers=H("author")))
     _wire(listed)
     mine = next(i for i in listed["items"] if i["execution_id"] == run)
-    assert mine["result"] is None and mine["steps"] == [] and mine["status"]
+    assert mine["result"] is None and mine["steps"] == [] and mine["status"] and mine["objective"]["topic"]
+    # the list leads to the piece by the run: a later version opens the piece it belongs to, for its own client only
+    assert f"pr-{run}" != cid and item(c, f"pr-{run}")["content_id"] == cid and item(c, f"pr-{run}", "approver")["content_id"] == cid
+    assert c.get(f"{I}/pr-{run}", headers=H("other")).status_code == 404 == c.get(f"{I}/pr-{uuid.uuid4()}", headers=H("author")).status_code
     whole = ok(c.get(f"/sandbox/v1/brain/executions/{run}", headers=H("author")))
     _wire(whole)
     assert whole["result"]["stages"] and any(s["started_at"] for s in whole["result"]["stages"])

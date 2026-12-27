@@ -17,12 +17,14 @@ from brain_nexus.tests.conftest import B1, B2, B3, P_REG, P_STD, T1, T2, TOKEN_T
 OP = secrets.token_urlsafe(32)
 APPROVER = secrets.token_urlsafe(32)
 BRAND_APPROVER = secrets.token_urlsafe(32)
+PLATFORM = secrets.token_urlsafe(32)
 EXTENDED = {
     **TOKEN_TABLE,
     OP: {"actor_id": "actor-op", "roles": ["publisher", "sandbox_approver"], "tenant_id": T1,
          "brand_id": None, "property_id": None},
     APPROVER: {"actor_id": "actor-sandbox-approver", "roles": ["sandbox_approver"], "tenant_id": T1,
                "brand_id": B1, "property_id": P_STD},
+    PLATFORM: {"actor_id": "actor-platform", "roles": ["platform_admin"], "tenant_id": "platform-operator", "brand_id": None, "human": True},
     BRAND_APPROVER: {"actor_id": "actor-brand-approver", "roles": ["sandbox_approver"], "tenant_id": T1,
                      "brand_id": B2, "property_id": None},
 }
@@ -52,7 +54,12 @@ def test_healthz_and_system_health(client):
     b = r.json()
     assert b["production"] == "HOLD" and b["live_publishing"] is False
     assert b["paid_usage"] is False and b["spend_cap_minor"] == 0
-    assert b["database"] == "ok" and "checked_at" in b
+    assert b["status"] in ("ok", "degraded") and "checked_at" in b
+    parts = ("database", "temporal", "objectstore", "worker_heartbeat", "watchdog_last_seen")
+    assert {b[k] for k in parts} == {None}  # Mission 45: the parts are named to a platform administrator only
+    assert client.get("/sandbox/v1/system/health", headers=H_OP).json()["database"] is None
+    whole = client.get("/sandbox/v1/system/health", headers={"Authorization": f"Bearer {PLATFORM}"}).json()
+    assert whole["database"] == "ok" and all(isinstance(whole[k], str) for k in parts[:4])
 
 
 @pytest.mark.parametrize("path", ["/sandbox/v1/context", "/sandbox/v1/brands", "/sandbox/v1/channels",

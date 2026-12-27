@@ -48,16 +48,16 @@ from brain_nexus.agents.central_brain.skill_base import DraftSentence, HandlerRe
 W06 = frozenset({"W06"})
 MAX_REDRAFT_ROUNDS = 1  # one deterministic redraft after a fact-check return; then HELD with the claims listed
 W06_GATES = {
-    1: "Input contract complete; current permission and policy versions resolved.",
-    2: "No repackaging copied content without value; facts distinguish opinion.",
-    3: "Every material claim linked to source; no unsupported predictions.",
-    4: "Critical unsupported claim blocks; return to draft owner.",
-    5: "Brand consistency and permitted rights; direct variant per platform.",
-    6: "Platform capability and current rules verified.",
-    7: "Must independently approve exact asset hash; mandatory reviews cannot be overridden.",
-    8: "Idempotency and current approval checked immediately before irreversible publish.",
-    9: "Definition and freshness preserved.",
-    10: "Evidence/hypothesis labeled; no direct mutation of approved prompts.",
+    1: "The input is complete, and the permission and policy versions in force are known.",
+    2: "Copied content needs added value; fact and opinion are told apart.",
+    3: "Each important claim has its source; nothing is predicted without proof.",
+    4: "A critical claim without proof stops the piece; it goes back to its author.",
+    5: "It fits the brand and its rights are cleared; each platform gets its own version.",
+    6: "The platform can do this and its rules of today were checked.",
+    7: "Someone independent approves this exact file; no required review can be skipped.",
+    8: "Right before publishing: approval still valid and not published already.",
+    9: "Metric definitions and the age of the data are kept.",
+    10: "Fact and assumption are marked; approved prompts are not changed directly.",
 }
 NOT_REACHED = {
     8: "publishing role: live publishing is OFF; after a human GO of the exact hash, scheduling is prepared "
