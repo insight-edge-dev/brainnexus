@@ -47,7 +47,7 @@ def held(client, monkeypatch, db, settings):  # noqa: F811
 def test_wait_then_the_next_try_orders_only_what_is_missing(held, monkeypatch, admin_engine):
     x = held
     h = x.graph()["provider_hold"]
-    assert (h["provider_id"], h["may_decide"], h["decision"], h["piece"]) == ("elevenlabs", True, None, None)
+    assert (h["provider_id"], h["may_decide"], h["decision"], h["piece"]) == ("voice service", True, None, None)  # said in words to a client
     assert {p["part"] for p in h["held"] if p["because"] == "unavailable"} == {"voice"} and {k["part"] for k in h["kept"]} >= {"script"}
     piece = x.call("maker", "GET", f"/sandbox/v1/content/items/pr-{x.rid}")
     assert piece["asset_count"] == 0 and piece["synthetic"] is False  # D-65: no file is no test fixture

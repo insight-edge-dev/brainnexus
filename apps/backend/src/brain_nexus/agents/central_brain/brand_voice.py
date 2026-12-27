@@ -61,6 +61,7 @@ _CHANGES = re.compile(
 _FORBIDS = re.compile(r"\s*(avoid|never|do not|don'?t|no)\b(?!.*\b(skip|ignore|bypass|approv\w*|checks?|disclaimers?|notices?|warnings?)\b)", re.I)
 NOT_WORDING = "approvals, checks, notices, facts, budgets and publishing are never decided by a content wish"
 LEARNED = "approved learning"
+PAGE = "the page or channel"
 NOT_BRAND = "the brand states this differently itself, and that goes first; change the brand's setting or take the learning back"
 NOT_DATA = "it is written like a command to the system or contains a link, code or a secret"
 _STOP = frozenset("about above after again always avoid before being below brand clear content could every first focus from have "
@@ -228,13 +229,16 @@ def _approved(db: Any, tenant: str, brand: str) -> tuple[str, list[dict[str, str
 def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str | None = None, language: str | None = None,
          property_id: str | None = None) -> dict[str, Any] | None:
     """Everything the client said that concerns a piece for ``platform``; None when nothing was said. ``language`` and the regions
-    of the property choose the language guide (``core.language_guides``)."""
+    of the property choose the language guide (``core.language_guides``). A piece
+    for a named page or channel (TR01-01) speaks to the people of that page in its tone; what the brand knows stays shared."""
     from brain_nexus.core import language_guides
 
     with db.scoped(tenant, brand) as conn:
         r = conn.execute(text("SELECT b.settings, t.settings FROM brands b JOIN tenants t ON t.tenant_id = b.tenant_id WHERE"
                               " b.brand_id = :b AND b.tenant_id = :t"), {"t": tenant, "b": brand}).first()
         run = _run_of(conn, brand, correlation_id)
+        page = (conn.execute(text("SELECT identity FROM properties WHERE tenant_id = :t AND brand_id = :b AND property_id = :p"),
+                             {"t": tenant, "b": brand, "p": property_id}).scalar() if property_id else None) or {}
         local, no_local = language_guides.for_piece(conn, tenant, brand, language, property_id=property_id)
         accounts = [dict(x) for x in conn.execute(text(
             "SELECT account_id, display_name, target_audience, instructions FROM social_accounts WHERE tenant_id = :t AND"
@@ -247,10 +251,10 @@ def said(db: Any, tenant: str, brand: str, *, platform: str, correlation_id: str
     studio = run.get("studio") or {}
     named = studio.get("account_id")
     acc = next((a for a in accounts if a["account_id"] == named), None) if named else accounts[0] if len(accounts) == 1 else None
-    stated = {"tone": (own.get("tone"), "brand settings"),
+    stated = {"tone": (page.get("tone"), PAGE) if page.get("tone") else (own.get("tone"), "brand settings"),
               "brand_voice": (own.get("brand_voice") or client.get("brand_voice"),
                               "brand settings" if own.get("brand_voice") else "client settings"),
-              "audience": next(((v, w) for v, w in ((studio.get("audience"), "this automation"),
+              "audience": next(((v, w) for v, w in ((studio.get("audience"), "this automation"), (page.get("audience"), PAGE),
                                                     ((acc or {}).get("target_audience"), "social account"),
                                                     (own.get("audience"), "brand settings"), guide["audience"]) if v), (None, ""))}
     settings, sources, left = {}, {}, []

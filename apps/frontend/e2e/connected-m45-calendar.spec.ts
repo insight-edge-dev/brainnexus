@@ -328,3 +328,28 @@ test("a piece planned outside the season of its subject says so; a subject nobod
   await expect(page.getByTestId("calendar-detail").getByTestId("season")).toContainText("Wanted all year. Confirmed by a person, from recorded figures.");
   await usable(page, "calendar with seasons");
 });
+
+test("a brand with several pages plans for one of them, and the calendar says for which", async ({ page }) => {
+  const pages = [{ property_id: "fx-p1", name: "The bakery", kind: "branded", status: "active" }, { property_id: "fx-p2", name: "Kitchen tools", kind: "adjacent", status: "draft" }];
+  const mine = entry("fx-a", { property_id: "fx-p2", property_name: "Kitchen tools", property_kind: "adjacent" });
+  const log = await calendar(page, `?day=${DAY}&view=list`, CTX_EDITOR, (c) => {
+    if (c.path === "calendar/config") return { body: { items: [channel("fx-wa", "whatsapp")], pages, synthetic: true } };
+    if (c.path === "calendar/entries" && c.method === "GET") return { body: { items: [mine], counts: {}, next_cursor: null, synthetic: true } };
+    if (c.path === "calendar/entries") return { status: 201, body: mine };
+    if (c.path === "calendar/entries/fx-a") return { body: { entry: mine, events: [], schedules: [], synthetic: true } };
+    return undefined;
+  });
+  await expect(page.getByTestId("calendar-entry")).toContainText("for Kitchen tools (neighbouring subject)");
+  await page.getByTestId("calendar-entry").click();
+  await expect(page.getByTestId("detail-page")).toHaveText("For Kitchen tools (neighbouring subject)");
+  await page.getByLabel("Topic", { exact: true }).fill("How to choose a kitchen knife");
+  await expect(page.getByTestId("add-entry-button")).toBeDisabled(); // the work belongs to one page: a person says to which
+  await expect(page.getByTestId("plan-button")).toBeDisabled();
+  await page.getByTestId("entry-page").selectOption({ label: "Kitchen tools (neighbouring subject)" });
+  await expect(page.getByTestId("entry-page-waits")).toContainText("not active yet");
+  await usable(page, "calendar with a page to choose");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/calendar-page-${page.viewportSize()!.width}.png`, fullPage: true });
+  await page.getByTestId("add-entry-button").click();
+  await expect.poll(() => posts(log.calls, "calendar/entries").length).toBe(1);
+  expect(posts(log.calls, "calendar/entries")[0].body).toMatchObject({ property_id: "fx-p2", topic: "How to choose a kitchen knife" });
+});

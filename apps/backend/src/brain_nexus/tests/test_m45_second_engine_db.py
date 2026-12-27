@@ -148,7 +148,7 @@ def test_a_person_decides_and_every_check_is_read(client, monkeypatch, db, setti
     x.work(rid)
     x.fake.rule = None
     h = x.call("maker", "GET", f"{EX}/{rid}/graph")["provider_hold"]
-    assert h["provider_id"] == "openai" and [o["engine"] for o in h["others"]] == ["elevenlabs_image"]
+    assert h["provider_id"] == "text and picture service" and [o["engine"] for o in h["others"]] == ["elevenlabs_image"]
     assert "picture" in {p["part"] for p in h["held"]} and {k["part"] for k in h["kept"]} == {"script"}
 
     def choose(status, engine="elevenlabs_image"):
