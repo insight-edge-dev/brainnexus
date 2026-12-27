@@ -27,7 +27,10 @@ test.describe("the overview of the owner", () => {
     await expect(queue).toHaveCount(2);
     await expect(queue.first()).toHaveAttribute("data-level", "high");
     await expect(queue.nth(1)).toContainText("Test piece");
-    await expect(queue.nth(1).getByRole("link", { name: "Review and decide" })).toHaveAttribute("href", `/content/${CID}?tenant=fx-client-a`);
+    await expect(queue.nth(1).getByRole("link", { name: "Look at it" })).toHaveAttribute("href", `/content/${CID}?tenant=fx-client-a`);
+    await expect(queue.nth(1)).toContainText("Waits for an approver"); // the platform reads, the client's team decides
+    await expect(page.getByTestId("pulse-strip")).toContainText("1 wait for an approver");
+    await expect(page.getByTestId("who-decides")).toContainText("Approver or Financial reviewer");
     await expect(page.locator('[data-brand="fx-brand-c"]')).toContainText("not measured");
     await expect(page.locator('[data-brand="fx-brand-c"]')).toContainText("In the hands of fx-operator");
   });
@@ -127,13 +130,22 @@ test("the state of the system is the worst that is known, never green by hope", 
   await with_({ "watchdog/state": watchdog() });
   await expect(seen).toContainText("All services work");
   await with_({ "watchdog/state": watchdog({ open_incidents: [incident] }) });
-  await expect(seen).toContainText("1 open incident");
+  await expect(seen).toContainText("1 incident open");
   await expect(page.getByTestId("pulse-incidents")).toContainText("1 open");
-  await with_({ "watchdog/state": watchdog({ open_incidents: [incident], active_freezes: [{ scope: "global", incident_id: "fx-incident", actions: ["publish"], frozen_at: T }] }) });
-  await expect(seen).toContainText("1 stop in force");
-  await with_({ "watchdog/state": watchdog({ status: "STALE" }) });
+  // every service works again: a record to close, and no page calls it a stop, because it stops nothing
+  await with_({ "watchdog/state": watchdog({ open_incidents: [{ ...incident, service_recovered: true }], active_freezes: [{ scope: "global", incident_id: "fx-incident", actions: ["publish"], frozen_at: T }] }) });
+  await expect(seen).toContainText("1 incident to close");
+  await expect(page.getByTestId("pulse-incidents")).toContainText("1 to close");
+  await expect(page.getByTestId("pulse-stops")).toContainText("None");
+  await seen.click();
+  const meaning = (await page.getByTestId("state-meaning").innerText()).trim();
+  expect(meaning).toContain("switches nothing off");
+  await page.goto("/health");
+  await expect(page.getByTestId("watchdog-freezes")).toHaveText(meaning);
+  await with_({ "watchdog/state": watchdog({ status: "STALE" }), "work/stops": { active: [], recent: [], on_the_server: [{ level: "global", key: "*" }], may_stop: true } });
   await expect(seen).toContainText("Services answer, not watched");
-  await expect(page.getByTestId("pulse-stops")).toContainText("Not known");
+  await expect(page.getByTestId("pulse-incidents")).toContainText("Not known");
+  await expect(page.getByTestId("pulse-stops")).toContainText("1");
 });
 
 test("behind the work: how long somebody waits, services and backup; what nobody measured says so", async ({ page }) => {
@@ -176,7 +188,8 @@ test("an answer the page cannot read, a failure of the service and a lost connec
   await expect(at).toHaveAttribute("data-state", "UNREADABLE");
   await expect(at).toContainText("nothing of it is shown");
   await expect(at.getByText("snake_case")).toBeHidden(); // for the person who looks into it, folded
-  await installM37(page, m41Gets("admin", { "guardian/backups": err(500, "INTERNAL", "It broke.") }));
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await installM37(page, m41Gets("admin"), (c) => (c.path === "guardian/backups" ? err(500, "INTERNAL", "It broke.") : undefined));
   await page.goto("/platform/guardian/backups");
   await expect(at).toHaveAttribute("data-state", "FAILED");
   await expect(at).not.toContainText("cannot be reached");
@@ -213,6 +226,35 @@ test("on a phone what waits stands before the charts and the map is folded", asy
   await expect(page.getByTestId("universe")).toHaveJSProperty("open", false);
   await page.getByTestId("universe").locator("summary").click();
   await expect(page.getByTestId("universe-youtube")).toBeVisible();
+});
+
+test("the start page offers a decision only to a person who may take it, and says who can", async ({ page }) => {
+  const strip = page.getByTestId("pulse-strip"), row = page.getByTestId("activity-review").getByTestId("content-row").first(), who = page.getByTestId("who-decides");
+  await installM37(page, m41Gets("editor")); // an administrator of the client without the role Approver
+  await serveMedia(page);
+  await page.goto("/");
+  await expect(strip).toContainText("1 wait for an approver");
+  await expect(row.getByTestId("content-quick")).toHaveText(/^Look at it/);
+  await expect(who).toContainText("A person with the role Approver or Financial reviewer can. 2 people in your team have it.");
+  await expect(page.getByTestId("client-home")).not.toContainText(/Review and decide|for you to decide|to decide|@/);
+
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  const gets = m41Gets("approver");
+  await installM37(page, gets);
+  await serveMedia(page);
+  await page.goto("/");
+  await expect(strip).toContainText("1 to decide");
+  await expect(row.getByTestId("content-quick")).toHaveText(/^Review and decide/);
+  await expect(who).toHaveCount(0);
+
+  // the same approver made this piece: the server refuses it, so the page does not offer it
+  const items = gets["content/items"] as { items: Record<string, unknown>[] };
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await installM37(page, { ...gets, "content/items": { ...items, items: [{ ...items.items[0], may_decide: false }] } });
+  await serveMedia(page);
+  await page.goto("/");
+  await expect(row.getByTestId("content-quick")).toHaveText(/^Look at it/);
+  await expect(who).toContainText("nobody approves a piece of their own");
 });
 
 test("a client reviews from the list; the mark of a test piece stands once; a planned piece names its time and zone", async ({ page }) => {

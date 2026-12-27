@@ -40,7 +40,7 @@ const HELD_MEANING: Record<string, string> = {
   CONFLICTING_EVIDENCE: "The places say different things, so it waits until somebody clears it up. Nothing is stated as fact.",
   PENDING_EVIDENCE: "Only one place says so. It waits until a person names a second, different place.",
   NO_CANDIDATE_SIGNAL: "The observation is too old or incomplete, so nothing was kept.",
-  TRADE_CALL_REFUSED: "It reads like a call to buy or sell. That is never used, so nothing was kept. Write what people ask about instead.",
+  TRADE_CALL_REFUSED: "It reads like a call to buy or sell. That is never used, so nothing was kept. This check is strict on purpose and sometimes refuses an ordinary sentence: then say it without the words for buying, selling and prices. Write what people ask about instead.",
 };
 
 const DECIDED: Record<string, string> = { PENDING: "Waits for a second person", GO: "Approved", REJECTED: "Not approved", REVOKED: "Approval taken back" };
