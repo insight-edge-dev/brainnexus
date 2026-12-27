@@ -1,21 +1,16 @@
 "use client";
 
 /** The second person's decision about one registry entry, in place: approve or reject, or why this account cannot. */
-import type { RegistryEntryView } from "../../contracts/generated";
-import { registriesApi, reviewBlock, type RegistryName } from "../../lib/registries-client";
+import { checkBlock, registriesApi, type Checkable, type RegistryName } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useClientRead } from "../ClientReadGate";
-import { newKey, useActor } from "../forms/shared";
+import { newKey } from "../forms/shared";
 import { ActionStatus, RoleNote, useAction } from "../m37/common";
 
-export type Waiting = Pick<RegistryEntryView, "entry_id" | "author_id">;
-
-export function RegistryReview({ registry, brandId, entry, roles, onDone, testId }: { registry: RegistryName; brandId: string; entry: Waiting; roles: string[] | null; onDone: () => void; testId: string }) {
+export function RegistryReview({ registry, brandId, entry, roles, onDone, testId }: { registry: RegistryName; brandId: string; entry: Checkable; roles: string[] | null; onDone: () => void; testId: string }) {
   const act = useAction();
-  const actor = useActor("connected-sandbox");
   const reading = useClientRead();
-  const own = reviewBlock({ ...entry, action: "RECORD", review: null, synthetic: false } as unknown as RegistryEntryView, actor);
-  const block = own ?? roleBlock(roles, ROLE_REQUIREMENTS.registryReviewer);
+  const block = checkBlock(entry, roleBlock(roles, ROLE_REQUIREMENTS.registryReviewer));
   const decide = (decision: "approve" | "reject") =>
     void act
       .run(async () => {

@@ -23,6 +23,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.publishing.registries.store import RegistryError, RegistryStore
 from brain_nexus.publishing.registries.uses import uses
+from brain_nexus.sandbox.second_person import SecondPerson
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 RegistryName = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric", "visit_rule", "made_public", "next_step",
@@ -61,7 +62,7 @@ class RegistryUses(BaseModel):
     sources: int
 
 
-class RegistryEntryView(BaseModel):
+class RegistryEntryView(SecondPerson):
     model_config = ConfigDict(extra="forbid")
     entry_id: str
     registry: RegistryName
@@ -108,7 +109,9 @@ def build_registry_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(404, "NOT_FOUND", "registry entry not found")
         rows = store.history(p.scope.tenant_id, b, v["registry"], v["subject_key"], limit=500)
         cur = next((x for x in rows if x["entry_id"] == v["entry_id"]), None)
-        return RegistryEntryView.model_validate(cur or {**v, "status": "PENDING_REVIEW"}).model_dump(mode="json")
+        shown = cur or {**v, "status": "PENDING_REVIEW"}
+        store.say(p, p.scope.tenant_id, b, [shown])
+        return RegistryEntryView.model_validate(shown).model_dump(mode="json")
 
     def idem(p: Principal, request: Request, op: str, body: BaseModel, fn):
         key = request.headers.get("Idempotency-Key")
@@ -163,6 +166,7 @@ def build_registry_router(svc: SandboxService) -> APIRouter:
         p = svc.principal(authorization)
         b = brand_of(p, brand_id)
         rows = store.history(p.scope.tenant_id, b, registry, subject_key, limit=limit)
+        store.say(p, p.scope.tenant_id, b, rows)
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             used = uses(conn, p.scope.tenant_id, b, registry, [x["subject_key"] for x in rows if x["current"]])
         return {"items": [RegistryEntryView.model_validate({**x, "used_by": used.get(x["subject_key"]) if x["current"] else None})
