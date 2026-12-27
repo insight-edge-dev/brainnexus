@@ -3642,6 +3642,19 @@
             "title": "Title",
             "type": "string"
           },
+          "urgent_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Urgent Until"
+          },
           "viewer_is_author": {
             "anyOf": [
               {
@@ -44708,6 +44721,9 @@
             "title": "Brand Id",
             "type": "string"
           },
+          "content": {
+            "$ref": "#/components/schemas/LinkContent"
+          },
           "last_check": {
             "anyOf": [
               {
@@ -44769,6 +44785,7 @@
           "may_be_published",
           "reason",
           "search",
+          "content",
           "last_check"
         ],
         "title": "GuardianLink",
@@ -58930,6 +58947,131 @@
           "url"
         ],
         "title": "LinkCheckIn",
+        "type": "object"
+      },
+      "LinkContent": {
+        "description": "What stands on the page. ``holds`` stop a real release; ``unknown`` says what the reading cannot see.",
+        "properties": {
+          "found": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "holds": {
+            "items": {
+              "$ref": "#/components/schemas/LinkHold"
+            },
+            "title": "Holds",
+            "type": "array"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkNotice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the digest of the page as it was read",
+            "title": "Sha256"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "open",
+              "hold",
+              "unknown",
+              "not_asked"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "unknown": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unknown",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "holds",
+          "found",
+          "unknown",
+          "notice",
+          "sha256",
+          "read_at"
+        ],
+        "title": "LinkContent",
+        "type": "object"
+      },
+      "LinkHold": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "text"
+        ],
+        "title": "LinkHold",
+        "type": "object"
+      },
+      "LinkNotice": {
+        "properties": {
+          "found": {
+            "description": "unknown: nobody looked for these words in the last 24 hours",
+            "enum": [
+              "visible",
+              "hidden",
+              "missing",
+              "unknown"
+            ],
+            "title": "Found",
+            "type": "string"
+          },
+          "words": {
+            "description": "the notice a person registered for this page",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "words",
+          "found"
+        ],
+        "title": "LinkNotice",
         "type": "object"
       },
       "LinkSearch": {

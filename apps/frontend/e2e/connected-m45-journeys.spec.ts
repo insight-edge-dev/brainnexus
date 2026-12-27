@@ -274,6 +274,25 @@ test("a registered page says what depends on it before somebody revokes it", asy
   await expect(page.getByTestId("registry-used-by")).toHaveText(["Used by: 2 published, 1 waiting to be published, 1 journey", "Not used yet"]);
 });
 
+test("a page is registered with its notice and with what its forms may ask for", async ({ page }) => {
+  const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "brand-policy": policy, "registries/consent/entries": { items: [], next_cursor: null }, "registries/destination/entries": { items: [], next_cursor: null } }, (c) =>
+    c.method === "GET" && /polic/.test(c.path) ? { body: policy } : c.method === "POST" && c.path === "registries/destination/entries"
+      ? { status: 201, body: { entry_id: JOB, registry: "destination", subject_key: PAGE, action: "RECORD", value: {}, note: null, author_id: "fx-editor", author_role: "publisher", synthetic: false, entry_sha256: "a".repeat(64), created_at: T, review: null, current: true, status: "PENDING_REVIEW", published: false } } : undefined);
+  await page.goto("/policy");
+  await page.getByTestId("registry-tab-destination").click();
+  await page.getByTestId("registry-subject").fill(PAGE);
+  await page.getByTestId("registry-page-notice").fill("Too short");
+  await expect(page.getByTestId("registry-submit")).toBeDisabled();
+  await page.getByTestId("registry-page-notice").fill("This page belongs to a made up shop.");
+  await page.getByTestId("registry-form-personal_data").check();
+  await page.getByTestId("registry-form-payment").check();
+  await page.getByTestId("registry-form-payment").uncheck();
+  await page.getByTestId("registry-submit").click();
+  await expect(page.getByTestId("registry-recorded")).toContainText("check of another approver");
+  expect(posts(log.calls, "registries/destination/entries")[0].body).toMatchObject({ subject_key: PAGE, value: { regulated: false, notice: "This page belongs to a made up shop.", forms: ["personal_data"] } });
+});
+
 test("the meaning of a figure is recorded from a list, with the page of the platform as its source", async ({ page }) => {
   const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
   const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "registries/consent/entries": { items: [], next_cursor: null }, "registries/metric/entries": { items: [], next_cursor: null } }, (c) =>

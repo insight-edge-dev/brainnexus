@@ -569,6 +569,7 @@ export interface ApprovalItem {
   "subject_ref": string;
   "synthetic"?: true;
   "title": string;
+  "urgent_until"?: UtcTimestamp | null;
   "viewer_is_author"?: boolean | null;
   "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
 }
@@ -7020,6 +7021,7 @@ export interface GuardianIncidentList {
 
 export interface GuardianLink {
   "brand_id": string;
+  "content": LinkContent;
   "last_check": LinkCheck | null;
   "may_be_published": boolean;
   "reason": string | null;
@@ -9252,6 +9254,29 @@ export interface LinkCheckIn {
   "brand_id": string;
   "tenant_id": string;
   "url": string;
+}
+
+export interface LinkContent {
+  "found": string[];
+  "holds": LinkHold[];
+  "notice": LinkNotice | null;
+  "read_at": string | null;
+  /** the digest of the page as it was read */
+  "sha256": string | null;
+  "state": "ok" | "open" | "hold" | "unknown" | "not_asked";
+  "unknown": string[];
+}
+
+export interface LinkHold {
+  "code": string;
+  "text": string;
+}
+
+export interface LinkNotice {
+  /** unknown: nobody looked for these words in the last 24 hours */
+  "found": "visible" | "hidden" | "missing" | "unknown";
+  /** the notice a person registered for this page */
+  "words": string;
 }
 
 export interface LinkSearch {
