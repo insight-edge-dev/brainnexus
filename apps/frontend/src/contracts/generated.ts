@@ -569,6 +569,7 @@ export interface ApprovalItem {
   "subject_ref": string;
   "synthetic"?: true;
   "title": string;
+  "urgent_until"?: UtcTimestamp | null;
   "viewer_is_author"?: boolean | null;
   "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
 }
@@ -2472,6 +2473,11 @@ export interface ClientMessageAddresses {
   "on": boolean;
 }
 
+export interface ClientName {
+  "name": string;
+  "tenant_id": string;
+}
+
 export interface ClientOut {
   "brands": BrandOut[];
   "display_name": string | null;
@@ -3291,6 +3297,12 @@ export interface ContentFinding {
   "code": string | null;
   "level": "stops" | "note";
   "text": string;
+}
+
+export interface ContentFormat {
+  "key": string;
+  "name": string;
+  "platform": string;
 }
 
 export interface ContentHold {
@@ -9297,6 +9309,11 @@ export interface LoginStartResponse {
   "state": string;
 }
 
+export interface LogoIn {
+  "brand_id": string;
+  "reference_id": string;
+}
+
 export interface LogoutResponse {
   "logout_url": string | null;
   "revoked": boolean;
@@ -11190,6 +11207,13 @@ export interface PaidStartBody {
   "topic"?: string | null;
 }
 
+export interface PartFigures {
+  "gap": string | null;
+  "names": string[];
+  /** null: not a part of a piece */
+  "platform": string | null;
+}
+
 export interface PassOnIn {
   "fence": number;
   "reason": string;
@@ -12794,11 +12818,27 @@ export interface PollRules {
   "question": number;
 }
 
+export interface PortalLogo {
+  /** false: it stands on a light plate */
+  "on_dark": boolean;
+  /** asks for the file again when the look changed (/portal/look/preview) */
+  "version": number;
+}
+
+export interface PortalLook {
+  "accent_colour": string | null;
+  "button_colour": string | null;
+  "logo": PortalLogo | null;
+  "name": string;
+}
+
 export interface PortalMe {
   "actor_id": string;
   "brand_id": string | null;
   "client_role": "client_admin" | "approver" | "editor" | "client_viewer" | "member" | null;
   "human": boolean;
+  /** how the application looks for the people of this client; null: as always */
+  "look"?: PortalLook | null;
   "notes": string[];
   "operator_tenant_id": string;
   "permissions": string[];
@@ -16089,6 +16129,103 @@ export interface ResearchSignalsCreate {
   "sources": (Record<string, unknown>)[];
   "trigger"?: "poll" | "webhook" | "scheduled_release" | "manual_observation";
   "variant"?: "emerging_signals" | "unanswered_questions" | "predictive_hypotheses" | null;
+}
+
+export interface Reseller {
+  "clients": ResellerClient[];
+  /** the reseller's own client account; its brand assets hold the logo */
+  "home": string | null;
+  "home_tenant_id": string | null;
+  "look": ResellerLook | null;
+  "name": string;
+  "note": string;
+  "recorded_at": UtcTimestamp;
+  "recorded_by": string;
+  "reseller_id": string;
+}
+
+export interface ResellerBoard {
+  "clients": ClientName[];
+  "resellers": Reseller[];
+}
+
+export interface ResellerClient {
+  "assigned_by": string;
+  "assignment_id": string;
+  "client": string;
+  "ended_at": UtcTimestamp | null;
+  "ended_because": string | null;
+  "ended_by": string | null;
+  /** the last day; null: without an end */
+  "ends_on": string | null;
+  "note": string;
+  "starts_on": string;
+  "state": "planned" | "in_force" | "over" | "ended";
+  "tenant_id": string;
+}
+
+export interface ResellerClientEndIn {
+  "note": string;
+}
+
+export interface ResellerClientIn {
+  "ends_on"?: string | null;
+  "note": string;
+  "starts_on": string;
+  "tenant_id": string;
+}
+
+export interface ResellerIn {
+  "home_tenant_id"?: string | null;
+  "name": string;
+  "note": string;
+}
+
+export interface ResellerLogo {
+  "brand_id": string;
+  /** why it is not shown now; null: it is shown */
+  "held_because": string | null;
+  "reference_id": string;
+  "title": string;
+}
+
+export interface ResellerLogoChoice {
+  "brand": string;
+  "brand_id": string;
+  /** why it is not shown now; null: it is shown */
+  "held_because": string | null;
+  "reference_id": string;
+  "title": string;
+}
+
+export interface ResellerLogos {
+  "logos": ResellerLogoChoice[];
+}
+
+export interface ResellerLook {
+  "accent_colour": string | null;
+  "button_colour": string | null;
+  "logo": ResellerLogo | null;
+  "note": string;
+  "recorded_at": UtcTimestamp;
+  "recorded_by": string;
+  /** only recorded: nothing is sent from it */
+  "sender_address": string | null;
+  "sender_name": string | null;
+  "shown_name": string;
+  "version": number;
+}
+
+export interface ResellerLookIn {
+  "accent_colour"?: string | null;
+  "button_colour"?: string | null;
+  /** the version on the page; 0: there was none */
+  "expected_version": number;
+  "logo"?: LogoIn | null;
+  "note": string;
+  "sender_address"?: string | null;
+  "sender_name"?: string | null;
+  "shown_name": string;
 }
 
 export interface ResolvedTemplate {
@@ -20891,7 +21028,12 @@ export interface WorkAbility {
   "agent": string;
   "agent_id": string;
   "asks_a_model": boolean;
+  /** checking roles that wait for the results of its owner; empty: only people check */
+  "checked_by": string[];
   "department": string;
+  "figures": PartFigures[];
+  /** the formats this ability is a part of; empty: work inside the application */
+  "formats": string[];
   "id": string;
   "last_at"?: string | null;
   "name": string;
@@ -21013,6 +21155,7 @@ export interface WorkRegistry {
   "abilities": WorkAbility[];
   "agents": WorkAgent[];
   "brand_id": string;
+  "formats": ContentFormat[];
   "refused_tools": ToolRefusal[];
   "tools": WorkTool[];
   "version": string;
