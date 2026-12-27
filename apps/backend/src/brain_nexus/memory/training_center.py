@@ -43,7 +43,8 @@ def overview(db: Any, settings: Any, p: Principal, tenant: str, brand: str) -> d
     team, a = not is_client(p), {"t": tenant, "b": brand}
     with db.scoped(tenant, brand) as conn:
         docs = _one(conn, "SELECT " + ", ".join(f"count(*) FILTER (WHERE {sql}) AS {k}" for k, sql in STATES.items() if k != "deleted")
-                    + f", max(e.updated_at) AS changed_at FROM knowledge_entries e WHERE {_HERE}", a)
+                    + f", count(*) FILTER (WHERE {STATES['in_use']} AND e.purpose <> 'guide' AND e.ai_use = 'unknown') AS ai_undecided"  # 0116: held back from AI
+                      f", max(e.updated_at) AS changed_at FROM knowledge_entries e WHERE {_HERE}", a)
         work = _one(conn, "SELECT count(*) FILTER (WHERE j.finished_at IS NULL) AS running, max(j.finished_at) AS last_finished_at FROM knowledge_feed_jobs j"
                           " JOIN knowledge_entries e ON e.entry_id = j.entry_id AND e.tenant_id = j.tenant_id WHERE " + _HERE, a)
         sources = _one(conn, "SELECT count(*) FILTER (WHERE status = 'active') AS active, count(*) FILTER (WHERE status = 'paused') AS paused,"

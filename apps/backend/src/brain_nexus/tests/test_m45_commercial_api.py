@@ -16,6 +16,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import text
 
+from brain_nexus.config.settings import OWNER_ROLE
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.commercial.costs import Orders
 from brain_nexus.core.commercial.payments import SECRET_ENV, StandInGateway
@@ -571,14 +572,31 @@ def test_every_file_of_the_export_is_named_with_its_licence(c, world, admin_engi
             assert "3 of somebody else without a cleared licence" in manifest["media_not_included"]["why"]
 
 
-def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothing(c, world, admin_engine):
+def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothing(c, world, admin_engine, monkeypatch):
+    monkeypatch.setenv("BN_TEMPORAL_DISPATCH", "queue")  # the text stays waiting; nobody works on it while it is erased
+    library = ("knowledge_entries", "knowledge_entry_versions", "knowledge_feed_jobs", "client_intelligence_items")
+    for cid in (A, B):
+        ok(c.post(f"/sandbox/v1/clients/{cid}/library", headers=H(f"{cid}:admin"), json={"text": f"The library of {cid}.", "title": "Kept", "ai_use": "allowed"}), 202)
+
     def left(cid: str) -> dict[str, int]:
         with admin_engine.connect() as conn:
             return {t: conn.execute(text(f"SELECT count(*) FROM {t} WHERE tenant_id=:t"), {"t": cid}).scalar_one()
-                    for t in ("automations", "memory_items", "brain_executions", "content_index", "social_accounts", "audit_log", "credit_ledger_entries")}
+                    for t in ("automations", "memory_items", "brain_executions", "content_index", "social_accounts", "audit_log", "credit_ledger_entries", *library)}
 
     def mine(cid: str) -> dict:
         return next(x for x in ok(c.get(f"{X}/client-data", headers=H("padmin")))["items"] if x["tenant_id"] == cid)
+
+    def everything() -> dict[str, dict[str, int]]:
+        """Every table a deletion erases, as the rules name them today, counted past row security: client -> table -> rows."""
+        with admin_engine.connect() as conn:
+            erased = conn.execute(text("SELECT table_name FROM privacy_rules JOIN information_schema.columns c USING (table_name) WHERE rule='ERASE' AND"
+                                       " c.table_schema='public' AND c.column_name='tenant_id'")).scalars().all()
+            assert len(erased) > 60
+            found: dict[str, dict[str, int]] = {A: {}, B: {}}
+            for t in erased:
+                for cid, n in conn.execute(text(f"SELECT tenant_id, count(*) FROM {t} WHERE tenant_id IN (:a, :b) GROUP BY 1"), {"a": A, "b": B}).all():
+                    found[cid][t] = n
+        return found
 
     other = left(B)
     ok(c.post(f"{MY}/my-data/deletion", headers=H(f"{A}:admin"), json=WHY), 201)
@@ -607,13 +625,51 @@ def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothin
     ok(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json={**NAMED, "lifts": mine(A)["holds"][0]["entry_id"]}), 201)
     no(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": B}), 422, "CONFIRMATION_DIFFERS")
     before = left(A)
-    assert before["automations"] and before["memory_items"] and before["brain_executions"]
+    assert before["automations"] and before["memory_items"] and before["brain_executions"] and before["knowledge_entries"] and before["knowledge_entry_versions"]
     pv = ok(c.get(url, headers=H("padmin")))
     assert pv["problems"] == [] and pv["rows"] > 0 and pv["undecided"] == {}
+    full = everything()
+    assert pv["tables"] == full[A] and len(full[A]) > 10  # what the deletion sees is what is there
+    with admin_engine.begin() as conn:  # a table of a later migration that nobody opened to the deletion: said, not passed over
+        conn.execute(text("DROP POLICY privacy_erase_takes ON knowledge_entries"))
+    try:
+        said = ok(c.get(url, headers=H("padmin")))["problems"]
+        assert [x["code"] for x in said] == ["DATA_OUT_OF_REACH"] and "knowledge_entries" in said[0]["text"]
+        no(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}), 409, "DATA_OUT_OF_REACH")
+        assert everything()[A]["knowledge_entries"] == full[A]["knowledge_entries"]  # refused before the first record
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text(f'SET LOCAL ROLE "{OWNER_ROLE}"'))
+            conn.execute(text("DROP POLICY IF EXISTS privacy_erase_sees ON knowledge_entries"))
+            assert conn.execute(text("SELECT privacy_reach()")).scalar_one() == 1
+    with admin_engine.connect() as conn:  # while the deletion of A runs, as the role it runs as: no record of B can go, whoever names it
+        conn.execute(text(f'SET LOCAL ROLE "{OWNER_ROLE}"'))
+        conn.execute(text("SELECT set_config('app.tenant_id', :t, true), set_config('app.brand_id', '', true), set_config('app.privacy_erase', 'on', true)"), {"t": A})
+        for t in full[B]:
+            assert conn.execute(text(f"DELETE FROM {t} WHERE tenant_id=:b"), {"b": B}).rowcount == 0, t
+        conn.rollback()
+    this = lambda: next(r for r in mine(A)["requests"] if r["request_id"] == rid)  # noqa: E731
+    try:
+        with admin_engine.begin() as conn:  # something nobody thought of still needs a record of the client
+            conn.execute(text("CREATE TABLE m45cx_holds_on (item_id uuid REFERENCES memory_items (item_id))"))
+            conn.execute(text("INSERT INTO m45cx_holds_on SELECT item_id FROM memory_items WHERE tenant_id=:t LIMIT 1"), {"t": A})
+        for tries in (1, 2):  # not done, says what is left, and can be carried out again
+            ok(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}))
+            r = this()
+            assert (r["state"], r["done_at"], r["result"]["finished"], r["result"]["left"], r["result"]["tries"]) == ("approved", None, False, {"memory_items": 1}, tries), r["result"]
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS m45cx_holds_on"))
     ok(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}))
-    done = next(r for r in mine(A)["requests"] if r["request_id"] == rid)
+    done = this()
+    assert (done["result"]["finished"], done["result"]["left"], done["result"]["tries"]) == (True, {}, 3) and done["result"]["rows_erased"] >= before["memory_items"]
+    kept = {k["what"]: k["records"] for k in done["result"]["kept"]}
+    assert any(w.startswith("accounts:") for w in kept) and any(w.startswith("proof of who did what") for w in kept) and all(kept.values())  # named with the reason
     assert done["state"] == "done" and done["result"]["rows_erased"] > 0 and done["result"]["not_reached"]
+    now = everything()
+    assert now[A] == {} and now[B] == full[B]  # every table with the rule, and nothing of the other client
     after = left(A)
+    assert not {t: after[t] for t in library if after[t]} and not set(done["result"]["left"]) & set(library), done["result"]  # with all versions and files
     assert after["memory_items"] == 0 and after["content_index"] == 0 and after["audit_log"] >= before["audit_log"], after
     assert after["credit_ledger_entries"] == before["credit_ledger_entries"]  # the books stay, as the rules say
     assert {t: n for t, n in left(B).items() if t != "audit_log"} == {t: n for t, n in other.items() if t != "audit_log"}

@@ -963,6 +963,7 @@ class ManualEvidenceCreate(RequestModel):
     collector_role: Literal["account_owner", "brand_editor", "analyst"]
     purposes: list[Literal["reporting", "ai_analysis", "retention"]] = Field(min_length=1, max_length=3)
     restricted: bool = False
+    ai_permission: Literal["unknown", "allowed", "refused"] = "unknown"  # may AI read it? unknown never counts as allowed
     source_description: str = Field(min_length=3, max_length=300)
     window_start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     window_end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
