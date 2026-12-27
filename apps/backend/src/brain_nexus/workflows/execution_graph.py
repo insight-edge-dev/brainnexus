@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from brain_nexus.core.redaction import redact
+from brain_nexus.core.step_leases import KINDS as LEASES, lease
 
 STATES = ("not_started", "queued", "running", "waiting_dependency", "waiting_approval", "completed", "failed",
           "retrying", "held", "skipped", "cancelled")
@@ -92,11 +93,11 @@ _PLAIN = {"held": "Stopped by a check. A person has to look at it.", "failed": "
 
 
 def iso(v: Any) -> str | None:
-    if v is None or isinstance(v, str):
-        return v
+    """One form for every time. Older records hold the same time with an offset and more digits; the page refuses that form."""
     from brain_nexus.core.contracts import format_utc
 
-    return format_utc(v)
+    d = _dt(v)
+    return format_utc(d if d.tzinfo else d.replace(tzinfo=timezone.utc)) if d else None
 
 
 def _dt(v: Any) -> datetime | None:
@@ -123,6 +124,9 @@ class Node:
     child: dict[str, str] | None = None          # {"kind", "id"}: open this execution
     assets: int = 0
     detail: dict[str, Any] = field(default_factory=dict)  # the inspector; never part of the graph answer
+
+    def __post_init__(self) -> None:
+        self.started_at, self.finished_at = iso(self.started_at), iso(self.finished_at)
 
     def brief(self) -> dict[str, Any]:
         return {"id": self.id, "label": self.label, "kind": self.kind, "state": self.state, "sub": self.sub,
@@ -360,7 +364,7 @@ def production_graph(row: dict[str, Any], *, children: list[dict[str, Any]] = ()
                  finished_at=s.get("finished_at"))
         if state == "running" and n.started_at is None:
             n.started_at = prev_end
-        prev_end = s.get("finished_at") or prev_end
+        prev_end = iso(s.get("finished_at")) or prev_end
         err = s.get("error") if isinstance(s.get("error"), dict) else {}
         code = err.get("code")
         media = assets_of(s.get("media"))
@@ -813,6 +817,16 @@ def brain_state(row: dict[str, Any]) -> str:
             "CANCELLED": "cancelled"}.get(st, "held")
 
 
+def _lease_facts(held: Any) -> list[dict[str, str]]:
+    """Mission 45 (T03): in plain words who lost this step; which worker it was stands in the record K06 and in the event."""
+    out = [{"name": f"attempt {x['attempt']}", "value": "its worker stopped without a result" + (
+        f"; another one took over after {(duration_ms(x['taken_at'], x['noticed_at']) or 0) // 1000} s" if x["noticed_at"]
+        else ", and the run ended")} for x in held.lost]
+    if held.state == "expired":
+        out.append({"name": f"attempt {held.attempt}", "value": "its worker has brought no result in its time; the step waits for another one"})
+    return out
+
+
 def brain_graph(row: dict[str, Any], *, registry: Any = None, events: list[dict[str, Any]] = (),
                 approval: dict[str, Any] | None = None, prefix: str = "", group: str | None = None) -> Graph:
     g = Graph()
@@ -863,7 +877,8 @@ def brain_graph(row: dict[str, Any], *, registry: Any = None, events: list[dict[
         role, cap = s.get("role_id"), s.get("capability_id")
         who = agent_view(registry, role, cap)
         tries = [int((e.get("payload") or {}).get("attempt") or 0) for e in log.get(i, []) if e["kind"] == "step"]
-        attempts = max([int(r.get("attempt") or 0), *tries], default=0)
+        held = lease([e for e in log.get(i, []) if e["kind"] in LEASES], timeout_s=int(s.get("timeout_s") or 0), run_status=row["status"])
+        attempts = max([int(r.get("attempt") or 0), *tries, *(int(x["attempt"] or 0) for x in held.lost)], default=0)
         state = "retrying" if states[i] == "running" and attempts else states[i]
         ends = [e["created_at"] for e in log.get(i, []) if e["kind"] == "step"]
         fin = iso(ends[-1]) if ends else r.get("created_at")
@@ -882,7 +897,7 @@ def brain_graph(row: dict[str, Any], *, registry: Any = None, events: list[dict[
                     if s.get("disposition") == "NOT_REACHED" else None)
         n.detail = {"purpose": _text(s.get("expected_output"), 300), "agents": [who], "attempts": attempts or None,
                     "inputs": [f"step {d}" for d in deps[i]] or ["objective and retrieved knowledge"],
-                    "facts": facts(out), "checks": checks(out),
+                    "facts": _lease_facts(held) + facts(out), "checks": checks(out),
                     "confidence": r.get("confidence"), "tools": list(r.get("tools_used") or s.get("allowed_tools") or []),
                     "evidence_ids": list(r.get("evidence_ids") or [])[:20],
                     "provider": {"mode": "simulated", "uses": [{"provider": "mock", "model": None, "real": False}]}

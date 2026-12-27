@@ -1,8 +1,8 @@
 """Batch 7 lane D: A15 C057 "Description and references" (YouTube) at W08/W09 step 1 (sandbox, pre-T00).
 
 RC4 sources (``TEAM_REQUIREMENTS_TREE_RC3.json``): ``capabilities[C057]`` (owner A15, platform YouTube);
-``roleMappings`` (A15, C057, W06|W08|W09|W10|W11|W12|W14); A15 owns W08/W09 step 1 "Script with timing and claims"
-(gate "Fact-Checking Agent accepts all claims and disclaimers"). Only W08 and W09 are declared (the YouTube video
+``roleMappings`` (A15, C057, W06|W08|W09|W10|W11|W12|W14); A15 owns W08/W09 step 1, the script, which passes only
+when the fact check accepted its claims. Only W08 and W09 are declared (the YouTube video
 workflows where A15 owns step 1).
 
 The missing piece (B6_C_capabilities.md): the step-1 output contracts (``LongScriptOutput`` W08 / ``ScriptOutput``

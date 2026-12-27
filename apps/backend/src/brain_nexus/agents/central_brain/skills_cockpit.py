@@ -12,11 +12,8 @@ provider, an LLM or a live telemetry feed, and no step approves, releases, retri
 | A45 Systems Operations Agent | C045 (W19 variant) | 4 | Verified activity stream (recorded events only) |
 | A37 Performance Director Agent | C050 Executive exception review (new) | 5 | Approved reporting view, held for a human |
 
-Gates (registry wording): founder internal, team authorized assigned work, clients only permitted brand views,
-no browser-only security; no artificial universal ranking or missing values disguised as zero; require
-versioned approval, hold or escalation, no cosmetic simulated approval as real; disconnected or sample stream
-clearly labelled, never fabricate live nodes; client sees approved subset, no confidential rationale across
-brands. A38's platform-analytics capabilities (C062 C079 C088 C094 C103 C119 C127) need provider data and stay
+Gates: the registry (``W19_GATES``): each audience sees its own part, decided by the server; no made-up ranking, zero or
+approval; a sample stream says so. A38's platform-analytics capabilities (C062 C079 C088 C094 C103 C119 C127) need provider data and stay
 unimplemented: their measures are reported MISSING with that reason.
 """
 
@@ -51,11 +48,12 @@ NO_PROVIDER = ("this report does not read figures of the platforms yet "
                f"(not built for it: {', '.join(PROVIDER_ANALYTICS_CAPS)})")
 SEVERITY_ORDER = {"BLOCKING": 0, "ATTENTION": 1, "INFO": 2}
 W19_GATES = (
-    "Founder internal, team authorized assigned work, clients only permitted brand views; no browser-only security.",
-    "No artificial universal ranking or missing values disguised as zero.",
-    "Require versioned approval, hold or escalation; no cosmetic simulated approval as real.",
-    "Disconnected or sample stream clearly labeled; never fabricate live nodes.",
-    "Client sees approved subset; no confidential rationale across brands.",
+    "The server decides what each audience sees: the founder internal data, the team its assigned work, a client "
+    "its permitted brands.",
+    "No made-up overall ranking; a missing value is not shown as zero.",
+    "A decision is a versioned approval, hold or escalation; a simulated one is never shown as real.",
+    "A sample or disconnected stream says so; live nodes are not made up.",
+    "Clients see what was approved for them and no internal reasons of other brands.",
 )
 KNOWLEDGE_MARKERS = ("knowledge", "grounding", "fabricated facts")
 

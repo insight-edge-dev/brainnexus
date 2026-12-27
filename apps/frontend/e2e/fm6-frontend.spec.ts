@@ -134,7 +134,7 @@ test("offline /runs: the execution explains what the AI did, why it is held and 
   await expect(a).toBeVisible({ timeout: 15_000 });
   await expect(a).toHaveAttribute("data-active", "NONE");
   await expect(a.getByTestId("ai-activity-now")).toContainText("Not running");
-  await expect(a.getByTestId("ai-activity-output")).toContainText("sample-role-a/sample-cap-a");
+  await expect(a.getByTestId("ai-activity-output")).toContainText("Draft (sample)");
   await expect(a.getByTestId("ai-activity-held")).toContainText("Hold: sample hold");
   await expect(a.getByTestId("ai-activity-budget").getByRole("link", { name: /Spend/ })).toHaveAttribute("href", "/spend");
   expect(calls).toEqual([]);
