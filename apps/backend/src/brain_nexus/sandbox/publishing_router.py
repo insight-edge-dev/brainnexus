@@ -42,13 +42,14 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core import approval_subjects
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import Scope
 from brain_nexus.publishing import progress
 from brain_nexus.publishing.engine.service import EngineError
@@ -660,7 +661,7 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         return {"items": S(request).engine.capabilities(),
                 "disabled_platforms": sorted(p for p, d in DESCRIPTORS.items() if d.state != "ENABLED_PLANNING")}
 
-    @pub.get("/format-settings", response_model=FormatSettingsView)
+    @pub.get("/format-settings", response_model=FormatSettingsView, dependencies=[Depends(client_scope)])
     def format_settings(request: Request, start: date, end: date, brand_id: str | None = None,
                         authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """Targets and limits per channel and format, with what is planned and went out on the days asked for."""

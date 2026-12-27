@@ -129,6 +129,7 @@ def test_no_automation_route_lets_one_brand_reach_the_other(c, db):
                   if m in ("get", "post", "patch", "put", "delete")]
     assert len(routes) >= 18, routes
     before = _state(db)
+    assert any(x[0] == str(c.run_two) for x in before)
     open_ = []
     for who in (f"{ONE}:editor", f"{ONE}:viewer", f"{OTHER}-one:editor", f"{OTHER}:admin1"):
         for method, path in routes:
@@ -146,8 +147,9 @@ def test_no_automation_route_lets_one_brand_reach_the_other(c, db):
 
 def _state(db) -> list:
     with db.scoped(T) as conn:
-        return [tuple(conn.execute(text(f"SELECT count(*), max(updated_at)::text FROM {t} WHERE brand_id=:b"),  # noqa: S608
-                                   {"b": TWO}).one()) for t in ("automations", "automation_schedules")]
+        runs = conn.execute(text("SELECT run_id::text, status, detail::text FROM automation_runs WHERE brand_id=:b ORDER BY run_id"), {"b": TWO}).all()
+        return [*map(tuple, runs), *(tuple(conn.execute(text(f"SELECT count(*), max(updated_at)::text FROM {t} WHERE brand_id=:b"),  # noqa: S608
+                                                        {"b": TWO}).one()) for t in ("automations", "automation_schedules"))]
 
 
 def test_knowledge_and_history_are_each_brands_own(c, db, settings):

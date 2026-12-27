@@ -46,7 +46,7 @@ import { FormErrors } from "../forms/shared";
 import { ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { LabelLine, LdHeader, LdStatus, LdTabs, NoBrandInScope, SyntheticMark, ToneBadge } from "./common";
+import { LabelLine, LdHeader, LdStatus, NoBrandInScope, SyntheticMark, ToneBadge } from "./common";
 // Mission 41 lane H (RC4 QA501-Q07-05, QA501-Q09-02, T18): change control (held / recheck / lineage) and self-heal
 import { correctable } from "../../lib/owner-toggles";
 import { LearningMonitor } from "../m43/LearningMonitor";
@@ -64,7 +64,6 @@ function Header() {
       area="client"
       title="Learning Center"
       subtitle="Improvements proposed from experience. Each one is tested, approved by a second person, and can be taken back. Nothing is learned across clients."
-      actions={<LdTabs area="client" current="/learning" />}
     />
   );
 }
@@ -124,7 +123,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           ) : null}
           <BenchmarkCard state={bench.state} />
           {!shared && (!tenant || !brand) ? (
-            <NoBrandInScope loading={scope.client.state.status === "loading"} testId="learning-no-brand" />
+            <NoBrandInScope scope={scope} testId="learning-no-brand" />
           ) : (
             <ResourceGate resources={[list]} header={null} loadingLabel="Loading learning proposals…" rows={2}>
               {() => {

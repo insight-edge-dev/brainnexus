@@ -48,7 +48,7 @@ export function invitationErrors(v: { actor: string; name: string; roles: string
   if (!SAFE_ACTOR.test(v.actor.trim())) e.push("Actor id: 3–128 letters, digits or . _ : @ -");
   if (!v.name.trim()) e.push("Display name: required");
   if (v.roles.length === 0) e.push("Roles: choose at least one");
-  if (v.roles.includes("tenant_admin") && v.brand) e.push("A tenant_admin is tenant-wide: choose All brands");
+  if (v.roles.includes("tenant_admin") && v.brand) e.push("An administrator is there for the whole client: choose All brands");
   if (v.email.trim() && !EMAIL.test(v.email.trim())) e.push("Email: not an email address");
   if (!v.email.trim() && !v.subject.trim()) e.push("Identity: give the invitee's verified email or their identity-provider subject");
   if (v.ttl.trim()) {

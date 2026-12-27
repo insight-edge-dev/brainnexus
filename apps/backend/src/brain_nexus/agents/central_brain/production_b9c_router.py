@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 
 from brain_nexus.agents.central_brain.production_b9c import (
@@ -32,13 +32,14 @@ from brain_nexus.agents.central_brain.production_b9c import (
     stage_model,
 )
 from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.media import presenter_timeline_models as TM  # Mission 37 lane A3/I
 
 
 def build_production_router(svc: Any) -> APIRouter:
     from brain_nexus.sandbox.service import SandboxError
 
-    r = APIRouter(prefix="/sandbox/v1/production")
+    r = APIRouter(prefix="/sandbox/v1/production", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def coordinator(request: Request) -> ProductionCoordinator:
         return ProductionCoordinator(svc, request.app, forwarded_headers(request.headers))

@@ -11,7 +11,7 @@ export type RegistryName = RegistryEntryView["registry"];
 export const REGISTRIES: { id: RegistryName; title: string; subject: string; hint: string }[] = [
   { id: "consent", title: "Consent", subject: "Subject key (e.g. audience or contact list reference)", hint: "Needs a lawful basis and a purpose (3-200 characters each)." },
   { id: "destination", title: "Destination verification", subject: "Destination URL (https, no credentials)", hint: "Marks whether the destination is regulated." },
-  { id: "link_rule", title: "Platform link rule", subject: "Platform id (lowercase, e.g. whatsapp)", hint: "Records whether links are allowed on that platform." },
+  { id: "link_rule", title: "Platform link rule", subject: "Platform id (lowercase, e.g. whatsapp)", hint: "Whether a post on that platform may have a link. If not, a post with a link is stopped there until another person approves a new rule." },
   { id: "callback_source", title: "Reporting source", subject: "Name (small letters, digits, hyphens)", hint: "A website or shop that reports clicks and results. The server keeps its key; here only the name of the key is recorded." },
   { id: "journey", title: "Journey", subject: "Name (small letters, digits, hyphens)", hint: "Joins a published piece, the page it links to and the consent to measure. Its results show on the Analytics page." },
   { id: "metric", title: "Meaning of a figure", subject: "Figure", hint: "What a figure of the platform counts, from the platform's own description. It is shown beside the figure." },
@@ -124,13 +124,13 @@ export function reviewBlock(e: RegistryEntryView, actorId: string | null): strin
   if (e.action === "REVOKE") return "A revocation applies at once and is not reviewed.";
   if (e.review) return `Already ${e.review.decision.toLowerCase()} by ${e.review.reviewer_id}.`;
   if (e.synthetic) return "A test entry is reviewed only by a fixture; it never counts.";
-  if (actorId && e.author_id === actorId) return "You recorded this entry: a different human sandbox_approver must review it (SELF_REVIEW, R16-02).";
+  if (actorId && e.author_id === actorId) return "You recorded this entry, so another approver has to check it.";
   return null;
 }
 
 export const REGISTRY_STATUS_TEXT: Record<RegistryEntryView["status"], string> = {
   ACTIVE: "Active: approved and current",
-  PENDING_REVIEW: "Pending review by a different human sandbox_approver; does not count yet",
+  PENDING_REVIEW: "Waits for the check of another approver; it does not count yet",
   REJECTED: "Rejected by the reviewer; does not count",
   REVOCATION: "Revocation: the subject no longer counts",
   SUPERSEDED: "Superseded by a later entry",

@@ -43,6 +43,7 @@ import { NOT_REPORTED, countText, reported } from "../../lib/reported";
 import { formatUtc, shortId } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
@@ -310,7 +311,7 @@ function ReportDetail({
             </p>
           )}
           {repaired ? <RepairResult r={repaired} /> : null}
-          <RepairPanel brand={brand} out={out} limits={limits} onRepaired={onRepaired} />
+          <OwnRecordsOnly><RepairPanel brand={brand} out={out} limits={limits} onRepaired={onRepaired} /></OwnRecordsOnly>
         </div>
       </section>
       <OutputPanel brand={brand} out={out} />

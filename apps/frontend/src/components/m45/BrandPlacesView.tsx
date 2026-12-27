@@ -44,6 +44,7 @@ export function BrandPlacesView({ mode }: { mode: ApiMode }) {
   const items = brands.state.data?.items ?? NO_BRANDS;
   const [chosen, setChosen] = useState("");
   const id = useId();
+  const me = useShellStatus().portal.data;
   const brand = items.some((b) => b.brand_id === chosen) ? chosen : (items[0]?.brand_id ?? "");
   return (
     <div className="stack" data-testid="places">
@@ -60,7 +61,11 @@ export function BrandPlacesView({ mode }: { mode: ApiMode }) {
         }
       />
       <SectionGate state={brands.state} retry={brands.retry} what="The brands" testId="places-brands">
-        {() => (brand ? <OfBrand key={brand} mode={mode} brand={brand} /> : <EmptyState title="No brand yet" testId="places-no-brand" />)}
+        {() => (brand ? <OfBrand key={brand} mode={mode} brand={brand} /> : me?.platform_role === "platform_admin" ? (
+          <EmptyState title="Each client sets this for its own brands" testId="places-no-brand">
+            The people of a client see and change it here after they sign in. Your view of all clients is the <Link href="/operations">Operations Center</Link>.
+          </EmptyState>
+        ) : <EmptyState title="No brand yet" testId="places-no-brand" />)}
       </SectionGate>
     </div>
   );

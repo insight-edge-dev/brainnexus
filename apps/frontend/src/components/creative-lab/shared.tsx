@@ -16,16 +16,8 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { shortId } from "../../lib/format";
 import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
-import { Icon, type IconName } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
 import { PageHeader } from "../ui/primitives";
-
-export const LAB_TABS: { href: string; label: string; icon: IconName }[] = [
-  { href: "/creative/briefs", label: "Creative briefs", icon: "file" },
-  { href: "/creative/qc", label: "QC & output", icon: "check" },
-  { href: "/creative/references", label: "References", icon: "file" },
-  { href: "/creative/ratings", label: "Rate pieces", icon: "check" },
-  { href: "/creative/dna", label: "Creative DNA", icon: "layers" },
-];
 
 export function LabHeader({ title, subtitle, current, onRefresh }: { title: string; subtitle: ReactNode; current: string; onRefresh?: () => void }) {
   return (
@@ -46,13 +38,6 @@ export function LabHeader({ title, subtitle, current, onRefresh }: { title: stri
           ) : undefined
         }
       />
-      <nav className="tabs" aria-label="Creative production lab" style={{ marginBottom: "1rem" }}>
-        {LAB_TABS.map((t) => (
-          <a key={t.href} className="tab" href={t.href} aria-current={t.href === current ? "page" : undefined}>
-            <Icon name={t.icon} size={14} /> {t.label}
-          </a>
-        ))}
-      </nav>
     </>
   );
 }

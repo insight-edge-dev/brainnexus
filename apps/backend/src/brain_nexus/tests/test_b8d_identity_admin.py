@@ -4,9 +4,11 @@ throwaway database. Nothing leaves 127.0.0.1; every identity is synthetic."""
 
 from __future__ import annotations
 
+import atexit
 import json
 import sys
 import uuid
+from functools import cache
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -49,17 +51,30 @@ EXTRA = {  # test-only synthetic users (unique per run: the throwaway DB is shar
 H = {"Origin": APP_ORIGIN}
 
 
+@cache
+def _provider() -> devidp.DevOidcProvider:
+    """One provider for the whole test run. ``test_m45_platform_admins`` uses these fixtures too: a second one would have another
+    port, so another issuer, and the seeded people already belong to the first (one person per actor in a tenant)."""
+    i = devidp.DevOidcProvider("127.0.0.1", 0, redirect_uris=(REDIRECT,), post_logout_uris=(f"{APP_ORIGIN}/",),
+                               users={**devidp.SYNTHETIC_USERS, **EXTRA}).start()
+    atexit.register(i.stop)
+    return i
+
+
 @pytest.fixture(scope="module")
 def idp():
-    with devidp.DevOidcProvider("127.0.0.1", 0, redirect_uris=(REDIRECT,), post_logout_uris=(f"{APP_ORIGIN}/",),
-                                users={**devidp.SYNTHETIC_USERS, **EXTRA}) as i:
-        yield i
+    return _provider()
+
+
+_SEEDED: dict[str, dict] = {}  # issuer -> what the first use of ``seeded`` granted
 
 
 @pytest.fixture(scope="module")
 def seeded(idp, admin_engine, settings):
     from brain_nexus.infra.db import Database
 
+    if idp.issuer in _SEEDED:
+        return _SEEDED[idp.issuer]
     d = Database(settings.app_dsn())
     try:
         lines = dev_identity_seed.seed(d, settings, issuer=idp.issuer, tenant_id=T1, brand_id=B1)
@@ -70,7 +85,7 @@ def seeded(idp, admin_engine, settings):
                         tenant_id=T2, brand_id=B3, property_id=None, roles=("publisher",), created_by="test")
     finally:
         d.dispose()
-    return {"lines": lines, "other": other}
+    return _SEEDED.setdefault(idp.issuer, {"lines": lines, "other": other})
 
 
 @pytest.fixture()

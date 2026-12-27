@@ -6,6 +6,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import type { AgentKnowledgeList, ContextPassport, EngineLine, EngineResults, Experiment, ExperimentList, LearningInsightList, PromptDraft, PromptTargetList, ResearchHistory, WorkRegistry } from "../src/contracts/generated";
+import { usable } from "./fixtures/a11y";
 import { MOCK_RESEARCH_CONNECTORS } from "../src/mock/research";
 import { CTX_ADMIN, CTX_APPROVER, CTX_EDITOR, CTX_VIEWER, err, installM37, m37Gets, posts, summary, type Handler } from "./fixtures/m37-backend";
 
@@ -129,6 +130,7 @@ test.describe("What the agents know", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, "/intelligence/agents");
     await expect(page.getByTestId("agents-row").first()).toBeVisible();
+    await usable(page, "/intelligence/agents");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   });
 });
@@ -172,6 +174,7 @@ test.describe("How the work runs", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, "/intelligence/work");
     await expect(page.getByTestId("work-row").first()).toBeVisible();
+    await usable(page, "/intelligence/work");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   });
 });
@@ -196,6 +199,7 @@ test.describe("Approved figures and signals", () => {
     await open(page, "/research", CTX_EDITOR, { ...base, "research/history": HISTORY });
     const card = page.getByTestId("research-history");
     await expect(card.getByTestId("trend")).toBeVisible();
+    await usable(page, "/research");
     await card.getByTestId("history-series").selectOption({ label: "Bookings, Pune, per month, class-export (practice)" });
     await expect(card.getByTestId("trend")).toBeVisible();
     await card.getByTestId("history-time-1").click();
@@ -305,6 +309,7 @@ test.describe("What an agent was given for one piece", () => {
     await open(page, `/intelligence/why?execution_id=${EXEC}`);
     const card = page.getByTestId("passport");
     await expect(card).toHaveCount(1);
+    await usable(page, "/intelligence/why");
     await expect(card).toContainText("1 changed since");
     await card.locator("summary").first().click();
     await expect(card.getByTestId("passport-entry")).toHaveCount(2);
@@ -374,6 +379,7 @@ test.describe("Learning Center · compare two versions", () => {
     const running = experiment({ state: "collecting", next_version: "B" });
     const log = await open(page, "/learning", CTX_EDITOR, { "learning/experiments": experiments([running]) }, (c) => (c.method === "POST" && c.path.endsWith("/pieces") ? { body: experiment({ state: "collecting", pieces: [{ job_id: "fx-job-1", arm: "B", place: 1, state: "waiting", practice: true, title: "Feeding a starter", published_on: null, value: null, counts_until: null }] }) } : undefined));
     await expect(page.getByTestId("experiment-result")).toContainText("0 of 20 pieces");
+    await usable(page, "/learning");
     await expect(page.getByTestId("experiment-promote")).toBeDisabled();
     await expect(page.getByTestId("experiment-join")).toContainText("version B");
     await page.getByTestId("experiment-job").selectOption("fx-job-1");

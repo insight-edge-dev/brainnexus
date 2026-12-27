@@ -8,6 +8,7 @@ import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize } from "../../lib/format";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -302,7 +303,7 @@ export function ThinkTankView({ mode }: { mode: ApiMode }) {
             </p>
           </div>
         </section>
-        <SessionForm brandId={brand} offline={offline} pool={p} onDone={sessions.refresh} />
+        <OwnRecordsOnly><SessionForm brandId={brand} offline={offline} pool={p} onDone={sessions.refresh} /></OwnRecordsOnly>
         {items.length === 0 ? (
           <EmptyState icon="users" title="No think tank sessions yet" testId="tt-empty">
             Request one above. A session with thin knowledge or no compliant option is held before any approval is created.

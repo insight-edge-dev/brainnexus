@@ -321,7 +321,7 @@ export function PromptsView({ mode }: { mode: ApiMode }) {
         <>
           <Header />
           <ScopeBar scope={scope} testId="prompts-scope" />
-          <NoBrandInScope loading={scope.client.state.status === "loading"} testId="prompts-no-brand" />
+          <NoBrandInScope scope={scope} testId="prompts-no-brand" />
         </>
       )}
     </>
