@@ -676,7 +676,6 @@ def _clip(gw: Any, principal: Any, store: Any, plan: Plan, n: AssetNeed, it: Ite
     from brain_nexus.core.contracts import format_utc, utc_now_ms
     from brain_nexus.media import media_jobs as mj
     from brain_nexus.media import video_tasks as vt
-    from brain_nexus.media import voice_tasks as vo
     from brain_nexus.media.render import presenter_video as pv
     from brain_nexus.media.render.pipelines import RenderContext
 
@@ -706,7 +705,9 @@ def _clip(gw: Any, principal: Any, store: Any, plan: Plan, n: AssetNeed, it: Ite
                                        "audio_provider": "elevenlabs"})
     ctx = RenderContext(store=store, tenant_id=t, brand_id=b, as_of=format_utc(utc_now_ms()), gateway=gw,
                         recorded_by=principal.actor_id[:120], principal=principal, correlation_id=correlation_id, db=gw.db)
-    vc = choices.voice_consents if choices.voice_consents is not None else vo.load_consents_safe()
+    from brain_nexus.media.studio_library import in_force
+
+    vc = choices.voice_consents if choices.voice_consents is not None else in_force(gw.db, t, b)[1]
     it.request_key = vt.billable_key(t, b, it.provider_id, task)
     link(gw.db, t, b, it, **origin)
     r = pv.generate_presenter_video(ctx, task, provider_id=it.provider_id, consents=choices.avatar_consents, db=gw.db,
