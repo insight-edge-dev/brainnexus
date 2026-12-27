@@ -19,7 +19,6 @@ import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { approvalDecision, configuredApprover } from "../../lib/policy";
 import { APPROVAL_QUEUE } from "../../mock/data";
 import { formatUtc, humanize, parseSubject, platformLabel, shortId } from "../../lib/format";
-import { NOT_REPORTED } from "../../lib/reported";
 import { whoCan } from "../../lib/who-decides";
 import { decisionHref } from "../../lib/work-client";
 import { contentApi, contentHref, contentMediaUrl } from "../../lib/content-client";
@@ -226,21 +225,15 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
         </div>
         {about?.content_id ? <ItemPreview contentId={about.content_id} /> : null}
         <dl className="kv">
-          <dt>Approval ID</dt>
-          <dd className="mono">{item.approval_id}</dd>
-          <dt>Subject</dt>
-          <dd className="mono">{item.subject_ref}</dd>
-          <dt>Scope</dt>
+          <dt>Brand and property</dt>
           <dd>
             {item.brand_id ?? "—"} / {item.property_id ?? "—"}
           </dd>
           <dt>Requested</dt>
           <dd>{formatUtc(item.requested_at)}</dd>
-          <dt>Asset hash</dt>
-          <dd className="mono">{item.asset_hash ? shortId(item.asset_hash, 24) : "—"}</dd>
           {item.hold_reason && (
             <>
-              <dt>Hold reason</dt>
+              <dt>Why it is held</dt>
               <dd>{item.hold_reason.replace(/_/g, " ")}</dd>
             </>
           )}
@@ -248,7 +241,7 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
             <>
               <dt>Decided by</dt>
               <dd>
-                {item.approver_id} ({item.approver_kind ?? "unknown"})
+                {item.approver_id}{item.decision === "GO" ? (item.approver_kind === "HUMAN_PUBLICATION" ? ", for publication" : ", for the rehearsal") : ""}
               </dd>
             </>
           )}
@@ -259,6 +252,12 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
             </>
           )}
         </dl>
+        <details className="support small">
+          <summary>Details for support</summary>
+          <p style={{ overflowWrap: "anywhere" }}>
+            Request: <code>{item.approval_id}</code> · Subject: <code>{item.subject_ref}</code> · Fingerprint: <code>{item.asset_hash ? shortId(item.asset_hash, 24) : "none"}</code>
+          </p>
+        </details>
         <SignoffPanel key={`${item.approval_id}-${item.decision}-${item.content_version ?? ""}`} approvalId={item.approval_id} roles={roles} revision={revision} onChanged={onChanged} />
         {request ? (
           <div>
@@ -399,18 +398,16 @@ function ConnectedApprovals() {
                   PENDING; it was shown as "Rejected" before. */}
               {result.decision === "PENDING" ? (
                 <span data-testid="decision-partial">
-                  Sign-off recorded{result.capacity ? ` (${result.capacity})` : ""}: the approval is <strong>still pending</strong> until the policy&apos;s other independent sign-off(s) arrive.{" "}
+                  Your signature is recorded. The approval is <strong>still pending</strong>: another person has to sign as well.{" "}
                 </span>
               ) : null}
-              Decision recorded: <strong>{result.decision === "GO" ? "Approved in the rehearsal" : result.decision === "PENDING" ? "Pending (partial)" : "Rejected"}</strong> by {result.approver_id} (
-              {result.approver_kind ?? `approver kind ${NOT_REPORTED}`}).{" "}
+              Decision recorded: <strong>{result.decision === "GO" ? "Approved in the rehearsal" : result.decision === "PENDING" ? "Waits for the other signature" : "Rejected"}</strong> by {result.approver_id}.{" "}
               {result.receipt ? (
                 <>
-                  Test receipt issued: <code>{String((result.receipt as Record<string, unknown>).receipt_id ?? "receipt")}</code> —
-                  no external call was made.
+                  A practice receipt was written. Nothing was sent anywhere.
                 </>
               ) : (
-                "No receipt issued."
+                "Nothing was sent anywhere."
               )}
             </Notice>
           </div>
@@ -440,7 +437,7 @@ function ConnectedApprovals() {
               </label>
             </div>
             {items.length === 0 && (tab === "all" || counts?.all === 0) ? (
-              <EmptyState icon="approvals" title="No approvals in this scope (empty state).">
+              <EmptyState icon="approvals" title="Nothing waits for a decision.">
                 {ctx.state.data.roles.includes("platform_admin") ? (
                   <>
                     Each brand has its own queue, and a brand&apos;s approvers decide there. <Link href="/content?status=awaiting_approval">See the content of every client that waits for approval</Link>.
@@ -580,7 +577,7 @@ function ConnectedApprovals() {
             Your decision is recorded with your name.
             {pending.decision === "approve"
               ? " Nothing is published by it."
-              : " Rejection closes the item; no receipt is issued."}
+              : " A rejected piece is closed; a new version gets its own request."}
             {pending.item.kind === "regulated" && " Regulated content still requires the named independent human review before any real use."}
           </Notice>
           <div className="field">

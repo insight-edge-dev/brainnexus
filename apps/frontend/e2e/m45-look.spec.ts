@@ -19,11 +19,20 @@ const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sor
 
 test.describe("Mission 45 · one look", () => {
   test("every text colour is readable on every surface (4.5:1)", () => {
-    for (const s of ["bg", "bg-deep", "surface", "surface-2", "surface-3", "surface-control", "surface-field"])
-      for (const t of ["text", "text-2", "text-3", "cyan", "cyan-text", "primary-text", "steel", "success", "success-text", "warning", "warning-text", "danger", "danger-text"])
+    for (const s of ["page", "page-deep", "surface", "surface-lifted", "surface-2", "surface-3", "surface-control", "surface-field"])
+      for (const t of ["ink", "ink-2", "ink-3", "accent", "accent-text", "primary-text", "metal", "success", "success-text", "warning", "warning-text", "danger", "danger-text"])
         expect(contrast(token(t), token(s)), `--${t} on --${s}`).toBeGreaterThanOrEqual(4.5);
     expect(contrast(token("on-primary"), token("primary"))).toBeGreaterThanOrEqual(4.5);
     expect(contrast(token("on-danger"), token("danger"))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("colours have a name and are written once: no rule has a colour of its own, and every name that is used exists", () => {
+    const files = fs.readdirSync(path.join(process.cwd(), "src"), { recursive: true, encoding: "utf8" }).filter((f) => /\.(css|tsx)$/.test(f)).map((f) => `src/${f}`);
+    const all = ["app/globals.css", ...files].map((f) => [f, fs.readFileSync(path.join(process.cwd(), f), "utf8")] as const);
+    const rules = CSS[0].slice(CSS[0].indexOf("}", CSS[0].indexOf(":root {")));
+    expect(rules.match(/#[0-9a-f]{3,8}\b|rgba?\(/gi) ?? []).toEqual([]);
+    const named = new Set(all.flatMap(([, t]) => [...t.matchAll(/(--[a-z0-9-]+)["']?(?: as string)?\]?\s*:/g)].map((m) => m[1])));
+    expect(all.flatMap(([f, t]) => [...t.matchAll(/var\((--[a-z0-9-]+)\)/g)].filter((m) => !named.has(m[1])).map((m) => `${f}: ${m[1]}`))).toEqual([]);
   });
 
   test("the violet of the first console is gone", () => {

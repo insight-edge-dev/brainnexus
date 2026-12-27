@@ -28,7 +28,7 @@ from brain_nexus.agents.central_brain.analytics_pipeline import _insert_approval
 from brain_nexus.agents.central_brain.contracts import ContextItem, ExecutionContext, ExecutionPlan, ObjectiveRequest, Trust
 from brain_nexus.agents.central_brain.intent import sanitize
 from brain_nexus.agents.central_brain.skills_analytics import chain_ok
-from brain_nexus.agents.central_brain.skills_research import TRADE_CALL
+from brain_nexus.agents.central_brain.skills_research import TRADE_CALL, announcement_keys
 
 if TYPE_CHECKING:
     from brain_nexus.agents.central_brain.service import CentralBrain
@@ -56,7 +56,8 @@ def seen_from_rows(rows: list[dict[str, Any]], workflow: str) -> dict[str, list[
         if a.get("workflow") != workflow or r.get("status") not in LIVE_STATUSES:
             continue
         key, idk = ("records", "record_id") if workflow == "W02" else ("signals", "signal_id")
-        out[str(r["execution_id"])] = [x[idk] for x in a.get(key) or []]
+        rows_in = a.get(key) or []
+        out[str(r["execution_id"])] = [x[idk] for x in rows_in] + ([k for x in rows_in for k in announcement_keys(x)] if workflow == "W03" else [])
     return out
 
 

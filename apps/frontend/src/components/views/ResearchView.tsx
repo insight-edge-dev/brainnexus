@@ -271,13 +271,14 @@ function SignalsReport({ report }: { report: Record<string, unknown> }) {
         testId="w03-dossiers"
         caption="Which places confirm it and which say otherwise"
         none="Nothing was checked."
-        head={["Subject", "Confirmed", "Places that say so", "Places that say otherwise", "Next"]}
+        head={["Subject", "Confirmed", "Places that say so", "Came in through", "Places that say otherwise", "Next"]}
         rows={asArr(report.dossiers).map((d) => [
           topicOf(d.signal_id),
           <span key="st" data-testid="dossier-status" data-state={txt(d.status)}>
             {humanize(txt(d.status))} <Syn v={d.synthetic} />
           </span>,
           Array.isArray(d.supporting_sources) ? d.supporting_sources.join(", ") || "—" : "—",
+          <span key="in" data-testid="dossier-came-through">{[...new Set(asArr(d.source_refs).map((r) => txt(r.source_id)))].join(", ") || "—"}</span>,
           Array.isArray(d.contradicting) ? d.contradicting.join(", ") || "—" : "—",
           humanize(txt(d.next_action)),
         ])}

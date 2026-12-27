@@ -1,6 +1,7 @@
 """Release manifest: ``build``, ``sign``, ``verify`` (Mission 44, D-16; QA501-Q10-04). Local files only: no network, no push.
 
-  python tools/release/manifest.py build --out <folder> [--test-report <file> ...]
+  python tools/release/manifest.py build --out <folder> [--specification <its RELEASE_MANIFEST.json>]
+         [--open-work <list.csv>] [--test-report <file> ...]
   python tools/release/manifest.py sign <manifest.json> --key <private key file> --key-id <name>
   python tools/release/manifest.py verify <manifest.json>
 
@@ -37,6 +38,8 @@ def main(argv: list[str]) -> int:
     b = sub.add_parser("build")
     b.add_argument("--out", type=Path, required=True)
     b.add_argument("--test-report", type=Path, action="append", default=[])
+    b.add_argument("--specification", type=Path, help="RELEASE_MANIFEST.json of the frozen package (private; only number and digest are written)")
+    b.add_argument("--open-work", type=Path, help="the private list of open work, CSV (only number, digest and counts are written)")
     s = sub.add_parser("sign")
     s.add_argument("manifest", type=Path)
     s.add_argument("--key", type=Path, required=True)
@@ -46,11 +49,19 @@ def main(argv: list[str]) -> int:
     a = ap.parse_args(argv)
     if a.do == "build":
         tests = [{"name": f.name, "sha256": hashlib.sha256(f.read_bytes()).hexdigest()} for f in a.test_report]
-        m, bom = rm.build(ROOT, tests=tests)
+        try:
+            spec = rm.specification(a.specification) if a.specification else None
+            work, broken = rm.open_work(a.open_work, ROOT) if a.open_work else (None, [])
+        except (OSError, ValueError) as e:
+            print(f"refused: {e}")
+            return 2
+        for x in broken:
+            print(f"leads nowhere: {x}")
+        m, bom = rm.build(ROOT, tests=tests, spec=spec, work=work)
         a.out.mkdir(parents=True, exist_ok=True)
         _dump(a.out / "release-manifest.json", m)
         _dump(a.out / "sbom.cdx.json", bom)
-        print(f"written: {a.out / 'release-manifest.json'} (UNSIGNED), commit {m['source']['commit'][:12]},"
+        print(f"written: {a.out / 'release-manifest.json'} (UNSIGNED), release {m['release']}, commit {m['source']['commit'][:12]},"
               f" {m['source']['uncommitted_files']} file(s) differ from it")
         return 0
     m = json.loads(a.manifest.read_text(encoding="utf-8"))

@@ -21,8 +21,9 @@ export const REGISTRIES: { id: RegistryName; title: string; subject: string; hin
 const seg = (s: string) => encodeURIComponent(s);
 
 export const registriesApi = {
-  entries: (registry: RegistryName, brandId: string) =>
-    sandboxGet<RegistryEntryList>(`registries/${registry}/entries?${new URLSearchParams({ brand_id: brandId, limit: "100" })}`),
+  /** `tenant`: the client a platform administrator reads; the server decides and records it. */
+  entries: (registry: RegistryName, brandId: string, tenant: string | null = null) =>
+    sandboxGet<RegistryEntryList>(`registries/${registry}/entries?${new URLSearchParams({ brand_id: brandId, limit: "100", ...(tenant ? { tenant_id: tenant } : {}) })}`),
   /** What is recorded about one subject, the newest first. */
   of: (registry: RegistryName, brandId: string, subject: string) =>
     sandboxGet<RegistryEntryList>(`registries/${registry}/entries?${new URLSearchParams({ brand_id: brandId, subject_key: subject, limit: "20" })}`),

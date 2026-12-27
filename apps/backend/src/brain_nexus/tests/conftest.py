@@ -62,10 +62,11 @@ def _refusals_are_not_counted():
     0085 while records exist. ``test_m45_access_refusals`` takes this back for itself and proves the counting."""
     from brain_nexus.core.access_refusals import Refusals
 
-    real = Refusals.record
-    Refusals.record = lambda *a, **k: False
+    real, looking = Refusals.record, Refusals.not_found
+    Refusals.record = Refusals.not_found = lambda *a, **k: False
+    Refusals.really_not_found = looking
     yield real
-    Refusals.record = real
+    Refusals.record, Refusals.not_found = real, looking
 
 
 def principal(actor="actor-a1", roles=("publisher",), tenant=T1, brand=B1, prop=P_STD, human=False) -> Principal:

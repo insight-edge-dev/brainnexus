@@ -102,6 +102,7 @@ function Overview({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
                     <Known href="/intelligence" label="Competitors and trends" value={n(d.known.market, "entry", "entries")} />
                     <Known href="/creative/references" label="Approved references" value={`${d.references.approved}${d.references.waiting ? `, ${d.references.waiting} waiting for a decision` : ""}`} />
                     <Known href="/workspace?tab=brand" label="How the brand speaks" value={d.known.voice ? "written down" : "not written down yet"} />
+                    <Known href="/calendar" label="Approved events, search words and seasons" value={n(d.known.plans, "entry", "entries")} />
                     <Known href="/policy" label="Own rules" value={n(d.known.rules, "version", "versions")} />
                     <Known href="/analytics" label="Measured pieces" value={String(d.known.results)} />
                     {d.instruction_drafts !== null ? <Known href="/prompts" label="Drafts of instructions" value={`${d.instruction_drafts} open`} /> : null}

@@ -58,6 +58,7 @@ class CenterKnown(_Out):
     voice: bool
     learning: int
     results: int
+    plans: int  # approved calendar entries, search words and seasons
 
 
 class CenterPiece(_Out):

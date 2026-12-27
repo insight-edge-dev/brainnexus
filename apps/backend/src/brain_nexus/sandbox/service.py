@@ -26,7 +26,7 @@ from brain_nexus.core import approval_subjects
 from brain_nexus.core.access_scope import ASKED, READING, whole_client
 from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
 from brain_nexus.core.build_info import running_build
-from brain_nexus.core.clients import BRAND_REQUIRED
+from brain_nexus.core.clients import BRAND_REQUIRED, is_client_person
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
 from brain_nexus.infra.db import Database
@@ -85,6 +85,13 @@ class SandboxError(Exception):
         self.message = message
         self.retryable = retryable
         self.details = details
+
+
+def platform_only(p: Principal, why: str) -> Principal:
+    """Mission 45: what the installation itself is made of is not for the people of a client (their own data stays theirs)."""
+    if is_client_person(p):
+        raise SandboxError(403, "PLATFORM_ONLY", why)
+    return p
 
 
 class _DecisionRefusedAudited(Exception):
@@ -500,7 +507,7 @@ class SandboxService:
         from brain_nexus.core import approval_decision as AD
 
         if not p.roles & AD.DECIDER_ROLES:  # Mission 39 lane H: sandbox_approver or financial_reviewer
-            raise SandboxError(403, "FORBIDDEN", "role 'sandbox_approver' or 'financial_reviewer' required")
+            raise SandboxError(403, "FORBIDDEN", "only an approver or a financial reviewer can decide this")
         try:
             out = self._decide_approval(p, approval_id, body)
         except _SelfDecisionRefused as e:
@@ -1022,7 +1029,8 @@ class SandboxService:
 
     def brain_list(self, p: Principal) -> list[dict[str, Any]]:
         rows = self.brain.store.list(p.scope.tenant_id, p.scope.brand_id)
-        return [self.brain.view(r, include_events=False) for r in rows]
+        # a line of the list, not the whole record: fifty records with everything inside were megabytes; GET .../{id} has it all
+        return [{**self.brain.view(r, include_events=False), "context": None, "plan": None, "steps": [], "result": None} for r in rows]
 
     def brain_get(self, p: Principal, execution_id: str) -> dict[str, Any]:
         row = self.brain.store.get(p.scope.tenant_id, p.scope.brand_id, execution_id)

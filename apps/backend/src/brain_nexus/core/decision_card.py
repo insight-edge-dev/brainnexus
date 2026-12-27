@@ -76,6 +76,7 @@ class DecisionCards:
                 raise ClientError(404, "NOT_FOUND", "this request was not found")
             item = {"approval_id": str(aid), "subject_ref": row["subject_ref"] or "", "title": row["subject_ref"] or ""}
             approval_subjects.groups(conn, tid, [item])
+            words = approval_subjects.whole_text(conn, tid, str(aid))
             st = AD.state(conn, row, regulated_slugs=self.settings.regulated_properties)
             called = names(conn, tid)
             who = conn.execute(text(
@@ -115,7 +116,7 @@ class DecisionCards:
         if piece is not None and not current:
             n = next((v["version"] for v in piece["versions"] if v["approval_id"] == str(aid)), None)
             piece = self.center.get(p, cid, tenant_id=tid if is_platform_admin(p) else None, version=n) if n else None
-        points = self._piece_points(piece, unfinished) if piece else self._other_points(item, channel)
+        points = self._piece_points(piece, unfinished) if piece else self._other_points(words, channel)
         if added:
             points.append(self._added(added, called, f"/content/{cid}"))
         points += self._rules(row, st, now)
@@ -128,7 +129,7 @@ class DecisionCards:
         refusal = self._refusal(p, tid, row, state, own, wait, signed)
         return {
             "approval_id": str(aid), "tenant_id": tid, "title": item["display_title"], "group": item["group"],
-            "content_id": cid, "state": state, "state_reason": self._said(state, row, why_revoked, st),
+            "content_id": cid, "text": None if cid or channel else words, "state": state, "state_reason": self._said(state, row, why_revoked, st),
             "requested_at": format_utc(row["created_at"]), "requested_by": self._name(called, row["author_id"]),
             "decided_by": self._name(called, row["approver_id"]) if row["approver_id"] else None, "note": row["decision_note"],
             "for_publication": row["approver_kind"] == AD.PUBLICATION_KIND,
@@ -250,12 +251,11 @@ class DecisionCards:
         return _point("added", "Evidence a person added", "warn", f"Not checked by the system, read it: {'; '.join(said[:3])}{more}.", link)
 
     @staticmethod
-    def _other_points(item: dict[str, Any], channel: str | None) -> list[dict[str, Any]]:
+    def _other_points(words: str | None, channel: str | None) -> list[dict[str, Any]]:
         if channel:
             return [_point("words", "What is decided", "unknown", "A version for one channel. Its text and its checks are on the page of the"
                            " piece; look at them there.", channel)]
-        words = (item.get("about") or {}).get("words")
-        return [_point("words", "What is decided", "ok" if words else "unknown", "The text is shown on this page." if words else
+        return [_point("words", "What is decided", "warn" if words else "unknown", "Read the whole text on this page. No check of what it says is recorded here." if words else
                        "Only its name and fingerprint are recorded here. Open how it was made to see what it is.")]
 
     @staticmethod

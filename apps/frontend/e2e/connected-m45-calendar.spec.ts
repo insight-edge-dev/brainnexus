@@ -264,3 +264,22 @@ test("a piece that needs a person again stands under what needs attention, never
   expect(["APPROVE_AGAIN", "PLAN_AGAIN", "UNKNOWN", "CORRECTING"].map(at)).toEqual(["problem", "problem", "problem", "problem"]);
   expect([at("WITHDRAWN"), at("CORRECTED"), at("PLANNED"), at("WAITING_FOR_RELEASE")]).toEqual(["cancelled", "out", "scheduled", "scheduled"]);
 });
+
+test("a piece planned outside the season of its subject says so; a subject nobody confirmed is not known", async ({ page }) => {
+  const of: Record<string, Record<string, unknown>> = {
+    "Topic fx-a": { state: "seasonal", from_day: "11-01", to_day: "01-06", in_season: true, text: "Seasonal, 1 November to 6 January. In season now.", basis: "person" },
+    "Topic fx-b": { state: "all_year", text: "Wanted all year.", basis: "figures" },
+  };
+  const log = await calendar(page, `?day=${DAY}&view=list`, CTX_EDITOR, (c) =>
+    c.path === "planning/seasons"
+      ? { body: { brand_id: "fx-brand-1", items: new URLSearchParams(c.search).getAll("subject").map((subject) => ({ subject, state: "not_known", from_day: null, to_day: null, in_season: null, text: "Not known.", source: null, basis: null, confirmed_at: null, waiting: false, ...of[subject] })) } }
+      : undefined);
+  const row = (id: string) => page.getByTestId("calendar-list").getByRole("listitem").filter({ hasText: `Topic ${id}` });
+  await expect(row("fx-a").getByTestId("season")).toHaveText("Season 1 Nov to 6 Jan Planned outside the season");
+  await expect(row("fx-b").getByTestId("season")).toHaveText("All year");
+  await expect(row("fx-c").getByTestId("season")).toHaveText("Season not known");
+  expect(new URLSearchParams(log.calls.filter((c) => c.path === "planning/seasons").at(-1)!.search).get("brand_id")).toBe("fx-brand-1");
+  await row("fx-b").getByTestId("calendar-entry").click();
+  await expect(page.getByTestId("calendar-detail").getByTestId("season")).toContainText("Wanted all year. Confirmed by a person, from recorded figures.");
+  await usable(page, "calendar with seasons");
+});

@@ -16,7 +16,7 @@ const center = (o: Partial<TrainingCenter> = {}): TrainingCenter => ({
   work: { running: 0, last_finished_at: AT },
   sources: { active: 2, paused: 0, failing: 1, last_read_at: null },
   client_knowledge_allowed: true,
-  known: { category: 7, client: 4, brand: 2, market: 0, rules: 1, voice: true, learning: 1, results: 0 },
+  known: { category: 7, client: 4, brand: 2, market: 0, rules: 1, voice: true, learning: 1, results: 0, plans: 3 },
   last_pieces: [{ execution_id: RUN, title: "Spring bread", used_at: AT, given: 3, named: 1 }],
   questions_30_days: { n: 5, last_at: AT },
   references: { approved: 1, waiting: 2 },

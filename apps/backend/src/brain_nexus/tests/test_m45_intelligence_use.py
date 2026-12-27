@@ -4,6 +4,7 @@ instruction changes only after a second person, and a correction becomes the nex
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from types import SimpleNamespace
 
@@ -114,6 +115,8 @@ def test_journey_c_what_a_brand_says_about_itself_shows_in_its_piece(c, db):
     a, b = words(db, ONE, plain), words(db, ONE, said)
     assert "for beginners" in b and "for beginners" not in a and a != b
     seen = passports(c, ONE, said)["items"]
+    times = [x["read_at"] for x in seen] + [e["expires_at"] for x in seen for e in x["entries"] if e["expires_at"]]
+    assert times and all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", t) for t in times)  # the pages refuse any other form
     assert {x["voice_version"] for x in seen if "voice" in role_needs.of(x["role_id"]).sources} != {None}
     assert all(x["voice_version"] is None for x in passports(c, ONE, plain)["items"])
     # the other client said nothing and gets nothing of it

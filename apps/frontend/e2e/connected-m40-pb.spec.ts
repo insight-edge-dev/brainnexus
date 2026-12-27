@@ -54,8 +54,8 @@ test.describe("Automation Studio: execution history (Mission 40 PB)", () => {
     await expect(page.getByTestId("run-late")).toContainText("started 4 min late");
     await expect(page.getByTestId("run-late")).toHaveAttribute("data-delay", "240");
     await expect(page.getByTestId("run-duration")).toHaveText("95 s");
-    await expect(page.getByTestId("run-approval")).toContainText("an independent human decides it");
-    await expect(page.getByTestId("run-approval-link")).toHaveAttribute("href", "/approvals");
+    await expect(page.getByTestId("run-approval")).toContainText("A second person decides");
+    await expect(page.getByTestId("run-approval-link")).toHaveAttribute("href", "/approvals/fx-approval-000000000123");
     await expect(page.getByTestId("run-fire")).toHaveAttribute("data-outcome", "executed");
     await expect(page.getByTestId("run-fire-attempts")).toHaveText("3");
     await expect(page.getByTestId("run-fire-delay")).toHaveText("4 min after the planned time (attempt 3)");
@@ -81,7 +81,7 @@ test.describe("Automation Studio: execution history (Mission 40 PB)", () => {
     await expect(page.getByTestId("run-duration")).toHaveText("not reported");
     await expect(page.getByTestId("run-slot")).toContainText("not scheduled (manual or test run)");
     await expect(page.getByTestId("run-late")).toHaveCount(0); // lateness is only for scheduled runs
-    await expect(page.getByTestId("run-approval")).toContainText("no approval request reported");
+    await expect(page.getByTestId("run-approval")).toContainText("No approval was asked for");
     await expect(page.getByTestId("run-fire")).toHaveCount(0);
     await expect(page.getByTestId("run-cost")).toContainText("used not reported");
   });
@@ -183,7 +183,7 @@ test.describe("Automation Studio: budget, takeover and approval policy (Mission 
     await expect(card.getByTestId("budget-refusal")).toHaveAttribute("data-code", "BRAND_BUDGET_EXCEEDED");
     await expect(card.getByTestId("budget-refusal")).toContainText("Nothing was run");
     await expect(card.locator('[data-testid="budget-check"][data-scope="brand"]')).toHaveAttribute("data-fits", "false");
-    await expect(card.locator('[data-testid="budget-check"][data-scope="brand"]')).toContainText("BRAND_BUDGET_EXCEEDED");
+    await expect(card.locator('[data-testid="budget-check"][data-scope="brand"] [data-code="BRAND_BUDGET_EXCEEDED"]')).toContainText("brand's monthly budget would be exceeded");
 
     await installM37(page, pbGets(CTX_EDITOR, { "automations/fx-auto-1/budget": budget([], { basis: "test", version: 2 }) }));
     await page.goto("/automations/fx-auto-1");
@@ -288,11 +288,11 @@ test.describe("workflow editor and unknown ids (Mission 40 PB)", () => {
     await page.keyboard.press("Backspace");
     await expect(page.locator(".react-flow__edge")).toHaveCount(5);
     await expect(page.getByTestId("editor-canvas")).toBeFocused();
-    await expect(page.getByTestId("editor-message")).toContainText("Removed the connection human_approval_5 → scheduling_preparation_6. The draft is still valid.");
+    await expect(page.getByTestId("editor-message")).toContainText("Removed the connection from “Independent human approval” to “Scheduling preparation”. The draft is still valid.");
     await flowEdge(page, "research_1", "script_generation_2").focus();
     await page.keyboard.press("Delete");
     await expect(page.locator(".react-flow__edge")).toHaveCount(4);
-    await expect(page.getByTestId("editor-message")).toContainText("The draft now has 2 validation issue(s): fix them before saving");
+    await expect(page.getByTestId("editor-message")).toContainText("The draft now has 2 point(s) to fix before saving");
     await expect(page.getByTestId("editor-message")).toHaveAttribute("data-tone", "warn");
     await expect(page.getByTestId("editor-issue")).toHaveCount(2);
   });

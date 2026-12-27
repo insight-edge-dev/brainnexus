@@ -104,12 +104,21 @@ function Level({ d, at, admin }: { d: UniverseOut; at: Spot; admin: boolean }) {
   );
 }
 
+/** An address that names a brand but no client means something else for the platform team than for a client's people, so
+ *  nothing is asked before it is known who is looking. */
+function Asked({ mode, at }: { mode: ApiMode; at: Spot }) {
+  const { portal } = useShellStatus();
+  if (at.brand && !at.client && portal.status === "loading") return <SectionGate state={portal} retry={() => undefined} what="Universe" testId="universe-state" rows={3}>{() => null}</SectionGate>;
+  return <Connected mode={mode} at={at} />;
+}
+
 function Connected({ mode, at }: { mode: ApiMode; at: Spot }) {
   const router = useRouter();
   const { portal } = useShellStatus();
   const admin = portal.data?.platform_role === "platform_admin";
   const [days] = usePeriod();
-  const { client, brand, channel } = at;
+  // for the platform team a place begins with the client; an address that names a brand alone says nothing
+  const { client, brand, channel } = admin && !at.client ? { client: null, brand: null, channel: null } : at;
   const r = useSandbox<UniverseOut>(mode, useCallback(() => commandApi.universe({ days, tenant_id: client, brand_id: brand, channel }), [days, client, brand, channel]));
   usePoll(r.poll, pollMs(admin), !!r.state.data);
   // an organization with one brand starts at that brand: a level with one part is no choice
@@ -118,7 +127,7 @@ function Connected({ mode, at }: { mode: ApiMode; at: Spot }) {
   useEffect(() => { if (only) router.replace(spotHref({ client: null, brand: only, channel: null })); }, [only, router]);
   return (
     <SectionGate state={r.state} retry={r.retry} what="Universe" testId="universe-state" rows={3}>
-      {(x) => <Level key={spotHref(at)} d={x} at={at} admin={admin} />}
+      {(x) => <Level key={spotHref({ client, brand, channel })} d={x} at={{ client, brand, channel }} admin={admin} />}
     </SectionGate>
   );
 }
@@ -127,7 +136,7 @@ export function UniverseView({ mode, at }: { mode: ApiMode; at: Spot }) {
   return (
     <div className="stack" data-testid="universe-page">
       <PageHeader eyebrow="One level at a time" title="Universe" subtitle="From everything down to a single piece. A light moves where something is being made." actions={mode === "connected-sandbox" ? <ScopeBar mode={mode} admin={false} brand={false} /> : undefined} />
-      {mode === "connected-sandbox" ? <Connected mode={mode} at={at} /> : <ConnectedOnly what="The universe" />}
+      {mode === "connected-sandbox" ? <Asked mode={mode} at={at} /> : <ConnectedOnly what="The universe" />}
     </div>
   );
 }

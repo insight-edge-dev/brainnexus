@@ -77,7 +77,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     if authn is None and _b7b_env(settings.env) in _B7B_DEPLOYED:
         authn = RefuseBearerAuthenticator()
     authn = authn or DevTokenAuthenticator.from_env()
-    app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version="0.0.0-proto")
+    from brain_nexus.core.release_manifest import RELEASE
+
+    app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version=RELEASE)
     # Mission 38 lane H: structured JSON logs (correlation_id, tenant/brand, redacted; config/logs.py).
     from brain_nexus.config import logs as _bn_logs
 

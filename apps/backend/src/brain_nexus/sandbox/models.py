@@ -6,13 +6,14 @@ timestamps with milliseconds and Z. Not T04 and not the frozen baseline.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from brain_nexus.media.media_status import MediaStatus
 from brain_nexus.publishing.progress import JobProgress
-from brain_nexus.core.contracts import Scope, UtcTimestamp
+from brain_nexus.core.contracts import Scope, UtcTimestamp, format_utc
 
 Sha256 = str
 
@@ -406,7 +407,7 @@ class BrainRegistryResponse(ResponseModel):
 
 import re as _re  # noqa: E402
 
-_ECHO_TS = _re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?(?:\.(\d{1,6}))?Z$")
+_ECHO_TS = _re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$")
 
 
 def _canonical_echo_ts(value: Any, key: str = "") -> Any:
@@ -416,8 +417,10 @@ def _canonical_echo_ts(value: Any, key: str = "") -> Any:
         return {k: _canonical_echo_ts(v, k) for k, v in value.items()}
     if isinstance(value, list):
         return [_canonical_echo_ts(v, key) for v in value]
-    if isinstance(value, str) and key.endswith("_at"):
+    if isinstance(value, str) and key.endswith(("_at", "_until")):
         m = _ECHO_TS.match(value)
+        if m and m.group(4) != "Z":  # a stage of a production run writes its time with +00:00
+            return format_utc(datetime.fromisoformat(value))
         if m:
             return f"{m.group(1)}:{m.group(2) or '00'}.{(m.group(3) or '').ljust(3, '0')[:3]}Z"
     return value

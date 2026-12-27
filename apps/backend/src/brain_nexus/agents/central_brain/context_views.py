@@ -7,12 +7,14 @@ Titles are read under the reader's own rights; an entry of the shared level show
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import role_needs
 from brain_nexus.core.clients import ClientError, operator_tenant, row
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.taxonomy import uuid_or_422
 from brain_nexus.memory import revocation
 
@@ -96,6 +98,11 @@ def _now(conn: Any, tenant: str, brand: str, bodies: list[dict[str, Any]]) -> di
     return {k: ("withdrawn" if k in gone else s, t) for k, (s, t) in out.items()}
 
 
+def _wire_time(value: str | None) -> str | None:
+    """A stored passport keeps its first text (it is covered by its checksum); what is sent has the form of every other time."""
+    return format_utc(datetime.fromisoformat(value)) if value else None
+
+
 def passports(db: Any, registry: Any, tenant: str, brand: str, execution_id: str) -> dict[str, Any]:
     """Of a run and of the run it delegated its writing to."""
     eid = uuid_or_422(execution_id, "execution_id")
@@ -118,14 +125,14 @@ def passports(db: Any, registry: Any, tenant: str, brand: str, execution_id: str
     def entry(e: dict[str, Any]) -> dict[str, Any]:
         s, title = state.get(e["item_id"], ("unknown", None))
         return {**{k: e.get(k) for k in ("ref", "level", "version", "freshness", "age_days", "trust", "why", "expires_at", "approved", "synthetic", "use", "node_path")},
-                "title": title, "now": s, "now_text": NOW[s]}
+                "expires_at": _wire_time(e.get("expires_at")), "title": title, "now": s, "now_text": NOW[s]}
 
     items = []
     for x in rows:
         b, a = x["body"], registry.agents.get(x["role_id"])
         own = [state.get(o.removeprefix("mem:"), ("unknown", None)) for o in b["own"]]
         items.append({"context_id": str(x["context_id"]), "task": b["task"], "role_id": x["role_id"], "role_name": a.name if a else x["role_id"],
-                      "read_at": b["fetched_at"], "recorded_at": x["created_at"], "sha256": x["body_sha256"],
+                      "read_at": _wire_time(b["fetched_at"]), "recorded_at": x["created_at"], "sha256": x["body_sha256"],
                       "entries": [entry(e) for e in b["entries"]],
                       "own": [{"title": t, "now": s, "now_text": NOW[s]} for s, t in own],
                       "missing": [role_needs.SOURCES[m] for m in b["missing"]], "market": [{**m} for m in b["market"]],

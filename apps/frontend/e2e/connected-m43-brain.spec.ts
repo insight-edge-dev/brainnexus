@@ -68,6 +68,7 @@ const gets = (ctx: unknown) => ({
   "brain-monitor/overview": overview, "brain-monitor/executions": { items: [ex(RUN, "production_run"), ex(GEN, "workflow")], more: false, synthetic: true },
   [`brain-monitor/executions/${RUN}`]: explanation, [`brain-monitor/executions/${RUN}/lineage`]: lineage,
 });
+const CODES = /\b(W\d{2}|A\d{2}|C\d{3})\b/;
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
 
 test("registered, executable and recently active agents are different numbers, and an agent leads to its executions", async ({ page }) => {
@@ -86,13 +87,15 @@ test("registered, executable and recently active agents are different numbers, a
   await expect.poll(() => log.calls.some((c) => c.path === "brain-monitor/overview" && c.search.includes("tenant_id=fx-client-1"))).toBe(true);
   await page.getByTestId("brain-view-workflows").click();
   await expect(page.getByTestId("brain-workflows")).toContainText("7 of 7");
+  await expect(page.getByTestId("brain-workflows")).toContainText("Writing Agent"); // people read names
+  await expect(page.locator("main")).not.toContainText(CODES);
 });
 
 test("one execution: decision, records and the path from source to learning", async ({ page }) => {
   const log = await installM37(page, gets(CTX_EDITOR));
   await page.goto("/intelligence/brain");
   await page.getByTestId("brain-execution").first().getByRole("button").click();
-  await expect(page.getByTestId("brain-summary")).toContainText("7 step(s)");
+  await expect(page.getByTestId("brain-summary")).toHaveText("The workflow was planned with 7 step(s).");
   await expect(page.getByTestId("brain-codes")).toContainText("NO_CANDIDATE_SIGNAL");
   await expect(page.getByTestId("brain-open-run")).toHaveAttribute("href", `/executions/production/${RUN}`);
   await expect(page.getByTestId("flow-node")).toHaveCount(12);
@@ -103,12 +106,13 @@ test("one execution: decision, records and the path from source to learning", as
   await expect(page.getByTestId("brain-sources")).toContainText("Bakery handbook");
   await page.getByTestId("brain-routing").locator("> summary").click();
   await page.getByTestId("brain-routing").getByText("1 rejected candidate(s)").click();
-  await expect(page.getByTestId("brain-routing")).toContainText("Not A16 C022: not mapped to this workflow");
+  await expect(page.getByTestId("brain-routing")).toContainText("Not another one: not mapped to this workflow");
   await page.getByTestId("brain-providers").locator("> summary").click();
   await expect(page.getByTestId("brain-providers")).toContainText("cost hidden for this role");
   await page.getByTestId("brain-knowledge").locator("> summary").click();
   await expect(page.getByTestId("brain-knowledge")).toContainText("title withheld");
   await expect(page.getByTestId("brain-withheld")).toContainText("prompts");
+  await expect(page.locator("main")).not.toContainText(CODES);
   expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
   expect(log.external).toEqual([]);
 });

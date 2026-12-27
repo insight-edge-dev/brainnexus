@@ -161,6 +161,12 @@ export interface Ack {
 
 export type AckStatus = "accepted" | "duplicate" | "held";
 
+export interface ActionTest {
+  "may_be_put_forward": boolean;
+  "state": "COLLECTING" | "NO_DIFFERENCE" | "PEOPLE_LEAVE" | "LEAVING_NOT_MEASURED" | "PRACTICE_ONLY" | "PROVEN" | "NOT_THIS_TEST" | "NOT_CHECKED";
+  "text": string;
+}
+
 export interface ActivationPhaseIn {
   "experimental"?: boolean;
   "feature": string;
@@ -883,11 +889,14 @@ export interface B6FRunList {
 
 export interface B6FRunResult {
   "acceptance_evidence"?: false;
-  "applied"?: false;
+  /** true only for a cheaper engine that an approval put into force (Mission 45) */
+  "applied"?: boolean;
   "approval_decision"?: string | null;
   "approval_id"?: string | null;
   "approval_level"?: string | null;
   "created_at"?: string | null;
+  /** what the approval of this run changes, in one sentence */
+  "engine_change"?: string | null;
   "evidence_status"?: string | null;
   "execution_id": string;
   "failure_code"?: string | null;
@@ -1952,6 +1961,7 @@ export interface CenterKnown {
   "client": number;
   "learning": number;
   "market": number;
+  "plans": number;
   "results": number;
   "rules": number;
   "voice": boolean;
@@ -2427,34 +2437,65 @@ export interface ClientRef {
   "tenant_id": string;
 }
 
+export interface ClientResources {
+  /** brands with a step in this period */
+  "brands": number;
+  /** time the processor worked on the measured steps */
+  "cpu_ms": number | null;
+  "measured": number;
+  /** the most the whole worker held when a measured step ended; an upper limit, not a share */
+  "memory_mb": number | null;
+  /** the most one step used */
+  "most_cpu_ms": number | null;
+  "not_measured": number;
+  "steps": number;
+}
+
 export interface ClientSelection {
-  "draft": SelectionDraft;
+  "accept_blocked": string | null;
+  "brands": number | null;
+  "checksum": string;
+  /** as calculated when the file was read in; null: a draft of an earlier version */
+  "costs": SelectionCosts | null;
+  /** with the prices of this moment, while it is a draft */
+  "costs_now": SelectionCostsNow | null;
+  /** what was different from the file, in plain words */
+  "difference": string[];
   "imported_at": string;
   "imported_by": string;
-  "issued_at": string;
-  "receipt_id": string;
-  "receipt_sha256": string;
-  "reference": string;
+  "made_at": string;
   "review_blocked": string | null;
   "review_note": string | null;
   "reviewed_at": string | null;
   "reviewed_by": string | null;
+  "selection_id": string;
   "state": "draft" | "accepted" | "rejected";
+  "title": string;
+  "wishes": SelectionPiece[];
 }
 
 export interface ClientSelectionDecisionIn {
   "accept": boolean;
   "note": string;
+  /** the costs of today on the page; needed to accept */
+  "seen_total_paisa"?: number | null;
+}
+
+export interface ClientSelectionFile {
+  "costs": SelectionCosts;
+  "filename": string;
+  "text": string;
 }
 
 export interface ClientSelectionIn {
+  /** the whole file; a file of more than 100 kilobytes is refused */
   "text": string;
 }
 
 export interface ClientSelectionView {
-  "can_import": boolean;
+  "can_change": boolean;
   "items": ClientSelection[];
-  "ready": boolean;
+  "offer": SelectionOffer;
   "why_not": string | null;
 }
 
@@ -4913,6 +4954,8 @@ export interface DecisionCard {
   "state": "open" | "approved" | "rejected" | "withdrawn" | "expired" | "superseded";
   "state_reason": string;
   "tenant_id": string;
+  /** all the words of a draft that has no page of its own */
+  "text"?: string | null;
   "title": string;
   "uncertainty": string[];
   "worst": "ok" | "warn" | "bad" | "unknown";
@@ -5404,6 +5447,29 @@ export interface EndingList {
   "waiting": WaitingPost[];
 }
 
+export interface EngineBackIn {
+  "brand_id": string;
+  "execution_id": string;
+  "reason": string;
+}
+
+export interface EngineChange {
+  "applied": boolean;
+  "at": string;
+  /** this change is the last one and still in force */
+  "can_go_back": boolean;
+  "execution_id": string;
+  "from_value": string;
+  "id": string;
+  "own_before"?: string | null;
+  /** how much less one order cost, in percent */
+  "saving_pct": number;
+  "setting": "narration" | "speech_model";
+  "taken_back"?: TakenBack | null;
+  "to_value": string;
+  "why": string;
+}
+
 export interface EngineCheck {
   "check": "engine" | "right" | "account" | "price" | "money";
   "detail": string;
@@ -5433,6 +5499,22 @@ export interface EngineLine {
   "usual_ms"?: number | null;
 }
 
+export interface EngineOption {
+  "approved_after_pct": number;
+  "approved_before_pct": number;
+  "charged_after_microcredits": number;
+  "charged_before_microcredits": number;
+  "from_value": string;
+  "id": string;
+  "reviewed_after": number;
+  "reviewed_before": number;
+  /** how much less one order cost, in percent */
+  "saving_pct": number;
+  "setting": "narration" | "speech_model";
+  "state": "ready" | "not_open" | "fewer_approved";
+  "to_value": string;
+}
+
 export interface EngineReport {
   "end": string;
   "items": EngineWork[];
@@ -5441,8 +5523,10 @@ export interface EngineReport {
 
 export interface EngineResults {
   "brand_id": string;
+  "changes": EngineChange[];
   "enough": number;
   "lines": EngineLine[];
+  "options": EngineOption[];
 }
 
 export interface EngineRow {
@@ -5739,6 +5823,7 @@ export interface ExecutionStepOut {
 
 export interface Experiment {
   "account_id": string;
+  "action_test"?: ActionTest | null;
   "brand_id": string;
   "created_at": string;
   "created_by": string;
@@ -8192,6 +8277,7 @@ export interface LibraryEntryVersion {
 
 export interface LibraryFed {
   "already_there": boolean;
+  "also_in"?: LibraryTwin[];
   "entry": LibraryEntry;
   "job"?: LibraryJobState | null;
 }
@@ -8401,6 +8487,13 @@ export interface LibraryStoreHealth {
   "managed_uploads": "NOT_SELECTED" | "AUTHORIZED" | "REFUSED";
   "provider_contacted": false;
   "working_state": "AVAILABLE" | "UNAVAILABLE" | "NOT_CREATED";
+}
+
+export interface LibraryTwin {
+  "brand_id"?: string | null;
+  "category"?: string | null;
+  "entry_id": string;
+  "title": string;
 }
 
 export interface LibraryUpload {
@@ -14225,6 +14318,12 @@ export interface ReleaseMissing {
   "text": string;
 }
 
+export interface ReleaseNumber {
+  "part": "server" | "manifest" | "specification" | "open_work";
+  "release": string | null;
+  "text": string;
+}
+
 export interface ReleaseObservationIn {
   /** where it can be seen: address, report, receipt */
   "evidence": string;
@@ -14317,6 +14416,9 @@ export interface ReleaseSignBody {
 export interface ReleaseState {
   "key_id": string | null;
   "manifest": Record<string, unknown> | null;
+  "numbers": ReleaseNumber[];
+  "one_number": boolean | null;
+  "release": string;
   "signed_at": UtcTimestamp | null;
   "state": "NO_MANIFEST" | "UNSIGNED" | "VALID" | "INVALID" | "CHANGED" | "UNKNOWN_KEY" | "REVOKED_KEY";
   "text": string;
@@ -14763,6 +14865,30 @@ export interface ResolvedTemplate {
   "template_id": string;
 }
 
+export interface ResourceTotal {
+  /** time the processor worked on the measured steps */
+  "cpu_ms": number | null;
+  "measured": number;
+  /** the most the whole worker held when a measured step ended; an upper limit, not a share */
+  "memory_mb": number | null;
+  /** the most one step used */
+  "most_cpu_ms": number | null;
+  "not_measured": number;
+  "steps": number;
+}
+
+export interface ResourceUse {
+  "brand": ResourceTotal;
+  "brand_id": string;
+  /** null: the reader does not see every brand of the client */
+  "client": ClientResources | null;
+  "hours": number;
+  /** roles without a step in this period */
+  "resting": string[];
+  "roles": RoleResources[];
+  "without_role": ResourceTotal;
+}
+
 export interface RestoreIn {
   "expected_latest_version": number;
 }
@@ -15058,6 +15184,20 @@ export interface RoleProposalCreate {
   "timeout_s"?: number;
   "tools": string[];
   "workflow_ids": string[];
+}
+
+export interface RoleResources {
+  /** time the processor worked on the measured steps */
+  "cpu_ms": number | null;
+  "id": string;
+  "measured": number;
+  /** the most the whole worker held when a measured step ended; an upper limit, not a share */
+  "memory_mb": number | null;
+  /** the most one step used */
+  "most_cpu_ms": number | null;
+  "name": string;
+  "not_measured": number;
+  "steps": number;
 }
 
 export interface RolesUpdate {
@@ -15514,26 +15654,110 @@ export interface SecurityTestIn {
   "test_id": string;
 }
 
-export interface SelectionDraft {
-  "budget_inr": 0;
-  "channels": number;
-  "first_month_inr": number;
-  "live": false;
-  "monthly_inr": number;
-  "paid": false;
-  "pricing_version": string;
-  "properties": number;
-  "publish": false;
-  "wishes": SelectionWish[];
+export interface SelectionBrand {
+  /** null: a brand that is not set up yet */
+  "brand": string | null;
+  "pieces": SelectionWanted[];
 }
 
-export interface SelectionWish {
-  "deliverables": string[];
-  "platform": string;
-  "property": string;
-  "summary": string;
-  "tier": string;
-  "volume": string;
+export interface SelectionChoice {
+  "brands": SelectionBrand[];
+  "extras": SelectionExtra[];
+  "pay_every": "month" | "year";
+  "plan": string;
+}
+
+export interface SelectionCostLine {
+  /** null: not decided, never zero */
+  "amount_paisa": number | null;
+  "count": number;
+  "kind": "plan" | "extra" | "credits";
+  "ref": string | null;
+  "text": string;
+  "unit_paisa": number | null;
+}
+
+export interface SelectionCosts {
+  "before_tax": true;
+  "credit_price_version": number | null;
+  "currency": "INR";
+  /** true: at least one price is an example and not a price of the owner */
+  "example": boolean;
+  "included_microcredits": number | null;
+  "lines": SelectionCostLine[];
+  "missing": string[];
+  "needed_microcredits": number | null;
+  "period": "month" | "year";
+  "plan_terms_version": number | null;
+  /** null: cannot be calculated, see missing */
+  "total_paisa": number | null;
+}
+
+export interface SelectionCostsNow {
+  "missing": string[];
+  "total_paisa": number | null;
+}
+
+export interface SelectionExtra {
+  /** 1 to 100 */
+  "count": number;
+  "extra": string;
+}
+
+export interface SelectionFormat {
+  "channel": string;
+  "channel_label": string;
+  "format": string;
+  "label": string;
+  /** what one piece uses; null: no approved price of a credit */
+  "microcredits": number | null;
+}
+
+export interface SelectionOffer {
+  "brands": SelectionOwnBrand[];
+  "formats": SelectionFormat[];
+  "most_extras": number;
+  "most_pieces": number;
+  "plans": SelectionPlan[];
+}
+
+export interface SelectionOwnBrand {
+  "brand": string;
+  "name": string;
+}
+
+export interface SelectionPiece {
+  "brand": string;
+  "channel": string;
+  "format": string;
+  "pieces_per_month": number;
+}
+
+export interface SelectionPlan {
+  "example": boolean;
+  "extras": SelectionPlanExtra[];
+  "formats": string[];
+  "most_brands": number | null;
+  "most_channels": number | null;
+  "name": string;
+  "plan": string;
+  "price_month_paisa": number | null;
+  "price_year_paisa": number | null;
+  /** false: no terms that a second person approved */
+  "priced": boolean;
+}
+
+export interface SelectionPlanExtra {
+  "extra": string;
+  "name": string;
+  "price_paisa": number | null;
+}
+
+export interface SelectionWanted {
+  "channel": string;
+  "format": string;
+  /** 1 to 1000 */
+  "pieces_per_month": number;
 }
 
 export interface SemanticIndexIn {
@@ -17614,6 +17838,12 @@ export interface TakeIn {
   "reason": string;
 }
 
+export interface TakenBack {
+  "at": string;
+  "by": string;
+  "reason": string;
+}
+
 export interface TakeoverIn {
   "reason": string;
 }
@@ -19027,15 +19257,24 @@ export interface WorkAbility {
 
 export interface WorkAgent {
   "abilities": string[];
+  "advises_in": string[];
   "department": string;
+  "gets": string[];
+  "gives": string[];
+  "group": "approved" | "added";
   "id": string;
+  "in_charge": string;
   "last_at"?: string | null;
   "may_decide": string;
+  "mission": string;
   "name": string;
+  "own_steps_in": string[];
   "runs": number;
   "state": "works" | "proposal" | "stopped" | "out_of_scope" | "not_built";
   "state_text": string;
+  "tests": number;
   "tools": string[];
+  "used_text": string;
   "waited_for_by": string[];
   "waits_for": string[];
   "workflows": string[];

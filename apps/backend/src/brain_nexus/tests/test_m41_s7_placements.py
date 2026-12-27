@@ -245,8 +245,8 @@ def test_disabled_platform_capabilities_never_route_with_s7_formats(reg):
         assert reg.authorize_step(i.role_id, i.capability_id, next(iter(i.workflows))).decision.value == "ALLOW"
     pairs = {(i.role_id, i.capability_id) for i in S7_IMPLEMENTATIONS}  # no new (role, capability) pair
     assert pairs <= {(i.role_id, i.capability_id) for i in IMPLEMENTATIONS if i not in s7}
-    assert pairs <= SANDBOX_EXECUTION_POLICY and len(SANDBOX_EXECUTION_POLICY) == 141
-    assert len({i.capability_id for i in IMPLEMENTATIONS}) == 141
+    assert pairs <= SANDBOX_EXECUTION_POLICY and len(SANDBOX_EXECUTION_POLICY) == 142
+    assert len({i.capability_id for i in IMPLEMENTATIONS}) == 142
     assert {(i.role_id, i.capability_id, w) for i in S7_IMPLEMENTATIONS for w in i.workflows} == {
         (v.role_id, v.capability_id, v.workflow_id) for v in VARIANTS}  # 11 triples (W10 has two formats)
 

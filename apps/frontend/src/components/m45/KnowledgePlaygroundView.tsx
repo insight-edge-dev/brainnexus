@@ -39,6 +39,7 @@ const LEFT: Record<string, string> = {
   age: "too old for your question",
   category: "of another subject area",
   duplicate: "with the same text as another one",
+  unrelated: "that have nothing to do with the question",
   budget: "left out because the answer was long enough",
 };
 

@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.core.authz import AuthError
 from brain_nexus.core.contracts import ErrorCode, Scope
+from brain_nexus.core.foreign_ids import MAX_BODY
 from brain_nexus.core.oidc import IDP_DECISION_PENDING, OidcAuthenticator, OidcError
 from brain_nexus.core.rate_limit import note_authenticated, note_issued_credential
 from brain_nexus.core.sessions import SESSION_COOKIE, SessionError, SessionStore
@@ -338,6 +339,18 @@ def _origins_from_env(src: Any, authenticator: OidcAuthenticator | None) -> froz
     return frozenset(val)
 
 
+def _small_json(headers: Any) -> bool:
+    size = headers.get("content-length", "")
+    return "json" in headers.get("content-type", "") and size.isdigit() and int(size) <= MAX_BODY
+
+
+def _parsed(body: bytes) -> Any:
+    try:
+        return json.loads(body) if body else None
+    except ValueError:
+        return None
+
+
 def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = None,
                  signs_in: bool = True) -> AuthRuntime:
     """Mount /auth/v1, register the cookie middleware and attach the runtime to the sandbox service.
@@ -397,13 +410,21 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
         asked = ASKED.set(asked_of(request.method, request.url.path, request.query_params, request.headers))
         asker = AX.Asker()
         who = AX.ASKER.set(asker)
+        body = b""
         try:
+            if request.method in ("POST", "PUT", "PATCH", "DELETE") and _small_json(request.headers):
+                body = await request.body()  # read once, kept for the route
             response = await call_next(request)
             code = getattr(request.state, "refusal", None)
             if response.status_code == 403 and code and asker.person is not None and not internal_call(request.scope):
                 route = getattr(request.scope.get("route"), "path", None) or "unmatched"  # the pattern: no ids, no content
                 await run_in_threadpool(refusals.record, asker.person, code, f"{request.method} {route}",
-                                        AX.named_client(request.url.path, request.query_params))
+                                        AX.named_client(request.url.path, request.query_params, _parsed(body)))
+            elif response.status_code == 404 and asker.person is not None and not internal_call(request.scope) and (
+                    route := getattr(request.scope.get("route"), "path", None)):
+                sent = _parsed(body)
+                refusals.not_found(asker.person, f"{request.method} {route}", AX.named_client(request.url.path, request.query_params, sent),
+                                   dict(request.path_params), dict(request.query_params), sent)
             return response
         finally:
             AX.ASKER.reset(who)

@@ -77,7 +77,7 @@ mkdir "$work/run" && tar -C "$work/run" -xf "$work/run.tar" && rm -f "$work/run.
 ts_dir="$(find "$work/run" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
 [ -n "$ts_dir" ] || { echo "restore-drill: archive contained no run directory" >&2; exit 1; }
 
-rc=0
+rc=0; rows=""
 for db in $BN_BACKUP_DATABASES; do
   case "$db" in *[!A-Za-z0-9_]*|"") echo "restore-drill: invalid DB name $db" >&2; exit 2 ;; esac
   echo "== restore-drill: $db"
@@ -86,6 +86,7 @@ for db in $BN_BACKUP_DATABASES; do
     >"$work/$db.verify.json" || rc=$?
   cat "$work/$db.verify.json"
   [ "$rc" -eq 0 ] || { echo "restore-drill: $db FAILED (exit $rc)" >&2; break; }
+  [ "${#kind[@]}" -ne 0 ] || rows="$(python3 -I -c 'import json, sys; print((json.load(open(sys.argv[1], "rb")).get("compared") or {}).get("rows", ""))' "$work/$db.verify.json")"
 done
 [ "$rc" -eq 0 ] || exit "$rc"
 
@@ -98,6 +99,10 @@ metric="$BN_NODE_TEXTFILE_DIR/brain_nexus_restore_drill.prom"
   printf '# HELP brain_nexus_restore_drill_duration_seconds Wall time of the last verified restore drill.\n'
   printf '# TYPE brain_nexus_restore_drill_duration_seconds gauge\n'
   printf 'brain_nexus_restore_drill_duration_seconds{deploy_env="%s"} %s\n' "$BN_DEPLOY_ENV" "$dur"
+  if [ -n "$rows" ]; then
+    printf '# HELP brain_nexus_restore_drill_compared_rows Rows of the application database, all as they were at the backup.\n'
+    printf '# TYPE brain_nexus_restore_drill_compared_rows gauge\nbrain_nexus_restore_drill_compared_rows{deploy_env="%s"} %s\n' "$BN_DEPLOY_ENV" "$rows"
+  fi
 } >"$metric.tmp"
 mv "$metric.tmp" "$metric"
 echo "restore-drill: OK $ARCHIVE in ${dur}s (record a W27 restore receipt by a named human; RTO target only after review)"

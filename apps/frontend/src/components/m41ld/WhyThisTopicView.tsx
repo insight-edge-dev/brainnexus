@@ -12,7 +12,7 @@
  */
 import { useCallback, useId, useState } from "react";
 import type { ExecutionPage, WhyClientVoiceOut, WhyInfluenceOut, WhyThisTopic } from "../../contracts/generated";
-import { UUID_RE, clientKnowledgeApi, countOf, groupReferences, knowledgeFreshnessText, knowledgeFreshnessTone, levelTitle, referenceTitle, usageText } from "../../lib/category-intel";
+import { UUID_RE, clientKnowledgeApi, countOf, groupReferences, joinUses, knowledgeFreshnessText, knowledgeFreshnessTone, levelTitle, referenceTitle, usageText } from "../../lib/category-intel";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { countText } from "../../lib/reported";
@@ -23,6 +23,7 @@ import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
 import { ContextPassports } from "../m45/ContextPassport";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { SeasonMark, useSeasons } from "../m45/Season";
 import { LabelLine, LdHeader, LevelBadge, NoBrandInScope, SyntheticMark, ToneBadge } from "./common";
 
 function Header() {
@@ -215,6 +216,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
   const load = useCallback(() => clientKnowledgeApi.why(executionId, brandId, tenantId), [executionId, brandId, tenantId]);
   const why = useSandbox<WhyThisTopic>(mode, load);
   const w = why.state.data;
+  const seasons = useSeasons(mode, brandId, w?.topic ? [w.topic] : [], tenantId);
   if (why.state.status === "error" && why.state.error) {
     const e = why.state.error;
     return (
@@ -246,7 +248,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
         </p>
       </section>
     );
-  const groups = groupReferences(w.references);
+  const groups = groupReferences(w.references).map((g) => ({ level: g.level, refs: joinUses(g.refs) }));
   return (
     <section className="card" aria-labelledby="why-h" data-testid="why-panel" data-state="OK" data-references={w.references.length}>
       <div className="card-head">
@@ -254,6 +256,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
           <h2 id="why-h">
             {w.topic ? <>Topic: {w.topic}</> : "Topic not recorded"} <SyntheticMark synthetic={w.synthetic} />
           </h2>
+          {w.topic ? <SeasonMark seasons={seasons} subject={w.topic} long /> : null}
           <p className="small muted">
             {humanize(w.status)} · number <code title={w.execution_id}>{shortId(w.execution_id)}</code>
           </p>
@@ -302,12 +305,15 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
                   </thead>
                   <tbody>
                     {g.refs.map((r) => (
-                      <tr key={`${r.step_id}|${r.item_ref}|${r.usage}|${r.purpose}`} data-testid="why-ref" data-usage={r.usage}>
+                      <tr key={`${r.item_ref}|${r.usage}|${r.claim_support}`} data-testid="why-ref" data-usage={r.usage}>
                         <td className="cell-title">
                           {referenceTitle(r)} <SyntheticMark synthetic={r.synthetic} />
                           <div className="cell-sub">{r.node_path ?? levelTitle(r.level)}</div>
                         </td>
-                        <td className="small" title={r.step_id}>{humanize(r.purpose)}</td>
+                        <td className="small">
+                          {r.purposes.map((p) => humanize(p)).join(", ")}
+                          {r.steps > 1 ? <div className="cell-sub">in {r.steps} steps</div> : null}
+                        </td>
                         <td className="small">
                           {usageText(r.usage)}
                           <div className="cell-sub">{r.claim_support ? "may support a claim" : "context only"}</div>

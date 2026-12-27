@@ -53,6 +53,7 @@ import { NOT_REPORTED } from "../../lib/reported";
 import { formatUtc, shortId } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
+import { providerName } from "../../lib/studio-client";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
@@ -91,7 +92,7 @@ function PreviewMedia({ brand, p, label, origin }: { brand: string; p: Preview |
     );
   return (
     <figure className="media-tile" style={{ margin: 0 }} data-testid="benchmark-preview" data-kind={p.kind}>
-      <div className="with-badge" style={{ background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "0.4rem", minHeight: 60 }}>{p.kind === "audio" ? null : <MediaBadge of={origin} corner />}{media}</div>
+      <div className="with-badge" style={{ background: "var(--page)", display: "flex", alignItems: "center", justifyContent: "center", padding: "0.4rem", minHeight: 60 }}>{p.kind === "audio" ? null : <MediaBadge of={origin} corner />}{media}</div>
       <figcaption className="media-meta">
         {p.kind === "audio" ? <MediaBadge of={origin} /> : null}
         <code className="muted" title={p.sha}>
@@ -163,7 +164,7 @@ function PlanCard({ plan }: { plan: BenchmarkPlanOut }) {
                   <th scope="row">{r.item}</th>
                   <td>{STEP_WORDS[r.step] ?? r.step}</td>
                   <td>
-                    <code>{r.providerId}</code>
+                    {providerName(r.providerId)}
                   </td>
                   <td>
                     <span className={`badge ${r.label === "PENDING_OWNER" ? "badge-warn" : r.label === "ESTIMATED" ? "badge-info" : "badge-neutral"}`}>{r.label}</span>
@@ -617,7 +618,7 @@ function RunDetail({ run, def, ev }: { run: BenchmarkRunOut; def: BenchmarkDefin
                     <th scope="row">{s.sampleId}</th>
                     <td>{s.op}</td>
                     <td>
-                      <code>{s.providerId}</code>
+                      {providerName(s.providerId)}
                     </td>
                     <td>
                       {s.status}

@@ -3,10 +3,11 @@
  * hermetic fixture backend. What the backend allows and stores is proved by test_m45_*.
  */
 import { expect, test, type Page } from "@playwright/test";
-import type { ClientSelectionView, CorrectionList, DerivedVersion, DerivedView, PassportView, SearchView } from "../src/contracts/generated";
+import type { CorrectionList, DerivedVersion, DerivedView, PassportView, SearchView } from "../src/contracts/generated";
 import { usable } from "./fixtures/a11y";
 import { installM37, posts } from "./fixtures/m37-backend";
 import { CID, m41Gets } from "./fixtures/m41-backend";
+import { selections } from "./fixtures/selections";
 
 const T = "2026-12-26T09:00:00.000Z";
 const H = "a".repeat(64);
@@ -33,13 +34,6 @@ const passport: PassportView = {
   publications: ["exact", "other", "practice"].map((job_id) => ({ job_id, at: T, exact: job_id !== "other", has_receipt: true, platform: "youtube", platform_ref: "x", practice: job_id === "practice", state: "PUBLISHED" })),
   recorded_version: 1, why_not: null,
 };
-const selections = (o: Partial<ClientSelectionView["items"][number]> = {}): ClientSelectionView => ({
-  can_import: true, ready: true, why_not: null,
-  items: [{
-    draft: { channels: 1, properties: 1, monthly_inr: 0, first_month_inr: 0, wishes: [{ property: "Fixture property", platform: "Fixture platform", tier: "balanced", volume: "Some", summary: "Pictures", deliverables: [] }], budget_inr: 0, live: false, paid: false, publish: false, pricing_version: "fx" },
-    imported_at: T, imported_by: "fx-editor", issued_at: T, receipt_id: "fx-receipt", receipt_sha256: H, reference: "FX-1", review_blocked: "Another person decides about it.", review_note: null, reviewed_at: null, reviewed_by: null, state: "draft", ...o,
-  }],
-});
 const figures: SearchView = {
   brand_id: "fx-brand-a", can_change: true, can_decide: true, countries: [{ key: "ind", label: "India" }], why_not: null,
   sources: [{
@@ -136,15 +130,6 @@ test("one list shows every piece that needs a new approval, also after the corre
   const all = page.getByTestId("held-pieces");
   await expect(all.getByTestId("held-piece")).toHaveCount(2); // the same piece once, the approved one not
   await expect(all.getByRole("link", { name: "Piece b" })).toHaveAttribute("href", `/content/${CID}?tab=platforms`);
-});
-
-test("a selection of the Client Studio is a draft that another person decides about", async ({ page }) => {
-  await installM37(page, m41Gets("editor", { "client-studio/selections": selections() }));
-  await page.goto("/client-studio");
-  await expect(page.getByTestId("selection-badge")).toBeVisible();
-  await expect(page.getByTestId("selection")).toContainText("everything is off");
-  await expect(page.getByTestId("selection-accept")).toBeDisabled();
-  await expect(page.getByTestId("selection-blocked")).toHaveText("Another person decides about it.");
 });
 
 test("Google is off, and the page says what is missing", async ({ page }) => {

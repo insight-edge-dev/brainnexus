@@ -550,9 +550,11 @@ backup_sandbox() { # -> prints backup dir
   mkdir -p "$dir"
   local user; user="$(grep '^POSTGRES_USER=' "$(compose_env)" | cut -d= -f2 | tr -d '\r')"
   infra_ready || { rmdir "$dir" 2>/dev/null; die "infra is not running (no backup taken): ./dev.sh infra up"; }
-  if ! MSYS_NO_PATHCONV=1 docker exec "$PG_CONTAINER" pg_dump -U "$user" -d "$SANDBOX_DB" -Fc >"$dir/$SANDBOX_DB.dump" \
-     || [ ! -s "$dir/$SANDBOX_DB.dump" ]; then
-    mv "$dir" "$BACKUP_DIR/INVALID-$ts"; die "pg_dump failed or produced an empty dump; LATEST unchanged ($BACKUP_DIR/INVALID-$ts)"
+  # Mission 45: what the database held at the moment of the dump goes into the backup; the restore check compares with it
+  . "$ROOT/infra/deploy/backup/consistent_dump.sh"
+  pg_tool() { local tool="$1"; shift; MSYS_NO_PATHCONV=1 docker exec -i "$PG_CONTAINER" "$tool" -U "$user" "$@"; }
+  if ! consistent_dump "$SANDBOX_DB" "$dir/$SANDBOX_DB.dump" "$dir/expected_status.json"; then
+    mv "$dir" "$BACKUP_DIR/INVALID-$ts"; die "the dump or its count of rows failed; LATEST unchanged ($BACKUP_DIR/INVALID-$ts)"
   fi
   [ -f "$STATE_FILE" ] && cp -p "$STATE_FILE" "$dir/sandbox_state.json"
   if ! archive_media "${BN_MEDIA_STORE_DIR:-$MEDIA_STORE_DIR}" "$dir" media_store \

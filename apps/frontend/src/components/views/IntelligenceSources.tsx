@@ -158,7 +158,7 @@ function RegisterSource({ brandId, disabled, onDone }: { brandId: string; disabl
                 <option value="30">Every 30 s (for tests)</option>
                 <option value="60">Every 60 s (for tests)</option>
               </select>
-              <span className="field-hint">Refused in deployed environments (SANDBOX_CADENCE_REFUSED).</span>
+              <span className="field-hint">Only on a test computer; a real server refuses it.</span>
             </div>
           )}
         </div>
