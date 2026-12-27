@@ -19,7 +19,7 @@ export interface NavGroup {
 }
 
 /** Pages for somebody who is not signed in: they have a name, and beside them no menu of the console. */
-export const OUTSIDE_PAGES: Record<string, string> = { "/sign-in": "Sign in", "/sign-up": "Become a client" };
+export const OUTSIDE_PAGES: Record<string, string> = { "/sign-in": "Sign in", "/sign-up": "Become a client", "/auth/callback": "Signing in", "/invitation": "Invitation" };
 
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -114,6 +114,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/workspace/niches", label: "Brand Niches", icon: "brand" },
       { href: "/workspace/strategy", label: "Content Strategy", icon: "file" },
       { href: "/platform/strategies", label: "All Content Strategies", icon: "users" },
+      { href: "/intelligence/center", label: "Training Center", icon: "cpu" },
       { href: "/intelligence/feed", label: "Feed Knowledge", icon: "inbox" },
       { href: "/intelligence/library", label: "Knowledge Library", icon: "database" },
       { href: "/intelligence/sources", label: "Knowledge Sources", icon: "refresh" },
@@ -127,6 +128,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/intelligence/agents", label: "What the Agents Know", icon: "users" },
       { href: "/intelligence/work", label: "How the Work Runs", icon: "layers" },
       { href: "/intelligence/brain", label: "Central Brain", icon: "cpu" },
+      { href: "/intelligence/feedback", label: "Feedback", icon: "refresh" },
       { href: "/learning", label: "Learning Center", icon: "refresh" },
     ],
   },
@@ -200,5 +202,5 @@ export function menuFor(groups: NavGroup[], dev: boolean): NavGroup[] {
   return groups.map((g) => ({ ...g, items: g.items.filter((i) => !i.href || !DEV_PAGES.includes(i.href)) })).filter((g) => g.items.length > 0);
 }
 
-export const PROTOTYPE_VERSION = "0.0.0-prototype";
+/** The one number of this release; the server has the same one (core/release_manifest.py), a test compares them. */
 export const RELEASE_REF = "5.0.2-RC4";

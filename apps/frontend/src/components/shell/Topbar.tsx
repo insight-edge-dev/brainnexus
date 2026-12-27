@@ -22,8 +22,8 @@ function initials(id: string): string {
 
 export function Topbar() {
   const pathname = usePathname() ?? "/";
-  const { mode, context, auth, refreshAuth, portal } = useShellStatus();
-  const kind = portalKind(portal.status === "ok" ? portal.data : null);
+  const { mode, context, auth, refreshAuth, shown } = useShellStatus();
+  const kind = portalKind(shown.portal);
   const found = findPortalNav(kind, pathname);
   const title = found?.entry.label ?? OUTSIDE_PAGES[pathname] ?? "Not found";
   const [signingOut, setSigningOut] = useState(false);
@@ -55,6 +55,9 @@ export function Topbar() {
     if (session) {
       who = sessionDisplayName(session);
       role = rolesText(session.roles);
+    } else if (signIn === "CHECKING" && shown.who) {
+      who = shown.who.name;
+      role = shown.who.role;
     } else if (context.status === "ok" && context.data) {
       who = context.data.actor_id;
       role = rolesText(context.data.roles);
@@ -85,14 +88,16 @@ export function Topbar() {
       <div className="topbar-right">
         <ModeIndicator mode={mode} />
         <StateBox />
-        <div className="profile" data-testid="operator-profile" data-signin={signIn}>
+        {shown.nobody ? null : <div className="profile" data-testid="operator-profile" data-signin={signIn}>
           <span className="avatar" aria-hidden="true">{initials(who)}</span>
           <span className="profile-text">
             <span className="profile-name" style={{ display: "block" }}>{who}</span>
             <span className="profile-role" style={{ display: "block" }}>{role}</span>
           </span>
-        </div>
-        {session ? (
+        </div>}
+        {signIn === "CHECKING" && shown.who ? (
+          <button type="button" className="btn btn-sm" disabled title="Your session is being checked">Sign out</button>
+        ) : session ? (
           <button type="button" className="btn btn-sm" onClick={signOut} disabled={signingOut} data-testid="shell-sign-out" title={signOutError ?? "End your session in this browser"}>
             {signingOut ? "Signing out…" : "Sign out"}
           </button>

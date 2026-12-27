@@ -7,7 +7,7 @@
  */
 import { useId, useState } from "react";
 import { automationsApi, type AutomationDetail, type FieldChange, type VersionCompare } from "../../lib/multiclient-client";
-import { formatUtc, shortId } from "../../lib/format";
+import { formatUtc, humanize } from "../../lib/format";
 import { NOT_REPORTED } from "../../lib/reported";
 import { SandboxApiError } from "../../lib/sandbox-client";
 import { StatusBadge } from "../ui/primitives";
@@ -96,12 +96,12 @@ export function VersionHistoryDiff({ tp, a, blocked, onRestored, dirty = false }
             <li key={v.version} className="list-row" data-testid="ver-history-row" data-version={v.version}>
               <div className="grow">
                 <div className="list-title">
-                  v{v.version} <StatusBadge value={v.state} />
+                  v{v.version} <StatusBadge value={v.state} label={humanize(v.state)} />
                 </div>
                 <div className="list-sub">
                   by {v.created_by ?? NOT_REPORTED}
                   {v.created_at ? ` · ${formatUtc(v.created_at)}` : ""}
-                  {v.approved_by ? ` · approved by ${v.approved_by}${v.approved_at ? ` ${formatUtc(v.approved_at)}` : ""}` : ""} · <code>{shortId(v.definition_sha256, 12)}</code>
+                  {v.approved_by ? ` · approved by ${v.approved_by}${v.approved_at ? ` ${formatUtc(v.approved_at)}` : ""}` : ""}
                 </div>
               </div>
               {v.version !== a.latest_version && a.status !== "archived" ? (

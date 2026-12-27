@@ -169,12 +169,27 @@ export function SettingsFields({
       <div className="form-grid">
         <div className="field">
           <label htmlFor={`${id}-l`}>Language</label>
-          <input id={`${id}-l`} className="input" data-testid={`${p}-language`} disabled={readOnly} maxLength={16} value={s.language ?? ""} placeholder="as the brand" onChange={(e) => set({ language: e.target.value.trim() || undefined })} />
-          <span className="field-hint">en or hi. Blank = the language of the brand.</span>
+          <select id={`${id}-l`} className="select" data-testid={`${p}-language`} disabled={readOnly} value={s.language ?? ""} onChange={(e) => set({ language: e.target.value || undefined })}>
+            <option value="">The language of the brand</option>
+            <option value="en">English</option>
+            <option value="hi">Hindi</option>
+            {s.language && s.language !== "en" && s.language !== "hi" ? <option value={s.language}>{s.language} (cannot be written, choose another one)</option> : null}
+          </select>
         </div>
-        <div className="field">
-          <label htmlFor={`${id}-cp`}>Creative profile</label>
-          <input id={`${id}-cp`} className="input" data-testid={`${p}-creative`} disabled={readOnly} maxLength={120} value={s.creative_profile_id ?? ""} placeholder="profile id" onChange={(e) => set({ creative_profile_id: e.target.value.trim() || undefined })} />
+        <div className="field" data-testid={`${p}-creative`}>
+          <span className="field-label">Creative profile</span>
+          {s.creative_profile_id ? (
+            <span className="small">
+              {s.creative_profile_id}: kept as a note, no piece is changed by it.{" "}
+              {readOnly ? null : (
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => set({ creative_profile_id: undefined })}>
+                  Take it out
+                </button>
+              )}
+            </span>
+          ) : (
+            <span className="small muted">None is approved yet, so there is none to choose. Pieces use the usual layout of their format.</span>
+          )}
         </div>
       </div>
       <div className="field">
@@ -356,7 +371,7 @@ export function SettingsSummary({ s }: { s: DefSettings | null | undefined }) {
         {s.language || `language ${NOT_SET}`} · {s.audience || `audience ${NOT_SET}`}
       </dd>
       <dt>Creative profile</dt>
-      <dd>{s.creative_profile_id || s.creative_profile || NOT_SET}</dd>
+      <dd>{s.creative_profile_id || s.creative_profile ? `${s.creative_profile_id || s.creative_profile} (a note, no piece is changed by it)` : "none approved yet"}</dd>
       <dt>Providers</dt>
       <dd data-testid="settings-providers">
         script {providerText(pp?.script)} · presenter {providerText(pp?.presenter)} <span className="badge badge-hold">simulated: paid work is switched off</span>

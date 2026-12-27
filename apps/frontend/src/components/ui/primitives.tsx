@@ -97,7 +97,7 @@ export function KpiCard({
           <Icon name={icon} size={16} />
         </span>
       </div>
-      <div className="kpi-value">
+      <div className={`kpi-value${typeof value === "string" && /\p{L}{4}/u.test(value) ? " is-word" : ""}`}>
         {value}
         {unit && <> <small>{unit}</small></>}
       </div>

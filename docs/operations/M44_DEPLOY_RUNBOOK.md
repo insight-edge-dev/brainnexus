@@ -107,7 +107,7 @@ sudo -E idp_admin.sh first-admin OWNER-EMAIL                     # link by e-mai
 ## 6. Backup, restore, stop, go back
 
 ```bash
-sudo install -m 0755 $D/backup/backup.example.sh /usr/local/sbin/brain-nexus-backup; sudo install -m 0600 $D/backup/backup.env.example $E/backup.env
+sudo install -m 0755 $D/backup/backup.example.sh /usr/local/sbin/brain-nexus-backup; sudo install -m 0644 $D/backup/consistent_dump.sh /usr/local/sbin/; sudo install -m 0600 $D/backup/backup.env.example $E/backup.env
 sudo rclone config --config $E/rclone.conf                       # remote "offsite"; age1… into $E/backup-recipients.txt; BN_BACKUP_DRY_RUN=0 (install these before section 4)
 for u in service timer; do sudo cp $D/backup/brain-nexus-backup.$u.example /etc/systemd/system/brain-nexus-backup.$u; done; sudo systemctl enable --now brain-nexus-backup.timer
 BN_RESTORE_DRILL_DRY_RUN=0 BN_RESTORE_DRILL_AGE_IDENTITY_FILE=<key> bash $D/backup/restore_drill.example.sh $E/backup.env   # on another computer; note the time
@@ -131,6 +131,11 @@ BN_RESTORE_DRILL_DRY_RUN=0 BN_RESTORE_DRILL_AGE_IDENTITY_FILE=<key> bash $D/back
 - The publishing worker is not in the command above, is off by its own switch and has no way out to the internet.
 - The production job in GitHub is locked (`if: false`). No setting in this runbook opens any of this.
 - **T19** staging test signed → **T47** independent review → **T50** named person's GO → **T51** one single post. In this order; each needs a signature, none can be replaced by a command.
+- One release has one number, on the server, the pages, the specification and the list of open work. Build the manifest with
+  all of them, on the computer that has the private files:
+  `python tools/release/manifest.py build --out <folder> --specification <RELEASE_MANIFEST.json> --open-work <list.csv>`.
+  Another number, or a changed file of the specification, is refused. Only numbers, digests and counts go into the manifest;
+  links of the list that lead nowhere are named in the terminal and counted on the page Release Origin.
 - These people and their decisions are recorded on the page Release Origin. Set `BN_RELEASE_MANIFEST` first: each decision
   holds for the installed build only. Until both checks are passed for that build and its trial is started there, a server
   refuses to open a post by hand (`RELEASE_NOT_CLEARED`). Taking a release back on the page shuts this way at once; the

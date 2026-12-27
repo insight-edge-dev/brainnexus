@@ -5,13 +5,18 @@ and after a refusal ``Refusals.record`` counts it: per person, client aimed at a
 person keeps reaching for somebody else's data. A refusal is never changed by this: when the count cannot be written, the answer
 stays the refusal and the log says so.
 
-Not seen here: an address with the id of a record that is not visible to the person answers "not found", not "refused".
+"Not found" is the answer for the id of a record of another client, too. After such an answer ``not_found`` looks, away from the
+request, whose the id is (``foreign_ids``) and counts it when it belongs to another client; an id that is nobody's counts nowhere.
+A client that is named only in the content of a request is named here as if it stood in the address.
+
+Not seen here: a record of another brand of the person's own client; a content larger than 64 KB.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -21,6 +26,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientStore, is_platform_admin, operator_tenant, row
+from brain_nexus.core.foreign_ids import ForeignIds, client_in, ids_of
 from brain_nexus.core.guardian import alerts as AL
 
 LOG = logging.getLogger("brain_nexus.access")
@@ -31,6 +37,8 @@ OUTSIDE = frozenset({"SCOPE_DENIED", "ACCOUNT_SCOPE_DENIED", "RLS_DENIED", "PLAT
 # a right the person does not have
 POWER = frozenset({"FORBIDDEN", "PLATFORM_ADMIN_REQUIRED", "PLATFORM_ONLY", "CLIENT_ADMIN_REQUIRED", "ADMIN_SCOPE_REQUIRED",
                    "ROLE_REQUIRED", "PROPERTY_ACCESS_ONLY", "CLIENT_READ_ONLY", "SELF_ESCALATION", "PROPERTY_ROLE_NOT_ALLOWED"})
+NOT_FOUND = "NOT_FOUND"  # only for a record that another client holds
+BACKLOG = 500
 WARN, ACT = 5, 25  # refusals for one person in one quarter of an hour (PROPOSED)
 LOOK_BACK = timedelta(hours=24)
 _IDENT = re.compile(r"[a-z0-9][a-z0-9_-]{1,62}")
@@ -50,14 +58,16 @@ def note_person(p: Principal) -> None:
         a.person = p
 
 
-def named_client(path: str, query: Any) -> str | None:
+def named_client(path: str, query: Any, body: Any = None) -> str | None:
     m = _CLIENT.search(path)
-    name = m.group(1) if m else query.get("tenant_id")
+    name = m.group(1) if m else query.get("tenant_id") or client_in(body)
     return name if name and _IDENT.fullmatch(name) else None
 
 
 def sort_of(p: Principal, code: str, named: str | None) -> str | None:
     """None: an ordinary refusal of the work itself (a switch is off, a second person is needed), not of the person."""
+    if code == NOT_FOUND:
+        return "outside" if named is not None and named != p.scope.tenant_id and not is_platform_admin(p) else None
     if code not in OUTSIDE and code not in POWER:
         return None
     if named is not None and named != p.scope.tenant_id and not is_platform_admin(p):
@@ -67,7 +77,35 @@ def sort_of(p: Principal, code: str, named: str | None) -> str | None:
 
 class Refusals:
     def __init__(self, db: Any, settings: Any):
-        self.db, self.store = db, ClientStore(db, settings)
+        self.db, self.store, self.ids = db, ClientStore(db, settings), ForeignIds(db)
+        # one at a time, away from the request: how long an answer takes says nothing about whose the id is
+        self._later = ThreadPoolExecutor(1, "bn-foreign-ids")
+
+    def not_found(self, p: Principal, route: str, named: str | None, *places: Any) -> bool:
+        """Called for every "not found"; True: it will be looked at. Never waits and never raises."""
+        if is_platform_admin(p):
+            return False
+        uuids, words = ids_of(*places)
+        if not (uuids or words) and named in (None, p.scope.tenant_id):
+            return False
+        if self._later._work_queue.qsize() >= BACKLOG:
+            LOG.warning("too many unknown ids at once; not all were looked at", extra={"event": "foreign_ids_backlog"})
+            return False
+        self._later.submit(self._look, p, route, named, uuids, words)
+        return True
+
+    def _look(self, p: Principal, route: str, named: str | None, uuids: list[str], words: list[str]) -> None:
+        try:
+            others = [t for t in self.store.tenant_ids() if t != p.scope.tenant_id]
+            whose = named if named in others else self.ids.owner(p.scope.tenant_id, others, uuids, words)
+            if whose is not None:
+                self.record(p, NOT_FOUND, route, whose)
+        except Exception as e:  # noqa: BLE001 - the person has the answer; only the count is missing, and the log says so
+            LOG.error("an unknown id could not be looked at", extra={"event": "foreign_ids_failed", "error": type(e).__name__})
+
+    def looked(self) -> None:
+        """Waits until everything asked so far was looked at (tests)."""
+        self._later.submit(lambda: None).result(60)
 
     def record(self, p: Principal, code: str, route: str, named: str | None, now: datetime | None = None) -> bool:
         sort = sort_of(p, code, named)

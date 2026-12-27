@@ -7,6 +7,7 @@
 * ``POST /content-strategy/{id}/decision``        approve or refuse it (never one's own version)
 * ``POST /content-strategy/{id}/withdraw``        take a version back; an approved one stops counting at once
 * ``GET  /platform/content-strategies``           where every client's brands stand (platform administrator)
+* ``GET  /platform/priorities``                  the approved steps of all clients in one order, with their conflicts (Mission 45)
 * ``GET  /platform/release``                     where this installation comes from; unsigned is said as unsigned
 * ``GET  /contract-records/{contract}``           stored records in the form of their RC4 contract, with a reason for every
                                                   field that is empty (PROPOSED: the L00 contract review is open)
@@ -96,6 +97,46 @@ class StrategyVersion(_Out):
     decision_note: str | None
     can: StrategyCan
     waits_for: str | None
+    gaps: list[str] = Field(description="what the plan leaves open")
+
+
+class StepConflict(_Out):
+    text: str
+    evidence: str
+
+
+class PlanStep(_Out):
+    tenant_id: str
+    brand_id: str
+    rank: int
+    title: str
+    goal: str
+    owner: str
+    owner_name: str
+    due: str
+    metric: str
+    target: float | None
+    state: Literal["late", "this_week", "later", "stopped"]
+    strategy_version: int
+    approved_by: str
+    conflicts: list[StepConflict]
+
+
+class PriorityStep(PlanStep):
+    client_name: str
+    brand_name: str
+
+
+class Priorities(_Out):
+    as_of: str
+    items: list[PriorityStep]
+    more: int
+    brands_without_steps: int
+
+
+class PlanPerson(_Out):
+    actor_id: str
+    name: str
 
 
 class StrategyOverview(_Out):
@@ -106,6 +147,8 @@ class StrategyOverview(_Out):
     used_by_runs: int
     planned_items: int
     can_write: bool
+    next_steps: list[PlanStep] = Field(description="the steps of the version in force")
+    team: list[PlanPerson] = Field(description="who can be given a step; empty for a reader")
     note: str
 
 
@@ -142,7 +185,16 @@ class StrategyRows(_Out):
     items: list[StrategyRow]
 
 
+class ReleaseNumber(_Out):
+    part: Literal["server", "manifest", "specification", "open_work"]
+    release: str | None
+    text: str
+
+
 class ReleaseState(_Out):
+    release: str
+    one_number: bool | None
+    numbers: list[ReleaseNumber]
     state: Literal["NO_MANIFEST", "UNSIGNED", "VALID", "INVALID", "CHANGED", "UNKNOWN_KEY", "REVOKED_KEY"]
     text: str
     manifest: dict[str, Any] | None
@@ -216,6 +268,10 @@ def build_content_strategy_router(svc: Any) -> APIRouter:
     @r.get("/platform/content-strategies", response_model=StrategyRows)
     def all_strategies(authorization: str | None = Header(default=None)) -> Any:
         return run(authorization, lambda p: {"items": store.platform_list(p)})
+
+    @r.get("/platform/priorities", response_model=Priorities)
+    def priorities(authorization: str | None = Header(default=None)) -> Any:
+        return run(authorization, store.priorities)
 
     @r.get("/platform/release", response_model=ReleaseState)
     def release(authorization: str | None = Header(default=None)) -> Any:

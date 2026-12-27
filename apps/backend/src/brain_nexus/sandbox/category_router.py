@@ -752,11 +752,22 @@ class WhySignalOut(_Out):
     run_id: str
 
 
+class WhyPlanOut(_Out):
+    """An approved event, season or search word that counted in the choice of the topic (Mission 45)."""
+    ref: str
+    kind: Literal["event", "word", "season"]
+    title: str
+    says: str
+    source: str
+    approved_by: str
+
+
 class WhyInfluenceOut(_Out):
     """Mission 44: the approved learning and measured results a run used, and what they changed."""
     learning: list[WhyLearningOut]
     measured_results: list[dict[str, Any]]
     signals: list[WhySignalOut] = []  # Mission 45
+    plans: list[WhyPlanOut] = []
     synthetic_numbers_ignored: int
     changed: list[str]  # topic, hook, brief
     effect: dict[str, Any] | None = None

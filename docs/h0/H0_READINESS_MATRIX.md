@@ -52,7 +52,7 @@ The row numbers below are only for this table. They are **not** requirement IDs.
 
 ## 2. The Bible's own structural checker (authoritative, machine-run)
 
-`python -I runtime/preflight.py docs/h0/intake/H0_INTAKE_DRAFT.json --phase h0|discovery` was run on an
+`python -I runtime/preflight.py .local/h0/H0_INTAKE_DRAFT.json --phase h0|discovery` was run on an
 intake **built from real repository facts** (`tools/h0/build_h0_intake.py`):
 
 | Phase | Result | Missing paths | Of which need a human | Technical gaps |
@@ -65,7 +65,7 @@ Passing technical fields: repository reference, a valid pinned `base_sha`, and
 
 Note: one discovery path, `commands.task_specific`, appears only because every task is HELD. An
 **in-memory what-if** with the 14 tasks that have real sandbox checks
-(`docs/h0/intake/PREFLIGHT_command_map_whatif.json`) gives **0 command/cwd/artifact structure errors**.
+(`PREFLIGHT_command_map_whatif.json`, kept privately, see `docs/spec_analysis/README.md`) gives **0 command/cwd/artifact structure errors**.
 Only `owner_ref` and `estimate_minutes`, both human inputs, remain.
 
 Honesty rule applied: unknown human fields are `null`, never "PENDING". The reference `ident()` check
@@ -92,9 +92,9 @@ Legend:
 | 8 | Founders/approvers and financial authority recorded (T00 D; discovery step 2) | BLOCKED-HUMAN | `privateOwnerRefs.*` null | B-03, B-16 |
 | 9 | Credentials kept out of public spec and repo (T00 D) | AI-VERIFIED | `verification_20261218/credential_isolation.log`: no secret value in 906 tracked/log/build/report files; PASS 9/9 applicable, 1 N/A | B-02 (public repo) |
 | 10 | Freeze enabled/disabled/deferred acceptance scope; signed 574+53 applicability (T00 D V4.6; H0_KICKOFF) | PARTIAL | unsigned proposal `REQUIREMENTS_APPLICABILITY.json` (website OFF status to confirm) | B-12 |
-| 11 | 52-task map: owner, real private CI command, evidence path, capacity/ETA, blocker (QA501-Q10-01) | PARTIAL | `intake/H0_INTAKE_DRAFT.json`: 52 rows (44 mandatory), all HELD with reasons. 14 tasks have task-specific shell-free argv + artifact + SHA-256 (`sandbox_tasks/RUNS.json`, 14/14 exit 0). No remote CI. Owners and estimates missing | B-03, B-14, B-02 |
+| 11 | 52-task map: owner, real private CI command, evidence path, capacity/ETA, blocker (QA501-Q10-01) | PARTIAL | `H0_INTAKE_DRAFT.json` (kept privately): 52 rows (44 mandatory), all HELD with reasons. 14 tasks have task-specific shell-free argv + artifact + SHA-256 (`sandbox_tasks/RUNS.json`, 14/14 exit 0). No remote CI. Owners and estimates missing | B-03, B-14, B-02 |
 | 12 | No placeholder evidence (T00 D) | AI-VERIFIED | nulls instead of placeholders; every AI run carries `synthetic: true`, `gate_evidence: false`; synthetic receipts rejected by gate validators (tests) | — |
-| 13 | Structural preflight run on the intake (discovery step 4) | AI-VERIFIED (result HOLD) | §2; `intake/PREFLIGHT_h0.json`, `PREFLIGHT_discovery.json` | human inputs |
+| 13 | Structural preflight run on the intake (discovery step 4) | AI-VERIFIED (result HOLD) | §2; private: `PREFLIGHT_h0.json`, `PREFLIGHT_discovery.json` | human inputs |
 | 14 | Current RC4 reference commands on a fresh candidate (H0_KICKOFF; T00 `verify_v501.sh`) | PARTIAL | 934/934 exit 0 on Linux (desktop, 2026-12-17, `RELEASE_VERIFICATION.md` §4). Not repeated on the laptop (no Linux distro installed). Needs a human witness | B-10 |
 | 15 | Release integrity: hashes match, no silently changed archives (QA501-Q10-04) | AI-VERIFIED | `release_integrity/laptop_reverify.log` (2026-12-18T18:23Z): outer `8dadfadb…c4db`, inner sidecar OK, `verify_release.py` PASS 490 files, manifest `27f0cd92…900b` | B-11 (out-of-band digest) |
 | 16 | Watchdog failure domain validated (T00 acceptance) | PARTIAL | Sandbox foundation: separate process, own state, registration before startup, absent/stale detection, dedup, escalation, freeze, human reset (`sandbox_tasks/T22.log` 39 passed). Production needs a separate failure domain watching `core`/`data`/`media` at 60 s, which needs servers | B-06, B-13 |
@@ -188,5 +188,5 @@ tracked files · nothing pushed (repo visibility public, B-02) · `main` not tou
    entitlements per route (B-07), server decision (B-06), spend decision (B-16), qualified reviewer for
    regulated finance content (B-23).
 
-Regenerate: `py -3.12 -I tools/h0/build_h0_intake.py <V501_LOCKED_BASELINE> <TEAM_REQUIREMENTS_TREE_RC3.json> docs/h0/intake/H0_INTAKE_DRAFT.json`
-then `py -3.12 -I <V501_LOCKED_BASELINE>/runtime/preflight.py docs/h0/intake/H0_INTAKE_DRAFT.json --phase h0`.
+Regenerate: `py -3.12 -I tools/h0/build_h0_intake.py <V501_LOCKED_BASELINE> <TEAM_REQUIREMENTS_TREE_RC3.json> .local/h0/H0_INTAKE_DRAFT.json`
+then `py -3.12 -I <V501_LOCKED_BASELINE>/runtime/preflight.py .local/h0/H0_INTAKE_DRAFT.json --phase h0`.

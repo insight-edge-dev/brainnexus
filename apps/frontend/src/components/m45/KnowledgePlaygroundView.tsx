@@ -39,6 +39,7 @@ const LEFT: Record<string, string> = {
   age: "too old for your question",
   category: "of another subject area",
   duplicate: "with the same text as another one",
+  unrelated: "that have nothing to do with the question",
   budget: "left out because the answer was long enough",
 };
 
@@ -204,7 +205,7 @@ function Choice({ label, value, options, onChange, testId }: { label: string; va
 
 const SURE: Record<PlaygroundAnswer["uncertainty"], [string, "ok" | "warn" | "bad"]> = {
   supported: ["There is approved knowledge about this. A piece may state it.", "ok"],
-  context_only: ["Something was found, but nobody has approved it. Agents may read it; a piece must not state it as a fact.", "warn"],
+  context_only: ["What answers this best is not approved yet. Agents may read it; a piece must not state it as a fact.", "warn"],
   nothing_found: ["Nothing is known about this. An agent would have to stop instead of making something up.", "bad"],
 };
 

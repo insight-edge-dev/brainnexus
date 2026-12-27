@@ -131,7 +131,7 @@ export function AssetMedia({ brand, asset, posterSha, maxHeight = 360, caption }
     );
   return (
     <figure className="media-tile" style={{ margin: 0 }} data-testid="creative-asset" data-role={asset.role} data-kind={asset.kind}>
-      <div className="with-badge" style={{ background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", padding: "0.5rem", minHeight: 80 }}><MediaBadge of={asset} corner />{media}</div>
+      <div className="with-badge" style={{ background: "var(--page)", display: "flex", alignItems: "center", justifyContent: "center", padding: "0.5rem", minHeight: 80 }}><MediaBadge of={asset} corner />{media}</div>
       <figcaption className="media-meta">
         <span>
           <strong>{label}</strong> <MediaBadge of={asset} />

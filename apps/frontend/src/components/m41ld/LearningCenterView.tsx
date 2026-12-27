@@ -138,6 +138,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                     </div>
                     {!shared && tenant && brand && !clientViewer ? <PeopleLearning key={`p|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} blocked={proposeBlock} onChanged={refresh} /> : null}
                     <ProposalsTable
+                      me={scope.ctx.state.data?.actor_id ?? null}
                       proposals={l.proposals}
                       scope={{ scope_level: level, tenant_id: shared ? null : tenant, brand_id: shared ? null : brand }}
                       blocked={approveBlock}
@@ -198,7 +199,7 @@ function BenchmarkCard({ state }: { state: { status: string; data: LearningBench
 
 type Scope = { scope_level: ScopeLevel; tenant_id: string | null; brand_id: string | null };
 
-function ProposalsTable({ proposals, scope, blocked, onChanged }: { proposals: LearningProposalOut[]; scope: Scope; blocked: string | null; onChanged: () => void }) {
+function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposals: LearningProposalOut[]; scope: Scope; me: string | null; blocked: string | null; onChanged: () => void }) {
   const a = useAction();
   const [dialog, setDialog] = useState<{ p: LearningProposalOut; action: LearningAction } | null>(null);
   const run = (p: LearningProposalOut, action: LearningAction, reason?: string) =>
@@ -206,7 +207,7 @@ function ProposalsTable({ proposals, scope, blocked, onChanged }: { proposals: L
       const r = await learningApi.transition(p.proposal_id, action, { ...scope, reason: reason ?? null }, ldKey(`learning-${action}`));
       onChanged();
       if (action === "evaluate") return `Evaluated v${r.version}: ${evaluationPassed(r.evaluation) ? "every check passed" : "a check failed (it cannot be approved)"} · test data, not evidence.`;
-      if (action === "rollback") return `Rolled back v${r.version}. ${r.restored ? `Version ${shortId(r.restored)} is active again.` : "No previous version: the code defaults apply."}`;
+      if (action === "rollback") return `Rolled back v${r.version}. ${r.restored ? `Version ${shortId(r.restored)} is active again.` : "There is no previous version: the standard settings apply."}`;
       return `${humanize(r.kind)} v${r.version} is now ${humanize(r.status).toLowerCase()}.`;
     });
   return (
@@ -290,7 +291,8 @@ function ProposalsTable({ proposals, scope, blocked, onChanged }: { proposals: L
                         <div className="btn-row">
                           {proposalActions(p).map((act) => {
                             const t = ACTION_TEXT[act];
-                            const disabled = a.busy || (act !== "evaluate" && !!blocked);
+                            const own = act === "approve" && p.proposed_by === me; // the server refuses it as well
+                            const disabled = a.busy || own || (act !== "evaluate" && !!blocked);
                             return (
                               <button
                                 key={act}
@@ -305,6 +307,7 @@ function ProposalsTable({ proposals, scope, blocked, onChanged }: { proposals: L
                             );
                           })}
                           {proposalActions(p).length === 0 ? <span className="small muted">final</span> : null}
+                          {proposalActions(p).includes("approve") && p.proposed_by === me ? <span className="small muted" data-testid="learning-own">You proposed this: another person approves it.</span> : null}
                         </div>
                       </td>
                     </tr>
@@ -329,7 +332,7 @@ function ProposalsTable({ proposals, scope, blocked, onChanged }: { proposals: L
             run(d.p, d.action, reason);
           }}
         >
-          {dialog.action === "rollback" ? <p>The previous version becomes active again; without one, the code defaults apply. The rolled-back version stays in the history.</p> : <p>A rejected proposal is final.</p>}
+          {dialog.action === "rollback" ? <p>The previous version becomes active again; without one, the standard settings apply. The rolled-back version stays in the history.</p> : <p>A rejected proposal is final.</p>}
         </ReasonDialog>
       ) : null}
     </section>
@@ -358,7 +361,7 @@ function PayloadLine({ p }: { p: LearningProposalOut }) {
     ].filter(Boolean);
     return (
       <div className="cell-sub">
-        topic mix {Object.entries(pl.topic_mix as Record<string, unknown>).map(([k, v]) => `${k} ${String(v)}`).join(" · ")}
+        {Object.keys(pl.topic_mix as Record<string, unknown>).join() === "other" ? "subjects stay as they are" : `subjects: ${Object.entries(pl.topic_mix as Record<string, unknown>).map(([k, v]) => `${humanize(k)} ${String(v)}`).join(" · ")}`}
         {typeof pl.cadence_per_week === "number" ? ` · ${pl.cadence_per_week}/week` : ""}
         {more.map((x) => (
           <div key={x}>{x}</div>

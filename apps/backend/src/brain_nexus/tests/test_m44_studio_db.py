@@ -736,6 +736,31 @@ def test_the_elevenlabs_reading_also_brings_models_and_credits(reading, db):
     switch(c, w, False)
 
 
+def test_a_platform_administrator_reads_the_balance_and_a_failed_reading_keeps_the_earlier_one(reading, db):
+    from brain_nexus.core.guardian.runway import Runway
+
+    c, w, net, state, r = reading
+    path, head = f"{URL}/catalogue/credits", w.h("padmin1")
+    for who in (f"{w.clients[0]}:admin1", f"{w.clients[0]}:viewer"):
+        assert c.post(path, headers=w.h(who)).status_code == 403
+    off = c.post(path, headers=head)
+    assert (off.status_code, off.json()["error_code"]) == (409, "READING_IS_OFF") and net.sent == []
+    switch(c, w, True)
+    state["answer"] = lambda url: account(url, used=2500)
+    got = ok(c.post(path, headers=head), 200)["credits"]
+    assert (got["allowed"], got["used"], got["left"]) == (131_000, 2500, 128_500)
+    assert [(m, u.split("elevenlabs.io")[-1]) for m, u, _h, _b in net.sent] == [("GET", "/v1/user/subscription")]
+    row = next(x for x in Runway(db, r.settings).read() if x["provider_id"] == "elevenlabs")
+    assert (row["source"], row["balance"]) == ("provider", 128_500)
+    for answer in ((500, b""), (200, {"tier": "creator"})):
+        state["answer"] = lambda url, a=answer: a
+        bad = c.post(path, headers=head)
+        assert (bad.status_code, bad.json()["error_code"]) == (502, "BALANCE_NOT_READ")
+        assert ok(c.get(f"{URL}/catalogue", headers=head), 200)["credits"]["read_at"] == got["read_at"]
+    switch(c, w, False)
+    assert c.post(path, headers=head).status_code == 409
+
+
 def test_the_voice_library_is_for_looking_and_adding_is_a_persons_own_step(reading, db):
     c, w, net, state, _r = reading
     head = w.h("padmin1")

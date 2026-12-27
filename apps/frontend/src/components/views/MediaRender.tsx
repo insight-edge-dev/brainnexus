@@ -91,9 +91,11 @@ export function RenderResult({ r, brand }: { r: RenderBundle; brand: string }) {
   );
 }
 
+const loadExecutions = () => runsApi.brainExecutions();
+
 function VideoSource({ disabled, onPick, design = false }: { disabled: boolean; design?: boolean; onPick: (storyboard: Record<string, unknown> | null, captions: Record<string, unknown> | null, note: string) => void }) {
   const id = useId();
-  const ex = useSandbox<BrainExecutionList>(disabled ? "offline-demo" : "connected-sandbox", runsApi.brainExecutions);
+  const ex = useSandbox<BrainExecutionList>(disabled ? "offline-demo" : "connected-sandbox", loadExecutions);
   const [chosen, setChosen] = useState("");
   const [busy, setBusy] = useState(false);
   const wanted = design ? ["W10"] : ["W09", "W08"];

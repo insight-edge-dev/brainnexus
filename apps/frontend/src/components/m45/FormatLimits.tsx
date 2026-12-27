@@ -82,7 +82,7 @@ export function FormatLimits({ settings, error, week, period, roles, onSaved }: 
       <div className="card-body stack">
         {error ? <Notice tone="warn">The targets and limits could not be read. {error}</Notice> : null}
         {!settings && !error ? <p className="small muted" role="status">Loading the targets and limits…</p> : null}
-        {settings ? <DataTable caption="Targets and limits" columns={columns} rows={settings} rowKey={(s) => `${s.account_id}|${s.format}`} openLabel="Change" onOpen={block ? undefined : (s) => { act.reset(); setOpen(s); }} none={<p>This brand has no channel yet.</p>} testId="limits-table" /> : null}
+        {settings ? <DataTable caption="Targets and limits" columns={columns} rows={settings} rowKey={(s) => `${s.account_id}|${s.format}`} openLabel="Change" onOpen={block ? undefined : (s) => { act.reset(); setOpen(s); }} none={<p>No account is set up on a channel of this brand yet. Targets and limits belong to an account.</p>} testId="limits-table" /> : null}
         <RoleNote reason={block} testId="limits-role-note" />
         {open ? (
           <LimitForm key={`${open.account_id}|${open.format}|${open.version}`} s={open} busy={act.busy} onClose={() => setOpen(null)}

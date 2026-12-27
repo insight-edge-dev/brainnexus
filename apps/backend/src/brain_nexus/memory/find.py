@@ -55,18 +55,19 @@ def find_knowledge(db: Any, settings: Any, p: Principal, tenant_id: str, brand_i
     composer = KnowledgeComposer(db, settings, clock=lambda: now)
     out = composer.compose(p, tenant_id, brand_id, question, k=k, levels=tuple(levels), agent_role=agent_role, node_id=node_id,
                            min_trust=min_trust, max_age_days=max_age_days)
-    seen: set[str] = set()
+    seen: list[tuple[str, bool]] = []
     kept, used, left = [], 0, {**out["left_out"], "duplicate": 0, "budget": 0}
     for it in sorted(out["items"], key=lambda x: not x.get("always")):  # a guide is never cut by the size limit
         same = re.sub(r"\W+", " ", it["content"].lower()).strip()
-        if same in seen:
+        proves = it["usage"] == "claim_support"
+        if any(same in s and (p_ or not proves) for s, p_ in seen):  # the same words or a part of them, in an entry that proves as much
             left["duplicate"] += 1
             continue
         size = len(it["content"]) + len(it["title"] or "")
         if used + size > budget:
             left["budget"] += 1
             continue
-        seen.add(same)
+        seen.append((same, proves))
         used += size
         prov = it["provenance"]
         at = _ts(prov["published_at"]) or _ts(prov["collected_at"])

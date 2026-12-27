@@ -33,17 +33,17 @@ export function Palette({ catalog, d, disabled, onAdd }: { catalog: Catalog; d: 
   const hasTrigger = d.nodes.some((n) => spec(catalog, n.type)?.category === "trigger");
   const why = (n: Catalog["nodes"][number]): string | null => {
     if (n.category === "trigger" && hasTrigger) return "Exactly one trigger is allowed.";
-    if (n.max_count && d.nodes.filter((x) => x.type === n.type).length >= n.max_count) return `At most ${n.max_count} of this node.`;
+    if (n.max_count && d.nodes.filter((x) => x.type === n.type).length >= n.max_count) return `At most ${n.max_count} of this step.`;
     return null;
   };
   const groups = groupByCategory(catalog)
     .map(([cat, nodes]) => [cat, nodes.filter((n) => words.every((w) => `${n.label} ${n.type} ${cat} ${n.executes ?? ""}`.toLowerCase().includes(w)))] as const)
     .filter(([, nodes]) => nodes.length > 0);
   return (
-    <nav className="card card-pad palette" aria-label="Node palette" data-testid="editor-palette">
+    <nav className="card card-pad palette" aria-label="Steps to add" data-testid="editor-palette">
       <div className="field">
-        <label htmlFor={id}>Add a node</label>
-        <input id={id} className="input" type="search" placeholder="Search nodes" value={q} onChange={(e) => setQ(e.target.value)} data-testid="palette-search" />
+        <label htmlFor={id}>Add a step</label>
+        <input id={id} className="input" type="search" placeholder="Search steps" value={q} onChange={(e) => setQ(e.target.value)} data-testid="palette-search" />
       </div>
       {groups.map(([cat, nodes]) => (
         <div key={cat} data-testid={`palette-${cat}`}>
@@ -224,12 +224,12 @@ export function NodePanel({
     <div className="stack" data-testid="node-panel" data-node={n.id}>
       <h2 style={{ margin: 0 }}>{s?.label ?? n.type}</h2>
       <div className="small muted">
-        <code>{n.id}</code> · {humanize(s?.category ?? "")}
+        {humanize(s?.category ?? "")}
         {s?.calls_provider ? ` · ${s.operation ?? "provider"} service (simulated until it is switched on)` : ""}
       </div>
       {s?.executes ? (
         <p className="small" data-testid="node-executes" data-when={s.when ?? ""}>
-          {s.executes} <span className="muted">Runs as: {s.execution}.</span>
+          {s.executes}
         </p>
       ) : null}
       {record}

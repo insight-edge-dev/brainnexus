@@ -17,6 +17,7 @@ import { errText, newKey } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
+import { SeasonMark, useSeasons } from "../m45/Season";
 
 function useReload(rev: number, refresh: () => void) {
   useEffect(() => {
@@ -45,6 +46,7 @@ export function TrendsPanel({ mode, brandId, rev }: { mode: ApiMode; brandId: st
   useReload(rev, refresh);
   useReload(rev, sig.refresh);
   const t = state.data;
+  const seasons = useSeasons(mode, brandId, (t?.topics ?? []).map((x) => x.label));
   return (
     <div className="stack" data-testid="trends-panel">
       <section className="card">
@@ -81,7 +83,7 @@ export function TrendsPanel({ mode, brandId, rev }: { mode: ApiMode; brandId: st
                 <tbody>
                   {t.topics.map((x) => (
                     <tr key={x.topic} data-testid="trend-row">
-                      <td className="cell-title">{x.label}</td>
+                      <td className="cell-title">{x.label} <SeasonMark seasons={seasons} subject={x.label} /></td>
                       <td><span className={`badge ${DIRECTION_TONE[x.direction] ?? "badge-neutral"}`}>{humanize(x.direction)}</span></td>
                       <td>{x.current_count}</td>
                       <td>{x.previous_count ?? <span className="muted">not reported</span>}</td>
@@ -131,6 +133,7 @@ export function OpportunitiesPanel({ mode, brandId, rev }: { mode: ApiMode; bran
   const { state, refresh } = useSandbox<OpportunityReport>(mode, loader);
   useReload(rev, refresh);
   const o = state.data;
+  const seasons = useSeasons(mode, brandId, (o?.opportunities ?? []).map((x) => x.label));
   return (
     <section className="card" data-testid="opportunities-panel">
       <div className="card-head">
@@ -153,7 +156,7 @@ export function OpportunitiesPanel({ mode, brandId, rev }: { mode: ApiMode; bran
             {o.opportunities.map((x) => (
               <div key={x.topic} className="card card-pad" data-testid="opportunity">
                 <div className="row" style={{ justifyContent: "space-between" }}>
-                  <strong>{x.label}</strong>
+                  <span><strong>{x.label}</strong> <SeasonMark seasons={seasons} subject={x.label} /></span>
                   <span className="pill accent">score {x.score.toFixed(2)}</span>
                 </div>
                 <div className="meter mt-1" aria-hidden="true"><span style={{ width: `${Math.min(1, x.score) * 100}%` }} /></div>

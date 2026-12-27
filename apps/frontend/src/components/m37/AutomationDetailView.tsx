@@ -26,12 +26,14 @@ import {
   accountsApi,
   automationHref,
   automationsApi,
+  inWords,
   intentKey,
   microcredits,
   pauseCauseText,
   startDelayText,
   type AutomationDetail,
   type BudgetPreflight,
+  type Catalog,
   type Issue,
   type RunRow,
   type TakeoverState,
@@ -39,6 +41,7 @@ import {
 } from "../../lib/multiclient-client";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, lengthText, reported } from "../../lib/reported";
+import { issueText } from "../../lib/editor-issues";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { accountIneligible } from "../../lib/automation-settings";
 import { WEEKDAYS, describeSpec, scheduleErrors } from "../../lib/schedule-form";
@@ -50,7 +53,7 @@ import { ResourceGate } from "../ui/resource";
 import { SettingsCard } from "../m38/AutomationSettings";
 import { SchedulePanel } from "../m38/ScheduleDetail";
 import { VersionHistoryDiff } from "../m38/VersionDiff";
-import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeOnNotFound, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
+import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeOnNotFound, TimeZones, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
 
 function Header({ a, tenant = null }: { a?: AutomationDetail; tenant?: string | null }) {
   return (
@@ -129,13 +132,10 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
   return (
     <>
       <Header a={a} tenant={tp} />
-      <p className="small">
-        <Link href={tp ? `/automations?tenant=${encodeURIComponent(tp)}&brand=${encodeURIComponent(a.brand_id)}` : "/automations"}>← All automations</Link>
-      </p>
       <section className="card" aria-labelledby="ad-h" data-testid="auto-detail" data-status={a.status}>
         <div className="card-head">
           <h2 id="ad-h">
-            <StatusBadge value={a.status} /> <span className="small muted">{humanize(a.template_id)} · brand {a.brand_id}</span>
+            <StatusBadge value={a.status} label={humanize(a.status)} /> <span className="small muted">{humanize(a.template_id)}</span>
           </h2>
           <div className="btn-row" data-testid="auto-status-actions">
             {statusActions.map((s) => (
@@ -238,20 +238,16 @@ function Body({ mode, scope, a, refresh }: { mode: ApiMode; scope: WorkspaceScop
   );
 }
 
+/** What the check found, in the words of the workflow editor. */
 function IssueList({ issues, testId }: { issues: Issue[]; testId: string }) {
+  const catalog = useSandbox<Catalog>("connected-sandbox", automationsApi.catalog);
   if (!issues.length) return null;
   return (
     <ul className="small" data-testid={testId} style={{ margin: 0, paddingLeft: "1.1rem" }}>
       {issues.map((i, k) => (
         <li key={k} data-code={i.code}>
-          <code>{reported(i.code)}</code>
-          {i.node ? (
-            <>
-              {" "}
-              at <code>{i.node}</code>
-            </>
-          ) : null}
-          : {reported(i.message)}
+          {i.node ? `Step ${humanize(i.node)}: ` : ""}
+          {catalog.state.data ? issueText(catalog.state.data, i) : reported(i.message)}
         </li>
       ))}
     </ul>
@@ -287,7 +283,7 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
         <EmptyState title="No versions reported" testId="ver-empty" />
       ) : (
         <div className="table-wrap">
-          <table>
+          <table className="data-table">
             <thead>
               <tr>
                 <th scope="col">Version</th>
@@ -305,22 +301,21 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
                 const self = !!scope.actorId && v.created_by === scope.actorId;
                 return (
                   <tr key={v.version} data-testid="ver-row" data-version={v.version} data-state={v.state}>
-                    <td>
-                      v{v.version}
-                      <div className="cell-sub">
-                        <code>{shortId(v.definition_sha256, 12)}</code>
+                    <th scope="row" title={`Fingerprint ${shortId(v.definition_sha256, 12)}`}>v{v.version}</th>
+                    <td data-label="State">
+                      <div>
+                        <StatusBadge value={v.state} label={humanize(v.state)} />
+                        {v.validation?.issues?.length ? <div className="cell-sub">{v.validation.issues.length} point(s) to fix</div> : null}
                       </div>
                     </td>
-                    <td>
-                      <StatusBadge value={v.state} />
-                      {v.validation?.issues?.length ? <div className="cell-sub">{v.validation.issues.length} issue(s)</div> : null}
+                    <td className="small" data-label="Author">
+                      <div>
+                        {reported(v.created_by)}
+                        <div className="cell-sub">{v.created_at ? formatUtc(v.created_at) : ""}</div>
+                      </div>
                     </td>
-                    <td className="small">
-                      {reported(v.created_by)}
-                      <div className="cell-sub">{v.created_at ? formatUtc(v.created_at) : ""}</div>
-                    </td>
-                    <td className="small">{v.approved_by ? `${v.approved_by} · ${formatUtc(v.approved_at)}` : "—"}</td>
-                    <td className="small">{microcredits(v.estimated_cost_microcredits)}</td>
+                    <td className="small" data-label="Approval">{v.approved_by ? `${v.approved_by} · ${formatUtc(v.approved_at)}` : "—"}</td>
+                    <td className="small" data-label="Ceiling">{microcredits(v.estimated_cost_microcredits)}</td>
                     <td>
                       <div className="btn-row">
                         {v.state === "DRAFT" || v.state === "VALIDATED" ? (
@@ -334,7 +329,7 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
                                 const r = await automationsApi.validateVersion(tp, a.automation_id, v.version);
                                 setResult({ v: v.version, r });
                                 onChanged();
-                                return r.valid ? `v${v.version} is valid.` : `v${v.version} has ${r.issues.length} issue(s).`;
+                                return r.valid ? `v${v.version} is valid.` : `v${v.version} has ${r.issues.length} point(s) to fix.`;
                               })
                             }
                           >
@@ -462,7 +457,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
               <li className="list-row" data-testid="sched-row" data-schedule={s.schedule_id} data-status={s.status}>
                 <div className="grow">
                   <div className="list-title">
-                    <StatusBadge value={s.status} /> {humanize(s.kind)} · {s.timezone} <span className="badge badge-info">starts by itself</span>
+                    <StatusBadge value={s.status} label={humanize(s.status)} /> {humanize(s.kind)} · {s.timezone} <span className="badge badge-info">starts by itself</span>
                   </div>
                   <div className="list-sub">
                     {describeSpec(s.kind, s.spec)} · next {s.next_run_at ? formatUtc(s.next_run_at) : NOT_REPORTED} · if a time was missed: {s.missed_policy ? humanize(s.missed_policy).toLowerCase() : NOT_REPORTED}
@@ -549,7 +544,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
             void act.run(async () => {
               const r = await automationsApi.addSchedule(tp, a.automation_id, body);
               onChanged();
-              return `Schedule added; next run ${r.next_run_at ? formatUtc(r.next_run_at) : "not reported"} . Real publishing stays switched off.`;
+              return `Schedule added; next run ${r.next_run_at ? formatUtc(r.next_run_at) : "not reported"}. Real publishing stays switched off.`;
             });
           }}
         >
@@ -563,8 +558,9 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
               </select>
             </div>
             <div className="field">
-              <label htmlFor={`${id}-tz`}>Timezone (IANA)</label>
-              <input id={`${id}-tz`} className="input" data-testid="sched-tz" value={tz} maxLength={64} onChange={(e) => setTz(e.target.value)} />
+              <label htmlFor={`${id}-tz`}>Time zone</label>
+              <input id={`${id}-tz`} className="input" data-testid="sched-tz" list={`${id}-zones`} value={tz} maxLength={64} onChange={(e) => setTz(e.target.value)} />
+              <TimeZones id={`${id}-zones`} />
               {p && typedTz === null ? (
                 <span className="field-hint" data-testid="sched-tz-from">
                   {p.timezone_from === "default" ? "Neither the account nor the brand has a time zone yet." : `The local time of the ${p.timezone_from}.`}
@@ -573,7 +569,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
             </div>
             {kind !== "interval" ? (
               <div className="field">
-                <label htmlFor={`${id}-t`}>Times (HH:MM, comma-separated)</label>
+                <label htmlFor={`${id}-t`}>Times of day, like 09:00, 17:30</label>
                 <input id={`${id}-t`} className="input" data-testid="sched-times" value={times} onChange={(e) => setTimes(e.target.value)} />
               </div>
             ) : (
@@ -589,16 +585,16 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor={`${id}-a`}>Anchor (HH:MM)</label>
+                  <label htmlFor={`${id}-a`}>Counted from (time of day)</label>
                   <input id={`${id}-a`} className="input" data-testid="sched-anchor" value={anchor} onChange={(e) => setAnchor(e.target.value)} />
                 </div>
               </>
             )}
             <div className="field">
-              <label htmlFor={`${id}-m`}>Missed run policy</label>
+              <label htmlFor={`${id}-m`}>When a run was missed</label>
               <select id={`${id}-m`} className="select" value={missed} onChange={(e) => setMissed(e.target.value as typeof missed)}>
-                <option value="skip">Skip missed slots</option>
-                <option value="run_once">Run the latest missed slot once</option>
+                <option value="skip">Leave it out</option>
+                <option value="run_once">Run the last missed one, once</option>
               </select>
             </div>
             <div className="field">
@@ -631,7 +627,7 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
                 Use the proposed times
               </button>
               <span className="small muted">
-                {p.reason} {p.spec ? `${describeSpec(p.kind, p.spec)}. Nothing starts before you add the schedule.` : ""}
+                {p.reason} {p.spec ? `Proposed: ${describeSpec(p.kind, p.spec).replace(/^at /, "daily at ")}. Nothing starts before you add the schedule.` : ""}
               </span>
             </div>
           ) : null}
@@ -756,7 +752,7 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
         <EmptyState title="No runs" testId="runs-empty" />
       ) : (
         <div className="table-wrap">
-          <table data-testid="runs-table">
+          <table className="data-table" data-testid="runs-table">
             <thead>
               <tr>
                 <th scope="col">Run</th>
@@ -774,37 +770,40 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
                 const detailErr = typeof r.detail?.error === "string" ? (r.detail.error as string) : null;
                 return (
                   <tr key={r.run_id} data-testid="run-row" data-run={r.run_id} data-status={r.status}>
-                    <td>
+                    <th scope="row">
                       <Link href={automationHref(a.automation_id, tp, a.brand_id, `/runs/${encodeURIComponent(r.run_id)}`)} data-testid="run-link" aria-label={`Run ${shortId(r.run_id)} details`}>
                         <code>{shortId(r.run_id)}</code>
                       </Link>
                       <div className="cell-sub">
                         {humanize(r.trigger)} · v{r.automation_version} · attempt {r.attempt ?? NOT_REPORTED}
                       </div>
-                    </td>
+                    </th>
                     <td>
-                      <StatusBadge value={r.status} />
+                      <StatusBadge value={r.status} label={humanize(r.status)} />
                       {failed || r.error_code ? (
                         <div className="notice bad small mt-1" data-testid="run-failure" data-code={r.error_code ?? ""}>
                           <div>
-                            <code>{r.error_code ?? "error not reported"}</code>
-                            {r.error_code && ERROR_TEXT[r.error_code] ? ` — ${ERROR_TEXT[r.error_code]}` : ""}
+                            {r.error_code ? inWords(r.error_code) : "The reason was not reported."}
                             {detailErr ? <div>{detailErr}</div> : null}
                           </div>
                         </div>
                       ) : null}
                     </td>
-                    <td className="small">
-                      at most {microcredits(r.estimated_cost_microcredits)} · used {microcredits(r.actual_cost_microcredits)}
+                    <td className="small" data-label="Cost (credits)">
+                      <span>
+                        at most {microcredits(r.estimated_cost_microcredits)} · used {microcredits(r.actual_cost_microcredits)}
+                      </span>
                     </td>
-                    <td className="small">
-                      {r.created_at ? formatUtc(r.created_at) : NOT_REPORTED}
-                      {r.trigger === "schedule" ? (
-                        <div className="cell-sub" data-testid="run-late" data-delay={r.timing?.start_delay_s ?? ""}>
-                          planned for {r.scheduled_for ? formatUtc(r.scheduled_for) : NOT_REPORTED} · {startDelayText(r.timing?.start_delay_s)}
-                        </div>
-                      ) : null}
-                      {r.finished_at ? <div className="cell-sub">finished {formatUtc(r.finished_at)}</div> : null}
+                    <td className="small" data-label="When">
+                      <div>
+                        {r.created_at ? formatUtc(r.created_at) : NOT_REPORTED}
+                        {r.trigger === "schedule" ? (
+                          <div className="cell-sub" data-testid="run-late" data-delay={r.timing?.start_delay_s ?? ""}>
+                            planned for {r.scheduled_for ? formatUtc(r.scheduled_for) : NOT_REPORTED} · {startDelayText(r.timing?.start_delay_s)}
+                          </div>
+                        ) : null}
+                        {r.finished_at ? <div className="cell-sub">finished {formatUtc(r.finished_at)}</div> : null}
+                      </div>
                     </td>
                     <td>
                       <div className="btn-row">
@@ -898,7 +897,7 @@ function BudgetCard({ mode, scope, a }: { mode: ApiMode; scope: WorkspaceScope; 
       <div className="card-body stack">
         {b.state.status === "error" && b.state.error ? (
           <p className="small muted" data-testid="budget-error" data-code={b.state.error.error_code}>
-            The budgets could not be checked: {b.state.error.message} (<code>{b.state.error.error_code}</code>).
+            The budgets could not be checked: {b.state.error.message}
           </p>
         ) : !d ? (
           <p className="small muted" role="status">
@@ -915,8 +914,7 @@ function BudgetCard({ mode, scope, a }: { mode: ApiMode; scope: WorkspaceScope; 
             {d.refusal_code ? (
               <div className="notice bad small" role="status" data-testid="budget-refusal" data-code={d.refusal_code}>
                 <div>
-                  <code>{d.refusal_code}</code>
-                  {ERROR_TEXT[d.refusal_code] ? ` — ${ERROR_TEXT[d.refusal_code]}` : ""}
+                  {inWords(d.refusal_code)}
                 </div>
               </div>
             ) : null}
@@ -926,7 +924,7 @@ function BudgetCard({ mode, scope, a }: { mode: ApiMode; scope: WorkspaceScope; 
               </p>
             ) : (
               <div className="table-wrap">
-                <table data-testid="budget-checks">
+                <table className="data-table" data-testid="budget-checks">
                   <thead>
                     <tr>
                       <th scope="col">Budget</th>
@@ -942,16 +940,16 @@ function BudgetCard({ mode, scope, a }: { mode: ApiMode; scope: WorkspaceScope; 
                       const fmt = (n: number) => (runs ? `${n} run(s)` : microcredits(n));
                       return (
                         <tr key={`${c.scope}-${c.ref ?? ""}`} data-testid="budget-check" data-scope={c.scope} data-fits={String(c.fits)}>
-                          <td className="small">
+                          <th scope="row" className="small">
                             {BUDGET_SCOPE[c.scope] ?? humanize(c.scope)}
                             {c.ref && c.scope === "account" ? <div className="cell-sub">{c.ref}</div> : null}
-                          </td>
-                          <td className="small">{fmt(c.limit)}</td>
-                          <td className="small">{fmt(c.reserved)}</td>
-                          <td className="small">{fmt(c.remaining)}</td>
+                          </th>
+                          <td className="small" data-label="Limit">{fmt(c.limit)}</td>
+                          <td className="small" data-label="Reserved this period">{fmt(c.reserved)}</td>
+                          <td className="small" data-label="Remaining">{fmt(c.remaining)}</td>
                           <td>
                             <StatusBadge value={c.fits ? "fits" : "refused"} />
-                            {!c.fits ? <div className="cell-sub"><code>{c.code}</code></div> : null}
+                            {!c.fits ? <div className="cell-sub" data-code={c.code ?? ""}>{c.code ? inWords(c.code) : "The reason was not reported."}</div> : null}
                           </td>
                         </tr>
                       );
@@ -999,7 +997,7 @@ function TakeoverCard({ mode, scope, a, onChanged }: { mode: ApiMode; scope: Wor
       <div className="card-body stack">
         {t.state.status === "error" && t.state.error ? (
           <p className="small muted" data-testid="takeover-error" data-code={t.state.error.error_code}>
-            Takeover state not available: {t.state.error.message} (<code>{t.state.error.error_code}</code>).
+            Takeover state not available: {t.state.error.message}
           </p>
         ) : !d ? (
           <p className="small muted" role="status">
@@ -1009,8 +1007,8 @@ function TakeoverCard({ mode, scope, a, onChanged }: { mode: ApiMode; scope: Wor
           <>
             <p className="small">
               {d.active
-                ? `Brand ${a.brand_id} is under manual control since ${d.taken_at ? formatUtc(d.taken_at) : NOT_REPORTED} by ${reported(d.taken_by)}: ${reported(d.reason)}. Every automation of this brand is blocked; runs that were waiting do not start.`
-                : `Taking over brand ${a.brand_id} blocks every automation of the brand at once, holds runs already queued and voids the approval requests of automated runs still in flight. Hand back to resume.`}
+                ? `This brand is under manual control since ${d.taken_at ? formatUtc(d.taken_at) : NOT_REPORTED} by ${reported(d.taken_by)}: ${reported(d.reason)}. Every automation of this brand is blocked; runs that were waiting do not start.`
+                : `Taking over blocks every automation of this brand at once, holds the runs that wait and withdraws the approval requests of runs that are still at work. Hand it back to go on.`}
             </p>
             <div className="btn-row">
               {d.active ? (

@@ -72,9 +72,14 @@ export function PricesView({ mode }: { mode: ApiMode }) {
                     <span key="c">
                       {Object.entries(p.charges).map(([k, n]) => (
                         <div key={k} className="small">
-                          {r.pipelines[k] ?? k}: {creditsText(n)}
+                          {k === r.extra_key ? `Extra work for a piece: up to ${n} percent of its credits` : `${r.pipelines[k] ?? r.work[k] ?? k}: ${creditsText(n)}`}
                         </div>
                       ))}
+                      {Object.keys(r.work).some((k) => !(k in p.charges)) ? (
+                        <div className="cell-sub" data-testid="price-missing">
+                          No price, so it cannot be ordered: {Object.entries(r.work).filter(([k]) => !(k in p.charges)).map(([, name]) => name).join("; ")}
+                        </div>
+                      ) : null}
                     </span>,
                     formatUtc(p.effective_from),
                     <span key="w">
@@ -98,11 +103,13 @@ export function PricesView({ mode }: { mode: ApiMode }) {
                 confirmLabel="Save as a new version"
                 testId="price-dialog"
                 onClose={() => setAsking(null)}
-                initial={base ? { price: typedOf(base.credit_price_micropaisa, 8), basis: typedOf(base.credit_basis_micropaisa, 8), ...Object.fromEntries(Object.entries(base.charges).map(([k, n]) => [`c:${k}`, typedOf(n, 6)])) } : {}}
+                initial={base ? { price: typedOf(base.credit_price_micropaisa, 8), basis: typedOf(base.credit_basis_micropaisa, 8), ...Object.fromEntries(Object.entries(base.charges).map(([k, n]) => [`c:${k}`, k === r.extra_key ? String(n) : typedOf(n, 6)])) } : {}}
                 asks={[
                   { name: "price", label: "Price of one credit in rupees", kind: "number", check: (v) => ((unitsOf(v, 8) ?? 0) > 0 ? null : "Write an amount above zero.") },
                   { name: "basis", label: "Our own cost of one credit in rupees", kind: "number", optional: true, hint: "Only this page shows it.", check: (v) => ((unitsOf(v, 8) ?? 0) > 0 ? null : "Write an amount above zero.") },
                   ...Object.entries(r.pipelines).map(([k, name]): Ask => ({ name: `c:${k}`, label: `Credits for one: ${name}`, kind: "number", check: (v) => ((unitsOf(v, 6) ?? 0) > 0 ? null : "More than zero credits.") })),
+                  ...Object.entries(r.work).map(([k, name]): Ask => ({ name: `c:${k}`, label: `Credits: ${name}`, kind: "number", optional: true, hint: "Work outside a finished piece. Empty: it cannot be ordered.", check: (v) => ((unitsOf(v, 6) ?? 0) > 0 ? null : "More than zero credits, or empty.") })),
+                  { name: `c:${r.extra_key}`, label: "Extra work for a piece, percent of its credits", kind: "number", optional: true, hint: "How much more a piece may use when somebody orders something again for it. Empty: nothing.", check: (v) => (/^\d+$/.test(v.trim()) && Number(v) >= 1 && Number(v) <= 100 ? null : "A whole number from 1 to 100, or empty.") },
                   { name: "start", label: "Counts from", kind: "datetime", optional: true, hint: "Your local time. Empty: from now on." },
                   STATUS,
                   PERSON,
@@ -114,7 +121,10 @@ export function PricesView({ mode }: { mode: ApiMode }) {
                       status: v.status as "EXAMPLE",
                       credit_price_micropaisa: unitsOf(v.price, 8),
                       credit_basis_micropaisa: v.basis.trim() ? unitsOf(v.basis, 8) : null,
-                      charges: Object.fromEntries(Object.keys(r.pipelines).map((k) => [k, unitsOf(v[`c:${k}`], 6)!])),
+                      charges: Object.fromEntries([
+                        ...[...Object.keys(r.pipelines), ...Object.keys(r.work)].filter((k) => v[`c:${k}`]?.trim()).map((k) => [k, unitsOf(v[`c:${k}`], 6)!]),
+                        ...(v[`c:${r.extra_key}`]?.trim() ? [[r.extra_key, Number(v[`c:${r.extra_key}`])]] : []),
+                      ]),
                       effective_from: v.start ? new Date(v.start).toISOString() : null,
                       rolls_back_to: null,
                       person_name: v.person_name.trim(),

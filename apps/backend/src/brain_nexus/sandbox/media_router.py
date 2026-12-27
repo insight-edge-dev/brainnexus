@@ -28,6 +28,7 @@ Batch 7 lane C (every route has a typed ``response_model``): real local renderin
 
 from __future__ import annotations
 
+import hashlib
 import os
 from typing import Annotated, Any, Literal
 
@@ -37,7 +38,8 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
-from brain_nexus.core.clients import is_platform_admin
+from brain_nexus.core.clients import ClientError, is_platform_admin
+from brain_nexus.core.commercial import work_credits as wc
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation, video_tasks
 from brain_nexus.media.rights import Provenance, rights_decision
@@ -612,13 +614,27 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         win = [(w[0], w[1]) for w in body.windows] or None
         return production.subtitle_sync_report(cues, media_duration_ms=body.media_duration_ms, windows=win)
 
+    def paid(p: Principal, b: str, work: wc.Work, kind: str) -> Any:
+        try:
+            return wc.hold_order(svc.db, p.scope.tenant_id, b, work, p.actor_id, kind)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details or None) from e
+
     @r.post("/image/generate", response_model=M.ImageGenerateResponse)
     def image_generate(body: ImageGenerateBody, request: Request,
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
         ctx = _ctx(p, b, request)
         ctx.gateway, ctx.principal = _gateway(body.submit), (p if body.submit else None)
-        return production.generate_image(ctx, body.image, provider_id=body.provider_id)
+        held, im = None, body.image
+        if body.submit and body.provider_id != "mock":  # Mission 45: a real picture outside a piece uses the client's credits
+            name = hashlib.sha256(f"{im.brief}|{im.width}x{im.height}|{im.quality}".encode()).hexdigest()[:24]
+            held = paid(p, b, wc.Work(f"picture:{b}:{im.task_id}:{name}", wc.picture_unit(im.width, im.height), im.n), "generation")
+        res = production.generate_image(ctx, im, provider_id=body.provider_id)
+        if res.get("decision") != "HOLD" or res.get("prepared") == "HELD":  # else nobody knows yet whether it was made
+            made = im.n if res.get("decision") == "ALLOW" and res.get("asset") else 0
+            wc.end_order(svc.db, p.scope.tenant_id, held, made, "the picture was made" if made else "no picture was made")
+        return res
 
     @r.post("/video/presenter", response_model=M.PresenterVideoResponse)
     def presenter_video(body: PresenterVideoBody, request: Request,
@@ -629,10 +645,20 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         p, b = scope(authorization, body.brand_id, write=True)
         ctx = _ctx(p, b, request)
         ctx.gateway, ctx.principal = _gateway(body.submit), (p if body.submit else None)
+        held = None
+        if body.submit and body.provider_id != "mock":  # Mission 45: held here, used or given back when the video job ends
+            from brain_nexus.media.render.presenter_video import _increment
+
+            v = body.video
+            held = paid(p, b, wc.Work(wc.clip_base(b, v.task_id, video_tasks.script_sha256(v.script)), "presenter_second", int(
+                video_tasks.duration_bound_s(v.script, speed=v.speed, billing_increment_s=_increment()))), "generation")
         # home lane B: submissions are durable, idempotent video jobs (migration 0022)
-        return generate_presenter_video(ctx, body.video, provider_id=body.provider_id, workflow_id=body.workflow_id,
-                                        db=svc.db if body.submit else None, retry=body.retry, actor_id=p.actor_id,
-                                        run_id=body.run_id)
+        res = generate_presenter_video(ctx, body.video, provider_id=body.provider_id, workflow_id=body.workflow_id,
+                                       db=svc.db if body.submit else None, retry=body.retry, actor_id=p.actor_id,
+                                       run_id=body.run_id)
+        if held is not None and held.new and (res.get("duplicate") or not res.get("job")):  # nothing new was ordered
+            wc.end_order(svc.db, p.scope.tenant_id, held, 0, "the clip was there already")
+        return res
 
     # ---- home lane B: presenter video jobs (status, cancel, reconcile-by-id, readiness) -------------------------
     from brain_nexus.media import presenter_models as PM
@@ -676,11 +702,19 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         entries = [{"avatar_id": c.avatar_id, "subject": c.subject, "voice_ids": list(c.voice_ids),
                     "allowed_uses": list(c.allowed_uses), "expires_on": c.expires_on.isoformat(),
                     "in_force": c.expires_on >= today, "covers_brand": b in c.brands} for c in cons.values()]
+        # Mission 45: whose presenters other brands have, names of settings and decisions of the platform stay with it
+        whole = is_platform_admin(p)
+        if not whole:
+            entries = [e for e in entries if e["covers_brand"]]
         blockers = []
         if not real:
-            blockers.append("REAL_EXECUTION_DISABLED: BN_PROVIDER_REAL_ENABLED is not 1 (paid execution OFF)")
+            blockers.append("REAL_EXECUTION_DISABLED: BN_PROVIDER_REAL_ENABLED is not 1 (paid execution OFF)" if whole else
+                            "REAL_EXECUTION_DISABLED: real orders are switched off")
         if decision not in ("APPROVED",):
-            blockers.append(f"PROVIDER_NOT_APPROVED: heygen registry decision {decision or 'unknown'} (P06)")
+            blockers.append(f"PROVIDER_NOT_APPROVED: heygen registry decision {decision or 'unknown'} (P06)" if whole else
+                            "PROVIDER_NOT_APPROVED: the platform has not approved this service yet")
+        if not whole:
+            decision = None
         if not rate_ok:
             blockers.append("COST_UNKNOWN: no owner-verified per-second heygen rate (PENDING_OWNER)")
         if not any(e["in_force"] and e["covers_brand"] for e in entries):

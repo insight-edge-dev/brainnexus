@@ -224,6 +224,17 @@ test.describe("client dashboard", () => {
     await expect(page.getByTestId("quick-view").getByTestId("content-preview-image")).toBeVisible();
   });
 
+  // an administrator who is no approver looks; an approver is asked to decide
+  for (const [who, button, strip] of [["viewer", "Look", "with your team"], ["editor", "Look at it", "wait for an approver"], ["approver", "Review and decide", "to decide"]] as const) {
+    test(`what waits is offered for a decision only to those who may decide: ${who}`, async ({ page }) => {
+      await installM37(page, m41Gets(who));
+      await serveMedia(page);
+      await page.goto("/");
+      await expect(page.getByTestId("activity-review").getByTestId("content-quick")).toContainText(button);
+      await expect(page.getByTestId("pulse-strip")).toContainText(strip);
+    });
+  }
+
   test("one section that fails does not hide the others", async ({ page }) => {
     await installM37(page, m41Gets("editor"), (c) => (c.path === "content/requests" ? err(503, "BACKEND_UNREACHABLE", "sandbox backend unreachable") : undefined));
     await serveMedia(page);

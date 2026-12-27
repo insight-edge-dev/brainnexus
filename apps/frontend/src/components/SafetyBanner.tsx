@@ -19,7 +19,6 @@ export function SafetyBanner({ mode }: { mode: ApiMode }) {
         <li className="safety-pill is-hold">Production <strong>{SAFETY.production}</strong></li>
         <li className="safety-pill is-off">Live publishing <strong>{SAFETY.live_publishing}</strong></li>
         <li className="safety-pill is-off">Paid usage <strong>{SAFETY.paid_usage}</strong></li>
-        <li className="safety-pill is-off">Spend cap <strong>₹{SAFETY.spend_cap}</strong></li>
         {/* only the demo is synthetic as a whole; otherwise each file carries its own status (MediaBadge) */}
         <li className="safety-pill is-info"><strong>Synthetic</strong> data</li>
         <li className="safety-pill is-info"><strong>Sandbox</strong> prototype</li>

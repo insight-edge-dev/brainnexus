@@ -146,10 +146,20 @@ class _NoService:
         return type("Said", (), {"output": prompt})()
 
 
+def how_sure(hits: list[dict[str, Any]]) -> str:
+    """``supported``: approved knowledge meets the question about as well as the best entry does. One common word is no support: what
+    answers the question may be the one entry nobody approved yet."""
+    best = max((len(h.get("found_by") or []) for h in hits), default=0)
+    if any(h["usage"] == "claim_support" and 2 * len(h.get("found_by") or []) >= best for h in hits):
+        return "supported"
+    return "context_only" if hits else "nothing_found"
+
+
 def make_brief(question: str, platform: str, brand_id: str, hits: list[dict[str, Any]], said: dict[str, Any] | None,
                instruction: str | None) -> dict[str, Any]:
     """The brief production's first step writes from these hits, with the brand's own statements and one instruction more."""
-    n = normalize(ObjectiveRequest(objective=question, brand_id=brand_id, platform=platform, channel_id="playground"))
+    asked = question.strip().rstrip("?.! ") or question  # what was typed is the subject, as in the Content Studio
+    n = normalize(ObjectiveRequest(objective=f"Topic: {asked}", brand_id=brand_id, platform=platform, channel_id="playground"))
     points = tuple(skills.KnowledgePoint(item_id=h["item_ref"], text=h["content"]) for h in hits if h["usage"] == "claim_support"
                    and h.get("distance") is not None and 1.0 - float(h["distance"]) >= MIN_RELEVANCE_TO_GROUND)
     settings = (said or {}).get("settings") or {}
@@ -217,10 +227,9 @@ def ask(db: Any, settings: Any, p: Principal, body: PlaygroundAsk, roles: set[st
             {"t": tenant, "b": body.brand_id, "q": body.question, "f": json.dumps(kept), "h": json.dumps(refs), "m": out["search"]["mode"],
              "br": json.dumps(slim(brief)) if brief else None, "c": json.dumps(slim(second)) if second else None,
              "a": p.actor_id}).mappings().one()
-    supported = any(h["usage"] == "claim_support" for h in hits)
     return {"try_id": str(r["try_id"]), "brand_id": body.brand_id, "question": body.question, "asked_at": row(r)["created_at"],
             "asked_by": p.actor_id, "items": hits, "left_out": out["left_out"], "screened": len(out["quarantined"]),
-            "search": out["search"], "uncertainty": "supported" if supported else "context_only" if hits else "nothing_found",
+            "search": out["search"], "uncertainty": how_sure(hits),
             "brief": brief, "with_instruction": second}
 
 

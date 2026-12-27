@@ -10,6 +10,7 @@
  * - /automations/* Automation Studio (templates, catalogue, validation, versions, approval, schedules, runs)
  */
 import { creditsText } from "./credits";
+import { humanize } from "./format";
 import type {
   AccountCreate,
   AccountList,
@@ -853,6 +854,9 @@ export const ERROR_TEXT: Record<string, string> = {
 export function registerErrorText(extra: Record<string, string>): void {
   for (const [k, v] of Object.entries(extra)) if (!(k in ERROR_TEXT)) ERROR_TEXT[k] = v;
 }
+
+/** Why something was refused, for a reader; the code itself belongs into the attributes or the details for support. */
+export const inWords = (code: string): string => ERROR_TEXT[code] ?? `${humanize(code)}.`;
 
 export function explainError(e: unknown): { code: string; message: string; hint: string | null; correlationId: string | null } {
   if (e instanceof SandboxApiError) return { code: e.errorCode, message: e.message, hint: ERROR_TEXT[e.errorCode] ?? null, correlationId: e.correlationId };

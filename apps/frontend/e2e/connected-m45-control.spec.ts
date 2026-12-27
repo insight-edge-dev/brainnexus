@@ -65,6 +65,15 @@ const walk: Handler = (c) => {
   return { body: w.map({ below: LEVELS[deep], level: LEVELS[deep - 1], path: P(deep + 1), state: "person", children: [w.node(next.level, next.id, next.label, "person", { person: 1 })], counts: { ...w.zero, person: 1 }, last_news: w.WT }) };
 };
 
+test("an address with a brand and no client, as another page leaves it, opens the map of all clients", async ({ page }) => {
+  const log = await open(page, "admin", "/platform?brand=fx-brand-a", {}, walk);
+  await expect(page.getByTestId("work-map").getByTestId("map-child").first()).toHaveAttribute("data-id", "fx-client-b");
+  await page.goto("/platform?tenant=fx-client-a&brand=fx-brand-a");
+  await expect(page.getByTestId("map-path")).toContainText("Fixture Brand A");
+  const asked = log.calls.filter((c) => c.path === "work/map").map((c) => new URLSearchParams(c.search));
+  expect(asked.filter((q) => q.get("brand_id") && !q.get("tenant_id"))).toEqual([]);
+});
+
 const BASIS = [
   { key: "search", label: "Search figures", state: "good", text: "1 source, all with figures that are recent enough.", at: w.WT, link: "/search-figures" },
   { key: "links", label: "Links and websites", state: "attention", text: "1 link does not work, posts with it wait.", at: w.WT, link: "/platform/guardian/links" },
@@ -307,6 +316,30 @@ test("a decision page shows evidence, options and the exact version; against the
   expect(posts(log.calls, `content/items/${CID}/approve`)[0].body).toMatchObject({ asset_hash: "a".repeat(64), content_version: 1, expected_version: 1, for_publication: false, note: "I read the claims myself" });
 });
 
+test("the list of decisions and the open question fit a desk and a phone, also without a mouse", async ({ page }) => {
+  await open(page, "approver", "/approvals");
+  await expect(page.getByTestId("approvals-tab-all")).toBeVisible();
+  await fits(page, "approvals");
+  await open(page, "approver", "/approvals/fx-approval-c1", { "work/assignments": w.who("approval", "fx-approval-c1"), [`work/pieces/${CID}`]: w.piece() }, (c) => (c.path === CARD ? { body: w.decision() } : undefined));
+  for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.getByTestId("decide-approve").focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByTestId("decision-dialog");
+    await expect(dialog).toBeVisible();
+    const box = (await dialog.boundingBox())!;
+    expect(box.x, `at ${width}`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `at ${width}`).toBeLessThanOrEqual(width);
+    const send = dialog.getByRole("button", { name: "Approve" });
+    await page.getByTestId("decision-note").fill("I read the claims myself");
+    await send.scrollIntoViewIfNeeded();
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("decision")).toHaveAttribute("data-state", "open"); // closing decides nothing
+  }
+});
+
 test("an approval for publication is about the checks shown here: each open point is confirmed first", async ({ page }) => {
   const passport = {
     approval: null, can_record: false, changed: [], components: [], content_id: CID, finished: true, history: [], is_recorded: false, offers: [], passport_sha256: "b".repeat(64), publications: [], recorded_version: null, why_not: null,
@@ -343,6 +376,20 @@ test("a decision about an older version is refused and says so; a replaced reque
   await page.reload();
   await expect(page.getByTestId("decision-badge")).toHaveText("Replaced by a newer version");
   await expect(page.getByTestId("decision-options")).toHaveCount(0);
+});
+
+test("a draft without a page of its own shows all its words; who cannot hand out work reads that, not a stop sign", async ({ page }) => {
+  const words = `${"Write the plan down first. ".repeat(60)}The last sentence.`;
+  await open(page, "approver", "/approvals/fx-approval-c1", {}, (c) => {
+    if (c.path === CARD) return { body: w.decision({ content_id: null, text: words, group: "draft", bound_to: { ...(w.decision() as { bound_to: object }).bound_to, piece_version: null, files: null } } as never) };
+    if (c.path === "work/assignments") return err(403, "FORBIDDEN", "only people of the team hand out work");
+    return undefined;
+  });
+  await expect(page.getByTestId("decision-text")).toHaveText(words);
+  await expect(page.getByTestId("assign-not-you")).toBeVisible();
+  await expect(page.getByTestId("access-denied")).toHaveCount(0);
+  await expect(page.getByTestId("decision-bound")).not.toContainText("not reported");
+  await fits(page, "decision-text");
 });
 
 // ---- on hold ------------------------------------------------------------------------------------------------------------

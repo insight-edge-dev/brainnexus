@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import contextvars
 import json
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -27,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.core.authz import AuthError
 from brain_nexus.core.contracts import ErrorCode, Scope
+from brain_nexus.core.foreign_ids import MAX_BODY
 from brain_nexus.core.oidc import IDP_DECISION_PENDING, OidcAuthenticator, OidcError
 from brain_nexus.core.rate_limit import note_authenticated, note_issued_credential
 from brain_nexus.core.sessions import SESSION_COOKIE, SessionError, SessionStore
@@ -301,9 +304,21 @@ class _RequestAuth:
     cookie: str | None = field(repr=False)
     method: str
     origin: str | None
+    activity: bool = True  # False: a program of the page looks, not the person; the sign-in may still end meanwhile
 
 
 _REQUEST_AUTH: contextvars.ContextVar[_RequestAuth | None] = contextvars.ContextVar("bn_request_auth", default=None)
+
+
+@contextmanager
+def not_as_activity() -> Iterator[None]:
+    """Mission 45: checks the sign-in in full without extending it (an open live stream)."""
+    now = _REQUEST_AUTH.get()
+    tok = _REQUEST_AUTH.set(replace(now, activity=False) if now else None)
+    try:
+        yield
+    finally:
+        _REQUEST_AUTH.reset(tok)
 
 
 @dataclass
@@ -336,6 +351,18 @@ def _origins_from_env(src: Any, authenticator: OidcAuthenticator | None) -> froz
 
         raise ConfigError("BN_AUTH_ALLOWED_ORIGINS must be a JSON list of origins")
     return frozenset(val)
+
+
+def _small_json(headers: Any) -> bool:
+    size = headers.get("content-length", "")
+    return "json" in headers.get("content-type", "") and size.isdigit() and int(size) <= MAX_BODY
+
+
+def _parsed(body: bytes) -> Any:
+    try:
+        return json.loads(body) if body else None
+    except ValueError:
+        return None
 
 
 def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = None,
@@ -397,13 +424,21 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
         asked = ASKED.set(asked_of(request.method, request.url.path, request.query_params, request.headers))
         asker = AX.Asker()
         who = AX.ASKER.set(asker)
+        body = b""
         try:
+            if request.method in ("POST", "PUT", "PATCH", "DELETE") and _small_json(request.headers):
+                body = await request.body()  # read once, kept for the route
             response = await call_next(request)
             code = getattr(request.state, "refusal", None)
             if response.status_code == 403 and code and asker.person is not None and not internal_call(request.scope):
                 route = getattr(request.scope.get("route"), "path", None) or "unmatched"  # the pattern: no ids, no content
                 await run_in_threadpool(refusals.record, asker.person, code, f"{request.method} {route}",
-                                        AX.named_client(request.url.path, request.query_params))
+                                        AX.named_client(request.url.path, request.query_params, _parsed(body)))
+            elif response.status_code == 404 and asker.person is not None and not internal_call(request.scope) and (
+                    route := getattr(request.scope.get("route"), "path", None)):
+                sent = _parsed(body)
+                refusals.not_found(asker.person, f"{request.method} {route}", AX.named_client(request.url.path, request.query_params, sent),
+                                   dict(request.path_params), dict(request.query_params), sent)
             return response
         finally:
             AX.ASKER.reset(who)
@@ -435,7 +470,7 @@ def session_principal(svc: Any, authorization: str | None):
             raise SandboxError(401, "UNAUTHENTICATED", "no session: sign in")
         return None
     try:
-        rec = rt.sessions.validate(ctx.cookie)
+        rec = rt.sessions.validate(ctx.cookie, touch=ctx.activity)
     except SessionError as e:
         raise SandboxError(401, "UNAUTHENTICATED", e.message, details={"reason": e.reason}) from None
     if ctx.method not in SAFE_METHODS and ctx.origin not in rt.origins:
@@ -443,8 +478,6 @@ def session_principal(svc: Any, authorization: str | None):
     # Batch 8 lane D: privileged roles need MFA on every request, not only at login (defence in depth: a session
     # without MFA never carries them, whatever was stored).
     privileged = rt.authenticator.config.mfa.privileged_roles if rt.authenticator else _DEFAULT_PRIVILEGED
-    from dataclasses import replace
-
     sid = rec.session_id if isinstance(rec.session_id, str) and len(rec.session_id) <= 64 else None
     if not rec.mfa and rec.principal.roles & privileged:
         return replace(rec.principal, roles=rec.principal.roles - privileged, session_id=sid)

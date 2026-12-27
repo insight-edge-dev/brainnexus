@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import { LD_LABEL, ldExplain, levelTitle, type Tone } from "../../lib/category-intel";
 import { ChooseClient, type WorkspaceScope } from "../m37/common";
 import { Icon } from "../ui/Icon";
+import { SupportDetails } from "../ui/SupportDetails";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { SyntheticLabel } from "../SyntheticLabel";
 
@@ -31,12 +32,8 @@ export function LdError({ error, testId = "ld-error" }: { error: unknown; testId
     <div className="notice bad" role="alert" data-testid={testId} data-code={e.code}>
       <Icon name="alert" size={16} />
       <div>
-        <strong>{e.hint ?? "The system refused the request."}</strong> {e.message} (<code>{e.code}</code>)
-        {e.correlationId ? (
-          <span className="small muted">
-            {" "}· reference <code>{e.correlationId}</code>
-          </span>
-        ) : null}
+        <strong>{e.hint ?? "The system refused the request."}</strong> {e.message}
+        <SupportDetails error={{ error_code: e.code, correlation_id: e.correlationId }} />
       </div>
     </div>
   );

@@ -18,7 +18,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { ApiMode } from "../../lib/mode";
-import { addNode, connect, connectError, disconnect, isMandatory, issuesByNode, layout, moveNode, removeError, removeNode, setConfig, setGroup, spec } from "../../lib/automation-graph";
+import { addNode, connect, connectError, disconnect, isMandatory, issuesByNode, layout, moveNode, removeError, removeNode, setConfig, setGroup, spec, stepName } from "../../lib/automation-graph";
 import { emptyHistory, record, redo, undo, type History } from "../../lib/editor-history";
 import { issueText, sideBySide } from "../../lib/editor-issues";
 import { accountIneligible, settingsErrors } from "../../lib/automation-settings";
@@ -211,7 +211,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
           setMessage(
             result.valid
               ? { tone: "ok", text: `${edit.text} The draft is still valid.` }
-              : { tone: "warn", text: `${edit.text} The draft now has ${lengthText(result.issues)} validation issue(s): fix them before saving (listed below).` },
+              : { tone: "warn", text: `${edit.text} The draft now has ${lengthText(result.issues)} point(s) to fix before saving (listed below).` },
           );
         },
         (error: unknown) => {
@@ -237,7 +237,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
     if (err) setMessage({ tone: "bad", text: err });
     else {
       update(connect(d, from, to));
-      setMessage({ tone: "ok", text: `Connected ${from} → ${to}.` });
+      setMessage({ tone: "ok", text: `Connected “${stepName(catalog, d, from)}” with “${stepName(catalog, d, to)}”.` });
     }
     setLinkFrom(null);
   };
@@ -248,15 +248,15 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
     else {
       update(r.d);
       setSelected(r.id);
-      setMessage({ tone: "ok", text: `Added ${r.id}. Connect it to the workflow.` });
+      setMessage({ tone: "ok", text: `Added “${stepName(catalog, r.d, r.id)}”. Connect it to the workflow.` });
     }
   };
 
   const removeEdge = (from: string, to: string) => {
     const next = disconnect(d, from, to);
     update(next);
-    const text = `Removed the connection ${from} → ${to}.`;
-    setMessage({ tone: "ok", text: `${text} Re-validating the draft…` });
+    const text = `Removed the connection from “${stepName(catalog, d, from)}” to “${stepName(catalog, d, to)}”.`;
+    setMessage({ tone: "ok", text: `${text} Checking the draft again…` });
     afterEdit.current = { text, of: next };
   };
 
@@ -268,14 +268,14 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
     }
     update(removeNode(d, id));
     setSelected(null);
-    setMessage({ tone: "ok", text: `Removed ${id}.` });
+    setMessage({ tone: "ok", text: `Removed “${stepName(catalog, d, id)}”.` });
   };
 
   const sel = d.nodes.find((n) => n.id === selected) ?? null;
   const est = (val.result?.estimate ?? null) as Estimate | null;
   const flowNodes = useMemo<FlowNodeData[]>(() => {
     const beside = sideBySide(catalog, d);
-    const name = (id: string) => spec(catalog, d.nodes.find((x) => x.id === id)?.type ?? "")?.label ?? id;
+    const name = (id: string) => stepName(catalog, d, id);
     return d.nodes.map((n) => {
         const s = spec(catalog, n.type);
         const rules = n.type === "conditional_branch" && Array.isArray(n.config.rules) ? n.config.rules.length : null;
@@ -354,7 +354,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
     <div className="stack">
       <div className="card card-pad row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }} data-testid="editor-bar">
         <div className="small">
-          Editing from <strong>v{a.latest_version}</strong> · <StatusBadge value={a.status} />
+          Editing from <strong>v{a.latest_version}</strong> · <StatusBadge value={a.status} label={humanize(a.status)} />
           {dirty ? <span className="badge badge-warn" data-testid="editor-dirty"> unsaved changes</span> : null}
         </div>
         <ValidationBadge v={val} />
@@ -425,7 +425,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
       ) : null}
       {linkFrom ? (
         <Notice tone="info">
-          Connecting from <code>{linkFrom}</code>: choose the target node (click it, or focus it and press Enter), or{" "}
+          Connecting from “{stepName(catalog, d, linkFrom)}”: choose the next step (click it, or focus it and press Enter), or{" "}
           <button type="button" className="btn btn-sm" onClick={() => setLinkFrom(null)} data-testid="editor-link-cancel">
             cancel
           </button>
@@ -498,7 +498,7 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
             <div className="stack" data-testid="settings-panel">
               <h2 style={{ margin: 0 }}>Workflow settings</h2>
               <p className="small muted">
-                Client <strong>{a.tenant_id}</strong> · brand <strong>{a.brand_id}</strong>. Select a node to configure it.
+                They hold for the whole workflow. Select a step in the drawing to set up that step.
               </p>
               <div className="settings-flow">
               <SettingsFields s={d.settings} onChange={(s) => update({ ...d, settings: s }, "settings")} readOnly={readOnly} accounts={accounts.state.data?.items ?? null} brandId={a.brand_id} testIdPrefix="set" />
@@ -517,14 +517,14 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
               Workflow settings
             </button>
           ) : null}
-          <IssueList catalog={catalog} issues={(val.result?.issues as Issue[] | undefined) ?? null} onSelect={(id) => setSelected(id)} known={new Set(d.nodes.map((n) => n.id))} />
+          <IssueList catalog={catalog} issues={(val.result?.issues as Issue[] | undefined) ?? null} onSelect={(id) => setSelected(id)} d={d} />
           {est?.lines?.length ? (
             <div data-testid="editor-estimate">
               <strong className="small">Limit per step (not a price)</strong>
               <ul className="small" style={{ margin: 0, paddingLeft: "1.1rem" }}>
                 {est.lines.map((l) => (
                   <li key={l.node}>
-                    <code>{l.node}</code> · {l.provider} · {microcredits(l.ceiling_microcredits)}
+                    {stepName(catalog, d, l.node)} · {l.provider === "mock" ? "practice" : l.provider} · {microcredits(l.ceiling_microcredits)}
                   </li>
                 ))}
               </ul>
@@ -563,7 +563,7 @@ function ValidationBadge({ v }: { v: Validation }) {
   );
 }
 
-function IssueList({ catalog, issues, onSelect, known }: { catalog: Catalog; issues: Issue[] | null; onSelect: (id: string) => void; known: Set<string> }) {
+function IssueList({ catalog, issues, onSelect, d }: { catalog: Catalog; issues: Issue[] | null; onSelect: (id: string) => void; d: Definition }) {
   if (!issues || issues.length === 0) return null;
   return (
     <div data-testid="editor-issues">
@@ -574,26 +574,19 @@ function IssueList({ catalog, issues, onSelect, known }: { catalog: Catalog; iss
         {issues.map((i, k) => (
           <li key={k} data-testid="editor-issue" data-code={i.code} data-node={i.node ?? ""}>
             {issueText(catalog, i)}
-            {typeof i.node === "string" && known.has(i.node) ? (
+            {typeof i.node === "string" && d.nodes.some((n) => n.id === i.node) ? (
               <>
                 {" "}
                 at{" "}
                 <button type="button" className="btn btn-sm btn-ghost" data-testid="editor-issue-node" onClick={() => onSelect(i.node as string)}>
-                  {i.node}
+                  {stepName(catalog, d, i.node)}
                 </button>
               </>
             ) : i.node ? (
-              <>
-                {" "}
-                at <code>{i.node}</code>
-              </>
+              " at a step that is not there"
             ) : (
-              " (workflow)"
+              " (whole workflow)"
             )}
-            {" "}
-            <code className="muted" title={i.message ?? undefined}>
-              {i.code ?? "not reported"}
-            </code>
           </li>
         ))}
       </ul>

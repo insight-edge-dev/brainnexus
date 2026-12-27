@@ -12,6 +12,7 @@ from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.models import ApprovalDecisionRequest, BrainObjectiveCreate, ContentRequestCreate
 from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.core.clients import is_platform_admin
 
 
 def _int_param(value: str | None, name: str, default: int, lo: int, hi: int) -> int:
@@ -50,8 +51,15 @@ def build_router(svc: SandboxService) -> APIRouter:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
 
     @r.get("/system/health", response_model=m.HealthResponse)
-    def system_health() -> dict[str, Any]:
-        return svc.system_health()
+    def system_health(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Open without a sign-in, because start scripts ask it. Only a platform administrator reads the parts."""
+        h = svc.system_health()
+        try:
+            whole = is_platform_admin(svc.principal(authorization, client_ok=True))
+        except SandboxError:  # nobody signed in, or no longer
+            whole = False
+        return h if whole else h | {"service": "application"} | dict.fromkeys(
+            ("database", "temporal", "objectstore", "worker_heartbeat", "watchdog_last_seen"))
 
     @r.get("/context", response_model=m.ContextResponse)
     def context(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -111,6 +119,7 @@ def build_router(svc: SandboxService) -> APIRouter:
         page = _page(items[::-1] if order == "newest" else items, request, lim, cursor,
                      {"synthetic": True, "counts": counts})
         svc.approval_previews(p, page["items"])
+        page["deciding"] = svc.approval_rights(p, page["items"])
         return page
 
     @r.post("/approvals/{approval_id}/decision", response_model=m.ApprovalDecisionResponse)

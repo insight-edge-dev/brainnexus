@@ -366,7 +366,7 @@ function RepairPanel({ brand, out, limits, onRepaired }: { brand: string; out: C
             ? `Component-first: only the failing layer, audio or captions are re-rendered when possible. Per item at most ${limits?.max_attempts ?? NOT_REPORTED} attempts and ${limits?.budget_units ?? NOT_REPORTED} render units, reserved before each attempt; HELD when quality stays unacceptable.`
             : out.qc.verdict === "REPAIR_REQUIRED"
               ? "A newer report exists for this brief: only the latest report is repaired."
-              : "Only a REPAIR_REQUIRED report is repaired (HELD stays held for a human; a pass still needs independent human acceptance)."}
+              : "Only a check that asks for a repair can be repaired. What is held waits for a person, and a passed check still needs the approval of another person."}
         </span>
       </div>
       {error ? <Notice tone="bad">Repair refused or failed: {error}</Notice> : null}

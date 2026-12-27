@@ -5,8 +5,8 @@
 | Status | **PROPOSED** — awaiting L00 decision + named independent reviewer (both PENDING) |
 | Task | T04 Canonical API contracts (lane L00, owner role A45) — must be decided before the T04 freeze |
 | Blocker | B-25 (`docs/h0/BLOCKERS_REGISTER.csv`) |
-| Machine view | `docs/spec_analysis/B25_contract_conflicts.csv` (one row per conflict) |
-| Prior analysis | `docs/spec_analysis/batch_A_contracts_api.md`, `docs/tasks/T04_CANONICAL_API_CONTRACTS.md` |
+| Machine view | `B25_contract_conflicts.csv` (one row per conflict; kept privately, see `docs/spec_analysis/README.md`) |
+| Prior analysis | analysis batch A and task pack T04 (kept privately) |
 
 Path abbreviations: `B/` = `reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/`; `RC3T` = `reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json`; `RC3O/` = `reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/`; `v501` = `B/contracts/openapi-v501.json`; `legacy` = `B/contracts/openapi.json`; JSON pointers abbreviate `…/requestBody/content/application~1json/schema` as `…`. Lines = 1-based line in the file.
 

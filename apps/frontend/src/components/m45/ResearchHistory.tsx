@@ -13,6 +13,7 @@ import { DataTable, FilterSelect } from "../ui/kit";
 import { EmptyState } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { Segments, TrendChart } from "../ui/surface";
+import { SeasonMark, useSeasons } from "./Season";
 
 const nameOf = (s: HistorySeries) => `${humanize(s.metric)}${s.region ? `, ${s.region}` : ""}, per ${s.covers}, ${s.source_id}${s.practice ? " (practice)" : ""}`;
 const keyOf = (s: HistorySeries) => [s.source_id, s.metric, s.unit, s.kind, s.practice, s.covers, s.region].join("|");
@@ -47,6 +48,7 @@ export function ResearchHistory({ mode, brand }: { mode: ApiMode; brand: string 
   const load = useCallback(() => researchApi.history(brand), [brand]);
   const res = useSandbox<History>(mode, load);
   const [chosen, setChosen] = useState("");
+  const seasons = useSeasons(mode, brand, (res.state.data?.signals ?? []).map((x) => x.topic));
   return (
     <section className="card card-pad stack" data-testid="research-history" aria-label="Approved figures and signals">
       <h2 style={{ margin: 0 }}>Approved figures and signals</h2>
@@ -75,7 +77,7 @@ export function ResearchHistory({ mode, brand }: { mode: ApiMode; brand: string 
                   none={null}
                   testId="history-signal"
                   columns={[
-                    { id: "t", head: "Subject", cell: (x) => x.topic, wide: true },
+                    { id: "t", head: "Subject", cell: (x) => <>{x.topic} <SeasonMark seasons={seasons} subject={x.topic} /></>, wide: true },
                     { id: "s", head: "Seen by", cell: (x) => <>{x.source_id} {x.practice ? <ToneBadge tone="idle">Practice</ToneBadge> : null}</> },
                     { id: "o", head: "Seen on", cell: (x) => formatUtc(x.observed_at) },
                     { id: "f", head: "Counts", cell: (x) => (x.in_force ? <ToneBadge tone="ok">{`until ${formatUtc(x.expires_at)}`}</ToneBadge> : <ToneBadge tone="idle">no longer, it ran out</ToneBadge>) },

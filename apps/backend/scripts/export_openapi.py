@@ -25,11 +25,12 @@ def render() -> str:
     os.environ.setdefault("BN_PROTO_APP_PASSWORD", "export-only-placeholder-not-a-secret")
     os.environ.setdefault("BN_PROTO_DEV_TOKENS", "{}")
     from brain_nexus.app import create_app  # noqa: E402
+    from brain_nexus.core.release_manifest import RELEASE  # noqa: E402
 
     schema = create_app().openapi()
     schema["info"] = {
         "title": "BRAIN NEXUS sandbox prototype API",
-        "version": "0.0.0-sandbox",
+        "version": RELEASE,
         "description": (
             "PROTOTYPE /sandbox/v1 contract (docs/sandbox/SANDBOX_API_SURFACE.md). "
             "Not T04 and not the frozen /v501 baseline. Synthetic data and mock providers only."

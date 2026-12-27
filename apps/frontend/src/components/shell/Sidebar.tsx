@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
-import { OUTSIDE_PAGES, PROTOTYPE_VERSION, RELEASE_REF, menuFor } from "../../lib/nav";
+import { OUTSIDE_PAGES, RELEASE_REF, menuFor } from "../../lib/nav";
 import { areaAt, areasFor, viewKind, viewOf, type Area } from "../../lib/areas";
 import { findPortalNav, portalKind, portalNav } from "../../lib/portal";
 import { formatUtc } from "../../lib/format";
@@ -62,7 +62,7 @@ function Areas({ areas, active }: { areas: Area[]; active: { area: Area; href: s
 /** The build the server runs, as the server says; a version is never made up. */
 function Build() {
   const { mode, context } = useShellStatus();
-  if (mode === "offline-demo") return <strong className="mono">{PROTOTYPE_VERSION}</strong>;
+  if (mode === "offline-demo") return <strong className="mono">{RELEASE_REF}</strong>;
   const b = context.data?.build;
   if (!b?.commit) return <strong data-testid="build" data-source={b?.source ?? "unknown"}>{context.status === "loading" ? "…" : "not reported"}</strong>;
   return (
@@ -75,13 +75,13 @@ function Build() {
 
 export function Sidebar() {
   const pathname = usePathname() ?? "/";
-  const { mode, dev, health, portal, menuOpen, setMenuOpen } = useShellStatus();
+  const { mode, dev, health, shown, menuOpen, setMenuOpen } = useShellStatus();
   // Mission 41 lane A: the portal's navigation (Super Admin or Client); unknown portal = the full console. UX only.
-  const kind = portalKind(portal.status === "ok" ? portal.data : null);
+  const kind = portalKind(shown.portal);
   const all = menuFor(portalNav(kind), dev);
   // Mission 45: pages about one subject are one entry with tabs above the page. The menu waits until it is known whose it is.
-  const waiting = mode === "connected-sandbox" && (portal.status === "loading" || portal.status === "idle");
-  const view = viewOf(portal.status === "ok" ? portal.data : null);
+  const waiting = shown.waiting;
+  const view = viewOf(shown.portal);
   const areas = view ? areasFor(view, all) : [];
   const active = findPortalNav(kind, pathname)?.entry.href;
   const conn = summarizeHealth(mode, health);

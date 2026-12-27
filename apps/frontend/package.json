@@ -1,6 +1,6 @@
 {
   "name": "brain-nexus-frontend-prototype",
-  "version": "0.0.0-prototype",
+  "version": "5.0.2-RC4",
   "private": true,
   "description": "PROTOTYPE — not the official baseline; not evidence for any task/gate.",
   "scripts": {

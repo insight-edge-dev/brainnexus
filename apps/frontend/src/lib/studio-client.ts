@@ -68,6 +68,7 @@ export const studioApi = {
   importLists: () => sandboxPost<StudioCatalogueState>("studio/catalogue/import", {}, intentKey("studio-import")),
   setSwitch: (on: boolean, reason: string) => sandboxPut<StudioSwitch>("studio/catalogue/switch", { on, reason }),
   sync: (body: StudioSync) => sandboxPost<StudioCatalogueState>("studio/catalogue/sync", body, intentKey("studio-sync")),
+  readCredits: () => sandboxPost<StudioCatalogueState>("studio/catalogue/credits", {}, intentKey("studio-credits")),
   libraryVoices: (p: Record<string, string | number | null>) => sandboxGet<StudioLibraryVoices>(`studio/library-voices${qs(p)}`),
   addLibraryVoice: (id: string, name: string, confirm: string) => sandboxPost<StudioLibraryAdded>(`studio/library-voices/${seg(id)}/add`, { name, confirm }, intentKey("studio-voice-add")),
   /** Development testing: a platform administrator names the client, a client's team asks about itself. */
