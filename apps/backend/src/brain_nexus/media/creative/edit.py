@@ -189,12 +189,12 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
             chart = _diagram(brief, direction.of(t.unit.unit_id), t.shot, spec, fr)
     if not has_picture(brief, media, t.unit):
         spec.image = None
+    asks = last and t.shot.head.rstrip(".") == D.short_line(brief.messaging.cta).rstrip(".")
     if direction is not None and t.shot.kind in DRAWN and _only_drawn(brief, media):
         from brain_nexus.media.creative import objects as OB
         from brain_nexus.media.creative import stills as ST
 
         things = OB.for_piece([(x.headline, x.body) for x in brief.units], brief.topic, ST.kin(direction.category_key))
-        asks = last and t.shot.head.rstrip(".") == D.short_line(brief.messaging.cta).rstrip(".")
         spec.thing = OB.closing(t.shot.head) if asks else things[t.unit.index]
         again = not asks and ord(t.shot.key[:1] or "a") % 2 == 0  # "b", "d": the second look at a scene
         if again and (other := OB.second(t.shot.head, spec.thing, [*things, ""][t.unit.index + 1])):
@@ -208,9 +208,9 @@ DRAWN = ("type", "myth", "fact", "item", "list", "diagram")  # pages that carry 
 
 
 def _only_drawn(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> bool:
-    """A piece without any photograph, clip or presenter: its pages show drawn objects. Next to a photograph a drawing
-    would be a second style in one piece."""
-    return not media.clips and not media.of("presenter") and not any(has_picture(brief, media, u) for u in brief.units)
+    """A piece whose places are all drawn: its pages show drawn objects. Next to a photographed place a drawing would be
+    a second style in one piece; a presenter's own pages (``D.FACE``) never carry one."""
+    return not media.clips and not any(has_picture(brief, media, u) for u in brief.units)
 
 
 def _environment(brief: StructuredCreativeBrief, direction: Any, index: int, calm: bool = False, sense: str = "") -> Any:
@@ -635,7 +635,8 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             times = step_times(t, n, fps)
             opens = sc is sb.scenes[0] and k == 0  # the first frame is the piece's still in a feed: its line stands there
             words = _words_in(pr, ["words", *(f"w_{j + 1}" for j in range(n))], [-1.0] * (n + 1) if opens else [0.03, *times], d)
-            drift = MO.PictureMotion(d / "plate.png", 0, 0, *fr, None, MO.KINDS[(unit.index + k) % 5]) if spec.environ is not None else None
+            drift = None if spec.environ is None else MO.around_object(d / "plate.png", *fr, unit.index + k) if spec.thing else MO.PictureMotion(
+                d / "plate.png", 0, 0, *fr, None, MO.KINDS[(unit.index + k) % 5])
             curtain = None
             if t.first == 0 and seen_at is not None and (cover := res.get(f"{unit.unit_id}_curtain")) is not None:
                 (_x, _y, bw, bh) = seen_at[1]
