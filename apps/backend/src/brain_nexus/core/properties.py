@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -34,7 +35,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, require_client_admin, row, target_tenant
 from brain_nexus.core.places import FORMATS
 from brain_nexus.core.property_gate import FUNCTIONS, WORDS, _place
-from brain_nexus.core.separation import is_same_person
+from brain_nexus.core.separation import is_same_person, own_accounts, verdict
 from brain_nexus.core.work_people import WORK_ROLES, people
 from brain_nexus.infra.db import Database
 
@@ -172,10 +173,19 @@ class PropertyStore:
         out["people"] = [dict(x) for x in conn.execute(text(
             "SELECT actor_id, display_name AS name FROM client_team_members WHERE tenant_id=:t AND actor_id = ANY(:a)"
             " AND display_name IS NOT NULL ORDER BY actor_id"), {"t": tid, "a": sorted(said - {None})}).mappings()]
-        out["may"] = {"confirm_switches": admin and asked is not None and asked["asked_by"] != p.actor_id,
+        mine = own_accounts(conn, tid, p, {  # one question for the page; the decisions below ask the same functions
+            (asked or {}).get("asked_by"), r["requested_by"],
+            *(d["proposed_by"] for d in out["destinations"] if d["state"] == "proposed"),
+            *(x[k] for x in out["routes"] if x["evidence_state"] == "declared" for k in ("evidence_by", "created_by"))})
+        for d in out["destinations"]:
+            d.update(verdict("NOT_OPEN" if r["status"] == "archived" else self._why_not_address(p, d, mine)))
+        for x in out["routes"]:
+            x.update(verdict(self._why_not_proof(admin, x, mine)))
+        out.update(verdict(self._why_not_activate(admin, r, mine)))
+        out["may"] = {"confirm_switches": admin and asked is not None and asked["asked_by"] not in mine,
                       "edit": admin and r["status"] != "archived",
                       "request": admin and r["status"] in ("draft", "paused"),
-                      "activate": admin and r["status"] == "requested" and r["requested_by"] != p.actor_id,
+                      "activate": out["may_decide"],
                       "propose_destination": r["status"] != "archived" and self._proposes(p),
                       "decide_destination": r["status"] != "archived" and self._decides(p)}
         return out
@@ -205,6 +215,23 @@ class PropertyStore:
     def _decides(p: Principal) -> bool:
         return is_platform_admin(p) or (p.human and not is_client(p) and bool({"tenant_admin", "sandbox_approver"} & p.roles)
                                         and p.scope.property_id is None)
+
+    # ---- why this person may not give the second person's yes (None: may) ---- the page and the decision ask the same -----
+    @staticmethod
+    def _why_not_activate(admin: bool, r: Any, mine: Collection[str]) -> str | None:
+        return ("NOT_OPEN" if r["status"] != "requested" else "ROLE" if not admin else
+                "OWN_WORK" if r["requested_by"] in mine else None)
+
+    @classmethod
+    def _why_not_address(cls, p: Principal, d: Any, mine: Collection[str]) -> str | None:
+        return ("NOT_OPEN" if d["state"] != "proposed" else "ROLE" if not cls._decides(p) else
+                "OWN_WORK" if d["proposed_by"] in mine else None)
+
+    @staticmethod
+    def _why_not_proof(admin: bool, x: Any, mine: Collection[str]) -> str | None:
+        return ("NOT_OPEN" if x["evidence_state"] != "declared" else "ROLE" if not admin else
+                "OWN_WORK" if x["evidence_by"] in mine or x["created_by"] in mine else
+                "NOT_CONNECTED" if not x["account_connected"] else None)
 
     # ---- the client and the audit ------------------------------------------------------------------------------------
     @staticmethod
@@ -454,9 +481,10 @@ class PropertyStore:
                 if d["state"] not in ("proposed", "approved"):
                     raise ClientError(409, "ALREADY_DECIDED", "this address is no longer on the list")
             else:
-                if d["state"] != "proposed":
+                why = self._why_not_address(p, d, own_accounts(conn, tid, p, [d["proposed_by"]]))
+                if why == "NOT_OPEN":
                     raise ClientError(409, "ALREADY_DECIDED", "this address was already decided")
-                if is_same_person(conn, tid, p, d["proposed_by"]):
+                if why is not None:
                     raise ClientError(403, "SELF_APPROVAL", "another person than the one who proposed it decides")
                 if what == "approve":
                     self._client_open(conn, tid, r["brand_id"])
@@ -554,9 +582,11 @@ class PropertyStore:
                     raise ClientError(422, "VALIDATION_FAILED", "say where the permission can be found")
                 new = {"st": "declared", "ref": body["reference"], "m": "off"}
             elif step == "verify":
-                if cur["evidence_state"] != "declared":
+                why = self._why_not_proof(True, {**cur, "account_connected": True},  # the account itself is read right after
+                                          own_accounts(conn, tid, p, [cur["evidence_by"], cur["created_by"]]))
+                if why == "NOT_OPEN":
                     raise ClientError(409, "NOT_DECLARED", "first somebody says where the permission can be found")
-                if is_same_person(conn, tid, p, cur["evidence_by"], cur["created_by"]):
+                if why is not None:
                     raise ClientError(403, "SELF_APPROVAL", "another person confirms the permission")
                 if not self._account(conn, tid, r, cur["platform"], cur["account_id"])["connected"]:
                     raise ClientError(409, "ACCOUNT_NOT_CONNECTED", "this account is not connected")
@@ -680,7 +710,7 @@ class PropertyStore:
                                   {"status": r["status"]})
             if step in ("request", "activate"):
                 self._client_open(conn, tid, r["brand_id"])
-                if step == "activate" and is_same_person(conn, tid, p, r["requested_by"]):
+                if step == "activate" and self._why_not_activate(True, r, own_accounts(conn, tid, p, [r["requested_by"]])):
                     raise ClientError(403, "SELF_APPROVAL", "another administrator than the one who asked activates")
                 missing = [c for c in self._checks(conn, tid, r) if not c["ok"]]
                 if missing:
@@ -728,14 +758,17 @@ class PropertyStore:
             limit = conn.execute(text("SELECT max_brands FROM client_entitlements WHERE tenant_id=:t"), {"t": tid}).scalar()
             forms = {r[0]: r[1].removeprefix("onboarding:") for r in conn.execute(text(
                 "SELECT property_id, source_ref FROM properties WHERE tenant_id=:t AND source_ref LIKE 'onboarding:%'"), {"t": tid})}
+            admin = self._is_admin(p, tid)
+            mine = own_accounts(conn, tid, p, [i["requested_by"] for i in items if i["status"] == "requested"] if admin else [])
             out = []
             for i in items:
                 missing = [] if i["status"] == "archived" else [
                     c["key"] for c in self._checks(conn, tid, self._row(conn, p, tid, i["property_id"])) if not c["ok"]]
                 out.append({**{k: i[k] for k in ("property_id", "brand_id", "brand_name", "name", "kind", "status", "version",
-                                                 "requested_by")}, "missing": missing, "from_form": forms.get(i["property_id"])})
+                                                 "requested_by")}, "missing": missing, "from_form": forms.get(i["property_id"]),
+                            **verdict(self._why_not_activate(admin, i, mine))})
         return {"tenant_id": tid, "client_name": t["name"], "client_status": t["status"], "brands": brands, "max_brands": limit,
-                "properties": out, "may_edit": self._is_admin(p, tid)}
+                "properties": out, "may_edit": admin}
 
 
 __all__ = ["ACTIONS", "FORMATS", "PropertyStore", "STARTS_AS", "event", "insert", "launch_ref"]

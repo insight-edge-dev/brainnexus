@@ -996,6 +996,8 @@ export interface B6FStepSummary {
   "capability_id": string;
   /** what the server read from the records and found good (W31 and W32 from_records) */
   "checks"?: string[];
+  /** W33 from_records: every engine that was compared, and why it is not put forward */
+  "compared"?: string[];
   "findings"?: string[];
   "holds"?: string[];
   "status": string;
@@ -5767,6 +5769,8 @@ export interface DestinationOut {
   "decided_by": string | null;
   "destination_id": string;
   "label": string;
+  /** may this signed-in person approve (confirm, activate) this record now */
+  "may_decide"?: boolean;
   "note": string | null;
   "proposed_at": string;
   "proposed_by": string;
@@ -5774,6 +5778,8 @@ export interface DestinationOut {
   "state": "proposed" | "approved" | "refused" | "withdrawn";
   "url": string;
   "version": number;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
 }
 
 export interface DigestChangeIn {
@@ -6057,6 +6063,8 @@ export interface EngineChange {
   /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
   "setting": "narration" | "speech_model" | "pictures" | "broll";
+  /** only for the change that is in force */
+  "since"?: SinceChange | null;
   "taken_back"?: TakenBack | null;
   "to_value": string;
   "why": string;
@@ -6066,6 +6074,12 @@ export interface EngineCheck {
   "check": "engine" | "right" | "account" | "price" | "money" | "words";
   "detail": string;
   "ok": boolean;
+}
+
+export interface EngineComparison {
+  "comparison_id": string;
+  "state": "ready" | "not_open" | "fewer_approved" | "not_cheaper" | "not_measured" | "not_enough_runs" | "nothing_to_compare" | "tried_and_worse" | "worse_since_the_change";
+  "text": string;
 }
 
 export interface EngineLine {
@@ -6105,8 +6119,11 @@ export interface EngineOption {
   /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
   "setting": "narration" | "speech_model" | "pictures" | "broll";
-  "state": "ready" | "not_open" | "fewer_approved";
+  "state": "ready" | "not_open" | "fewer_approved" | "tried_and_worse";
   "to_value": string;
+  "usual_after_ms": number | null;
+  /** the usual time from the order to the file */
+  "usual_before_ms": number | null;
 }
 
 export interface EngineReport {
@@ -8711,12 +8728,16 @@ export interface LaunchProperty {
   "brand_name": string | null;
   "from_form"?: string | null;
   "kind": "branded" | "generic" | "adjacent";
+  /** may this signed-in person approve (confirm, activate) this record now */
+  "may_decide"?: boolean;
   "missing": string[];
   "name": string;
   "property_id": string;
   "requested_by": string | null;
   "status": "draft" | "requested" | "active" | "paused" | "archived";
   "version": number;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
 }
 
 export interface LaunchReadinessRunCreate {
@@ -8913,6 +8934,8 @@ export interface LearningProposalOut {
   "hold"?: Record<string, unknown> | null;
   "kind": string;
   "lineage"?: (Record<string, unknown>)[];
+  /** may this signed-in person approve (confirm, activate) this record now */
+  "may_decide"?: boolean;
   "node_id"?: string | null;
   "origin"?: "human" | "memory" | "self_heal";
   "payload": Record<string, unknown>;
@@ -8938,6 +8961,8 @@ export interface LearningProposalOut {
   "target_key": string;
   "tenant_id": string;
   "version": number;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
 }
 
 export interface LearningTransitionIn {
@@ -10787,6 +10812,7 @@ export interface MonitoringRunCreate {
   "actions"?: CockpitActionIn[];
   "brand_id"?: string | null;
   "candidates"?: OptimizationCandidate[];
+  "compared"?: EngineComparison[];
   "decision_actions"?: string[];
   /** Mission 45: the server reads everything below from the stored records of the brand; send none of it then */
   "from_records"?: boolean;
@@ -14833,6 +14859,8 @@ export interface PropertyOut {
   "kind": "branded" | "generic" | "adjacent";
   "languages": string[];
   "may": PropertyMay;
+  /** may this signed-in person approve (confirm, activate) this record now */
+  "may_decide"?: boolean;
   "name": string;
   /** the people this answer mentions; somebody outside the team is missing */
   "people"?: NamedPerson[];
@@ -14851,6 +14879,8 @@ export interface PropertyOut {
   "updated_at": string;
   "updated_by": string | null;
   "version": number;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
 }
 
 export interface PropertyPatch {
@@ -14886,12 +14916,16 @@ export interface PropertyRoute {
   "evidence_ref": string | null;
   "evidence_state": "none" | "declared" | "verified";
   "format": string;
+  /** may this signed-in person approve (confirm, activate) this record now */
+  "may_decide"?: boolean;
   "mode": "off" | "manual" | "automatic";
   "platform": string;
   "route_id": string;
   "updated_at": string;
   "updated_by": string;
   "version": number;
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
 }
 
 export interface PropertyRouteIn {
@@ -18514,6 +18548,14 @@ export interface SignupState {
   "state": "waiting" | "approved" | "refused";
 }
 
+export interface SinceChange {
+  "approved_before_pct": number | null;
+  "approved_pct": number | null;
+  "reviewed": number;
+  "reviewed_before": number;
+  "state": "not_enough_runs" | "as_good" | "fewer_approved";
+}
+
 export interface SlideLayout {
   "background": string;
   "elements": LayoutElement[];
@@ -19827,6 +19869,8 @@ export interface StudioRight {
   "in_force": boolean;
   "kind": "avatar" | "voice";
   "languages": string[];
+  /** may this signed-in person approve (confirm, activate) this record now */
+  "may_decide"?: boolean;
   "person_id": string;
   "provider_id": string;
   "requested_by": string;
@@ -19835,6 +19879,8 @@ export interface StudioRight {
   "subject": string;
   "uses": string[];
   "voice_ids": string[];
+  /** why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY) */
+  "why_not"?: "NOT_OPEN" | "ROLE" | "OWN_WORK" | "STARTED_REPAIR" | "NOT_CONNECTED" | "NOT_READY" | null;
 }
 
 export interface StudioRightCreate {
