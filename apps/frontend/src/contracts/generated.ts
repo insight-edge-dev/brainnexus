@@ -15916,6 +15916,58 @@ export interface RivalStudy {
   "steps": RivalStep[];
 }
 
+export interface RoleChange {
+  "asked_at": string;
+  "asked_by": string;
+  "asked_by_me": boolean;
+  "change_id": string;
+  "confirmed_at": string | null;
+  "confirmed_because": string | null;
+  "confirmed_by": string | null;
+  "ended_at": string | null;
+  "ended_because": string | null;
+  "ended_by": string | null;
+  "reason": string;
+  "role": string;
+  "role_id": string;
+  "state": "held" | "ready" | "retired" | "taken_back" | "put_back";
+  /** what depends on the role now; empty is required for the confirmation */
+  "still_needed": StillNeeded[];
+  /** the role that takes the work; null: the role is retired without one */
+  "successor": string | null;
+  "successor_id": string | null;
+}
+
+export interface RoleChangeBoard {
+  "changes": RoleChange[];
+  /** the role the question was about, before anybody asks for a change */
+  "look": RoleLook | null;
+  "roles": RoleOfPlatform[];
+}
+
+export interface RoleChangeEndIn {
+  "event": "confirmed" | "taken_back" | "put_back";
+  "note": string;
+}
+
+export interface RoleChangeIn {
+  "reason": string;
+  "role_id": string;
+  "successor_id"?: string | null;
+}
+
+export interface RoleLook {
+  "role_id": string;
+  "still_needed": StillNeeded[];
+  "successor_id": string | null;
+}
+
+export interface RoleOfPlatform {
+  "name": string;
+  "retired": boolean;
+  "role_id": string;
+}
+
 export interface RoleProposalCreate {
   "acceptance": string[];
   "authority_level"?: "L1" | "L2" | "L3" | "L4";
@@ -17480,6 +17532,16 @@ export interface StepValue {
 export interface StepWord {
   "key": string;
   "label": string;
+}
+
+export interface StillNeeded {
+  "count": number;
+  "kind": "steps" | "abilities" | "duties" | "waited_for" | "in_charge" | "misfit" | "took_over" | "runs" | "trials";
+  /** release: only a new version of the program moves it; here: people do it in the application */
+  "moved_by": "release" | "here";
+  "text": string;
+  /** steps, abilities or roles by name; for runs and trials the clients */
+  "which": string[];
 }
 
 export interface StopAffected {

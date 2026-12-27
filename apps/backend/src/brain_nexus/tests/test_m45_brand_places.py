@@ -18,9 +18,10 @@ from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, T2
 from brain_nexus.workflows.automation import places as PL
 
-BA, BC, BB = "brand-m45c-a", "brand-m45c-c", "brand-m45c-b"
+BA, BC, BB, BD = "brand-m45c-a", "brand-m45c-c", "brand-m45c-b", "brand-m45c-d"
 SPECS = {
     "author": {"actor_id": "m45c-author", "roles": ["publisher", "brand_editor", "sandbox_approver"], "tenant_id": T1, "brand_id": BA},
+    "busy": {"actor_id": "m45c-busy", "roles": ["publisher", "brand_editor"], "tenant_id": T1, "brand_id": BD},
     "approver": {"actor_id": "m45c-approver", "roles": ["sandbox_approver"], "tenant_id": T1},
     "admin": {"actor_id": "m45c-admin", "roles": ["tenant_admin"], "tenant_id": T1},
     "viewer": {"actor_id": "m45c-viewer", "roles": ["client_viewer"], "tenant_id": T1, "brand_id": BA},
@@ -42,7 +43,7 @@ def c(db, settings, admin_engine, tmp_path_factory):
     mp.setenv("BN_PROVIDER_CONFIG", str(tmp_path_factory.mktemp("m45c-cfg") / "absent.json"))
     mp.setenv("BN_AUTOMATION_TEMPORAL_SYNC", "0")
     mp.setattr(brand_places_router, "memory_used", lambda: 40.0)
-    for t, b in ((T1, BA), (T1, BC), (T2, BB)):
+    for t, b in ((T1, BA), (T1, BC), (T1, BD), (T2, BB)):
         inprocess.seed_brand(settings, db, tenant_id=t, brand_id=b, property_id=f"prop-{b}")
     with admin_engine.begin() as conn:
         conn.execute(text("INSERT INTO client_entitlements (tenant_id, max_concurrent_runs, updated_by) VALUES (:t, 4, 'm45c')"
@@ -144,6 +145,62 @@ def test_a_quiet_brand_gets_fewer_places_after_a_second_person_agreed_and_the_qu
         with admin_engine.begin() as conn:
             conn.execute(text("UPDATE automation_runs SET status='cancelled', finished_at=now() WHERE run_id = ANY(:r)"),
                          {"r": [*going, *other]})
+
+
+def test_a_long_overload_raises_the_number_step_by_step_and_it_goes_back_afterwards(c, db, admin_engine):
+    """TR07-02: not a short rush, but a whole day in which more arrives than one place can make."""
+    def later(sql, **kw):  # time goes on: the same records, seen some days later
+        with admin_engine.begin() as conn:
+            conn.execute(text("SET LOCAL session_replication_role = replica"))
+            conn.execute(text(sql), {"b": BD, **kw})
+
+    def agreed(r):
+        ok(decide(c, r["approval_id"], sha=hash_of(db, r["approval_id"])))
+        return places(c, "busy", BD)["in_force"]
+
+    ask = {"who": "busy", "brand": BD, "provider_pieces_per_hour": 100}
+    with db.scoped(T1, BD) as conn:
+        conn.execute(text("INSERT INTO brand_places (tenant_id, brand_id, places, places_before, execution_id, approval_id, decided_by)"
+                          " VALUES (:t, :b, 1, 4, gen_random_uuid(), gen_random_uuid(), 'm45c')"), {"t": T1, "b": BD})
+    later("UPDATE brand_places SET since = since - interval '3 days' WHERE brand_id=:b")
+    # every two hours six new pieces, and one place makes four of them
+    made = [("succeeded", 120 * i - 2, 120 * i - 10 - 25 * k, 120 * i - 33 - 25 * k) for i in range(1, 13) for k in range(4)]
+    waiting = [("queued", 120 * i - 2, None, None) for i in range(1, 13) for _ in range(2)]
+    runs(admin_engine, BD, made + waiting)
+    v = places(c, "busy", BD)
+    assert v["in_force"] == 1 and v["waiting"] == 24 and v["windows"][-1]["backlog_end"] == 24 > v["windows"][0]["backlog_end"]
+
+    unknown = ok(review(c, "busy", BD), 202)
+    assert unknown["approval_id"] is None and places(c, "busy", BD)["in_force"] == 1  # what the accounts allow is not known: no rise
+    r = ok(review(c, **ask), 202)
+    assert (r["action"], r["current_workers"], r["recommended_workers"]) == ("scale_up", 1, 2) and r["approval_id"], r  # at most twice as many
+    assert places(c, "busy", BD)["in_force"] == 1 and agreed(r) == 2
+
+    soon = ok(review(c, **ask), 202)
+    assert soon["approval_id"] is None and any("cool-down" in x for x in soon["holds"]), soon  # not two steps at once
+    later("UPDATE brand_places SET since = since - interval '2 hours' WHERE brand_id=:b AND ended_at IS NULL")
+    r = ok(review(c, **ask), 202)
+    assert (r["action"], r["current_workers"], r["recommended_workers"]) == ("scale_up", 2, 4) and agreed(r) == 4, r
+    later("UPDATE brand_places SET since = since - interval '2 hours' WHERE brand_id=:b AND ended_at IS NULL")
+    full = ok(review(c, **ask), 202)
+    assert full["action"] == "backpressure" and full["approval_id"] is None, full  # never above the limit of the client
+    assert places(c, "busy", BD)["in_force"] == places(c, "busy", BD)["client_limit"] == 4
+
+    # days later: the overload is over, one short piece in two hours, one still running
+    later("UPDATE automation_runs SET status = CASE WHEN status='queued' THEN 'cancelled' ELSE status END, created_at = created_at -"
+          " interval '3 days', started_at = started_at - interval '3 days', finished_at = coalesce(finished_at, created_at) - interval '3 days'"
+          " WHERE brand_id=:b")
+    runs(admin_engine, BD, [("succeeded", 120 * i + 5, 120 * i + 4, 120 * i - 5) for i in range(1, 12)])
+    r = ok(review(c, **ask), 202)
+    assert (r["action"], r["current_workers"], r["recommended_workers"]) == ("scale_down", 4, 2), r
+    going = runs(admin_engine, BD, [("running", 5, 4, None)])
+    try:
+        assert agreed(r) == 2
+        with admin_engine.connect() as conn:  # fewer places stop no piece that is being made
+            assert conn.execute(text("SELECT status FROM automation_runs WHERE run_id=:r"), {"r": going[0]}).scalar_one() == "running"
+        assert [(h["places_before"], h["places"]) for h in reversed(places(c, "busy", BD)["earlier"])] == [(4, 1), (1, 2), (2, 4)]
+    finally:
+        later("UPDATE automation_runs SET status='cancelled', finished_at=now() WHERE brand_id=:b AND status='running'")
 
 
 def test_an_approval_for_a_state_that_has_changed_applies_nothing(c, db, settings, admin_engine):
