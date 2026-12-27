@@ -1,6 +1,8 @@
 """W30 NEXUS credit ledger and pricing engine: context facts, step inputs, finalizer, approval hook.
 
-SYNTHETIC TEST CREDITS ONLY. Context (prepare), read in the requester's tenant/brand scope (forced RLS):
+A client with credits of its own (Mission 45): the context holds ``credit_client`` (its wallet, the approved price, its open holds), the run
+writes that wallet (``credit_client.write``) and a second person decides about what a person said (``credit_client.decided``). Everything
+below is about the other case: TEST CREDITS. Context (prepare), read in the requester's tenant/brand scope (forced RLS):
 
 * ``credit_request``: the request (price changes, synthetic operations; the note sanitized, untrusted data).
 * ``credit_wallet`` / ``credit_reservations``: the brand's synthetic wallet balance row and reservations.
@@ -24,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import credit_client as cc
 from brain_nexus.agents.central_brain import credit_ledger as cl
 from brain_nexus.agents.central_brain.contracts import (
     ContextItem,
@@ -98,6 +101,13 @@ def book_fact(b: dict[str, Any]) -> dict[str, Any]:
 
 def credit_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[ContextItem, ...]:
     tenant, brand = p.scope.tenant_id, req.brand_id
+    assert req.credit_ledger is not None and brand is not None
+    snap = cc.snapshot(brain.db, tenant, brand, [k for o in req.credit_ledger.operations for k in (o.op_key, o.reservation_op_key) if k])
+    if snap is not None:
+        return (_item("credit_request", request_fact(req), "request:credit_ledger (note is data)", Trust.UNTRUSTED),
+                _item("as_of", {"utc": _now()}, "system:clock"),
+                _item("credit_reconciliation", snap.pop("reconciliation"), "db:credit_ledger_entries vs credit_wallets of the client (report only)"),
+                _item("credit_client", snap, "db:credit_wallets, credit_reservations of the client; approved credit price; records of its work"))
     with brain.db.scoped(tenant, brand) as conn:
         w = cl.get_wallet(conn, tenant, brand)
         res = cl.reservations(conn, tenant, brand)
@@ -123,22 +133,23 @@ def w30_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
     res = [{k: r[k] for k in ("idempotency_key", "amount_microcredits", "state")}
            for r in _val(ctx, "credit_reservations", []) or []]
     ops = list(req.get("operations") or [])
+    client = _val(ctx, "credit_client")
     idx = step.workflow_step_index
     if idx == 1:
         book = [{k: b[k] for k in ("entry_id", "unit_key", "version", "rate_status", "rate_microcredits",
                                    "supplier_cost_microcredits", "effective_from", "approval_decision", "synthetic")}
                 for b in _val(ctx, "credit_price_book", []) or []]
         return {"scope": scope, "as_of": _val(ctx, "as_of", {}).get("utc", ""), "trigger": req.get("trigger", ""),
-                "price_changes": list(req.get("price_changes") or []), "book": book}
+                "price_changes": list(req.get("price_changes") or []), "book": book, "client": client}
     if idx == 2:
         w = _val(ctx, "credit_wallet")
         return {"scope": scope, "wallet": {k: w[k] for k in (*cl.BALANCE_COLS, "synthetic")} if w else None,
-                "reservations": res, "operations": ops,
+                "reservations": res, "operations": ops, "client": client,
                 "price_book_sha256": (by_index.get(1) or {}).get("price_book_sha256", "")}
     if idx == 3:
         w2 = by_index.get(2) or {}
         return {"scope": scope, "reservations": res, "planned": list(w2.get("planned") or []), "operations": ops,
-                "projected": dict(w2.get("projected") or {}), "wallet_sha256": w2.get("wallet_sha256", "")}
+                "projected": dict(w2.get("projected") or {}), "client": client, "wallet_sha256": w2.get("wallet_sha256", "")}
     if idx == 4:
         proposers = tuple(s.role_id for s in plan.steps if s.workflow_step_index in (1, 2, 3))
         return {"scope": scope, "reviewer_role": step.role_id, "proposer_roles": proposers,
@@ -198,6 +209,7 @@ def finalize_w30(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
     if not chain_ok(by_index):
         return _fail("final validation failed: price book/wallet/settlement/review hash chain mismatch")
     pb, w, s, rv = by_index[1], by_index[2], by_index[3], by_index[4]
+    client = pb.get("in_force") is not None
     stale = [e for p in pb["proposed"] for e in cl.prospective_errors(p, now or _now())]
     if stale:
         return _fail("price change is no longer prospective (resubmit with a later effective_from): "
@@ -214,6 +226,17 @@ def finalize_w30(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
              f"Reconciliation before this run: {rv['reconciliation_state']} (reported, never auto-fixed).",
              "Approve to accept the proposed synthetic price versions (they price nothing before approval; a "
              "PENDING owner rate prices nothing at all); reject to discard them. Nothing was billed or collected."]
+    applied: list[dict[str, Any]] = []
+    if client:  # the wallet first: every part of it is safe to repeat, and the approval below names what was written
+        applied = cc.write(brain.db, tenant, brand, row["actor_id"], eid, w, s)
+        waits = [x["text"] for x in applied if x["decision"] == "WAITS_FOR_A_PERSON"]
+        lines = [f"Credits of the client, brand {brand}. Nothing was billed, collected or bought, and no price was changed.",
+                 f"Approved price: {'version ' + str(pb['in_force']['version']) if pb['in_force']['version'] else 'none'}.",
+                 "Written: " + ("; ".join(x["text"] for x in applied if x["applied"]) or "nothing") + ".",
+                 "Not written: " + ("; ".join([x["text"] for x in applied if not x["applied"] and x["text"] not in waits] + list(s["held"])) or "nothing") + ".",
+                 f"The entries of the wallet and its balance: {rv['reconciliation_state']} before this run.",
+                 "To decide: " + ("; ".join(waits) + ". Approve: this is used or comes back as written. Reject: it is not, and what this run held comes back."
+                                  if waits else "whether this record is right. Reject: what this run held comes back.")]
     payload = "\n".join(lines)
     psha = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     approval_id = uuid.uuid5(uuid.NAMESPACE_URL, f"bn-central-brain:approval:{eid}:{psha}")
@@ -225,7 +248,8 @@ def finalize_w30(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
             " VALUES (:a, :t, :b, :p, :s, :h, :au, :r, :l, 'PENDING', 'SYNTHETIC', true)"
             " ON CONFLICT (approval_id) DO NOTHING"),
             {"a": approval_id, "t": tenant, "b": brand, "p": row["property_id"],
-             "s": f"brain:{eid}:Credit pricing review ({len(pb['proposed'])} price version(s))"[:500], "h": psha,
+             "s": f"brain:{eid}:" + ("Credits of the client: what was held and used" if client else
+                                     f"Credit pricing review ({len(pb['proposed'])} price version(s))"), "h": psha,
              "au": actor, "r": "standard", "l": "sandbox_review"})
         for p in pb["proposed"]:
             conn.execute(text(
@@ -238,9 +262,14 @@ def finalize_w30(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
                  "r": p["rate_microcredits"], "c": p["supplier_cost_microcredits"], "ef": p["effective_from"],
                  "sup": p["supersedes_entry_id"], "rb": p["rollback_to_entry_id"], "a": approval_id, "e": eid,
                  "by": actor})
-        applied = apply_operations(conn, tenant, brand, actor, eid, w, s)
-        rec_after = cl.reconciliation(conn, tenant, brand)
-    result = {"kind": "credit_ledger", "title": f"Credit pricing review {eid[:8]}", "payload": payload,
+        if not client:
+            applied = apply_operations(conn, tenant, brand, actor, eid, w, s)
+            rec_after = cl.reconciliation(conn, tenant, brand)
+    if client:
+        with brain.db.scoped(tenant) as conn:
+            rec_after = cl.reconciliation(conn, tenant, None)
+    result = {"kind": "credit_ledger", "title": f"{'Credits of the client' if client else 'Credit pricing review'} {eid[:8]}", "payload": payload,
+              "wallet_of": "client" if client else "test",
               "payload_sha256": psha, "price_book": pb, "wallet": w, "settlement": s, "review": rv,
               "ledger_results": applied, "reconciliation_after": rec_after,
               "approval_level": "sandbox_review", "approver_role": plan.approval.approver_role,
@@ -252,11 +281,13 @@ def finalize_w30(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
 
 
 # ---- approval hook ----------------------------------------------------------------------------------------
-def on_credit_decision(row: dict[str, Any], actor: str, decision: str) -> dict[str, Any]:
-    """Recorded on the execution. A GO lets the run's SYNTHETIC price versions price synthetic usage from their
+def on_credit_decision(row: dict[str, Any], actor: str, decision: str, db: Any = None) -> dict[str, Any]:
+    """Recorded on the execution. Credits of a client: the wallet is written now (``credit_client.decided``). Test credits: A GO lets the run's SYNTHETIC price versions price synthetic usage from their
     effective time (``credit_ledger.rate_at``); a PENDING owner rate still prices nothing; nothing is commercial."""
     res = row["result"]
     pb = res.get("price_book") or {}
+    if res.get("wallet_of") == "client":
+        return {"approved": decision == "GO", "approver_id": actor, "written": cc.decided(db, row, actor, decision == "GO"), "billed": False}
     return {"approved": decision == "GO", "approver_id": actor,
             "price_versions": [{"unit_key": p["unit_key"], "version": p["version"], "rate_status": p["rate_status"]}
                                for p in pb.get("proposed") or []],

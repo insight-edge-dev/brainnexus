@@ -33,6 +33,7 @@ import { accountsApi, clientsApi, type TeamMember } from "../../lib/multiclient-
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, ReasonDialog, useAction, type Action } from "../m37/common";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
+import { AssignPerson } from "./AssignPerson";
 import { Field, SaveRow, useErrors } from "./fields";
 
 interface StepProps {
@@ -46,6 +47,9 @@ interface StepProps {
   /** Under this name the browser keeps what was typed and not saved. */
   kept: string;
 }
+
+/** The name of somebody the record mentions; the id stays only for a person who is not in the team. */
+const who = (p: PropertyOut, id: string | null | undefined): string => (id ? (p.people?.find((x) => x.actor_id === id)?.name ?? id) : "somebody");
 
 export function PropertyBadge({ status }: { status: PropertyOut["status"] }) {
   const s = PROPERTY_STATUS[status];
@@ -76,6 +80,7 @@ export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, onC
   const goTo = (k: StepKey) => {
     setStep(k);
     a.reset();
+    got.refresh(); // what was open may be settled elsewhere on the page, for example somebody's access
   };
   const act: StepProps["act"] = (fn, done, then) =>
     void a
@@ -146,11 +151,11 @@ export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, onC
           {at === "identity" ? <Identity key={sign(p.name, p.kind, p.presence, p.risk_class, p.identity)} {...props} /> : null}
           {at === "places" ? <Places key={sign(p.languages, p.regions)} {...props} /> : null}
           {at === "destinations" ? <Destinations {...props} actorId={actorId} /> : null}
-          {at === "goals" ? <Goals key={sign(p.goals, p.rights)} {...props} /> : null}
+          {at === "goals" ? <Goals key={sign(p.goals, p.rights)} {...props} mode={mode} /> : null}
           {at === "people" ? <Approvers key={sign(p.approvers)} {...props} mode={mode} /> : null}
           {at === "accounts" ? <Accounts {...props} mode={mode} tenantParam={tenantParam} actorId={actorId} /> : null}
           {at === "functions" ? <Switches key={sign(p.switches, p.status, p.switch_request)} {...props} /> : null}
-          {at === "start" ? <Start {...props} d={d} goTo={goTo} actorId={actorId} /> : null}
+          {at === "start" ? <Start {...props} d={d} goTo={goTo} actorId={actorId} tenantParam={tenantParam} /> : null}
           <ActionStatus a={a} testId="property" />
         </div>
       </div>
@@ -286,7 +291,7 @@ function Destinations({ tid, p, a, act, actorId, kept }: StepProps & { actorId: 
                   <td>{PURPOSE[d.purpose]}</td>
                   <td>
                     <StatusBadge value={DEST_STATE[d.state][0]} label={DEST_STATE[d.state][1]} />
-                    <div className="cell-sub">{d.decided_by ? `by ${d.decided_by}` : `proposed by ${d.proposed_by}`}{d.note ? `: ${d.note}` : ""}</div>
+                    <div className="cell-sub">{d.decided_by ? `by ${who(p, d.decided_by)}` : `proposed by ${who(p, d.proposed_by)}`}{d.note ? `: ${d.note}` : ""}</div>
                   </td>
                   <td>
                     <div className="btn-row">
@@ -324,12 +329,16 @@ function Destinations({ tid, p, a, act, actorId, kept }: StepProps & { actorId: 
 }
 
 // ---- 4 goals and rights ------------------------------------------------------------------------------------------------
+const WORKS = ["tenant_admin", "brand_editor", "publisher", "sandbox_approver", "financial_reviewer"];
 const BASIS = { unknown: "Not said yet", owned: "All of it is the client's own", licensed: "It is licensed", mixed: "Partly own, partly licensed" } as const;
 
-function Goals({ p, a, save, can, kept }: StepProps) {
+function Goals({ tid, p, a, save, can, kept, mode }: StepProps & { mode: ApiMode }) {
   const id = useId();
+  const load = useCallback(() => clientsApi.team(tid), [tid]);
+  const team = useSandbox(mode, load);
+  const people = (team.state.data?.items ?? []).filter((m: TeamMember) => m.status === "active" && (!m.brand_id || m.brand_id === p.brand_id) && (m.roles ?? []).some((r) => WORKS.includes(r)));
   const [v, setV] = useKept(kept, {
-    goals: (p.goals.length ? p.goals : [{ metric: "", target: 0, unit: "", days: 90 }]).map((g) => ({ metric: g.metric, target: String(g.target || ""), unit: g.unit, days: String(g.days) })),
+    goals: (p.goals.length ? p.goals : [{ metric: "", target: 0, unit: "", days: 90 } as PropertyGoal]).map((g) => ({ metric: g.metric, target: String(g.target || ""), unit: g.unit, days: String(g.days), owner: g.owner ?? "", due: g.due_on ?? "" })),
     basis: (p.rights.basis ?? "unknown") as keyof typeof BASIS, holder: p.rights.holder ?? "", reference: p.rights.reference ?? "",
   });
   const goals = v.goals;
@@ -341,6 +350,8 @@ function Goals({ p, a, save, can, kept }: StepProps) {
     bad[`t${n}`] = number(g.target) === null ? "Write a number, 0 or more." : null;
     bad[`u${n}`] = g.unit.trim() ? null : "Write the unit, for example: posts.";
     bad[`d${n}`] = Number.isInteger(Number(g.days)) && Number(g.days) >= 7 && Number(g.days) <= 730 ? null : "A whole number from 7 to 730.";
+    bad[`o${n}`] = g.owner ? null : "Choose the person who answers for it.";
+    bad[`w${n}`] = g.due ? null : "Choose the day.";
   });
   const { shown, wrong, submit } = useErrors(bad);
   const setG = (i: number, k: keyof (typeof goals)[number], v: string) => setGoals(goals.map((g, j) => (j === i ? { ...g, [k]: v } : g)));
@@ -350,7 +361,7 @@ function Goals({ p, a, save, can, kept }: StepProps) {
       noValidate
       onSubmit={(e) => submit(e, () =>
         save({
-          goals: goals.map((g): PropertyGoal => ({ metric: g.metric.trim(), target: Number(g.target), unit: g.unit.trim(), days: Number(g.days) })),
+          goals: goals.map((g): PropertyGoal => ({ metric: g.metric.trim(), target: Number(g.target), unit: g.unit.trim(), days: Number(g.days), owner: g.owner, due_on: g.due })),
           rights: { basis: v.basis, ...(v.holder.trim() ? { holder: v.holder.trim() } : {}), ...(v.reference.trim() ? { reference: v.reference.trim() } : {}), ...(p.rights.note ? { note: p.rights.note } : {}) },
         }))}
     >
@@ -362,10 +373,18 @@ function Goals({ p, a, save, can, kept }: StepProps) {
             <Field id={`${id}-t${i}`} label="How many" error={shown[`t${i}`]}><input id={`${id}-t${i}`} className="input" data-testid="goal-target" inputMode="decimal" value={g.target} onChange={(e) => setG(i, "target", e.target.value)} /></Field>
             <Field id={`${id}-u${i}`} label="Unit" error={shown[`u${i}`]}><input id={`${id}-u${i}`} className="input" data-testid="goal-unit" value={g.unit} maxLength={40} placeholder="posts" onChange={(e) => setG(i, "unit", e.target.value)} /></Field>
             <Field id={`${id}-d${i}`} label="Within how many days" error={shown[`d${i}`]}><input id={`${id}-d${i}`} className="input" data-testid="goal-days" inputMode="numeric" value={g.days} onChange={(e) => setG(i, "days", e.target.value)} /></Field>
+            <Field id={`${id}-o${i}`} label="Who answers for it" error={shown[`o${i}`]}>
+              <select id={`${id}-o${i}`} className="select" data-testid="goal-owner" value={g.owner} onChange={(e) => setG(i, "owner", e.target.value)}>
+                <option value="">Choose…</option>
+                {g.owner && !people.some((m) => m.actor_id === g.owner) ? <option value={g.owner}>{g.owner}</option> : null}
+                {people.map((m) => <option key={m.actor_id} value={m.actor_id}>{m.display_name}</option>)}
+              </select>
+            </Field>
+            <Field id={`${id}-w${i}`} label="Reached by" error={shown[`w${i}`]}><input id={`${id}-w${i}`} className="input" data-testid="goal-due" type="date" value={g.due} onChange={(e) => setG(i, "due", e.target.value)} /></Field>
             {goals.length > 1 ? <div style={{ alignSelf: "end" }}><button type="button" className="btn btn-sm btn-ghost" onClick={() => setGoals(goals.filter((_, j) => j !== i))}>Remove</button></div> : null}
           </div>
         ))}
-        {goals.length < 12 ? <div><button type="button" className="btn btn-sm" onClick={() => setGoals([...goals, { metric: "", target: "", unit: "", days: "90" }])}>Add a goal</button></div> : null}
+        {goals.length < 12 ? <div><button type="button" className="btn btn-sm" onClick={() => setGoals([...goals, { metric: "", target: "", unit: "", days: "90", owner: "", due: "" }])}>Add a goal</button></div> : null}
       </fieldset>
       <fieldset disabled={!can || a.busy} className="form-grid" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="field-label">Whose material is used</legend>
@@ -403,7 +422,7 @@ function Approvers({ tid, p, a, save, can, mode, kept }: StepProps & { mode: Api
           {people.map((m) => (
             <label key={m.actor_id} className="check-row">
               <input type="checkbox" data-testid={`approver-${m.actor_id}`} checked={chosen.includes(m.actor_id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, m.actor_id] : chosen.filter((x) => x !== m.actor_id))} /> {m.display_name}
-              <span className="muted small"> {m.status === "invited" ? "invited, not signed in yet" : m.status !== "active" ? m.status : ""}{m.brand_id && m.brand_id !== p.brand_id ? " works for another brand" : ""}</span>
+              <span className="muted small"> {m.status === "invited" ? "invited, not signed in yet" : m.status !== "active" ? m.status : ""}{m.brand_id && m.brand_id !== p.brand_id ? " works for another brand" : m.access_mode === "selected" ? " works for chosen brands only; this brand has to be one of them" : ""}</span>
             </label>
           ))}
         </fieldset>
@@ -447,7 +466,7 @@ function Accounts({ tid, p, a, act, can, mode, tenantParam, actorId }: StepProps
                   <td>{ACTION[r.action]}<div className="cell-sub">{FORMAT_TEXT[r.format] ?? r.format}</div></td>
                   <td>
                     <StatusBadge value={PROOF[r.evidence_state][0]} label={PROOF[r.evidence_state][1]} />
-                    {r.evidence_ref ? <div className="cell-sub">{r.evidence_ref} ({r.evidence_by})</div> : null}
+                    {r.evidence_ref ? <div className="cell-sub">{r.evidence_ref} ({who(p, r.evidence_by)})</div> : null}
                     {can ? (
                       <div className="btn-row">
                         {r.evidence_state === "none" ? <button type="button" className="btn btn-sm" data-testid="proof-name" disabled={a.busy} onClick={() => { setProofOf(r.route_id); setProof(""); }}>Name the permission</button> : null}
@@ -489,6 +508,7 @@ function Accounts({ tid, p, a, act, can, mode, tenantParam, actorId }: StepProps
             <Field id={`${id}-ac`} label="Account"><select id={`${id}-ac`} className="select" data-testid="route-account" value={accountId} onChange={(e) => { setAccountId(e.target.value); setWhat(""); }}><option value="">Choose</option>{usable.map((x) => <option key={x.account_id} value={x.account_id}>{x.display_name} ({x.platform})</option>)}</select></Field>
             <Field id={`${id}-w`} label="What it may do"><select id={`${id}-w`} className="select" data-testid="route-what" value={what} disabled={!account} onChange={(e) => setWhat(e.target.value)}><option value="">Choose</option>{choices.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></Field>
             <button type="submit" className="btn btn-primary" data-testid="route-add" disabled={!account || !what || a.busy}>Add</button>
+            {account && what ? null : <p className="field-hint" style={{ margin: 0, flexBasis: "100%" }}>Choose the account and what it may do first.</p>}
           </form>
         )
       ) : null}
@@ -512,7 +532,7 @@ function Switches({ tid, p, a, act, can, kept }: StepProps) {
       <p style={{ margin: 0 }}>{live ? "This property is active. Switching off counts at once and also stops work that is waiting. Switching on waits until another administrator has checked it." : "Choose what this property should do. Nothing runs before it is activated."}</p>
       {wait ? (
         <Notice tone="info">
-          <span data-testid="switch-waiting">{wait.asked_by} asked on {formatUtc(wait.asked_at)} to switch on: {names(wait.functions)}. Reason: {wait.reason}. {p.may.confirm_switches ? "You can confirm it." : "Another administrator has to confirm it. It stays off until then."}</span>
+          <span data-testid="switch-waiting">{who(p, wait.asked_by)} asked on {formatUtc(wait.asked_at)} to switch on: {names(wait.functions)}. Reason: {wait.reason}. {p.may.confirm_switches ? "You can confirm it." : "Another administrator has to confirm it. It stays off until then."}</span>
           {can ? (
             <div className="btn-row" style={{ marginTop: 8 }}>
               {p.may.confirm_switches ? <button type="button" className="btn btn-sm btn-success" data-testid="switch-confirm" disabled={a.busy} onClick={() => setDeciding("confirm")}>Confirm…</button> : null}
@@ -530,7 +550,7 @@ function Switches({ tid, p, a, act, can, kept }: StepProps) {
         ))}
       </fieldset>
       {can ? (
-        <div><button type="button" className="btn btn-primary" data-testid="switch-save" disabled={!changed.length || a.busy} onClick={() => (live ? setAsking(true) : send("chosen while setting up"))}>{live ? "Change…" : "Save and continue"}</button></div>
+        <div><button type="button" className="btn btn-primary" data-testid="switch-save" disabled={!changed.length || a.busy} onClick={() => (live ? setAsking(true) : send("chosen while setting up"))}>{live ? "Change…" : "Save and continue"}</button>{changed.length ? null : <p className="field-hint" style={{ margin: "0.35rem 0 0" }}>{live ? "Switch a function on or off first." : "Nothing is changed here. To leave it so, open the last step above."}</p>}</div>
       ) : null}
       {asking ? (
         <ReasonDialog title="Change what this property does?" confirmLabel="Change" busy={a.busy} testId="switch-dialog" onCancel={() => setAsking(false)} onConfirm={(r) => { setAsking(false); send(r); }}>
@@ -556,7 +576,8 @@ const MOVES: Record<Move, { label: string; title: string; text: string; done: st
   archive: { label: "Archive", title: "Archive this property?", text: "This cannot be undone. The property stays readable, its accounts become free.", done: "The property is archived.", tone: "danger" },
 };
 
-function Start({ tid, p, d, a, act, can, goTo, actorId }: StepProps & { d: PropertyDryRun; goTo: (k: StepKey) => void; actorId: string | null }) {
+function Start({ tid, p, d, a, act, can, goTo, actorId, tenantParam }: StepProps & { d: PropertyDryRun; goTo: (k: StepKey) => void; actorId: string | null; tenantParam: string | null }) {
+  const id = useId();
   const [move, setMove] = useState<Move | null>(null);
   const [focus, setFocus] = useState(false);
   const closed = useRef<HTMLDivElement>(null);
@@ -579,26 +600,38 @@ function Start({ tid, p, d, a, act, can, goTo, actorId }: StepProps & { d: Prope
           <ul className="list small">
             {open.map((c) => {
               const s = STEPS.find((x) => (x.checks as readonly string[]).includes(c.key));
-              return <li key={c.key} className="list-row"><span><strong>{c.label}:</strong> {c.detail}</span>{s ? <button type="button" className="btn btn-sm" onClick={() => goTo(s.key)}>Go to this step</button> : null}</li>;
+              return <li key={c.key} className="list-row"><span className="grow"><strong>{c.label}:</strong> {c.detail}</span>{s ? <button type="button" className="btn btn-sm" aria-label={`Open step: ${s.label}`} onClick={() => goTo(s.key)}>Open step</button> : null}</li>;
             })}
           </ul>
         </div>
       ) : (
         <p data-testid="dry-ready" style={{ margin: 0 }}><strong>Everything needed is there.</strong></p>
       )}
-      <div className="table-wrap">
-        <table data-testid="dry-functions" className="compact">
-          <thead><tr><th scope="col">Function</th><th scope="col">Chosen</th><th scope="col">What would happen</th></tr></thead>
-          <tbody>{d.functions.map((f) => <tr key={f.function} data-function={f.function} data-run={f.would_run ? "yes" : "no"}><th scope="row">{f.label}</th><td>{f.wanted ? "yes" : "no"}</td><td>{p.status === "active" && f.would_run ? "Open for work now." : f.result}</td></tr>)}</tbody>
-        </table>
-      </div>
+      {p.status === "active" || p.status === "archived" ? null : (
+        <section className="stack" aria-labelledby={`${id}-who`} data-testid="launch-owner">
+          <h3 id={`${id}-who`} style={{ margin: 0 }}>Who brings this launch to the end</h3>
+          <AssignPerson kind="task" refId={`launch:${p.property_id}`} tenant={tenantParam} mayGive={can} />
+        </section>
+      )}
+      <ul className="list small" aria-label="What would happen with each function" data-testid="dry-functions">
+        {d.functions.map((f) => (
+          <li key={f.function} className="list-row" data-function={f.function} data-run={f.would_run ? "yes" : "no"}>
+            <span className="grow">
+              <strong>{f.label}</strong>
+              <br />
+              {p.status === "active" && f.would_run ? "Open for work now." : f.result}
+            </span>
+            <span className="muted">{f.wanted ? "chosen" : "not chosen"}</span>
+          </li>
+        ))}
+      </ul>
       {d.routes.length ? (
-        <ul className="list small" data-testid="dry-routes">{d.routes.map((r) => <li key={r.route_id} className="list-row"><span>{ACTION[r.action]} · {r.account} · {FORMAT_TEXT[r.format] ?? r.format}</span><span className="muted">{r.result}</span></li>)}</ul>
+        <ul className="list small" data-testid="dry-routes">{d.routes.map((r) => <li key={r.route_id} className="list-row"><span className="grow">{ACTION[r.action]} · {r.account} · {FORMAT_TEXT[r.format] ?? r.format}</span><span className="muted">{r.result}</span></li>)}</ul>
       ) : null}
       {!d.client_active ? <p className="small muted" style={{ margin: 0 }}>The client itself is not active yet. Work starts only after the platform administrator activates the client.</p> : null}
       {p.status === "requested" ? (
         <p data-testid="waiting" style={{ margin: 0 }}>
-          Asked by {p.requested_by}{p.requested_at ? ` on ${formatUtc(p.requested_at)}` : ""}. {p.requested_by === actorId ? "Another administrator has to activate it." : p.may.activate ? "You can activate it." : "An administrator activates it."}
+          Asked by {who(p, p.requested_by)}{p.requested_at ? ` on ${formatUtc(p.requested_at)}` : ""}. {p.requested_by === actorId ? "Another administrator has to activate it." : p.may.activate ? "You can activate it." : "An administrator activates it."}
         </p>
       ) : null}
       {moves.length ? (
@@ -609,7 +642,7 @@ function Start({ tid, p, d, a, act, can, goTo, actorId }: StepProps & { d: Prope
       <details>
         <summary>History</summary>
         <ol className="list small" data-testid="property-history">
-          {p.history.map((h, i) => <li key={i} className="list-row"><span>{eventText(h.event)}{typeof h.detail.reason === "string" ? `: ${h.detail.reason}` : ""}</span><span className="muted">{formatUtc(h.created_at)} · {h.actor_id}</span></li>)}
+          {p.history.map((h, i) => <li key={i} className="list-row"><span className="grow">{eventText(h.event)}{typeof h.detail.reason === "string" ? `: ${h.detail.reason}` : ""}</span><span className="muted">{formatUtc(h.created_at)} · {who(p, h.actor_id)}</span></li>)}
         </ol>
         {p.history.length === 0 ? <p className="small muted">Nothing was changed yet.</p> : null}
       </details>

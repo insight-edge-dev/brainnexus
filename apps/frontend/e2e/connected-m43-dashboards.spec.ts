@@ -68,7 +68,8 @@ test.describe("a Super Admin reads a client's pages", () => {
     expect(clientReadHref("/media", scope)).toBe("/media?tenant=a&brand=b");
     expect(withClient("creative/assets?limit=5", scope)).toBe("creative/assets?limit=5&tenant_id=a&brand_id=b");
     expect(withClient("creative/assets?brand_id=other", scope)).toBe("creative/assets?brand_id=b&tenant_id=a");
-    for (const p of ["context", "platform/clients", "mediation/x"]) expect(withClient(p, scope)).toBe(p);
+    for (const p of ["conversions?start=2026-12-01", "next-steps", "channel-growth", "result-origins"]) expect(withClient(p, scope)).toContain("tenant_id=a&brand_id=b");
+    for (const p of ["context", "platform/clients", "mediation/x", "next-steps-of-others", "webhooks/conversions"]) expect(withClient(p, scope)).toBe(p);
     expect(withClient("creative/assets", null)).toBe("creative/assets");
   });
 });
@@ -107,6 +108,18 @@ async function noOutage(page: Page) {
 }
 
 test.describe("media library", () => {
+  test("on a phone each stored file is a card with named values and nothing is cut", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installM37(page, { ...m37Gets(), ...libraryGets() });
+    await page.goto("/media/library");
+    const row = page.locator(`[data-sha="${SHA2}"]`);
+    await expect(row).toContainText("Legal hold");
+    for (const name of ["Stored in", "Size", "Rights", "Retention", "State"]) await expect(row.locator(`td[data-label="${name}"]`)).toBeVisible();
+    const table = page.getByTestId("library-table");
+    expect(await table.evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+
   test("files, usage, duplicates, uploads and the record comparison; an unknown size is not zero", async ({ page }) => {
     const log = await installM37(page, { ...m37Gets(), ...libraryGets() });
     await page.goto("/media/library");
@@ -240,6 +253,30 @@ test.describe("content requests", () => {
     await expect(row.getByTestId("request-accept")).toHaveCount(0);
     expect(posts(log.calls, "content/requests/fx-req-1/accept").map((c) => c.body)).toEqual([{ automation_id: "fx-auto-1" }]);
     expect(log.calls.filter((c) => c.path === "automations").map((c) => [q(c).get("brand_id"), q(c).get("status")])).toContainEqual(["fx-brand-a", "active"]);
+  });
+
+  test("the answer to an acceptance is lost on its way: the page finds the started piece by itself", async ({ page }) => {
+    let asked = 0;
+    let rows = [request({ language: "en", format: "static" })];
+    await installM37(page, m41Gets("editor"), (c) => {
+      if (c.path === "content/requests") return { body: listOf(rows) };
+      if (c.path === "content/requests/fx-req-1/accept") {
+        asked += 1;
+        return { status: 503, body: { error_code: "BACKEND_UNAVAILABLE", message: "The service behind this page does not answer.", correlation_id: "fx-corr", retryable: true, details: null } };
+      }
+      return undefined;
+    });
+    await page.goto("/content/requests");
+    await page.getByTestId("request-accept").click();
+    await page.getByTestId("confirm-submit").click();
+    await expect(page.getByTestId("request-unanswered")).toContainText("it goes on");
+    await expect(page.getByTestId("request-action-done")).toHaveCount(0); // nothing is called accepted that is not stored
+    // still being made inside the request: the row names the piece already
+    rows = [request({ language: "en", format: "static", starting: true, can_accept: false, content_id: CID, content_status: "generating", content_status_label: "Generating" })];
+    await expect(page.getByRole("link", { name: "Open the content" })).toHaveAttribute("href", `/content/${CID}`, { timeout: 15_000 });
+    await expect(page.getByTestId("request-starting")).toContainText("goes on without this page");
+    await expect(page.getByTestId("request-accept")).toHaveCount(0);
+    expect(asked).toBe(1);
   });
 
   test("a request made for real: the highest cost is shown, and only exactly that amount is confirmed", async ({ page }) => {

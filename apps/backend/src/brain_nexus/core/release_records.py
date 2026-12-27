@@ -21,6 +21,7 @@ from brain_nexus.core import release_manifest as RM
 from brain_nexus.core.approval_decision import human_key
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, operator_tenant, require_platform_admin, row
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.redaction import redact
 
 SERVERS = ("staging", "production")
@@ -31,6 +32,7 @@ MISSING = {
     "ENDED": "the time of this record is over; make a new one", "NO_MANIFEST": "this installation was started without a release manifest",
     "NOT_SIGNED": "the owner has not signed this build", "T19": "the check on the test server is not passed for this build",
     "T47": "the independent check is not passed for this build", "NOT_A_SERVER": "a trial runs only on a server, not on this computer",
+    "NO_LAUNCH_CHECK": "no launch check of this brand has ended since this build was made", "P0_OPEN": "the last launch check found a serious failure",
     "ANOTHER_TRIAL": "another release is on trial"}
 
 
@@ -45,6 +47,18 @@ def _passed(decisions: list[dict[str, Any]], gate: str, manifest: str | None) ->
     return bool(d and d["decision"] == "GO")
 
 
+def launch_check(conn: Connection, tenant: str, brand: str) -> dict[str, Any] | None:
+    """The newest launch check (W25) of this brand that ended, and whether it found a serious failure (T084). Asked under the
+    client's own claim. A check that still runs or was cancelled says nothing; it does not cover up the one before."""
+    r = conn.execute(text("SELECT execution_id, created_at, failure, result->>'status' AS said FROM brain_executions WHERE tenant_id=:t"
+                          " AND brand_id=:b AND spec_workflow_id='W25' AND result->>'status' IS NOT NULL AND status <> 'CANCELLED'"
+                          " ORDER BY created_at DESC, execution_id LIMIT 1"), {"t": tenant, "b": brand}).mappings().first()
+    if r is None:
+        return None
+    return {"execution_id": str(r["execution_id"]), "at": r["created_at"], "p0": r["said"] == "P0_OPEN",
+            "failure": str((r["failure"] or {}).get("message") or "")[:400]}
+
+
 def live_refusal(conn: Connection, env: str, tenant: str, brand: str, prop: str | None, platform: str) -> str | None:
     """Asked before anything goes live on a server: is the installed build cleared for exactly this place? ``None`` = go on.
     Development and tests have no release. Asked under the client's own claim; any doubt is a refusal."""
@@ -54,6 +68,8 @@ def live_refusal(conn: Connection, env: str, tenant: str, brand: str, prop: str 
     if m["state"] != "VALID":
         return NEEDED
     sha = m["manifest"]["manifest_sha256"]
+    if (found := launch_check(conn, tenant, brand)) and found["p0"]:
+        return NEEDED  # found after the trial began: shut at once, whatever was decided before
     for r in conn.execute(text(
             "SELECT * FROM release_records WHERE scope_tenant=:t AND scope_brand=:b AND scope_property=:p AND platform=:pl AND manifest_sha256=:m"
             " AND state IN ('canary', 'passed') AND expires_at > clock_timestamp()"),
@@ -88,15 +104,32 @@ class ReleaseRecords:
             raise ClientError(404, "NOT_FOUND", "release not found")
         return dict(r)
 
-    def _missing(self, conn: Connection, r: dict[str, Any], decisions: list[dict[str, Any]]) -> list[str]:
+    def _missing(self, conn: Connection, r: dict[str, Any], decisions: list[dict[str, Any]], found: dict[str, Any] | None) -> list[str]:
         m = RM.status()
         sha = (m["manifest"] or {}).get("manifest_sha256") if m["state"] in ("VALID", "UNSIGNED") else None
         other = conn.execute(text("SELECT 1 FROM release_records WHERE tenant_id=:t AND state='canary' AND release_id<>:r"),
                              {"t": operator_tenant(), "r": r["release_id"]}).first()
+        made = str((m["manifest"] or {}).get("created_at") or "9999")  # a build without a time was checked by nobody
         no = {"ENDED": r["expires_at"] <= datetime.now(timezone.utc), "NO_MANIFEST": sha is None, "NOT_SIGNED": m["state"] != "VALID",
               "T19": not _passed(decisions, "T19", sha), "T47": not _passed(decisions, "T47", sha),
+              "NO_LAUNCH_CHECK": found is None or not found["p0"] and format_utc(found["at"]) < made, "P0_OPEN": bool(found and found["p0"]),
               "NOT_A_SERVER": self.env not in SERVERS, "ANOTHER_TRIAL": other is not None}
         return [k for k, v in no.items() if v]
+
+    def _launch(self, r: dict[str, Any]) -> dict[str, Any] | None:
+        with self.db.scoped(r["scope_tenant"], r["scope_brand"]) as conn:
+            return launch_check(conn, r["scope_tenant"], r["scope_brand"])
+
+    def _open(self, conn: Connection, r: dict[str, Any], decisions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """What is missing, in words; a serious failure with its name, who built the release, and where the check can be read."""
+        found, out = self._launch(r), []
+        for k in self._missing(conn, r, decisions, found):
+            words, href = MISSING[k], None
+            if k == "P0_OPEN" and found:
+                words = f"{words}: {redact(found['failure']) or 'see the check'}. {r['builder']} built this release and corrects it"
+                href = f"/executions/workflow/{found['execution_id']}"
+            out.append({"code": k, "text": words, "href": href})
+        return out
 
     def _view(self, conn: Connection, r: dict[str, Any]) -> dict[str, Any]:
         d = _decisions(conn, r["tenant_id"], r["release_id"])
@@ -104,7 +137,7 @@ class ReleaseRecords:
                           {"t": r["tenant_id"], "r": r["release_id"]}).mappings()
         sha = (RM.installed() or {}).get("manifest_sha256")
         return {**row(r), "decisions": [{**row(x), "for_this_build": x["manifest_sha256"] == sha} for x in d], "events": [row(e) for e in ev],
-                "missing": [{"code": k, "text": MISSING[k]} for k in self._missing(conn, r, d)] if r["state"] == "open" else []}
+                "missing": self._open(conn, r, d) if r["state"] == "open" else []}
 
     # ---- people ------------------------------------------------------------------------------------------------
     def list(self, p: Principal) -> dict[str, Any]:
@@ -184,7 +217,7 @@ class ReleaseRecords:
                     raise ClientError(403, "NOT_YOUR_CHECK", f"only {r['human']} starts the trial")
                 if r["state"] != "open":
                     raise ClientError(409, "WRONG_STATE", "this release was on trial already or is withdrawn")
-                if (no := self._missing(conn, r, _decisions(conn, r["tenant_id"], r["release_id"]))):
+                if (no := self._missing(conn, r, _decisions(conn, r["tenant_id"], r["release_id"]), self._launch(r))):
                     raise ClientError(409, NEEDED, "; ".join(MISSING[k] for k in no), details={"missing": no})
                 r = self._state(conn, r, "canary", manifest=RM.installed()["manifest_sha256"])  # type: ignore[index]
                 self._event(conn, r["release_id"], "canary_started", p.actor_id, reason=reason)
@@ -221,4 +254,4 @@ class ReleaseRecords:
             return self._view(conn, r)
 
 
-__all__ = ["MISSING", "NEEDED", "ReleaseRecords", "live_refusal"]
+__all__ = ["MISSING", "NEEDED", "ReleaseRecords", "launch_check", "live_refusal"]

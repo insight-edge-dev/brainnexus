@@ -38,8 +38,16 @@ def call(c, cid: str, who: str, method: str, path: str = "", code: int = 200, **
     return r.json()
 
 
+def whole(c, cid: str, plan: dict = PLAN) -> dict:  # noqa: F811
+    """The plan as it may be sent: somebody does something for the goal, and what it takes for granted is written."""
+    r = c.post(f"/sandbox/v1/clients/{cid}/team", headers=W.h(f"{cid}:admin1", idem=True), json={"actor_id": f"{cid}-baker", "display_name": "Baker", "roles": ["brand_editor"]})
+    assert r.status_code == 201 or r.json()["error_code"] == "MEMBER_EXISTS", r.text
+    return {**plan, "assumptions": ["The shop answers within a day."], "steps": [
+        {"title": "Film the first loaf", "goal": plan["goals"][0], "owner": f"{cid}-baker", "due": (date.today() + timedelta(days=20)).isoformat(), "metric": "views", "target": 100}]}
+
+
 def in_force(c, cid: str, plan: dict) -> dict:  # noqa: F811
-    v = call(c, cid, f"{cid}:admin1", "PUT", "/draft", strategy=plan)
+    v = call(c, cid, f"{cid}:admin1", "PUT", "/draft", strategy=whole(c, cid, plan))
     call(c, cid, f"{cid}:admin1", "POST", f"/{v['strategy_id']}/submit")
     return call(c, cid, f"{cid}:approver", "POST", f"/{v['strategy_id']}/decision", approve=True)
 
@@ -70,7 +78,7 @@ def test_the_proposal_names_its_sources_and_leaves_gaps_open(c):  # noqa: F811
 def test_one_writes_another_approves_and_the_database_agrees(c, admin_engine):  # noqa: F811
     v = call(c, ONE, f"{ONE}:admin1", "PUT", "/draft", strategy=PLAN, from_proposal=True)
     assert (v["version"], v["status"], v["source"]) == (1, "DRAFT", "proposal") and v["basis"] and v["can"]["submit"]
-    v = call(c, ONE, f"{ONE}-one:editor", "PUT", "/draft", strategy={**PLAN, "tone": ["Warm."]})  # the same draft, another hand
+    v = call(c, ONE, f"{ONE}-one:editor", "PUT", "/draft", strategy={**whole(c, ONE), "tone": ["Warm."]})  # the same draft, another hand
     assert v["version"] == 1 and v["edited_by"] != v["created_by"]
     sid = v["strategy_id"]
     call(c, ONE, f"{ONE}:approver", "POST", f"/{sid}/decision", 409, approve=True)  # not submitted yet
@@ -91,7 +99,7 @@ def test_one_writes_another_approves_and_the_database_agrees(c, admin_engine):  
 
 
 def test_the_platform_sees_all_and_approves_nothing_and_clients_never_meet(c):  # noqa: F811
-    v = call(c, TWO, f"{TWO}:admin1", "PUT", "/draft", strategy=PLAN)
+    v = call(c, TWO, f"{TWO}:admin1", "PUT", "/draft", strategy=whole(c, TWO))
     call(c, TWO, f"{ONE}:admin1", "GET", code=403, tenant_id=TWO)
     call(c, TWO, f"{ONE}:admin1", "GET", code=403)  # one answer for another client's brand and for one nobody has
     rows = c.get("/sandbox/v1/platform/content-strategies", headers=W.h("padmin1")).json()["items"]

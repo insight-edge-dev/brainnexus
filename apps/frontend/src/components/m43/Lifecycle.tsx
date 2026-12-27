@@ -103,7 +103,7 @@ export function LifecycleStrip({
                   </span>
                 )}
               </span>
-              {shown.note ? <span className="small">{shown.note}</span> : null}
+              {shown.note ? <span className="small" data-testid="lifecycle-note">{shown.note}</span> : null}
               {shown.outputs.length && onOutput ? (
                 <span className="btn-row">
                   {shown.outputs.map((o, i) => (

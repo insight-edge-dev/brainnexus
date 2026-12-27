@@ -98,7 +98,7 @@ function Providers({ d }: { d: ProviderHealthList }) {
         <div>
           Real provider execution: <strong>{d.real_execution ?? "Unknown"}</strong>.{" "}
           {disabled
-            ? "No request can reach a real provider: paid usage is OFF, the real spend cap is 0 and every real adapter ships disabled."
+            ? "No request can reach a real provider: real orders are switched off for the whole installation."
             : "Real use is switched on. It cannot be changed on this page."}
           {d.checked_at ? <> Checked {formatUtc(d.checked_at)}.</> : null}
         </div>
@@ -106,7 +106,7 @@ function Providers({ d }: { d: ProviderHealthList }) {
       <ProviderReadinessCards list={d} />
       {d.items.length === 0 ? (
         <EmptyState icon="plug" title="No providers registered" testId="providers-empty">
-          The provider gateway returned no providers.
+          The server named no provider.
         </EmptyState>
       ) : (
         <section className="card" data-testid="providers">
@@ -115,7 +115,7 @@ function Providers({ d }: { d: ProviderHealthList }) {
               <h2>
                 Providers <SyntheticLabel />
               </h2>
-              <p>As returned by the gateway. A credential is shown only as whether a reference exists, never its value.</p>
+              <p>As the server reports it. Of a key only is shown whether it is set, never its value.</p>
             </div>
           </div>
           <div className="card-body">

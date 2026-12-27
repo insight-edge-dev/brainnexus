@@ -228,7 +228,23 @@ def keep_stage(ai: Any, stage: str, task_kind: str, ctx: dict[str, Any] | None, 
                     prompt={"template": f"{p.template_id}@{p.template_version}", "template_sha256": p.template_sha256, "prompt_sha256": p.prompt_sha256,
                             "release": (res.record.prompt_version or {}).get("version_id"), "answered_by": p.answer_source})
     if keep(ai.gateway.db, ai.scope.tenant_id, ai.scope.brand_id, str(ai.run_id), step, body, cap):
-        record(ai.gateway.db, ai.scope.tenant_id, ai.scope.brand_id, str(ai.run_id), references(ctx, body, step=step, capability_id=cap, purpose="role_context"))
+        record(ai.gateway.db, ai.scope.tenant_id, ai.scope.brand_id, str(ai.run_id), [
+            *references(ctx, body, step=step, capability_id=cap, purpose="role_context"),
+            *_own_references(ai.gateway.db, ai.scope.tenant_id, ai.scope.brand_id, body, res.output.model_dump(mode="json"), step, cap)])
+
+
+def _own_references(db: Any, tenant: str, brand: str, body: dict[str, Any], output: Any, step: str, capability_id: str | None) -> list[dict[str, Any]]:
+    """The brand's own notes a stage was given, recorded like those of a plan step (``category_knowledge.candidates``): without
+    them the page names fewer sources than the passport."""
+    if not body["own"]:
+        return []
+    blob = json.dumps(output, default=str, ensure_ascii=False)
+    with db.scoped(tenant, brand) as conn:
+        rows = conn.execute(text("SELECT item_id::text AS ref, title, source_ref FROM memory_items WHERE tenant_id = :t AND brand_id = :b"
+                                 " AND item_id::text = ANY(:i) ORDER BY 1"), {"t": tenant, "b": brand, "i": body["own"]}).mappings().all()
+    return [{"item_ref": r["ref"], "item_id": r["ref"], "level": "brand", "title": r["title"], "source_label": r["source_ref"], "source_kind": "memory_items",
+             "permission_basis": "brand_owned", "claim_support": True, "synthetic": True, "step_id": step, "role_id": body["role_id"],
+             "capability_id": capability_id, "purpose": "role_context", "usage": "cited" if f'"{r["ref"]}"' in blob else "provided"} for r in rows]
 
 
 def facts_for(run: Any, role_id: str = "A15", most: int = 4) -> list[dict[str, str]]:

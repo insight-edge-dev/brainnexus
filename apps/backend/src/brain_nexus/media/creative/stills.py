@@ -911,7 +911,8 @@ def _brand(s: PageSpec, size: float, x: float | None = None, mid: float | None =
     middle at ``mid``; ``on``: the ink and the field it stands on; (html, width). Nothing where the page carries none."""
     name = s.brand_name.strip()
     p, st = s.palette, of(s)
-    chip = st is not None and st.kind == "graphic" and (st.presenter is not None or s.image is not None)  # a picture lies under it
+    # a picture may lie under it, on a cover always: it stands on a field of its own
+    chip = st is not None and (st.kind == "thumbnail" or st.kind == "graphic" and (st.presenter is not None or s.image is not None))
     if s.logos:
         most, ground = s.width * 0.34, on[1] if on else p.background
         lw, lh = LG.mark(s.logos, name, size, (ground,), most, behind=p.background if chip else "")[1:]
@@ -929,7 +930,7 @@ def _brand(s: PageSpec, size: float, x: float | None = None, mid: float | None =
     x = s.width - s.safe["right_px"] - w if x is None else x
     side, just = ("left", "flex-start") if left else ("right", "flex-end")
     if chip:
-        x, w = x - size * 0.5, w + size * 0.5
+        x, w = x if left else x - size * 0.5, w + size * 0.5
     ink, ground = on or (p.ink, p.background)
     glow = f"text-shadow:0 0 {_px(size * 0.5)} {ground},0 0 {_px(size * 0.2)} {ground};"
     return (f'<div class="still_pill" data-layer="{'surface' if chip else 'furniture'}" style="{f'background:{p.background};' if chip else ''}{_box(x, max(float(s.safe["top_px"]), (mid or 0) - size * 0.875), w, size * 1.75)}justify-content:{just};border-radius:0;border-{side}:{_px(size * 0.2)} solid {ink if on else p.accent};padding-{side}:{_px(size * 0.4)}">'

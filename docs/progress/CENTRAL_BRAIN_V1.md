@@ -174,7 +174,7 @@ what it invalidates out of the production path. Policy only gets stricter here.
 | 3 | A41 O41 | versioned disposition `RESTRICT_NOW_HUMAN_CONFIRMS`; mandatory veto | `override_veto` is refused and recorded (Growth/CEO cannot override) |
 | 4 | A46 O46 | scoped access change: grants removed for disabled platforms; `added` is empty by model | restricted data not leaked; no secret resolved; a live channel → refused |
 | 5 | A29 C040 (W26 variant, prepare-only) | updated queue: approvals to revoke (with exact hashes), entries to hold, schedules to cancel; `NOT_PUBLISHED`, never submitted | exact asset and policy versions |
-| 6 | A48 C035 Asset naming and versioning | lineage (parent → version, queue hash) + retractions; HOLD_FOR_HUMAN_APPROVAL | no obsolete guidance retrieved as current |
+| 6 | A48 C035 Asset naming and versioning | lineage (parent → version, queue hash) + retractions; HOLD_FOR_HUMAN_APPROVAL | outdated guidance is not returned as current |
 
 Finalize (deterministic): one transaction under a per-brand lock writes the version (refused with `POLICY_CONFLICT` if the
 policy changed since the run started), revokes the approvals that are still PENDING/GO **with the same hash** (`approvals.decision

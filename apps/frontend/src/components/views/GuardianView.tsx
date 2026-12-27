@@ -17,6 +17,7 @@ import { OBSERVATION_FIELDS, guardianApi, parseObservations, type GuardianRunLis
 import { sandboxApi } from "../../lib/sandbox-client";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize } from "../../lib/format";
+import { PlainRecord } from "../ui/PlainRecord";
 import { MOCK_CONTINUITY_RUNS, MOCK_LIFECYCLE_RUNS } from "../../mock/guardian";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { OwnRecordsOnly } from "../ClientReadGate";
@@ -118,9 +119,7 @@ function GuardianRun({ wf, r }: { wf: GuardianWorkflow; r: GuardianRunResult }) 
             {Object.entries(report).map(([k, v]) => (
               <details key={k} data-testid="guardian-section" data-section={k}>
                 <summary>{humanize(k)}</summary>
-                <pre className="small" style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}>
-                  {v === null || v === undefined ? "Not reached" : JSON.stringify(v, null, 2)}
-                </pre>
+                <div className="small" style={{ paddingTop: "0.4rem" }}>{v === null || v === undefined ? "Not reached" : <PlainRecord value={v} />}</div>
               </details>
             ))}
           </div>

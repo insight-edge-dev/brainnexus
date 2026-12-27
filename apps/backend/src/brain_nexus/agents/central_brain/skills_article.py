@@ -81,13 +81,13 @@ QUARANTINE = "instruction_like_text_treated_as_data"
 GATING = (r"\b(register|sign up|subscribe|log ?in) to (read|unlock|continue|see)\b", r"\bunlock (the|this|full)\b",
           r"\bmembers only\b", r"\bpaywall\b")
 W11_GATES = (
-    "Unique purpose distinct from existing content.",
-    "No duplicated low-value mass pages; claims evidence-linked.",
-    "Compliance-sensitive statements held.",
-    "No keyword stuffing or misleading schema; no purchased backlink.",
-    "Do not assume indexing or ranking.",
-    "No duplicate spam or gated bait.",
-    "High-risk/regulated destination requires human authority.",
+    "The text has a purpose that no existing one covers.",
+    "No mass of thin copies; claims lead to their evidence.",
+    "Statements that touch compliance wait for review.",
+    "No stuffing, no false schema, no bought links.",
+    "Being indexed or ranked is never taken for granted.",
+    "No repeated posts and no bait behind a gate.",
+    "For regulated or risky destinations a person decides.",
 )
 NOT_RUN_CHECKS = (  # (check, capability, reason) - need a live site; the website scope is pending
     ("crawlability_and_indexability", "C068", "needs a live site; website scope pending an owner decision; "

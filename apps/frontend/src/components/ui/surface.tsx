@@ -60,7 +60,7 @@ export function Sparkline({ values }: { values: (number | null)[] }) {
 }
 
 /** Values over time with the period before as a dashed line. Hover, touch and arrow keys read a day; the table says the same. */
-export function TrendChart({ label, now, before, days, unit, empty, step = "Day" }: { label: string; now: (number | null)[]; before?: (number | null)[]; days: string[]; unit?: string; empty?: ReactNode; /** what one point stands for */ step?: "Hour" | "Day" | "Week" }) {
+export function TrendChart({ label, now, before, days, unit, empty, step = "Day" }: { label: string; now: (number | null)[]; before?: (number | null)[]; days: string[]; unit?: string; empty?: ReactNode; /** what one point stands for */ step?: "Hour" | "Day" | "Week" | "Part of the video" }) {
   const [at, setAt] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const measured = now.some((v) => v !== null);
@@ -79,7 +79,7 @@ export function TrendChart({ label, now, before, days, unit, empty, step = "Day"
         <div className="table-wrap">
           <table>
             <caption>{label}</caption>
-            <thead><tr><th scope="col">{step}</th><th scope="col" className="num">This period</th>{before ? <th scope="col" className="num">Period before</th> : null}</tr></thead>
+            <thead><tr><th scope="col">{step}</th><th scope="col" className="num">{step === "Part of the video" ? "Views" : "This period"}</th>{before ? <th scope="col" className="num">Period before</th> : null}</tr></thead>
             <tbody>{days.map((d, i) => <tr key={d}><th scope="row">{d}</th><td className="num">{say(now[i])}</td>{before ? <td className="num">{say(before[i])}</td> : null}</tr>)}</tbody>
           </table>
         </div>
@@ -107,7 +107,7 @@ export function TrendChart({ label, now, before, days, unit, empty, step = "Day"
       )}
       <div className="chart-key">
         {before ? <span className="is-before"><i aria-hidden="true" />Period before</span> : null}
-        <span><i aria-hidden="true" />This period, highest {say(Math.max(...now.map((v) => v ?? 0)))}</span>
+        <span><i aria-hidden="true" />{step === "Part of the video" ? "Highest" : "This period, highest"} {say(Math.max(...now.map((v) => v ?? 0)))}</span>
         <button type="button" className="btn btn-sm btn-ghost" aria-pressed={table} onClick={() => setTable(!table)} data-testid="trend-table">{table ? "Show as chart" : "Show as table"}</button>
       </div>
     </div>
