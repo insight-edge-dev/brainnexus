@@ -11,6 +11,25 @@ const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0"
 type Row = Record<string, unknown>;
 type Entry = Row & { entry_id: string; text: string[]; history: Row[]; jobs: (Row & { stage: string })[] };
 
+/** The page "May AI read it?" for whatever a backend holds: the list by its answer, and the answer for what was chosen. */
+export function aiUseReply(c: Call, held: { kind: string; key: string; name: string; rows: Row[] }[], who: string, may: boolean): Reply {
+  const all = held.flatMap((h) => h.rows.map((r) => ({ h, r })));
+  if (c.method === "GET") {
+    const state = new URLSearchParams(c.search).get("state") ?? "unknown";
+    const counts = { unknown: 0, allowed: 0, refused: 0 } as Record<string, number>;
+    for (const { r } of all) counts[String(r.ai_use ?? "unknown")] += 1;
+    const items = all.filter(({ r }) => (r.ai_use ?? "unknown") === state).map(({ h, r }) => ({
+      kind: h.kind, id: r[h.key], name: r[h.name], brand_id: h.kind === "entry" ? (r.brand_id ?? null) : null, url: r.url ?? null, permission_basis: r.permission_basis, created_by: r.created_by, created_at: T, texts: 2,
+      ai_use: r.ai_use ?? "unknown", ai_use_by: r.ai_use_by ?? null, ai_use_at: r.ai_use_at ?? null, ai_use_note: r.ai_use_note ?? null, sentence: "x", may_decide: may,
+    }));
+    return { body: { level: "client", tenant_id: "fx-client-a", state, sentence: "x", counts, items, not_shown: 0 } };
+  }
+  const b = c.body as { answer: string; note: string; items: { kind: string; id: string }[] };
+  if (!may) return err(403, "FORBIDDEN", "an administrator says whether AI may read this; for one brand also its editor");
+  for (const i of b.items) Object.assign(all.find(({ h, r }) => h.kind === i.kind && r[h.key] === i.id)!.r, { ai_use: b.answer, ai_use_by: who, ai_use_at: T, ai_use_note: b.note });
+  return { body: { decided: b.items.length, ai_use: b.answer, sentence: b.answer === "allowed" ? "AI may read this." : "AI may not read this. People can still see it." } };
+}
+
 export function libraryBackend(kind: "editor" | "admin" | "viewer" | "reader", ctx: unknown) {
   const entries: Entry[] = [];
   const tries: Row[] = [];
@@ -27,7 +46,7 @@ export function libraryBackend(kind: "editor" | "admin" | "viewer" | "reader", c
     return j;
   };
   const add = (title: string, text: string, by = who, over: Row = {}): Entry => {
-    const e: Entry = { entry_id: uid(++n), title, text: [text], history: [], jobs: [], brand_id: null, node_id: null, kind: "file", description: null, tags: [], agents: [], owner: by, trust: "normal", permission_basis: "client_supplied", source_url: null, valid_from: null, valid_until: null, current_version: null, ended: null, created_by: by, ...over };
+    const e: Entry = { entry_id: uid(++n), title, text: [text], history: [], jobs: [], brand_id: null, node_id: null, kind: "file", description: null, tags: [], agents: [], owner: by, trust: "normal", permission_basis: "client_supplied", source_url: null, valid_from: null, valid_until: null, current_version: null, ended: null, created_by: by, ai_use: "unknown", ai_use_by: null, ai_use_at: null, ai_use_note: null, ...over };
     e.history.unshift({ ...version(1, by, `${title}.txt`), measured: { ...(title.startsWith("Half") ? { pages: 3, reading: { state: "poor", of: 3, without_text: 2, broken_signs: 0 } } : { pages: 1 }), ...(text.includes("@") ? { personal: { emails: 1 } } : {}) } });
     job(e, 1, "add", by);
     entries.unshift(e);
@@ -82,13 +101,14 @@ export function libraryBackend(kind: "editor" | "admin" | "viewer" | "reader", c
       const same = twins.find((e) => e.brand_id === null || e.brand_id === (b.brand_id ?? null)); // one for all brands holds for each of them
       const also_in = twins.map((e) => ({ entry_id: String(show(e).entry_id), title: String(show(e).title), brand_id: e.brand_id ?? null, category: null }));
       if (same) return { status: 202, body: { entry: show(same), job: same.jobs[0], already_there: true, also_in: [] } };
-      const e = add(b.title || text.slice(0, 40) || b.url, text, who, { kind: b.url ? "address" : b.text ? "text" : "file", source_url: b.url ?? null, brand_id: b.brand_id ?? null, tags: b.tags ?? [], trust: b.trust ?? "normal", agents: b.agents ?? [] });
+      const e = add(b.title || text.slice(0, 40) || b.url, text, who, { kind: b.url ? "address" : b.text ? "text" : "file", source_url: b.url ?? null, brand_id: b.brand_id ?? null, tags: b.tags ?? [], trust: b.trust ?? "normal", agents: b.agents ?? [], ...(b.ai_use ? { ai_use: b.ai_use, ai_use_by: who, ai_use_at: T, ai_use_note: b.ai_use_note ?? "said when it was added" } : {}) });
       return { status: 202, body: { entry: show(e), job: e.jobs[0], already_there: false, also_in } };
     }
     if (c.path === "clients/fx-client-a/brands/fx-brand-a/knowledge-grants" && c.method === "POST") {
       shut.delete("fx-brand-a");
       return { status: 201, body: { grant_id: uid(++n), created: true, brand_id: "fx-brand-a", node_id: null } };
     }
+    if (c.path === `${base}/ai-use`) return aiUseReply(c, [{ kind: "entry", key: "entry_id", name: "title", rows: entries }], who, writes);
     if (c.path === `${base}/jobs`) {
       entries.forEach(finish); // every look finds the work one stage further, as a worker would leave it
       const jobs = entries.flatMap((e) => detail(e).jobs as Row[]);

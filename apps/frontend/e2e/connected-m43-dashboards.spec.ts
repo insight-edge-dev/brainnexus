@@ -206,6 +206,39 @@ test.describe("media library", () => {
     expect(sent[0].headers["idempotency-key"]).toBeTruthy();
   });
 
+  test("a file that could not be removed is not called removed, and can be removed again", async ({ page }) => {
+    let tries = 0;
+    const failed = { removed: false, actor_id: "fx-editor", why: "another program had it open", created_at: T };
+    const TRIES: Record<number, object> = { 1: { removals: [failed], removed_at: null }, 2: { removals: [{ removed: true, actor_id: "fx-editor", why: null, created_at: "2026-12-28T09:30:00.000Z" }, failed], removed_at: "2026-12-28T09:30:00.000Z" } };
+    const handler: Handler = (c) => {
+      const now = detail(tries === 0 ? { state: "PURGE_PENDING" } : { state: "PURGED", file_left: tries === 1, ...TRIES[tries] });
+      if (c.path === `media/library/assets/${SHA}` && c.method === "GET") return { body: now };
+      if (c.path === `media/library/assets/${SHA}/purge`) return ++tries === 1 ? err(503, "FILE_NOT_REMOVED", "The file could not be removed; another program may have it open.") : { body: detail({ state: "PURGED", file_left: false }) };
+      return undefined;
+    };
+    const log = await installM37(page, { ...m37Gets(), ...libraryGets() }, handler);
+    await page.goto("/media/library");
+    await page.getByTestId("library-open").first().click();
+    const remove = async () => {
+      await page.getByTestId("library-purge").click();
+      await page.getByTestId("library-purge-dialog-reason").fill("client asked");
+      await page.getByTestId("library-purge-confirm").fill(SHA.slice(0, 12));
+      await page.getByTestId("library-purge-dialog-submit").click();
+    };
+    await remove();
+    await expect(page.getByTestId("library-action-error")).toContainText("could not be removed");
+    await expect(page.getByTestId("library-detail-state-label")).toContainText("Removal not finished: the file is still stored");
+    await expect(page.getByTestId("library-purge")).toHaveText("Remove the file again");
+    await expect(page.getByTestId("library-detail-removed")).toContainText("Not yet");
+    await expect(page.getByTestId("library-removal")).toContainText("it stayed: another program had it open");
+    await remove();
+    await expect(page.getByTestId("library-detail-state-label")).toHaveText(/Purged$/);
+    await expect(page.getByTestId("library-detail-removed")).toContainText("2026"); // the time of the try that removed it
+    await expect(page.getByTestId("library-removal")).toHaveCount(2);
+    await expect(page.getByTestId("library-purge")).toHaveCount(0);
+    expect(posts(log.calls, `media/library/assets/${SHA}/purge`)).toHaveLength(2);
+  });
+
   test("a Super Admin selects a client in place and gets no change control", async ({ page }) => {
     const log = await installM37(page, adminGets(libraryGets()));
     await page.goto("/media/library");

@@ -51,12 +51,13 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
+from brain_nexus.core.approval_decision import human_key
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_platform_admin,
                                       row)
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.redaction import secret_kinds
-from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, signed_in
 from brain_nexus.core.taxonomy import LABEL, audit_event, brand_principal, uuid_or_422
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import change_control as cc
@@ -637,7 +638,18 @@ class LearningCenter:
 
     def approve(self, p: Principal, proposal_id: str, body: dict[str, Any]) -> dict[str, Any]:
         self._approver(p, body.get("scope_level", "brand"))
-        return self._transition(p, proposal_id, body, "approved")
+        return self._transition(signed_in(self.db, p), proposal_id, body, "approved")
+
+    def _same(self, conn: Any, p: Principal, tenant: str, actor: str | None, stored: bool) -> bool:
+        """Is this person ``actor``? ``stored``: the sign-in of ``actor`` was recorded and is compared by the caller. Without it, an
+        account that is not in the client's team list is looked for among the platform's own people."""
+        if is_same_person(conn, tenant, p, actor):
+            return True
+        op = operator_tenant()
+        if stored or not actor or p.user_id is None or tenant == op or human_key(conn, tenant, actor) != f"actor:{actor}":
+            return False
+        with self.db.scoped(op) as staff:
+            return is_same_person(staff, op, p, actor)
 
     def _do_approved(self, conn: Any, p: Principal, cur: dict[str, Any], body: dict[str, Any], tenant: str,
                      brand: str | None) -> dict[str, Any]:
@@ -645,12 +657,12 @@ class LearningCenter:
         # read here only, never served on the wire
         proposer_user = conn.execute(text("SELECT proposed_by_user FROM learning_proposals WHERE proposal_id=:p"),
                                      {"p": cur["proposal_id"]}).scalar()
-        if is_self_decision(cur["proposed_by"], p.actor_id) or (
+        if self._same(conn, p, tenant, cur["proposed_by"], proposer_user is not None) or (
                 p.user_id is not None and p.user_id == proposer_user):
             raise ClientError(403, SELF_APPROVAL, "the proposer cannot approve its own proposal")
         if cur.get("origin") == "self_heal":  # lane H: nor the human who triggered the self-heal detection
             fault = next((x for x in cur.get("lineage") or [] if x.get("kind") == "self_heal_fault"), {})
-            if is_self_decision(fault.get("triggered_by"), p.actor_id) or (
+            if self._same(conn, p, tenant, fault.get("triggered_by"), fault.get("triggered_by_user_sha256") is not None) or (
                     p.user_id is not None and fault.get("triggered_by_user_sha256") == _user_sha(p.user_id)):
                 raise ClientError(403, SELF_APPROVAL, "the human who triggered a self-heal cannot approve its repair")
         if cur["status"] != "EVALUATED":
