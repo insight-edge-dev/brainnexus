@@ -184,7 +184,7 @@ function Guides({ mode, area, place, proposal, onStored }: { mode: ApiMode; area
               ) : (
                 <>
                   {g ? (
-                    <div className="grid-2">
+                    <div className="grid grid-2">
                       <Version title="In force" v={g.in_force} none="Nothing is in force yet: another person has to approve the first version." testId="guide-in-force" />
                       {g.waiting ? (
                         <Version title="Waits for another person" v={g.waiting} none="" testId="guide-waiting">

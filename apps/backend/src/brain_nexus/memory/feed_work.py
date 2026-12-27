@@ -101,6 +101,22 @@ def personal(body: str) -> dict[str, int]:
     return {k: n for k, n in found.items() if n}
 
 
+# ---- how well a file could be read ------------------------------------------------------------------------------------------------
+_BROKEN = re.compile(r"[\ufffd\ue000-\uf8ff]|\(cid:\d+\)")
+
+
+def reading(got: Text) -> dict[str, Any]:
+    """Counted, not guessed: pages or slides that gave no text, and signs the file does not explain. PROPOSED limits: from half
+    of the pages or a tenth of the signs on it is "poor"; from a tenth of the pages, a hundredth of the signs or when only the
+    beginning was read, "partly"."""
+    m, body = got.measured, "".join(b for _, b in got.sections)
+    total = int(m.get("pages") or m.get("slides") or 0)
+    without = sum(int(m.get(k) or 0) for k in ("pages_without_text", "pages_unreadable", "slides_without_text"))
+    empty, broken = without / total if total else 0.0, len(_BROKEN.findall(body)) / max(len(body), 1)
+    state = "poor" if empty >= 0.5 or broken >= 0.1 else "partly" if empty >= 0.1 or broken >= 0.01 or got.truncated else "complete"
+    return {"state": state, "of": total, "without_text": without, "broken_signs": round(broken, 3)}
+
+
 # ---- the text of a file -----------------------------------------------------------------------------------------------------
 def _split(title: str, body: str) -> list[tuple[str, str]]:
     """Sections of a size that can be quoted. Paragraphs stay whole where they can."""
@@ -309,6 +325,7 @@ class FeedWorker:
             raise Failed("SECRET_REFUSED", "the text holds something that looks like a password or key; it was not kept")
         from brain_nexus.sandbox.intelligence_collect import instruction_like_text
 
+        got.measured["reading"] = reading(got)
         about = personal("\n".join(f"{t}\n{b}" for t, b in got.sections))
         if about:
             got.measured["personal"] = about

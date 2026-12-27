@@ -158,6 +158,16 @@ test("knowledge of the whole client: the page says which brand does not use it, 
   await expect(page.getByTestId("brand-access-one")).toHaveCount(0); // only the administrator decides
 });
 
+test("library: a file that gave only part of its text says so before anybody approves it", async ({ page }) => {
+  await open(page, "/intelligence/library", "editor", (b) => (b.add("Half a manual", "The oven has two doors."), b.finish()));
+  await page.getByTestId("library-table-open").click();
+  await expect(page.getByTestId("entry-reading")).toContainText("could be read only poorly: 2 of 3 pages gave no text");
+  await open(page, "/intelligence/library", "editor", (b) => (b.add("Holidays", "Closed on Mondays."), b.finish()));
+  await page.getByTestId("library-table-open").click();
+  await expect(page.getByTestId("entry-text")).toContainText("Closed on Mondays.");
+  await expect(page.getByTestId("entry-reading")).toHaveCount(0);
+});
+
 test("library: details are changed and stay changed", async ({ page }) => {
   const { log } = await open(page, "/intelligence/library", "editor", (b) => (b.add("Holidays", "Closed on Mondays. Ask shop@bread.example."), b.finish()));
   await page.getByTestId("library-table-open").click();
