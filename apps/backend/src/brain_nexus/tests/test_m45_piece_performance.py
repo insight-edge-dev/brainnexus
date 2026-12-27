@@ -13,7 +13,10 @@ import pytest
 from sqlalchemy import text
 
 from brain_nexus.core.contracts import Scope
+from brain_nexus.memory import experiments as EX
+from brain_nexus.memory.learning_center import LearningCenter
 from brain_nexus.publishing.youtube import performance as PF
+from brain_nexus.publishing.youtube import weak_part as WP
 from brain_nexus.publishing.youtube.connections import YouTubeError
 from brain_nexus.tests import test_m44_manual_release as R
 from brain_nexus.tests import test_m44_youtube_from_approved as Y
@@ -53,6 +56,40 @@ def test_only_the_same_format_and_only_whole_days_are_comparable():
     ties = [video(v) for v in (5, 5, 5, 1, 9)]
     PF.in_context(ties)
     assert [views_of(x)["place"] for x in ties] == [2, 2, 2, 5, 1]
+
+
+# ---- a weak figure and its part ----------------------------------------------------------------------------------------
+def of_a_group(first, *, fmt="short_video", cover=None, opening="Do you know where your money goes?", seconds=60.0):
+    """The first of six comparable videos: (views, seconds watched). The others were seen 100 times and watched for 20 seconds."""
+    xs = [video(first[0], watched=first[1], fmt=fmt, seconds=seconds), *(video(100, watched=20.0, fmt=fmt, seconds=60.0) for _ in range(5))]
+    for x in xs:
+        x.update(title="Three rules", version={"number": 2, "sha256": "a" * 64, "file_sha256": "f" * 64, "cover_sha256": cover, "opening": opening})
+    PF.in_context(xs)
+    return WP.weak(xs[0], account_id="acc", brand_id="b", days=7)
+
+
+def test_a_weak_figure_names_the_part_of_its_version_and_one_test():
+    w = of_a_group((100, 8.0))
+    assert (w["part"], w["version"], w["version_sha256"], w["words"], w["file_sha256"]) == ("opening", 2, "a" * 64, "Do you know where your money goes?", "f" * 64)
+    assert "8 seconds on average; the middle value of 6 comparable videos is 20" in w["text"] and "Why it is low is not known" in w["text"]
+    assert (w["test"]["variable"], w["test"]["metric"], w["test"]["window_days"], w["test"]["pieces_per_version"]) == ("opening", w["metric"], 7, EX.FEWEST)
+    assert (w["status"], w["applied"]) == ("PROPOSED", False) and "then it ends" in w["test_text"]
+    w = of_a_group((40, 20.0))
+    assert (w["part"], w["words"], w["file_sha256"], w["metric"]) == ("title", "Three rules", None, "views")
+    w = of_a_group((40, 20.0), fmt="long_video", cover="c" * 64)
+    assert (w["part"], w["words"], w["file_sha256"]) == ("picture", None, "c" * 64)
+    assert of_a_group((40, 20.0), fmt="long_video")["part"] == "title"  # without a cover of its own there is nothing to compare
+    assert of_a_group((40, 8.0))["part"] == "opening"  # both are weak: one test, not two
+
+
+def test_what_is_not_weak_names_nothing():
+    assert of_a_group((76, 16.0)) is None  # lower, but not far
+    assert of_a_group((100, 8.0), seconds=9.0) is None  # the whole video is shorter than the middle: that is its length
+    assert of_a_group((None, None)) is None  # not reported is not weak
+    few = [video(v) for v in (1, 100, 100, 100)]
+    PF.in_context(few)
+    assert WP.weakest(few[0]) is None  # too few to compare with
+    assert WP.weak({**video(1, state="running"), "context": []}, account_id="acc", brand_id="b", days=7) is None
 
 
 # ---- differences ---------------------------------------------------------------------------------------------------------
@@ -134,6 +171,32 @@ def test_every_video_is_measured_over_its_own_first_days(channel):
         with pytest.raises(YouTubeError) as e:
             of.view(p, account, days)
         assert e.value.code == "VALIDATION_FAILED"
+
+
+def test_the_proposed_test_is_a_plan_the_learning_center_takes(channel, admin_engine, db, settings):
+    p, of, account, jobs = who("publisher"), channel["of"], channel["account"], [channel["add"](n) for n in range(10, 16)]
+    channel["mock"].analytics_rows = {"views": 100, "averageViewDuration": 20}
+    of.fetch(p, account, 7)
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE youtube_analytics_snapshots SET metrics = metrics || '{\"views\": 30}' WHERE video_id = (SELECT platform_ref FROM publication_jobs WHERE"
+                       " job_id = :j)"), {"j": jobs[0]})
+    def rows():
+        with admin_engine.connect() as c:
+            return c.execute(text("SELECT count(*) FROM brand_experiments WHERE account_id = :a"), {"a": account}).scalar()
+
+    got = by_job(of.view(p, account, 7))
+    assert [j for j, x in got.items() if x["weak"]] == [jobs[0]] and rows() == 0  # looking plans nothing
+    w = got[jobs[0]]["weak"]
+    assert w["part"] == "title" and w["words"] == got[jobs[0]]["title"] and "version" not in got[jobs[0]]
+    assert all(x["weak"] is None for x in of.view(who("publisher", "client_viewer"), account, 7)["pieces"])
+    try:
+        plan = EX.Experiments(LearningCenter(db, settings)).create(who("publisher"), {**w["test"], "version_b": "The title is a question"})
+        assert (plan["state"], plan["variable"], plan["pieces_per_version"], plan["account_id"]) == ("waiting_for_approval", "title", EX.FEWEST, account)
+    finally:
+        with admin_engine.begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            c.execute(text("DELETE FROM brand_experiments WHERE account_id = :a"), {"a": account})
 
 
 def test_the_next_step_belongs_to_the_active_person_who_looks_after_the_channel(channel, admin_engine):

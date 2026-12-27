@@ -7,7 +7,8 @@ transport is refused outright unless the explicit loopback test mode is used; te
 resolver instead. Design, limits and remaining gaps: ``docs/sandbox/M38_EGRESS_AND_REVOCATION.md``.
 
 Order of checks for every hop (first failure wins, every outcome recorded with the correlation id):
-  1. enabled flag + kill switch (global ``*`` / provider ``connector:<id>``) + connector policy exists
+  1. enabled flag + kill switch (global ``*`` / provider ``connector:<id>``) + the approved record of the connector (``record``,
+     ``core.connector_records``: what it may do, under which terms, until when; without one the real transport is refused) + connector policy exists
   2. URL: https only (http only in loopback test mode), no userinfo, default port or 443, no fragments, length cap
   3. host: must be on the connector's (brand's) allowlist; IP literals and non-canonical numeric hosts (decimal,
      octal, hex, short forms) are refused before any resolution
@@ -361,6 +362,7 @@ class EgressFetcher:
     resolver: Resolver | None = None
     enabled: bool | None = None  # None -> BN_CONNECTOR_EGRESS_ENABLED (default OFF)
     kill_switch: Callable[[str], bool] = lambda connector_id: False  # True = stopped
+    record: Callable[[str, str], tuple[str, str] | None] | None = None  # (connector, "read" | "send") -> why not; None: only a stand-in may answer
     recorder: Callable[[FetchRecord], None] | None = None
     rate_limiter: HostRateLimiter = field(default_factory=HostRateLimiter)
     loopback_test_mode: bool = False  # allows http + 127.0.0.1 only, for the local slow-server tests
@@ -385,6 +387,8 @@ class EgressFetcher:
             under_test = "PYTEST_CURRENT_TEST" in os.environ or self._env().get("BN_ENV") == "test"
             if under_test and not self.loopback_test_mode:
                 raise EgressRefused("REAL_TRANSPORT_IN_TEST", "tests must inject a transport and resolver")
+            if self.record is None and not self.loopback_test_mode:
+                raise EgressRefused("CONNECTOR_NOT_APPROVED", "nobody said which approved record allows this connector")
             if self.resolver is None and self.loopback_test_mode:
                 raise EgressRefused("REAL_RESOLVER_IN_TEST", "loopback test mode needs an injected resolver")
         return transport, resolver, synthetic
@@ -446,7 +450,7 @@ class EgressFetcher:
         return addrs[0]
 
     def fetch(self, connector_id: str, url: str, *, brand_id: str | None = None, correlation_id: str | None = None,
-              method: str = "GET", json_body: Any = None, secret_headers: Mapping[str, str] | None = None) -> FetchResult:
+              method: str = "GET", json_body: Any = None, secret_headers: Mapping[str, str] | None = None, act: str = "read") -> FetchResult:
         """``secret_headers``: the access of the caller (never recorded). With it, or for a POST, a redirect is refused."""
         corr = correlation_id or f"egress-{uuid.uuid4()}"
         started = self.clock()
@@ -463,6 +467,8 @@ class EgressFetcher:
             raise refuse("EGRESS_DISABLED", f"{ENABLE_ENV} is off (default)")
         if self.kill_switch(connector_id):
             raise refuse("KILL_SWITCH", "connector egress is stopped by a kill switch")
+        if self.record is not None and (no := self.record(connector_id, act)) is not None:
+            raise refuse(*no)
         policy = self.policies.get(connector_id)
         if policy is None or not (policy.hosts or policy.brand_hosts):
             raise refuse("NO_POLICY", "connector has no egress allowlist (deny by default)")

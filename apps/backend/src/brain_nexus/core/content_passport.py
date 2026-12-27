@@ -143,7 +143,7 @@ class _Run:
     state: dict[str, Any]
     stages: dict[str, dict[str, Any]]
     script: dict[str, Any] | None
-    real_words: bool
+    real_words: bool  # written for this piece from approved knowledge, by the model or by our own rules
     design: dict[str, Any]
     files: list[dict[str, Any]]  # every file of the run: sha256, role, mime_type
 
@@ -164,7 +164,7 @@ def _read(row: dict[str, Any]) -> _Run:
             files.setdefault(str(sha), {"sha256": str(sha), "role": m.get("role"), "mime_type": m.get("mime_type")})
     script = state.get("script") if isinstance(state.get("script"), dict) else None
     said = (stages.get("script_generation") or {}).get("provenance") or {}
-    return _Run(row, state, stages, script, bool(script) and said.get("kind") == "real", design, list(files.values()))
+    return _Run(row, state, stages, script, bool(script) and said.get("kind") in ("real", "local"), design, list(files.values()))
 
 
 def _words(run: _Run, link_line: str | None) -> dict[str, Any]:

@@ -161,8 +161,56 @@ def test_practice_and_hand_records_stay_apart(http, ready):
     assert after["by_hand"][0] == before["by_hand"][0] + 1
     got = report(http)
     by = {j["journey"]: j["practice"] for j in got["journeys"]}
-    assert got["forecast"] is None and (by["course-real"], by["course-practice"]) == (False, True)
+    assert "forecast" not in got and (by["course-real"], by["course-practice"]) == (False, True)
     assert KEY not in json.dumps(got) and got["sources"][0]["key_present"] is True
+
+
+# ---- the attribution report reads what is stored (W17) ---------------------------------------------------------------
+def test_the_attribution_report_reads_the_stored_results_itself(http, ready, admin_engine, monkeypatch):
+    from brain_nexus.publishing import stored_results as SR
+
+    entry(http, "journey", "report-real", journey(piece(admin_engine, real=True)))
+    entry(http, "journey", "report-practice", journey(piece(admin_engine, real=False)))
+    ago = lambda s: NOW() - timedelta(seconds=s)  # noqa: E731
+    kept, undone, tried = visit(), visit(), visit()
+    for v, j in ((kept, "report-real"), (undone, "report-real"), (tried, "report-practice")):
+        sale = event(j, v, kind="conversion", at=ago(30))
+        assert send(http, event(j, v)).json()["counted"] and send(http, sale).json()["counted"]
+        if v == undone:
+            assert send(http, event(j, v, kind="reversal", at=ago(10), reverses=sale["event_id"])).json()["counted"]
+    by_hand = {"journey": "report-real", "visit": visit(), "kind": "click", "occurred_at": ago(3600).isoformat(), "evidence_ref": "shop export, week 52"}
+    assert http.post("/sandbox/v1/conversions/events", headers=H("ed"), json=by_hand).json()["counted"]
+
+    ms = lambda d: (NOW() + timedelta(days=d)).strftime("%Y-%m-%dT00:00:00.000Z")  # noqa: E731
+    url, ask = "/sandbox/v1/analytics/attribution", {"window_start_at": ms(-3), "window_end_at": ms(1), "from_records": True}
+
+    def run(name="ed", code=202, **over):
+        r = http.post(url, headers=H(name), json={**ask, **over})
+        assert r.status_code == code, r.text
+        return r.json()
+
+    def funnels(out):
+        return {(f["link_tag"], f["evidence_class"]): f["counts"] for f in out["report"]["funnels"] if f["link_tag"].startswith("report-")}
+
+    got = run()
+    assert (got["status"], got["from_records"], got["applied"]) == ("AWAITING_APPROVAL", True, False), got
+    n = lambda c, o: {"click": c, "qualified_visit": 0, "verified_outcome": o}  # noqa: E731
+    want = {("report-real", "recorded"): n(2, 1), ("report-real", "manual"): n(1, 0), ("report-practice", "synthetic"): n(1, 1)}
+    assert funnels(got) == want  # signed, by hand and practice stay apart, and what was taken back is no result
+    mine = {c["link_tag"]: c["confidence"] for c in got["report"]["attribution"]["claims"] if c["link_tag"].startswith("report-")}
+    assert mine == {"report-real": "low", "report-practice": "none_synthetic"}
+    assert kept not in json.dumps(got) and tried not in json.dumps(got)  # the report knows the journey, never the visit
+    assert funnels(run()) == want  # a second report of the same time is neither empty nor counts anything twice
+
+    typed = {"event_id": "x1", "kind": "click", "occurred_at": ms(0), "source": "manual_evidence", "evidence_ref": "typed", "consent": "granted"}
+    assert run(events=[typed], code=422)["error_code"] == "VALIDATION_FAILED"
+    assert run(from_records=False, events=[{**typed, "source": "signed_report"}], code=422)["error_code"] == "VALIDATION_FAILED"
+    assert run(window_start_at="2026-13-41T00:00:00.000Z", code=422)["error_code"] == "VALIDATION_FAILED"
+    assert run("ap", 403)["error_code"] == "FORBIDDEN" and run("ed2", 403, brand_id=B)["error_code"] == "SCOPE_DENIED"
+    other = run("ed2")  # the other brand has nothing stored: said, not invented
+    assert other["status"] == "HELD" and "report-" not in json.dumps(other["report"] or {})
+    monkeypatch.setattr(SR, "MOST", 2)
+    assert run(code=422)["error_code"] == "PERIOD_TOO_LARGE"
 
 
 # ---- who may report --------------------------------------------------------------------------------------------------

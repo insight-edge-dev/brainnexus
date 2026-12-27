@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import text
@@ -317,3 +318,50 @@ def test_a_draft_of_an_earlier_version_can_only_be_rejected(c, admin_engine):
     assert x["costs"] is None and x["costs_now"] is None and x["accept_blocked"] and x["wishes"] == []
     decide(c, sid, "boss", True, 0, code=409, error="OLD_SELECTION")
     assert decide(c, sid, "boss", False)["items"][0]["state"] == "rejected"
+
+
+# ---- the edges (QA501-Q03-05) ---------------------------------------------------------------------------------------------------------------
+def test_the_largest_selection_becomes_a_draft_and_switches_nothing_on(c, priced, db, settings, admin_engine):
+    """Every number at its limit: as many brands as one file can have, a thousand pieces a month of each kind, a hundred of each extra."""
+    add = [{"add_on_id": i, "name": f"More {i}", "kind": k, "amount": n, "price_paisa": 5_000} for i, k, n in (("credits", "credits", 10 * M), ("brand", "max_brands", 1), ("channel", "max_accounts", 1))]
+    terms(db, settings, 100_000, version=1, add_ons=add)
+    approve_waiting(db, settings)
+    kinds = [("whatsapp", "static"), ("whatsapp", "carousel"), ("youtube", "shorts")]
+    pieces = [{"channel": ch, "format": f, "pieces_per_month": F.MOST_PIECES} for ch, f in kinds]
+    brands = [{"brand": b, "pieces": pieces} for b in (S.A, S.B2, *[None] * (F.MOST_BRANDS - 2))]
+    extras = [(x["add_on_id"], F.MOST_EXTRAS) for x in add]
+    counts = text("SELECT (SELECT count(*) FROM brands), (SELECT count(*) FROM social_accounts), (SELECT count(*) FROM publication_jobs), (SELECT count(*) FROM"
+                  " automations), (SELECT count(*) FROM client_subscriptions), (SELECT count(*) FROM client_invoices), (SELECT count(*) FROM credit_ledger_entries),"
+                  " (SELECT count(*) FROM provider_requests), (SELECT row_to_json(e)::text FROM client_entitlements e WHERE tenant_id = :t),"
+                  " (SELECT plan_id FROM tenants WHERE tenant_id = :t)")
+    with admin_engine.connect() as a:
+        before = a.execute(counts, {"t": T1}).one()
+    out = take(c, body=choice(extras=extras, brands=brands))
+    assert len(out["text"].encode()) <= F.MAX_BYTES
+    (x,) = put(c, out["text"])["items"]
+    assert (x["state"], x["brands"], len(x["wishes"]), x["difference"]) == ("draft", F.MOST_BRANDS, F.MOST_BRANDS * len(kinds), [])
+    assert x["costs"]["needed_microcredits"] == F.MOST_BRANDS * F.MOST_PIECES * sum(CHARGES[f] for _, f in kinds)
+    assert x["costs"]["total_paisa"] == out["costs"]["total_paisa"] > 0
+    with admin_engine.connect() as a:
+        assert a.execute(counts, {"t": T1}).one() == before  # reading it in switches nothing on
+    decide(c, x["selection_id"], "partner", True, x["costs_now"]["total_paisa"])
+    with admin_engine.connect() as a:
+        assert a.execute(counts, {"t": T1}).one() == before  # and accepting it neither
+    more = choice(extras=extras, brands=[*brands, {"brand": None, "pieces": []}])
+    take(c, body=more, code=422, error="OUTSIDE_LIMITS")  # one brand more is too many, also for a file that somebody wrote
+    put(c, forged(out["text"], lambda d: d.update(choice=more, file_id=str(uuid.uuid4()))), code=422, error="OUTSIDE_LIMITS")
+    assert rows(admin_engine) == 1
+
+
+def test_the_time_in_a_file(c, priced, admin_engine):
+    raw, now = take(c)["text"], datetime.now(timezone.utc)
+    made = lambda t: forged(raw, lambda x: x.update(made_at=t.strftime("%Y-%m-%dT%H:%M:%SZ"), file_id=str(uuid.uuid4())))  # noqa: E731
+    for ahead in (timedelta(minutes=10), timedelta(days=1), timedelta(days=9_000)):
+        put(c, made(now + ahead), code=422, error="FILE_FROM_FUTURE")
+    assert rows(admin_engine) == 0
+    put(c, made(now + timedelta(minutes=2)))  # two clocks are never the same
+    for back in (F.OLD_DAYS - 1, F.OLD_DAYS + 1, 5_000):
+        t = now - timedelta(days=back)
+        raw_ = made(t)
+        x = next(i for i in put(c, raw_)["items"] if i["checksum"] == json.loads(raw_)["checksum"])
+        assert x["state"] == "draft" and x["difference"] == ([] if back < F.OLD_DAYS else [f"This file is from {t:%Y-%m-%d}, {back:,} days ago. Ask whether it is still what is wanted."])
