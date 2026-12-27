@@ -102,7 +102,8 @@ def _seed_brand(c, tenant: str, brand: str, items, sources: dict[str, tuple[str,
                                     d=f"{name}: a synthetic competitor for analysis tests"))
     for k, (st, coll, basis) in sources.items():
         ids[f"s:{k}"] = str(_insert(c, "INSERT INTO research_sources (tenant_id, brand_id, source_type, name, "
-                                       "collector, permission_basis) VALUES (:t, :b, :st, :n, :co, :pb) "
+                                       "collector, permission_basis, ai_use, ai_use_by, ai_use_at) VALUES (:t, :b, :st, :n, :co, :pb, "
+                                       "'allowed', 'a test person', now()) "
                                        "RETURNING source_id", t=tenant, b=brand, st=st, n=f"{brand} {k} source",
                                     co=coll, pb=basis))
     for s, comp in links.items():

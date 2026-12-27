@@ -386,7 +386,9 @@ def test_one_client_from_its_first_record_to_what_it_learned(x, told, settings, 
     last = x.sql("SELECT execution_id::text FROM brain_executions WHERE tenant_id=:t AND result->'state'->>'approval_id'=:a", a=aid)[0][0]
     said = call(ed, "GET", "/conversions/learning")["groups"]
     assert [g["state"] for g in said] == ["too_few"]  # one piece proves nothing, and the rule says so
-    before = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, THEME, "whatsapp")["selected"]["topic"]
+    now = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, THEME, "whatsapp")
+    assert now["selected"], (now["reason"], [(c["topic"], c["excluded"]) for c in now["candidates"]])
+    before = now["selected"]["topic"]
     scope_ = {"scope_level": "brand", "tenant_id": x.tn, "brand_id": b}
     pid = call(f"{x.tn}:admin1", "POST", "/learning/proposals", {**scope_, "kind": "strategy", "target_key": "strategy:next-pieces", "payload": {
         "topic_mix": {"risk": 1.0}, "topic_preferences": {"avoid": [before]}, "hook_style": "key_fact"},

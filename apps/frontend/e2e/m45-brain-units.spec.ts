@@ -80,21 +80,23 @@ test.describe("figures and observed demand as a person has them", () => {
   });
 
   test("the request is the client's own export over exactly the time of its figures, never practice data", () => {
-    const f = { ...NO_FIGURES, measure: "Bookings", source: "Shop till", proof: "bookings.csv", lines: "2026-11-09, 5\n2026-11-02, " };
-    expect(figuresErrors(NO_FIGURES, NOW)).toHaveLength(4);
+    const f = { ...NO_FIGURES, measure: "Bookings", source: "Shop till", proof: "bookings.csv", lines: "2026-11-09, 5\n2026-11-02, ", ai: "allowed" };
+    expect(figuresErrors(NO_FIGURES, NOW)).toHaveLength(5);
+    expect(figuresErrors({ ...f, ai: "" }, NOW)).toEqual(["May AI read it: choose an answer."]);
+    expect(figuresErrors({ ...f, ai: "refused" }, NOW)).toHaveLength(1);
     expect(figuresErrors(f, NOW)).toEqual([]);
     expect(figuresErrors({ ...f, region: "P" }, NOW)).toHaveLength(1);
     expect(figuresBody("b", { ...f, region: " Pune " }, NOW, "abcd1234").records?.map((x) => x.region)).toEqual(["Pune", "Pune"]);
     const b = figuresBody("b", f, NOW, "abcd1234");
     expect([b.demand_window_start_at, b.demand_window_end_at, b.content_window_start_at]).toEqual(["2026-11-02T00:00:00.000Z", "2026-11-16T00:00:00.000Z", null]);
-    expect(b.sources).toEqual([{ source_id: "shop-till", category: "search_demand", connector_id: "manual_import", method: "manual_upload", authorization: "owner_export", authorization_ref: "bookings.csv" }]);
+    expect(b.sources).toEqual([{ source_id: "shop-till", category: "search_demand", connector_id: "manual_import", method: "manual_upload", authorization: "owner_export", authorization_ref: "bookings.csv", ai_use: "allowed" }]);
     expect(b.records!.map((r) => [r.value, r.synthetic, !!r.missing_reason])).toEqual([[5, false, false], [null, false, true]]);
     const own = figuresBody("b", { ...f, about: "content" }, NOW, "abcd1234");
     expect([own.content_window_start_at, own.sources![0].category, own.records![0].kind]).toEqual(["2026-11-02T00:00:00.000Z", "platform_history", "content"]);
   });
 
   test("an observation needs a day that is neither to come nor run out, and a second place that is another one", () => {
-    const f = { ...NO_SIGNAL, subject: "Rye starter", seen: "Asked in three classes", on: "2026-12-10", first: "Class", firstProof: "list.pdf" };
+    const f = { ...NO_SIGNAL, subject: "Rye starter", seen: "Asked in three classes", on: "2026-12-10", first: "Class", firstProof: "list.pdf", ai: "allowed" };
     expect(signalErrors(f, NOW)).toEqual([]);
     expect(signalErrors({ ...f, on: "2026-12-24" }, NOW)[0]).toContain("still to come");
     expect(signalErrors({ ...f, span: "7" }, NOW)[0]).toContain("run out");
