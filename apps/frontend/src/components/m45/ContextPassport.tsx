@@ -8,6 +8,7 @@ import { formatUtc, shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { LevelBadge, SyntheticMark, ToneBadge } from "../m41ld/common";
+import { Evaluate } from "./RoleExamples";
 
 export function ContextPassports({ mode, tenantId, brandId, executionId }: { mode: ApiMode; tenantId: string | null; brandId: string; executionId: string }) {
   const load = useCallback(() => intelApi.contexts(executionId, brandId, tenantId), [executionId, brandId, tenantId]);
@@ -36,13 +37,20 @@ export function ContextPassports({ mode, tenantId, brandId, executionId }: { mod
           No record: this run was made before the agents kept one, or it stopped before an agent worked.
         </p>
       ) : (
-        data.items.map((p) => <Card key={p.context_id} p={p} />)
+        data.items.map((p) => <Card key={p.context_id} p={p} brand={brandId} run={executionId} say={!!data.may_evaluate} />)
       )}
     </section>
   );
 }
 
-function Card({ p }: { p: Passport }) {
+const EXAMPLES: Record<NonNullable<Passport["examples"]>["use"], string> = {
+  given: "The model read both before it wrote.",
+  rules: "This step works by written rules, so nothing reads them here. An automatic test holds the rules to them.",
+  withheld: "They were not shown to a model, because a person does not agree with one of them.",
+};
+
+function Card({ p, brand, run, say }: { p: Passport; brand: string; run: string; say: boolean }) {
+  const x = p.examples;
   const used = p.entries.filter((e) => e.use !== "found");
   const changed = [...used, ...p.own].filter((e) => e.now !== "in_use").length;
   const nothing = used.length + p.own.length + p.market.length + p.learning.length + p.results.length + (p.plans ?? []).length === 0;
@@ -123,6 +131,17 @@ function Card({ p }: { p: Passport }) {
           </dd>
           <dt>Written by</dt>
           <dd>{p.answered_by === "provider" ? "a model" : p.answered_by ? "the written rules (no model was asked)" : "not recorded"}</dd>
+          {x ? (
+            <>
+              <dt>Good and bad example</dt>
+              <dd data-testid="passport-examples" data-use={x.use}>
+                {EXAMPLES[x.use]}
+                {x.good ? <div className="cell-sub">Good: {x.good}</div> : null}
+                {x.bad ? <div className="cell-sub">Bad: {x.bad}</div> : null}
+                {x.same_wording ? null : <div className="cell-sub">They were written anew since this run.</div>}
+              </dd>
+            </>
+          ) : null}
           <dt>Brand voice</dt>
           <dd>{p.voice_version ? <>version <code>{shortId(p.voice_version, 8)}</code></> : "none stored, or not needed by this agent"}</dd>
           {p.rules_version ? (
@@ -180,6 +199,7 @@ function Card({ p }: { p: Passport }) {
             <code title={p.sha256}>{shortId(p.sha256, 12)}</code>
           </dd>
         </dl>
+        {x?.same_wording && say ? <Evaluate roleId={p.role_id} sha={x.sha256} brand={brand} scopes={["brand"]} run={run} /> : null}
       </div>
     </details>
   );

@@ -25175,6 +25175,17 @@
             "title": "Entries",
             "type": "array"
           },
+          "examples": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassportExamples"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the good and the bad example of the role; null in a record from before"
+          },
           "instruction": {
             "anyOf": [
               {
@@ -25351,6 +25362,12 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "may_evaluate": {
+            "default": false,
+            "description": "this person may say how a role worked in the run",
+            "title": "May Evaluate",
+            "type": "boolean"
           }
         },
         "required": [
@@ -46634,6 +46651,145 @@
         "title": "InheritedDecision",
         "type": "object"
       },
+      "InheritedDecisionItem": {
+        "properties": {
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: not decided here",
+            "title": "Decided At"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerDecisionRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerDecisionRecord"
+            },
+            "title": "Earlier",
+            "type": "array"
+          },
+          "item_id": {
+            "description": "its number in the specification, whose text is not part of this software",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_sha256": {
+            "title": "Item Sha256",
+            "type": "string"
+          },
+          "named_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Named At"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: nobody is named",
+            "title": "Owner Name"
+          },
+          "recordable": {
+            "title": "Recordable",
+            "type": "boolean"
+          },
+          "role": {
+            "description": "the role the specification makes answerable for the closing of these decisions",
+            "title": "Role",
+            "type": "string"
+          },
+          "set": {
+            "enum": [
+              "inherited",
+              "founder",
+              "team"
+            ],
+            "title": "Set",
+            "type": "string"
+          },
+          "state": {
+            "description": "fixed: the specification itself settled it",
+            "enum": [
+              "open",
+              "decided",
+              "fixed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "set",
+          "role",
+          "state",
+          "owner_name",
+          "named_at",
+          "decided_at",
+          "recordable",
+          "item_sha256",
+          "decision",
+          "earlier"
+        ],
+        "title": "InheritedDecisionItem",
+        "type": "object"
+      },
+      "InheritedDecisionList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InheritedDecisionItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "not_named": {
+            "title": "Not Named",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "open",
+          "not_named"
+        ],
+        "title": "InheritedDecisionList",
+        "type": "object"
+      },
       "InsightDecisionIn": {
         "additionalProperties": false,
         "properties": {
@@ -58167,6 +58323,80 @@
         "title": "LogoutResponse",
         "type": "object"
       },
+      "LookBackCapacity": {
+        "description": "What the brand worked off in these hours, counted from its stored runs.",
+        "properties": {
+          "came_in": {
+            "title": "Came In",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "integer"
+          },
+          "hours": {
+            "title": "Hours",
+            "type": "integer"
+          },
+          "hours_per_piece": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: nothing was finished, so it is not known",
+            "title": "Hours Per Piece"
+          },
+          "late": {
+            "description": "begun later than two hours after they came in",
+            "title": "Late",
+            "type": "integer"
+          },
+          "places": {
+            "description": "pieces that may be made at the same time",
+            "title": "Places",
+            "type": "integer"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "not_measured",
+              "full",
+              "room"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hours",
+          "places",
+          "running",
+          "waiting",
+          "came_in",
+          "finished",
+          "failed",
+          "late",
+          "hours_per_piece",
+          "state"
+        ],
+        "title": "LookBackCapacity",
+        "type": "object"
+      },
       "LookBackChoice": {
         "properties": {
           "key": {
@@ -58175,7 +58405,8 @@
               "compare",
               "change",
               "stop",
-              "wait"
+              "wait",
+              "more"
             ],
             "title": "Key",
             "type": "string"
@@ -58190,69 +58421,6 @@
           "label"
         ],
         "title": "LookBackChoice",
-        "type": "object"
-      },
-      "LookBackFigures": {
-        "properties": {
-          "baseline": {
-            "$ref": "#/components/schemas/StartingFigures"
-          },
-          "metrics": {
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "title": "Metrics",
-            "type": "object"
-          },
-          "period_end": {
-            "title": "Period End",
-            "type": "string"
-          },
-          "period_start": {
-            "title": "Period Start",
-            "type": "string"
-          },
-          "published_at": {
-            "title": "Published At",
-            "type": "string"
-          },
-          "results": {
-            "items": {
-              "$ref": "#/components/schemas/CountedResults"
-            },
-            "title": "Results",
-            "type": "array"
-          },
-          "state": {
-            "enum": [
-              "measured",
-              "running",
-              "not_fetched",
-              "private",
-              "withdrawn",
-              "no_platform_figures"
-            ],
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "published_at",
-          "period_start",
-          "period_end",
-          "state",
-          "metrics",
-          "baseline",
-          "results"
-        ],
-        "title": "LookBackFigures",
         "type": "object"
       },
       "LookBackIn": {
@@ -58299,7 +58467,8 @@
               "compare",
               "change",
               "stop",
-              "wait"
+              "wait",
+              "more"
             ],
             "title": "Next Step",
             "type": "string"
@@ -58499,6 +58668,80 @@
         "title": "LookBackItem",
         "type": "object"
       },
+      "LookBackKept": {
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/StartingFigures"
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LookBackCapacity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null in a review written before this was kept"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "period_end": {
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "title": "Period Start",
+            "type": "string"
+          },
+          "published_at": {
+            "title": "Published At",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/CountedResults"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "measured",
+              "running",
+              "not_fetched",
+              "private",
+              "withdrawn",
+              "no_platform_figures"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "published_at",
+          "period_start",
+          "period_end",
+          "state",
+          "metrics",
+          "baseline",
+          "results"
+        ],
+        "title": "LookBackKept",
+        "type": "object"
+      },
       "LookBackPerson": {
         "properties": {
           "actor_id": {
@@ -58524,7 +58767,7 @@
             "type": "string"
           },
           "figures": {
-            "$ref": "#/components/schemas/LookBackFigures",
+            "$ref": "#/components/schemas/LookBackKept",
             "description": "as they stood when it was written"
           },
           "finding": {
@@ -58548,7 +58791,8 @@
               "compare",
               "change",
               "stop",
-              "wait"
+              "wait",
+              "more"
             ],
             "title": "Next Step",
             "type": "string"
@@ -58605,6 +58849,9 @@
           "brand_id": {
             "title": "Brand Id",
             "type": "string"
+          },
+          "capacity": {
+            "$ref": "#/components/schemas/LookBackCapacity"
           },
           "days": {
             "items": {
@@ -58665,6 +58912,7 @@
           "practice",
           "next_steps",
           "people",
+          "capacity",
           "may_write",
           "why_not",
           "waiting"
@@ -69730,6 +69978,60 @@
           "now_text"
         ],
         "title": "PassportEntry",
+        "type": "object"
+      },
+      "PassportExamples": {
+        "properties": {
+          "bad": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bad"
+          },
+          "good": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what was handed over in the good example; null when the wording changed since",
+            "title": "Good"
+          },
+          "same_wording": {
+            "title": "Same Wording",
+            "type": "boolean"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "use": {
+            "description": "given: a model read them; rules: the step works by written rules; withheld: a person said one is not right",
+            "enum": [
+              "given",
+              "rules",
+              "withheld"
+            ],
+            "title": "Use",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "use",
+          "same_wording",
+          "good",
+          "bad"
+        ],
+        "title": "PassportExamples",
         "type": "object"
       },
       "PassportLearning": {
@@ -88534,6 +88836,13 @@
             "title": "Models",
             "type": "array"
           },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderPlan"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
           "runway": {
             "items": {
               "$ref": "#/components/schemas/ProviderRunway"
@@ -88544,7 +88853,8 @@
         },
         "required": [
           "runway",
-          "models"
+          "models",
+          "plans"
         ],
         "title": "ProviderHealth",
         "type": "object"
@@ -89082,6 +89392,254 @@
           "expected_version"
         ],
         "title": "ProviderOptionsUpdate",
+        "type": "object"
+      },
+      "ProviderPlan": {
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderPlanRecord"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "orders_wait": {
+            "title": "Orders Wait",
+            "type": "boolean"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the plan a test refers to",
+            "title": "Record Id"
+          },
+          "state": {
+            "description": "changed: nobody tested the right yet",
+            "enum": [
+              "not_recorded",
+              "recorded",
+              "changed",
+              "tested",
+              "refused"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "state",
+          "orders_wait",
+          "plan",
+          "record_id",
+          "history"
+        ],
+        "title": "ProviderPlan",
+        "type": "object"
+      },
+      "ProviderPlanIn": {
+        "additionalProperties": false,
+        "properties": {
+          "other_conditions": {
+            "default": false,
+            "description": "true: the same plan, but its conditions changed",
+            "title": "Other Conditions",
+            "type": "boolean"
+          },
+          "person_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          },
+          "plan": {
+            "description": "as the account names it",
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Plan",
+            "type": "string"
+          },
+          "proof": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Proof",
+            "type": "string"
+          },
+          "provider_id": {
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "title": "Provider Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "plan",
+          "person_name",
+          "proof"
+        ],
+        "title": "ProviderPlanIn",
+        "type": "object"
+      },
+      "ProviderPlanRecord": {
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "commercial_use": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commercial Use"
+          },
+          "kind": {
+            "enum": [
+              "plan",
+              "test"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "orders_included": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Orders Included"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Name"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan"
+          },
+          "proof": {
+            "title": "Proof",
+            "type": "string"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "person",
+              "provider"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "kind",
+          "plan",
+          "source",
+          "changed",
+          "orders_included",
+          "commercial_use",
+          "proof",
+          "person_name",
+          "recorded_by",
+          "recorded_at"
+        ],
+        "title": "ProviderPlanRecord",
+        "type": "object"
+      },
+      "ProviderPlanTestIn": {
+        "additionalProperties": false,
+        "properties": {
+          "commercial_use": {
+            "description": "the plan allows commercial use of the results",
+            "title": "Commercial Use",
+            "type": "boolean"
+          },
+          "orders_included": {
+            "description": "the plan includes the models and functions we order",
+            "title": "Orders Included",
+            "type": "boolean"
+          },
+          "person_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          },
+          "proof": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Proof",
+            "type": "string"
+          },
+          "record_id": {
+            "pattern": "^[0-9a-fA-F-]{36}$",
+            "title": "Record Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "orders_included",
+          "commercial_use",
+          "person_name",
+          "proof"
+        ],
+        "title": "ProviderPlanTestIn",
         "type": "object"
       },
       "ProviderRight": {
@@ -101009,6 +101567,505 @@
           "steps"
         ],
         "title": "RivalStudy",
+        "type": "object"
+      },
+      "RoleEvaluation": {
+        "description": "What somebody of the team said about the work of a role. Feedback, not the judgement of an independent person.",
+        "properties": {
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Id"
+          },
+          "given_at": {
+            "title": "Given At",
+            "type": "string"
+          },
+          "given_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Given By"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "like_good",
+              "like_bad",
+              "unclear"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "outcome_text": {
+            "title": "Outcome Text",
+            "type": "string"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "boolean"
+          },
+          "same_wording": {
+            "title": "Same Wording",
+            "type": "boolean"
+          },
+          "scope": {
+            "enum": [
+              "brand",
+              "client",
+              "platform"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "outcome",
+          "outcome_text",
+          "note",
+          "execution_id",
+          "practice",
+          "given_by",
+          "given_at",
+          "same_wording"
+        ],
+        "title": "RoleEvaluation",
+        "type": "object"
+      },
+      "RoleEvaluationIn": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "description": "the brand the person works in; the scope says for whom it is meant",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "example_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Example Sha256",
+            "type": "string"
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f-]{36}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only for a brand: the run it is about",
+            "title": "Execution Id"
+          },
+          "note": {
+            "maxLength": 1000,
+            "minLength": 5,
+            "title": "Note",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "like_good",
+              "like_bad",
+              "unclear"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "brand",
+              "client",
+              "platform"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand_id",
+          "scope",
+          "example_sha256",
+          "outcome",
+          "note"
+        ],
+        "title": "RoleEvaluationIn",
+        "type": "object"
+      },
+      "RoleExample": {
+        "description": "Invented; what it says about the role is shown by the named test.",
+        "properties": {
+          "asked": {
+            "title": "Asked",
+            "type": "string"
+          },
+          "handed": {
+            "title": "Handed",
+            "type": "string"
+          },
+          "test": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the automatic test that shows it; null: no test shows it yet",
+            "title": "Test"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asked",
+          "handed",
+          "why",
+          "test"
+        ],
+        "title": "RoleExample",
+        "type": "object"
+      },
+      "RoleExampleList": {
+        "properties": {
+          "effect": {
+            "const": "NONE",
+            "default": "NONE",
+            "title": "Effect",
+            "type": "string"
+          },
+          "judged": {
+            "description": "roles with a judgement about the present wording",
+            "title": "Judged",
+            "type": "integer"
+          },
+          "may_evaluate": {
+            "description": "for whom this person may say something",
+            "items": {
+              "enum": [
+                "brand",
+                "client",
+                "platform"
+              ],
+              "type": "string"
+            },
+            "title": "May Evaluate",
+            "type": "array"
+          },
+          "may_record": {
+            "title": "May Record",
+            "type": "boolean"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleExamples"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "verdicts": {
+            "items": {
+              "$ref": "#/components/schemas/VerdictChoice"
+            },
+            "title": "Verdicts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "note",
+          "roles",
+          "judged",
+          "may_record",
+          "may_evaluate",
+          "verdicts"
+        ],
+        "title": "RoleExampleList",
+        "type": "object"
+      },
+      "RoleExamples": {
+        "properties": {
+          "bad": {
+            "$ref": "#/components/schemas/RoleExample"
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/RoleJudgement"
+            },
+            "title": "Earlier",
+            "type": "array"
+          },
+          "evaluations": {
+            "description": "newest first, at most 20",
+            "items": {
+              "$ref": "#/components/schemas/RoleEvaluation"
+            },
+            "title": "Evaluations",
+            "type": "array"
+          },
+          "example_sha256": {
+            "title": "Example Sha256",
+            "type": "string"
+          },
+          "good": {
+            "$ref": "#/components/schemas/RoleExample"
+          },
+          "judgement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoleJudgement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: nobody judged this role yet"
+          },
+          "like_bad": {
+            "title": "Like Bad",
+            "type": "integer"
+          },
+          "like_good": {
+            "title": "Like Good",
+            "type": "integer"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "example_sha256",
+          "good",
+          "bad",
+          "judgement",
+          "earlier",
+          "evaluations",
+          "like_good",
+          "like_bad"
+        ],
+        "title": "RoleExamples",
+        "type": "object"
+      },
+      "RoleJudgement": {
+        "description": "What a person said. Null: only the platform sees it.",
+        "properties": {
+          "bad_is_wrong": {
+            "title": "Bad Is Wrong",
+            "type": "boolean"
+          },
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "where the person's own words are kept",
+            "title": "Evidence Ref"
+          },
+          "finding": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding"
+          },
+          "good_is_right": {
+            "title": "Good Is Right",
+            "type": "boolean"
+          },
+          "judgement_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judgement Id"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Name"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded By"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces"
+          },
+          "same_wording": {
+            "description": "false: the examples changed since; it no longer counts",
+            "title": "Same Wording",
+            "type": "boolean"
+          },
+          "verdict": {
+            "enum": [
+              "fits",
+              "with_changes",
+              "does_not_fit"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "verdict_text": {
+            "title": "Verdict Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "judgement_id",
+          "verdict",
+          "verdict_text",
+          "good_is_right",
+          "bad_is_wrong",
+          "finding",
+          "person_name",
+          "evidence_ref",
+          "recorded_by",
+          "recorded_at",
+          "replaces",
+          "same_wording"
+        ],
+        "title": "RoleJudgement",
+        "type": "object"
+      },
+      "RoleJudgementIn": {
+        "additionalProperties": false,
+        "properties": {
+          "bad_is_wrong": {
+            "title": "Bad Is Wrong",
+            "type": "boolean"
+          },
+          "evidence_ref": {
+            "description": "where the person's own words are kept",
+            "maxLength": 300,
+            "minLength": 5,
+            "title": "Evidence Ref",
+            "type": "string"
+          },
+          "example_sha256": {
+            "description": "the wording the person read",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Example Sha256",
+            "type": "string"
+          },
+          "finding": {
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Finding",
+            "type": "string"
+          },
+          "good_is_right": {
+            "title": "Good Is Right",
+            "type": "boolean"
+          },
+          "independent": {
+            "description": "the person made neither the role nor its examples",
+            "title": "Independent",
+            "type": "boolean"
+          },
+          "person_name": {
+            "description": "who judged",
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f-]{36}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the judgement shown on the page",
+            "title": "Replaces"
+          },
+          "verdict": {
+            "enum": [
+              "fits",
+              "with_changes",
+              "does_not_fit"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "example_sha256",
+          "good_is_right",
+          "bad_is_wrong",
+          "verdict",
+          "finding",
+          "person_name",
+          "evidence_ref",
+          "independent"
+        ],
+        "title": "RoleJudgementIn",
         "type": "object"
       },
       "RoleProposalCreate": {
@@ -125328,6 +126385,29 @@
           "checked"
         ],
         "title": "ValidationReport",
+        "type": "object"
+      },
+      "VerdictChoice": {
+        "properties": {
+          "key": {
+            "enum": [
+              "fits",
+              "with_changes",
+              "does_not_fit"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "VerdictChoice",
         "type": "object"
       },
       "VersionCompareOut": {
@@ -183757,6 +184837,274 @@
         ]
       }
     },
+    "/sandbox/v1/guardian/plans": {
+      "post": {
+        "operationId": "guardian_plan_sandbox_v1_guardian_plans_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderPlanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Guardian Plan",
+        "tags": [
+          "guardian"
+        ]
+      }
+    },
+    "/sandbox/v1/guardian/plans/{provider_id}/test": {
+      "post": {
+        "operationId": "guardian_plan_test_sandbox_v1_guardian_plans__provider_id__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderPlanTestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Guardian Plan Test",
+        "tags": [
+          "guardian"
+        ]
+      }
+    },
     "/sandbox/v1/guardian/provider-errors": {
       "get": {
         "operationId": "guardian_provider_errors_sandbox_v1_guardian_provider_errors_get",
@@ -211025,6 +212373,264 @@
           }
         },
         "summary": "Decisions",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/decisions/inherited": {
+      "get": {
+        "description": "Every decision taken over from the earlier parts of the specification, with the person who answers for it.",
+        "operationId": "inherited_decisions_sandbox_v1_platform_decisions_inherited_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InheritedDecisionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Inherited Decisions",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/decisions/inherited/{item_id}": {
+      "post": {
+        "operationId": "record_inherited_sandbox_v1_platform_decisions_inherited__item_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InheritedDecisionItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Record Inherited",
         "tags": [
           "platform"
         ]
@@ -242134,6 +243740,433 @@
           }
         },
         "summary": "Engine Back",
+        "tags": [
+          "intelligence"
+        ]
+      }
+    },
+    "/sandbox/v1/work-registry/examples": {
+      "get": {
+        "description": "The same for every client: the roles belong to the platform. The brand only shows that the reader is of the team.",
+        "operationId": "examples_sandbox_v1_work_registry_examples_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleExampleList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Examples",
+        "tags": [
+          "intelligence"
+        ]
+      }
+    },
+    "/sandbox/v1/work-registry/examples/{role_id}/evaluation": {
+      "post": {
+        "description": "Feedback about the work of a role, for a brand, a client or the platform. It changes no role and no piece by itself.",
+        "operationId": "evaluate_sandbox_v1_work_registry_examples__role_id__evaluation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "title": "Role Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleEvaluationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleExampleList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Evaluate",
+        "tags": [
+          "intelligence"
+        ]
+      }
+    },
+    "/sandbox/v1/work-registry/examples/{role_id}/judgement": {
+      "post": {
+        "description": "A platform administrator records what a named person said about a role. It switches nothing on.",
+        "operationId": "judge_sandbox_v1_work_registry_examples__role_id__judgement_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "title": "Role Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleJudgementIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleExampleList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Judge",
         "tags": [
           "intelligence"
         ]

@@ -389,6 +389,20 @@
    "link": null,
    "refs": [],
    "recordable": true
+  },
+  {
+   "item_id": "WEBSITE-RETURNING-VISITS",
+   "group": "governance",
+   "title": "Returning visits to your own website",
+   "question": "May the website keep a mark on a visitor's device, after the visitor agreed to it, so that a second visit is recognised as one?",
+   "recommendation": "Not now. Visits and results are counted without any mark, and that is enough to see which piece brought them. Ask again when your website is live and its consent notice is ready.",
+   "effect": "Until you decide, no mark is kept and the figure for returning visits stays \"not known\". After a yes the consent notice is shown to you before anything is built.",
+   "where": "Results of your website",
+   "link": null,
+   "refs": [
+    "C127"
+   ],
+   "recordable": true
   }
  ]
 }

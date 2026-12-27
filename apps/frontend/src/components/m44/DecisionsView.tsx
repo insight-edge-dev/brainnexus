@@ -8,7 +8,7 @@
  */
 import Link from "next/link";
 import { useCallback, useId, useRef, useState } from "react";
-import type { OwnerDecisionIn, OwnerDecisionItem, OwnerDecisionList, OwnerDecisionRecord } from "../../contracts/generated";
+import type { InheritedDecisionItem, InheritedDecisionList, OwnerDecisionIn, OwnerDecisionItem, OwnerDecisionList, OwnerDecisionRecord } from "../../contracts/generated";
 import { usdText } from "../../lib/executions-client";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
@@ -29,7 +29,12 @@ export function DecisionsView({ mode }: { mode: ApiMode }) {
   return (
     <div className="stack" data-testid="decisions">
       <Header />
-      {mode === "offline-demo" ? <ConnectedOnly what="Owner decisions" /> : <Connected mode={mode} />}
+      {mode === "offline-demo" ? <ConnectedOnly what="Owner decisions" /> : (
+        <>
+          <Connected mode={mode} />
+          <Inherited mode={mode} />
+        </>
+      )}
     </div>
   );
 }
@@ -89,6 +94,78 @@ function Connected({ mode }: { mode: ApiMode }) {
         </div>
       )}
     </SectionGate>
+  );
+}
+
+const SETS: Record<InheritedDecisionItem["set"], string> = { inherited: "Earlier parts", founder: "Founder", team: "Team" };
+
+/** Every decision taken over from the specification, by its number (V4C30). Its text is private and not part of this software. */
+function Inherited({ mode }: { mode: ApiMode }) {
+  const r = useSandbox<InheritedDecisionList>(mode, decisionsApi.inherited);
+  const act = useAction();
+  const [x, setX] = useState<InheritedDecisionItem | null>(null);
+  return (
+    <SectionGate state={r.state} retry={r.retry} what="The decisions taken over" testId="inherited-state" rows={3}>
+      {(d) => (
+        <section className="card" aria-labelledby="dec-inherited" data-testid="decisions-inherited">
+          <div className="card-head">
+            <h2 id="dec-inherited">Taken over from the specification</h2>
+            <span className="card-sub" data-testid="inherited-count">{d.total} decisions · {d.open} open · {d.not_named} of them without a named person</span>
+          </div>
+          <div className="card-body stack">
+            <p className="small muted">The text of each decision stands in the private specification under its number.</p>
+            <ActionStatus a={act} testId="inherited" />
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Decisions taken over">
+              <table className="data-table">
+                <thead><tr><th scope="col">Number</th><th scope="col">From</th><th scope="col">Person</th><th scope="col">State</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                  {d.items.map((i) => (
+                    <tr key={i.item_id} data-testid="inherited" data-item={i.item_id} data-state={i.state}>
+                      <th scope="row">{i.item_id}</th>
+                      <td data-label="From">{SETS[i.set]}</td>
+                      <td data-label="Person">{i.state === "fixed" ? "–" : i.owner_name ? <div>{i.owner_name}<div className="small muted">since {formatUtc(i.named_at)}</div></div> : "not named"}</td>
+                      <td data-label="State"><div>{i.state === "fixed" ? "Settled in the specification" : i.state === "decided" ? `Decided ${formatUtc(i.decided_at)}` : "Open"}{i.decision ? <div className="small muted">{i.decision.note}</div> : null}</div></td>
+                      <td>{i.recordable ? <button type="button" className="btn btn-sm" data-testid="inherited-open" aria-label={`Name a person or decide ${i.item_id}`} onClick={() => (act.reset(), setX(i))}>{i.owner_name ? "Change…" : "Name or decide…"}</button> : null}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          {x ? <InheritedForm key={x.item_id} i={x} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setX(null))} onSend={(body, key) => void act.run(async () => {
+            const n = await decisionsApi.recordInherited(x.item_id, body, key);
+            setX(null);
+            r.refresh();
+            return `Recorded for ${n.item_id}. Nothing else was changed.`;
+          })} /> : null}
+        </section>
+      )}
+    </SectionGate>
+  );
+}
+
+function InheritedForm({ i, busy, error, onCancel, onSend }: { i: InheritedDecisionItem; busy: boolean; error: unknown; onCancel: () => void; onSend: (body: OwnerDecisionIn, key: string) => void }) {
+  const id = useId();
+  const [outcome, setOutcome] = useState<OwnerDecisionIn["outcome"]>("later");
+  const [name, setName] = useState(i.owner_name ?? "");
+  const key = useRef(intentKey("inherited-decision"));
+  return (
+    <ReasonDialog title={`Decision ${i.item_id}`} confirmLabel="Record it" reasonLabel={outcome === "other" ? "What is decided, and why?" : "Note"} busy={busy} confirmDisabled={name.trim().length < 3} testId="inherited-dialog" onCancel={onCancel} onConfirm={(note) => onSend({ outcome, note, person_name: name.trim(), item_sha256: i.item_sha256, replaces: i.decision?.decision_id ?? null }, key.current)}>
+      <p>Read {i.item_id} in the specification first. Recording changes nothing else.</p>
+      <fieldset className="fieldset">
+        <legend>What do you record?</legend>
+        {(["later", "recommendation", "other"] as const).map((o) => (
+          <label key={o} className="check-row">
+            <input type="radio" name={`${id}-o`} checked={outcome === o} onChange={() => setOutcome(o)} data-testid={`inherited-${o}`} /> {o === "later" ? "Only who answers for it; it stays open" : o === "recommendation" ? "The proposal of the specification applies" : "Something else is decided"}
+          </label>
+        ))}
+      </fieldset>
+      <div className="field">
+        <label htmlFor={`${id}-n`}>Name of the person who answers for it</label>
+        <input id={`${id}-n`} className="input" value={name} maxLength={120} autoComplete="name" onChange={(e) => setName(e.target.value)} data-testid="inherited-name" />
+      </div>
+      {error ? <ActionError error={error} testId="inherited-dialog-error" /> : null}
+    </ReasonDialog>
   );
 }
 

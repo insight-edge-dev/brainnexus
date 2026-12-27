@@ -8,6 +8,8 @@ stored ones of ``youtube.performance`` and of the registered journeys; this modu
 * **Finding, next step, person and date** are written by a person. Nothing changes by itself: the next step is done where it belongs
   (a planned comparison, a proposal in the Learning Center, the next order).
 * **Limits** are added by the application and cannot be left out. Words that promise a result are refused.
+* **More pieces like this** is a step only while the measured work of the brand leaves room for them: a capacity nobody measured, and
+  work that waits or was begun late, both refuse it. What was measured then stays in the review.
 * A review keeps the figures it was written about. A correction is a new version. Practice stays marked as practice.
 """
 
@@ -22,6 +24,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.core import brand_places
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, row
 from brain_nexus.core.contracts import format_utc
@@ -34,7 +37,9 @@ from brain_nexus.publishing.youtube.performance import ENOUGH, METRICS, STATES, 
 DAYS = (7, 30)
 WRITE = frozenset({"publisher", "brand_editor", "tenant_admin"})
 NEXT = {"go_on": "Go on as planned", "compare": "Plan a comparison", "change": "Change something in the next piece",
-        "stop": "Make no more pieces like this", "wait": "Wait for more pieces"}
+        "stop": "Make no more pieces like this", "wait": "Wait for more pieces",
+        "more": "Make more pieces like this"}
+CAPACITY_HOURS = 72
 PROMISE = re.compile(r"\b(guarant\w*|risk[- ]free|(?:will|must) (?:surely|certainly|definitely|always)|(?:always|never) (?:works?|fails?)|sure to|"
                      r"certain to|bound to|proven to|100 ?%)", re.I)
 NOT_WHY = "One piece differs from another in more than one thing. The figures show what happened, not why, and promise nothing for the next piece."
@@ -58,6 +63,20 @@ def limits_of(x: dict[str, Any]) -> list[str]:
     if not x["results"]:
         out.append("No visit or result was counted for this piece in these days. That can also mean that nothing was set up to count them.")
     return [*out, NOT_WHY]
+
+
+def room(c: dict[str, Any]) -> str:
+    """``not_measured``: nothing was finished in these hours, so nobody knows. ``full``: something waits or was begun late."""
+    return "not_measured" if not c["finished"] or c["hours_per_piece"] is None else "full" if c["waiting"] or c["late"] else "room"
+
+
+def capacity_of(conn: Connection, tenant: str, brand: str) -> dict[str, Any]:
+    """What the brand really worked off in the last three days, from its stored runs. An unknown figure stays unknown."""
+    w = brand_places.view(conn, tenant, brand, CAPACITY_HOURS)
+    out = {"hours": CAPACITY_HOURS, "places": w["in_force"], "running": w["running"], "waiting": w["waiting"],
+           **{k: sum(x[of] for x in w["windows"]) for k, of in (("came_in", "arrivals"), ("finished", "completed"), ("failed", "failed"), ("late", "sla_misses"))},
+           "hours_per_piece": round(1 / w["per_place_hour"], 2) if w["per_place_hour"] else None}
+    return {**out, "state": room(out)}
 
 
 def starting_figures(x: dict[str, Any], others: list[dict[str, Any]]) -> dict[str, Any]:
@@ -135,11 +154,12 @@ class LookBack:
                         "figures_missing" if x["state"] == "not_fetched" else "to_write"
                     items.append({**x, "days": d, "step": step, "limits": limits_of(x), "review": had[0] if had else None, "earlier": had[1:],
                                   "version": had[0]["version"] if had else 0})
+            capacity = capacity_of(conn, tenant, brand)
         items.sort(key=lambda x: (x["published_at"], x["days"]), reverse=True)
         no = None if p.human and p.roles & WRITE else "An editor, a publisher or an administrator of the client writes the look back."
         return {"brand_id": brand, "days": list(DAYS), "items": items, "practice": any(x["synthetic"] for x in items),
                 "next_steps": [{"key": k, "label": v} for k, v in NEXT.items()], "people": [{"actor_id": x["actor_id"], "name": x["name"]} for x in team],
-                "may_write": no is None, "why_not": no, "waiting": sum(x["step"] in ("to_write", "figures_missing") for x in items)}
+                "capacity": capacity, "may_write": no is None, "why_not": no, "waiting": sum(x["step"] in ("to_write", "figures_missing") for x in items)}
 
     def write(self, p: Principal, tenant: str, brand: str, *, job_id: str, days: int, expected_version: int, finding: str, next_step: str, next_text: str,
               person: str, do_by: date) -> dict[str, Any]:
@@ -169,9 +189,12 @@ class LookBack:
                                 {"t": tenant, "j": job_id, "d": days}).scalar_one()
             if last != expected_version:
                 raise ClientError(409, "VERSION_CONFLICT", "somebody wrote this in the meantime; look at it again")
-            import json
-
-            figures = {k: x[k] for k in ("published_at", "period_start", "period_end", "state", "metrics", "baseline", "results")}
+            capacity = capacity_of(conn, tenant, brand)
+            if next_step == "more" and capacity["state"] == "not_measured":
+                raise ClientError(409, "CAPACITY_NOT_MEASURED", f"no work of this brand was finished in the last {CAPACITY_HOURS} hours, so nobody knows whether more can be made")
+            if next_step == "more" and capacity["state"] == "full":
+                raise ClientError(409, "CAPACITY_FULL", f"{capacity['waiting']} pieces wait and {capacity['late']} were begun late in the last {CAPACITY_HOURS} hours; first work these off")
+            figures = {**{k: x[k] for k in ("published_at", "period_start", "period_end", "state", "metrics", "baseline", "results")}, "capacity": capacity}
             conn.execute(text(
                 "INSERT INTO published_reviews (tenant_id, brand_id, job_id, days, version, synthetic, figures, limits, finding, next_step, next_text, person, do_by,"
                 " written_by) VALUES (:t, :b, CAST(:j AS uuid), :d, :v, :s, CAST(:f AS jsonb), :l, :fi, :n, :nt, :p, :by, :u)"),
@@ -181,4 +204,4 @@ class LookBack:
         return self.view(p, tenant, brand)
 
 
-__all__ = ["DAYS", "NEXT", "LookBack", "limits_of", "starting_figures"]
+__all__ = ["DAYS", "NEXT", "LookBack", "capacity_of", "limits_of", "room", "starting_figures"]

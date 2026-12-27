@@ -3901,6 +3901,8 @@ export interface ContextPassport {
   "answered_by"?: string | null;
   "context_id": string;
   "entries": PassportEntry[];
+  /** the good and the bad example of the role; null in a record from before */
+  "examples"?: PassportExamples | null;
   "instruction"?: string | null;
   /** the approved version that was added to the fixed rules; null: the rules alone */
   "instruction_version"?: string | null;
@@ -3928,6 +3930,8 @@ export interface ContextPassportList {
   "brand_id": string;
   "execution_id": string;
   "items": ContextPassport[];
+  /** this person may say how a role worked in the run */
+  "may_evaluate"?: boolean;
 }
 
 export interface ContextResponse {
@@ -7357,6 +7361,32 @@ export interface InheritedDecision {
   "rollback_tested"?: boolean | null;
 }
 
+export interface InheritedDecisionItem {
+  /** null: not decided here */
+  "decided_at": string | null;
+  "decision": OwnerDecisionRecord | null;
+  "earlier": OwnerDecisionRecord[];
+  /** its number in the specification, whose text is not part of this software */
+  "item_id": string;
+  "item_sha256": string;
+  "named_at": string | null;
+  /** null: nobody is named */
+  "owner_name": string | null;
+  "recordable": boolean;
+  /** the role the specification makes answerable for the closing of these decisions */
+  "role": string;
+  "set": "inherited" | "founder" | "team";
+  /** fixed: the specification itself settled it */
+  "state": "open" | "decided" | "fixed";
+}
+
+export interface InheritedDecisionList {
+  "items": InheritedDecisionItem[];
+  "not_named": number;
+  "open": number;
+  "total": number;
+}
+
 export interface InsightDecisionIn {
   "brand_id": string;
   "decision"?: "set_aside" | "taken_up_again";
@@ -9125,19 +9155,25 @@ export interface LogoutResponse {
   "revoked_sessions"?: number;
 }
 
-export interface LookBackChoice {
-  "key": "go_on" | "compare" | "change" | "stop" | "wait";
-  "label": string;
+export interface LookBackCapacity {
+  "came_in": number;
+  "failed": number;
+  "finished": number;
+  "hours": number;
+  /** null: nothing was finished, so it is not known */
+  "hours_per_piece": number | null;
+  /** begun later than two hours after they came in */
+  "late": number;
+  /** pieces that may be made at the same time */
+  "places": number;
+  "running": number;
+  "state": "not_measured" | "full" | "room";
+  "waiting": number;
 }
 
-export interface LookBackFigures {
-  "baseline": StartingFigures;
-  "metrics": Record<string, number | null>;
-  "period_end": string;
-  "period_start": string;
-  "published_at": string;
-  "results": CountedResults[];
-  "state": "measured" | "running" | "not_fetched" | "private" | "withdrawn" | "no_platform_figures";
+export interface LookBackChoice {
+  "key": "go_on" | "compare" | "change" | "stop" | "wait" | "more";
+  "label": string;
 }
 
 export interface LookBackIn {
@@ -9147,7 +9183,7 @@ export interface LookBackIn {
   "expected_version": number;
   "finding": string;
   "job_id": string;
-  "next_step": "go_on" | "compare" | "change" | "stop" | "wait";
+  "next_step": "go_on" | "compare" | "change" | "stop" | "wait" | "more";
   "next_text": string;
   "person": string;
 }
@@ -9177,6 +9213,18 @@ export interface LookBackItem {
   "video_id": string | null;
 }
 
+export interface LookBackKept {
+  "baseline": StartingFigures;
+  /** null in a review written before this was kept */
+  "capacity"?: LookBackCapacity | null;
+  "metrics": Record<string, number | null>;
+  "period_end": string;
+  "period_start": string;
+  "published_at": string;
+  "results": CountedResults[];
+  "state": "measured" | "running" | "not_fetched" | "private" | "withdrawn" | "no_platform_figures";
+}
+
 export interface LookBackPerson {
   "actor_id": string;
   "name": string;
@@ -9185,11 +9233,11 @@ export interface LookBackPerson {
 export interface LookBackReview {
   "do_by": string;
   /** as they stood when it was written */
-  "figures": LookBackFigures;
+  "figures": LookBackKept;
   "finding": string;
   "limits": string[];
   "next_label": string;
-  "next_step": "go_on" | "compare" | "change" | "stop" | "wait";
+  "next_step": "go_on" | "compare" | "change" | "stop" | "wait" | "more";
   "next_text": string;
   "person": string;
   "person_name": string;
@@ -9201,6 +9249,7 @@ export interface LookBackReview {
 
 export interface LookBackView {
   "brand_id": string;
+  "capacity": LookBackCapacity;
   "days": number[];
   "items": LookBackItem[];
   "may_write": boolean;
@@ -10909,6 +10958,16 @@ export interface PassportEntry {
   "version"?: number | null;
   /** why the retrieval found it */
   "why"?: string | null;
+}
+
+export interface PassportExamples {
+  "bad": string | null;
+  /** what was handed over in the good example; null when the wording changed since */
+  "good": string | null;
+  "same_wording": boolean;
+  "sha256": string;
+  /** given: a model read them; rules: the step works by written rules; withheld: a person said one is not right */
+  "use": "given" | "rules" | "withheld";
 }
 
 export interface PassportLearning {
@@ -13939,6 +13998,7 @@ export interface ProviderErrorList {
 
 export interface ProviderHealth {
   "models": ServedModel[];
+  "plans": ProviderPlan[];
   "runway": ProviderRunway[];
 }
 
@@ -14018,6 +14078,51 @@ export interface ProviderOptionsOut {
 export interface ProviderOptionsUpdate {
   "choice": ProviderOptionsChoice;
   "expected_version": number;
+}
+
+export interface ProviderPlan {
+  "history": ProviderPlanRecord[];
+  "orders_wait": boolean;
+  "plan": string | null;
+  "provider_id": string;
+  /** the plan a test refers to */
+  "record_id": string | null;
+  /** changed: nobody tested the right yet */
+  "state": "not_recorded" | "recorded" | "changed" | "tested" | "refused";
+}
+
+export interface ProviderPlanIn {
+  /** true: the same plan, but its conditions changed */
+  "other_conditions"?: boolean;
+  "person_name": string;
+  /** as the account names it */
+  "plan": string;
+  "proof": string;
+  "provider_id": string;
+}
+
+export interface ProviderPlanRecord {
+  "changed": boolean;
+  "commercial_use": boolean | null;
+  "kind": "plan" | "test";
+  "orders_included": boolean | null;
+  "person_name": string | null;
+  "plan": string | null;
+  "proof": string;
+  "record_id": string;
+  "recorded_at": string;
+  "recorded_by": string;
+  "source": "person" | "provider";
+}
+
+export interface ProviderPlanTestIn {
+  /** the plan allows commercial use of the results */
+  "commercial_use": boolean;
+  /** the plan includes the models and functions we order */
+  "orders_included": boolean;
+  "person_name": string;
+  "proof": string;
+  "record_id": string;
 }
 
 export interface ProviderRight {
@@ -15914,6 +16019,97 @@ export interface RivalStudy {
   "patterns": RivalPattern[];
   "reason"?: string | null;
   "steps": RivalStep[];
+}
+
+export interface RoleEvaluation {
+  "execution_id": string | null;
+  "given_at": string;
+  "given_by": string | null;
+  "note": string;
+  "outcome": "like_good" | "like_bad" | "unclear";
+  "outcome_text": string;
+  "practice": boolean;
+  "same_wording": boolean;
+  "scope": "brand" | "client" | "platform";
+}
+
+export interface RoleEvaluationIn {
+  /** the brand the person works in; the scope says for whom it is meant */
+  "brand_id": string;
+  "example_sha256": string;
+  /** only for a brand: the run it is about */
+  "execution_id"?: string | null;
+  "note": string;
+  "outcome": "like_good" | "like_bad" | "unclear";
+  "scope": "brand" | "client" | "platform";
+}
+
+export interface RoleExample {
+  "asked": string;
+  "handed": string;
+  /** the automatic test that shows it; null: no test shows it yet */
+  "test": string | null;
+  "why": string;
+}
+
+export interface RoleExampleList {
+  "effect"?: "NONE";
+  /** roles with a judgement about the present wording */
+  "judged": number;
+  /** for whom this person may say something */
+  "may_evaluate": ("brand" | "client" | "platform")[];
+  "may_record": boolean;
+  "note": string;
+  "roles": RoleExamples[];
+  "verdicts": VerdictChoice[];
+}
+
+export interface RoleExamples {
+  "bad": RoleExample;
+  "earlier": RoleJudgement[];
+  /** newest first, at most 20 */
+  "evaluations": RoleEvaluation[];
+  "example_sha256": string;
+  "good": RoleExample;
+  /** null: nobody judged this role yet */
+  "judgement": RoleJudgement | null;
+  "like_bad": number;
+  "like_good": number;
+  "role_id": string;
+}
+
+export interface RoleJudgement {
+  "bad_is_wrong": boolean;
+  /** where the person's own words are kept */
+  "evidence_ref": string | null;
+  "finding": string | null;
+  "good_is_right": boolean;
+  "judgement_id": string | null;
+  "person_name": string | null;
+  "recorded_at": string;
+  "recorded_by": string | null;
+  "replaces": string | null;
+  /** false: the examples changed since; it no longer counts */
+  "same_wording": boolean;
+  "verdict": "fits" | "with_changes" | "does_not_fit";
+  "verdict_text": string;
+}
+
+export interface RoleJudgementIn {
+  "bad_is_wrong": boolean;
+  /** where the person's own words are kept */
+  "evidence_ref": string;
+  /** the wording the person read */
+  "example_sha256": string;
+  "finding": string;
+  "good_is_right": boolean;
+  /** the person made neither the role nor its examples */
+  "independent": boolean;
+  /** who judged */
+  "person_name": string;
+  /** the judgement shown on the page */
+  "replaces"?: string | null;
+  "verdict": "fits" | "with_changes" | "does_not_fit";
 }
 
 export interface RoleProposalCreate {
@@ -19770,6 +19966,11 @@ export interface ValidationReport {
   "unverifiable": string[];
   "verdict": "PASS" | "FAIL" | "UNVERIFIABLE";
   "violations": string[];
+}
+
+export interface VerdictChoice {
+  "key": "fits" | "with_changes" | "does_not_fit";
+  "label": string;
 }
 
 export interface VersionCompareOut {

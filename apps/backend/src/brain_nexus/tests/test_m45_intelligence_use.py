@@ -316,3 +316,27 @@ def test_the_platform_writes_and_tests_a_draft_for_one_client_and_nobody_else_ma
     assert [x["draft_id"] for x in A.ok(c.get(f"{V1}/prompts/drafts", headers=W.h("padmin1"), params=of))["items"]] == [d["draft_id"]]
     assert c.post(f"{V1}/prompts/drafts", headers=h(ONE), json=body).status_code == 403
     assert d["draft_id"] not in json.dumps(A.ok(c.get(f"{V1}/prompts/drafts", headers=h(ONE), params={"brand_id": f"{ONE}-one"})))
+
+
+# ---- the examples of a role (TR08-04) --------------------------------------------------------------------------------------------------
+def test_the_run_says_which_examples_each_role_worked_by_and_what_the_team_said_becomes_a_wish(c, db):
+    from brain_nexus.agents.central_brain import role_examples as X
+
+    brand, run = f"{ONE}-one", produce(c, ONE, "Cooling a loaf on a rack")
+    seen = passports(c, ONE, run)["items"]
+    assert seen and all(x["examples"]["sha256"] == X.digest(x["role_id"]) and x["examples"]["same_wording"] and x["examples"]["good"] for x in seen)
+    assert {x["examples"]["use"] for x in seen} <= {"given", "rules"} and "given" in {x["examples"]["use"] for x in seen}
+    url = f"{V1}/work-registry/examples"
+    wish = "Please use shorter sentences in the words."
+    body = {"brand_id": brand, "scope": "brand", "outcome": "like_bad", "note": wish, "execution_id": run["run_id"]}
+    say = lambda role, who=None, **over: c.post(f"{url}/{role}/evaluation", headers=who or h(ONE, idem=True), json={**body, "example_sha256": X.digest(role), **over})  # noqa: E731
+    for role in {x["role_id"] for x in seen}:  # also the roles of the run it gave its writing to
+        A.ok(say(role), 201)
+    assert A.err(say("A46"), 404, "NOT_FOUND")  # it did not work in this run
+    assert say("A12", h(TWO, idem=True)).status_code == 403 and A.err(say("A12", h(TWO, idem=True), brand_id=f"{TWO}-one"), 404, "NOT_FOUND")
+    mine = A.ok(c.get(url, headers=h(ONE), params={"brand_id": brand}))["roles"]
+    one = next(r for r in mine if r["role_id"] == "A12")
+    assert (one["like_bad"], one["evaluations"][0]["execution_id"], one["evaluations"][0]["practice"]) == (1, run["run_id"], True)
+    assert not any(r["evaluations"] for r in A.ok(c.get(url, headers=h(TWO), params={"brand_id": f"{TWO}-one"}))["roles"])
+    found = lambda cid: [x for x in A.ok(c.get(f"{V1}/learning/insights", headers=h(cid), params={"brand_id": f"{cid}-one"}))["insights"] if x["text"] == wish]  # noqa: E731
+    assert [(x["state"], x["pieces"], x["people"], x["practice"]) for x in found(ONE)] == [("open", 1, 1, True)] and not found(TWO)  # one piece, said once

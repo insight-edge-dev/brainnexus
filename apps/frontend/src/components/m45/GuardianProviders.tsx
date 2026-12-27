@@ -3,7 +3,7 @@
 /** Balances of the providers, their errors, backups and the receivers of alerts (Mission 45, T20, T21, T24). For the Super Admin. */
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
-import type { BackupHealth, BalanceStatementList, OpenOrder, OpenOrderList, ProviderErrorList, ProviderHealth, ProviderRunway, Receiver, ReceiverIn, ReceiverList, ServedModel, StudioCatalogueState } from "../../contracts/generated";
+import type { BackupHealth, BalanceStatementList, OpenOrder, OpenOrderList, ProviderErrorList, ProviderHealth, ProviderPlan, ProviderPlanIn, ProviderPlanTestIn, ProviderRunway, Receiver, ReceiverIn, ReceiverList, ServedModel, StudioCatalogueState } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import { amountFrom, balanceText, guardianApi, valueText } from "../../lib/guardian-ops-client";
 import type { ApiMode } from "../../lib/mode";
@@ -57,11 +57,90 @@ export function ProviderHealthView({ mode }: { mode: ApiMode }) {
         )}
       </SectionGate>
       <ReadBalance mode={mode} onRead={r.retry} />
+      {r.state.data ? <Plans rows={r.state.data.plans} onChange={r.refresh} /> : null}
       {r.state.data ? <Models rows={r.state.data.models} /> : null}
       <OpenOrders mode={mode} />
       <Errors mode={mode} />
       {stating ? <BalanceForm key={stating.provider_id} x={stating} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setStating(null))} onSend={(amount, name, at, proof) => void act.run(async () => { await guardianApi.balance({ provider_id: stating.provider_id, unit: stating.unit, amount, as_of: at, person_name: name, proof }); setStating(null); r.refresh(); return `Recorded for ${pname(stating.provider_id)}.`; })} /> : null}
     </GuardianFrame>
+  );
+}
+
+const PLAN: Record<ProviderPlan["state"], { state: "ok" | "warning" | "critical" | "unknown"; label: string; text: string }> = {
+  not_recorded: { state: "unknown", label: "Not recorded", text: "Nobody recorded the plan, so a change is not noticed." },
+  recorded: { state: "ok", label: "On record", text: "Another plan than this one stops the orders until the right was tested." },
+  changed: { state: "critical", label: "Orders wait", text: "The plan changed. Orders go on after somebody tested whether it still allows them." },
+  tested: { state: "ok", label: "Tested", text: "The plan includes what we order and allows commercial use." },
+  refused: { state: "critical", label: "Orders wait", text: "The plan does not allow our orders. Change the plan at the provider, then record it here." },
+};
+
+/** The plan each account has. After a change its orders wait until a person tested the right again (V4C08). */
+function Plans({ rows, onChange }: { rows: ProviderPlan[]; onChange: () => void }) {
+  const act = useAction();
+  const [ask, setAsk] = useState<{ x: ProviderPlan; what: "plan" | "test" } | null>(null);
+  const close = () => (act.reset(), setAsk(null));
+  const save = (fn: () => Promise<ProviderPlan>) => void act.run(async () => {
+    const n = await fn();
+    setAsk(null);
+    onChange();
+    return `Recorded for ${pname(n.provider_id)}. ${n.orders_wait ? "Its orders wait." : "Its orders are not held back."}`;
+  });
+  return (
+    <Card id="plans" title="Plans" sub="ElevenLabs names its plan when its balance is read. For OpenAI and HeyGen a person records it. Nothing is bought or changed here.">
+      <ActionStatus a={act} testId="plan" />
+      <ul className="list">{rows.map((x) => (
+        <li key={x.provider_id} className="list-row" data-testid="provider-plan" data-plan-of={x.provider_id} data-state={x.state} style={{ flexWrap: "wrap" }}>
+          <StateBadge state={PLAN[x.state].state} label={PLAN[x.state].label} />
+          <div className="grow" style={{ minWidth: 220 }}>
+            <div className="list-title">{pname(x.provider_id)}{x.plan ? ` · ${x.plan}` : ""}</div>
+            <div className="list-sub" style={{ whiteSpace: "normal" }}>{PLAN[x.state].text}</div>
+            {x.history.length ? <details className="small"><summary>What was recorded ({x.history.length})</summary><ol>{x.history.map((h) => <li key={h.record_id}>{formatUtc(h.recorded_at)} · {h.kind === "plan" ? `Plan ${h.plan}${h.changed ? " (changed)" : ""}` : h.orders_included && h.commercial_use ? "Tested: allowed" : `Tested: ${h.orders_included ? "" : "our orders are not included. "}${h.commercial_use ? "" : "commercial use is not allowed."}`} · {h.person_name ?? "read from the provider"} · {h.proof}</li>)}</ol></details> : null}
+          </div>
+          <button type="button" className="btn btn-sm" data-testid="plan-state" onClick={() => (act.reset(), setAsk({ x, what: "plan" }))}>Record the plan…</button>
+          {x.record_id ? <button type="button" className="btn btn-sm" data-testid="plan-test" onClick={() => (act.reset(), setAsk({ x, what: "test" }))}>Record a test…</button> : null}
+        </li>))}</ul>
+      {ask?.what === "plan" ? <PlanForm key={ask.x.provider_id} x={ask.x} busy={act.busy} error={act.error} onCancel={close} onSend={(b) => save(() => guardianApi.statePlan(b))} /> : null}
+      {ask?.what === "test" ? <PlanTestForm key={ask.x.provider_id} x={ask.x} busy={act.busy} error={act.error} onCancel={close} onSend={(b) => save(() => guardianApi.testPlan(ask.x.provider_id, b))} /> : null}
+    </Card>
+  );
+}
+
+const PROOF = "Proof: where did you see it? (page of the account, contract)";
+
+function PlanForm({ x, busy, error, onCancel, onSend }: { x: ProviderPlan; busy: boolean; error: unknown; onCancel: () => void; onSend: (b: ProviderPlanIn) => void }) {
+  const id = useId();
+  const [plan, setPlan] = useState(x.plan ?? "");
+  const [other, setOther] = useState(false);
+  const [name, setName] = useState("");
+  return (
+    <ReasonDialog title={`Plan at ${pname(x.provider_id)}`} confirmLabel="Record it" minLength={5} reasonLabel={PROOF} busy={busy} confirmDisabled={!plan.trim() || name.trim().length < 3} testId="plan-dialog" onCancel={onCancel} onConfirm={(proof) => onSend({ provider_id: x.provider_id, plan: plan.trim(), other_conditions: other, person_name: name.trim(), proof })}>
+      {x.plan ? <p>Another plan, or other conditions, makes every order at {pname(x.provider_id)} wait until the right was tested.</p> : <p>This is the first record. It stops nothing.</p>}
+      <div className="field"><label htmlFor={`${id}-p`}>Plan, as the account names it</label><input id={`${id}-p`} className="input" value={plan} maxLength={120} onChange={(e) => setPlan(e.target.value)} data-testid="plan-name" /></div>
+      {x.plan ? <label className="check-row"><input type="checkbox" checked={other} onChange={(e) => setOther(e.target.checked)} data-testid="plan-other" /> The same plan, but its conditions changed</label> : null}
+      <div className="field"><label htmlFor={`${id}-n`}>Who read it</label><input id={`${id}-n`} className="input" value={name} maxLength={120} autoComplete="name" onChange={(e) => setName(e.target.value)} data-testid="plan-person" /></div>
+      {error ? <ActionError error={error} testId="plan-dialog-error" /> : null}
+    </ReasonDialog>
+  );
+}
+
+function PlanTestForm({ x, busy, error, onCancel, onSend }: { x: ProviderPlan; busy: boolean; error: unknown; onCancel: () => void; onSend: (b: ProviderPlanTestIn) => void }) {
+  const id = useId();
+  const [found, setFound] = useState<{ orders?: boolean; use?: boolean }>({});
+  const [name, setName] = useState("");
+  const ask = (k: "orders" | "use", words: string) => (
+    <fieldset className="fieldset">
+      <legend>{words}</legend>
+      {[true, false].map((v) => <label key={String(v)} className="check-row"><input type="radio" name={`${id}-${k}`} checked={found[k] === v} onChange={() => setFound({ ...found, [k]: v })} data-testid={`plan-${k}-${v ? "yes" : "no"}`} /> {v ? "Yes" : "No"}</label>)}
+    </fieldset>
+  );
+  return (
+    <ReasonDialog title={`Test the right at ${pname(x.provider_id)}`} confirmLabel="Record what I found" minLength={5} reasonLabel={PROOF} busy={busy} confirmDisabled={found.orders === undefined || found.use === undefined || name.trim().length < 3} testId="plan-test-dialog" onCancel={onCancel} onConfirm={(proof) => onSend({ record_id: x.record_id!, orders_included: found.orders!, commercial_use: found.use!, person_name: name.trim(), proof })}>
+      <p>Open the account and look at the plan {x.plan}. Two times yes lets the orders go on; one no holds them back. No order is sent for this.</p>
+      {ask("orders", "Does the plan include the models and functions we order?")}
+      {ask("use", "Does the plan allow commercial use of the results?")}
+      <div className="field"><label htmlFor={`${id}-n`}>Who looked</label><input id={`${id}-n`} className="input" value={name} maxLength={120} autoComplete="name" onChange={(e) => setName(e.target.value)} data-testid="plan-test-person" /></div>
+      {error ? <ActionError error={error} testId="plan-test-dialog-error" /> : null}
+    </ReasonDialog>
   );
 }
 

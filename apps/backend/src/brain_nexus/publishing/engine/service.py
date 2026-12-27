@@ -57,6 +57,7 @@ from brain_nexus.core.approval_decision import human_key
 from brain_nexus.core.authz import Principal, account_in_scope, is_client
 from brain_nexus.core.contracts import (Decision, EventStatus, PublishMode, PublishRequest, Route, Scope,
                                         format_utc)
+from brain_nexus.core.guardian import connections
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
@@ -422,6 +423,8 @@ class PublishingEngine:
         conn.execute(text(f"UPDATE publication_jobs SET {', '.join(sets)} WHERE job_id=:j"), args)
         self._event(conn, job, event, actor, state=state, code=code, detail=detail,
                     ok=state not in ("DENIED", "HELD", "FAILED_TERMINAL", "FAILED_RETRYABLE", "RECONCILE_REQUIRED"))
+        if code in connections.LIMITS:  # Mission 45 (R02-04): a limit of the platform stopped this account; a person hears of it now
+            connections.on_limit(conn, job["tenant_id"], job["account_id"])
         return self._job(conn, job["tenant_id"], str(job["job_id"]))
 
     def _ctx(self, job: dict[str, Any], actor: str, attempt: int) -> DeliveryContext:
