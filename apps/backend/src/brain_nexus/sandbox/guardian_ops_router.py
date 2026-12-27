@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Header, Path, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from brain_nexus.core import access_refusals
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant, require_platform_admin
 from brain_nexus.core.guardian import alerts as AL
@@ -246,6 +247,25 @@ class GuardianConnection(BaseModel):
     ends_at: WireTime | None = Field(description="null: the platform does not say when the permission ends")
 
 
+class RefusedRequest(BaseModel):
+    person_tenant: str = Field(description="the client this person belongs to")
+    actor_id: str
+    aimed_client: str = Field(description="empty: the request named no client that exists")
+    sort: Literal["outside", "power"] = Field(description="outside: data of others; power: a right this person does not have")
+    refused: int
+    most_in_a_quarter: int
+    first_at: WireTime
+    last_at: WireTime
+    code: str
+    route: str = Field(description="the pattern of the address, without any id")
+
+
+class RefusedRequestList(BaseModel):
+    hours: int
+    warn_from: int
+    items: list[RefusedRequest]
+
+
 class GuardianConnectionList(BaseModel):
     items: list[GuardianConnection]
 
@@ -301,8 +321,19 @@ class ProviderErrorList(BaseModel):
     items: list[ProviderErrorItem]
 
 
+class ServedModel(BaseModel):
+    provider_id: str
+    ordered: str
+    served: str | None = Field(description="null: the answer names no model")
+    state: State
+    request_id: str
+    tenant_id: str
+    at: WireTime
+
+
 class ProviderHealth(BaseModel):
     runway: list[ProviderRunway]
+    models: list[ServedModel]
 
 
 class BalanceIn(_In):
@@ -559,6 +590,10 @@ class GuardianReads:
                         if p.scope.brand_id in (None, x["brand_id"])]
         return {"items": out}
 
+    def refused(self, p: Principal, hours: int) -> dict[str, Any]:
+        require_platform_admin(p)
+        return {"hours": hours, "warn_from": access_refusals.WARN, "items": self.checks.refusals.list(hours)}
+
     def backups(self, p: Principal) -> dict[str, Any]:
         require_platform_admin(p)
         b = backups.read()
@@ -682,12 +717,16 @@ def build_guardian_ops_router(svc: Any, checks: Checks | None = None) -> APIRout
     def guardian_connections(tenant_id: Client = None, authorization: Auth = None) -> dict[str, Any]:
         return _call(rd.connections, svc.principal(authorization), tenant_id)
 
+    @r.get("/refused-requests", response_model=RefusedRequestList)
+    def guardian_refused_requests(hours: Annotated[int, Query(ge=1, le=720)] = 24, authorization: Auth = None) -> dict[str, Any]:
+        return _call(rd.refused, svc.principal(authorization), hours)
+
     # ---- providers ----
     @r.get("/providers", response_model=ProviderHealth)
     def guardian_providers(authorization: Auth = None) -> dict[str, Any]:
         def go(p: Principal) -> dict[str, Any]:
             require_platform_admin(p)
-            return {"runway": ch.runway.read()}
+            return {"runway": ch.runway.read(), "models": ch.models.read()}
         return _call(go, svc.principal(authorization))
 
     @r.get("/provider-errors", response_model=ProviderErrorList)

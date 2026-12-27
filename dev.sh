@@ -25,7 +25,7 @@
 # Persistent sandbox database (bn_sandbox_dev)
 #   ./dev.sh sandbox init              first-time setup: local secrets, roles, DB, migrations, idempotent seed
 #   ./dev.sh sandbox migrate|status|backup|guard-check
-#   ./dev.sh sandbox restore-check     restores the newest backup into a throwaway container, compares it, keeps the result
+#   ./dev.sh sandbox restore-check     restores the newest backup into a throwaway container, checks it, keeps the result
 #   ./dev.sh sandbox restore TS --confirm bn_sandbox_dev   puts a backup back; the present database is KEPT under another name
 #   ./dev.sh sandbox reset             DESTRUCTIVE: interactive confirmation, backup first, backend must be stopped
 # Tests (never touch bn_sandbox_dev; backend tests use a throwaway Postgres container)

@@ -72,7 +72,9 @@ def _pack(words: list[str], width: int) -> list[str] | None:
     return best[1] if best else None
 
 
-HOLD_MS = 180  # a caption may come this much before, or stay this much after, the words it shows
+BREATH_MS = 60  # a gap between two captions that nobody sees
+TAIL_MS = 350  # the last caption of a passage may stay this much longer: nothing follows it
+HOLD_MS = 250  # a caption may come this much before, or stay this much after, the words it shows
 
 
 def _held(cues: list[Cue]) -> list[Cue]:
@@ -89,9 +91,12 @@ def _held(cues: list[Cue]) -> list[Cue]:
         if nxt:
             at[i][1] += min(short(i), max(0, at[i + 1][0] - at[i][1]))
         prev = at[i - 1][1] if i else 0
+        if i and 0 < at[i][0] - prev <= BREATH_MS and short(i) > at[i][0] - prev:
+            at[i][0] = prev  # no gap worth showing: the two follow each other
         at[i][0] -= min(short(i), HOLD_MS, max(0, at[i][0] - prev))
         if nxt and short(i):
-            give = min(short(i), HOLD_MS, max(0, at[i + 1][1] - at[i + 1][0] - need[i + 1]))
+            spare = at[i + 1][1] - at[i + 1][0] - need[i + 1] + (TAIL_MS if i + 2 == len(cues) else 0)
+            give = min(short(i), HOLD_MS, max(0, spare))
             at[i + 1][0] += give
             at[i][1] += give
         if i and short(i):
@@ -99,6 +104,8 @@ def _held(cues: list[Cue]) -> list[Cue]:
             if at[i - 1][1] == at[i][0] and give > 0:
                 at[i - 1][1] -= give
                 at[i][0] -= give
+    if cues:
+        at[-1][1] += min(short(len(cues) - 1), TAIL_MS)
     return [Cue(index=c.index, start_ms=a, end_ms=b, lines=c.lines) for c, (a, b) in zip(cues, at, strict=True)]
 
 
@@ -122,10 +129,11 @@ def cues_from_words(words: Sequence[tuple[str, int, int]]) -> list[Cue]:
                 CLAUSE_END) else 1.6
             if i < n and joined_to_next(last, words[i][0]):
                 cost += 3.0
-            cost += 1.4 * sum(w[0].endswith(SENTENCE_END) for w in words[k:i - 1])  # one sentence per cue
+            cost += 3.2 * sum(w[0].endswith(SENTENCE_END) for w in words[k:i - 1])  # one sentence per cue
             room = (words[i][1] if i < n else words[i - 1][2] + 600) - words[k][1]
-            if visible_len(" ".join(w[0] for w in words[k:i])) * 1000 > float(CAPTION_RULES["max_chars_per_second"]) * room:
-                cost += 1.5  # spoken fast: a longer cue may borrow the pause after it
+            late = visible_len(" ".join(w[0] for w in words[k:i])) * 1000 / float(CAPTION_RULES["max_chars_per_second"]) - room
+            if late > 0:
+                cost += 1.5 if late <= 300 else 3.5  # spoken fast: a cue may borrow a moment on both sides, but only so much
             if visible_len(" ".join(w[0] for w in words[k:i])) < 14 and not (k == 0 or words[k - 1][0].endswith(SENTENCE_END)):
                 cost += 0.6  # the last word or two of a sentence do not stand alone
             opts.append((best[k][0] + 1.0 + cost + (4.0 if room < min_ms else 0.0), k,

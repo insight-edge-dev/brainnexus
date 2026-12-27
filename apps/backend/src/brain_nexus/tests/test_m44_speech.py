@@ -184,3 +184,21 @@ def test_a_wide_presenter_clip_is_cut_around_the_face(tmp_path, at):
     x, y, w, h = MO.wide_view(frame, 1080, 1920)
     assert x >= 0 and y >= 0 and x + w <= 1.0001 and y + h <= 1.0001
     assert 1 / 3 < (at - x) / w < 2 / 3
+
+
+@pytest.mark.parametrize("said", [
+    (("Fit the pot to the balcony:", 0, 1570), ("The distance to the wall and the size of the pot together determine whether the planned garden gets enough light in autumn.", 2020, 8690)),
+    (("The balcony and the planned herb garden are two different places.", 0, 3010), ("Save this for later.", 3440, 4370))], ids=["two parts", "two sentences"])
+def test_a_passage_spoken_fast_can_still_be_read(said):
+    """Too fast for one cue, not for the passage: its words are parted anew and a cue takes a moment from its neighbours."""
+    words = []
+    for text, a, b in said:
+        t, per = 500.0 + a, (b - a) / len(text)
+        for w in text.split():
+            words.append((w, round(t), round(t + per * len(w))))
+            t += per * (len(w) + 1)
+    got = subtitles.cues_from_words(words)
+    assert not [e for e in subtitles.validate_cues(got) if "reading speed" in e or "overlaps" in e], got
+    assert " ".join(x for c in got for x in c.lines) == " ".join(t for t, _a, _b in said)
+    assert not any(w[-1] == "." for c in got for w in " ".join(c.lines).split()[:-1])  # one sentence per cue
+    assert all(min(abs(c.start_ms - w[1]) for w in words) <= subtitles.HOLD_MS for c in got)

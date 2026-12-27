@@ -120,6 +120,7 @@ class ContentItemSummary(_Out):
     production_run_id: str | None
     approval_id: str | None
     approval_decision: str | None
+    may_decide: bool = False  # it waits for an approval and this account may give it (Mission 45)
     scheduled_at: str | None
     publication_progress: JobProgress | None = None  # the publication job nearest to the public (Mission 45); null: none
     published_at: str | None
