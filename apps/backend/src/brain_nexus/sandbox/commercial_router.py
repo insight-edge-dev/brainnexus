@@ -17,6 +17,7 @@ from brain_nexus.core.commercial.invoices import Invoices
 from brain_nexus.core.commercial.payments import Payments
 from brain_nexus.core.commercial.prices import Prices
 from brain_nexus.core.commercial.privacy import Privacy
+from brain_nexus.core.commercial.second import SecondPerson
 from brain_nexus.core.commercial.signup import Signups
 from brain_nexus.core.commercial.subscriptions import Subscriptions
 from brain_nexus.core.commercial.wallet import WalletDesk
@@ -40,7 +41,7 @@ def build_commercial_router(svc: Any, payments: Payments) -> APIRouter:
     x = (svc.db, svc.settings)
     costs, books, price, subs, desk, docs, privacy, signups = (Costs(*x), Books(*x), Prices(*x), Subscriptions(*x), WalletDesk(*x), Invoices(*x),
                                                                Privacy(*x), Signups(*x))
-    who = svc.principal
+    another, who = SecondPerson(*x), svc.principal
 
     # ---- suppliers ---------------------------------------------------------------------------------------------------------
     @r.get("/costs", response_model=m.CostReport)
@@ -91,6 +92,10 @@ def build_commercial_router(svc: Any, payments: Payments) -> APIRouter:
     @r.post("/billing-cases/{case_id}", response_model=m.SupplierInvoices, status_code=201)
     def decide_billing_case(case_id: str, body: m.CaseDecisionIn, authorization: str | None = Auth) -> Any:
         return _call(books.decide, who(authorization), case_id, body.model_dump())
+
+    @r.post("/second-person", response_model=m.Second, status_code=201)
+    def decide_as_second_person(body: m.SecondIn, authorization: str | None = Auth) -> Any:
+        return _call(another.decide, who(authorization), body.model_dump())
 
     # ---- prices and plans ----------------------------------------------------------------------------------------------------
     @r.get("/prices", response_model=m.PriceVersions)

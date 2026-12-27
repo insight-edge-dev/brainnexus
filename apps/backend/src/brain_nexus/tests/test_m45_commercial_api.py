@@ -88,6 +88,11 @@ def world(c, db, settings):
     prices = ok(c.get(f"{X}/prices", headers=H("padmin")))["items"]
     ok(c.post(f"{X}/prices", headers=H("padmin"), json={**NAMED, "status": "EXAMPLE", "expected_version": max([x["version"] for x in prices], default=0),
                                                         "credit_price_micropaisa": 900 * M, "charges": CHARGES}), 201)
+    n = max([x["version"] for x in prices], default=0) + 1
+    for kind, ref in (("PLAN_TERMS", "m45cx-plan:1"), ("CREDIT_PRICE", str(n))):
+        said = {**NAMED, "kind": kind, "ref": ref, "outcome": "APPROVED"}
+        no(c.post(f"{X}/second-person", headers=H("padmin"), json=said), 403, "SELF_APPROVAL")
+        assert ok(c.post(f"{X}/second-person", headers=H("padmin2"), json=said), 201)["state"] == "approved"
     out = {}
     for cid in (A, B):
         cr = ok(c.post(CLIENTS, headers=H("padmin"), json={"tenant_id": cid, "display_name": f"M45 {cid} (synthetic)", "plan_id": "m45cx-plan",
@@ -152,6 +157,7 @@ BODY = {
                                      "example": True, "lines": [{"line_id": "1", "meter": "requests", "amount": "1"}]},
     ("POST", "/supplier-invoices/compare"): {"provider_id": "openai", "invoice_id": "I-1"},
     ("POST", "/billing-cases/{case_id}"): {**NAMED, "outcome": "EXPLAINED"},
+    ("POST", "/second-person"): {**NAMED, "kind": "CREDIT_PRICE", "ref": "1", "outcome": "APPROVED"},
     ("POST", "/prices"): {**NAMED, "expected_version": 0, "credit_price_micropaisa": 1, "charges": CHARGES},
     ("POST", "/plans/{plan_id}/terms"): {**NAMED, "status": "EXAMPLE", "expected_version": 0, "terms": {"credits_month_microcredits": 1, "credits_year_microcredits": 1}},
     ("POST", "/clients/{tenant_id}/subscription"): {**WHY, "plan_id": "m45cx-plan", "billing_period": "month"},

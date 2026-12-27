@@ -38833,6 +38833,9 @@
             "title": "Recorded By",
             "type": "string"
           },
+          "second": {
+            "$ref": "#/components/schemas/Second"
+          },
           "source_ref": {
             "anyOf": [
               {
@@ -38854,7 +38857,8 @@
           "recorded_by",
           "created_at",
           "example",
-          "in_force"
+          "in_force",
+          "second"
         ],
         "title": "FxRate",
         "type": "object"
@@ -67493,6 +67497,9 @@
             "title": "Recorded By",
             "type": "string"
           },
+          "second": {
+            "$ref": "#/components/schemas/Second"
+          },
           "status": {
             "enum": [
               "EXAMPLE",
@@ -67516,7 +67523,8 @@
           "person_name",
           "reason",
           "recorded_by",
-          "recorded_at"
+          "recorded_at",
+          "second"
         ],
         "title": "PlanVersion",
         "type": "object"
@@ -73726,6 +73734,9 @@
             ],
             "title": "Rolls Back To"
           },
+          "second": {
+            "$ref": "#/components/schemas/Second"
+          },
           "spread_micropaisa": {
             "anyOf": [
               {
@@ -73764,7 +73775,8 @@
           "reason",
           "recorded_by",
           "recorded_at",
-          "in_force"
+          "in_force",
+          "second"
         ],
         "title": "PriceVersion",
         "type": "object"
@@ -83267,6 +83279,9 @@
             "title": "Recorded By",
             "type": "string"
           },
+          "second": {
+            "$ref": "#/components/schemas/Second"
+          },
           "source_ref": {
             "anyOf": [
               {
@@ -83300,7 +83315,8 @@
           "recorded_by",
           "created_at",
           "example",
-          "in_force"
+          "in_force",
+          "second"
         ],
         "title": "RateCard",
         "type": "object"
@@ -94574,6 +94590,149 @@
         "title": "SearchView",
         "type": "object"
       },
+      "Second": {
+        "description": "Whether another named administrator approved an entry. Without it the entry does not count.",
+        "properties": {
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "kind": {
+            "enum": [
+              "CREDIT_PRICE",
+              "PLAN_TERMS",
+              "SUPPLIER_RATE",
+              "EXCHANGE_RATE",
+              "SHARED_COST"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "own": {
+            "description": "the person who looks entered it, and so can never decide",
+            "title": "Own",
+            "type": "boolean"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Name"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "state": {
+            "description": "not_needed: entered before a second person was asked",
+            "enum": [
+              "not_needed",
+              "waiting",
+              "approved",
+              "refused"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "ref",
+          "state",
+          "own",
+          "person_name",
+          "reason",
+          "decided_by",
+          "decided_at"
+        ],
+        "title": "Second",
+        "type": "object"
+      },
+      "SecondIn": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "CREDIT_PRICE",
+              "PLAN_TERMS",
+              "SUPPLIER_RATE",
+              "EXCHANGE_RATE",
+              "SHARED_COST"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "APPROVED",
+              "REFUSED"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "person_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "ref",
+          "outcome",
+          "person_name",
+          "reason"
+        ],
+        "title": "SecondIn",
+        "type": "object"
+      },
       "SecurityControlsOut": {
         "additionalProperties": false,
         "properties": {
@@ -95790,6 +95949,11 @@
             "title": "Category",
             "type": "string"
           },
+          "correction_waits": {
+            "description": "a correction of this cost waits for a second person; until then this one counts",
+            "title": "Correction Waits",
+            "type": "boolean"
+          },
           "cost_id": {
             "title": "Cost Id",
             "type": "string"
@@ -95863,6 +96027,9 @@
             ],
             "title": "Replaces"
           },
+          "second": {
+            "$ref": "#/components/schemas/Second"
+          },
           "shares": {
             "items": {
               "$ref": "#/components/schemas/ShareOut"
@@ -95893,7 +96060,9 @@
           "reason",
           "recorded_by",
           "recorded_at",
-          "shares"
+          "shares",
+          "second",
+          "correction_waits"
         ],
         "title": "SharedCost",
         "type": "object"
@@ -192678,6 +192847,135 @@
           }
         },
         "summary": "Add Supplier Rate",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/commercial/second-person": {
+      "post": {
+        "operationId": "decide_as_second_person_sandbox_v1_platform_commercial_second_person_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Second"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Decide As Second Person",
         "tags": [
           "commercial"
         ]

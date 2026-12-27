@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
-import type { ClientsData, CostReport, CostSum, InvoiceList, InvoiceOut, MyPlan, OrderOut, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
+import type { ClientsData, CostReport, CostSum, InvoiceList, InvoiceOut, MyPlan, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { portalMe } from "./fixtures/m41-backend";
 import { MOCK_USAGE_CONTROLS } from "../src/mock/usage";
@@ -105,6 +105,46 @@ test("a supplier's bill: the difference waits for a named person", async ({ page
   await expect(page.getByTestId("case-table-empty")).toBeVisible();
   expect(posts(log.calls, `${P}/billing-cases/case-1`)[0].body).toMatchObject({ person_name: "Example Person", reason: "the invoice is right" });
   await sizes(page, "supplier-bills");
+});
+
+const priceVersion = (version: number, state: PriceVersion["second"]["state"], own = false): PriceVersion => ({
+  version, status: "EXAMPLE", currency: "INR", credit_price_micropaisa: 900 * M, credit_basis_micropaisa: null, spread_micropaisa: null, charges: { static: version * M }, effective_from: T, rolls_back_to: null,
+  person_name: "Example Person", reason: "an example", recorded_by: "fx-other", recorded_at: T, in_force: false,
+  second: { kind: "CREDIT_PRICE", ref: String(version), state, own, person_name: state === "refused" ? "Second Person" : null, reason: state === "refused" ? "too low" : null, decided_by: null, decided_at: null },
+});
+
+test("a new price waits for a second person: the author has no button, another one approves it by name", async ({ page }) => {
+  let approved = false;
+  const now = (): PriceVersions => ({
+    in_force: approved ? 4 : 1, pipelines: { static: "Picture" }, spread_note: "",
+    items: [priceVersion(5, "waiting", true), { ...priceVersion(4, approved ? "approved" : "waiting"), in_force: approved }, priceVersion(3, "refused"), { ...priceVersion(1, "not_needed"), in_force: !approved }],
+  });
+  const plans: PlansWithTerms = { items: [], pipelines: { static: "Picture" } };
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/plans`]: plans }, (c) => {
+    if (c.path === `${P}/prices`) return { body: now() };
+    if (c.path !== `${P}/second-person`) return undefined;
+    approved = true;
+    return { status: 201, body: priceVersion(4, "approved").second };
+  });
+  await page.goto("/platform/commercial/prices");
+  const line = (v: string) => page.locator(`[data-testid="price-table-row"][data-key="${v}"]`);
+  await expect(line("1")).toContainText("In use");
+  await expect(line("1").getByTestId("second-waiting")).toHaveCount(0); // an entry from before keeps its state
+  await expect(line("3")).toContainText("Refused, does not count");
+  await expect(line("5")).toContainText("Another administrator has to approve it");
+  await expect(line("5").getByTestId("second-approve")).toHaveCount(0);
+  await expect(line("4")).toContainText("Does not count yet");
+  await sizes(page, "second-person");
+  await line("4").getByTestId("second-approve").click();
+  await page.getByTestId("second-dialog-submit").click();
+  await expect(page.getByTestId("second-dialog-person_name-wrong")).toBeVisible(); // nobody named
+  expect(posts(log.calls, `${P}/second-person`)).toHaveLength(0);
+  await page.getByTestId("second-dialog-person_name").fill("Second Person");
+  await page.getByTestId("second-dialog-reason").fill("compared with the plan");
+  await page.getByTestId("second-dialog-submit").click();
+  await expect(line("4")).toContainText("In use");
+  await expect(line("1")).not.toContainText("In use");
+  expect(posts(log.calls, `${P}/second-person`)[0].body).toEqual({ kind: "CREDIT_PRICE", ref: "4", outcome: "APPROVED", person_name: "Second Person", reason: "compared with the plan" });
 });
 
 const SUB: SubscriptionOut = {

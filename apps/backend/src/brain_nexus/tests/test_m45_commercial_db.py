@@ -13,14 +13,14 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool
 
 from brain_nexus.connectors.provider_types import ErrorKind, ProviderError
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError
-from brain_nexus.core.commercial import invoices, orders, prices, subscriptions, wallet
+from brain_nexus.core.commercial import invoices, orders, prices, second, subscriptions, wallet
 from brain_nexus.core.commercial.books import Books, split
 from brain_nexus.core.commercial.costs import Costs
 from brain_nexus.core.commercial.payments import Payments, StandInGateway, payments_on
@@ -29,6 +29,7 @@ from brain_nexus.infra.db import Database
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests import test_gateway_db as gwt
 from brain_nexus.tests.conftest import B1, T1
+from brain_nexus.tests.m44_support import approve_waiting
 from brain_nexus.tests.test_staging_usage_db import FakeReal, gateway, limits, oreq, staging_auth  # noqa: F401
 
 OP, A, B = "platform-operator", "m45c", "m45k"
@@ -54,6 +55,7 @@ def world(db, settings, admin_engine):
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         c.execute(text("DELETE FROM credit_price_versions"))
+        c.execute(text("DELETE FROM price_decisions WHERE kind='CREDIT_PRICE'"))
     tok = "t" * 43
     with inprocess.build_client(settings, db, {tok: {"actor_id": BOSS.actor_id, "roles": ["platform_admin"], "tenant_id": OP, "human": True}}) as c:
         h = lambda: {"Authorization": f"Bearer {tok}", "Idempotency-Key": str(uuid.uuid4())}  # noqa: E731
@@ -77,6 +79,7 @@ def world(db, settings, admin_engine):
                                                           trial_days=7, trial_microcredits=20 * M, grace_days=5, pipelines=["whatsapp", "static", "carousel"],
                                                           platforms=["whatsapp", "instagram"], add_ons=add).model_dump()})
     p.add_price(BOSS, price_body(0))
+    assert approve_waiting(db, settings) >= 3
     return p
 
 
@@ -334,6 +337,7 @@ def test_a_new_price_counts_for_the_next_period_only(db, settings, fresh, world)
     refused("NOT_BACKWARDS", world.add_price, BOSS, price_body(v, effective_from=datetime.now(timezone.utc) - timedelta(days=1)))
     s = start(fresh)
     world.add_price(BOSS, price_body(v, charges={**CHARGES, "static": 9 * M}))
+    approve_waiting(db, settings)
     with db.scoped(A) as conn:
         r = subscriptions.hold_piece(conn, A, f"{A}-one", "old", "static", "x", work_kind="production_run")
     assert credits(db)["held"] == 5 * M and r["decision"] == "RESERVED"
@@ -344,6 +348,64 @@ def test_a_new_price_counts_for_the_next_period_only(db, settings, fresh, world)
     assert back["items"][0]["charges"]["static"] == 5 * M and back["items"][0]["rolls_back_to"] == v
     with db.scoped(A) as conn:  # nobody but the operator can read what a credit costs us
         assert conn.execute(text("SELECT count(*) FROM credit_price_versions")).scalar_one() == 0
+
+
+def test_a_second_person_approves_before_a_price_counts(db, settings, fresh, world, admin_engine):
+    """Entering alone changes nothing; the author, also under another account, can never approve; the oldest version is decided first."""
+    other = Principal(actor_id="m45c-other", roles=BOSS.roles, scope=BOSS.scope, human=True)
+    two, yes = second.SecondPerson(db, settings), {"outcome": "APPROVED", "person_name": "Second Example Person", "reason": "checked by a test"}
+    now = world.price_versions(BOSS)
+    v, last = now["in_force"], now["items"][0]["version"]
+    if now["items"][0]["second"]["state"] == "waiting":
+        two.decide(other, {**yes, "outcome": "REFUSED", "kind": "CREDIT_PRICE", "ref": str(last)})
+    for i in (1, 2):
+        got = world.add_price(BOSS, price_body(last + i - 1, charges={**CHARGES, "static": (10 + i) * M}))
+    assert got["in_force"] == v and [(x["second"]["state"], x["second"]["own"]) for x in got["items"][:2]] == [("waiting", True)] * 2
+    ref = {"kind": "CREDIT_PRICE", "ref": str(last + 1)}
+    refused("SELF_APPROVAL", two.decide, BOSS, {**yes, **ref})
+    refused("PLATFORM_ADMIN_REQUIRED", two.decide, who(A, "tenant_admin"), {**yes, **ref})
+    refused("PLATFORM_ADMIN_REQUIRED", two.decide, Principal(actor_id="m45c-bot", roles=BOSS.roles, scope=BOSS.scope), {**yes, **ref})
+    refused("OLDER_FIRST", two.decide, other, {**yes, "kind": "CREDIT_PRICE", "ref": str(last + 2)})
+    refused("NOT_FOUND", two.decide, other, {**yes, "kind": "CREDIT_PRICE", "ref": "99999"})
+    done = two.decide(other, {**yes, **ref, "outcome": "REFUSED"})
+    assert (done["state"], done["person_name"], done["decided_by"]) == ("refused", "Second Example Person", "m45c-other")
+    refused("ALREADY_DECIDED", two.decide, other, {**yes, **ref})
+    assert world.price_versions(BOSS)["in_force"] == v  # a refused price never counts
+    before = datetime.now(timezone.utc)
+    two.decide(other, {**yes, "kind": "CREDIT_PRICE", "ref": str(last + 2)})
+    assert world.price_versions(BOSS)["in_force"] == last + 2
+    with db.scoped(A) as conn:  # and an approved one never counts for the time before its approval
+        assert prices.in_force(conn, before)["version"] == v
+    # terms of a plan: a waiting version is not what a new subscription gets
+    old = next(x for x in world.plans(BOSS)["items"] if x["plan_id"] == "m45c-big")
+    world.set_terms(BOSS, "m45c-big", {"person_name": "Example Person", "reason": "more credits", "status": "EXAMPLE", "expected_version": old["history"][0]["version"],
+                                       "terms": {**old["terms"]["terms"], "credits_month_microcredits": 999 * M}})
+    with db.scoped(A) as conn:
+        assert prices.terms_of(conn, "m45c-big")["version"] == old["terms"]["version"]
+    n = old["history"][0]["version"] + 1
+    two.decide(other, {**yes, "kind": "PLAN_TERMS", "ref": f"m45c-big:{n}"})
+    with db.scoped(A) as conn:
+        assert prices.terms_of(conn, "m45c-big")["terms"]["credits_month_microcredits"] == 999 * M
+        assert conn.execute(text("SELECT count(*) FROM price_decisions")).scalar_one() == 0  # no client reads who decided
+    world.set_terms(BOSS, "m45c-big", {"person_name": "Example Person", "reason": "as before", "status": "EXAMPLE", "expected_version": n, "terms": old["terms"]["terms"]})
+    two.decide(other, {**yes, "kind": "PLAN_TERMS", "ref": f"m45c-big:{n + 1}"})
+    # an entry from before 0089 counts and needs nobody; the database refuses the author, and a decision never changes
+    world.add_price(BOSS, price_body(last + 2))
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE credit_price_versions SET needs_second=false WHERE version=:v"), {"v": last + 3})
+    assert world.price_versions(BOSS)["in_force"] == last + 3 and world.price_versions(BOSS)["items"][0]["second"]["state"] == "not_needed"
+    refused("ALREADY_DECIDED", two.decide, other, {**yes, "kind": "CREDIT_PRICE", "ref": str(last + 3)})
+    world.add_price(BOSS, price_body(last + 3))
+    from brain_nexus.core.clients import claim
+    put = "INSERT INTO price_decisions (tenant_id, kind, ref, outcome, person_name, reason, decided_by) VALUES (:o, 'CREDIT_PRICE', :r, 'APPROVED', 'Somebody', 'because', :a)"
+    for r, by, why in ((last + 4, BOSS.actor_id, "can never decide"), (last + 3, "x", "no such entry"), (99999, "x", "no such entry")):
+        with pytest.raises(DBAPIError, match=why), db.scoped(OP) as conn:
+            claim(conn, OP, platform=True)
+            conn.execute(text(put), {"o": OP, "r": str(r), "a": by})
+    with pytest.raises(DBAPIError), admin_engine.begin() as c:
+        c.execute(text("UPDATE price_decisions SET outcome='APPROVED'"))
+    two.decide(other, {**yes, "outcome": "REFUSED", "kind": "CREDIT_PRICE", "ref": str(last + 4)})
 
 
 # ---- documents and payments ------------------------------------------------------------------------------------------------------
@@ -504,6 +566,23 @@ def test_the_orders_of_one_file_are_added_up_and_an_order_without_a_file_is_name
     assert groups[sha]["orders"] == 2 and groups[sha]["total_usd_micro"] == 40 and rep["order_count"] == 2
     assert groups[None]["orders"] >= 1  # not linked to a file: its own line, not left out
     assert sum(g["orders"] for g in rep["groups"]) == rep["totals"]["orders"]
+    # a report asks for prices once, however many orders there are (36 real orders took 5 to 8 s before)
+    asked: list[str] = []
+
+    def count(_c, _cur, statement, *_rest) -> None:
+        asked.append(statement)
+
+    with db.scoped(T1) as conn:
+        got = [dict(r) for r in conn.execute(text(f"SELECT {orders.ORDER_COLS} FROM provider_requests WHERE tenant_id=:t AND idempotency_key = ANY(:k)"),
+                                             {"t": T1, "k": [r.idempotency_key for r in (*two, alone)]}).mappings()]
+        assert len(got) == 3
+        event.listen(conn, "before_cursor_execute", count)
+        orders.lock_prices(conn, got[0])
+        one = len(asked)
+        asked.clear()
+        orders.lock_prices(conn, *got)
+        assert one > 0 and len([x for x in asked if x.lstrip().startswith("SELECT")]) <= one
+        assert conn.execute(text("SELECT current_setting('app.tenant_id')")).scalar_one() == T1  # back in the client's own scope
 
 
 def test_a_real_order_is_costed_and_a_later_rate_never_changes_it(db, settings, admin_engine, limits, staging_auth):  # noqa: F811
@@ -530,10 +609,13 @@ def test_a_real_order_is_costed_and_a_later_rate_never_changes_it(db, settings, 
     refused("PLATFORM_ADMIN_REQUIRED", costs.report, who(T1, "tenant_admin"), start=None, end=None, group="client")
     books.add_fx(BOSS, {"from_currency": "USD", "rate": Decimal("80"), "as_of": datetime.now(timezone.utc) - timedelta(days=2),
                         "source_ref": "example rate", "example": True})
+    assert mine()[1]["cost"]["inr_micropaisa"] is None  # nobody else has looked at that rate yet: still no rupees
+    approve_waiting(db, settings)
     _rep, o = mine()
     assert o["cost"]["inr_micropaisa"] == 20 * 80 * 100 and o["cost"]["example"]
     books.add_fx(BOSS, {"from_currency": "USD", "rate": Decimal("90"), "as_of": datetime.now(timezone.utc) - timedelta(days=1),
                         "source_ref": "example rate", "example": True})
+    approve_waiting(db, settings)
     _rep, o = mine()
     assert o["cost"]["fx_rate"] == "80" and o["cost"]["inr_micropaisa"] == 20 * 80 * 100  # what counted first stays
     # an order whose outcome nobody knows: unknown quantity, never zero
@@ -603,8 +685,20 @@ def test_shared_costs_add_up_to_the_whole(db, settings, admin_engine, world):
     refused("VALIDATION_FAILED", books.add_shared, BOSS, {**base, "shares": [{"client_id": "nobody", "weight": Decimal(1)}]})
     v = books.add_shared(BOSS, {**base, "shares": [{"client_id": A, "weight": Decimal("0.5")}, {"client_id": B, "weight": Decimal("0.5")}]})["items"][0]
     assert sum(s["share_micro"] for s in v["shares"]) == 10_000_001 and sum(Decimal(s["weight"]) for s in v["shares"]) == 1
-    v2 = books.add_shared(BOSS, {**base, "basis": "EQUAL", "shares": [{"client_id": t} for t in (A, B, T1)], "replaces": v["cost_id"]})["items"]
-    assert sum(s["share_micro"] for s in v2[0]["shares"]) == 10_000_001 and v2[1]["replaced"]
+    fix = {**base, "basis": "EQUAL", "shares": [{"client_id": t} for t in (A, B, T1)], "replaces": v["cost_id"]}
+    refused("NOT_COUNTED", books.add_shared, BOSS, fix)  # nobody approved the split yet
+    approve_waiting(db, settings)
+    wrong = books.add_shared(BOSS, {**fix, "reason": "a correction that is wrong"})["items"]
+    assert wrong[0]["second"]["state"] == "waiting" and wrong[1]["correction_waits"] and not wrong[1]["replaced"]
+    refused("ALREADY_REPLACED", books.add_shared, BOSS, fix)  # one correction waits
+    other = Principal(actor_id="m45c-other", roles=BOSS.roles, scope=BOSS.scope, human=True)
+    second.SecondPerson(db, settings).decide(other, {"kind": "SHARED_COST", "ref": wrong[0]["cost_id"], "outcome": "REFUSED",
+                                                     "person_name": "Second Example Person", "reason": "not these clients"})
+    refused("NOT_COUNTED", books.add_shared, BOSS, {**fix, "replaces": wrong[0]["cost_id"]})
+    books.add_shared(BOSS, fix)
+    approve_waiting(db, settings)
+    v2 = books.shared(BOSS)["items"]
+    assert sum(s["share_micro"] for s in v2[0]["shares"]) == 10_000_001 and [x["replaced"] for x in v2[:3]] == [False, False, True]
     refused("ALREADY_REPLACED", books.add_shared, BOSS, {**base, "basis": "EQUAL", "shares": [], "replaces": v["cost_id"]})
     refused("NO_USAGE", books.add_shared, BOSS, {**base, "basis": "USAGE", "shares": [{"client_id": A}]})
     with pytest.raises(DBAPIError, match="SHARED_COST"), db.scoped(OP) as conn:  # the database checks the sum itself
