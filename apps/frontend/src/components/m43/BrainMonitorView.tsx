@@ -8,6 +8,7 @@
  * are never sent by the backend. A stage without a record says "Not recorded".
  */
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useId, useState } from "react";
 import type { MonitorExecution, MonitorExecutionList, MonitorExplanation, MonitorLineage, MonitorOverview } from "../../contracts/generated";
 import { PATH_TEXT, brainMonitorApi, filterAgents, lineageGraph, type AgentFilter } from "../../lib/brain-monitor";
@@ -42,9 +43,9 @@ function Header() {
   );
 }
 
-function fromUrl(name: string, re: RegExp): string | null {
-  if (typeof window === "undefined") return null;
-  const v = new URLSearchParams(window.location.search).get(name);
+/** From the router: right after a click on a link the window still shows the old address. */
+function fromUrl(at: { get(name: string): string | null } | null, name: string, re: RegExp): string | null {
+  const v = at?.get(name);
   return v && re.test(v) ? v : null;
 }
 
@@ -61,11 +62,12 @@ export function BrainMonitorView({ mode }: { mode: ApiMode }) {
 
 function Connected({ mode }: { mode: ApiMode }) {
   const scope = useWorkspaceScope(mode);
+  const at = useSearchParams();
   const id = useId();
   const client = (scope.roles ?? []).includes("client_viewer");
-  const [tenant, setTenant] = useState<string>(() => fromUrl("tenant_id", /^[a-z0-9][a-z0-9_-]{0,62}$/) ?? "");
+  const [tenant, setTenant] = useState<string>(() => fromUrl(at, "tenant_id", /^[a-z0-9][a-z0-9_-]{0,62}$/) ?? "");
   const [open, setOpen] = useState<{ id: string; tenant: string | null } | null>(null);
-  const [linked, setLinked] = useState<string | null>(() => fromUrl("execution_id", UUID_RE));
+  const [linked, setLinked] = useState<string | null>(() => fromUrl(at, "execution_id", UUID_RE));
   const [role, setRole] = useState("");
   const chosen = scope.admin ? tenant || null : null;
   const shown = open ?? (linked ? { id: linked, tenant: chosen } : null);

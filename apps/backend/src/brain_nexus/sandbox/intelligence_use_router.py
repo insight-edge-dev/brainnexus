@@ -368,7 +368,7 @@ class PromptTrialPiece(BaseModel):
 
 
 class PromptTrialEvent(BaseModel):
-    kind: Literal["stopped", "proposed", "accepted", "declined"]
+    kind: Literal["held", "resumed", "stopped", "proposed", "accepted", "declined"]
     note: str
     by: str
     at: str
@@ -385,13 +385,14 @@ class PromptTrial(BaseModel):
     reason: str
     started_by: str
     started_at: str
-    state: Literal["running", "stopped", "proposed", "accepted", "declined"]
+    state: Literal["running", "held", "stopped", "proposed", "accepted", "declined"]
     new: PromptTrialGroup
     before: PromptTrialGroup
     result: PromptTrialResult
     pieces: list[PromptTrialPiece]
     events: list[PromptTrialEvent]
     can_stop: bool
+    can_resume: bool
     can_propose: bool
     can_decide: bool
 
@@ -534,6 +535,12 @@ def build_intelligence_use_router(svc: Any) -> APIRouter:
     def stop_trial(trial_id: str, body: PromptTrialNoteIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = of_brand(authorization, body.brand_id, write=True, tenant_id=body.tenant_id)
         return call(trials.stop, p, p.scope.tenant_id, body.brand_id, trial_id, body.note)
+
+    @r.post("/prompts/trials/{trial_id}/resume", response_model=PromptTrial)
+    def resume_trial(trial_id: str, body: PromptTrialNoteIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """A person lets a trial go on that the system held because the new version was clearly worse."""
+        p = of_brand(authorization, body.brand_id, write=True, tenant_id=body.tenant_id)
+        return call(trials.resume, p, p.scope.tenant_id, body.brand_id, trial_id, body.note)
 
     @r.post("/prompts/trials/{trial_id}/propose", response_model=PromptTrial)
     def propose_trial(trial_id: str, body: PromptTrialNoteIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:

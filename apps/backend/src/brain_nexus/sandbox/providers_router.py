@@ -4,8 +4,8 @@ Static, in-process state of the single provider gateway: registry decision, whet
 (``BN_PROVIDER_REAL_ENABLED``; always DISABLED under tests), circuit state, last error kind, supported operations,
 the tenant's approved cap (0 today for every real provider) and the count of real calls made by this process.
 Nothing is called, reserved or written. ``configured`` only says a credential *reference* exists; no value is
-read or returned. Internal principals only: a client principal is refused, and so is anybody signed in for a client
-organization (Mission 45).
+read or returned. For the administrators of the platform only: everybody else who is signed in is refused (Mission 45).
+A development token is not a person and is refused outside development.
 """
 
 from __future__ import annotations
@@ -34,7 +34,8 @@ def build_providers_router(svc: SandboxService,
 
     def _internal(authorization: str | None) -> Principal:
         # a client principal is refused by principal()
-        return platform_only(svc.principal(authorization), "the AI services of the platform are managed by the platform team")
+        return platform_only(svc.principal(authorization), "the AI services of the platform are managed by the platform team",
+                             also="tools")
 
     @r.get("", response_model=ProviderHealthList)
     def providers(authorization: str | None = Header(default=None)) -> dict[str, Any]:

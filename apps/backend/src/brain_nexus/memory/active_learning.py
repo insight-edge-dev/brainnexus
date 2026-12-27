@@ -4,7 +4,8 @@ Two sources, both decided by a person before they count, both read under the bra
 
 * ``active``: the brand's ACTIVE Learning Center strategies (proposed, evaluated, approved by someone else, activated).
   They carry topic shares and preferences, format shares, a hook style and short writing guidance. A payload that fails
-  its hash is ignored. The basis of each version is kept: a version that rests on synthetic numbers says so wherever it
+  its hash is ignored. Writing guidance that says something else than the brand's own tone, voice or words is not given to any
+  step; it is kept under ``against_brand`` (``brand_voice.beside_brand``). The basis of each version is kept: a version that rests on synthetic numbers says so wherever it
   is used.
 * ``measured``: what earlier pieces of the brand really reached. Only a W16 report with its independent GO counts, and
   of it only usable, recorded facts. Synthetic numbers are counted and reported, never scored.
@@ -61,6 +62,8 @@ def active(db: Any, tenant: str, brand: str, language: str | None = None) -> dic
     """The brand's ACTIVE strategies in one view, or None. The newest activated version wins where two targets set the
     same single value (the hook style). A learning that names the language it was found in teaches only runs in that
     language (RC4 T061: a finding stays in its tested cohort)."""
+    from brain_nexus.agents.central_brain import brand_voice
+
     lang = (language or "").split("-")[0].lower()
     with db.scoped(tenant, brand) as conn:
         rows = conn.execute(text(
@@ -69,8 +72,9 @@ def active(db: Any, tenant: str, brand: str, language: str | None = None) -> dic
             " AND status='ACTIVE' ORDER BY activated_at DESC NULLS LAST, target_key"),
             {"t": tenant, "b": brand}).mappings().all()
         approved = content_strategy.in_force(conn, tenant, brand)
+        own, client = brand_voice.settings_of(conn, tenant, brand)
     out: dict[str, Any] = {"source": [], "records": [], "mix": {}, "reinforce": [], "avoid": [], "formats": {},
-                           "hook_style": None, "guidance": [], "content_strategy": approved}
+                           "hook_style": None, "guidance": [], "against_brand": [], "content_strategy": approved}
     if approved:  # Mission 44, D-11: the strategy the client approved goes first; learning adds what it leaves open
         s = content_strategy.as_learning(approved)
         out.update({k: s[k] for k in ("mix", "formats", "avoid", "guidance")}, source=[s["ref"]], records=[s["record"]])
@@ -99,8 +103,11 @@ def active(db: Any, tenant: str, brand: str, language: str | None = None) -> dic
             out["hook_style"] = {"style": body["hook_style"], "ref": ref}
             uses.append("hook")
         for g in body.get("brief_guidance") or []:
-            out["guidance"].append({"ref": ref, "text": str(g)})
-            uses.append("brief")
+            kept, against = brand_voice.beside_brand(own, client, str(g))
+            out["against_brand"] += [{"ref": ref, "text": s} for s in against]
+            if kept:
+                out["guidance"].append({"ref": ref, "text": kept})
+                uses.append("brief")
         out["source"].append(ref)
         out["records"].append({
             "ref": ref, "proposal_id": str(r["proposal_id"]), "version": r["version"], "target_key": r["target_key"],

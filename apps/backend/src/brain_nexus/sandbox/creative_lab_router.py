@@ -626,7 +626,7 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         shas = [a["asset_sha256"] for a in res.get("assets", []) if a.get("asset_sha256")]
         who = behind(p, b, brief) if kw.get("provider_inputs") else p
         n = mj.register_outputs(svc.db, st, p.scope.tenant_id, b, shas, actor_id=who.actor_id, actor_human=who.human,
-                                roles=asset_roles.roles_of(res.get("assets", [])))
+                                roles=asset_roles.roles_of(res.get("assets", [])), run=getattr(request.state, "correlation_id", None))
         return res, n
 
     # ---- endpoints ----------------------------------------------------------------------------------------------

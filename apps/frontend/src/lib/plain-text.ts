@@ -17,3 +17,13 @@ export function withoutCodes(text: string): string {
     .replace(/\b[AO]\d{2}\s+(?=[A-Z])/g, "")
     .trim();
 }
+
+/** A reason a check wrote down: fingerprints of files are left out, and names of rules in capitals become words. The record keeps both. */
+export function reasonText(text: string): string {
+  return withoutCodes(text)
+    .replace(/\s*:?\s*\[?(?:['"]?[0-9a-f]{32,64}['"]?(?:,\s*)?)+(?:\.\.\.|…)?\]?/g, "")
+    .replace(/^MANDATORY_OVERRIDE:?\s*/, "Held whatever the score: ")
+    .replace(/\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\b/g, (c) => c.toLowerCase().replace(/_/g, " "))
+    .replace(/\b(AUTHORIZATION|RIGHTS|COMPLIANCE)\b/g, (c) => c.toLowerCase())
+    .trim();
+}

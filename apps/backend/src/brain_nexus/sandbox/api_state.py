@@ -95,6 +95,26 @@ class ApiState:
             return [_decode(r[0]) for r in conn.execute(text(
                 "SELECT record FROM studio_records WHERE tenant_id=:t AND kind=:k ORDER BY seq"), {"t": tenant, "k": kind})]
 
+    def request_lines(self, tenant: str, brand: str | None, brands: Any, properties: Any, limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
+        """The studio's orders as lines of a list, the newest first: never the drafts, plans and checks, which are most of a record.
+        One statement, whatever the number of orders; ``decision`` is what a person decided since."""
+        self._take_over()
+        where = "r.tenant_id = :t AND r.kind = 'request'" + (" AND r.brand_id = :b" if brand is not None else "")
+        if brands is not None:  # a person with chosen access
+            where += " AND (r.brand_id = ANY(:bs)" + (" OR r.record ->> 'property_id' = ANY(:ps)" if properties else "") + ")"
+        with self.db.scoped(tenant, brand) as conn:
+            rows = conn.execute(text(
+                f"WITH page AS MATERIALIZED (SELECT r.seq, r.record FROM studio_records r WHERE {where} ORDER BY r.seq DESC LIMIT :n OFFSET :o),"
+                f" everything AS (SELECT count(*) AS n FROM studio_records r WHERE {where}),"
+                " line AS (SELECT p.seq, x.* FROM page p, json_to_record(p.record) AS x(request_id text, status text, brand_id text, property_id text,"
+                " platform text, channel_id text, brief text, format text, created_at text, engine text, approval json))"
+                " SELECT l.request_id, l.status, l.brand_id, l.property_id, l.platform, l.channel_id, l.format, l.created_at, l.engine,"
+                " left(regexp_replace(split_part(coalesce(l.brief, ''), chr(10), 1), '^Topic: *', ''), 200) AS subject, l.approval ->> 'approval_id' AS approval_id,"
+                " a.decision, e.n AS total FROM everything e LEFT JOIN line l ON true"
+                " LEFT JOIN approvals a ON a.approval_id = CAST(l.approval ->> 'approval_id' AS uuid) ORDER BY l.seq DESC"),
+                {"t": tenant, "b": brand, "bs": sorted(brands or ()), "ps": sorted(properties or ()), "n": limit, "o": offset}).mappings().all()
+        return [{k: v for k, v in r.items() if k != "total"} for r in rows if r["request_id"] is not None], int(rows[0]["total"])
+
     # ---- repeated requests --------------------------------------------------------------------------------------------
     def replay(self, tenant: str, op: str, key: str) -> tuple[str, int, dict[str, Any]] | None:
         self._take_over()

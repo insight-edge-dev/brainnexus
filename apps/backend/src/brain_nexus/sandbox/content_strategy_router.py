@@ -7,6 +7,8 @@
 * ``POST /content-strategy/{id}/decision``        approve or refuse it (never one's own version)
 * ``POST /content-strategy/{id}/withdraw``        take a version back; an approved one stops counting at once
 * ``GET  /platform/content-strategies``           where every client's brands stand (platform administrator)
+* ``GET  /platform/priorities``                  steps, goals and open launches of all clients in one order, with their conflicts (Mission 45)
+* ``GET  /content-strategy/priorities``          the same for the brands of the own client
 * ``GET  /platform/release``                     where this installation comes from; unsigned is said as unsigned
 * ``GET  /contract-records/{contract}``           stored records in the form of their RC4 contract, with a reason for every
                                                   field that is empty (PROPOSED: the L00 contract review is open)
@@ -29,6 +31,7 @@ from brain_nexus.core.authz import CLIENT_ROLES, Principal
 from brain_nexus.core.clients import ClientError, require_platform_admin, target_tenant
 from brain_nexus.core.contracts import AnswerTimestamp
 from brain_nexus.core.content_strategy import ContentStrategies, Strategy
+from brain_nexus.core.priorities import PriorityList
 from brain_nexus.core.taxonomy import db_message
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.service import SandboxError
@@ -96,6 +99,65 @@ class StrategyVersion(_Out):
     decision_note: str | None
     can: StrategyCan
     waits_for: str | None
+    gaps: list[str] = Field(description="what the plan leaves open")
+
+
+class StepConflict(_Out):
+    text: str
+    evidence: str
+
+
+class PlanStep(_Out):
+    tenant_id: str
+    brand_id: str
+    rank: int
+    title: str
+    goal: str
+    owner: str
+    owner_name: str
+    due: str
+    metric: str
+    target: float | None
+    state: Literal["late", "this_week", "later", "stopped"]
+    strategy_version: int
+    approved_by: str
+    conflicts: list[StepConflict]
+
+
+class Priority(_Out):
+    kind: Literal["step", "goal", "launch"]
+    tenant_id: str
+    client_name: str
+    brand_id: str
+    brand_name: str
+    property_id: str | None
+    rank: int
+    title: str
+    goal: str
+    owner: str | None
+    owner_name: str | None
+    due: str | None
+    metric: str
+    target: float | None
+    unit: str | None
+    state: Literal["open", "late", "this_week", "later", "stopped"]
+    strategy_version: int | None
+    approved_by: str | None
+    conflicts: list[StepConflict]
+    gaps: list[str] = Field(description="what it lacks to be somebody's task")
+
+
+class Priorities(_Out):
+    as_of: str
+    items: list[Priority]
+    more: int
+    brands_without_steps: int
+    incomplete: int = Field(description="how many have no person or no date")
+
+
+class PlanPerson(_Out):
+    actor_id: str
+    name: str
 
 
 class StrategyOverview(_Out):
@@ -106,6 +168,8 @@ class StrategyOverview(_Out):
     used_by_runs: int
     planned_items: int
     can_write: bool
+    next_steps: list[PlanStep] = Field(description="the steps of the version in force")
+    team: list[PlanPerson] = Field(description="who can be given a step; empty for a reader")
     note: str
 
 
@@ -225,6 +289,14 @@ def build_content_strategy_router(svc: Any) -> APIRouter:
     @r.get("/platform/content-strategies", response_model=StrategyRows)
     def all_strategies(authorization: str | None = Header(default=None)) -> Any:
         return run(authorization, lambda p: {"items": store.platform_list(p)})
+
+    @r.get("/platform/priorities", response_model=Priorities)
+    def priorities(authorization: str | None = Header(default=None)) -> Any:
+        return run(authorization, PriorityList(svc.db, svc.settings).platform)
+
+    @r.get("/content-strategy/priorities", response_model=Priorities)
+    def own_priorities(tenant_id: str | None = None, authorization: str | None = Header(default=None)) -> Any:
+        return run(authorization, lambda p: PriorityList(svc.db, svc.settings).own(p, tenant_id))
 
     @r.get("/platform/release", response_model=ReleaseState)
     def release(authorization: str | None = Header(default=None)) -> Any:

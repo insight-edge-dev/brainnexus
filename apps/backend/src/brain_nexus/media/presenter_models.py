@@ -102,8 +102,8 @@ class PresenterReadiness(_Out):
 
     providers: list[str]
     real_execution_enabled: bool
-    heygen_registry_decision: str | None = None
-    heygen_rate_configured: bool
+    service_decision: str | None = None
+    rate_configured: bool
     consents: list[ConsentEntry]
     consent_registry: Literal["ABSENT", "LOADED", "INVALID"]
     renderer_available: bool
@@ -162,7 +162,7 @@ class PresenterCatalog(_Out):
     """Avatar/voice selection: the human-cached HeyGen catalog (CACHED), nothing (UNAVAILABLE / INVALID) or the
     labelled synthetic mock catalog (MOCK). Never fetched by the backend; selectable only with matching consent."""
 
-    source: Literal["heygen", "mock"]
+    source: Literal["heygen", "presenter", "mock"]
     state: Literal["CACHED", "UNAVAILABLE", "INVALID", "MOCK"]
     synthetic: bool
     use: str

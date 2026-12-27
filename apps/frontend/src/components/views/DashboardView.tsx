@@ -116,7 +116,7 @@ function buildActivity(wf: WorkflowExecutionList | null, cr: ContentRequestList 
       id: `cr-${r.request_id}`,
       at: r.created_at,
       title: `New draft for ${platformLabel(r.platform)}: ${humanize(r.format).toLowerCase()}`,
-      detail: `${r.brief.slice(0, 80)}${r.brief.length > 80 ? "…" : ""}`,
+      detail: `${r.subject.slice(0, 80)}${r.subject.length > 80 ? "…" : ""}`,
       icon: "studio",
       status: r.status,
     });
