@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from brain_nexus.agents.central_brain.opportunity_engines import Decision, Gate
 from brain_nexus.core.contracts import UtcTimestamp
 
 
@@ -494,6 +495,10 @@ class Opportunity(BaseModel):
     topic: str
     label: str
     score: float
+    engine: str  # which of the twenty engines found it (``opportunity_engines``)
+    confidence: float
+    decision: Decision
+    gates: list[Gate]
     components: OpportunityComponents
     external_count: int
     own_count: int | None

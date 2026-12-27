@@ -15,6 +15,7 @@ KIND = text("UPDATE properties SET kind = :k WHERE property_id = :p")
 
 
 def test_round_trip_and_refusal(settings, admin_engine):
+    drop_m44_rows(admin_engine)
     with admin_engine.begin() as c:
         c.execute(text("INSERT INTO tenants (tenant_id, name) VALUES (:t, :t) ON CONFLICT DO NOTHING"), {"t": T})
         c.execute(text("INSERT INTO brands (brand_id, tenant_id, name) VALUES (:b, :t, :b) ON CONFLICT DO NOTHING"), {"b": B, "t": T})

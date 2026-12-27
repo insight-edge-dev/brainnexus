@@ -29,6 +29,7 @@ import { useLinkedVariant } from "../forms/VariantField";
 import { SEEN_AS } from "../../lib/research-entry";
 import { ResearchEntry } from "../m45/ResearchEntry";
 import { ResearchHistory } from "../m45/ResearchHistory";
+import { SubjectsFound } from "../m45/SubjectsFound";
 import { asArr, asRec } from "./AnalyticsReports";
 import { BackfillForm, SignalsForm } from "./ResearchForms";
 
@@ -452,6 +453,7 @@ export function ResearchView({ mode }: { mode: ApiMode }) {
         <BrandSelect id="research-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
         {offline || !brand ? null : <ResearchEntry key={`entry|${brand}`} mode={mode} brand={brand} onDone={refresh} />}
         {offline || !brand ? null : <ResearchHistory key={`${brand}|${items.map((r) => `${r.execution_id}${r.approval_decision ?? ""}`).join()}`} mode={mode} brand={brand} />}
+        {offline || !brand ? null : <SubjectsFound key={`subjects|${brand}|${items.map((r) => `${r.execution_id}${r.approval_decision ?? ""}`).join()}`} mode={mode} brand={brand} />}
         <section className="stack" data-testid="research-w02" aria-label="Older figures">
           <h2>Older figures</h2>
           <OwnRecordsOnly>
