@@ -8,6 +8,7 @@ import { formatUtc, humanize } from "../../../lib/format";
 import type { ApiMode } from "../../../lib/mode";
 import { providerName } from "../../../lib/studio-client";
 import { AskDialog, Card, CommercialPage, DataTable, Example, type Ask } from "./kit";
+import { SecondPerson } from "./SecondPerson";
 
 const NUMBER = /^\d{1,12}(\.\d{1,12})?$/;
 const SOURCE: Ask = { name: "source_ref", label: "Where the figure comes from", wide: true, hint: "For example the price page of the provider and the day you read it.", check: (v) => (v.trim().length < 3 ? "Name the source." : null) };
@@ -32,7 +33,7 @@ export function RatesView({ mode }: { mode: ApiMode }) {
       mode={mode}
       eyebrow="Commercial"
       title="Rates of the suppliers"
-      subtitle="A rate counts for orders from its start on. Orders that were counted already keep their rate; nothing is changed backwards."
+      subtitle="A rate counts after a second person approved it, for orders from its start on. Orders that were counted already keep their rate; nothing is changed backwards."
       load={commercialApi.rates}
       loadingLabel="Reading the rates…"
     >
@@ -41,7 +42,7 @@ export function RatesView({ mode }: { mode: ApiMode }) {
         for (const c of r.cards) lines.set(`${c.provider_id}|${c.meter}`, [...(lines.get(`${c.provider_id}|${c.meter}`) ?? []), c]);
         const known = new Map(r.meters.map((m) => [`${m.provider_id}|${m.meter}|${m.unit}`, m]));
         for (const c of r.cards) known.set(`${c.provider_id}|${c.meter}|${c.unit}`, c);
-        const missing = r.meters.filter((m) => !lines.has(`${m.provider_id}|${m.meter}`));
+        const missing = r.meters.filter((m) => !lines.get(`${m.provider_id}|${m.meter}`)?.some((c) => c.in_force));
         return (
           <>
             <Card
@@ -67,6 +68,7 @@ export function RatesView({ mode }: { mode: ApiMode }) {
                       `${humanize(c.meter)} (per ${humanize(c.unit).toLowerCase()})`,
                       <span key="v">
                         {c.version} {c.in_force ? <span className="badge badge-ok">In use</span> : null} <Example on={c.example} />
+                        <SecondPerson s={c.second} what={`version ${c.version} of this rate`} onDone={async () => put(await commercialApi.rates())} />
                       </span>,
                       c.rate_per_unit === null ? "not known" : `${c.rate_per_unit} ${c.currency}`,
                       change(c, versions[i + 1]),
@@ -97,6 +99,7 @@ export function RatesView({ mode }: { mode: ApiMode }) {
                   cells: [
                     <span key="c">
                       {f.from_currency} {f.in_force ? <span className="badge badge-ok">In use</span> : null} <Example on={f.example} />
+                      <SecondPerson s={f.second} what="this exchange rate" onDone={async () => put(await commercialApi.rates())} />
                     </span>,
                     f.rate ?? "not known",
                     formatUtc(f.as_of),

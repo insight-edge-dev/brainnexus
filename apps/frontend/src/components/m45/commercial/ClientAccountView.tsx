@@ -15,6 +15,7 @@ import { intentKey } from "../../../lib/multiclient-client";
 import { useSandbox } from "../../../lib/use-sandbox";
 import { ActionError, ActionStatus, useAction } from "../../m37/common";
 import { EmptyState, LoadingState } from "../../ui/primitives";
+import { BrandLimits } from "./BrandLimits";
 import { AskDialog, Card, CommercialPage, DataTable, REASON, SwitchedOff, type Ask } from "./kit";
 import { CreditEntries, CreditNumbers, Documents, History, KIND, PlanFacts } from "./shared";
 
@@ -24,6 +25,7 @@ const CREDITS: Ask = { name: "credits", label: "Credits", kind: "number", check:
 
 export function ClientAccountView({ mode, tenantId }: { mode: ApiMode; tenantId: string }) {
   const load = useCallback(() => commercialApi.subscription(tenantId), [tenantId]);
+  const limits = useCallback(() => commercialApi.brandLimits(tenantId), [tenantId]);
   const [moved, setMoved] = useState(0); // a paid document or a new period changes credits and documents too
   return (
     <CommercialPage<SubscriptionView>
@@ -52,6 +54,7 @@ export function ClientAccountView({ mode, tenantId }: { mode: ApiMode; tenantId:
             }}
           />
           <Credits key={`c${moved}`} mode={mode} tenant={tenantId} />
+          <BrandLimits key={`b${moved}`} mode={mode} load={limits} save={(brand, b) => commercialApi.setBrandLimit(tenantId, brand, b)} />
           <Papers
             key={`d${moved}`}
             mode={mode}

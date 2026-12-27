@@ -68,9 +68,36 @@ def drop_commercial_rows(c) -> None:
         return
     for t in COMMERCIAL:
         c.execute(text(f"DELETE FROM {t}"))
+    if c.execute(text("SELECT to_regclass('price_decisions')")).scalar() is not None:  # 0089
+        for t in ("price_decisions", "brand_credit_limits"):
+            c.execute(text(f"DELETE FROM {t}"))
+        for t in ("usage_rate_cards", "usage_fx_records"):
+            c.execute(text(f"DELETE FROM {t} WHERE needs_second AND tenant_id='platform-operator'"))
+        c.execute(text("DELETE FROM usage_invoice_entries WHERE charge IS NOT NULL"))
     for t in ("credit_ledger_entries", "credit_reservations", "credit_wallets"):
         c.execute(text(f"DELETE FROM {t} WHERE brand_id IS NULL"))
     c.execute(text("DELETE FROM usage_records WHERE source='PROVIDER_GATEWAY' OR replaces IS NOT NULL"))
+
+
+def approve_waiting(db, settings) -> int:
+    """A second administrator approves every price, rate and shared cost that waits (0089). Everything is synthetic."""
+    from brain_nexus.core.authz import Principal
+    from brain_nexus.core.clients import claim
+    from brain_nexus.core.commercial import second
+    from brain_nexus.core.contracts import Scope
+
+    p = Principal(actor_id="m45-second", roles=frozenset({"platform_admin"}), human=True,
+                  scope=Scope(tenant_id="platform-operator", brand_id=None, property_id=None))
+    n = 0
+    for kind in second.KINDS:
+        with db.scoped("platform-operator") as conn:
+            claim(conn, "platform-operator", platform=True)
+            waiting = [r for r, s in second.states(conn, kind, p).items() if s["state"] == "waiting"]
+        for ref in sorted(waiting, key=lambda r: int(r.rsplit(":", 1)[-1]) if r.rsplit(":", 1)[-1].isdigit() else 0):  # the oldest version first
+            second.SecondPerson(db, settings).decide(p, {"kind": kind, "ref": ref, "outcome": "APPROVED", "person_name": "Second Example Person",
+                                                         "reason": "an example of a test"})
+            n += 1
+    return n
 
 
 def drop_m45_conversions(engine) -> None:

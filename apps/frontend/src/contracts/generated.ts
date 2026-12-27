@@ -1320,6 +1320,33 @@ export interface BrandItem {
   "voice_summary": string;
 }
 
+export interface BrandLimit {
+  "brand_id": string;
+  "brand_name": string;
+  "changed_at": string | null;
+  "changed_by": string | null;
+  "left_microcredits": number | null;
+  /** null: no limit of its own; the brand shares the client's credits */
+  "month_microcredits": number | null;
+  "reason": string | null;
+  /** used, and held for pieces in work, by pieces that were started this month */
+  "used_microcredits": number;
+  /** 0: never set */
+  "version": number;
+}
+
+export interface BrandLimitIn {
+  "expected_version": number;
+  /** null: take the limit away; 0: nothing may start */
+  "month_microcredits": number | null;
+  "reason": string;
+}
+
+export interface BrandLimitList {
+  "items": BrandLimit[];
+  "may_change": boolean;
+}
+
 export interface BrandList {
   "items": BrandItem[];
   "next_cursor"?: string | null;
@@ -6047,6 +6074,7 @@ export interface FxRate {
   "in_force": boolean;
   "rate": string | null;
   "recorded_by": string;
+  "second": Second;
   "source_ref": string | null;
 }
 
@@ -10458,6 +10486,7 @@ export interface PlanVersion {
   "reason": string;
   "recorded_at": string;
   "recorded_by": string;
+  "second": Second;
   "status": "EXAMPLE" | "OWNER_SET";
   "terms": PlanTerms;
   "version": number;
@@ -11446,6 +11475,7 @@ export interface PriceVersion {
   "recorded_at": string;
   "recorded_by": string;
   "rolls_back_to": number | null;
+  "second": Second;
   "spread_micropaisa": number | null;
   "status": "EXAMPLE" | "OWNER_SET";
   "version": number;
@@ -12925,6 +12955,7 @@ export interface RateCard {
   "rate_card_id": string;
   "rate_per_unit": string | null;
   "recorded_by": string;
+  "second": Second;
   "source_ref": string | null;
   "unit": string;
   "version": number;
@@ -14715,6 +14746,27 @@ export interface SearchView {
   "why_not": string | null;
 }
 
+export interface Second {
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "kind": "CREDIT_PRICE" | "PLAN_TERMS" | "SUPPLIER_RATE" | "EXCHANGE_RATE" | "SHARED_COST";
+  /** the person who looks entered it, and so can never decide */
+  "own": boolean;
+  "person_name": string | null;
+  "reason": string | null;
+  "ref": string;
+  /** not_needed: entered before a second person was asked */
+  "state": "not_needed" | "waiting" | "approved" | "refused";
+}
+
+export interface SecondIn {
+  "kind": "CREDIT_PRICE" | "PLAN_TERMS" | "SUPPLIER_RATE" | "EXCHANGE_RATE" | "SHARED_COST";
+  "outcome": "APPROVED" | "REFUSED";
+  "person_name": string;
+  "reason": string;
+  "ref": string;
+}
+
 export interface SecurityControlsOut {
   "controls_kept": string[];
   "events": string[];
@@ -14916,6 +14968,8 @@ export interface SharedCost {
   "amount_micro": number;
   "basis": "EQUAL" | "USAGE" | "WEIGHTS" | "NOT_SHARED_YET";
   "category": string;
+  /** a correction of this cost waits for a second person; until then this one counts */
+  "correction_waits": boolean;
   "cost_id": string;
   "currency": string;
   "example": boolean;
@@ -14929,6 +14983,7 @@ export interface SharedCost {
   "recorded_by": string;
   "replaced": boolean;
   "replaces": string | null;
+  "second": Second;
   "shares": ShareOut[];
   "source_ref": string;
 }

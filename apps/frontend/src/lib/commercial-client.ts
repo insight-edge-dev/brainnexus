@@ -6,6 +6,8 @@
  */
 import type {
   AddOnOrder,
+  BrandLimitIn,
+  BrandLimitList,
   CarryOut,
   CaseDecisionIn,
   ClientsCommercial,
@@ -29,6 +31,8 @@ import type {
   PriceIn,
   PriceVersions,
   RateIn,
+  Second,
+  SecondIn,
   Rates,
   SharedCostIn,
   SharedCosts,
@@ -82,6 +86,7 @@ export const commercialApi = {
   enterSupplierInvoice: (b: SupplierInvoiceIn) => post<SupplierInvoices>(`${P}/supplier-invoices`, b),
   compareSupplierInvoice: (b: SupplierInvoiceRef) => post<SupplierInvoices>(`${P}/supplier-invoices/compare`, b),
   decideCase: (id: string, b: CaseDecisionIn) => post<SupplierInvoices>(`${P}/billing-cases/${seg(id)}`, b),
+  second: (b: SecondIn) => post<Second>(`${P}/second-person`, b),
   prices: () => sandboxGet<PriceVersions>(`${P}/prices`),
   addPrice: (b: PriceIn) => post<PriceVersions>(`${P}/prices`, b),
   plans: () => sandboxGet<PlansWithTerms>(`${P}/plans`),
@@ -93,6 +98,8 @@ export const commercialApi = {
   act: (t: string, b: SubscriptionAct) => post<SubscriptionView>(`${c(t)}/subscription/action`, b),
   addOn: (t: string, b: AddOnOrder) => post<SubscriptionView>(`${c(t)}/subscription/add-ons`, b),
   credits: (t: string) => sandboxGet<WalletOut>(`${c(t)}/credits`),
+  brandLimits: (t: string) => sandboxGet<BrandLimitList>(`${c(t)}/brand-limits`),
+  setBrandLimit: (t: string, brand: string, b: BrandLimitIn) => sandboxPut<BrandLimitList>(`${c(t)}/brand-limits/${seg(brand)}`, b),
   // the key belongs to the open form, so a second click or a repeat after a lost answer never gives credits twice
   give: (t: string, b: CreditsGive, key: string) => sandboxPost<WalletOut>(`${c(t)}/credits/give`, b, key),
   correct: (t: string, b: CreditsCorrect, key: string) => sandboxPost<WalletOut>(`${c(t)}/credits/correct`, b, key),
@@ -116,6 +123,8 @@ export const commercialApi = {
 
 export const myPlanApi = {
   plan: () => sandboxGet<MyPlan>("my-plan"),
+  brandLimits: () => sandboxGet<BrandLimitList>("my-plan/brand-limits"),
+  setBrandLimit: (brand: string, b: BrandLimitIn) => sandboxPut<BrandLimitList>(`my-plan/brand-limits/${seg(brand)}`, b),
   invoices: () => sandboxGet<InvoiceList>("my-plan/invoices"),
   data: () => sandboxGet<MyData>("my-data"),
   askDeletion: (reason: string) => post<MyData>("my-data/deletion", { reason }),

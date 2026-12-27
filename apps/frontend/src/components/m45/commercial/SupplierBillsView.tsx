@@ -14,6 +14,7 @@ import { useSandbox } from "../../../lib/use-sandbox";
 import { ActionError, ActionStatus, useAction } from "../../m37/common";
 import { LoadingState } from "../../ui/primitives";
 import { AskDialog, Card, CommercialPage, DataTable, Example, PERSON, REASON, type Ask, type Values } from "./kit";
+import { SecondPerson } from "./SecondPerson";
 
 const OUTCOME: Record<string, string> = { INVOICE_ACCEPTED: "Invoice accepted, difference booked as a correction", ASKED_PROVIDER: "Provider was asked", EXPLAINED: "Explained, nothing to correct" };
 const BASIS: Record<string, string> = { EQUAL: "In equal parts", USAGE: "By what each client used", WEIGHTS: "By parts that you enter", NOT_SHARED_YET: "Not shared yet" };
@@ -233,7 +234,7 @@ function Shared({ mode }: { mode: ApiMode }) {
   return (
     <Card
       title="Costs that clients share"
-      note="For example a monthly fee. The parts of all clients always add up to the whole."
+      note="For example a monthly fee. The parts of all clients always add up to the whole. An entry counts after a second person approved its split."
       testId="shared"
       actions={
         <button type="button" className="btn btn-primary" data-testid="shared-add" onClick={() => setAsking("new")}>
@@ -252,6 +253,8 @@ function Shared({ mode }: { mode: ApiMode }) {
             <span key="n">
               <strong>{s.name}</strong> <Example on={s.example} /> {s.replaced ? <span className="badge badge-neutral">Replaced</span> : null}
               <div className="cell-sub">{s.source_ref}</div>
+              {s.correction_waits ? <div className="cell-sub">A correction waits for a second person. Until then this entry counts.</div> : null}
+              <SecondPerson s={s.second} what={`the split of ${s.name}`} onDone={async () => setNewest(await commercialApi.shared())} />
             </span>,
             `${s.period_start} to ${s.period_end}`,
             <span key="a">
@@ -266,7 +269,7 @@ function Shared({ mode }: { mode: ApiMode }) {
                 </div>
               ))}
             </span>,
-            s.replaced ? null : (
+            s.replaced || s.correction_waits || s.second.state === "waiting" || s.second.state === "refused" ? null : (
               <button key="b" type="button" className="btn btn-sm" data-testid="shared-correct" onClick={() => setAsking(s)}>
                 {s.basis === "NOT_SHARED_YET" ? "Share it" : "Correct"}
               </button>

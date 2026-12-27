@@ -164,6 +164,27 @@ class EngineReport(BaseModel):
     items: list[EngineWork]
 
 
+class Second(BaseModel):
+    """Whether another named administrator approved an entry. Without it the entry does not count."""
+
+    kind: Literal["CREDIT_PRICE", "PLAN_TERMS", "SUPPLIER_RATE", "EXCHANGE_RATE", "SHARED_COST"]
+    ref: str
+    state: Literal["not_needed", "waiting", "approved", "refused"] = Field(description="not_needed: entered before a second person was asked")
+    own: bool = Field(description="the person who looks entered it, and so can never decide")
+    person_name: str | None
+    reason: str | None
+    decided_by: str | None
+    decided_at: str | None
+
+
+class SecondIn(_In):
+    kind: Literal["CREDIT_PRICE", "PLAN_TERMS", "SUPPLIER_RATE", "EXCHANGE_RATE", "SHARED_COST"]
+    ref: str = Field(min_length=1, max_length=200)
+    outcome: Literal["APPROVED", "REFUSED"]
+    person_name: str = Person
+    reason: str = Reason
+
+
 class RateCard(BaseModel):
     rate_card_id: str
     provider_id: str
@@ -178,6 +199,7 @@ class RateCard(BaseModel):
     created_at: str
     example: bool
     in_force: bool
+    second: Second
 
 
 class FxRate(BaseModel):
@@ -190,6 +212,7 @@ class FxRate(BaseModel):
     created_at: str
     example: bool
     in_force: bool
+    second: Second
 
 
 class Meter(BaseModel):
@@ -251,6 +274,8 @@ class SharedCost(BaseModel):
     recorded_by: str
     recorded_at: str
     shares: list[ShareOut]
+    second: Second
+    correction_waits: bool = Field(description="a correction of this cost waits for a second person; until then this one counts")
 
 
 class ClientRef(BaseModel):
@@ -392,6 +417,7 @@ class PriceVersion(BaseModel):
     recorded_by: str
     recorded_at: str
     in_force: bool
+    second: Second
 
 
 class PriceVersions(BaseModel):
@@ -421,6 +447,7 @@ class PlanVersion(BaseModel):
     reason: str
     recorded_by: str
     recorded_at: str
+    second: Second
 
 
 class PlanWithTerms(BaseModel):
@@ -695,6 +722,31 @@ class CreditPrice(BaseModel):
     currency: str
     micropaisa: int
     status: Literal["EXAMPLE", "OWNER_SET"]
+
+
+class BrandLimit(BaseModel):
+    """The credits of the client that one brand may use in this month (India)."""
+
+    brand_id: str
+    brand_name: str
+    month_microcredits: int | None = Field(description="null: no limit of its own; the brand shares the client's credits")
+    used_microcredits: int = Field(description="used, and held for pieces in work, by pieces that were started this month")
+    left_microcredits: int | None
+    version: int = Field(description="0: never set")
+    reason: str | None
+    changed_by: str | None
+    changed_at: str | None
+
+
+class BrandLimitList(BaseModel):
+    items: list[BrandLimit]
+    may_change: bool
+
+
+class BrandLimitIn(_In):
+    month_microcredits: int | None = Field(ge=0, le=10**15, description="null: take the limit away; 0: nothing may start")
+    reason: str = Reason
+    expected_version: int = Field(ge=0)
 
 
 class MyPlan(SubscriptionView):

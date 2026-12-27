@@ -743,6 +743,7 @@ export const ERROR_TEXT: Record<string, string> = {
   BRAND_SCOPED_PRINCIPAL_REQUIRED: "Sign in for this one brand to start it; an account for the whole client cannot.",
   ACCOUNT_BUDGET_EXCEEDED: "The account's monthly budget would be exceeded. Nothing was run.",
   CLIENT_CREDITS_USED_UP: "The client's credits for this month would not be enough. Nothing was run. A Super Admin can raise them.",
+  BRAND_CREDITS_USED_UP: "This brand has reached its limit of credits for this month. Nothing was run. An administrator of the client can change the limit under Plan and credits.",
   CLIENT_SPEND_LIMIT_EXCEEDED: "The client's monthly spending limit would be exceeded. Nothing was run.",
   CONCURRENCY_LIMIT: "The client's concurrent-run limit is reached. Wait for a run to finish.",
   PLATFORM_DISABLED: "This platform is disabled by the client scope; it cannot be connected or published to.",

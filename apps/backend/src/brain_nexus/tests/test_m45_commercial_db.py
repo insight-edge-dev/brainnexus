@@ -6,6 +6,9 @@ the same moment from 120 separate connections."""
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -13,15 +16,16 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool
 
 from brain_nexus.connectors.provider_types import ErrorKind, ProviderError
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError
-from brain_nexus.core.commercial import invoices, orders, prices, subscriptions, wallet
+from brain_nexus.core.commercial import invoices, orders, prices, second, subscriptions, wallet
 from brain_nexus.core.commercial.books import Books, split
+from brain_nexus.core.commercial.brand_limits import BrandLimits
 from brain_nexus.core.commercial.costs import Costs
 from brain_nexus.core.commercial.payments import Payments, StandInGateway, payments_on
 from brain_nexus.core.contracts import Scope
@@ -29,6 +33,7 @@ from brain_nexus.infra.db import Database
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests import test_gateway_db as gwt
 from brain_nexus.tests.conftest import B1, T1
+from brain_nexus.tests.m44_support import approve_waiting
 from brain_nexus.tests.test_staging_usage_db import FakeReal, gateway, limits, oreq, staging_auth  # noqa: F401
 
 OP, A, B = "platform-operator", "m45c", "m45k"
@@ -54,6 +59,7 @@ def world(db, settings, admin_engine):
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         c.execute(text("DELETE FROM credit_price_versions"))
+        c.execute(text("DELETE FROM price_decisions WHERE kind='CREDIT_PRICE'"))
     tok = "t" * 43
     with inprocess.build_client(settings, db, {tok: {"actor_id": BOSS.actor_id, "roles": ["platform_admin"], "tenant_id": OP, "human": True}}) as c:
         h = lambda: {"Authorization": f"Bearer {tok}", "Idempotency-Key": str(uuid.uuid4())}  # noqa: E731
@@ -77,6 +83,7 @@ def world(db, settings, admin_engine):
                                                           trial_days=7, trial_microcredits=20 * M, grace_days=5, pipelines=["whatsapp", "static", "carousel"],
                                                           platforms=["whatsapp", "instagram"], add_ons=add).model_dump()})
     p.add_price(BOSS, price_body(0))
+    assert approve_waiting(db, settings) >= 3
     return p
 
 
@@ -160,6 +167,134 @@ def test_120_pieces_at_once_from_120_connections_never_overspend(db, settings, f
     [t.join(120) for t in ts]
     assert credits(db) == {"available": 50 * M, "held": 0, "used": 0}
     eng.dispose()
+
+
+PROGRAM = """
+import json, os, sys, time
+from sqlalchemy import create_engine
+from sqlalchemy.pool import NullPool
+from brain_nexus.core.clients import ClientError
+from brain_nexus.core.commercial import wallet
+from brain_nexus.infra.db import Database
+tenant, brand, me, n = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])  # me: a name of this program for its pieces
+d = Database.__new__(Database)
+d.engine = create_engine(os.environ["BN_RACE_DSN"], poolclass=NullPool)
+with d.scoped(tenant):
+    pass
+print("ready", flush=True)
+sys.stdin.readline()
+got = []
+for i in range(n):
+    try:
+        with d.scoped(tenant) as conn:
+            got.append(wallet.hold(conn, tenant, brand, f"{me}-{i}", 1_000_000, "racer", work_kind="production_run", pipeline="static", price_version=1)["decision"])
+    except ClientError as e:
+        got.append(e.code)
+print(json.dumps({"pid": os.getpid(), "got": got}), flush=True)
+"""
+
+
+def programs(settings, brands: list[str], each: int, name: str) -> list[dict]:
+    """One separate program per entry of ``brands``, each with its own process and connections; all begin at one signal."""
+    env = {**os.environ, "BN_RACE_DSN": settings.app_dsn(), "PYTHONUTF8": "1"}
+    ps = [subprocess.Popen([sys.executable, "-c", PROGRAM, A, b, f"{name}{i}", str(each)], env=env, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE) for i, b in enumerate(brands)]
+    try:
+        for p in ps:
+            assert p.stdout.readline().strip() == "ready", p.stderr.read()[-2000:]
+        for p in ps:
+            p.stdin.write("go\n")
+            p.stdin.flush()
+        out = []
+        for p in ps:
+            o, e = p.communicate(timeout=180)
+            assert p.returncode == 0, e[-2000:]
+            out.append(json.loads(o.strip().splitlines()[-1]))
+        return out
+    finally:
+        [p.kill() for p in ps if p.poll() is None]
+
+
+@pytest.fixture
+def two_brands(admin_engine):
+    with admin_engine.begin() as c:
+        c.execute(text("INSERT INTO brands (brand_id, tenant_id, name) VALUES (:b, :t, 'Two') ON CONFLICT DO NOTHING"), {"b": f"{A}-two", "t": A})
+    yield f"{A}-one", f"{A}-two"
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("DELETE FROM brand_credit_limits WHERE tenant_id=:t"), {"t": A})
+        for t in ("credit_ledger_entries", "credit_reservations", "credit_wallets"):
+            c.execute(text(f"DELETE FROM {t} WHERE tenant_id=:t"), {"t": A})
+        c.execute(text("DELETE FROM brands WHERE brand_id=:b"), {"b": f"{A}-two"})
+
+
+def test_independent_programs_never_pass_the_credits_of_the_client_or_the_limit_of_a_brand(db, settings, fresh, two_brands):
+    """Six programs of their own, 25 pieces each, at one signal: first against the credits of the client, then against a limit of a brand."""
+    one, two = two_brands
+    with db.scoped(A) as conn:
+        wallet.give(conn, A, 40 * M, "programs-1", "m45c-boss", "manual", "for the programs")
+    out = programs(settings, [one] * 6, 25, "first")
+    got = [x for o in out for x in o["got"]]
+    assert len({o["pid"] for o in out} | {os.getpid()}) == 7 and len(got) == 150
+    assert got.count("RESERVED") == 40 and got.count("CLIENT_CREDITS_USED_UP") == 110
+    assert credits(db) == {"available": 0, "held": 40 * M, "used": 0}
+    with db.scoped(A) as conn:
+        for i, o in enumerate(out):
+            for k, x in enumerate(o["got"]):
+                if x == "RESERVED":
+                    wallet.release(conn, A, f"first{i}-{k}", "racer")
+        wallet.give(conn, A, 60 * M, "programs-2", "m45c-boss", "manual", "for the programs")
+    limits = BrandLimits(db, settings)
+    assert limits.set(BOSS, A, one, {"month_microcredits": 17 * M, "reason": "a limit of the test", "expected_version": 0})["items"][0]["left_microcredits"] == 17 * M
+    turns = [one, two] * 3
+    out = programs(settings, turns, 25, "then")
+    by = {b: [x for o, y in zip(out, turns, strict=True) if y == b for x in o["got"]] for b in two_brands}
+    assert by[one].count("RESERVED") == 17 and by[one].count("BRAND_CREDITS_USED_UP") == 58
+    assert by[two].count("RESERVED") == 75  # the other brand has no limit and is not held up
+    assert credits(db) == {"available": 8 * M, "held": 92 * M, "used": 0}
+
+
+def test_the_limit_of_a_brand_counts_what_is_held_and_used_and_who_may_set_it(db, settings, fresh, two_brands):
+    one, two = two_brands
+    limits, admin = BrandLimits(db, settings), who(A, "tenant_admin")
+    with db.scoped(A) as conn:
+        wallet.give(conn, A, 100 * M, "limit-1", "m45c-boss", "manual", "for the test")
+
+    def hold(brand: str, key: str, n: int = 5):
+        with db.scoped(A) as conn:
+            return wallet.hold(conn, A, brand, key, n * M, "x", work_kind="production_run", pipeline="static", price_version=1)["decision"]
+
+    def of(brand: str) -> dict:
+        return next(x for x in limits.view(BOSS, A)["items"] if x["brand_id"] == brand)
+
+    assert hold(one, "before") == "RESERVED" and of(one)["left_microcredits"] is None  # no limit: as before
+    assert limits.set_mine(admin, one, {"month_microcredits": 12 * M, "reason": "so agreed", "expected_version": 0})["may_change"]
+    refused("VERSION_CONFLICT", limits.set_mine, admin, one, {"month_microcredits": 90 * M, "reason": "so agreed", "expected_version": 0})
+    assert (of(one)["used_microcredits"], of(one)["left_microcredits"], of(one)["changed_by"]) == (5 * M, 7 * M, admin.actor_id)  # the piece of before counts
+    assert hold(one, "second") == "RESERVED" and hold(one, "second") == "DUPLICATE"  # the same piece again is no second one
+    e = refused("BRAND_CREDITS_USED_UP", hold, one, "third")
+    assert e.details == {"needed": 5 * M, "available": 2 * M} and credits(db)["held"] == 10 * M
+    assert hold(two, "other") == "RESERVED"
+    with db.scoped(A) as conn:  # one comes back, one is used
+        wallet.release(conn, A, "second", "x")
+        wallet.cl.settle(conn, A, None, "run:before", 4 * M, "accepted", "x")
+    assert of(one)["used_microcredits"] == 4 * M and hold(one, "fourth") == "RESERVED"
+    limits.set(BOSS, A, one, {"month_microcredits": 0, "reason": "a pause", "expected_version": 1})
+    refused("BRAND_CREDITS_USED_UP", hold, one, "fifth")
+    limits.set(BOSS, A, one, {"month_microcredits": None, "reason": "no limit any more", "expected_version": 2})
+    assert hold(one, "sixth") == "RESERVED"
+    limits.set(BOSS, A, one, {"month_microcredits": 10**15, "reason": "larger than the client's", "expected_version": 3})
+    refused("CLIENT_CREDITS_USED_UP", hold, one, "seventh", 90)  # the client's own credits stay the outer limit
+    # who may do what
+    limits.set(BOSS, A, two, {"month_microcredits": 50 * M, "reason": "so agreed", "expected_version": 0})
+    seen = limits.mine(who(A, "brand_editor", brand=two))
+    assert [x["brand_id"] for x in seen["items"]] == [two] and not seen["may_change"] and seen["items"][0]["changed_by"] is None
+    for p in (who(A, "brand_editor", brand=one), who(A, "client_viewer"), who(A, "tenant_admin", human=False)):
+        refused("FORBIDDEN", limits.set_mine, p, one, {"month_microcredits": 1, "reason": "not allowed", "expected_version": 4})
+    refused("NOT_FOUND", limits.set_mine, admin, f"{B}-one", {"month_microcredits": 1, "reason": "another client", "expected_version": 0})
+    refused("PLATFORM_ADMIN_REQUIRED", limits.set, admin, B, f"{B}-one", {"month_microcredits": 1, "reason": "another client", "expected_version": 0})
+    with db.scoped(B) as conn:
+        assert conn.execute(text("SELECT count(*) FROM brand_credit_limits")).scalar_one() == 0
 
 
 def contract(db, tenant: str, name: str, brand: str | None = None) -> list[dict]:
@@ -334,6 +469,7 @@ def test_a_new_price_counts_for_the_next_period_only(db, settings, fresh, world)
     refused("NOT_BACKWARDS", world.add_price, BOSS, price_body(v, effective_from=datetime.now(timezone.utc) - timedelta(days=1)))
     s = start(fresh)
     world.add_price(BOSS, price_body(v, charges={**CHARGES, "static": 9 * M}))
+    approve_waiting(db, settings)
     with db.scoped(A) as conn:
         r = subscriptions.hold_piece(conn, A, f"{A}-one", "old", "static", "x", work_kind="production_run")
     assert credits(db)["held"] == 5 * M and r["decision"] == "RESERVED"
@@ -344,6 +480,64 @@ def test_a_new_price_counts_for_the_next_period_only(db, settings, fresh, world)
     assert back["items"][0]["charges"]["static"] == 5 * M and back["items"][0]["rolls_back_to"] == v
     with db.scoped(A) as conn:  # nobody but the operator can read what a credit costs us
         assert conn.execute(text("SELECT count(*) FROM credit_price_versions")).scalar_one() == 0
+
+
+def test_a_second_person_approves_before_a_price_counts(db, settings, fresh, world, admin_engine):
+    """Entering alone changes nothing; the author, also under another account, can never approve; the oldest version is decided first."""
+    other = Principal(actor_id="m45c-other", roles=BOSS.roles, scope=BOSS.scope, human=True)
+    two, yes = second.SecondPerson(db, settings), {"outcome": "APPROVED", "person_name": "Second Example Person", "reason": "checked by a test"}
+    now = world.price_versions(BOSS)
+    v, last = now["in_force"], now["items"][0]["version"]
+    if now["items"][0]["second"]["state"] == "waiting":
+        two.decide(other, {**yes, "outcome": "REFUSED", "kind": "CREDIT_PRICE", "ref": str(last)})
+    for i in (1, 2):
+        got = world.add_price(BOSS, price_body(last + i - 1, charges={**CHARGES, "static": (10 + i) * M}))
+    assert got["in_force"] == v and [(x["second"]["state"], x["second"]["own"]) for x in got["items"][:2]] == [("waiting", True)] * 2
+    ref = {"kind": "CREDIT_PRICE", "ref": str(last + 1)}
+    refused("SELF_APPROVAL", two.decide, BOSS, {**yes, **ref})
+    refused("PLATFORM_ADMIN_REQUIRED", two.decide, who(A, "tenant_admin"), {**yes, **ref})
+    refused("FORBIDDEN", two.decide, Principal(actor_id="m45c-bot", roles=BOSS.roles, scope=BOSS.scope), {**yes, **ref})
+    refused("OLDER_FIRST", two.decide, other, {**yes, "kind": "CREDIT_PRICE", "ref": str(last + 2)})
+    refused("NOT_FOUND", two.decide, other, {**yes, "kind": "CREDIT_PRICE", "ref": "99999"})
+    done = two.decide(other, {**yes, **ref, "outcome": "REFUSED"})
+    assert (done["state"], done["person_name"], done["decided_by"]) == ("refused", "Second Example Person", "m45c-other")
+    refused("ALREADY_DECIDED", two.decide, other, {**yes, **ref})
+    assert world.price_versions(BOSS)["in_force"] == v  # a refused price never counts
+    before = datetime.now(timezone.utc)
+    two.decide(other, {**yes, "kind": "CREDIT_PRICE", "ref": str(last + 2)})
+    assert world.price_versions(BOSS)["in_force"] == last + 2
+    with db.scoped(A) as conn:  # and an approved one never counts for the time before its approval
+        assert prices.in_force(conn, before)["version"] == v
+    # terms of a plan: a waiting version is not what a new subscription gets
+    old = next(x for x in world.plans(BOSS)["items"] if x["plan_id"] == "m45c-big")
+    world.set_terms(BOSS, "m45c-big", {"person_name": "Example Person", "reason": "more credits", "status": "EXAMPLE", "expected_version": old["history"][0]["version"],
+                                       "terms": {**old["terms"]["terms"], "credits_month_microcredits": 999 * M}})
+    with db.scoped(A) as conn:
+        assert prices.terms_of(conn, "m45c-big")["version"] == old["terms"]["version"]
+    n = old["history"][0]["version"] + 1
+    two.decide(other, {**yes, "kind": "PLAN_TERMS", "ref": f"m45c-big:{n}"})
+    with db.scoped(A) as conn:
+        assert prices.terms_of(conn, "m45c-big")["terms"]["credits_month_microcredits"] == 999 * M
+        assert conn.execute(text("SELECT count(*) FROM price_decisions")).scalar_one() == 0  # no client reads who decided
+    world.set_terms(BOSS, "m45c-big", {"person_name": "Example Person", "reason": "as before", "status": "EXAMPLE", "expected_version": n, "terms": old["terms"]["terms"]})
+    two.decide(other, {**yes, "kind": "PLAN_TERMS", "ref": f"m45c-big:{n + 1}"})
+    # an entry from before 0089 counts and needs nobody; the database refuses the author, and a decision never changes
+    world.add_price(BOSS, price_body(last + 2))
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("UPDATE credit_price_versions SET needs_second=false WHERE version=:v"), {"v": last + 3})
+    assert world.price_versions(BOSS)["in_force"] == last + 3 and world.price_versions(BOSS)["items"][0]["second"]["state"] == "not_needed"
+    refused("ALREADY_DECIDED", two.decide, other, {**yes, "kind": "CREDIT_PRICE", "ref": str(last + 3)})
+    world.add_price(BOSS, price_body(last + 3))
+    from brain_nexus.core.clients import claim
+    put = "INSERT INTO price_decisions (tenant_id, kind, ref, outcome, person_name, reason, decided_by) VALUES (:o, 'CREDIT_PRICE', :r, 'APPROVED', 'Somebody', 'because', :a)"
+    for r, by, why in ((last + 4, BOSS.actor_id, "can never decide"), (last + 3, "x", "no such entry"), (99999, "x", "no such entry")):
+        with pytest.raises(DBAPIError, match=why), db.scoped(OP) as conn:
+            claim(conn, OP, platform=True)
+            conn.execute(text(put), {"o": OP, "r": str(r), "a": by})
+    with pytest.raises(DBAPIError), admin_engine.begin() as c:
+        c.execute(text("UPDATE price_decisions SET outcome='APPROVED'"))
+    two.decide(other, {**yes, "outcome": "REFUSED", "kind": "CREDIT_PRICE", "ref": str(last + 4)})
 
 
 # ---- documents and payments ------------------------------------------------------------------------------------------------------
@@ -504,6 +698,23 @@ def test_the_orders_of_one_file_are_added_up_and_an_order_without_a_file_is_name
     assert groups[sha]["orders"] == 2 and groups[sha]["total_usd_micro"] == 40 and rep["order_count"] == 2
     assert groups[None]["orders"] >= 1  # not linked to a file: its own line, not left out
     assert sum(g["orders"] for g in rep["groups"]) == rep["totals"]["orders"]
+    # a report asks for prices once, however many orders there are (36 real orders took 5 to 8 s before)
+    asked: list[str] = []
+
+    def count(_c, _cur, statement, *_rest) -> None:
+        asked.append(statement)
+
+    with db.scoped(T1) as conn:
+        got = [dict(r) for r in conn.execute(text(f"SELECT {orders.ORDER_COLS} FROM provider_requests WHERE tenant_id=:t AND idempotency_key = ANY(:k)"),
+                                             {"t": T1, "k": [r.idempotency_key for r in (*two, alone)]}).mappings()]
+        assert len(got) == 3
+        event.listen(conn, "before_cursor_execute", count)
+        orders.lock_prices(conn, got[0])
+        one = len(asked)
+        asked.clear()
+        orders.lock_prices(conn, *got)
+        assert one > 0 and len([x for x in asked if x.lstrip().startswith("SELECT")]) <= one
+        assert conn.execute(text("SELECT current_setting('app.tenant_id')")).scalar_one() == T1  # back in the client's own scope
 
 
 def test_a_real_order_is_costed_and_a_later_rate_never_changes_it(db, settings, admin_engine, limits, staging_auth):  # noqa: F811
@@ -530,10 +741,13 @@ def test_a_real_order_is_costed_and_a_later_rate_never_changes_it(db, settings, 
     refused("PLATFORM_ADMIN_REQUIRED", costs.report, who(T1, "tenant_admin"), start=None, end=None, group="client")
     books.add_fx(BOSS, {"from_currency": "USD", "rate": Decimal("80"), "as_of": datetime.now(timezone.utc) - timedelta(days=2),
                         "source_ref": "example rate", "example": True})
+    assert mine()[1]["cost"]["inr_micropaisa"] is None  # nobody else has looked at that rate yet: still no rupees
+    approve_waiting(db, settings)
     _rep, o = mine()
     assert o["cost"]["inr_micropaisa"] == 20 * 80 * 100 and o["cost"]["example"]
     books.add_fx(BOSS, {"from_currency": "USD", "rate": Decimal("90"), "as_of": datetime.now(timezone.utc) - timedelta(days=1),
                         "source_ref": "example rate", "example": True})
+    approve_waiting(db, settings)
     _rep, o = mine()
     assert o["cost"]["fx_rate"] == "80" and o["cost"]["inr_micropaisa"] == 20 * 80 * 100  # what counted first stays
     # an order whose outcome nobody knows: unknown quantity, never zero
@@ -603,8 +817,20 @@ def test_shared_costs_add_up_to_the_whole(db, settings, admin_engine, world):
     refused("VALIDATION_FAILED", books.add_shared, BOSS, {**base, "shares": [{"client_id": "nobody", "weight": Decimal(1)}]})
     v = books.add_shared(BOSS, {**base, "shares": [{"client_id": A, "weight": Decimal("0.5")}, {"client_id": B, "weight": Decimal("0.5")}]})["items"][0]
     assert sum(s["share_micro"] for s in v["shares"]) == 10_000_001 and sum(Decimal(s["weight"]) for s in v["shares"]) == 1
-    v2 = books.add_shared(BOSS, {**base, "basis": "EQUAL", "shares": [{"client_id": t} for t in (A, B, T1)], "replaces": v["cost_id"]})["items"]
-    assert sum(s["share_micro"] for s in v2[0]["shares"]) == 10_000_001 and v2[1]["replaced"]
+    fix = {**base, "basis": "EQUAL", "shares": [{"client_id": t} for t in (A, B, T1)], "replaces": v["cost_id"]}
+    refused("NOT_COUNTED", books.add_shared, BOSS, fix)  # nobody approved the split yet
+    approve_waiting(db, settings)
+    wrong = books.add_shared(BOSS, {**fix, "reason": "a correction that is wrong"})["items"]
+    assert wrong[0]["second"]["state"] == "waiting" and wrong[1]["correction_waits"] and not wrong[1]["replaced"]
+    refused("ALREADY_REPLACED", books.add_shared, BOSS, fix)  # one correction waits
+    other = Principal(actor_id="m45c-other", roles=BOSS.roles, scope=BOSS.scope, human=True)
+    second.SecondPerson(db, settings).decide(other, {"kind": "SHARED_COST", "ref": wrong[0]["cost_id"], "outcome": "REFUSED",
+                                                     "person_name": "Second Example Person", "reason": "not these clients"})
+    refused("NOT_COUNTED", books.add_shared, BOSS, {**fix, "replaces": wrong[0]["cost_id"]})
+    books.add_shared(BOSS, fix)
+    approve_waiting(db, settings)
+    v2 = books.shared(BOSS)["items"]
+    assert sum(s["share_micro"] for s in v2[0]["shares"]) == 10_000_001 and [x["replaced"] for x in v2[:3]] == [False, False, True]
     refused("ALREADY_REPLACED", books.add_shared, BOSS, {**base, "basis": "EQUAL", "shares": [], "replaces": v["cost_id"]})
     refused("NO_USAGE", books.add_shared, BOSS, {**base, "basis": "USAGE", "shares": [{"client_id": A}]})
     with pytest.raises(DBAPIError, match="SHARED_COST"), db.scoped(OP) as conn:  # the database checks the sum itself
