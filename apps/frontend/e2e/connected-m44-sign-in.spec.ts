@@ -43,6 +43,23 @@ test("the platform administrator has a button, and /session offers a sign-in too
   expect(posts.at(-1)?.body.tenant_id).toBe("platform-operator");
 });
 
+test("a person of single brands chooses one of their own after the sign-in", async ({ page }) => {
+  const posts = await signedOut(page);
+  await page.route("**/api/auth/callback", (r) =>
+    r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error_code: "FORBIDDEN", reason: "BRAND_REQUIRED", message: "choose one of your brands", brands: [{ brand_id: "acme-bread", name: "Acme Bread" }, { brand_id: "acme-tea", name: "Acme Tea" }] }) }),
+  );
+  await page.goto("/sign-in?client=acme&next=/content");
+  await page.getByRole("link", { name: "Continue to the identity provider" }).click();
+  await expect(page).toHaveURL(/^https:\/\/idp\.example\//);
+  await page.goto(`/auth/callback?code=the-code&state=${"s".repeat(32)}`);
+  const choose = page.getByTestId("choose-brand");
+  await expect(choose).toContainText("the sign-in needs the brand");
+  await expect(page.getByTestId("auth-callback")).not.toContainText("no access");
+  await choose.getByRole("link", { name: "Acme Tea" }).click();
+  await expect(page).toHaveURL(/\/sign-in\?client=acme&brand=acme-tea&next=%2Fcontent$/);
+  await expect.poll(() => posts.at(-1)?.body).toMatchObject({ tenant_id: "acme", brand_id: "acme-tea" });
+});
+
 test("an invited person accepts: the token leaves the address bar, and the callback hands it over once", async ({ page }) => {
   const posts = await signedOut(page);
   await page.goto(`/invitation#client=acme&token=${TOKEN}`);

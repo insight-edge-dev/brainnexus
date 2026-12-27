@@ -33,14 +33,15 @@ class PictureMotion:
     mask: Path | None  # the shape of the box (rounded, arch); None: a plain rectangle
     kind: str
     towards: tuple[float, float] = (0.5, 0.42)  # where a push or pull closes in (0: left/top border, 1: right/bottom)
+    zoom: float = ZOOM  # how much closer it comes
 
     def filter(self, frames: int, fps: int = 30) -> str:
         """The movement over ``frames`` output frames, as an FFmpeg filter."""
         from brain_nexus.media.render import engine
 
         t = f"(on/{max(1, frames)})"
-        lo, hi = f"{1 / ZOOM:.5f}", 1.0
-        flat = f"{1 - 1 / ZOOM:.5f}"
+        lo, hi = f"{1 / self.zoom:.5f}", 1.0
+        flat = f"{1 - 1 / self.zoom:.5f}"
         ax, ay = (f"{v:.3f}" for v in self.towards)
         if self.kind == "push_in":
             s, ox, oy = f"({hi}-{flat}*{t})", f"({flat}*{t}*{ax})", f"({flat}*{t}*{ay})"
@@ -59,6 +60,12 @@ class PictureMotion:
         x0, x1, y0, y1 = f"W*{ox}", f"W*({ox}+{s})", f"H*{oy}", f"H*({oy}+{s})"
         return (f"perspective=x0='{x0}':y0='{y0}':x1='{x1}':y1='{y0}':x2='{x0}':y2='{y1}':x3='{x1}':y3='{y1}':"
                 "interpolation=cubic:sense=source:eval=frame")
+
+
+def around_object(plate: Path, w: int, h: int, index: int) -> PictureMotion:
+    """The camera of a drawn place with an object in its lower right: it closes in on the object or draws back from it,
+    so little that neither side of the object leaves the picture or reaches the words beside it."""
+    return PictureMotion(plate, 0, 0, w, h, None, ("push_in", "pull_out")[index % 2], (0.75, 0.6), 1.05)
 
 
 def _even(v: float) -> int:
@@ -245,4 +252,4 @@ def cutaway(dur_s: float) -> tuple[float, float] | None:
     return round(a, 2), round(min(dur_s * 0.8, a + 5.0), 2)
 
 
-__all__ = ["CUT_MIN_S", "KINDS", "PictureMotion", "cutaway", "face_centre", "head_lift", "key_filter", "lifted", "picture_motion", "screen_colour", "wide_view"]
+__all__ = ["CUT_MIN_S", "KINDS", "PictureMotion", "around_object", "cutaway", "face_centre", "head_lift", "key_filter", "lifted", "picture_motion", "screen_colour", "wide_view"]
