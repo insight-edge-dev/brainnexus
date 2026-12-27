@@ -33,10 +33,11 @@ def stored(db: Any, settings: Any, tenant: str, brand: str) -> dict[str, int | b
             return int(conn.execute(text(q), {**one, **a}).scalar_one())
 
         index = node_index(conn)
+        allowed = authorized_set(index, authorized_roots(conn, tenant))
         kids, nodes = children_map(index), set()
-        for s in brand_selected_nodes(conn, index, tenant, brand):
+        for s in brand_selected_nodes(conn, index, tenant, brand, allowed):
             nodes |= set(lineage(index, str(s["node_id"]))) | subtree(index, str(s["node_id"]), kids)
-        nodes &= set(authorized_set(index, authorized_roots(conn, tenant)))
+        nodes &= set(allowed)
         granted = n("SELECT count(*) FROM brand_knowledge_grants WHERE tenant_id = :t AND brand_id = :b AND status = 'active'")
         live = "status = 'active' AND (expires_at IS NULL OR expires_at > now())"
         out: dict[str, Any] = {

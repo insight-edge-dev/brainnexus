@@ -405,6 +405,52 @@ export interface Agreement {
   "within_one_point": number;
 }
 
+export interface AiUseDecision {
+  "ai_use": "allowed" | "refused";
+  "decided": number;
+  "sentence": string;
+}
+
+export interface AiUseDecisionIn {
+  "answer": "allowed" | "refused";
+  "items": AiUseRef[];
+  "note": string;
+}
+
+export interface AiUseOverview {
+  "counts": Record<string, number>;
+  "items": AiUseSource[];
+  "level": "shared" | "client";
+  "not_shown": number;
+  "sentence": string;
+  "state": "unknown" | "allowed" | "refused";
+  "tenant_id": string;
+}
+
+export interface AiUseRef {
+  "brand_id"?: string | null;
+  "id": string;
+  "kind": "source" | "entry" | "note" | "research_source" | "research_item";
+}
+
+export interface AiUseSource {
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
+  "brand_id"?: string | null;
+  "created_at"?: string | null;
+  "created_by"?: string | null;
+  "id": string;
+  "kind": "source" | "entry" | "note" | "research_source" | "research_item";
+  "may_decide": boolean;
+  "name": string;
+  "permission_basis"?: string | null;
+  "sentence": string;
+  "texts": number;
+  "url"?: string | null;
+}
+
 export interface Alike {
   "confirmed": AlikeWord | null;
   "posts": EarlierPost[];
@@ -1008,8 +1054,38 @@ export interface BackupAnswer {
   "value": number | null;
 }
 
+export interface BackupAway {
+  "copies": BackupCopy[];
+  "destination": CopyDestination | null;
+  "key": CopyKey | null;
+  "problem": string | null;
+  /** the switch BN_BACKUP_AWAY_SEND */
+  "sending": boolean;
+}
+
+export interface BackupCopy {
+  "bytes": number;
+  /** false: at the last look it was missing or changed */
+  "found": boolean | null;
+  "holds": CopyFile[];
+  /** a date for the person who keeps the destination; nothing is deleted by the application */
+  "keep_until": string | null;
+  "looked_at": string | null;
+  "made_at": string;
+  /** the time of the backup it holds */
+  "name": string;
+  /** when a copy was opened with the private key, restored and compared */
+  "returned_at": string | null;
+  "returned_ok": boolean | null;
+  "revision": string | null;
+  "sent_at": string | null;
+  "sent_to": number | null;
+  "sha256": string;
+}
+
 export interface BackupHealth {
   "answers": Record<string, BackupAnswer>;
+  "away": BackupAway;
   "backup_at": string | null;
   "backup_where": string | null;
   "failed_at": string | null;
@@ -2029,6 +2105,7 @@ export interface CatalogWallet {
 }
 
 export interface CenterDocuments {
+  "ai_undecided": number;
   "archived": number;
   "changed_at": string | null;
   "expired": number;
@@ -2462,6 +2539,8 @@ export interface ClientIntelItem {
 }
 
 export interface ClientIntelItemIn {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "content": string;
   "expires_at"?: string | null;
   "external_ref"?: string | null;
@@ -4249,6 +4328,29 @@ export interface ConversionSource {
   "provider": string;
   "provider_account": string;
   "source": string;
+}
+
+export interface CopyDestination {
+  "address": string;
+  "approved_at": string;
+  "approved_by": string;
+  "keep_days": number;
+  "kind": "disk" | "s3";
+  "n": number;
+  "reason": string;
+  "region": string;
+}
+
+export interface CopyFile {
+  "bytes": number;
+  "file": string;
+}
+
+export interface CopyKey {
+  /** public keys; the private ones are never known here */
+  "keys": string[];
+  "recorded_at": string;
+  "recorded_by": string;
 }
 
 export interface CorrectionCloseIn {
@@ -8329,6 +8431,8 @@ export interface KnowledgeSourceChange {
 }
 
 export interface KnowledgeSourceIn {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "attribution_required"?: boolean;
   "attribution_text"?: string | null;
   "backfill_days"?: number;
@@ -8363,6 +8467,10 @@ export interface KnowledgeSourceList {
 }
 
 export interface KnowledgeSourceOut {
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "backfill_days": number;
   "collector": string;
   "collector_enabled": boolean;
@@ -8890,6 +8998,10 @@ export interface LibraryEntries {
 
 export interface LibraryEntry {
   "agents": string[];
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "brand_id"?: string | null;
   "created_at"?: string | null;
   "created_by": string;
@@ -8923,6 +9035,10 @@ export interface LibraryEntry {
 
 export interface LibraryEntryDetail {
   "agents": string[];
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "brand_id"?: string | null;
   "created_at"?: string | null;
   "created_by": string;
@@ -9004,6 +9120,8 @@ export interface LibraryFed {
 
 export interface LibraryFeedIn {
   "agents"?: string[] | null;
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "batch_id"?: string | null;
   "brand_id"?: string | null;
   "content_base64"?: string | null;
@@ -9296,6 +9414,8 @@ export interface LibraryVersion {
 }
 
 export interface LibraryVersionIn {
+  /** the newest version the person saw; refused when there is a newer one */
+  "after_version"?: number | null;
   "content_base64"?: string | null;
   "description"?: string | null;
   "filename"?: string | null;
@@ -9679,6 +9799,7 @@ export interface ManualEntry {
 
 export interface ManualEvidenceCreate {
   "access_reason": "connector_missing" | "quota_exhausted" | "access_denied" | "data_delayed" | "restricted";
+  "ai_permission"?: "unknown" | "allowed" | "refused";
   "brand_id": string;
   "channel_id": string;
   "collector_role": "account_owner" | "brand_editor" | "analyst";
@@ -9803,7 +9924,7 @@ export interface MapNode {
   "id": string;
   "label": string;
   "last_news": string | null;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
   /** a client that takes no part now: nothing starts for it and it is not counted above */
   "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
@@ -9861,11 +9982,18 @@ export interface MapPlatform {
   "id": string;
   "label": string;
   "last_news": string | null;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
   /** a client that takes no part now: nothing starts for it and it is not counted above */
   "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "status"?: string | null;
+}
+
+export interface MapReached {
+  /** by the website, by a person, or practice; never added up */
+  "how": "reported" | "by_hand" | "practice";
+  "results": number;
+  "visits": number;
 }
 
 export interface MapRequest {
@@ -9884,12 +10012,30 @@ export interface MapStep {
   /** '-' where nothing is recorded for this level */
   "id": string;
   "label": string;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
 }
 
 export interface MapStop {
   "level": string;
   "message": string;
+}
+
+export interface MapStream {
+  /** null: no source has reported any, see why */
+  "figures": MapReached[] | null;
+  /** different opportunities of this kind in the research that is read */
+  "found": number;
+  "key": string;
+  "label": string;
+  "meaning": string;
+  /** those that have not run out */
+  "open": number;
+  /** pieces about the same subject */
+  "pieces": number;
+  /** those that come from test material */
+  "practice": number;
+  "published": number;
+  "why": string | null;
 }
 
 export interface MeasuredReviewIn {
@@ -16391,6 +16537,8 @@ export interface ResearchInputIn {
 }
 
 export interface ResearchItemCreate {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "competitor_id"?: string | null;
   "content"?: string | null;
   "extracted_data"?: Record<string, unknown>;
@@ -18236,6 +18384,8 @@ export interface SourceBulkResult {
 }
 
 export interface SourceCreate {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "backfill_days"?: number;
   "collector"?: "fixture" | "manual" | "rss" | "youtube_api" | "website_fetch" | null;
   "competitor_ids"?: string[];
@@ -21644,13 +21794,13 @@ export interface WorkMapOut {
   "alerts": MapAlerts | null;
   /** what the work of this client or brand stands on; null: not shown here */
   "basis": MapBasis[] | null;
-  "below": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece" | null;
+  "below": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece" | null;
   "children": MapNode[];
   /** false: the list of a client is still being built */
   "complete": boolean;
   "counts": MapCounts;
   "last_news": string | null;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
   "money": MapMoney | null;
   "path": MapStep[];
   "piece": MapPiece | null;
@@ -21659,6 +21809,10 @@ export interface WorkMapOut {
   "read_at": string;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "stop": MapStop | null;
+  /** the twelve kinds of demand; null: not counted on this level or not shown to a client account */
+  "streams": MapStream[] | null;
+  /** the work of all clients by the main subject of the brand; null: only for all clients */
+  "subjects": MapNode[] | null;
 }
 
 export interface WorkPerson {

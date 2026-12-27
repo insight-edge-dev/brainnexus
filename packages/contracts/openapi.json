@@ -2398,6 +2398,312 @@
         "title": "Agreement",
         "type": "object"
       },
+      "AiUseDecision": {
+        "additionalProperties": true,
+        "properties": {
+          "ai_use": {
+            "enum": [
+              "allowed",
+              "refused"
+            ],
+            "title": "Ai Use",
+            "type": "string"
+          },
+          "decided": {
+            "title": "Decided",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decided",
+          "ai_use",
+          "sentence"
+        ],
+        "title": "AiUseDecision",
+        "type": "object"
+      },
+      "AiUseDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "enum": [
+              "allowed",
+              "refused"
+            ],
+            "title": "Answer",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AiUseRef"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "note": {
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "answer",
+          "note"
+        ],
+        "title": "AiUseDecisionIn",
+        "type": "object"
+      },
+      "AiUseOverview": {
+        "additionalProperties": true,
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AiUseSource"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "level": {
+            "enum": [
+              "shared",
+              "client"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "not_shown": {
+            "title": "Not Shown",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "unknown",
+              "allowed",
+              "refused"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "tenant_id",
+          "state",
+          "sentence",
+          "counts",
+          "items",
+          "not_shown"
+        ],
+        "title": "AiUseOverview",
+        "type": "object"
+      },
+      "AiUseRef": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "id": {
+            "pattern": "^[0-9a-fA-F-]{36}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "source",
+              "entry",
+              "note",
+              "research_source",
+              "research_item"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "AiUseRef",
+        "type": "object"
+      },
+      "AiUseSource": {
+        "additionalProperties": true,
+        "description": "A source and what a person recorded about it: may AI read it? ``texts``: how many texts came from it.",
+        "properties": {
+          "ai_use": {
+            "enum": [
+              "unknown",
+              "allowed",
+              "refused"
+            ],
+            "title": "Ai Use",
+            "type": "string"
+          },
+          "ai_use_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use At"
+          },
+          "ai_use_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use By"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "source",
+              "entry",
+              "note",
+              "research_source",
+              "research_item"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "may_decide": {
+            "title": "May Decide",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "permission_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permission Basis"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "texts": {
+            "title": "Texts",
+            "type": "integer"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "texts",
+          "ai_use",
+          "sentence",
+          "may_decide"
+        ],
+        "title": "AiUseSource",
+        "type": "object"
+      },
       "Alike": {
         "additionalProperties": false,
         "description": "Earlier posts of the channel that say nearly the same as this one (G46-14).",
@@ -6369,6 +6675,198 @@
         "title": "BackupAnswer",
         "type": "object"
       },
+      "BackupAway": {
+        "properties": {
+          "copies": {
+            "items": {
+              "$ref": "#/components/schemas/BackupCopy"
+            },
+            "title": "Copies",
+            "type": "array"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CopyDestination"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CopyKey"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "sending": {
+            "description": "the switch BN_BACKUP_AWAY_SEND",
+            "title": "Sending",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "destination",
+          "sending",
+          "copies",
+          "problem"
+        ],
+        "title": "BackupAway",
+        "type": "object"
+      },
+      "BackupCopy": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "found": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "false: at the last look it was missing or changed",
+            "title": "Found"
+          },
+          "holds": {
+            "items": {
+              "$ref": "#/components/schemas/CopyFile"
+            },
+            "title": "Holds",
+            "type": "array"
+          },
+          "keep_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a date for the person who keeps the destination; nothing is deleted by the application",
+            "title": "Keep Until"
+          },
+          "looked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Looked At"
+          },
+          "made_at": {
+            "title": "Made At",
+            "type": "string"
+          },
+          "name": {
+            "description": "the time of the backup it holds",
+            "title": "Name",
+            "type": "string"
+          },
+          "returned_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when a copy was opened with the private key, restored and compared",
+            "title": "Returned At"
+          },
+          "returned_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned Ok"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "sent_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent To"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sha256",
+          "bytes",
+          "holds",
+          "revision",
+          "made_at",
+          "sent_at",
+          "sent_to",
+          "keep_until",
+          "looked_at",
+          "found",
+          "returned_at",
+          "returned_ok"
+        ],
+        "title": "BackupCopy",
+        "type": "object"
+      },
       "BackupHealth": {
         "properties": {
           "answers": {
@@ -6377,6 +6875,9 @@
             },
             "title": "Answers",
             "type": "object"
+          },
+          "away": {
+            "$ref": "#/components/schemas/BackupAway"
           },
           "backup_at": {
             "anyOf": [
@@ -6431,6 +6932,7 @@
           }
         },
         "required": [
+          "away",
           "backup_at",
           "backup_where",
           "failed_at",
@@ -12773,6 +13275,10 @@
       "CenterDocuments": {
         "additionalProperties": false,
         "properties": {
+          "ai_undecided": {
+            "title": "Ai Undecided",
+            "type": "integer"
+          },
           "archived": {
             "title": "Archived",
             "type": "integer"
@@ -12821,6 +13327,7 @@
           "not_ready",
           "to_approve",
           "failed",
+          "ai_undecided",
           "changed_at"
         ],
         "title": "CenterDocuments",
@@ -15389,6 +15896,33 @@
       "ClientIntelItemIn": {
         "additionalProperties": false,
         "properties": {
+          "ai_use": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allowed",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
           "content": {
             "maxLength": 20000,
             "minLength": 1,
@@ -27333,6 +27867,103 @@
           "key_present"
         ],
         "title": "ConversionSource",
+        "type": "object"
+      },
+      "CopyDestination": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "approved_at": {
+            "title": "Approved At",
+            "type": "string"
+          },
+          "approved_by": {
+            "title": "Approved By",
+            "type": "string"
+          },
+          "keep_days": {
+            "title": "Keep Days",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "disk",
+              "s3"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "kind",
+          "address",
+          "region",
+          "keep_days",
+          "approved_by",
+          "approved_at",
+          "reason"
+        ],
+        "title": "CopyDestination",
+        "type": "object"
+      },
+      "CopyFile": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "bytes"
+        ],
+        "title": "CopyFile",
+        "type": "object"
+      },
+      "CopyKey": {
+        "properties": {
+          "keys": {
+            "description": "public keys; the private ones are never known here",
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "title": "Recorded By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys",
+          "recorded_by",
+          "recorded_at"
+        ],
+        "title": "CopyKey",
         "type": "object"
       },
       "CorrectionCloseIn": {
@@ -52389,6 +53020,33 @@
       "KnowledgeSourceIn": {
         "additionalProperties": false,
         "properties": {
+          "ai_use": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allowed",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
           "attribution_required": {
             "default": false,
             "title": "Attribution Required",
@@ -52670,6 +53328,48 @@
       "KnowledgeSourceOut": {
         "additionalProperties": true,
         "properties": {
+          "ai_use": {
+            "enum": [
+              "unknown",
+              "allowed",
+              "refused"
+            ],
+            "title": "Ai Use",
+            "type": "string"
+          },
+          "ai_use_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use At"
+          },
+          "ai_use_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use By"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
           "backfill_days": {
             "title": "Backfill Days",
             "type": "integer"
@@ -52995,6 +53695,7 @@
           "collector_enabled",
           "network_access",
           "permission_basis",
+          "ai_use",
           "robots_policy",
           "rate_limit_per_minute",
           "max_items_per_run",
@@ -56335,6 +57036,48 @@
             "title": "Agents",
             "type": "array"
           },
+          "ai_use": {
+            "enum": [
+              "unknown",
+              "allowed",
+              "refused"
+            ],
+            "title": "Ai Use",
+            "type": "string"
+          },
+          "ai_use_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use At"
+          },
+          "ai_use_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use By"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
           "brand_id": {
             "anyOf": [
               {
@@ -56615,6 +57358,7 @@
           "owner",
           "trust",
           "permission_basis",
+          "ai_use",
           "state",
           "versions",
           "synthetic",
@@ -56632,6 +57376,48 @@
             },
             "title": "Agents",
             "type": "array"
+          },
+          "ai_use": {
+            "enum": [
+              "unknown",
+              "allowed",
+              "refused"
+            ],
+            "title": "Ai Use",
+            "type": "string"
+          },
+          "ai_use_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use At"
+          },
+          "ai_use_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use By"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
           },
           "brand_id": {
             "anyOf": [
@@ -56967,6 +57753,7 @@
           "owner",
           "trust",
           "permission_basis",
+          "ai_use",
           "state",
           "versions",
           "synthetic",
@@ -57268,6 +58055,33 @@
               }
             ],
             "title": "Agents"
+          },
+          "ai_use": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allowed",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
           },
           "batch_id": {
             "anyOf": [
@@ -59057,6 +59871,19 @@
       "LibraryVersionIn": {
         "additionalProperties": false,
         "properties": {
+          "after_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the newest version the person saw; refused when there is a newer one",
+            "title": "After Version"
+          },
           "content_base64": {
             "anyOf": [
               {
@@ -61428,6 +62255,16 @@
             "title": "Access Reason",
             "type": "string"
           },
+          "ai_permission": {
+            "default": "unknown",
+            "enum": [
+              "unknown",
+              "allowed",
+              "refused"
+            ],
+            "title": "Ai Permission",
+            "type": "string"
+          },
           "brand_id": {
             "minLength": 1,
             "title": "Brand Id",
@@ -62203,10 +63040,12 @@
           "level": {
             "enum": [
               "agency",
+              "subject",
               "client",
               "brand",
               "property",
               "platform",
+              "role",
               "automation",
               "piece"
             ],
@@ -62546,10 +63385,12 @@
           "level": {
             "enum": [
               "agency",
+              "subject",
               "client",
               "brand",
               "property",
               "platform",
+              "role",
               "automation",
               "piece"
             ],
@@ -62608,6 +63449,35 @@
           "accounts"
         ],
         "title": "MapPlatform",
+        "type": "object"
+      },
+      "MapReached": {
+        "properties": {
+          "how": {
+            "description": "by the website, by a person, or practice; never added up",
+            "enum": [
+              "reported",
+              "by_hand",
+              "practice"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "results": {
+            "title": "Results",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "how",
+          "visits",
+          "results"
+        ],
+        "title": "MapReached",
         "type": "object"
       },
       "MapRequest": {
@@ -62719,10 +63589,12 @@
           "level": {
             "enum": [
               "agency",
+              "subject",
               "client",
               "brand",
               "property",
               "platform",
+              "role",
               "automation",
               "piece"
             ],
@@ -62754,6 +63626,86 @@
           "level"
         ],
         "title": "MapStop",
+        "type": "object"
+      },
+      "MapStream": {
+        "properties": {
+          "figures": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MapReached"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: no source has reported any, see why",
+            "title": "Figures"
+          },
+          "found": {
+            "description": "different opportunities of this kind in the research that is read",
+            "title": "Found",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "open": {
+            "description": "those that have not run out",
+            "title": "Open",
+            "type": "integer"
+          },
+          "pieces": {
+            "description": "pieces about the same subject",
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "practice": {
+            "description": "those that come from test material",
+            "title": "Practice",
+            "type": "integer"
+          },
+          "published": {
+            "title": "Published",
+            "type": "integer"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "meaning",
+          "found",
+          "open",
+          "practice",
+          "pieces",
+          "published",
+          "figures",
+          "why"
+        ],
+        "title": "MapStream",
         "type": "object"
       },
       "MeasuredReviewIn": {
@@ -103468,6 +104420,33 @@
       },
       "ResearchItemCreate": {
         "properties": {
+          "ai_use": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allowed",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
           "competitor_id": {
             "anyOf": [
               {
@@ -114875,6 +115854,33 @@
       },
       "SourceCreate": {
         "properties": {
+          "ai_use": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allowed",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
           "backfill_days": {
             "default": 14,
             "maximum": 90.0,
@@ -136297,10 +137303,12 @@
               {
                 "enum": [
                   "agency",
+                  "subject",
                   "client",
                   "brand",
                   "property",
                   "platform",
+                  "role",
                   "automation",
                   "piece"
                 ],
@@ -136341,10 +137349,12 @@
           "level": {
             "enum": [
               "agency",
+              "subject",
               "client",
               "brand",
               "property",
               "platform",
+              "role",
               "automation",
               "piece"
             ],
@@ -136426,6 +137436,36 @@
                 "type": "null"
               }
             ]
+          },
+          "streams": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MapStream"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the twelve kinds of demand; null: not counted on this level or not shown to a client account",
+            "title": "Streams"
+          },
+          "subjects": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MapNode"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the work of all clients by the main subject of the brand; null: only for all clients",
+            "title": "Subjects"
           }
         },
         "required": [
@@ -136445,7 +137485,9 @@
           "plan",
           "money",
           "basis",
-          "piece"
+          "piece",
+          "subjects",
+          "streams"
         ],
         "title": "WorkMapOut",
         "type": "object"
@@ -161908,6 +162950,285 @@
           }
         },
         "summary": "Client Library Feed",
+        "tags": [
+          "knowledge-library"
+        ]
+      }
+    },
+    "/sandbox/v1/clients/{tenant_id}/library/ai-use": {
+      "get": {
+        "operationId": "client_library_ai_use",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "unknown",
+              "enum": [
+                "unknown",
+                "allowed",
+                "refused"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUseOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Client Library Ai Use",
+        "tags": [
+          "knowledge-library"
+        ]
+      },
+      "post": {
+        "operationId": "client_library_ai_use_decide",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiUseDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUseDecision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Client Library Ai Use Decide",
         "tags": [
           "knowledge-library"
         ]
@@ -226798,6 +228119,267 @@
         ]
       }
     },
+    "/sandbox/v1/platform/library/ai-use": {
+      "get": {
+        "operationId": "platform_library_ai_use",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "unknown",
+              "enum": [
+                "unknown",
+                "allowed",
+                "refused"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUseOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Platform Library Ai Use",
+        "tags": [
+          "knowledge-library"
+        ]
+      },
+      "post": {
+        "operationId": "platform_library_ai_use_decide",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiUseDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUseDecision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Platform Library Ai Use Decide",
+        "tags": [
+          "knowledge-library"
+        ]
+      }
+    },
     "/sandbox/v1/platform/library/guides": {
       "get": {
         "operationId": "platform_library_guides",
@@ -258114,6 +259696,40 @@
                 }
               ],
               "title": "Content Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subject",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject"
             }
           },
           {

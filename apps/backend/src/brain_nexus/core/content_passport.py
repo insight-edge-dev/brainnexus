@@ -35,7 +35,7 @@ CHECKS = {"facts": "Facts", "words": "Words and quality", "picture": "Picture an
           "platform": "Fits the platform", "rules": "Rules and rights", "delivery": "Ready to hand over"}
 ABSENT = hashlib.sha256(b"null").hexdigest()
 CHANGED = "PASSPORT_CHANGED"
-ENDED = "NEWS_RAN_OUT"
+ENDED, TAKEN_BACK = "NEWS_RAN_OUT", "NEWS_TAKEN_BACK"
 LISTEN = "Listen to it from start to end: are names, figures and special terms said clearly and correctly? If not, ask for a new version."
 # these findings of the render only repeat what the rights decisions say today, and those are asked live
 RIGHTS_FINDINGS = ("R-MANIFEST", "R-ARTWORK")
@@ -69,7 +69,8 @@ class Live:
     components: list[dict[str, Any]]
     checks: list[dict[str, Any]] = field(default_factory=list)
     offers: list[str] = field(default_factory=list)  # what a new version could use; the recorded one does not change by it
-    ended: str | None = None  # the news it reports ran out: it may not go out any more, also with an approval
+    ended: str | None = None  # the news it reports ran out or is not approved any more: it may not go out, also with an approval
+    ended_code: str = ENDED
 
     @property
     def sha256(self) -> str:
@@ -276,8 +277,9 @@ def of_run(conn: Connection, tenant: str, row: dict[str, Any], *, bound: dict[st
                   link["label"] if link["to"] else "The last sentence of the piece" if closing else "None",
                   to=link["to"], link=link["link"], line=line, by_hand=by_hand, closing=closing),
         component("destination", dest, f"{platform.capitalize()}, {fmt}", **dest)]
+    back = signal_piece.taken_back(conn, tenant, brand, _obj(row["objective"]))
     live = Live(cid, platform, fmt, brand, row["property_id"], str(row["execution_id"]), parts, offers=offers,
-                ended=signal_piece.ended(_obj(row["objective"])))
+                ended=back or signal_piece.ended(_obj(row["objective"])), ended_code=TAKEN_BACK if back else ENDED)
     live.checks = _checks(conn, tenant, run, live, w, rights, regulated)
     return live
 
@@ -569,9 +571,9 @@ def stopped(conn: Connection, row: dict[str, Any], regulated: frozenset[str] = f
         if have is None:
             return None
         live = of_approval(conn, row, have=have, regulated=regulated)
-        return CHANGED if live is None or live.sha256 != have["passport_sha256"] else ENDED if live.ended else None
+        return CHANGED if live is None or live.sha256 != have["passport_sha256"] else live.ended_code if live.ended else None
 
 
 __all__ = ["ABSENT", "CHANGED", "CHECKS", "ENDED", "LABELS", "Live", "before_decision", "bound", "brand_claim", "check", "component",
            "content_id_of", "differences", "digest", "history", "judged", "latest", "of_approval", "of_run", "piece_key", "record", "run_of_approval",
-           "run_of_id", "seal", "stopped"]
+           "run_of_id", "seal", "stopped", "TAKEN_BACK"]

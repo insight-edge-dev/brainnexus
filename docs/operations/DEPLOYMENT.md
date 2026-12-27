@@ -141,6 +141,9 @@ Volumes are named `brain-nexus-<env>-*` and are never removed by any command her
 *After a host loss.*
 - Run `python scripts/tombstone_ledger.py restore-local` to rebuild the local file from the off-host copy. It refuses to overwrite an existing file.
 
+*Encrypted copies away from the computer: `BACKUP_AWAY.md` (who decides what, the steps, the return). On a server the job of
+`infra/deploy/backup/` refuses to send until the person, day, region and time of keeping are filled in.*
+
 *After a restore: nothing goes out twice (Mission 45, migration 0112).*
 A backup does not know what was published or paid after it was made. `deploy_db.py post-restore --confirm-restored` therefore holds, in the same transaction that ends the restored sessions:
 - every publication that is not closed (it becomes `RECONCILE_REQUIRED` with the reason `RESTORED`) and every account, because a post made after the backup is in no list;

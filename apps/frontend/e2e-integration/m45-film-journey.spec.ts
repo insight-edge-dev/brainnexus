@@ -106,7 +106,7 @@ test("a film from the idea to the approval", async ({ browser }) => {
   const table = sources.getByTestId("content-sources-table");
   await expect(table).toBeVisible();
   await expect(table).not.toContainText("source not reported");
-  const named = await table.locator("tbody tr").evaluateAll((all) => all.map((r) => (r.querySelector("td, th")?.childNodes[0]?.textContent ?? "").trim()));
+  const named = await table.locator("tbody tr").evaluateAll((all) => all.map((r) => { const c = r.querySelector("td, th"); return ((c?.querySelector(":scope > div") ?? c)?.childNodes[0]?.textContent ?? "").trim(); }));
   await shot(maker, "07-sources");
   await expect((await tab(maker, "quality")).getByTestId("content-quality")).toBeVisible();
   await shot(maker, "08-check");

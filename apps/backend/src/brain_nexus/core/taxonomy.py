@@ -191,10 +191,11 @@ def authorized_set(index: dict[str, dict[str, Any]], roots: list[dict[str, Any]]
 
 
 def brand_selected_nodes(conn: Connection, index: dict[str, dict[str, Any]], tenant_id: str,
-                         brand_id: str) -> list[dict[str, Any]]:
+                         brand_id: str, allowed: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """The brand's active selections that are still usable: node active and still inside an active authorization.
-    The transaction must hold the (tenant, brand) claim."""
-    allowed = authorized_set(index, authorized_roots(conn, tenant_id))
+    The transaction must hold the (tenant, brand) claim. ``allowed``: ``authorized_set``, when this transaction has just read it."""
+    if allowed is None:
+        allowed = authorized_set(index, authorized_roots(conn, tenant_id))
     rows = conn.execute(text(
         "SELECT selection_id, node_id, is_primary, selected_by, selected_at FROM brand_niche_selections"
         " WHERE tenant_id=:t AND brand_id=:b AND status='active' ORDER BY is_primary DESC, selected_at"),
