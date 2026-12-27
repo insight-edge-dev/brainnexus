@@ -22,7 +22,7 @@ import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
 import { ContextPassports } from "../m45/ContextPassport";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { LabelLine, LdHeader, LdTabs, LevelBadge, NoBrandInScope, SyntheticMark, ToneBadge } from "./common";
+import { LabelLine, LdHeader, LevelBadge, NoBrandInScope, SyntheticMark, ToneBadge } from "./common";
 
 function Header() {
   return (
@@ -30,7 +30,6 @@ function Header() {
       area="client"
       title="Why this topic"
       subtitle="Why a topic was chosen: the knowledge that was used for it, step by step, with its source and age."
-      actions={<LdTabs area="client" current="/intelligence/why" />}
     />
   );
 }
@@ -76,7 +75,7 @@ function Connected({ mode }: { mode: ApiMode }) {
             <Header />
             <ScopeBar scope={scope} testId="why-scope" />
             {!tenant || !brand ? (
-              <NoBrandInScope loading={scope.client.state.status === "loading"} testId="why-no-brand" />
+              <NoBrandInScope scope={scope} testId="why-no-brand" />
             ) : (
               <div className="grid grid-main section" style={{ alignItems: "start" }}>
                 <section className="card" aria-labelledby={`${id}-h`}>

@@ -3,7 +3,8 @@
 /**
  * /budget: one read-only view of budget and usage state, assembled only from values the backend returned:
  * GET /sandbox/v1/providers (real execution, approved caps), /spend (real cap, real spend, denied attempts),
- * /usage/controls (W29 real spend cap) and /credits/wallet (W30 synthetic test credits). Real spend is shown exactly as
+ * /usage/controls (W29 real spend cap) and /credits/wallet (W30 synthetic test credits). What was really spent comes from the
+ * records of the orders (StoredSpend, Super Admin only); the ledger behind /spend holds practice figures. It is shown exactly as
  * returned (0 is 0); a value the backend did not return is "Unknown", never 0. Synthetic credits are labelled as such
  * and are never money. There is no charge, top-up, raise-cap or enable control.
  */
@@ -22,6 +23,7 @@ import { MOCK_CREDIT_WALLET, MOCK_USAGE_CONTROLS } from "../../mock/usage";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { BrandSelect } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
+import { StoredSpend, StoredSpendKpi, nothingSpent, useStoredSpend } from "../m45/commercial/StoredSpend";
 import { Icon } from "../ui/Icon";
 import { KpiCard, Notice, PageHeader } from "../ui/primitives";
 import { ApiUnavailable, ResourceGate } from "../ui/resource";
@@ -75,9 +77,10 @@ export function BudgetView({ mode }: { mode: ApiMode }) {
     [brand],
   );
   const wallet = useConsoleResource<CreditWalletOut | null>(mode, loadWallet, MOCK_CREDIT_WALLET);
+  const stored = useStoredSpend(mode);
   const all = [providers, spend, controls, brands];
   const refresh = () => {
-    for (const r of [...all, wallet]) r.refresh();
+    for (const r of [...all, wallet, stored]) r.refresh();
   };
   return (
     <ResourceGate resources={all} header={<Header />} loadingLabel="Loading budget and usage state…" kpis={4} rows={1}>
@@ -98,8 +101,12 @@ export function BudgetView({ mode }: { mode: ApiMode }) {
               {offline && <OfflineSampleNotice what="budget and usage values" />}
               <div className="grid grid-kpi">
                 <KpiCard label="Real execution" value={<span data-testid="budget-real-execution" data-state={realExec}>{realExec}</span>} note="As the server reports it" icon="lock" tone={realExec === "DISABLED" ? "green" : "red"} />
-                <KpiCard label="Real spend cap" value={<Num v={s.real_cap_microcredits} testId="budget-real-cap" />} note={<>Limit in the use of AI: <Num v={c.real_spend_cap_microcredits} testId="budget-usage-cap" /></>} icon="shield" tone="amber" />
-                <KpiCard label="Real spend" value={<Num v={realSpend} testId="budget-real-spend" />} note={`${realRows.length} real provider row(s) in the spend ledger`} icon="spend" />
+                <KpiCard label="Real calls in the practice ledger" value={<Num v={s.real_cap_microcredits} testId="budget-real-cap" />} note={<>Limit in the use of AI: <Num v={c.real_spend_cap_microcredits} testId="budget-usage-cap" /></>} icon="shield" tone="amber" />
+                {offline ? (
+                  <KpiCard label="Real spend" value={<Num v={realSpend} testId="budget-real-spend" />} note={`${realRows.length} real provider row(s) in the spend ledger`} icon="spend" />
+                ) : (
+                  <StoredSpendKpi s={stored} label="Really spent" testId="budget-real-spend" />
+                )}
                 <KpiCard label="Denied attempts" value={<span data-testid="budget-denied">{formatInt(s.denied_attempts)}</span>} note="Calls the server refused" icon="ban" tone="red" />
               </div>
               {nonZeroRealCap.length > 0 ? (
@@ -108,9 +115,13 @@ export function BudgetView({ mode }: { mode: ApiMode }) {
                 </Notice>
               ) : (
                 <Notice tone="ok" icon="check">
-                  Zero spend: every real provider reports an approved cap of 0 and paid usage is OFF. Simulated use is counted in test credits and never billed.
+                  <span data-testid="budget-practice">
+                    The limits on this page belong to the practice ledger: its limit for real calls is 0, and simulated use is counted in test credits and never billed. Real orders have limits of their own: see{" "}
+                    <Link href="/spending">What is allowed</Link>. {nothingSpent(stored) ? "No real spending is recorded." : null}
+                  </span>
                 </Notice>
               )}
+              {offline ? null : <StoredSpend s={stored} />}
               {!pr.available && <ApiUnavailable what="Provider readiness" reason={pr.reason} contract="GET /sandbox/v1/providers" testId="budget-providers-unavailable" />}
               <section className="card" data-testid="budget-synthetic">
                 <div className="card-head">

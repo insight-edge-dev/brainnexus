@@ -34,7 +34,7 @@ def derived(c, who, p, path="", body=None, **kw):
 
 def hindi(c, p, **change):
     lines = derived(c, "maker", p)["lines"]
-    return {"language": "hi", "translator": "A person of the client", "terms": [], "words": {x["key"]: "हिंदी पाठ " + "क" * (i + 1) if not D.numbers(x["text"]) else x["text"] for i, x in enumerate(lines)} | change}
+    return {"language": "hi", "translator": "A person of the client", "terms": [], "words": {x["key"]: "हिंदी पाठ " + "क" * (i + 1) if not D.numbers(x["text"]) else x["text"] for i, x in enumerate(lines)}} | change
 
 
 def test_the_rules_of_a_translation():

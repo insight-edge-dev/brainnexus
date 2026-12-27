@@ -82,7 +82,7 @@ function Card({ d, mode, tenant, back, onChange }: { d: DecisionCard; mode: ApiM
           </Notice>
         </div>
         <p className="small muted" style={{ margin: 0 }}>The recommendation follows fixed rules from the evidence below. No AI decides. {d.nothing_happened}</p>
-        {d.now ? <p style={{ margin: 0 }} data-testid="decision-now"><strong>The piece now: {d.now.label}.</strong> {d.now.detail}</p> : null}
+        {d.now ? <p style={{ margin: 0 }} data-testid="decision-now"><strong>The piece now: {d.now.label}.</strong> {d.now.detail ? d.now.detail[0].toUpperCase() + d.now.detail.slice(1) : null}</p> : null}
         {d.content_id ? (
           <span className="btn-row">
             <Link className="btn btn-primary" href={contentHref(d.content_id, tenant, b.piece_version)} data-testid="decision-open-content">

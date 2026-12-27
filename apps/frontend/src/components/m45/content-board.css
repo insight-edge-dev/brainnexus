@@ -22,5 +22,6 @@
   .content-list table, .content-list tbody { display: block; width: 100%; min-width: 0; }
   .content-list tr { display: grid; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
   .content-list td { display: block; min-width: 0; max-width: none !important; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .content-list td * { white-space: normal; max-width: 100%; }
 }
 .request-real[open] > summary { margin-bottom: 0.6rem; }

@@ -19,12 +19,13 @@ from datetime import date
 from pathlib import Path as FsPath
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi import Path as UrlPath
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import text
 
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import AnswerTimestamp, utc_now_ms
 from brain_nexus.media.creative import logo as LG
 from brain_nexus.media.creative import references as R
@@ -135,14 +136,15 @@ class ReferencesOut(BaseModel):
 
 
 def build_creative_references_router(svc: Any) -> APIRouter:
-    from brain_nexus.core.clients import BRAND_REQUIRED, is_platform_admin
+    from brain_nexus.core.clients import BRAND_REQUIRED
     from brain_nexus.media import artifacts, media_jobs
     from brain_nexus.media.inspect import inspect_bytes
     from brain_nexus.media.store import AssetCorrupted, AssetNotFound, MediaStoreError
     from brain_nexus.sandbox.multiclient_router import STANDARD_ERRORS
     from brain_nexus.sandbox.service import SandboxError
 
-    r = APIRouter(prefix="/sandbox/v1/creative/references", tags=["creative-references"], responses=STANDARD_ERRORS)
+    r = APIRouter(prefix="/sandbox/v1/creative/references", tags=["creative-references"], responses=STANDARD_ERRORS,
+                  dependencies=[Depends(client_scope)])  # a platform administrator reads one client's references here (GET only, recorded)
     refs = R.References(svc.db)
 
     def call(fn: Any, *a: Any, **kw: Any) -> Any:
@@ -151,14 +153,10 @@ def build_creative_references_router(svc: Any) -> APIRouter:
         except R.ReferenceError_ as e:
             raise SandboxError(e.status, e.code, e.message) from None
 
-    def scope(authorization: str | None, brand_id: str | None, tenant_id: str | None = None, *, roles: frozenset[str] | None = None,
+    def scope(authorization: str | None, brand_id: str | None, *, roles: frozenset[str] | None = None,
               need: str = "") -> tuple[Any, str, str]:
         p = svc.principal(authorization)
         t = p.scope.tenant_id
-        if tenant_id not in (None, t):
-            if roles is not None or not is_platform_admin(p):
-                raise SandboxError(403, "SCOPE_DENIED", "tenant is outside the authenticated scope")
-            t = str(tenant_id)
         if roles is not None and not (p.roles & roles):
             raise SandboxError(403, "FORBIDDEN", need)
         if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
@@ -204,14 +202,13 @@ def build_creative_references_router(svc: Any) -> APIRouter:
         return data, inspect_bytes(data)
 
     @r.get("", response_model=ReferencesOut)
-    def listing(brand_id: str | None = Query(default=None, max_length=128), tenant_id: str | None = Query(default=None, max_length=128),
+    def listing(brand_id: str | None = Query(default=None, max_length=128),
                 archived: bool = False, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p, t, b = scope(authorization, brand_id, tenant_id)
+        p, t, b = scope(authorization, brand_id)
         rows, used, today = refs.rows(t, b, archived=archived), refs.used_by(t, b), utc_now_ms().date()
-        own = t == p.scope.tenant_id
         return {"items": [out(x, used) for x in rows], "guides": [{"format_kind": k, "guide": R.guide(rows, k, today)} for k in ("static", "carousel", "thumbnail", "video")],
                 "vocabulary": {k: list(v) for k, v in R.VOCAB.items()}, "analyzer": R.ANALYZER,
-                "may_add": own and bool(p.roles & WRITE_ROLES), "may_decide": own and p.human and bool(p.roles & DECIDE_ROLES)}
+                "may_add": bool(p.roles & WRITE_ROLES), "may_decide": p.human and bool(p.roles & DECIDE_ROLES)}
 
     @r.post("", status_code=201, response_model=ReferenceOut)
     def add(body: ReferenceIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -272,9 +269,9 @@ def build_creative_references_router(svc: Any) -> APIRouter:
         return full(t, b, row)
 
     @r.get("/{reference_id}", response_model=ReferenceOut)
-    def one(reference_id: Id, brand_id: str | None = Query(default=None, max_length=128), tenant_id: str | None = Query(default=None, max_length=128),
+    def one(reference_id: Id, brand_id: str | None = Query(default=None, max_length=128),
             authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        _p, t, b = scope(authorization, brand_id, tenant_id)
+        _p, t, b = scope(authorization, brand_id)
         return full(t, b, call(refs.one, t, b, str(uuid.UUID(reference_id))))
 
     @r.post("/{reference_id}/characteristics", response_model=ReferenceOut)

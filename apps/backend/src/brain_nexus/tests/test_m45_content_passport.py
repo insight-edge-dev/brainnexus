@@ -119,7 +119,7 @@ def test_a_finished_piece_from_before_the_passport_needs_the_rights_and_the_open
                    holds=["R-MANIFEST: rights manifest: 7 record(s), not cleared", "R-ARTWORK: its rights need a human decision"])
     S.change(admin_engine, p, package={"complete": False, "missing": [], "failing": ["design_quality", "render_qa"], "files": []})
     assert S.approve(c, "approver", p, code=409, error="PASSPORT_CHECKS_FAILED")["details"]["checks"] == ["rules"]
-    S.call(c, "approver", f"media/assets/{p['main']}/rights", {
+    S.call(c, "approver", f"creative/assets/{p['main']}/rights", {
         "brand_id": S.A, "decision": "CLEARED", "uses": ["whatsapp"], "evidence_ref": "vault:rights/1", "licensor": "the client",
         "reason": "own picture"})
     assert S.approve(c, "approver", p, code=409, error="PASSPORT_CHECKS_OPEN")["details"]["checks"] == ["facts"]

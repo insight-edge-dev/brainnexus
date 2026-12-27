@@ -1,3 +1,4 @@
+import { ClientReadGate } from "../../../src/components/ClientReadGate";
 import { RatingsView } from "../../../src/components/m45/RatingsView";
 import { getApiMode } from "../../../src/lib/mode";
 
@@ -5,5 +6,9 @@ import { getApiMode } from "../../../src/lib/mode";
 export const dynamic = "force-dynamic";
 
 export default function CreativeRatingsPage() {
-  return <RatingsView mode={getApiMode()} />;
+  return (
+    <ClientReadGate mode={getApiMode()}>
+      <RatingsView mode={getApiMode()} />
+    </ClientReadGate>
+  );
 }

@@ -25,14 +25,14 @@ from brain_nexus.workflows.automation.execution import runner_executor
 from brain_nexus.workflows.automation.runner_identity import RUNNER_ROLES
 from brain_nexus.workflows.automation.store import AutomationStore
 
-OP, A, B = "platform-operator", "m45p", "m45q"
+OP, A, B = "platform-operator", "m45cx", "m45cy"
 M = 1_000_000
 CHARGES = {"whatsapp": 3 * M, "static": 6 * M, "carousel": 9 * M, "shorts": 30 * M, "longform": 90 * M}
 TOK = {k: secrets.token_urlsafe(32) for k in ("padmin", "padmin2", "bot")}
 TABLE: dict[str, dict] = {
-    TOK["padmin"]: {"actor_id": "m45p-padmin", "roles": ["platform_admin"], "tenant_id": OP, "human": True},
-    TOK["padmin2"]: {"actor_id": "m45p-padmin2", "roles": ["platform_admin"], "tenant_id": OP, "human": True},
-    TOK["bot"]: {"actor_id": "m45p-bot", "roles": ["platform_admin"], "tenant_id": OP}}
+    TOK["padmin"]: {"actor_id": "m45cx-padmin", "roles": ["platform_admin"], "tenant_id": OP, "human": True},
+    TOK["padmin2"]: {"actor_id": "m45cx-padmin2", "roles": ["platform_admin"], "tenant_id": OP, "human": True},
+    TOK["bot"]: {"actor_id": "m45cx-bot", "roles": ["platform_admin"], "tenant_id": OP}}
 for _cid in (A, B):
     for _k, _spec in {"admin": {"roles": ["tenant_admin"], "human": True},
                       "author": {"roles": ["brand_editor", "publisher"], "human": True, "brand_id": f"{_cid}-one", "property_id": f"{_cid}-prop"},
@@ -49,7 +49,7 @@ NAMED = {"person_name": "Example Person", **WHY}
 
 
 def H(key: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {TOK[key]}", "Idempotency-Key": f"m45p-{uuid.uuid4()}"}
+    return {"Authorization": f"Bearer {TOK[key]}", "Idempotency-Key": f"m45cx-{uuid.uuid4()}"}
 
 
 def ok(r, code=200):
@@ -65,9 +65,9 @@ def no(r, status: int, code: str):
 @pytest.fixture(scope="module")
 def c(db, settings, admin_engine, tmp_path_factory):
     mp = pytest.MonkeyPatch()
-    mp.setenv("BN_PRODUCTION_RUNS_DIR", str(tmp_path_factory.mktemp("m45p-runs")))
-    mp.setenv("BN_MEDIA_STORE_DIR", str(tmp_path_factory.mktemp("m45p-media")))
-    mp.setenv("BN_PROVIDER_CONFIG", str(tmp_path_factory.mktemp("m45p-cfg") / "absent.json"))
+    mp.setenv("BN_PRODUCTION_RUNS_DIR", str(tmp_path_factory.mktemp("m45cx-runs")))
+    mp.setenv("BN_MEDIA_STORE_DIR", str(tmp_path_factory.mktemp("m45cx-media")))
+    mp.setenv("BN_PROVIDER_CONFIG", str(tmp_path_factory.mktemp("m45cx-cfg") / "absent.json"))
     mp.setenv("BN_AUTOMATION_TEMPORAL_SYNC", "0")
     mp.setenv(SECRET_ENV, SECRET)
     for flag in ("BN_PAYMENTS_ENABLED", "BN_SELF_SERVICE_SIGNUP"):
@@ -80,9 +80,9 @@ def c(db, settings, admin_engine, tmp_path_factory):
 @pytest.fixture(scope="module")
 def world(c, db, settings):
     """Two clients with an account and an active automation each; an example price and a plan with example terms."""
-    ok(c.put("/sandbox/v1/platform/plans", headers=H("padmin"), json={"plan_id": "m45p-plan", "name": "Example plan", "limits": {
+    ok(c.put("/sandbox/v1/platform/plans", headers=H("padmin"), json={"plan_id": "m45cx-plan", "name": "Example plan", "limits": {
         "max_brands": 2, "max_accounts": 4, "max_automations": 3, "max_concurrent_runs": 5}, "expected_version": None}))
-    ok(c.post(f"{X}/plans/m45p-plan/terms", headers=H("padmin"), json={**NAMED, "status": "EXAMPLE", "expected_version": 0, "terms": {
+    ok(c.post(f"{X}/plans/m45cx-plan/terms", headers=H("padmin"), json={**NAMED, "status": "EXAMPLE", "expected_version": 0, "terms": {
         "price_month_paisa": 70_000, "credits_month_microcredits": 60 * M, "credits_year_microcredits": 700 * M, "trial_days": 5,
         "trial_microcredits": 10 * M, "grace_days": 4, "pipelines": ["whatsapp", "static"]}}), 201)
     prices = ok(c.get(f"{X}/prices", headers=H("padmin")))["items"]
@@ -90,7 +90,7 @@ def world(c, db, settings):
                                                         "credit_price_micropaisa": 900 * M, "charges": CHARGES}), 201)
     out = {}
     for cid in (A, B):
-        cr = ok(c.post(CLIENTS, headers=H("padmin"), json={"tenant_id": cid, "display_name": f"M45 {cid} (synthetic)", "plan_id": "m45p-plan",
+        cr = ok(c.post(CLIENTS, headers=H("padmin"), json={"tenant_id": cid, "display_name": f"M45 {cid} (synthetic)", "plan_id": "m45cx-plan",
                                                            "brands": [{"brand_id": f"{cid}-one", "name": "One"}]}), 201)
         ok(c.post(f"{CLIENTS}/{cid}/status", headers=H("padmin"), json={"status": "active", "reason": "onboarded", "expected_version": cr["version"]}))
         inprocess.seed_brand(settings, db, tenant_id=cid, brand_id=f"{cid}-one", property_id=f"{cid}-prop")
@@ -127,7 +127,7 @@ def queue(c, world, cid: str) -> dict:
     svc = c.app.state.sandbox
     p = Principal(actor_id=f"{cid}-author", roles=frozenset({"brand_editor", "publisher"}), human=True,
                   scope=Scope(tenant_id=cid, brand_id=f"{cid}-one", property_id=None))
-    run, new = AutomationStore(svc.db, svc.settings).start_run(p, cid, world[cid], {"trigger": "manual"}, f"m45p-{uuid.uuid4()}", None)
+    run, new = AutomationStore(svc.db, svc.settings).start_run(p, cid, world[cid], {"trigger": "manual"}, f"m45cx-{uuid.uuid4()}", None)
     assert new
     return run
 
@@ -154,8 +154,8 @@ BODY = {
     ("POST", "/billing-cases/{case_id}"): {**NAMED, "outcome": "EXPLAINED"},
     ("POST", "/prices"): {**NAMED, "expected_version": 0, "credit_price_micropaisa": 1, "charges": CHARGES},
     ("POST", "/plans/{plan_id}/terms"): {**NAMED, "status": "EXAMPLE", "expected_version": 0, "terms": {"credits_month_microcredits": 1, "credits_year_microcredits": 1}},
-    ("POST", "/clients/{tenant_id}/subscription"): {**WHY, "plan_id": "m45p-plan", "billing_period": "month"},
-    ("POST", "/clients/{tenant_id}/subscription/plan"): {**WHY, "plan_id": "m45p-plan", "billing_period": "month", "when": "now", "expected_version": 0},
+    ("POST", "/clients/{tenant_id}/subscription"): {**WHY, "plan_id": "m45cx-plan", "billing_period": "month"},
+    ("POST", "/clients/{tenant_id}/subscription/plan"): {**WHY, "plan_id": "m45cx-plan", "billing_period": "month", "when": "now", "expected_version": 0},
     ("POST", "/clients/{tenant_id}/subscription/action"): {**WHY, "action": "suspend", "expected_version": 0},
     ("POST", "/clients/{tenant_id}/subscription/add-ons"): {**WHY, "add_on_id": "more", "expected_version": 0},
     ("POST", "/clients/{tenant_id}/credits/give"): {**WHY, "microcredits": 1, "kind": "manual"},
@@ -184,7 +184,7 @@ def test_every_address_of_the_operator_refuses_everybody_else(c, world):
             key = (method.upper(), path.removeprefix(X))
             assert key[0] == "GET" or key in BODY, f"a new address without a test of its refusals: {key}"
             seen.add(key)
-            url = path.replace(T, A).replace("{plan_id}", "m45p-plan")
+            url = path.replace(T, A).replace("{plan_id}", "m45cx-plan")
             for name in ("request_id", "case_id", "hold_id", "invoice_id"):
                 url = url.replace("{" + name + "}", U)
             body = {} if key[0] == "GET" else {"json": BODY[key]}
@@ -213,9 +213,9 @@ def test_a_clients_own_pages_show_only_its_own(c, world):
 
 # ---- a client's credits from the start to the end ------------------------------------------------------------------------------------
 def test_a_piece_holds_its_credits_and_gives_them_back_or_uses_them(c, world, db):
-    s = ok(c.post(f"{X}/clients/{A}/subscription", headers=H("padmin"), json={**WHY, "plan_id": "m45p-plan", "billing_period": "month"}), 201)["subscription"]
+    s = ok(c.post(f"{X}/clients/{A}/subscription", headers=H("padmin"), json={**WHY, "plan_id": "m45cx-plan", "billing_period": "month"}), 201)["subscription"]
     assert s["state"] == "active" and wallet(c, A) == (60 * M, 0, 0)
-    no(c.post(f"{X}/clients/{A}/subscription", headers=H("padmin"), json={**WHY, "plan_id": "m45p-plan", "billing_period": "month"}), 409, "SUBSCRIPTION_EXISTS")
+    no(c.post(f"{X}/clients/{A}/subscription", headers=H("padmin"), json={**WHY, "plan_id": "m45cx-plan", "billing_period": "month"}), 409, "SUBSCRIPTION_EXISTS")
     run = queue(c, world, A)
     assert wallet(c, A) == (57 * M, 3 * M, 0)
     hold = ok(c.get(f"{X}/clients/{A}/credits", headers=H("padmin")))["holds"][0]
@@ -273,7 +273,7 @@ def test_the_stored_grant_of_a_person_names_its_brands_its_end_and_what_happens_
     ok(c.post(f"{MY}/clients/{B}/team", headers=H(f"{B}:admin"), json={"actor_id": f"{B}-lee", "display_name": "Lee", "roles": ["brand_editor"], "choose_access": True}), 201)
     with admin_engine.begin() as conn:  # people sign in with a stored grant; the test keys of this module have none
         for who, brand in ((f"{B}-lee", None), (f"{B}-alone", f"{B}-one")):
-            user = conn.execute(text("INSERT INTO users (issuer, subject) VALUES ('m45p-test', :s) RETURNING user_id"), {"s": who}).scalar_one()
+            user = conn.execute(text("INSERT INTO users (issuer, subject) VALUES ('m45cx-test', :s) RETURNING user_id"), {"s": who}).scalar_one()
             conn.execute(text("INSERT INTO tenant_memberships (user_id, tenant_id, brand_id, actor_id, roles, kind, human, created_by) VALUES"
                               " (:u, :t, :b, :a, ARRAY['brand_editor'], 'internal', true, 'm45-test')"), {"u": user, "t": B, "b": brand, "a": who})
 
@@ -345,7 +345,7 @@ def test_a_piece_whose_words_a_person_edits_is_paid_once_and_a_stopped_one_is_gi
 
     run = queue(c, world, A)
     runner = Principal(actor_id=f"automation-runner:{A}-one", roles=RUNNER_ROLES, human=False, scope=Scope(tenant_id=A, brand_id=f"{A}-one", property_id=None))
-    with runner_executor(c.app.state.sandbox, c.app, runner, "m45p") as ex:
+    with runner_executor(c.app.state.sandbox, c.app, runner, "m45cx") as ex:
         made = AutomationStore(db, settings).execute(runner, A, run["run_id"], ex)
     assert made["status"] == "awaiting_approval", (made["status"], made["error_code"])
     cid = f"ar-{run['run_id']}"
@@ -373,7 +373,7 @@ def test_a_piece_started_by_hand_pays_too_and_a_suspended_client_starts_nothing(
                   json={"decision": decision, "asset_hash": sha, "note": "test"}))
 
     free, _, used = wallet(c, A)
-    key = f"m45p-{uuid.uuid4()}"
+    key = f"m45cx-{uuid.uuid4()}"
     made = ok(start(A, key=key), 202)
     assert made["run_status"] == "AWAITING_APPROVAL", made["run_status"]
     assert wallet(c, A) == (free - 3 * M, 3 * M, used)  # held until a person has decided
@@ -407,7 +407,7 @@ def test_a_piece_started_by_hand_pays_too_and_a_suspended_client_starts_nothing(
 
 # ---- events of a payment gateway ---------------------------------------------------------------------------------------------------------
 def test_the_address_for_payments_is_closed_and_then_takes_only_signed_events(c, world, monkeypatch, db):
-    ok(c.post(f"{X}/clients/{B}/subscription", headers=H("padmin"), json={**WHY, "plan_id": "m45p-plan", "billing_period": "month", "payment_needed": True}), 201)
+    ok(c.post(f"{X}/clients/{B}/subscription", headers=H("padmin"), json={**WHY, "plan_id": "m45cx-plan", "billing_period": "month", "payment_needed": True}), 201)
     no(c.post(f"/sandbox/v1/automations/{world[B]}/runs", headers=H(f"{B}:author"), json={"trigger": "manual"}), 403, "SUBSCRIPTION_NOT_STARTED")
     inv = ok(c.get(f"{X}/clients/{B}/invoices", headers=H("padmin")))["items"][0]
     assert ok(c.get(f"{MY}/my-plan/invoices", headers=H(f"{B}:admin")))["items"] == []  # a draft is not shown to the client
@@ -458,7 +458,7 @@ def test_somebody_applies_and_only_a_person_makes_a_client_of_it(c, world, monke
     assert ok(c.get(f"{MY}/sign-up")) == {"open": False, "plans": []}
     no(c.post(f"{MY}/sign-up", json=application("closed")), 404, "NOT_FOUND")
     monkeypatch.setenv("BN_SELF_SERVICE_SIGNUP", "1")
-    offer = next(p for p in ok(c.get(f"{MY}/sign-up"))["plans"] if p["plan_id"] == "m45p-plan")
+    offer = next(p for p in ok(c.get(f"{MY}/sign-up"))["plans"] if p["plan_id"] == "m45cx-plan")
     assert offer["price_month_paisa"] is None  # an example price is not shown as a price
     no(c.post(f"{MY}/sign-up", json=application("no", agreed=False)), 422, "AGREEMENT_NEEDED")
     one, two = (ok(c.post(f"{MY}/sign-up", json=application(t)), 201) for t in ("first", "second"))

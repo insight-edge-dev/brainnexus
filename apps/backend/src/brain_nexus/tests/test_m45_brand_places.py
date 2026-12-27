@@ -157,6 +157,14 @@ def test_an_approval_for_a_state_that_has_changed_applies_nothing(c, db, setting
     assert BP.on_decision(db, settings, row, "REJECTED", "m45c-approver")["activated"] is False and places(c)["in_force"] == 4
 
 
+def test_the_window_comes_from_the_address(c):
+    # the page always sends it; an address carries text
+    for h in (6, 24, 72):
+        ok(c.get(f"{F}/places", headers=H("author"), params={"brand_id": BA, "hours": h}))
+    for bad in ("5", "x", "24.5", ""):
+        assert c.get(f"{F}/places", headers=H("author"), params={"brand_id": BA, "hours": bad}).status_code == 422, bad
+
+
 def test_typed_figures_never_change_the_queue_and_other_clients_see_nothing(c):
     refused(review(c, who="approver"), 403, "FORBIDDEN")
     assert review(c, who="viewer").status_code == 403 and review(c, who="other").status_code == 403
