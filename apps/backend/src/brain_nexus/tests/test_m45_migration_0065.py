@@ -40,7 +40,7 @@ def test_0065_goes_down_and_up_and_never_over_records(settings, admin_engine):
             assert [t for t in (*COMMERCIAL, "privacy_rules") if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar()] == []
             assert c.execute(text("SELECT count(*) FROM pg_proc WHERE proname IN ('privacy_erase', 'client_credits_close', 'usage_records_order')")).scalar_one() == 0
         assert not [r for r in shape(admin_engine) if r[:2] == ("provider_requests", "started_at")]
-        _alembic("upgrade", REV)
+        _alembic("upgrade", "head")  # the shape kept above is the newest one: later steps add columns to the same tables
         assert shape(admin_engine) == now
     finally:
         bootstrap.migrate(settings)

@@ -2,8 +2,8 @@
 records, challenge matrix, proposed plan, independent review, session record, then planning, the full chain
 through the input builder and finalize against a fake brain, and the API summary. Pure tests (no DB, no network).
 
-W07 acceptance (spec): "Simulated conflict between growth and compliance ends in block; two-round cap observed;
-persisted concise alternatives and approver identity."
+W07 acceptance: growth against compliance ends in a block, two rounds at most, and the alternatives and the approver are
+stored.
 """
 
 from __future__ import annotations

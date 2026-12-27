@@ -860,6 +860,10 @@ export const inWords = (code: string): string => ERROR_TEXT[code] ?? `${humanize
 
 export function explainError(e: unknown): { code: string; message: string; hint: string | null; correlationId: string | null } {
   if (e instanceof SandboxApiError) return { code: e.errorCode, message: e.message, hint: ERROR_TEXT[e.errorCode] ?? null, correlationId: e.correlationId };
+  if (e && typeof e === "object" && !(e instanceof Error) && "error_code" in e && "message" in e) {
+    const s = e as { error_code: string; message: string; correlation_id?: string | null }; // what `useSandbox` keeps of a refused read
+    return { code: s.error_code, message: s.message, hint: ERROR_TEXT[s.error_code] ?? null, correlationId: s.correlation_id ?? null };
+  }
   return { code: "UNKNOWN", message: e instanceof Error ? e.message : "Unknown error", hint: null, correlationId: null };
 }
 

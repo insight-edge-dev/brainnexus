@@ -17,6 +17,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, RoleNote, useAction } from "../m37/common";
 import { DataTable, FilterSelect, type Column } from "../ui/kit";
 import { SectionState } from "../ui/resource";
+import { VideoViewing } from "./VideoViewing";
 
 const FETCH = { anyOf: PUBLISH_ROLES.ytAnalyst, what: "Fetching figures" };
 const DAYS = [7, 28];
@@ -61,7 +62,7 @@ export function PiecePerformance({ mode, accountId, roles }: { mode: ApiMode; ac
       <RoleNote reason={block} testId="piece-perf-role-note" />
       <ActionStatus a={act} testId="piece-perf-action" />
       <SectionState state={r.state} retry={r.retry} what="Figures of the videos" contract="GET /sandbox/v1/youtube/accounts/{account_id}/analytics/pieces" testId="piece-perf-state">
-        {(v) => <Shown v={v} metric={metric} />}
+        {(v) => <><Shown v={v} metric={metric} /><VideoViewing key={days} mode={mode} accountId={accountId} days={days} pieces={v.pieces} block={block} /></>}
       </SectionState>
     </section>
   );
@@ -87,7 +88,7 @@ function Meaning({ of, name }: { of: FigureDefinition | undefined; name: string 
     <p className="small" data-testid="piece-perf-meaning">
       {of ? (
         <>
-          <strong>{of.label}</strong> ({humanize(of.unit).toLowerCase()}): {of.counts}{of.window ? `. Days: ${of.window}` : ""}. <a href={of.source_url} target="_blank" rel="noreferrer noopener">Description of the platform</a>
+          <strong>{of.label}</strong> ({humanize(of.unit).toLowerCase()}): {of.counts}{of.window ? `. Days: ${of.window}` : ""}{of.denominator ? `. ${of.numerator} divided by ${of.denominator}` : ""}{of.refresh ? `. Renewed: ${of.refresh}` : ""}{of.split_by ? `. Split by: ${of.split_by}` : ""}{of.permission ? `. Needs: ${of.permission}` : ""}. <a href={of.source_url} target="_blank" rel="noreferrer noopener">Description of the platform</a>
         </>
       ) : (
         <span className="muted">Nobody has recorded and approved yet what “{name}” counts. It is done under <Link href="/policy">Policy</Link>.</span>
