@@ -405,6 +405,52 @@ export interface Agreement {
   "within_one_point": number;
 }
 
+export interface AiUseDecision {
+  "ai_use": "allowed" | "refused";
+  "decided": number;
+  "sentence": string;
+}
+
+export interface AiUseDecisionIn {
+  "answer": "allowed" | "refused";
+  "items": AiUseRef[];
+  "note": string;
+}
+
+export interface AiUseOverview {
+  "counts": Record<string, number>;
+  "items": AiUseSource[];
+  "level": "shared" | "client";
+  "not_shown": number;
+  "sentence": string;
+  "state": "unknown" | "allowed" | "refused";
+  "tenant_id": string;
+}
+
+export interface AiUseRef {
+  "brand_id"?: string | null;
+  "id": string;
+  "kind": "source" | "entry" | "note" | "research_source" | "research_item";
+}
+
+export interface AiUseSource {
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
+  "brand_id"?: string | null;
+  "created_at"?: string | null;
+  "created_by"?: string | null;
+  "id": string;
+  "kind": "source" | "entry" | "note" | "research_source" | "research_item";
+  "may_decide": boolean;
+  "name": string;
+  "permission_basis"?: string | null;
+  "sentence": string;
+  "texts": number;
+  "url"?: string | null;
+}
+
 export interface Alike {
   "confirmed": AlikeWord | null;
   "posts": EarlierPost[];
@@ -744,7 +790,7 @@ export interface ArticleSentenceOut {
 export interface AssetLifecycleResponse {
   "asset": MediaAssetRecord;
   "history": LifecycleEvent_Output[];
-  "physical_purge"?: "OWNER_OPERATION_PENDING" | "PURGED_BY_OPERATOR";
+  "physical_purge"?: "OWNER_OPERATION_PENDING" | "PURGED_BY_OPERATOR" | "FILE_STILL_STORED" | "STORAGE_NOT_CHECKED";
   "publish": PublishEligibility;
   "synthetic"?: true;
 }
@@ -996,6 +1042,8 @@ export interface B6FStepSummary {
   "capability_id": string;
   /** what the server read from the records and found good (W31 and W32 from_records) */
   "checks"?: string[];
+  /** W33 from_records: every engine that was compared, and why it is not put forward */
+  "compared"?: string[];
   "findings"?: string[];
   "holds"?: string[];
   "status": string;
@@ -2194,6 +2242,7 @@ export interface CatalogWallet {
 }
 
 export interface CenterDocuments {
+  "ai_undecided": number;
   "archived": number;
   "changed_at": string | null;
   "expired": number;
@@ -2627,6 +2676,8 @@ export interface ClientIntelItem {
 }
 
 export interface ClientIntelItemIn {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "content": string;
   "expires_at"?: string | null;
   "external_ref"?: string | null;
@@ -3423,6 +3474,7 @@ export interface ContentActions {
   "cancel_schedule"?: ContentScheduleAction | null;
   "content_version": number | null;
   "expected_version": number;
+  "needs_purpose"?: boolean;
   "regenerate": ContentActionState;
   "reject": ContentActionState;
   "request_revision": ContentActionState;
@@ -3918,6 +3970,7 @@ export interface ContentQuality {
 export interface ContentRegenerateIn {
   "expected_version": number;
   "feedback"?: string | null;
+  "other_purpose"?: string | null;
   "paid"?: ContentPaidVersion | null;
 }
 
@@ -5763,6 +5816,8 @@ export interface DestinationIn {
 }
 
 export interface DestinationOut {
+  /** what an approval of this address holds for, in words */
+  "covers": string;
   "decided_at": string | null;
   "decided_by": string | null;
   "destination_id": string;
@@ -6057,6 +6112,8 @@ export interface EngineChange {
   /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
   "setting": "narration" | "speech_model" | "pictures" | "broll";
+  /** only for the change that is in force */
+  "since"?: SinceChange | null;
   "taken_back"?: TakenBack | null;
   "to_value": string;
   "why": string;
@@ -6066,6 +6123,12 @@ export interface EngineCheck {
   "check": "engine" | "right" | "account" | "price" | "money" | "words";
   "detail": string;
   "ok": boolean;
+}
+
+export interface EngineComparison {
+  "comparison_id": string;
+  "state": "ready" | "not_open" | "fewer_approved" | "not_cheaper" | "not_measured" | "not_enough_runs" | "nothing_to_compare" | "tried_and_worse" | "worse_since_the_change";
+  "text": string;
 }
 
 export interface EngineLine {
@@ -6105,8 +6168,11 @@ export interface EngineOption {
   /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
   "setting": "narration" | "speech_model" | "pictures" | "broll";
-  "state": "ready" | "not_open" | "fewer_approved";
+  "state": "ready" | "not_open" | "fewer_approved" | "tried_and_worse";
   "to_value": string;
+  "usual_after_ms": number | null;
+  /** the usual time from the order to the file */
+  "usual_before_ms": number | null;
 }
 
 export interface EngineReport {
@@ -7016,6 +7082,12 @@ export interface FxRate {
   "recorded_by": string;
   "second": Second;
   "source_ref": string | null;
+}
+
+export interface Gate {
+  "name": "evidence" | "current" | "wording" | "rights" | "repeat" | "rules";
+  "outcome": "passed" | "open" | "failed";
+  "why": string;
 }
 
 export interface GateChecklistIn {
@@ -8583,6 +8655,8 @@ export interface KnowledgeSourceChange {
 }
 
 export interface KnowledgeSourceIn {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "attribution_required"?: boolean;
   "attribution_text"?: string | null;
   "backfill_days"?: number;
@@ -8617,6 +8691,10 @@ export interface KnowledgeSourceList {
 }
 
 export interface KnowledgeSourceOut {
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "backfill_days": number;
   "collector": string;
   "collector_enabled": boolean;
@@ -8970,6 +9048,8 @@ export interface LibraryAsset {
   "duration_ms": number | null;
   "expired_by_date": boolean;
   "expires_at": string | null;
+  /** PURGED, and the file is still stored: its removal is not finished; null = the storage could not be asked */
+  "file_left"?: boolean | null;
   "final_deliverable": boolean;
   "height": number | null;
   "in_use": boolean;
@@ -9003,6 +9083,8 @@ export interface LibraryAssetDetail {
   "duration_ms": number | null;
   "expired_by_date": boolean;
   "expires_at": string | null;
+  /** PURGED, and the file is still stored: its removal is not finished; null = the storage could not be asked */
+  "file_left"?: boolean | null;
   "final_deliverable": boolean;
   "height": number | null;
   "history": LifecycleEvent_Output[];
@@ -9024,6 +9106,10 @@ export interface LibraryAssetDetail {
   "properties": LibraryPlace[];
   "provenance": Record<string, unknown>;
   "registered_by": string;
+  /** every try to remove the file of a purged record, newest first */
+  "removals"?: LibraryRemoval[];
+  /** when the file was really gone; null while it is stored, and for files removed before this was recorded */
+  "removed_at"?: string | null;
   "retention_days": number;
   "rights": LibraryRights;
   "rights_status": string;
@@ -9144,6 +9230,10 @@ export interface LibraryEntries {
 
 export interface LibraryEntry {
   "agents": string[];
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "brand_id"?: string | null;
   "created_at"?: string | null;
   "created_by": string;
@@ -9177,6 +9267,10 @@ export interface LibraryEntry {
 
 export interface LibraryEntryDetail {
   "agents": string[];
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "brand_id"?: string | null;
   "created_at"?: string | null;
   "created_by": string;
@@ -9258,6 +9352,8 @@ export interface LibraryFed {
 
 export interface LibraryFeedIn {
   "agents"?: string[] | null;
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "batch_id"?: string | null;
   "brand_id"?: string | null;
   "content_base64"?: string | null;
@@ -9432,6 +9528,14 @@ export interface LibraryRelated {
   "source": string;
 }
 
+export interface LibraryRemoval {
+  "actor_id": string;
+  "created_at": string | null;
+  "removed": boolean;
+  /** why it is still there; null when it was removed */
+  "why": string | null;
+}
+
 export interface LibraryRights {
   "expires_at": string | null;
   "reasons": string[];
@@ -9550,6 +9654,8 @@ export interface LibraryVersion {
 }
 
 export interface LibraryVersionIn {
+  /** the newest version the person saw; refused when there is a newer one */
+  "after_version"?: number | null;
   "content_base64"?: string | null;
   "description"?: string | null;
   "filename"?: string | null;
@@ -9933,6 +10039,7 @@ export interface ManualEntry {
 
 export interface ManualEvidenceCreate {
   "access_reason": "connector_missing" | "quota_exhausted" | "access_denied" | "data_delayed" | "restricted";
+  "ai_permission"?: "unknown" | "allowed" | "refused";
   "brand_id": string;
   "channel_id": string;
   "collector_role": "account_owner" | "brand_editor" | "analyst";
@@ -10787,6 +10894,7 @@ export interface MonitoringRunCreate {
   "actions"?: CockpitActionIn[];
   "brand_id"?: string | null;
   "candidates"?: OptimizationCandidate[];
+  "compared"?: EngineComparison[];
   "decision_actions"?: string[];
   /** Mission 45: the server reads everything below from the stored records of the brand; send none of it then */
   "from_records"?: boolean;
@@ -10830,6 +10938,8 @@ export interface NativeApproval {
   "decision": string;
   "for_publication": boolean;
   "requested_by": string;
+  /** why the person who asks cannot decide, by the rules of the decision itself; empty: they may */
+  "why_not": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
 }
 
 export interface NativeBody {
@@ -11272,8 +11382,12 @@ export interface OperationReport {
 export interface Opportunity {
   "competitors": string[];
   "components": OpportunityComponents;
+  "confidence": number;
+  "decision": "act" | "prepare" | "observe";
+  "engine": string;
   "evidence_item_ids": string[];
   "external_count": number;
+  "gates": Gate[];
   "label": string;
   "latest_published_at": UtcTimestamp;
   "own_count": number | null;
@@ -14075,6 +14189,7 @@ export interface ProductionRunCreate {
   "narration_language"?: "en" | "hi" | null;
   "narration_voice_id"?: string | null;
   "on_no_topic"?: "hold" | "use_requested";
+  "other_purpose"?: string | null;
   "pipeline": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
   "planned_date"?: string | null;
   "property_id"?: string | null;
@@ -16697,6 +16812,8 @@ export interface ResearchInputIn {
 }
 
 export interface ResearchItemCreate {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "competitor_id"?: string | null;
   "content"?: string | null;
   "extracted_data"?: Record<string, unknown>;
@@ -18514,6 +18631,14 @@ export interface SignupState {
   "state": "waiting" | "approved" | "refused";
 }
 
+export interface SinceChange {
+  "approved_before_pct": number | null;
+  "approved_pct": number | null;
+  "reviewed": number;
+  "reviewed_before": number;
+  "state": "not_enough_runs" | "as_good" | "fewer_approved";
+}
+
 export interface SlideLayout {
   "background": string;
   "elements": LayoutElement[];
@@ -18542,6 +18667,8 @@ export interface SourceBulkResult {
 }
 
 export interface SourceCreate {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "backfill_days"?: number;
   "collector"?: "fixture" | "manual" | "rss" | "youtube_api" | "website_fetch" | null;
   "competitor_ids"?: string[];
@@ -19988,6 +20115,28 @@ export interface StudioVoiceFacts {
   "verified_languages": (Record<string, string>)[];
 }
 
+export interface SubjectEngine {
+  "family": "demand" | "audience" | "compounding" | "conversion";
+  "found": number;
+  "key": string;
+  "looks_at": string;
+  "name": string;
+  "source": string | null;
+}
+
+export interface SubjectFound {
+  "confidence": number;
+  "decision": "act" | "prepare" | "observe";
+  "engine": string;
+  "engine_name": string;
+  "expires_at": string | null;
+  "found_by": "plan" | "observation" | "market";
+  "gates": Gate[];
+  "practice": boolean;
+  "run_id": string | null;
+  "topic": string;
+}
+
 export interface SubjectGuide {
   "entry": LibraryEntry;
   "in_force"?: GuideVersion | null;
@@ -20020,6 +20169,12 @@ export interface SubjectSeason {
 export interface SubjectSeasonList {
   "brand_id": string;
   "items": SubjectSeason[];
+}
+
+export interface SubjectsFound {
+  "brand_id": string;
+  "engines": SubjectEngine[];
+  "items": SubjectFound[];
 }
 
 export interface SubmitBody {

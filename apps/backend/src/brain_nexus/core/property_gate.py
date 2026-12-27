@@ -20,9 +20,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
 
 from sqlalchemy import text
+
+from brain_nexus.core import page_address
 
 FUNCTIONS = ("research", "content", "publishing", "analytics", "seo", "website", "cta")
 WORDS = {"research": "Research", "content": "Content production", "publishing": "Publishing", "analytics": "Analytics",
@@ -122,24 +123,13 @@ def route_refusal(conn: Any, tenant_id: str, property_id: str, *, platform: str,
     return (HOLD, "ROUTE_MANUAL_ONLY") if automatic and route["mode"] != "automatic" else None
 
 
-def _place(url: str) -> tuple[str, str] | None:
-    u = urlsplit(url.strip())
-    if u.scheme != "https" or not u.hostname or u.username or u.password or u.port not in (None, 443):
-        return None
-    return u.hostname.lower().rstrip("."), (u.path or "/").rstrip("/") or "/"
-
-
 def destination_refusal(conn: Any, tenant_id: str, property_id: str, url: str) -> str | None:
-    """``None``: the address is an approved destination of this property, or lies below one on the same host."""
-    want = _place(url)
-    if want is None or "/../" in want[1] + "/" or "%2e" in want[1].lower():
+    """``None``: exactly this page is an approved destination of the property (``core.page_address`` says what one page is)."""
+    if (want := page_address.public(url)) is None:
         return "DESTINATION_INVALID"
-    for ok in conn.execute(text("SELECT url FROM property_destinations WHERE tenant_id=:t AND property_id=:p AND"
-                                " state='approved'"), {"t": tenant_id, "p": property_id}).scalars():
-        have = _place(ok)
-        if have and have[0] == want[0] and (have[1] == "/" or want[1] == have[1] or want[1].startswith(have[1] + "/")):
-            return None
-    return "DESTINATION_NOT_APPROVED"
+    approved = conn.execute(text("SELECT url FROM property_destinations WHERE tenant_id=:t AND property_id=:p AND"
+                                 " state='approved'"), {"t": tenant_id, "p": property_id}).scalars()
+    return None if any(page_address.public(ok) == want for ok in approved) else "DESTINATION_NOT_APPROVED"
 
 
 __all__ = ["ALL_ON", "Answer", "CODES", "DENY", "FUNCTIONS", "HOLD", "PropertyRefused", "WORDS", "check", "destination_refusal",
