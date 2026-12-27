@@ -44,6 +44,7 @@ def recordings(conn: Connection, tenant: str, brand: str, only: str | None = Non
     from brain_nexus.core import corrections
     from brain_nexus.core.piece_store import runs_of
     from brain_nexus.media import rights_records
+    from brain_nexus.memory import revocation
 
     sql = ("SELECT e.execution_id, e.brand_id, e.property_id, e.idempotency_key, e.objective, e.result FROM brain_executions e JOIN approvals a ON"
            " a.tenant_id = e.tenant_id AND a.brand_id = e.brand_id AND a.approval_id::text = e.result->'state'->>'approval_id' WHERE e.tenant_id = :t"
@@ -60,7 +61,8 @@ def recordings(conn: Connection, tenant: str, brand: str, only: str | None = Non
             continue
         ms = conn.execute(text("SELECT duration_ms FROM media_assets WHERE tenant_id = :t AND brand_id = :b AND sha256 = :s"),
                           {"t": tenant, "b": brand, "s": sha}).scalar()
-        why = ("A correction is open for it." if corrections.open_for(conn, tenant, brand, cid) else
+        why = ("It is held: its approval, or something it was made with, was withdrawn." if revocation.approval_block(
+                   conn, brand, run.state.get("approval_id")) else "A correction is open for it." if corrections.open_for(conn, tenant, brand, cid) else
                None if PLATFORM in rights_records.effective(conn, tenant, brand, sha)["uses"] else "Its rights are not cleared for YouTube.")
         out[cid] = {"content_id": cid, "title": str(run.state.get("title") or "Video"), "sha256": sha,
                     "seconds": round(ms / 1000) if ms else None, "blocked": why}

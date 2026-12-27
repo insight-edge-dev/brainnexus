@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.infra import bootstrap
+from brain_nexus.tests.m44_support import drop_m44_rows
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
 REV, T, OTHER, BR, BR2 = "0112_restore_holds", "tenant-m45-0112", "tenant-m45-0112b", "brand-m45-0112", "brand-m45-0112b"
@@ -57,6 +58,7 @@ def held(engine) -> None:
 
 
 def test_round_trip_and_refusal(settings, admin_engine):
+    drop_m44_rows(admin_engine)
     drop(admin_engine)
     up = state(admin_engine)
     assert all(up[t][0] and up[t][3] for t in TABLES) and [up[t][4] for t in TABLES] == [True, True, False]  # the marks hold nothing of a client

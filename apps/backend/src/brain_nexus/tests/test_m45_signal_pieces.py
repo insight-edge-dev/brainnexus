@@ -65,11 +65,12 @@ def test_the_key_of_a_request_names_the_observation_also_with_a_colon_in_it():
 # ---- over the API ------------------------------------------------------------------------------------------------------------------
 def notice(c, cid: str, sid: str, kind: str, topic: str, claim: str, *, approve: bool = True) -> str:
     """One observation, seen at two places, entered by the editor and approved by another person. Its run."""
-    v = A.ok(c.post(f"{R.RES}/signals", headers=W.h(f"{cid}-one:editor", idem=True), json={
+    h = L.WORLDS[cid].h  # another file of the same run has its own bakeries
+    v = A.ok(c.post(f"{R.RES}/signals", headers=h(f"{cid}-one:editor", idem=True), json={
         "brand_id": f"{cid}-one", "sources": [R.src(), R.src("s-news", category="news")],
         "signals": [{**R.sig(sid), "kind": kind, "topic": topic, "claim": claim, "urgency": "high"}]}), 202)
     if approve:
-        A.ok(R._decide(c, v["approval_id"], W.h(f"{cid}:approver")))
+        A.ok(R._decide(c, v["approval_id"], h(f"{cid}:approver")))
     return v["execution_id"]
 
 
@@ -180,45 +181,66 @@ def pieces(db, settings, tmp_path_factory, admin_engine):
     S.wipe(admin_engine)
 
 
+def reports(engine, piece: dict, news_run, **over) -> None:
+    """The piece reports the news of this run."""
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text("UPDATE brain_executions SET objective = objective || CAST(:o AS jsonb) WHERE execution_id = CAST(:e AS uuid)"),
+                     {"o": json.dumps({"from_signal": {**SP.of_run(run())[0], "run_id": str(news_run), **over}}), "e": piece["run"]})
+
+
+def approved_news(pieces, engine) -> dict:
+    """A run whose approval a second person gave; it names that approval, as every run of observations does."""
+    news = S.finished(engine)
+    S.approve(pieces, "approver", news)
+    with engine.begin() as conn:  # an observation names its approval in its own row
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text("UPDATE brain_executions SET approval_id = CAST(:a AS uuid) WHERE execution_id = :e"), {"a": str(news["approval"]), "e": news["run"]})
+    return news
+
+
+def may_go_out(db, p) -> str | None:
+    with db.scoped(T1, S.A) as conn:
+        return AD.publish_authorization(conn, AD.load(conn, p["approval"]), None)
+
+
 def test_an_approved_update_stops_counting_when_its_news_runs_out(pieces, db, admin_engine):
-    def until(p, at: str) -> None:
-        with admin_engine.begin() as conn:
-            conn.execute(text("SET LOCAL session_replication_role = replica"))
-            conn.execute(text("UPDATE brain_executions SET objective = objective || CAST(:o AS jsonb) WHERE execution_id = CAST(:e AS uuid)"),
-                         {"o": json.dumps({"from_signal": {**SP.of_run(run())[0], "expires_at": at}}), "e": p["run"]})
-
-    def usable(p) -> str | None:
-        with db.scoped(T1, S.A) as conn:
-            return AD.publish_authorization(conn, AD.load(conn, p["approval"]), None)
-
+    news = approved_news(pieces, admin_engine)["run"]
     p = S.finished(admin_engine)
-    until(p, LATER)
+    reports(admin_engine, p, news, expires_at=LATER)
     S.approve(pieces, "approver", p)
-    assert usable(p) is None
-    until(p, "2026-01-01T00:00:00.000Z")
-    assert usable(p) == "NEWS_RAN_OUT"
+    assert may_go_out(db, p) is None  # approved and nobody took it back
+    reports(admin_engine, p, news, expires_at="2026-01-01T00:00:00.000Z")
+    assert may_go_out(db, p) == "NEWS_RAN_OUT"
     late = S.finished(admin_engine)
-    until(late, "2026-01-01T00:00:00.000Z")
+    reports(admin_engine, late, news, expires_at="2026-01-01T00:00:00.000Z")
     S.approve(pieces, "approver", late, code=409, error="PASSPORT_CHECKS_FAILED")
 
 
 def test_an_approved_update_stops_counting_when_the_approval_of_its_news_is_taken_back(pieces, db, admin_engine):
-    def usable(p) -> str | None:
-        with db.scoped(T1, S.A) as conn:
-            return AD.publish_authorization(conn, AD.load(conn, p["approval"]), None)
-
-    news, p, q = (S.finished(admin_engine) for _ in range(3))
-    S.approve(pieces, "approver", news)
-    with admin_engine.begin() as conn:  # an observation names its approval in its own row
-        conn.execute(text("SET LOCAL session_replication_role = replica"))
-        conn.execute(text("UPDATE brain_executions SET approval_id = :a WHERE execution_id = CAST(:e AS uuid)"), {"a": news["approval"], "e": news["run"]})
+    news, p, q = approved_news(pieces, admin_engine), S.finished(admin_engine), S.finished(admin_engine)
     for piece, make in ((p, "update"), (q, "answer")):
-        with admin_engine.begin() as conn:
-            conn.execute(text("SET LOCAL session_replication_role = replica"))
-            conn.execute(text("UPDATE brain_executions SET objective = objective || CAST(:o AS jsonb) WHERE execution_id = CAST(:e AS uuid)"),
-                         {"o": json.dumps({"from_signal": {**SP.of_run(run())[0], "run_id": str(news["run"]), "make": make}}), "e": piece["run"]})
+        reports(admin_engine, piece, news["run"], make=make)
         S.approve(pieces, "approver", piece)
-        assert usable(piece) is None
+        assert may_go_out(db, piece) is None
     take_back(admin_engine, "CAST(:x AS uuid)", str(news["approval"]))
-    assert usable(p) == "NEWS_TAKEN_BACK"
-    assert usable(q) is None  # an answer reports nothing of what was asked
+    assert may_go_out(db, p) == "NEWS_TAKEN_BACK"
+    assert may_go_out(db, q) is None  # an answer reports nothing of what was asked
+
+
+def test_an_update_without_an_approval_of_its_news_never_goes_out(pieces, db, admin_engine):
+    news, p, q = approved_news(pieces, admin_engine), S.finished(admin_engine), S.finished(admin_engine)
+    reports(admin_engine, p, news["run"])
+    S.approve(pieces, "approver", p)
+    assert may_go_out(db, p) is None
+    for run_id in (S.finished(admin_engine)["run"], uuid.uuid4()):  # a run without an approval, and one that does not exist
+        reports(admin_engine, p, run_id)
+        assert may_go_out(db, p) == "NEWS_NOT_APPROVED"
+        reports(admin_engine, q, run_id)
+        S.approve(pieces, "approver", q, code=409, error="PASSPORT_CHECKS_FAILED")
+        with db.scoped(T1, S.A) as conn:
+            objective = conn.execute(text("SELECT objective FROM brain_executions WHERE execution_id = :e"), {"e": q["run"]}).scalar_one()
+            assert SP.unapproved(conn, T1, S.A, objective) == ("NEWS_NOT_APPROVED", "No approval is recorded for the news this piece reports.")
+    reports(admin_engine, q, uuid.uuid4(), make="answer")  # a question proves nothing and needs none
+    S.approve(pieces, "approver", q)
+    assert may_go_out(db, q) is None

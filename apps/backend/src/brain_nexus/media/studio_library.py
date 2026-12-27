@@ -104,12 +104,25 @@ def consents_of(rows: Iterable[Mapping[str, Any]]) -> tuple[dict[str, vt.AvatarC
 
 def in_force(db: Any, tenant: str, brand: str | None) -> tuple[dict[str, vt.AvatarConsent], dict[str, vo.VoiceConsent]]:
     """The owner's registries plus this client's approved records; the owner's own entry wins. A consent that was withdrawn for
-    this brand counts for nobody, whatever a record or a registry says (also after a backup was put back)."""
+    this brand counts for nobody, whatever a record or a registry says (also after a backup was put back). Every path that asks for
+    a consent asks here."""
+    with db.scoped(tenant, brand or None) as conn:
+        return in_force_in(conn, tenant, brand)
+
+
+def in_force_in(conn: Connection, tenant: str, brand: str | None) -> tuple[dict[str, vt.AvatarConsent], dict[str, vo.VoiceConsent]]:
+    """``in_force`` inside an open transaction of this client. The withdrawals stand behind the wall of the brand, so the brand is
+    named for that one question and the transaction goes on as before."""
     from brain_nexus.media.render import presenter_video as pv
 
-    with db.scoped(tenant, brand or None) as conn:
-        faces, sounds = consents_of(_rights(conn, tenant))
-        gone = {t["subject_id"] for t in revocation.active(conn, brand, kind="presenter_consent")} if brand else set()
+    faces, sounds = consents_of(_rights(conn, tenant))
+    gone: set[str] = set()
+    if brand:
+        name = text("SELECT set_config('app.brand_id', :b, true)")
+        was = conn.execute(text("SELECT current_setting('app.brand_id', true)")).scalar() or ""
+        conn.execute(name, {"b": brand})
+        gone = {t["subject_id"] for t in revocation.active(conn, brand, kind="presenter_consent")}
+        conn.execute(name, {"b": was})
     return ({k: v for k, v in {**faces, **pv.load_consents_safe("heygen", None)}.items() if k not in gone},
             {k: v for k, v in {**sounds, **vo.load_consents_safe()}.items() if k not in gone})
 
@@ -117,6 +130,40 @@ def in_force(db: Any, tenant: str, brand: str | None) -> tuple[dict[str, vt.Avat
 def _rights(conn: Connection, tenant: str) -> list[dict[str, Any]]:
     return [dict(r) for r in conn.execute(text(
         "SELECT * FROM studio_rights WHERE tenant_id=:t ORDER BY created_at DESC LIMIT 2000"), {"t": tenant}).mappings()]
+
+
+def _allowed(rows: Iterable[Mapping[str, Any]], brand: str, kind: str, person: str) -> bool:
+    """Does an approved record or the owner's registry allow this avatar or voice for the brand today?"""
+    from brain_nexus.media.render import presenter_video as pv
+
+    today = date.today()
+    own = (pv.load_consents_safe("heygen", None) if kind == "avatar" else vo.load_consents_safe()).get(person)
+    ended = getattr(own, "revoked_on", None)
+    return own is not None and brand in own.brands and own.expires_on >= today and not (ended and ended <= today) or any(
+        x["status"] == "APPROVED" and (x["kind"], x["person_id"]) == (kind, person) and brand in x["brands"] and x["expires_on"] >= today for x in rows)
+
+
+def without_right(conn: Connection, tenant: str, brand: str, right_id: str) -> set[str]:
+    """The avatar or voice of a withdrawn record that nothing else allows for this brand: what was made with it is held
+    (``revocation.sweep_conn``). Empty while another record or the owner's registry still allows it."""
+    rows = _rights(conn, tenant)
+    r = next((x for x in rows if str(x["right_id"]) == right_id), None)
+    return set() if r is None or _allowed(rows, brand, r["kind"], r["person_id"]) else {r["person_id"]}
+
+
+def withdrawn_in(db: Any, tenant: str, brand: str, sha256: str) -> str | None:
+    """The avatar or voice in a stored clip or narration whose consent was withdrawn for this brand; None: nobody's was."""
+    with db.scoped(tenant, brand) as conn:
+        people = {(k, r[k]) for r in conn.execute(text(
+            "SELECT avatar_id AS avatar, voice_id AS voice FROM video_jobs WHERE tenant_id=:t AND brand_id=:b AND asset_sha256=:s AND NOT synthetic"),
+            {"t": tenant, "b": brand, "s": sha256}).mappings() for k in ("avatar", "voice")}
+        people |= {("voice", v) for v in vo.VoiceCache().voices_of(tenant, brand, sha256)}
+        if not people:
+            return None
+        rows = _rights(conn, tenant)
+        gone = {t["subject_id"] for t in revocation.active(conn, brand, kind="presenter_consent")}
+    ended = {(r["kind"], r["person_id"]) for r in rows if r["status"] == "REVOKED" and brand in r["brands"]}
+    return next((p for k, p in sorted(people) if p in gone or (k, p) in ended and not _allowed(rows, brand, k, p)), None)
 
 
 def offered(conn: Connection, tenant: str) -> dict[tuple[str, str, str], list[str]]:
@@ -558,7 +605,8 @@ class Library:
 
     @staticmethod
     def _keep_withdrawn(conn: Connection, tenant: str, right: Mapping[str, Any], actor: str, note: str) -> list[dict[str, Any]]:
-        """The withdrawal in the ledger outside the database: a backup from before it does not bring the right back."""
+        """The withdrawal in the ledger outside the database: a backup from before it does not bring the right back. Finished pieces
+        with this face or voice are held, so that nobody approves or publishes them any more."""
         out = []
         for (b,) in conn.execute(text("SELECT brand_id FROM brands WHERE tenant_id=:t AND brand_id = ANY(:b) ORDER BY brand_id"),
                                  {"t": tenant, "b": list(right["brands"])}).all():
@@ -566,6 +614,7 @@ class Library:
             out.append(revocation.record(conn, tenant_id=tenant, brand_id=b, kind="presenter_consent",
                                          subject_id=f"{revocation.RIGHT}{right['right_id']}", content_sha256=None,
                                          source_event="studio.right_revoked", reason=note, actor_id=actor))
+            revocation.sweep_conn(conn, tenant, b, out[-1:])
         return out
 
 
