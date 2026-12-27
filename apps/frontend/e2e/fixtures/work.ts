@@ -11,7 +11,7 @@ const B = "fx-brand-a";
 export const zero = { approved: 0, decision: 0, ended: 0, person: 0, published: 0, scheduled: 0, silent: 0, working: 0, wrong: 0 };
 export const node = (level: string, id: string, label: string, state = "ok", counts: Record<string, number> = {}, over: Record<string, unknown> = {}) => ({ counts: { ...zero, ...counts }, id, label, last_news: WT, level, state, status: null, ...over });
 export const map = (over: Record<string, unknown> = {}) => ({
-  advice: { headline: "Nothing needs you", may_go_on: true, text: "" }, below: "client", children: [], complete: true, counts: zero, last_news: null, level: "agency", money: null, path: [{ id: "agency", label: "All clients", level: "agency" }],
+  advice: { headline: "Nothing needs you", may_go_on: true, text: "" }, below: "client", children: [], complete: true, counts: zero, last_news: null, level: "agency", money: null, basis: null, path: [{ id: "agency", label: "All clients", level: "agency" }],
   piece: null, plan: null, platforms: [], read_at: WT, state: "empty", stop: null, alerts: { items: [], serious: 0, total: 0 }, ...over,
 });
 export const mapAlert = (over: Record<string, unknown> = {}) => ({ action: "", at: WT, brand_id: null, client_name: "Fixture Client B", detail: "Fixture detail of the alert.", kind: "alert", link: null, ref: "00000000-0000-4000-8000-000000000801", seen: false, severity: "critical", state: "open", tenant_id: "fx-client-b", title: "Fixture alert", ...over });
@@ -25,8 +25,8 @@ export const stopOf = (over: Record<string, unknown> = {}) => ({
 const no = (reason: string | null = null) => ({ allowed: false, reason });
 export const yes = { allowed: true, reason: null };
 export const piece = (over: Record<string, unknown> = {}) => ({
-  actions: { edit: no(), hand_back: no(), reassign: no(), take: yes }, active: false, brand_id: B, content_id: PIECE, edited: false, events: [], fence: 0, holder: null, holder_name: null, limits: { call_to_action: 120, text: 5000, title: 120 }, mine: false, people: [],
-  reason: null, since: null, tenant_id: A, version: 1, words: { call_to_action: "Read more", text: "Three rules for a budget.", title: "Budgeting basics (fixture)" }, ...over,
+  actions: { edit: no(), evidence: no(), hand_back: no(), reassign: no(), take: yes }, active: false, brand_id: B, content_id: PIECE, edited: false, events: [], fence: 0, holder: null, holder_name: null, limits: { call_to_action: 120, text: 5000, title: 120 }, mine: false, people: [],
+  reason: null, since: null, tenant_id: A, unclear: null, version: 1, words: { call_to_action: "Read more", text: "Three rules for a budget.", title: "Budgeting basics (fixture)" }, ...over,
 });
 
 export const person = (actor_id: string, name: string) => ({ actor_id, name, roles: null });

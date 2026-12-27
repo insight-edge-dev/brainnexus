@@ -50,6 +50,13 @@ class HandBackIn(_In):
     note: str = Field(min_length=5, max_length=500, description="what the person saw")
 
 
+class EvidenceIn(_In):
+    fence: int = Field(ge=1)
+    source: str = Field(min_length=3, max_length=200, description="what it is and who says it")
+    url: str | None = Field(default=None, max_length=500, pattern=r"^https://")
+    note: str | None = Field(default=None, max_length=500, description="what it shows")
+
+
 class Allowed(BaseModel):
     allowed: bool
     reason: str | None
@@ -59,6 +66,7 @@ class PieceActions(BaseModel):
     take: Allowed
     edit: Allowed
     reassign: Allowed
+    evidence: Allowed
     hand_back: Allowed
 
 
@@ -81,7 +89,7 @@ class WorkPerson(BaseModel):
 
 
 class PieceEvent(BaseModel):
-    event: Literal["taken", "edited", "reassigned", "handed_back"]
+    event: Literal["taken", "edited", "reassigned", "evidence_added", "handed_back"]
     actor: str
     actor_name: str
     to_actor: str | None
@@ -90,6 +98,13 @@ class PieceEvent(BaseModel):
     detail: dict[str, Any]
     fence: int
     at: str
+
+
+class UnclearOrders(BaseModel):
+    count: int
+    since: str
+    providers: list[str] | None = Field(description="null: not shown to the people of a client")
+    text: str
 
 
 class PieceControlOut(BaseModel):
@@ -109,6 +124,7 @@ class PieceControlOut(BaseModel):
     limits: PieceLimits
     people: list[WorkPerson]
     events: list[PieceEvent]
+    unclear: UnclearOrders | None = Field(description="orders without a known outcome; until they are settled the piece can only be stopped")
     actions: PieceActions
 
 
@@ -283,6 +299,10 @@ def build_piece_control_router(svc: Any) -> APIRouter:
     @r.post("/pieces/{content_id}/reassign", response_model=PieceControlOut)
     def reassign(content_id: str, body: PassOnIn, authorization: str | None = Header(default=None)):
         return _call(pieces.reassign, svc.principal(authorization), content_id, **body.model_dump())
+
+    @r.post("/pieces/{content_id}/evidence", response_model=PieceControlOut)
+    def evidence(content_id: str, body: EvidenceIn, authorization: str | None = Header(default=None)):
+        return _call(pieces.add_evidence, svc.principal(authorization), content_id, **body.model_dump())
 
     @r.post("/pieces/{content_id}/hand-back", response_model=PieceControlOut)
     def hand_back(content_id: str, body: HandBackIn, authorization: str | None = Header(default=None)):

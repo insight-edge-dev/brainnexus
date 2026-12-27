@@ -511,6 +511,27 @@ def test_revoked_or_invalid_grant_makes_the_account_unhealthy_and_blocks_publish
     assert h2["connection"]["status"] == "needs_reauth" and h2["readiness"] == "UNHEALTHY"
 
 
+def test_a_renewal_that_fails_for_now_is_recorded_and_named_and_the_connection_stays(env, admin_engine, db, monkeypatch):
+    from brain_nexus.core.guardian import connections as GC
+    from brain_nexus.publishing.youtube.google_api import GoogleApi, GoogleApiError
+
+    c, mock = env["client"], env["mock"]
+    aid = _account(admin_engine, "m39yt-away")
+    assert _connect(c, mock, aid)[1].status_code == 200
+    with admin_engine.begin() as a:
+        a.execute(text("UPDATE youtube_connections SET access_expires_at=now() - interval '1 minute' WHERE account_id=:a"), {"a": aid})
+
+    def away(self, _token):
+        raise GoogleApiError("TEMPORARY_UNAVAILABLE", 503, "away")
+
+    monkeypatch.setattr(GoogleApi, "refresh", away)
+    job = _submit(c, aid, sha=env["assets"].add(os.urandom(900))).json()
+    assert c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/execute", headers=H).json()["state"] != "PUBLISHED"
+    with db.scoped(T1) as conn:
+        seen = next(x for x in GC.read(conn, T1) if x["account_id"] == aid)
+    assert (seen["state"], seen["posts_wait"], seen["code"]) == ("warning", False, "REFRESH_TEMPORARY_UNAVAILABLE")
+
+
 def test_takeover_blocks_automated_publishing(env, admin_engine):
     c, mock = env["client"], env["mock"]
     aid = _account(admin_engine, "m39yt-takeover")

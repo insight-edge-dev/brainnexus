@@ -7,7 +7,7 @@
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Place, UniverseOut, UniversePart } from "../../contracts/generated";
 import { commandApi, countLine, platformName } from "../../lib/command";
 import { contentHref } from "../../lib/content-client";
@@ -20,13 +20,14 @@ import { LifecycleBadge } from "../m44/LifecycleBadge";
 import { ConnectedOnly } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { useShellStatus } from "../shell/ShellStatus";
-import { DataTable, type Column } from "../ui/kit";
+import { DataTable, FilterRow, type Column } from "../ui/kit";
 import { PageHeader } from "../ui/primitives";
 import { UniverseMap, type Channel } from "../ui/surface";
 import { ScopeBar } from "./ScopeBar";
 
 export type Spot = { client: string | null; brand: string | null; channel: string | null };
 const ON_MAP = 10; // more would touch each other; the list has them all
+const LIST = 50; // rows shown at first; a search looks through all of them
 const NOUN: Record<UniverseOut["level"], [string, string]> = { client: ["client", "clients"], brand: ["brand", "brands"], channel: ["channel", "channels"], piece: ["piece", "pieces"] };
 
 export const spotHref = (s: Spot): string => {
@@ -73,6 +74,11 @@ function Level({ d, at, admin }: { d: UniverseOut; at: Spot; admin: boolean }) {
   const router = useRouter();
   const here = d.path[d.path.length - 1];
   const [one, many] = NOUN[d.level];
+  const [search, setSearch] = useState("");
+  const [all, setAll] = useState(false);
+  const wanted = search.trim().toLowerCase();
+  const found = wanted ? d.parts.filter((p) => `${nameOf(p)} ${p.id}`.toLowerCase().includes(wanted)) : d.parts;
+  const rows = all ? found : found.slice(0, LIST);
   const open = (id: string) => { const p = d.parts.find((x) => x.id === id); if (p) router.push(deeper(p, at, admin)); };
   const columns: Column<UniversePart>[] = [
     { id: "name", head: one[0].toUpperCase() + one.slice(1), cell: (p) => <><Link className="cell-title" href={deeper(p, at, admin)}>{nameOf(p)}</Link>{p.test_fixture ? <span className="pill">Test piece</span> : null}</> },
@@ -90,7 +96,9 @@ function Level({ d, at, admin }: { d: UniverseOut; at: Spot; admin: boolean }) {
         <div className="card-head"><div><h2 id="parts-h">{many[0].toUpperCase() + many.slice(1)}</h2><p>{d.level === "piece" ? `The ${d.parts.length} newest of ${d.total}` : `Made in the last ${d.days === 1 ? "24 hours" : `${d.days} days`}; everything else as it stands now`}</p></div>
           {d.level === "piece" && d.total > d.parts.length ? <Link className="btn btn-sm" href={`/content?${new URLSearchParams({ ...(at.client ? { client: at.client } : {}), ...(at.brand ? { brand: at.brand } : {}), ...(at.channel && at.channel !== "other" ? { platform: at.channel } : {}) })}`}>All pieces</Link> : null}
         </div>
-        <DataTable caption={`${many} of ${here ? nameOf(here) : "your organization"}`} columns={columns} rows={d.parts} rowKey={(p) => `${p.tenant_id}-${p.id}`} none={<p className="muted">No {one} here yet.</p>} testId="universe-parts" />
+        {d.level !== "piece" && d.parts.length > ON_MAP ? <FilterRow search={search} onSearch={setSearch} searchLabel={`Search ${many}`} count={wanted ? `${found.length} found` : rows.length < found.length ? `${rows.length} of ${found.length}` : undefined} testId="universe-find" /> : null}
+        <DataTable caption={`${many} of ${here ? nameOf(here) : "your organization"}`} columns={columns} rows={rows} rowKey={(p) => `${p.tenant_id}-${p.id}`} none={<p className="muted">{wanted ? `No ${one} has this name.` : `No ${one} here yet.`}</p>} testId="universe-parts" />
+        {rows.length < found.length ? <div className="card-body"><button type="button" className="btn" onClick={() => setAll(true)} data-testid="universe-all">Show all {found.length}</button></div> : null}
       </section>
     </>
   );
@@ -110,7 +118,7 @@ function Connected({ mode, at }: { mode: ApiMode; at: Spot }) {
   useEffect(() => { if (only) router.replace(spotHref({ client: null, brand: only, channel: null })); }, [only, router]);
   return (
     <SectionGate state={r.state} retry={r.retry} what="Universe" testId="universe-state" rows={3}>
-      {(x) => <Level d={x} at={at} admin={admin} />}
+      {(x) => <Level key={spotHref(at)} d={x} at={at} admin={admin} />}
     </SectionGate>
   );
 }
