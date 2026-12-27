@@ -317,6 +317,17 @@ test("what is on hold is given to a person with a time limit", async ({ page }) 
   await fits(page, "operations");
 });
 
+test("a long list of holds starts short", async ({ page }) => {
+  const items = Array.from({ length: 40 }, (_, i) => w.hold({ content_id: `fx-content-h${i}` }));
+  await open(page, "editor", "/operations", { "work/holds": { complete: true, items, total: 40 } });
+  await expect(page.getByTestId("hold-row")).toHaveCount(12);
+  await page.getByTestId("holds-more").click();
+  await expect(page.getByTestId("hold-row")).toHaveCount(37);
+  await page.getByTestId("holds-more").click();
+  await expect(page.getByTestId("hold-row")).toHaveCount(40);
+  await expect(page.getByTestId("holds-more")).toHaveCount(0);
+});
+
 test("what was given to me stands on my first page and says when it is late", async ({ page }) => {
   await open(page, "editor", "/operations", { "work/assignments/mine": { items: [w.given({ assignee: "fx-editor", due_at: "2026-12-01T10:00:00.000Z" })] } });
   await expect(page.getByTestId("mine-row")).toContainText("Late since");
@@ -414,6 +425,12 @@ test("the number of pieces at the same time comes from measured work and waits f
   await expect(page.getByTestId("places-in-force")).toHaveText("3"); // asked is not approved
   await expect(page.getByTestId("places-check").getByRole("link")).toHaveAttribute("href", "/approvals/fx-approval-p1");
   expect(posts(log.calls, "factory/measured")[0].body).toMatchObject({ brand_id: "fx-brand-1", hours: 24, longest_wait_minutes: 30, provider_pieces_per_hour: null });
+});
+
+test("the administrator of the platform reads where the number of a client is set", async ({ page }) => {
+  await open(page, "admin", "/factory", { brands: { items: [] } });
+  await expect(page.getByTestId("places-no-brand")).toContainText("Each client sets this for its own brands");
+  await expect(page.getByTestId("places-no-brand").getByRole("link")).toHaveAttribute("href", "/operations");
 });
 
 test("no measured work says not known, and who only approves is not offered a check", async ({ page }) => {

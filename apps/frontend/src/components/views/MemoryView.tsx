@@ -174,7 +174,7 @@ function Search({ brand, offline }: { brand: string; offline: boolean }) {
         </div>
         {error && (
           <Notice tone={forbidden ? "warn" : "bad"}>
-            {forbidden ? "Not permitted for this principal: " : "Search failed: "}
+            {forbidden ? "Your account may not do this: " : "Search failed: "}
             {error}
           </Notice>
         )}

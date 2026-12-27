@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -144,8 +145,12 @@ def ctx(effective="real", script=None, answer=None, held=None):
         return copy.deepcopy(answer), {"kind": "real" if effective == "real" else "deterministic", "model_id": "m-text"}
 
     st = {"full": {"intent": {"domain": "finance.forex"}, "result": {"payload": "sample words", "claims": [1]}}}
-    c = SimpleNamespace(req={"topic": "Loss limits"}, st=st, ai=SimpleNamespace(effective_mode=effective, run=run, refusals=[
-        {"code": "NO_APPROVED_SPEND_CAP", "detail": "x"}]), _facts=lambda: FACTS, runner=SimpleNamespace(_art=lambda *_a: None))
+    nothing = SimpleNamespace(scalar=lambda: None, scalars=list, mappings=lambda: SimpleNamespace(all=list))  # a brand that registered no page
+    db = SimpleNamespace(scoped=lambda *_a: nullcontext(SimpleNamespace(execute=lambda *_a: nothing)))
+    c = SimpleNamespace(req={"topic": "Loss limits"}, st=st, co=SimpleNamespace(svc=SimpleNamespace(db=db)),
+                        p=SimpleNamespace(scope=SimpleNamespace(tenant_id="t")), ai=SimpleNamespace(effective_mode=effective, run=run, refusals=[
+        {"code": "NO_APPROVED_SPEND_CAP", "detail": "x"}]), _facts=lambda: FACTS,
+                        runner=SimpleNamespace(_art=lambda *_a: None, brand_id="b", property_id=None, out_dir=SimpleNamespace(name="run-1")))
     c.remember = lambda k, v: st.__setitem__(k, v)
     return c, SimpleNamespace(evidence={}, reason="", artifacts=[])
 
@@ -157,6 +162,7 @@ def test_the_run_reads_and_approves_the_words_that_were_written():
     full = ps.overlay(c.st["full"], s)
     assert GOOD["points"][0]["text"] in full["result"]["payload"] and "sample words" not in full["result"]["payload"]
     assert s["notice"] in full["result"]["payload"] and full["result"]["payload_sha256"] == s["sha256"]
+    assert s["link"]["code"] == "NO_PAGE" and "cta" not in s  # Mission 45: no registered page, no link, and it says so
     copy_ = ps.copy_of(s, "run-1")
     assert copy_["exact"] and len(copy_["pictures"]) == len(copy_["points"]) + 2 and s["sources"] == ["f1", "f2", "f3"]
 

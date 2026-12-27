@@ -5,6 +5,8 @@
 |---|---|---|
 | GET | ``/sandbox/v1/conversions`` | the client's own team: figures of a period, sources, the last events |
 | GET | ``/sandbox/v1/conversions/choices`` | the same: what a new journey can be made of |
+| GET | ``/sandbox/v1/conversions/learning`` | the same: which piece stands out by a fixed rule, or what is missing for an answer |
+| POST | ``/sandbox/v1/conversions/learning`` | a proposer of the Learning Center: one finding as a proposal; nothing is applied |
 | POST | ``/sandbox/v1/conversions/events`` | a person (``publisher`` / ``brand_editor``): one event with its evidence |
 | POST | ``/sandbox/v1/webhooks/conversions/{tenant_id}/{brand_id}/{source}`` | a registered source, by its signature |
 
@@ -25,7 +27,10 @@ from starlette.concurrency import run_in_threadpool
 
 from brain_nexus.core import audit
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import ClientError
 from brain_nexus.core.contracts import EventStatus
+from brain_nexus.memory.learning_center import LearningCenter
+from brain_nexus.memory.result_learning import ResultLearning
 from brain_nexus.publishing.conversions import ConversionError, Conversions
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -130,15 +135,62 @@ class ConversionAck(_M):
     practice: bool
 
 
+class ResultProposal(_M):
+    proposal_id: str
+    status: str
+
+
+class ResultFinding(_M):
+    job_id: str
+    run_id: str
+    topic: str
+    visits: int
+    results: int
+    text: str
+    proposal: ResultProposal | None
+
+
+class ResultGroup(_M):
+    platform: str
+    how: How
+    pieces: int
+    visits: int
+    results: int
+    state: Literal["too_few", "no_difference", "found"]
+    text: str
+    findings: list[ResultFinding]
+
+
+class ResultLearningView(_M):
+    brand_id: str
+    groups: list[ResultGroup]
+    applied_by_itself: Literal[False]
+    rule: str
+
+
+class ResultProposeIn(_M):
+    brand_id: str = Field(min_length=1, max_length=120)
+    job_id: str = Field(min_length=1, max_length=64)
+    how: How
+    note: str | None = Field(default=None, max_length=1000)
+
+
 def build_conversions_router(svc: SandboxService) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1", tags=["conversions"])
     store = Conversions(svc.db)
+    learning = ResultLearning(LearningCenter(svc.db, svc.settings))
 
     def call(fn, *a, **kw):
         try:
             return fn(*a, **kw)
         except ConversionError as e:
             raise SandboxError(e.status, e.code, e.message) from None
+
+    def learned(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, str(e)) from None
 
     def brand_of(p: Principal, brand_id: str | None) -> str:
         if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
@@ -171,6 +223,19 @@ def build_conversions_router(svc: SandboxService) -> APIRouter:
     def choices(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         return call(store.choices, p.scope.tenant_id, brand_of(p, brand_id))
+
+    @r.get("/conversions/learning", response_model=ResultLearningView)
+    def suggestions(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Which piece stands out by its visits and results, by a fixed rule. Nothing is written."""
+        p = svc.principal(authorization)
+        return learned(learning.view, p, brand_of(p, brand_id))
+
+    @r.post("/conversions/learning", response_model=ResultProposal)
+    def suggest(body: ResultProposeIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """One finding as a proposal in the Learning Center. The same piece gives one proposal, whatever became of it."""
+        p = svc.principal(authorization)
+        got, _new = learned(learning.propose, p, brand_id=brand_of(p, body.brand_id), job_id=body.job_id, how=body.how, note=body.note)
+        return {"proposal_id": str(got["proposal_id"]), "status": got["status"]}
 
     @r.post("/conversions/events", response_model=ConversionAck)
     def event(body: ConversionEventBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:

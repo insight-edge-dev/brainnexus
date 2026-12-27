@@ -13,7 +13,7 @@ import type { ApiMode } from "../../lib/mode";
 import { trustApi } from "../../lib/trust-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly, ReasonDialog, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
-import { LdHeader, LdStatus, LdTabs, NoBrandInScope, ToneBadge } from "../m41ld/common";
+import { LdHeader, LdStatus, NoBrandInScope, ToneBadge } from "../m41ld/common";
 import { EmptyState } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
@@ -23,7 +23,6 @@ function Header() {
       area="client"
       title="Withdrawn knowledge"
       subtitle="When knowledge, a source, an access or an approval is withdrawn, everything made from it waits. Another editor than the one who withdrew it can release those pieces."
-      actions={<LdTabs area="client" current="/intelligence/withdrawn" />}
     />
   );
 }
@@ -51,7 +50,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           {scope.tenantId && scope.brandId ? (
             <Withdrawals key={`${scope.tenantId}|${scope.brandId}`} mode={mode} brand={scope.brandId} tenant={reader ? scope.tenantId : undefined} />
           ) : (
-            <NoBrandInScope loading={scope.client.state.status === "loading"} testId="withdrawn-no-brand" />
+            <NoBrandInScope scope={scope} testId="withdrawn-no-brand" />
           )}
         </>
       )}

@@ -3,17 +3,16 @@ import type { SearchAskIn, SearchFigureList, SearchFileIn, SearchRegisterIn, Sea
 import { intentKey, qs, registerErrorText } from "./multiclient-client";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 
-const one = (id: string, what = "") => `search-figures/${encodeURIComponent(id)}${what}`;
 const key = () => intentKey("figures");
 
 export const searchApi = {
   view: (brand_id: string, tenant_id: string | null) => sandboxGet<SearchView>(`search-figures${qs({ brand_id, tenant_id: tenant_id ?? undefined })}`),
-  figures: (id: string, tenant_id: string | null) => sandboxGet<SearchFigureList>(`${one(id)}${qs({ tenant_id: tenant_id ?? undefined })}`),
+  figures: (id: string, tenant_id: string | null) => sandboxGet<SearchFigureList>(`search-figures/${encodeURIComponent(id)}${qs({ tenant_id: tenant_id ?? undefined })}`),
   register: (body: SearchRegisterIn) => sandboxPost<SearchView>("search-figures", body, key()),
-  decide: (id: string, confirm: boolean, note: string) => sandboxPost<SearchView>(one(id, "/decision"), { confirm, note }, key()),
-  upload: (id: string, body: SearchFileIn) => sandboxPost<SearchView>(one(id, "/files"), body, key()),
-  removeFile: (id: string, run: string) => sandboxPost<SearchView>(one(id, `/files/${encodeURIComponent(run)}/remove`), {}, key()),
-  ask: (id: string, body: SearchAskIn) => sandboxPost<SearchView>(one(id, "/requests"), body, key()),
+  decide: (id: string, confirm: boolean, note: string) => sandboxPost<SearchView>(`search-figures/${encodeURIComponent(id)}/decision`, { confirm, note }, key()),
+  upload: (id: string, body: SearchFileIn) => sandboxPost<SearchView>(`search-figures/${encodeURIComponent(id)}/files`, body, key()),
+  removeFile: (id: string, run: string) => sandboxPost<SearchView>(`search-figures/${encodeURIComponent(id)}/files/${encodeURIComponent(run)}/remove`, {}, key()),
+  ask: (id: string, body: SearchAskIn) => sandboxPost<SearchView>(`search-figures/${encodeURIComponent(id)}/requests`, body, key()),
 };
 
 export const clientSelectionApi = {

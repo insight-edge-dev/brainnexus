@@ -145,7 +145,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     return new NextResponse(data, { status: res.status, headers: outHeaders });
   } catch {
     return unavailable(
-      `Cannot reach the local sandbox backend at ${base}. Start the backend and retry.`,
+      "The service behind this page does not answer.",
       503,
       "BACKEND_UNAVAILABLE",
     );

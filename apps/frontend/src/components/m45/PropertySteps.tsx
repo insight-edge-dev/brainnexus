@@ -32,7 +32,7 @@ import type { ApiMode } from "../../lib/mode";
 import { accountsApi, clientsApi, type TeamMember } from "../../lib/multiclient-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, ReasonDialog, useAction, type Action } from "../m37/common";
-import { EmptyState, LoadingState, StatusBadge } from "../ui/primitives";
+import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
 import { Field, SaveRow, useErrors } from "./fields";
 
 interface StepProps {
@@ -149,7 +149,7 @@ export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, onC
           {at === "goals" ? <Goals key={sign(p.goals, p.rights)} {...props} /> : null}
           {at === "people" ? <Approvers key={sign(p.approvers)} {...props} mode={mode} /> : null}
           {at === "accounts" ? <Accounts {...props} mode={mode} tenantParam={tenantParam} actorId={actorId} /> : null}
-          {at === "functions" ? <Switches key={sign(p.switches, p.status)} {...props} /> : null}
+          {at === "functions" ? <Switches key={sign(p.switches, p.status, p.switch_request)} {...props} /> : null}
           {at === "start" ? <Start {...props} d={d} goTo={goTo} actorId={actorId} /> : null}
           <ActionStatus a={a} testId="property" />
         </div>
@@ -500,13 +500,27 @@ function Accounts({ tid, p, a, act, can, mode, tenantParam, actorId }: StepProps
 function Switches({ tid, p, a, act, can, kept }: StepProps) {
   const [v, setV] = useKept(kept, p.switches);
   const [asking, setAsking] = useState(false);
+  const [deciding, setDeciding] = useState<"confirm" | "return" | null>(null);
+  const names = (keys: readonly string[]) => FUNCTIONS.filter((f) => keys.includes(f.key)).map((f) => f.label).join(", ");
+  const wait = p.switch_request;
   const changed = FUNCTIONS.filter((f) => !!v[f.key] !== !!p.switches[f.key]);
   const live = p.status === "active";
   const send = (reason: string) =>
-    act(() => launchApi.switches(tid, p.property_id, { switches: Object.fromEntries(changed.map((f) => [f.key, !!v[f.key]])), reason, expected_version: p.version }), "Saved.", !live);
+    act(() => launchApi.switches(tid, p.property_id, { switches: Object.fromEntries(changed.map((f) => [f.key, !!v[f.key]])), reason, expected_version: p.version }), live && changed.some((f) => v[f.key]) ? "Asked. It goes on when another administrator confirms it." : "Saved.", !live);
   return (
     <>
-      <p style={{ margin: 0 }}>{live ? "This property is active: a change counts at once. Switching off also stops work that is waiting." : "Choose what this property should do. Nothing runs before it is activated."}</p>
+      <p style={{ margin: 0 }}>{live ? "This property is active. Switching off counts at once and also stops work that is waiting. Switching on waits until another administrator has checked it." : "Choose what this property should do. Nothing runs before it is activated."}</p>
+      {wait ? (
+        <Notice tone="info">
+          <span data-testid="switch-waiting">{wait.asked_by} asked on {formatUtc(wait.asked_at)} to switch on: {names(wait.functions)}. Reason: {wait.reason}. {p.may.confirm_switches ? "You can confirm it." : "Another administrator has to confirm it. It stays off until then."}</span>
+          {can ? (
+            <div className="btn-row" style={{ marginTop: 8 }}>
+              {p.may.confirm_switches ? <button type="button" className="btn btn-sm btn-success" data-testid="switch-confirm" disabled={a.busy} onClick={() => setDeciding("confirm")}>Confirm…</button> : null}
+              <button type="button" className="btn btn-sm" data-testid="switch-return" disabled={a.busy} onClick={() => setDeciding("return")}>{p.may.confirm_switches ? "Send back…" : "Withdraw…"}</button>
+            </div>
+          ) : null}
+        </Notice>
+      ) : null}
       <fieldset disabled={!can || a.busy} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="sr-only">Functions</legend>
         {FUNCTIONS.map((f) => (
@@ -520,7 +534,12 @@ function Switches({ tid, p, a, act, can, kept }: StepProps) {
       ) : null}
       {asking ? (
         <ReasonDialog title="Change what this property does?" confirmLabel="Change" busy={a.busy} testId="switch-dialog" onCancel={() => setAsking(false)} onConfirm={(r) => { setAsking(false); send(r); }}>
-          <ul>{changed.map((f) => <li key={f.key}>{f.label}: {v[f.key] ? "on" : "off"}</li>)}</ul>
+          <ul>{changed.map((f) => <li key={f.key}>{f.label}: {v[f.key] ? "on, after another administrator confirms it" : "off"}</li>)}</ul>
+        </ReasonDialog>
+      ) : null}
+      {deciding && wait ? (
+        <ReasonDialog title={deciding === "confirm" ? "Switch these functions on?" : "Leave these functions off?"} confirmLabel={deciding === "confirm" ? "Confirm" : "Leave off"} busy={a.busy} testId="switch-decision" onCancel={() => setDeciding(null)} onConfirm={(reason) => { const decision = deciding; setDeciding(null); act(() => launchApi.decideSwitches(tid, p.property_id, { decision, reason, expected_version: p.version }), decision === "confirm" ? "The functions are on." : "The functions stay off."); }}>
+          <p>{names(wait.functions)}. {deciding === "confirm" ? "The rights, the brand and the accounts are checked again now. Work may start at once." : "Nothing is changed. It can be asked again."}</p>
         </ReasonDialog>
       ) : null}
     </>

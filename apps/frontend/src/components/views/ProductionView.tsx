@@ -45,6 +45,7 @@ import { opaqueFor, SandboxApiError } from "../../lib/sandbox-client";
 import { MOCK_PRODUCTION_RUN, MOCK_PRODUCTION_RUNS } from "../../mock/production";
 import { MOCK_CONTEXT } from "../../mock/session";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { MediaDeck } from "../m43/MediaViewer";
@@ -171,7 +172,7 @@ function RunDetail({ run, brand, actorId, offline, onChanged }: { run: Productio
       ) : null}
       {offline ? null : <RunFiles run={run} brand={brand} />}
       {run.activity && <ProductionActivityPanel a={run.activity} />}
-      <ProductionRecovery run={run} actorId={actorId} offline={offline} />
+      <OwnRecordsOnly><ProductionRecovery run={run} actorId={actorId} offline={offline} /></OwnRecordsOnly>
       <ProductionPipelinePanel run={run} />
       <p className="small" style={{ margin: 0 }} data-testid="production-ai" data-effective={ai.effective ?? ""}>
         AI mode requested {ai.requested ?? "not reported"}, effective {ai.effective ?? "not reported"}.
@@ -289,16 +290,18 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
   const [aiMode, setAiMode] = useState<(typeof CONSOLE_AI_MODES)[number]>("mock");
   const [topic, setTopic] = useState("");
   const [background, setBackground] = useState<Background>("auto");
+  const [wordsOnly, setWordsOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState(0);
   const t = topic.trim();
+  const words = wordsOnly && pipeline === "whatsapp";
   const reason = disabledReason ?? (!brand ? "Choose a brand first" : t && (t.length < 3 || t.length > 200) ? "A topic needs 3 to 200 characters" : null);
   async function start() {
     setBusy(true);
     setError(null);
     try {
-      onStarted(await productionApi.start({ brand_id: brand, pipeline, ai_mode: aiMode, ...(t ? { topic: t } : {}), ...(background !== "auto" ? { design: { background } } : {}) }, newKey()));
+      onStarted(await productionApi.start({ brand_id: brand, pipeline, ai_mode: aiMode, ...(t ? { topic: t } : {}), ...(words ? { text_only: true } : background !== "auto" ? { design: { background } } : {}) }, newKey()));
       setStarted((n) => n + 1);
     } catch (e) {
       setError(errText(e));
@@ -339,7 +342,13 @@ function StartForm({ brand, disabledReason, onStarted }: { brand: string; disabl
               </option>
             </select>
           </div>
-          <BackgroundField value={background} onChange={setBackground} disabled={busy || !!disabledReason} testId="production-background" />
+          {pipeline === "whatsapp" && (
+            <label className="check-row">
+              <input type="checkbox" checked={wordsOnly} disabled={busy || !!disabledReason} onChange={(e) => setWordsOnly(e.target.checked)} data-testid="production-text-only" />
+              Words only: an update without a picture
+            </label>
+          )}
+          {!words && <BackgroundField value={background} onChange={setBackground} disabled={busy || !!disabledReason} testId="production-background" />}
           <div className="field span-2">
             <label htmlFor={`${id}-t`}>Topic (optional, 3–200 characters; the system uses its default otherwise)</label>
             <input id={`${id}-t`} className="input" maxLength={200} value={topic} disabled={busy || !!disabledReason} onChange={(e) => setTopic(e.target.value)} data-testid="production-topic" />
@@ -386,14 +395,14 @@ export function ProductionView({ mode }: { mode: ApiMode }) {
               {offline && <OfflineSampleNotice what="production runs" />}
               <DevPrincipalSwitch mode={mode} />
               <BrandSelect id="production-brand" brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
-              <StartForm
+              <OwnRecordsOnly><StartForm
                 brand={brand}
                 disabledReason={disabledReason}
                 onStarted={(r) => {
                   setLatest(r);
                   runs.refresh();
                 }}
-              />
+              /></OwnRecordsOnly>
               {latest && (
                 <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0 }} data-testid="production-latest">
                   <RunRow

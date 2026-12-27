@@ -3,6 +3,7 @@
  * real API and database: e2e-integration/knowledge-journeys.spec.ts.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { libraryBackend } from "./fixtures/m45-library";
 import { CTX_EDITOR, T, err, installM37, posts, type Call, type Reply } from "./fixtures/m37-backend";
 
@@ -238,10 +239,12 @@ for (const [w, h] of [[1920, 1080], [1366, 768], [1024, 768], [768, 1024], [390,
     await page.getByTestId("sources-table-open").first().click();
     await expect(page.getByTestId("source-settings")).toBeVisible();
     await fits();
+    if (w === 1366) await usable(page, "/intelligence/sources");
     await page.goto("/intelligence/guides");
     await page.getByTestId("guide-node").selectOption(NODE);
     await page.getByTestId("guide-write").click();
     await fits();
+    if (w === 1366) await usable(page, "/intelligence/guides");
     await page.goto("/intelligence/competitors");
     await page.getByTestId("rival-new").click();
     await page.getByTestId("rival-name").fill("A competitor with a very long name that has to wrap");
@@ -250,4 +253,5 @@ for (const [w, h] of [[1920, 1080], [1366, 768], [1024, 768], [768, 1024], [390,
     await page.getByTestId("note-new-observed").click();
     await expect(page.getByTestId("note-form")).toBeVisible();
     await fits();
+    if (w === 1366) await usable(page, "/intelligence/competitors");
   });

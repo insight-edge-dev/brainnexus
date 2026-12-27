@@ -12,6 +12,7 @@ import type {
   PolicyState,
   PolicyVersionOut,
 } from "../../contracts/generated";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
@@ -394,7 +395,7 @@ function ConnectedPolicy() {
           <KpiCard label="Platforms disabled" value={p.disabled_platforms.length} note="Refused at planning" icon="lock" tone={p.disabled_platforms.length ? "amber" : ""} />
         </div>
         <CurrentPolicy policy={p} />
-        <ChangeForm brandId={brand} onDone={policy.refresh} />
+        <OwnRecordsOnly><ChangeForm brandId={brand} onDone={policy.refresh} /></OwnRecordsOnly>
         <RegistriesPanel mode="connected-sandbox" brandId={brand} />
         {p.versions.length > 0 && (
           <section className="card" data-testid="policy-versions">

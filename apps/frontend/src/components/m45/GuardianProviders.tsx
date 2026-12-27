@@ -2,7 +2,7 @@
 
 /** Balances of the providers, their errors, backups and the receivers of alerts (Mission 45, T20, T21, T24). For the Super Admin. */
 import { useCallback, useId, useState } from "react";
-import type { BackupHealth, BalanceStatementList, ProviderErrorList, ProviderHealth, ProviderRunway, Receiver, ReceiverIn, ReceiverList } from "../../contracts/generated";
+import type { BackupHealth, BalanceStatementList, ProviderErrorList, ProviderHealth, ProviderRunway, Receiver, ReceiverIn, ReceiverList, ServedModel } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import { amountFrom, balanceText, guardianApi, valueText } from "../../lib/guardian-ops-client";
 import type { ApiMode } from "../../lib/mode";
@@ -54,9 +54,25 @@ export function ProviderHealthView({ mode }: { mode: ApiMode }) {
           </Card>
         )}
       </SectionGate>
+      {r.state.data ? <Models rows={r.state.data.models} /> : null}
       <Errors mode={mode} />
       {stating ? <BalanceForm key={stating.provider_id} x={stating} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setStating(null))} onSend={(amount, name, at, proof) => void act.run(async () => { await guardianApi.balance({ provider_id: stating.provider_id, unit: stating.unit, amount, as_of: at, person_name: name, proof }); setStating(null); r.refresh(); return `Recorded for ${pname(stating.provider_id)}.`; })} /> : null}
     </GuardianFrame>
+  );
+}
+
+const FIT: Record<string, string> = { ok: "As ordered", critical: "Another model", unknown: "Not named" };
+
+/** Which model each provider says it used, beside the one we ordered (T27). */
+function Models({ rows }: { rows: ServedModel[] }) {
+  return (
+    <Card id="models" title="Models in the answers" sub="The newest answer for each model. A dated version of the ordered model fits. Pictures, voices and films come without a name.">
+      {rows.length ? <ul className="list">{rows.map((x) => (
+        <li key={`${x.provider_id}-${x.ordered}`} className="list-row" data-testid="served-model" data-state={x.state}>
+          <StateBadge state={x.state} label={FIT[x.state]} />
+          <div className="grow"><div className="list-title">{pname(x.provider_id)} · ordered {x.ordered}</div><div className="list-sub" style={{ whiteSpace: "normal" }}>{x.served ? `The answer names ${x.served}` : "The answer names no model"} ({formatUtc(x.at)}).{x.state === "critical" ? " Test the model again before you rely on it. The emergency switch stops this provider." : ""}</div></div>
+        </li>))}</ul> : <EmptyState icon="check" title="No order yet since this is recorded" />}
+    </Card>
   );
 }
 

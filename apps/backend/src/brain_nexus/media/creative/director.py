@@ -69,7 +69,16 @@ def category_of(brief: StructuredCreativeBrief) -> str:
     if any(d.kind == "finance" for d in brief.disclaimers):
         return "finance"
     said = {d.text for d in brief.disclaimers if d.kind == "category"}
-    return next((k for k, v in CATEGORY_NOTICE.items() if v in said), brief.topic)
+    same = [k for k, v in CATEGORY_NOTICE.items() if v in said]
+    if len(same) < 2:
+        return same[0] if same else brief.topic
+    # several categories share one notice: the place that was planned for the piece tells which one it is, else its words do
+    from brain_nexus.media.creative import category as cat
+
+    whole = " ".join([brief.topic, *(u.headline for u in brief.units)])
+    home = next((u.setting for u in brief.units if u.setting), "")
+    by_words = cat.look_for("", whole).key
+    return next((k for k in same if home and home in cat.look_for(k, whole).settings), by_words if by_words in same else "general")
 
 
 def direction_for(brief: StructuredCreativeBrief) -> Direction | None:

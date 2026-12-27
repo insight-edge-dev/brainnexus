@@ -240,7 +240,6 @@ class CommandOverview:
             total = len(parts)
             if level != "channel":  # channels keep their fixed order
                 parts.sort(key=lambda x: (-(x["stuck"] + x["waiting"]), -x["made"], x["name"] or ""))
-            parts = parts[:PIECES]
         self.center._audit(p, "platform.universe.viewed", {"client": tenant_id, "level": level})
         return {"level": level, "days": days, "path": path, "parts": parts, "total": total, "truncated": truncated}
 

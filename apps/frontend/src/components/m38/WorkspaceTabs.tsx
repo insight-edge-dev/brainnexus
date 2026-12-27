@@ -32,6 +32,7 @@ import {
 } from "../../lib/multiclient-client";
 import { formatInt, formatUtc, humanize, shortId } from "../../lib/format";
 import { NOT_REPORTED, countText, reported } from "../../lib/reported";
+import { roleText, rolesText } from "../../lib/role-names";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -101,7 +102,7 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
                             </div>
                           </td>
                           <td className="small" data-testid="team-roles">
-                            {Array.isArray(m.roles) ? (m.roles.length ? m.roles.map(humanize).join(", ") : "none") : NOT_REPORTED}
+                            {Array.isArray(m.roles) ? (m.roles.length ? rolesText(m.roles.map(String)) : "none") : NOT_REPORTED}
                           </td>
                           <td className="small" data-testid="team-scope">
                             {m.access_mode === "selected" ? <span data-testid="team-chosen">{accessSummary(m)}</span> : m.brand_id === null ? "All brands" : m.brand_id === undefined ? NOT_REPORTED : m.brand_id}
@@ -249,7 +250,7 @@ function MemberForm({
     !editing && !SAFE_ACTOR.test(actor.trim()) ? "Actor id: 3–128 letters, digits or . _ : @ -" : null,
     !editing && !name.trim() ? "Display name: required" : null,
     roles.length === 0 ? "Roles: choose at least one" : null,
-    roles.includes("tenant_admin") && brand ? "A tenant_admin is tenant-wide: choose All brands" : null,
+    roles.includes("tenant_admin") && brand ? "An administrator is there for the whole client: choose All brands" : null,
     acc.error,
   ].filter((x): x is string => !!x);
   const extra = (member?.roles ?? []).filter((r) => !(TEAM_ROLES as readonly string[]).includes(r));
@@ -297,7 +298,7 @@ function MemberForm({
         <div className="chip-row">
           {TEAM_ROLES.map((r) => (
             <label key={r} className="check-row">
-              <input type="checkbox" data-testid={`team-role-${r}`} checked={roles.includes(r)} onChange={(e) => setRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r))} /> {humanize(r)}
+              <input type="checkbox" data-testid={`team-role-${r}`} checked={roles.includes(r)} onChange={(e) => setRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r))} /> {roleText(r)}
             </label>
           ))}
         </div>

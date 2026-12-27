@@ -4,7 +4,7 @@
 import type { ApiMode } from "../../lib/mode";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
-import { ScopeBar, useWorkspaceScope } from "../m37/common";
+import { ChooseClient, ScopeBar, useWorkspaceScope } from "../m37/common";
 import { InvitationsPanel } from "../m39/TeamOnboarding";
 import { EmptyState, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -39,7 +39,9 @@ function Connected({ mode }: { mode: ApiMode }) {
             <ScopeBar scope={scope} />
             <div className="card-body"><DevPrincipalSwitch mode={mode} /></div>
           </section>
-          {scope.tenantId ? (
+          {scope.choose ? (
+            <ChooseClient />
+          ) : scope.tenantId ? (
             <div className="stack mt-2" key={scope.tenantId}>
               <LaunchBoard mode={mode} scope={scope} withForm />
               {block ? null : (

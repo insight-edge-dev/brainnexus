@@ -105,7 +105,7 @@ test.describe("Team onboarding helpers", () => {
     expect(invitationErrors({ ...ok, ttl: "721" }).join()).toContain("1 to 720");
     expect(invitationErrors({ ...ok, ttl: "0" }).join()).toContain("Expiry");
     expect(invitationErrors({ ...ok, roles: [] }).join()).toContain("Roles");
-    expect(invitationErrors({ ...ok, roles: ["tenant_admin"], brand: "fx-brand-a" }).join()).toContain("tenant-wide");
+    expect(invitationErrors({ ...ok, roles: ["tenant_admin"], brand: "fx-brand-a" }).join()).toContain("for the whole client");
     expect(invitationErrors({ ...ok, email: "nope" }).join()).toContain("Email");
   });
 });
