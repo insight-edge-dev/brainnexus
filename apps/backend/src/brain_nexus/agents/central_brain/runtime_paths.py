@@ -140,3 +140,6 @@ if fm4_media_runtime_present():
     TYPED_ENDPOINTS.update(S6A_MEDIA_ENDPOINTS)
 __all__ += ["S6A_MEDIA_ENDPOINTS"]
 # end S6A
+
+# Mission 45: two calls to action compared by results (memory.experiments -> StepEngine)
+TYPED_ENDPOINTS[("A39", "C128", "W18")] = "GET /sandbox/v1/learning/experiments | POST .../{id}/promote (StepEngine)"

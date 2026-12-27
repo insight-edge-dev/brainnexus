@@ -19,8 +19,7 @@ import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { approvalDecision, configuredApprover } from "../../lib/policy";
 import { APPROVAL_QUEUE } from "../../mock/data";
 import { formatUtc, humanize, parseSubject, platformLabel, shortId } from "../../lib/format";
-import { NOT_REPORTED } from "../../lib/reported";
-import { roleText } from "../../lib/role-names";
+import { whoCan } from "../../lib/who-decides";
 import { decisionHref } from "../../lib/work-client";
 import { contentApi, contentHref, contentMediaUrl } from "../../lib/content-client";
 import { executionHref } from "../../lib/executions-client";
@@ -168,12 +167,19 @@ function newKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function blockReason(item: ApiApproval, canDecide: boolean): string | null {
+/** Why the server would refuse this person; it says so with the list and checks it again when they decide. */
+const WHY_NOT: Record<string, string> = {
+  ROLE: "Your account cannot decide about this",
+  OWN_WORK: "You made this or asked for it: another approver decides about it",
+  TAKEN_OVER: "A person has taken over this piece; it is decided after it was handed back",
+  SIGNED: "You have signed this version; another person is still needed",
+};
+
+function blockReason(item: ApiApproval): string | null {
   if (item.kind === "signal") return "HOLD — buy/sell signal content is not approvable";
   if (item.decision === "REVOKED") return `Withdrawn${item.revoked_reason ? `: ${item.revoked_reason.split(": ").slice(1).join(": ") || item.revoked_reason}` : ""}. A new version has its own request`;
   if (item.decision !== "PENDING") return `Already ${item.decision === "GO" ? (item.approver_kind === "HUMAN_PUBLICATION" ? "approved for publication" : "approved in the rehearsal") : "rejected"}`;
-  if (item.viewer_is_author === true) return "You submitted this item: an independent named approver must decide it (self-approval refused, R16-02)";
-  if (!canDecide) return "Your account cannot decide approvals: it needs the role Approver";
+  if (item.why_not !== null) return WHY_NOT[item.why_not ?? "ROLE"] ?? WHY_NOT.ROLE;
   if (!item.asset_hash) return "The content of this version is not stored, so nobody can decide about it";
   return null;
 }
@@ -219,21 +225,15 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
         </div>
         {about?.content_id ? <ItemPreview contentId={about.content_id} /> : null}
         <dl className="kv">
-          <dt>Approval ID</dt>
-          <dd className="mono">{item.approval_id}</dd>
-          <dt>Subject</dt>
-          <dd className="mono">{item.subject_ref}</dd>
-          <dt>Scope</dt>
+          <dt>Brand and property</dt>
           <dd>
             {item.brand_id ?? "—"} / {item.property_id ?? "—"}
           </dd>
           <dt>Requested</dt>
           <dd>{formatUtc(item.requested_at)}</dd>
-          <dt>Asset hash</dt>
-          <dd className="mono">{item.asset_hash ? shortId(item.asset_hash, 24) : "—"}</dd>
           {item.hold_reason && (
             <>
-              <dt>Hold reason</dt>
+              <dt>Why it is held</dt>
               <dd>{item.hold_reason.replace(/_/g, " ")}</dd>
             </>
           )}
@@ -241,7 +241,7 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
             <>
               <dt>Decided by</dt>
               <dd>
-                {item.approver_id} ({item.approver_kind ?? "unknown"})
+                {item.approver_id}{item.decision === "GO" ? (item.approver_kind === "HUMAN_PUBLICATION" ? ", for publication" : ", for the rehearsal") : ""}
               </dd>
             </>
           )}
@@ -252,6 +252,12 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
             </>
           )}
         </dl>
+        <details className="support small">
+          <summary>Details for support</summary>
+          <p style={{ overflowWrap: "anywhere" }}>
+            Request: <code>{item.approval_id}</code> · Subject: <code>{item.subject_ref}</code> · Fingerprint: <code>{item.asset_hash ? shortId(item.asset_hash, 24) : "none"}</code>
+          </p>
+        </details>
         <SignoffPanel key={`${item.approval_id}-${item.decision}-${item.content_version ?? ""}`} approvalId={item.approval_id} roles={roles} revision={revision} onChanged={onChanged} />
         {request ? (
           <div>
@@ -359,8 +365,7 @@ function ConnectedApprovals() {
   }
 
   const items = approvals.state.data.items;
-  const held = ["sandbox_approver", "financial_reviewer"].filter((r) => ctx.state.data?.roles.includes(r));
-  const canDecide = held.length > 0;
+  const deciding = approvals.state.data.deciding;
   const byApproval = new Map<string, ContentRequestOut>();
   for (const r of requests.state.data.items) if (r.approval?.approval_id) byApproval.set(r.approval.approval_id, r);
   const c = approvals.state.data.counts;
@@ -382,7 +387,7 @@ function ConnectedApprovals() {
         <Notice tone="info" icon="user">
           <span data-testid="approver-status">
             May you decide?{" "}
-            <strong>{canDecide ? `yes, you have the role ${held.map(roleText).join(" and ")}` : "no, your account does not have the role Approver"}</strong>. The person who made a piece cannot approve it.
+            <strong>{deciding.may_decide ? "Yes." : "No."}</strong> {deciding.may_decide ? "Nobody can approve a piece they made or asked for." : whoCan(deciding, "your team")}
           </span>
         </Notice>
         <ApproverMfaNotice />
@@ -393,18 +398,16 @@ function ConnectedApprovals() {
                   PENDING; it was shown as "Rejected" before. */}
               {result.decision === "PENDING" ? (
                 <span data-testid="decision-partial">
-                  Sign-off recorded{result.capacity ? ` (${result.capacity})` : ""}: the approval is <strong>still pending</strong> until the policy&apos;s other independent sign-off(s) arrive.{" "}
+                  Your signature is recorded. The approval is <strong>still pending</strong>: another person has to sign as well.{" "}
                 </span>
               ) : null}
-              Decision recorded: <strong>{result.decision === "GO" ? "Approved in the rehearsal" : result.decision === "PENDING" ? "Pending (partial)" : "Rejected"}</strong> by {result.approver_id} (
-              {result.approver_kind ?? `approver kind ${NOT_REPORTED}`}).{" "}
+              Decision recorded: <strong>{result.decision === "GO" ? "Approved in the rehearsal" : result.decision === "PENDING" ? "Waits for the other signature" : "Rejected"}</strong> by {result.approver_id}.{" "}
               {result.receipt ? (
                 <>
-                  Test receipt issued: <code>{String((result.receipt as Record<string, unknown>).receipt_id ?? "receipt")}</code> —
-                  no external call was made.
+                  A practice receipt was written. Nothing was sent anywhere.
                 </>
               ) : (
-                "No receipt issued."
+                "Nothing was sent anywhere."
               )}
             </Notice>
           </div>
@@ -434,7 +437,7 @@ function ConnectedApprovals() {
               </label>
             </div>
             {items.length === 0 && (tab === "all" || counts?.all === 0) ? (
-              <EmptyState icon="approvals" title="No approvals in this scope (empty state).">
+              <EmptyState icon="approvals" title="Nothing waits for a decision.">
                 {ctx.state.data.roles.includes("platform_admin") ? (
                   <>
                     Each brand has its own queue, and a brand&apos;s approvers decide there. <Link href="/content?status=awaiting_approval">See the content of every client that waits for approval</Link>.
@@ -462,7 +465,7 @@ function ConnectedApprovals() {
                   </thead>
                   <tbody>
                     {shown.map((item) => {
-                      const reason = blockReason(item, canDecide);
+                      const reason = blockReason(item);
                       const reasonId = `reason-${item.approval_id}`;
                       const req = byApproval.get(item.approval_id);
                       return (
@@ -574,7 +577,7 @@ function ConnectedApprovals() {
             Your decision is recorded with your name.
             {pending.decision === "approve"
               ? " Nothing is published by it."
-              : " Rejection closes the item; no receipt is issued."}
+              : " A rejected piece is closed; a new version gets its own request."}
             {pending.item.kind === "regulated" && " Regulated content still requires the named independent human review before any real use."}
           </Notice>
           <div className="field">

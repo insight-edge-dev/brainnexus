@@ -89,7 +89,7 @@ test.describe("M38 helpers", () => {
     expect(buildSpec("interval", "", [], 240, "06:00")).toEqual({ every_minutes: 240, anchor: "06:00" });
     expect(scheduleErrors("daily", "9:00", [], "UTC").join()).toMatch(/HH:MM/);
     expect(scheduleErrors("weekly", "09:00", [], "UTC").join()).toMatch(/Weekdays/);
-    expect(scheduleErrors("daily", "09:00", [], " ").join()).toMatch(/Timezone/);
+    expect(scheduleErrors("daily", "09:00", [], " ").join()).toMatch(/Time zone/);
   });
 
   test("run polling rule, refusal hints, roles and query strings", () => {

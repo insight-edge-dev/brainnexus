@@ -31,6 +31,15 @@ export function groupByCategory(catalog: Catalog): [string, NodeCatalogEntry[]][
 }
 
 /** Why `from -> to` cannot be connected, or null when the catalogue allows it. */
+/** The name of a step as the drawing shows it; numbered only where the workflow has several of a kind. */
+export function stepName(catalog: Catalog, d: Definition, id: string): string {
+  const n = d.nodes.find((x) => x.id === id);
+  if (!n) return "a step that is not there";
+  const label = spec(catalog, n.type)?.label ?? n.type;
+  const same = d.nodes.filter((x) => x.type === n.type);
+  return same.length > 1 ? `${label} (${same.indexOf(n) + 1})` : label;
+}
+
 export function connectError(catalog: Catalog, d: Definition, from: string, to: string): string | null {
   if (from === to) return "A node cannot connect to itself.";
   const a = d.nodes.find((n) => n.id === from);

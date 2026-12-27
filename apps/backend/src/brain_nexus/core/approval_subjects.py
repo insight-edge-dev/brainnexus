@@ -97,7 +97,7 @@ def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
     runs = _pieces(conn, tenant, ids)
     brain = {str(r["approval_id"]): r for r in conn.execute(text(
         "SELECT approval_id, execution_id, plan->>'workflow_id' AS wf, plan->>'workflow_name' AS name,"
-        " result->>'title' AS title, left(result->>'payload', 900) AS words FROM brain_executions"
+        " result->>'title' AS title, CASE WHEN length(result->>'payload') > 900 THEN left(result->>'payload', 900) || ' …' ELSE result->>'payload' END AS words FROM brain_executions"
         " WHERE tenant_id = :t AND approval_id::text = ANY(:a)"), {"t": tenant, "a": ids}).mappings()}
     for i in items:
         run, ex = runs.get(i["approval_id"]), brain.get(i["approval_id"])
@@ -119,6 +119,14 @@ def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
             i["display_title"] = redact(native_versions.title_of(n))[:200]
 
 
+def whole_text(conn: Any, tenant: str, approval_id: str) -> str | None:
+    """All the words of a draft that waits for a decision: nobody decides about a text of which only the beginning is shown."""
+    words = conn.execute(text("SELECT result->>'payload' FROM brain_executions WHERE tenant_id = :t AND approval_id::text = :a AND"
+                              " plan->>'workflow_id' = ANY(:w) ORDER BY created_at DESC LIMIT 1"),
+                         {"t": tenant, "a": approval_id, "w": sorted(CONTENT_WORKFLOWS)}).scalar()
+    return redact(words) if words else None
+
+
 def previews(center: Any, p: Any, tenant: str, brand: str | None, items: list[dict[str, Any]]) -> None:
     """The picture, format and state of the content items among ``items`` (one page of them, not the whole list)."""
     want = [i["about"]["content_id"] for i in items if i.get("about") and i["about"]["content_id"]]
@@ -135,4 +143,4 @@ def previews(center: Any, p: Any, tenant: str, brand: str | None, items: list[di
                 i["about"].update(thumbnail_sha256=None, media_status=None, status_label="Earlier version")
 
 
-__all__ = ["CONTENT_WORKFLOWS", "groups", "previews"]
+__all__ = ["CONTENT_WORKFLOWS", "groups", "previews", "whole_text"]

@@ -12,6 +12,7 @@ import { useCallback, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { authApi } from "../../lib/auth-client";
 import { ADMIN_REASON_TEXT, adminApi, adminIdpUrl, type AdminAccess, type AdminMembership } from "../../lib/admin-client";
+import { formatUtc, humanize } from "../../lib/format";
 import { forgetAll } from "../../lib/kept";
 import { roleText, rolesText } from "../../lib/role-names";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -25,7 +26,7 @@ function useConnected<T>(offline: boolean, loader: () => Promise<T>) {
 }
 
 function when(v: string | null | undefined): string {
-  return v ? new Date(v).toLocaleString() : "—";
+  return formatUtc(v);
 }
 
 export function AdminView({ mode }: { mode: ApiMode }) {
@@ -199,7 +200,7 @@ function MembershipsCard({ offline, access, can, reason }: { offline: boolean; a
       <div className="card-head">
         <h2>People and roles</h2>
       </div>
-      {!can && <Notice tone="warn">{reason}</Notice>}
+      {!can && <div className="card-body"><Notice tone="warn">{reason}</Notice></div>}
       {msg && (
         <Notice tone={msg.tone}>
           <span data-testid="admin-result">{msg.text}</span>
@@ -268,14 +269,14 @@ function MembershipRow({ m, self, assignable, busy, act }: { m: AdminMembership;
         <StatusBadge value={m.account_status} />
         {m.active && (
           <span className="row">
-            <select aria-label={`Account status of ${m.actor_id}`} data-testid="admin-status-select" value={status} disabled={self || busy || m.account_status === "disabled"} onChange={(e) => setStatus(e.target.value)}>
+            <select className="select" aria-label={`Account status of ${m.actor_id}`} data-testid="admin-status-select" value={status} disabled={self || busy || m.account_status === "disabled"} onChange={(e) => setStatus(e.target.value)}>
               {["active", "suspended", "disabled"].map((s) => (
                 <option key={s} value={s}>
-                  {s}
+                  {humanize(s)}
                 </option>
               ))}
             </select>
-            <input aria-label="Reason" placeholder="Reason" data-testid="admin-status-reason" value={why} disabled={self || busy} onChange={(e) => setWhy(e.target.value)} maxLength={256} />
+            <input className="input" aria-label="Reason" placeholder="Reason" data-testid="admin-status-reason" value={why} disabled={self || busy} onChange={(e) => setWhy(e.target.value)} maxLength={256} />
             <button
               type="button"
               className="btn btn-sm"
@@ -326,7 +327,7 @@ function GrantForm({ can, assignable, busy, act }: { can: boolean; assignable: s
   const client = roles.includes("client_viewer");
   return (
     <form
-      className="stack"
+      className="card-body stack"
       data-testid="admin-grant-form"
       onSubmit={(e) => {
         e.preventDefault();
@@ -338,14 +339,17 @@ function GrantForm({ can, assignable, busy, act }: { can: boolean; assignable: s
     >
       <h3>Give a person access</h3>
       <p className="small muted" data-testid="admin-grant-hint">For somebody the sign-in service knows already. Everybody else is invited under Brand &amp; account, Team. For chosen brands, single pages or an end date use <Link href="/workspace?tab=team">the team list</Link>: there each person has the button “Access”.</p>
-      <label>
-        Identifier from the sign-in service <input data-testid="admin-grant-subject" value={subject} disabled={off} onChange={(e) => setSubject(e.target.value)} maxLength={255} />
+      <label className="field">
+        <span className="field-label">Identifier from the sign-in service</span>
+        <input className="input" data-testid="admin-grant-subject" value={subject} disabled={off} onChange={(e) => setSubject(e.target.value)} maxLength={255} />
       </label>
-      <label>
-        Name in the records (letters and numbers) <input data-testid="admin-grant-actor" value={actor} disabled={off} onChange={(e) => setActor(e.target.value)} maxLength={128} />
+      <label className="field">
+        <span className="field-label">Name in the records (letters and numbers)</span>
+        <input className="input" data-testid="admin-grant-actor" value={actor} disabled={off} onChange={(e) => setActor(e.target.value)} maxLength={128} />
       </label>
-      <label>
-        Only this brand (empty: every brand) <input data-testid="admin-grant-brand" value={brand} disabled={off} onChange={(e) => setBrand(e.target.value)} maxLength={128} />
+      <label className="field">
+        <span className="field-label">Only this brand (empty: every brand)</span>
+        <input className="input" data-testid="admin-grant-brand" value={brand} disabled={off} onChange={(e) => setBrand(e.target.value)} maxLength={128} />
       </label>
       <RolePicker roles={assignable} value={roles} onChange={setRoles} disabled={off} testId="admin-grant-roles" />
       <button type="submit" className="btn btn-primary" data-testid="admin-grant-submit" disabled={off || !subject.trim() || !actorOk || roles.length === 0}>
@@ -373,7 +377,7 @@ function SessionsCard({ offline, can, reason }: { offline: boolean; can: boolean
       <div className="card-head">
         <h2>Who is signed in now</h2>
       </div>
-      {!can && <Notice tone="warn">{reason}</Notice>}
+      {!can && <div className="card-body"><Notice tone="warn">{reason}</Notice></div>}
       {msg && (
         <Notice tone={msg.tone}>
           <span data-testid="admin-session-result">{msg.text}</span>
@@ -429,8 +433,8 @@ function DenialsCard({ offline, can, reason }: { offline: boolean; can: boolean;
       <div className="card-head">
         <h2>Refused sign-ins</h2>
       </div>
-      <p className="muted">From the protected record of your organization: when and why. Who it was stays hidden behind a code.</p>
-      {!can && <Notice tone="warn">{reason}</Notice>}
+      <p className="card-body muted" style={{ margin: 0 }}>From the protected record of your organization: when and why. Who it was stays hidden behind a code.</p>
+      {!can && <div className="card-body"><Notice tone="warn">{reason}</Notice></div>}
       {can && list.state.status === "ok" && items.length === 0 && <EmptyState title="No sign-in was refused" />}
       {can && items.length > 0 && (
         <div className="table-wrap">

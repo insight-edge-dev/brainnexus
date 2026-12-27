@@ -30,6 +30,7 @@ export function AssignPerson({ kind, refId, tenant, mayGive = true, onChange }: 
     onChange?.();
     return msg;
   };
+  if (who.state.error?.status === 403) return <p className="small muted" style={{ margin: 0 }} data-testid="assign-not-you">Only a person of the team gives this to somebody. This sign-in cannot do it.</p>;
   return (
     <div className="stack" data-testid="assign" data-kind={kind} style={{ gap: "0.5rem" }}>
       <SectionGate state={who.state} retry={who.retry} what="Who has this" testId="assign-state" rows={1}>

@@ -3,6 +3,7 @@
 # The commit message of the pushed "lane/..." branch names what to run:
 #   TESTS: test_a.py test_b.py      (files below apps/backend/src/brain_nexus/tests)
 #   E2E: spec-a.spec.ts             (files below apps/frontend/e2e; also runs contracts, types, lint and the build)
+# A branch "lane/<name>-images-..." (lane_ci.sh <name>-images) builds both images instead and tries the sign-in of a server with them.
 # Actions and images are pinned to the same digests as in ci.yml.
 name: lane
 
@@ -114,3 +115,20 @@ jobs:
         working-directory: apps/frontend
         env: { SPECS: "${{ needs.plan.outputs.e2e }}" }
         run: npx playwright install --with-deps chromium && BN_NEXT_DIST_DIR=.next-test npx playwright test $SPECS
+
+  images:
+    if: contains(github.ref_name, '-images-')
+    name: lane images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Build from the repository root (allowlist build context; nothing is pushed)
+        run: |
+          docker build -q -f apps/backend/Dockerfile -t brain-nexus-backend:lane .
+          docker build -q -f apps/frontend/Dockerfile -t brain-nexus-frontend:lane .
+      - name: The development sign-in is impossible in both images
+        run: bash tools/ci/image_auth_check.sh brain-nexus-frontend:lane brain-nexus-backend:lane
+      - name: Sign-in of a server with a real Keycloak (disposable, throwaway secrets)
+        if: ${{ !cancelled() }}
+        run: bash tools/ci/idp_up_check.sh brain-nexus-backend:lane brain-nexus-frontend:lane

@@ -190,7 +190,7 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
     if not has_picture(brief, media, t.unit):
         spec.image = None
     asks = last and t.shot.head.rstrip(".") == D.short_line(brief.messaging.cta).rstrip(".")
-    if direction is not None and t.shot.kind in DRAWN and _only_drawn(brief, media, card=asks):
+    if direction is not None and t.shot.kind in DRAWN and _only_drawn(brief, media):
         from brain_nexus.media.creative import objects as OB
         from brain_nexus.media.creative import stills as ST
 
@@ -207,10 +207,10 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
 DRAWN = ("type", "myth", "fact", "item", "list", "diagram")  # pages that carry the scene's object where no photograph does
 
 
-def _only_drawn(brief: StructuredCreativeBrief, media: PM.ProviderMedia, *, card: bool = False) -> bool:
-    """A piece without any photograph, clip or presenter: its pages show drawn objects. Next to a photograph a drawing
-    would be a second style in one piece. ``card``: the last card, which stands for itself, also after a presenter."""
-    return not media.clips and (card or not media.of("presenter")) and not any(has_picture(brief, media, u) for u in brief.units)
+def _only_drawn(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> bool:
+    """A piece whose places are all drawn: its pages show drawn objects. Next to a photographed place a drawing would be
+    a second style in one piece; a presenter's own pages (``D.FACE``) never carry one."""
+    return not media.clips and not any(has_picture(brief, media, u) for u in brief.units)
 
 
 def _environment(brief: StructuredCreativeBrief, direction: Any, index: int, calm: bool = False, sense: str = "") -> Any:

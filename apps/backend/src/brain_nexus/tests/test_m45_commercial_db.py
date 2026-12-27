@@ -57,19 +57,22 @@ def refused(code: str, fn, *a, **k) -> ClientError:
 
 @pytest.fixture(scope="module")
 def world(db, settings, admin_engine):
-    """Two clients, one plan with terms and an example price, the first of the throwaway database."""
+    """Two clients, one plan with terms and an example price, the first of the throwaway database. Two test files use it:
+    the second one finds the plans and clients of the first and enters terms and price anew."""
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         c.execute(text("DELETE FROM credit_price_versions"))
-        c.execute(text("DELETE FROM price_decisions WHERE kind='CREDIT_PRICE'"))
+        c.execute(text("DELETE FROM plan_terms WHERE plan_id LIKE 'm45c-%'"))
+        c.execute(text("DELETE FROM price_decisions WHERE kind='CREDIT_PRICE' OR (kind='PLAN_TERMS' AND ref LIKE 'm45c-%')"))
+        there = c.execute(text("SELECT count(*) FROM subscription_plans WHERE plan_id IN ('m45c-basic', 'm45c-big')")).scalar_one() == 2
     tok = "t" * 43
     with inprocess.build_client(settings, db, {tok: {"actor_id": BOSS.actor_id, "roles": ["platform_admin"], "tenant_id": OP, "human": True}}) as c:
         h = lambda: {"Authorization": f"Bearer {tok}", "Idempotency-Key": str(uuid.uuid4())}  # noqa: E731
-        for pid, brands in (("m45c-basic", 2), ("m45c-big", 6)):
+        for pid, brands in () if there else (("m45c-basic", 2), ("m45c-big", 6)):
             r = c.put("/sandbox/v1/platform/plans", headers=h(), json={"plan_id": pid, "name": f"{pid} (example)", "limits": {
                 "max_brands": brands, "max_accounts": 5, "max_automations": 5}, "expected_version": None})
             assert r.status_code == 200, r.text
-        for t in (A, B):
+        for t in () if there else (A, B):
             r = c.post("/sandbox/v1/platform/clients", headers=h(), json={
                 "tenant_id": t, "display_name": f"{t} (synthetic)", "plan_id": "m45c-basic", "brands": [{"brand_id": f"{t}-one", "name": "One"}]})
             assert r.status_code == 201, r.text
