@@ -211,27 +211,40 @@ def _by_rate(cards: list[dict[str, Any]], o: dict[str, Any]) -> tuple[str, str, 
     return ("+".join(refs)[:300], currency, half_up(total * MICRO), example) if refs and currency else None
 
 
-def lock_prices(conn: Connection, o: dict[str, Any]) -> None:
-    """Keep what counted at the moment of the order. Rates belong to the operator; the lock belongs to the client's order."""
-    have = set(conn.execute(text("SELECT kind FROM usage_price_locks WHERE tenant_id=:t AND request_id=:r"),
-                            {"t": o["tenant_id"], "r": o["request_id"]}).scalars())
-    klass, _ = cost(o, staging_of(conn, o["tenant_id"], [o["idempotency_key"]]).get(o["idempotency_key"]))
-    by_rate = klass in ("estimated", "unknown") and "RATE" not in have
-    if klass in ("simulated", "not_charged") or ("FX" in have and not by_rate):
+def lock_prices(conn: Connection, *found: dict[str, Any]) -> None:
+    """Keep what counted at the moment of each order (all of one client). Rates belong to the operator; the lock belongs to the
+    client's order. Asked once for all of them: a report over many orders must not ask the same for every single one."""
+    if not found:
+        return
+    tenant = found[0]["tenant_id"]
+    have: dict[str, set[str]] = {}
+    for rid, kind in conn.execute(text("SELECT request_id, kind FROM usage_price_locks WHERE tenant_id=:t AND request_id = ANY(:r)"),
+                                  {"t": tenant, "r": [o["request_id"] for o in found]}):
+        have.setdefault(str(rid), set()).add(kind)
+    staging = staging_of(conn, tenant, [o["idempotency_key"] for o in found])
+    todo = []
+    for o in found:
+        klass, kinds = cost(o, staging.get(o["idempotency_key"]))[0], have.get(str(o["request_id"]), set())
+        by_rate = klass in ("estimated", "unknown") and "RATE" not in kinds
+        if klass not in ("simulated", "not_charged") and ("FX" not in kinds or by_rate):
+            todo.append((o, by_rate, "FX" not in kinds))
+    if not todo:
         return
     with as_operator(conn):
-        cards = evidence(conn, "usage_rate_cards", o["provider_id"]) if by_rate else []
-        fx = um.select_fx(evidence(conn, "usage_fx_records"), GATEWAY_CURRENCY, format_utc(began(o)))
-    found = _by_rate(cards, o)
-    rows = []
-    if fx is not None and "FX" not in have:
-        rows.append({"k": "FX", "ref": fx["fx_id"], "c": GATEWAY_CURRENCY, "rate": str(fx["rate"]), "a": None, "e": bool(fx["synthetic"])})
-    if found is not None:
-        rows.append({"k": "RATE", "ref": found[0], "c": found[1], "rate": None, "a": found[2], "e": found[3]})
-    for x in rows:
-        conn.execute(text("INSERT INTO usage_price_locks (tenant_id, request_id, kind, ref, currency, rate, amount_micro, example)"
-                          " VALUES (:t, :r, :k, :ref, :c, CAST(:rate AS numeric), :a, :e) ON CONFLICT DO NOTHING"),
-                     {"t": o["tenant_id"], "r": o["request_id"], **x})
+        cards = {p: evidence(conn, "usage_rate_cards", p) for p in {o["provider_id"] for o, by_rate, _ in todo if by_rate}}
+        rates = evidence(conn, "usage_fx_records")
+    for o, by_rate, need_fx in todo:
+        fx = um.select_fx(rates, GATEWAY_CURRENCY, format_utc(began(o))) if need_fx else None
+        by = _by_rate(cards[o["provider_id"]], o) if by_rate else None
+        rows = []
+        if fx is not None:
+            rows.append({"k": "FX", "ref": fx["fx_id"], "c": GATEWAY_CURRENCY, "rate": str(fx["rate"]), "a": None, "e": bool(fx["synthetic"])})
+        if by is not None:
+            rows.append({"k": "RATE", "ref": by[0], "c": by[1], "rate": None, "a": by[2], "e": by[3]})
+        for x in rows:
+            conn.execute(text("INSERT INTO usage_price_locks (tenant_id, request_id, kind, ref, currency, rate, amount_micro, example)"
+                              " VALUES (:t, :r, :k, :ref, :c, CAST(:rate AS numeric), :a, :e) ON CONFLICT DO NOTHING"),
+                         {"t": tenant, "r": o["request_id"], **x})
 
 
 def evidence(conn: Connection, table: str, provider: str | None = None) -> list[dict[str, Any]]:
