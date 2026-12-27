@@ -33,6 +33,7 @@ B, B_T2 = "brand-m39wa", "brand-b1"
 P_STD = "prop-m39wa-std"
 CH = "120363000000000001@newsletter"
 ADMIN, PUB, BOT, ED, CLIENT, ADMIN_BOT, T2ADMIN, PUBADMIN, PUB2 = (secrets.token_urlsafe(32) for _ in range(9))
+PLATFORM = secrets.token_urlsafe(32)
 TABLE = {
     **TOKEN_TABLE,
     ADMIN: {"actor_id": "actor-wa-admin", "roles": ["tenant_admin"], "tenant_id": T1, "brand_id": B, "human": True},
@@ -46,10 +47,12 @@ TABLE = {
               "human": True},
     PUBADMIN: {"actor_id": "actor-wa-tenant-admin", "roles": ["tenant_admin"], "tenant_id": T1, "brand_id": None,
                "human": True},
+    PLATFORM: {"actor_id": "actor-wa-platform", "roles": ["platform_admin"], "tenant_id": "platform-operator", "brand_id": None, "human": True},
     PUB2: {"actor_id": "actor-wa-publisher-2", "roles": ["publisher"], "tenant_id": T1, "brand_id": B, "human": True},
 }
 H, H_PUB, H_BOT, H_ED, H_CL, H_ABOT, H_T2, H_TADMIN, H_PUB2 = ({"Authorization": f"Bearer {t}"} for t in
                                                       (ADMIN, PUB, BOT, ED, CLIENT, ADMIN_BOT, T2ADMIN, PUBADMIN, PUB2))
+H_PLATFORM = {"Authorization": f"Bearer {PLATFORM}"}
 W = "/sandbox/v1/whatsapp"
 
 
@@ -138,9 +141,13 @@ def _ledger(c, aid):
 # ---- defaults / manual work order -----------------------------------------------------------------------------
 def test_readiness_and_capability_declaration(env):
     c = env["client"]
-    r = c.get(f"{W}/readiness", headers=H_PUB).json()
+    r = c.get(f"{W}/readiness", headers=H_PLATFORM).json()
     assert r["transport"] == "mock" and r["default_path"] == "MANUAL_ADMIN_WORK_ORDER"
     assert r["experimental_allowed"] is True and r["live_publishing_enabled"] is False
+    # the team of a client learns whether it can be used, and nothing about the installation (Mission 45)
+    assert c.get(f"{W}/readiness", headers=H_PUB).json() == {
+        "status": "EXPERIMENTAL_DISABLED_BY_DEFAULT", "experimental_allowed": True, "default_path": "MANUAL_ADMIN_WORK_ORDER",
+        "live_publishing_enabled": False}
     caps = c.get("/sandbox/v1/publishing/capabilities", headers=H_PUB).json()["items"]
     wa = next(x for x in caps if x["platform"] == "whatsapp")
     assert wa["formats"] == ["channel_update"] and wa["synthetic"] is True and wa["native_scheduling"] is False

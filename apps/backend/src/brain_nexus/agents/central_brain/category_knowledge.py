@@ -324,7 +324,7 @@ def why_this_topic(db: Any, p: Any, tenant_id: str, brand_id: str, execution_id:
     eid = uuid_or_422(execution_id, "execution_id")
     with db.scoped(tenant_id, brand_id) as conn:
         ex = conn.execute(text("SELECT execution_id, status, spec_workflow_id, normalized, steps, created_at,"
-                               " result->'state'->>'selected_topic' AS selected_topic,"
+                               " result->'state'->>'selected_topic' AS selected_topic, objective->>'topic' AS asked_topic,"
                                " result->'state'->'topic_choice'->>'reason' AS choice_reason,"
                                " (SELECT s->'evidence'->'topic_choice' FROM jsonb_array_elements(CASE WHEN"
                                " jsonb_typeof(result->'stages') = 'array' THEN result->'stages' ELSE '[]' END) s"
@@ -344,7 +344,8 @@ def why_this_topic(db: Any, p: Any, tenant_id: str, brand_id: str, execution_id:
             " ORDER BY created_at, step_id, level, item_ref"), {"e": eid, "t": tenant_id, "b": brand_id}).mappings()]
     normalized = ex["normalized"] or {}
     topic = ((normalized.get("intent") or {}).get("topic")) if isinstance(normalized, dict) else None
-    topic = topic or ex["selected_topic"]  # Mission 43: a production run whose topic stored knowledge chose
+    # Mission 43: a production run whose topic stored knowledge chose; Mission 45: one that was asked for by name
+    topic = topic or ex["selected_topic"] or ex["asked_topic"]
     brief = next((s.get("output") for s in (ex["steps"] or []) if s.get("capability_id") == "C018"
                   and isinstance(s.get("output"), dict)), None)
     selected = None

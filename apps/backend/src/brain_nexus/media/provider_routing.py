@@ -27,11 +27,13 @@ class Engine:
 
 ENGINES: tuple[Engine, ...] = (
     Engine("openai_image", "artwork", "openai", None, label="OpenAI picture"),
+    Engine("elevenlabs_image", "artwork", "elevenlabs", None, label="ElevenLabs picture"),
     Engine("elevenlabs", "narration", "elevenlabs", None, ("en", "hi"), label="ElevenLabs voice"),
     Engine("heygen", "narration", "heygen", None, ("en", "hi"), label="HeyGen voice"),
     Engine("avatar_6", "presenter", "heygen", "presenter_premium", ("en", "hi"), label="Avatar 6"),
     Engine("avatar_3", "presenter", "heygen", "presenter_economy", ("en", "hi"), label="Avatar 3"),
     Engine("video_1", "b_roll", "heygen", "generated_clip", seconds=(5, 15), label="HeyGen Video 1"),
+    Engine("elevenlabs_clip", "b_roll", "elevenlabs", "generated_clip", seconds=(5, 15), label="ElevenLabs clip"),
     Engine("picture", "b_roll", "local", None, label="animated picture"),
     Engine("hyperframes", "motion", "heygen", "motion_graphics", seconds=(3, 120), label="HyperFrames"),
     Engine("own", "motion", "local", None, label="our own motion engine"),
@@ -65,7 +67,7 @@ class Choice:
 def _wanted(ask: Ask, sel: Any) -> tuple[list[str], bool, str]:
     """(engines in order, is it a named choice, why)."""
     if ask.role == "artwork":
-        return ["openai_image"], True, "pictures come from the selected picture provider"
+        return [sel.pictures], True, "pictures come from the selected picture provider"
     if ask.role == "narration":
         return [sel.narration], True, f"the selected narrator is {sel.narration}"
     if ask.role == "presenter":

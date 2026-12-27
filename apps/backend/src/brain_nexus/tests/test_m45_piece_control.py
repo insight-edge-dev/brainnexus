@@ -578,12 +578,13 @@ def test_a_draft_without_a_page_of_its_own_shows_all_its_words(c, admin_engine):
     assert card["text"] == words and card["content_id"] is None and card["evidence"][0]["state"] == "warn"
     assert card["recommendation"]["option"] == "look"  # nobody is told that a text nobody checked is in order
     assert c.get(f"{D}/{aid}", headers=H("other")).status_code == 404
-    assert ok(c.get(f"{D}/{item(c, make(c, 409, 'A piece with its own page'))['approval_id']}", headers=H("approver")))["text"] is None
+    assert ok(c.get(f"{D}/{item(c, make(c, 412, 'A piece with its own page'))['approval_id']}", headers=H("approver")))["text"] is None
 
 
 def test_the_runs_of_a_client_can_be_read_by_the_page(c):
     """A page refuses an answer with a time in another form: one stage of one production run hid every run of the client."""
-    from brain_nexus.tests.test_m41_content_api import _wire
+    from brain_nexus.tests.test_m45_work_map import UNREAD
+    from brain_nexus.tests.wire_rules import wire_errors
 
     from brain_nexus.sandbox.models import _canonical_echo_ts
 
@@ -592,11 +593,14 @@ def test_the_runs_of_a_client_can_be_read_by_the_page(c):
     ok(edit(c, cid))  # the new version is written by the hand of a person, in another place of the code
     run = item(c, cid)["production_run_id"]
     listed = ok(c.get("/sandbox/v1/brain/executions?limit=50", headers=H("author")))
-    _wire(listed)
+    assert [e for e in wire_errors(listed) if not UNREAD.search(e.split(":")[0])] == []  # what the page checks, and no more
     mine = next(i for i in listed["items"] if i["execution_id"] == run)
-    assert mine["result"] is None and mine["steps"] == [] and mine["status"]
+    assert mine["result"] is None and mine["steps"] == [] and mine["status"] and mine["objective"]["topic"]
+    # the list leads to the piece by the run: a later version opens the piece it belongs to, for its own client only
+    assert f"pr-{run}" != cid and item(c, f"pr-{run}")["content_id"] == cid and item(c, f"pr-{run}", "approver")["content_id"] == cid
+    assert c.get(f"{I}/pr-{run}", headers=H("other")).status_code == 404 == c.get(f"{I}/pr-{uuid.uuid4()}", headers=H("author")).status_code
     whole = ok(c.get(f"/sandbox/v1/brain/executions/{run}", headers=H("author")))
-    _wire(whole)
+    assert [e for e in wire_errors(whole) if not UNREAD.search(e.split(":")[0])] == []
     assert whole["result"]["stages"] and any(s["started_at"] for s in whole["result"]["stages"])
     # what older records hold
     old = {"started_at": "2026-12-25T01:24:33.123456+05:30", "note": "2026-12-25T01:24:33+00:00", "ends_at": None}

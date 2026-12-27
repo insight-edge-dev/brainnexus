@@ -1,6 +1,6 @@
 """Sandbox implementations for W23 "Security isolation and credentials lifecycle".
 
-Trigger: tenant onboarding, connector credential rotation, access change or suspected leak. Five steps
+Trigger: a new tenant, a connector credential that is replaced, changed access, or signs of a leak. Five steps
 in the spec's order (A46 owns steps 1 and 5; the same handler serves both, selected by ``stage``):
 
 | Step | Role | Capability | Output (spec wording) |
@@ -73,14 +73,14 @@ NOTIFY_ROLES = ("security_owner", "brand_admin")  # authorized humans, resolved 
 RLS_TABLES = ("brain_executions", "approvals", "memory_items", "audit_log", "brands")
 HIGH_SURFACES = frozenset({"prompt", "log", "export", "browser_storage", "incident_message", "other_brand",
                            "outside_connector"})
-W23_GATES = ("No plaintext tokens in prompts, logs, exports or browser storage; independent approval for privilege "
-             "expansion.",
-             "No token copied to other brands or used outside connector.",
-             "Any leakage blocks production.",
-             "No credentials in incident messages; affected action paused.",
-             "Do not remove security controls to restore availability.")
-W23_EXCEPTIONS = "Unauthorized attempt -> deny/log; expired token -> pause connector; suspected breach -> contain " \
-                 "and escalate."
+W23_GATES = ("Tokens never appear in prompts, logs, exports or the browser; someone independent approves more "
+             "rights.",
+             "A token stays with its brand and its connector.",
+             "Any leak stops production.",
+             "Incident messages hold no credentials; the affected action is paused.",
+             "Security controls stay on, even when that delays recovery.")
+W23_EXCEPTIONS = ("Unauthorized try: deny and log. Token expired: pause the connector. Suspected break-in: "
+                  "contain it and escalate.")
 _REF = re.compile(VAULT_REF)
 _PARTS = re.compile(r"^vault://sandbox/([^/]+)/([^/]+)/([^/]+)/([^/]+)$")
 

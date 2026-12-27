@@ -53,7 +53,7 @@ services:
       options: { max-size: "20m", max-file: "5" }
     deploy:
       resources:
-        # A7: "2 CPU render workers, each max 4-6 threads; one transcription job" on 16 vCPU / 64 GB. Scale with
+        # A7: two render workers with 4-6 threads each and one transcription at a time, on 16 vCPU / 64 GB. Scale with
         # a second replica (second service, own health port) only after the load test (R07-06); limits per replica.
         limits: { cpus: "${BN_WORKER_MEDIA_CPUS:-6.0}", memory: "${BN_WORKER_MEDIA_MEMORY:-16g}", pids: 512 }
 

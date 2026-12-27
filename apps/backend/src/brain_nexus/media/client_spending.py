@@ -286,7 +286,38 @@ class ClientSpending:
             provider_id="heygen", operation=Operation.SPEECH, input_texts=("x" * characters,), max_output_units=characters,
             options={"media_purpose": "narration"}))
 
-    def highest(self, gw: Any, format_key: str, narrator: str = "elevenlabs") -> tuple[dict[str, int], list[str]]:
+    @staticmethod
+    def _drawn(gw: Any, engine: str, seconds: int = 0) -> int | None:
+        """The most one picture or one scene of the second engine costs; ``None`` while nobody confirmed that price."""
+        from brain_nexus.connectors.adapters.elevenlabs_flows import PICTURE_ASPECT
+        from brain_nexus.connectors.provider_gateway import estimate_request
+        from brain_nexus.media import clip_tasks as ct
+        from brain_nexus.media import provider_tasks as pt
+        from brain_nexus.media.generation import QUALITY
+
+        about = {"tenant_id": "t", "brand_id": "b", "correlation_id": "client-spending", "run_id": None, "provider_id": "elevenlabs"}
+        if engine == "elevenlabs_clip":
+            n = ct.ClipNeed(need_id="roll:maximum", role="b_roll", text="maximum", seconds=max(5, seconds - 1))
+            tasks = [ct.prepare_clip(n, increment=1, **about)[0]]
+        else:
+            tasks = [pt.prepare_image(pt.ImageTask(task_id="maximum", brief="x", width=w, height=h, quality=QUALITY), **about)  # type: ignore[arg-type]
+                     for w, h in (map(int, s.split("x")) for s in PICTURE_ASPECT)]
+        each = [estimate_request(gw, t.request) if t.request is not None else None for t in tasks]
+        return None if None in each else max(each)  # type: ignore[type-var]
+
+    def _makers(self, p: Principal, body: Any) -> dict[str, str]:
+        """Who makes the pictures and the moving scenes of this piece (engine of ``orders_of`` -> chosen second engine)."""
+        from brain_nexus.media import provider_pipeline as pp
+
+        s = body.studio
+        sel, _why = pp.resolve_safe(body.brand_id, body.automation_id, tenant_id=p.scope.tenant_id, db=self.db, language=body.language or "en",
+                                    content_type=body.pipeline, account_id=s.account_id if s else None,
+                                    steps=pp.PipelineOverride.model_validate(s.preferences) if s and s.preferences else None)
+        return {**({"openai_image": sel.pictures} if sel.pictures != "openai_image" else {}),
+                **({"video_1": sel.broll} if sel.broll == "elevenlabs_clip" else {})}
+
+    def highest(self, gw: Any, format_key: str, narrator: str = "elevenlabs", makers: Mapping[str, str] | None = None
+                ) -> tuple[dict[str, int], list[str]]:
         """``({provider: most microcredits}, problems)`` of one piece, from its fixed maximum and the confirmed prices only."""
         from brain_nexus.media.benchmark.costs import orders_of
         from brain_nexus.media.piece_limits import MOST
@@ -301,6 +332,11 @@ class ClientSpending:
             planned = int(o["total"])
             if o["engine"] == "elevenlabs" and narrator == "heygen":
                 prov, total = "heygen", self._spoken(gw, MOST[format_key].speech_characters)
+                planned = total or 0
+            if (second := (makers or {}).get(o["engine"])) is not None:
+                m = MOST[format_key]  # its own seconds: the billing step in ``units`` is HeyGen's
+                one = self._drawn(gw, second, m.scene_seconds // m.scenes if m.scenes else 0)
+                prov, total = "elevenlabs", None if one is None else one * o["requests"]
                 planned = total or 0
             if total is None and f"CLIENT_PRICES_NOT_CONFIRMED:{prov}" not in missing:
                 missing.append(f"CLIENT_PRICES_NOT_CONFIRMED:{prov}")
@@ -355,6 +391,20 @@ class ClientSpending:
         return out + [{"code": c, "provider_id": prov, "detail": why, "who": cs.OWNER}
                       for c, prov, why in pa.problems(facts, list(dict.fromkeys(needs)), voice_ids=voices)], narrator
 
+    @staticmethod
+    def _visual_account(gw: Any, format_key: str, makers: Mapping[str, str], known: set[tuple[str, str | None]]) -> list[dict[str, Any]]:
+        """Pictures or scenes of the second engine: the account of ElevenLabs has to allow them."""
+        from brain_nexus.media import provider_accounts as pa
+        from brain_nexus.media.piece_limits import MOST
+
+        most = MOST[format_key]
+        if not (("openai_image" in makers and most.pictures) or ("video_1" in makers and most.scenes)):
+            return []
+        facts = (getattr(gw, "account_facts", None) or pa.load)()
+        small = pa.too_small_for_pictures(facts)
+        return [{"code": c, "provider_id": prov, "detail": why, "who": cs.OWNER}
+                for c, prov, why in [*pa.problems(facts, ["elevenlabs"]), *([small] if small else [])] if (c, prov) not in known]
+
     def _heygen_voice(self, p: Principal, brand: str, language: str) -> list[dict[str, Any]]:
         """A HeyGen voice speaks only where a recorded consent names it for this brand."""
         from brain_nexus.media.clip_tasks import heygen_speech
@@ -387,7 +437,8 @@ class ClientSpending:
         fmt = self._format(body)
         gw = self.gateway()
         people, narrator = self._people(gw, who, body, fmt)
-        planned, codes = self.highest(gw, fmt, narrator)
+        makers = self._makers(who, body)
+        planned, codes = self.highest(gw, fmt, narrator, makers)
         if (no := cs.closed(None, self.settings)) is not None:
             codes.insert(0, no)
         if automation is None and (not who.human or HO.delegation(who) is None):
@@ -409,7 +460,7 @@ class ClientSpending:
         if any(c.startswith("CLIENT_PRICES_NOT_CONFIRMED") for c in codes):
             codes = [c for c in codes if not c.startswith("CLIENT_PRICES_CHANGED")]
         out = [cs.problem(c) for c in dict.fromkeys(codes)]
-        out += people
+        out += people + self._visual_account(gw, fmt, makers, {(x["code"], x["provider_id"]) for x in people})
         whole = sum(planned.values())
         return {"possible": not out, "missing": out, "format": fmt, "max_microcredits": whole, "max_usd": usd(whole),
                 "by_provider": [{"provider_id": k, "max_microcredits": v, "max_usd": usd(v)} for k, v in sorted(planned.items())],
@@ -435,7 +486,7 @@ class ClientSpending:
         body = body.model_copy(update={"ai_mode": "real", "ai_scope": "script", "max_microcredits": max_microcredits})
         if self._known(t, idem):  # a repeat: its money is already set aside, an offer would count it twice
             gw, fmt = self.gateway(), self._format(body)
-            planned, config = self.highest(gw, fmt, self._people(gw, who, body, fmt)[1])[0], gw.provider_config_sha256
+            planned, config = self.highest(gw, fmt, self._people(gw, who, body, fmt)[1], self._makers(who, body))[0], gw.provider_config_sha256
         else:
             offer, planned, config = self._offer(who, t, b, body)
             if offer["missing"]:

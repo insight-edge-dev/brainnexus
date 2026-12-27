@@ -28,6 +28,7 @@ TEXT = {
     "ONLY_REGULATED": "The text has no link: the only fitting page is a regulated one. A person decides about it and edits the text.",
     "OTHER_PROPERTY": "The text has no link: no registered page belongs to this property. Add one to the destinations of the property; another"
                       " person approves it.",
+    "OTHER_PLACE": "The text has no link: the registered pages were approved for other platforms or languages only.",
     "NOT_FITTING": f"The text has no link: no registered page fits this topic. Record one for it under {WHERE}, or one without a purpose.",
     "SWITCHED_OFF": f"The text has no link: this brand's link rule for the platform does not allow links. It is changed under Policy & Rights, Platform link rule.",
     "TOO_LONG": "The text has no link: with it, the text would be longer than the platform allows."}
@@ -41,7 +42,7 @@ def tagged(url: str, platform: str, piece: str) -> str:
     return urlunsplit((s.scheme, s.netloc, s.path, f"{kept}&{own}" if kept else own, s.fragment))
 
 
-def _page(conn: Connection, tenant: str, brand: str, topic: str, property_id: str | None) -> tuple[str | None, str]:
+def _page(conn: Connection, tenant: str, brand: str, topic: str, property_id: str | None, platform: str, language: str) -> tuple[str | None, str]:
     from brain_nexus.core.content_strategy import about
 
     pages = list(destinations.active(conn, tenant, brand).values())  # newest first
@@ -49,6 +50,8 @@ def _page(conn: Connection, tenant: str, brand: str, topic: str, property_id: st
         no = destinations.unregistered(conn, tenant, brand, [p["url"] for p in pages], property_id)
         if not (pages := [p for p in pages if p["url"] not in no]):
             return None, "OTHER_PROPERTY"
+        if not (pages := [p for p in pages if not destinations.misplaced(conn, tenant, brand, platform, [p["url"]], language)]):
+            return None, "OTHER_PLACE"
     free = [p for p in pages if not p["regulated"]]
     if not free:
         return None, "ONLY_REGULATED" if pages else "NO_PAGE"
@@ -63,7 +66,7 @@ def choose(conn: Connection, tenant: str, brand: str, *, platform: str, topic: s
     rule = conversions.current(conn, tenant, brand, "link_rule").get(platform)
     if rule is not None and not rule["value"].get("links_allowed"):
         return none("SWITCHED_OFF")
-    page, code = _page(conn, tenant, brand, topic, property_id)
+    page, code = _page(conn, tenant, brand, topic, property_id, platform, language)
     if page is None:
         return none(code)
     return {"code": code, "text": TEXT[code], "page": page, "line": f"{LABEL.get(language, LABEL['en'])} {tagged(page, platform, piece)}"}
