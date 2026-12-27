@@ -307,7 +307,10 @@ def test_brand_boundary_on_content_request_get(client, admin_engine):
     with admin_engine.connect() as c:
         c.execute(text("SELECT 1"))
     r = client.get("/sandbox/v1/content-requests", headers=H_T2)
-    assert r.status_code == 200 and r.json()["items"] == []
+    assert r.status_code == 200
+    theirs = {i["request_id"] for i in r.json()["items"]}  # other test files may have left orders of this client
+    ours = {i["request_id"] for i in client.get("/sandbox/v1/content-requests", headers=H_PUB).json()["items"]}
+    assert not theirs & ours and {i["brand_id"] for i in r.json()["items"]} <= {"brand-b1"}
 
 
 def test_agents_calendar_receipts(client):

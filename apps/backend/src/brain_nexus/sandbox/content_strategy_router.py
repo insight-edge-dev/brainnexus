@@ -9,6 +9,12 @@
 * ``GET  /platform/content-strategies``           where every client's brands stand (platform administrator)
 * ``GET  /platform/priorities``                  steps, goals and open launches of all clients in one order, with their conflicts (Mission 45)
 * ``GET  /content-strategy/priorities``          the same for the brands of the own client
+* ``POST /content-strategy/steps``              a step is done, with what shows it, or taken up again
+* ``GET  /content-strategy/questions``           which priorities stand against each other, open and decided; ``POST`` asks
+* ``POST /content-strategy/questions/{id}/end``  another person decides, or the person who asked takes it back
+* ``GET  /content-strategy/days``                the kept plans of the last days; ``POST`` keeps today's again if it changed
+* ``GET  /content-strategy/scenarios``           ways to do the plan with the measured numbers, and the kept forecasts with what came
+* ``POST /content-strategy/forecasts``           keep one way as the forecast
 * ``GET  /platform/release``                     where this installation comes from; unsigned is said as unsigned
 * ``GET  /contract-records/{contract}``           stored records in the form of their RC4 contract, with a reason for every
                                                   field that is empty (PROPOSED: the L00 contract review is open)
@@ -30,7 +36,8 @@ from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.authz import CLIENT_ROLES, Principal
 from brain_nexus.core.clients import ClientError, require_platform_admin, target_tenant
 from brain_nexus.core.contracts import AnswerTimestamp
-from brain_nexus.core.content_strategy import ContentStrategies, Strategy
+from brain_nexus.core.content_strategy import ContentStrategies, Rhythm, Strategy
+from brain_nexus.core.plan_records import PlanRecords
 from brain_nexus.core.priorities import PriorityList
 from brain_nexus.core.taxonomy import db_message
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
@@ -102,12 +109,53 @@ class StrategyVersion(_Out):
     gaps: list[str] = Field(description="what the plan leaves open")
 
 
+class StepMarkIn(StrategyTargetIn):
+    ref: str = Field(min_length=1, max_length=64)
+    done: bool
+    evidence: str = Field(min_length=3, max_length=1000, description="what shows it, or why it is open again")
+    result: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
+class QuestionIn(_In):
+    tenant_id: str | None = Field(default=None, min_length=1, max_length=128)
+    first: str = Field(min_length=1, max_length=300)
+    second: str = Field(min_length=1, max_length=300)
+    question: str = Field(min_length=3, max_length=500)
+    evidence: str = Field(min_length=3, max_length=1000)
+
+
+class QuestionEndIn(_In):
+    tenant_id: str | None = Field(default=None, min_length=1, max_length=128)
+    outcome: Literal["first", "second", "both", "withdrawn"]
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+class ForecastIn(StrategyTargetIn):
+    strategy_id: str = Field(min_length=1, max_length=64)
+    way: Literal["as_planned", "as_measured", "later"]
+    reason: str = Field(min_length=3, max_length=1000)
+
+
 class StepConflict(_Out):
     text: str
     evidence: str
 
 
+class StepDone(_Out):
+    at: str
+    by: str
+    evidence: str
+    result: float | None
+
+
 class PlanStep(_Out):
+    ref: str
+    after: list[str]
+    waits_for: list[str] = Field(description="the steps before it that are not done")
+    done: StepDone | None
+    can_mark: bool
+    question_id: str | None
+    behind: str | None
     tenant_id: str
     brand_id: str
     rank: int
@@ -118,13 +166,17 @@ class PlanStep(_Out):
     due: str
     metric: str
     target: float | None
-    state: Literal["late", "this_week", "later", "stopped"]
+    state: Literal["late", "this_week", "later", "stopped", "done"]
     strategy_version: int
     approved_by: str
     conflicts: list[StepConflict]
 
 
 class Priority(_Out):
+    ref: str
+    waits_for: list[str]
+    question_id: str | None = Field(description="the open question that stands against it")
+    behind: str | None = Field(description="the priority that comes before it by a decision")
     kind: Literal["step", "goal", "launch"]
     tenant_id: str
     client_name: str
@@ -153,6 +205,124 @@ class Priorities(_Out):
     more: int
     brands_without_steps: int
     incomplete: int = Field(description="how many have no person or no date")
+
+
+class QuestionCan(_Out):
+    decide: bool
+    take_back: bool
+
+
+class PriorityQuestion(_Out):
+    question_id: str
+    brand_id: str
+    first: str
+    second: str
+    question: str
+    evidence: str
+    opened_by: str
+    opened_at: str
+    outcome: Literal["first", "second", "both", "withdrawn"] | None
+    reason: str | None
+    decided_by: str | None
+    decided_at: str | None
+    gone: list[str] = Field(description="which of the two are not on the list any more")
+    can: QuestionCan
+    waits_for: str | None
+
+
+class PriorityQuestions(_Out):
+    open: list[PriorityQuestion]
+    ended: list[PriorityQuestion]
+    can_ask: bool
+
+
+class DayItem(_Out):
+    ref: str
+    kind: Literal["step", "goal", "launch"]
+    title: str
+    goal: str
+    owner: str | None
+    owner_name: str | None
+    due: str | None
+    state: Literal["open", "late", "this_week", "later", "stopped"]
+    gaps: list[str]
+    waits_for: list[str]
+    conflicts: list[StepConflict]
+    metric: str
+    target: float | None
+
+
+class DayPlan(_Out):
+    day: str
+    version: int
+    items: list[DayItem]
+    kept_by: str
+    kept_at: str
+    steps: int
+    done: int = Field(description="how many of its steps were done by the end of that day")
+
+
+class DayPlans(_Out):
+    brand_id: str
+    today: str
+    days: list[DayPlan]
+    kept: bool | None = Field(description="false: nothing changed since the last one")
+
+
+class PlanMeasure(_Out):
+    days: int
+    pieces: int
+    per_week: float | None
+    why_not: str | None
+    branded: int
+    other: int = Field(description="for pages without the brand's name")
+    unknown: int
+
+
+class PlanWay(_Out):
+    way: Literal["as_planned", "as_measured", "later"]
+    per_week: float
+    pieces: int
+    last_day: str
+    fits: bool | None
+    channels: list[Rhythm]
+    gives_up: str
+
+
+class PlanBalance(_Out):
+    wanted: int | None
+    measured: int | None
+    pieces: int
+    unknown: int
+    far_off: bool
+
+
+class PlanForecast(_Out):
+    forecast_id: str
+    strategy_version: int
+    way: Literal["as_planned", "as_measured", "later"]
+    pieces: int
+    first_day: str
+    last_day: str
+    reason: str
+    kept_by: str
+    kept_at: str
+    came: int
+    expected_by_now: int
+    over: bool
+
+
+class PlanScenarios(_Out):
+    brand_id: str
+    strategy_id: str | None
+    version: int | None
+    first_day: str | None
+    last_day: str | None
+    measured: PlanMeasure
+    ways: list[PlanWay]
+    balance: PlanBalance
+    forecasts: list[PlanForecast]
+    can_keep: bool
 
 
 class PlanPerson(_Out):
@@ -243,6 +413,7 @@ class ContractRecords(_Out):
 def build_content_strategy_router(svc: Any) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1", tags=["content strategy"], responses=STANDARD_ERRORS)
     store = ContentStrategies(svc.db, svc.settings)
+    plans = PlanRecords(svc.db, svc.settings)
 
     def run(authorization: str | None, fn: Callable[[Principal], Any]) -> Any:
         p = svc.principal(authorization)
@@ -297,6 +468,39 @@ def build_content_strategy_router(svc: Any) -> APIRouter:
     @r.get("/content-strategy/priorities", response_model=Priorities)
     def own_priorities(tenant_id: str | None = None, authorization: str | None = Header(default=None)) -> Any:
         return run(authorization, lambda p: PriorityList(svc.db, svc.settings).own(p, tenant_id))
+
+    @r.post("/content-strategy/steps", response_model=PlanStep)
+    def mark_step(body: StepMarkIn, authorization: str | None = Header(default=None)) -> Any:
+        return run(authorization, lambda p: plans.mark(p, body.tenant_id, body.brand_id, body.ref, done=body.done, evidence=body.evidence, result=body.result))
+
+    @r.get("/content-strategy/questions", response_model=PriorityQuestions)
+    def questions(tenant_id: str | None = None, authorization: str | None = Header(default=None)) -> Any:
+        return run(authorization, lambda p: plans.questions(p, tenant_id))
+
+    @r.post("/content-strategy/questions", response_model=PriorityQuestions)
+    def ask(body: QuestionIn, authorization: str | None = Header(default=None)) -> Any:
+        return run(authorization, lambda p: plans.ask(p, body.tenant_id, body.first, body.second, body.question, body.evidence))
+
+    @r.post("/content-strategy/questions/{question_id}/end", response_model=PriorityQuestions)
+    def end_question(question_id: str, body: QuestionEndIn, authorization: str | None = Header(default=None)) -> Any:
+        return run(authorization, lambda p: plans.end(p, body.tenant_id, question_id, body.outcome, body.reason))
+
+    @r.get("/content-strategy/days", response_model=DayPlans)
+    def days(brand_id: str = Query(min_length=1, max_length=128), tenant_id: str | None = None, authorization: str | None = Header(default=None)) -> Any:
+        return run(authorization, lambda p: plans.days(p, tenant_id, brand_id))
+
+    @r.post("/content-strategy/days", response_model=DayPlans)
+    def keep_day(body: StrategyTargetIn, authorization: str | None = Header(default=None)) -> Any:
+        return run(authorization, lambda p: plans.keep_day(p, body.tenant_id, body.brand_id))
+
+    @r.get("/content-strategy/scenarios", response_model=PlanScenarios)
+    def scenarios(brand_id: str = Query(min_length=1, max_length=128), strategy_id: str | None = Query(default=None, max_length=64), tenant_id: str | None = None,
+                  authorization: str | None = Header(default=None)) -> Any:
+        return run(authorization, lambda p: plans.scenarios(p, tenant_id, brand_id, strategy_id))
+
+    @r.post("/content-strategy/forecasts", response_model=PlanScenarios)
+    def keep_forecast(body: ForecastIn, authorization: str | None = Header(default=None)) -> Any:
+        return run(authorization, lambda p: plans.keep_forecast(p, body.tenant_id, body.brand_id, body.strategy_id, body.way, body.reason))
 
     @r.get("/platform/release", response_model=ReleaseState)
     def release(authorization: str | None = Header(default=None)) -> Any:

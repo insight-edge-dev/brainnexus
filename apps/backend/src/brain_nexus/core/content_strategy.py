@@ -72,6 +72,7 @@ class Step(_Part):
     due: date
     metric: Metric
     target: float | None = Field(default=None, ge=0)
+    after: list[str] = Field(default_factory=list, max_length=5)  # titles of the steps that have to be done first
 
 
 class Strategy(_Part):
@@ -85,6 +86,7 @@ class Strategy(_Part):
     kpis: list[Kpi] = Field(default_factory=list, max_length=8)
     steps: list[Step] = Field(default_factory=list, max_length=30)  # in the order of their importance
     assumptions: list[str] = Field(default_factory=list, max_length=10)  # what has to be true for the plan to work
+    branded_share: int | None = Field(default=None, ge=0, le=100)  # percent of the pieces for pages with the brand's name; None: nobody said it
 
     @model_validator(mode="after")
     def _whole(self) -> Strategy:
@@ -99,7 +101,26 @@ class Strategy(_Part):
             raise ValueError("pillars: the shares must add up to 100 percent")
         if any(s.goal not in self.goals for s in self.steps):
             raise ValueError("steps: every step belongs to one of the goals")
+        self._order()
         return self
+
+    def _order(self) -> None:
+        """A step can only wait for another step of the plan that is due before it, and never for itself, not even around a corner."""
+        by = {s.title: s for s in self.steps}
+        for s in self.steps:
+            if any(a not in by or a == s.title for a in s.after) or len(set(s.after)) != len(s.after):
+                raise ValueError("steps: a step waits for other steps of this plan, each named once")
+            if any(by[a].due > s.due for a in s.after):
+                raise ValueError("steps: a step is due before the step it waits for")
+        for s in self.steps:
+            seen, todo = set(), list(s.after)
+            while todo:
+                a = todo.pop()
+                if a == s.title:
+                    raise ValueError("steps: two steps wait for each other")
+                if a not in seen:
+                    seen.add(a)
+                    todo += by[a].after
 
 
 def ref_of(r: Mapping[str, Any]) -> str:
@@ -183,21 +204,25 @@ def step_gaps(payload: Mapping[str, Any]) -> list[str]:
 
 def steps_of(conn: Connection, tenant: str, brand: str, strategy: Mapping[str, Any], today: date) -> list[dict[str, Any]]:
     """The steps of the version in force with their state. A stop of the work stands above every step: it is never listed as due."""
-    from brain_nexus.core import work_control
+    from brain_nexus.core import plan_records, work_control
 
     halt = work_control.stop(conn, tenant, brand)
     team = {x["actor_id"]: x["name"] for x in people(conn, tenant, brand, WORK_ROLES)}
+    steps, done = strategy["payload"].get("steps") or [], plan_records.finished_steps(conn, tenant, brand)
+    refs = {s["title"]: plan_records.step_ref(brand, s) for s in steps}
     out = []
     for n, s in enumerate(strategy["payload"].get("steps") or [], 1):
         due = date.fromisoformat(s["due"])
-        conflicts = [] if s["owner"] in team else [{
+        ref, after = refs[s["title"]], s.get("after") or []
+        conflicts = [] if s["owner"] in team or ref in done else [{
             "text": "The person who should do it is not an active member of the team any more. Name another one in a new version.",
             "evidence": f"the team list, {today.isoformat()}"}]
-        if halt:
+        if halt and ref not in done:
             conflicts.append({"text": halt["message"], "evidence": f"the stop of the work ({halt['level']})"})
-        out.append({"tenant_id": tenant, "brand_id": brand, "rank": n, "title": s["title"], "goal": s["goal"], "owner": s["owner"],
+        out.append({"ref": ref, "after": after, "waits_for": [a for a in after if refs[a] not in done], "done": done.get(ref), "question_id": None, "behind": None,
+                    "tenant_id": tenant, "brand_id": brand, "rank": n, "title": s["title"], "goal": s["goal"], "owner": s["owner"],
                     "owner_name": team.get(s["owner"], s["owner"]), "due": s["due"], "metric": s["metric"], "target": s.get("target"),
-                    "state": "stopped" if halt else "late" if due < today else "this_week" if due <= today + NEAR else "later",
+                    "state": "done" if ref in done else "stopped" if halt else "late" if due < today else "this_week" if due <= today + NEAR else "later",
                     "strategy_version": strategy["version"], "approved_by": strategy["decided_by"], "conflicts": conflicts})
     return out
 
@@ -253,6 +278,11 @@ class ContentStrategies:
     def may_write(p: Principal) -> bool:
         return p.human and (is_platform_admin(p) or bool(p.roles & AUTHOR_ROLES)) and not p.roles & CLIENT_ROLES
 
+    @classmethod
+    def may_mark(cls, p: Principal, step: Mapping[str, Any]) -> bool:
+        """Who says that a step is done: the person who does it, or somebody who writes the plan."""
+        return p.human and not p.roles & CLIENT_ROLES and (step["owner"] == p.actor_id or cls.may_write(p))
+
     @staticmethod
     def may_decide(p: Principal) -> bool:
         return p.human and bool(p.roles & APPROVER_ROLES) and not is_platform_admin(p)
@@ -281,6 +311,8 @@ class ContentStrategies:
 
     # ---- read ----
     def overview(self, p: Principal, tenant_id: str | None, brand: str) -> dict[str, Any]:
+        from brain_nexus.core.plan_records import named, with_questions
+
         t = self._scope(p, tenant_id, brand)
         with self.db.scoped(t, brand) as conn:
             rows = conn.execute(text(f"SELECT {COLUMNS} FROM content_strategies WHERE brand_id = :b ORDER BY version DESC LIMIT 50"),
@@ -291,7 +323,9 @@ class ContentStrategies:
                 {"b": brand, "r": now["ref"]}).scalar() if now else 0
             planned = conn.execute(text("SELECT count(*) FROM content_calendar_entries WHERE brand_id = :b AND strategy_ref = :r"
                                         " AND NOT test_run"), {"b": brand, "r": now["ref"]}).scalar() if now else 0
-            steps = crowded(steps_of(conn, t, brand, now, datetime.now(timezone.utc).date())) if now else []
+            steps = steps_of(conn, t, brand, now, datetime.now(timezone.utc).date()) if now else []
+            crowded([s for s in steps if s["state"] != "done"])
+            steps = [{**s, "can_mark": self.may_mark(p, s)} for s in named(with_questions(conn, t, steps))]
             team = [{"actor_id": x["actor_id"], "name": x["name"]} for x in people(conn, t, brand, WORK_ROLES)] if self.may_write(p) else []
         return {"tenant_id": t, "brand_id": brand, "in_force": now["strategy_id"] if now else None,
                 "versions": [self._view(p, r) for r in rows], "used_by_runs": int(used or 0), "planned_items": int(planned or 0),
