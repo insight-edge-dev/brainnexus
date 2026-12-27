@@ -405,6 +405,52 @@ export interface Agreement {
   "within_one_point": number;
 }
 
+export interface AiUseDecision {
+  "ai_use": "allowed" | "refused";
+  "decided": number;
+  "sentence": string;
+}
+
+export interface AiUseDecisionIn {
+  "answer": "allowed" | "refused";
+  "items": AiUseRef[];
+  "note": string;
+}
+
+export interface AiUseOverview {
+  "counts": Record<string, number>;
+  "items": AiUseSource[];
+  "level": "shared" | "client";
+  "not_shown": number;
+  "sentence": string;
+  "state": "unknown" | "allowed" | "refused";
+  "tenant_id": string;
+}
+
+export interface AiUseRef {
+  "brand_id"?: string | null;
+  "id": string;
+  "kind": "source" | "entry" | "note" | "research_source" | "research_item";
+}
+
+export interface AiUseSource {
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
+  "brand_id"?: string | null;
+  "created_at"?: string | null;
+  "created_by"?: string | null;
+  "id": string;
+  "kind": "source" | "entry" | "note" | "research_source" | "research_item";
+  "may_decide": boolean;
+  "name": string;
+  "permission_basis"?: string | null;
+  "sentence": string;
+  "texts": number;
+  "url"?: string | null;
+}
+
 export interface Alike {
   "confirmed": AlikeWord | null;
   "posts": EarlierPost[];
@@ -1619,6 +1665,141 @@ export interface BriefReviewRequest {
   "note"?: string;
 }
 
+export interface Broadcast {
+  /** this person may say that it is prepared, or give it back */
+  "can_decide": boolean;
+  "changed_at": string;
+  "changed_by": string;
+  "checks": BroadcastCheck[];
+  /** it was called prepared and nothing is missing now */
+  "holds": boolean;
+  "language": string;
+  "last_step": "content" | "check" | "prepared" | "back" | "withdrawn";
+  "minutes": number;
+  "moderator": string;
+  "note": string | null;
+  "notice": string | null;
+  "place": string;
+  "plan_id": string;
+  "problems": string[];
+  /** never published */
+  "purpose": string;
+  "replacement": BroadcastSpare | null;
+  "revision": number;
+  "rules": string;
+  "segments": BroadcastPartOut[];
+  "sha256": string;
+  "starts_at": string;
+  "state": "draft" | "prepared" | "withdrawn";
+  "title": string;
+  /** why this person cannot say now that it is prepared */
+  "why_not_prepared": string | null;
+}
+
+export interface BroadcastChangeIn {
+  "brand_id": string;
+  "language"?: "en" | "hi";
+  "moderator": string;
+  /** said at the beginning */
+  "notice"?: string | null;
+  "place": string;
+  "purpose": string;
+  /** an approved video that is shown when the broadcast fails */
+  "replacement"?: string | null;
+  "revision": number;
+  /** what the moderator answers, removes and passes on */
+  "rules": string;
+  "segments": BroadcastPart[];
+  "starts_at": UtcTimestamp;
+  "title": string;
+}
+
+export interface BroadcastCheck {
+  "at": string | null;
+  "by": string | null;
+  "done": boolean;
+  "key": string;
+  "label": string;
+  "note": string | null;
+}
+
+export interface BroadcastCheckIn {
+  "brand_id": string;
+  "done": boolean;
+  "key": string;
+  /** what was looked at and what was seen; needed when it is done */
+  "note"?: string | null;
+  "revision": number;
+}
+
+export interface BroadcastDecisionIn {
+  "brand_id": string;
+  "note": string;
+  /** false: it is given back with a reason */
+  "prepared": boolean;
+  "revision": number;
+  /** the content that was read */
+  "sha256": string;
+}
+
+export interface BroadcastIn {
+  "brand_id": string;
+  "language"?: "en" | "hi";
+  "moderator": string;
+  /** said at the beginning */
+  "notice"?: string | null;
+  "place": string;
+  "purpose": string;
+  /** an approved video that is shown when the broadcast fails */
+  "replacement"?: string | null;
+  /** what the moderator answers, removes and passes on */
+  "rules": string;
+  "segments": BroadcastPart[];
+  "starts_at": UtcTimestamp;
+  "title": string;
+}
+
+export interface BroadcastPart {
+  /** what the speaker reads or keeps to */
+  "card": string;
+  "minutes": number;
+  /** where the figures of this part come from */
+  "source"?: string | null;
+  "speaker": string;
+  "title": string;
+}
+
+export interface BroadcastPartOut {
+  "card": string;
+  "from_minute": number;
+  "minutes": number;
+  "source": string | null;
+  "speaker": string;
+  "title": string;
+}
+
+export interface BroadcastRecording {
+  "blocked": string | null;
+  "content_id": string;
+  "seconds": number | null;
+  "title": string;
+}
+
+export interface BroadcastSpare {
+  "content_id": string;
+  "title": string;
+}
+
+export interface BroadcastsView {
+  "brand_id": string;
+  "can_change": boolean;
+  "can_check": boolean;
+  "plans": Broadcast[];
+  /** approved videos of the brand, newest first */
+  "recordings": BroadcastRecording[];
+  "why_not": string | null;
+}
+
 export interface BudgetAllow {
   /** absent: every brand of the client */
   "brand_id"?: string | null;
@@ -2059,6 +2240,7 @@ export interface CatalogWallet {
 }
 
 export interface CenterDocuments {
+  "ai_undecided": number;
   "archived": number;
   "changed_at": string | null;
   "expired": number;
@@ -2492,6 +2674,8 @@ export interface ClientIntelItem {
 }
 
 export interface ClientIntelItemIn {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "content": string;
   "expires_at"?: string | null;
   "external_ref"?: string | null;
@@ -8382,6 +8566,8 @@ export interface KnowledgeSourceChange {
 }
 
 export interface KnowledgeSourceIn {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "attribution_required"?: boolean;
   "attribution_text"?: string | null;
   "backfill_days"?: number;
@@ -8416,6 +8602,10 @@ export interface KnowledgeSourceList {
 }
 
 export interface KnowledgeSourceOut {
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "backfill_days": number;
   "collector": string;
   "collector_enabled": boolean;
@@ -8943,6 +9133,10 @@ export interface LibraryEntries {
 
 export interface LibraryEntry {
   "agents": string[];
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "brand_id"?: string | null;
   "created_at"?: string | null;
   "created_by": string;
@@ -8976,6 +9170,10 @@ export interface LibraryEntry {
 
 export interface LibraryEntryDetail {
   "agents": string[];
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "brand_id"?: string | null;
   "created_at"?: string | null;
   "created_by": string;
@@ -9057,6 +9255,8 @@ export interface LibraryFed {
 
 export interface LibraryFeedIn {
   "agents"?: string[] | null;
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "batch_id"?: string | null;
   "brand_id"?: string | null;
   "content_base64"?: string | null;
@@ -9349,6 +9549,8 @@ export interface LibraryVersion {
 }
 
 export interface LibraryVersionIn {
+  /** the newest version the person saw; refused when there is a newer one */
+  "after_version"?: number | null;
   "content_base64"?: string | null;
   "description"?: string | null;
   "filename"?: string | null;
@@ -9732,6 +9934,7 @@ export interface ManualEntry {
 
 export interface ManualEvidenceCreate {
   "access_reason": "connector_missing" | "quota_exhausted" | "access_denied" | "data_delayed" | "restricted";
+  "ai_permission"?: "unknown" | "allowed" | "refused";
   "brand_id": string;
   "channel_id": string;
   "collector_role": "account_owner" | "brand_editor" | "analyst";
@@ -16469,6 +16672,8 @@ export interface ResearchInputIn {
 }
 
 export interface ResearchItemCreate {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "competitor_id"?: string | null;
   "content"?: string | null;
   "extracted_data"?: Record<string, unknown>;
@@ -18314,6 +18519,8 @@ export interface SourceBulkResult {
 }
 
 export interface SourceCreate {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "backfill_days"?: number;
   "collector"?: "fixture" | "manual" | "rss" | "youtube_api" | "website_fetch" | null;
   "competitor_ids"?: string[];

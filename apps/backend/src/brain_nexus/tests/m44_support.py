@@ -16,7 +16,7 @@ STUDIO = ("studio_selections", "studio_favourites", "studio_rights", "studio_col
           "studio_collections")
 M45 = ("client_spend_ledger", "client_paid_run_ends", "client_paid_runs", "client_spend_approvals", "paid_start_codes")
 DEVELOPMENT = ("development_ledger", "development_shutdowns", "development_authorizations")
-CONTENT = ("content_passport_approvals", "content_passports", "content_relations", "content_correction_items", "content_corrections",
+CONTENT = ("broadcast_plans", "content_passport_approvals", "content_passports", "content_relations", "content_correction_items", "content_corrections",
            "delivery_profiles", "native_versions", "quality_ratings", "quality_examples", "quality_thresholds", "content_feedback", "content_derived", "quality_rubrics",
            "search_observations", "search_runs", "search_connectors", "studio_receipts")  # Mission 45, migration 0070
 
@@ -208,6 +208,14 @@ def drop_m45_conversions(engine) -> None:
             c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('callback_source', 'journey'))"))
         c.execute(text("DELETE FROM registry_entries WHERE registry IN ('callback_source', 'journey')"))
+
+
+def forget_ai_use(c) -> None:
+    """The 0116 downgrade refuses while a person's answer about AI use is recorded; tests of older migrations go below it (``conftest``)."""
+    if c.execute(text("SELECT 1 FROM information_schema.columns WHERE table_name = 'knowledge_sources' AND column_name = 'ai_use'")).scalar():
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in ("research_sources", "research_items", "knowledge_sources", "knowledge_entries", "client_intelligence_items", "shared_knowledge_items"):
+            c.execute(text(f"UPDATE {t} SET ai_use = 'unknown', ai_use_by = NULL, ai_use_at = NULL, ai_use_note = NULL WHERE ai_use <> 'unknown'"))
 
 
 def drop_m44_rows(engine) -> None:
