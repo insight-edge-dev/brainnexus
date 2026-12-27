@@ -43,6 +43,7 @@ class GuardianEndingsWorkflow:
 class GuardianActivities:
     def __init__(self, db: Callable[[], Any]):
         self._db, self._checks = db, None
+        self._day: Any = None  # the day whose plans are kept
 
     def _run(self, part: Callable[[Any], Callable[[], dict[str, Any]]]) -> dict[str, Any]:
         from brain_nexus.config.settings import load_settings
@@ -59,7 +60,26 @@ class GuardianActivities:
 
     @activity.defn(name=ENDINGS_ACTIVITY)
     def guardian_endings(self) -> dict[str, Any]:
-        return self._run(lambda c: lambda: {**c.endings.run(), "corrections": self._corrections()})
+        return self._run(lambda c: lambda: {**c.endings.run(), "corrections": self._corrections(), "daily_plans": self._daily_plans()})
+
+    def _daily_plans(self) -> dict[str, int]:
+        """The first pass of a day keeps what is to be done, for every brand. A brand that failed is tried again by the next pass."""
+        from datetime import datetime, timezone
+
+        from brain_nexus.config.settings import load_settings
+        from brain_nexus.core.plan_records import PlanRecords
+
+        day = datetime.now(timezone.utc).date()
+        if self._day == day:
+            return {}
+        try:
+            done = PlanRecords(self._db(), load_settings()).keep_all(day)
+        except Exception:  # noqa: BLE001 - the ends of approvals and rights never wait for a list
+            logging.getLogger("brain_nexus.plans").exception("daily plans not kept", extra={"event": "daily_plans_failed"})
+            return {"failed": 1}
+        if not done["failed"]:
+            self._day = day
+        return done
 
     def _corrections(self) -> dict[str, int]:
         """What happened to the posts of an open correction since the last pass, also after an outage. A brand that fails is an alert."""

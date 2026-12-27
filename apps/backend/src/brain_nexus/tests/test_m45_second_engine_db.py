@@ -3,6 +3,9 @@ engine is away; a person decided for the other one; what was made stays and is n
 
 from __future__ import annotations
 
+import io
+import json
+
 import pytest
 
 from brain_nexus.connectors.provider_types import ErrorKind, Operation, ProviderError, RateSnapshot
@@ -11,6 +14,7 @@ from brain_nexus.media import generation as gen
 from brain_nexus.media import provider_accounts as pa
 from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media.clip_tasks import ClipNeed
+from brain_nexus.media.creative import stamp
 from brain_nexus.media.store import LocalAssetStore
 from brain_nexus.tests import test_m41_le_benchmark_live_db as live
 from brain_nexus.tests.m45_paid import paid_client
@@ -19,7 +23,7 @@ from brain_nexus.tests.test_m41_le_benchmark_live_db import (  # noqa: F401 - fi
     _no_network, activate, fakes, live_gw, operator, rows, scope)
 from brain_nexus.tests.test_m44_activate_benchmark import desk  # noqa: F401 - fixture
 from brain_nexus.tests.test_m44_generation_db import SEL, _clean, bf, choices, different_files, need, piece  # noqa: F401 - fixture
-from brain_nexus.tests.test_m44_generation_worker_db import client, needs_renderer  # noqa: F401 - fixture
+from brain_nexus.tests.test_m44_generation_worker_db import client, needs_renderer, real_media, stage  # noqa: F401 - fixture
 from brain_nexus.tests.test_m44_real_benchmark_db import owner  # noqa: F401 - fixture
 from brain_nexus.tests.test_m45_second_engine import CLIP, PICTURE, Edge, adapter
 
@@ -174,3 +178,103 @@ def test_a_person_decides_and_every_check_is_read(client, monkeypatch, db, setti
     offer = {p["provider_id"]: p["max_microcredits"] for p in x.offer({k: v for k, v in ok["piece"].items() if v is not None})["by_provider"]}
     before = {p["provider_id"]: p["max_microcredits"] for p in x.offer(x.piece("D09"))["by_provider"]}
     assert offer["openai"] < before["openai"] and offer["elevenlabs"] > before["elevenlabs"]  # the money moves with the pictures
+
+
+# ---- the whole way (T23): OpenAI stays away, and the piece is finished without it ---------------------------------------------
+def opened_by_people(x) -> None:
+    """The three decisions of a person, written where a real installation has them: a model with its confirmed price and the most one
+    picture may cost, an account on the plan that includes pictures, and both second engines opened to the client."""
+    d = x.fake.dir
+    cfg = json.loads((d / "providers.json").read_text(encoding="utf-8"))
+    ok = {"source": "OWNER_VERIFIED"}
+    cfg["purpose_routes"].append({"purpose": "image_generation", "provider_id": "elevenlabs", "operation": "image", "model_id": PICTURE,
+                                  "verified_at": "2026-12-27", **ok})
+    cfg["rates"].append({"provider_id": "elevenlabs", "model_id": PICTURE, "version": "t", "unit": "image",
+                         "input_microcredits_per_unit": 0, "output_microcredits_per_unit": 30_000, **ok})
+    cfg["image_cost_ceilings"] += [{"provider_id": "elevenlabs", "model_id": PICTURE, "size": s, "quality": q,
+                                    "max_microcredits_per_image": 30_000, **ok}
+                                   for s in ("1024x1024", "1024x1536", "1536x1024") for q in ("low", "medium", "high")]
+    (d / "providers.json").write_text(json.dumps(cfg), encoding="utf-8")
+    f = pa.load(d / "accounts.json")
+    pa.save(f.model_copy(update={"elevenlabs": f.elevenlabs.model_copy(update={"plan": "pro"})}), d / "accounts.json")
+    (d / "pipelines.json").write_text(json.dumps({"default": {"client_may": {
+        "script": ["openai_text", "own_script"], "pictures": ["openai_image", "elevenlabs_image"]}}}), encoding="utf-8")
+
+
+@needs_renderer
+def test_a_piece_is_finished_while_the_first_provider_stays_away(client, desk, monkeypatch, db, settings, admin_engine):  # noqa: F811
+    x = paid_client(client, monkeypatch, db, settings, "whole")
+    x.fake.dir = desk.dir
+
+    def away(provider, _request, _n):
+        if provider == "openai":
+            raise ProviderError(ErrorKind.CONNECT_TIMEOUT, "no connection")
+
+    x.fake.rule = away
+    for p in ("openai", "elevenlabs"):
+        x.allow(p, 5_000_000)
+    hold = lambda rid: x.call("maker", "GET", f"{EX}/{rid}/graph")["provider_hold"]  # noqa: E731
+    first = x.pay(x.piece("D14"))["run_id"]
+    x.work(first)
+    h = hold(first)
+    assert (h["provider_id"], [o["engine"] for o in h["others"]], h["kept"]) == ("openai", ["own_script"], [])
+    assert {p["part"] for p in h["held"]} == {"script"}
+
+    def choose(rid, engine, status=200, k="maker"):
+        return x.call(k, "POST", f"{EX}/{rid}/provider-choice", {"choice": "other_engine", "engine": engine}, status)
+
+    # as shipped nobody may take it, and a reader never decides
+    assert "not opened this engine" in choose(first, "own_script", 409)["message"]
+    choose(first, "own_script", 403, "reader")
+    opened_by_people(x)
+    for p in ("openai", "elevenlabs"):  # other prices: the client's money is allowed again
+        x.allow(p, 5_000_000)
+    got = choose(first, "own_script")
+    assert [(c["check"], c["ok"]) for c in got["decision"]["checks"]] == [("engine", True), ("words", True), ("price", True)]
+    body = lambda d: {k: v for k, v in d["piece"].items() if v is not None}  # noqa: E731
+    asked = len(x.fake.seen)
+    second = x.pay(body(got))["run_id"]
+    x.work(second)
+    assert all(r.operation is Operation.IMAGE for _p, r in x.fake.seen[asked:]), "the model was asked for words again"
+    # the words are there; now the pictures of the same provider are missing
+    h = hold(second)
+    assert [o["engine"] for o in h["others"]] == ["elevenlabs_image"] and {k["part"] for k in h["kept"]} == {"script"}
+    got = choose(second, "elevenlabs_image")
+    assert len(got["decision"]["checks"]) == 5 and all(c["ok"] for c in got["decision"]["checks"])
+    assert got["piece"]["studio"]["preferences"] == {"script": "own_script", "pictures": "elevenlabs_image"}
+    offer = x.offer(body(got))
+    assert [p["provider_id"] for p in offer["by_provider"]] == ["elevenlabs"] and offer["max_microcredits"] == 30_000
+    asked = len(x.fake.seen)
+    third = x.pay(body(got))["run_id"]
+    x.work(third)
+    done = x.get_run(third)
+    # finished, by the second engines only, and it waits for a person like every other piece
+    assert done["run_status"] == "AWAITING_APPROVAL" and done["published"] is False, [
+        (s["index"], s["status"], s["reason"]) for s in done["stages"] if s["status"] not in ("PASS", "PENDING", "NOT_APPLICABLE")]
+    assert [p for p, _r in x.fake.seen[asked:]] == ["elevenlabs"]
+    words = stage(done, 6)["provenance"]
+    assert (words["kind"], words["provider_id"], words["ai_generated"], words["written_for_run"]) == ("local", "local", False, second)
+    (item,) = real_media(done)["items"]
+    assert (item["provider_id"], item["status"]) == ("elevenlabs", "READY")
+    # its own check: the finished file was measured, its claims were matched, and the passport reads it like any other piece
+    s14 = stage(done, 14)
+    assert s14["status"] == "PASS" and all(f["sha256_verified"] for f in s14["evidence"]["bundles"][0]["files"])
+    assert {stage(done, n)["status"] for n in (8, 9, 10, 15)} == {"PASS"}
+    piece = x.call("maker", "GET", f"/sandbox/v1/content/items/pr-{third}")
+    assert piece["asset_count"] >= 1
+    # paid from the right pot and once; the picture says itself what it is
+    paid = rows(admin_engine, "SELECT provider_id, state, cost_microcredits FROM provider_requests WHERE tenant_id=:t AND state='SUCCEEDED'", t=x.tn)
+    assert paid == [("elevenlabs", "SUCCEEDED", 30_000)]
+    made = next(v for k, v in x.fake.files.items() if "storage.googleapis.com" in k)
+    from PIL import Image
+
+    im = Image.open(io.BytesIO(made)).convert("RGB")
+    top = Image.open(io.BytesIO(stamp.strip(*im.size))).convert("RGB")
+    assert im.crop((0, 0, *top.size)).tobytes() == top.tobytes()
+    # OpenAI answers again: a new piece uses it, our own words are not carried over
+    x.fake.rule = None
+    asked = len(x.fake.seen)
+    fresh = x.pay(x.piece("D14"))["run_id"]
+    x.work(fresh)
+    assert [p for p, _r in x.fake.seen[asked:]] == ["openai", "openai"]
+    assert stage(x.get_run(fresh), 6)["provenance"]["kind"] == "real"

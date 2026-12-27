@@ -156,6 +156,24 @@ test("a piece held by a provider that is away: another engine is refused with th
   expect(sent[0].body).toEqual({ expected_version: 1, paid: { confirm: true, max_microcredits: 778_000, code: "ABCD-EFGH-JKLM" } });
 });
 
+test("when the script is missing, a person can choose our own rules and sees what was checked", async ({ page }) => {
+  const others = [{ engine: "own_script", label: "our own script rules", provider_id: "local" }];
+  const away = hold({ provider_id: "openai", provider: "OpenAI", held: [{ part: "script", unit_id: null, provider_id: "openai", because: "unavailable" }], kept: [], others });
+  const checks = [{ check: "words", ok: true, detail: "whole approved sentences of the brand fill this format" }, { check: "price", ok: true, detail: "it costs nothing and uses no provider's account" }];
+  let g = graph(away);
+  await installM37(page, { ...m41Gets("editor") }, (c) => {
+    if (c.path === `executions/production/${RUN}/graph`) return { body: g };
+    if (c.path !== `executions/production/${RUN}/provider-choice`) return undefined;
+    g = graph({ ...away, decision: { choice: "other_engine", engine: "own_script", by: "fx-editor", at: "2027-01-05T10:00:00.000Z", checks } });
+    return { body: g.provider_hold };
+  });
+  await page.goto(`/executions/production/${RUN}`);
+  await page.getByTestId("hold-use-own_script").click();
+  await expect(page.getByTestId("hold-decision")).toContainText("Decision: go on with our own script rules");
+  await expect(page.getByTestId("hold-checks")).toContainText("Checked: it costs nothing");
+  await usable(page, "a run whose script is missing");
+});
+
 test("a person without the right sees the hold and no choice", async ({ page }) => {
   await installM37(page, { ...m41Gets("editor"), [`executions/production/${RUN}/graph`]: graph(hold({ may_decide: false })) });
   await page.goto(`/executions/production/${RUN}`);

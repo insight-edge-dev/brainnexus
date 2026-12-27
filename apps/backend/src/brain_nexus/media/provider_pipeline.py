@@ -9,6 +9,7 @@ matching rules the one with more conditions wins, then the later one. It never a
 provider gateway with its own gates, and a production run in ``mock`` mode always uses the mock provider.
 
 * ``text`` (research / script / creative direction / images): ``openai`` | ``mock`` (existing stages).
+* ``script`` (Mission 45): who writes the words of a real piece, ``openai_text`` | ``own_script`` (our rules, no provider).
 * ``narration``: ``elevenlabs`` | ``heygen`` (its own voices) | ``openai`` | ``mock`` | ``none``; ``voices`` = per-language voice overrides.
 * ``presenter``: ``heygen`` | ``mock`` | ``none``.
 * ``presenter_audio`` (how the presenter gets its voice):
@@ -44,12 +45,14 @@ PresenterAudio = Literal["provider_tts", "external_audio_lipsync", "assembly"]
 # Mission 44: which engine makes a clip. ``auto``: ``provider_routing`` decides per piece and records why.
 PresenterEngine = Literal["auto", "avatar_6", "avatar_3"]
 # Mission 45: the ``elevenlabs_*`` engines are the second ones, for when the first is away; ``auto`` never takes them.
+Script = Literal["openai_text", "own_script"]  # "own_script": our fixed rules on approved sentences, no provider
 Pictures = Literal["openai_image", "elevenlabs_image"]
 Broll = Literal["picture", "auto", "video_1", "elevenlabs_clip"]  # moving background scenes: our animated picture, or a provider's clip
 Motion = Literal["own", "auto", "hyperframes"]     # motion graphics: our own engine, or HyperFrames
 Quality = Literal["economy", "standard", "premium"]
 Mode = Literal["manual", "automatic"]  # who picks avatar and voice: the named ones, or ``studio_choice`` with its reasons
 OPTIONS: dict[str, tuple[str, ...]] = {
+    "script": ("openai_text", "own_script"),
     "narration": ("elevenlabs", "heygen", "openai", "none"), "presenter": ("heygen", "none"),
     "presenter_audio": ("provider_tts", "external_audio_lipsync", "assembly"),
     "presenter_engine": ("auto", "avatar_6", "avatar_3"), "broll": ("picture", "auto", "video_1", "elevenlabs_clip"),
@@ -59,7 +62,7 @@ OPTIONS: dict[str, tuple[str, ...]] = {
     "pace": ("slower", "normal", "faster"), "delivery": ("steady", "natural", "expressive"),
 }  # what a Super Admin may let a client choose from
 PEOPLE = ("avatar", "voice_en", "voice_hi")  # settings whose options are ids the Super Admin names (``provider_people``)
-FIELDS = ("text", "narration", "presenter", "presenter_audio", "presenter_engine", "pictures", "broll", "motion", "quality", "avatar",
+FIELDS = ("text", "script", "narration", "presenter", "presenter_audio", "presenter_engine", "pictures", "broll", "motion", "quality", "avatar",
           "mode", "speech_model", "pace", "delivery")
 _PERSON = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -69,6 +72,7 @@ class PipelineOverride(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     text: Literal["openai", "mock"] | None = None
+    script: Script | None = None
     narration: Narration | None = None
     presenter: Presenter | None = None
     presenter_audio: PresenterAudio | None = None
@@ -104,6 +108,7 @@ class ProviderPipeline(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     text: Literal["openai", "mock"] = "openai"
+    script: Script = "openai_text"
     narration: Narration = "openai"
     presenter: Presenter = "heygen"
     presenter_audio: PresenterAudio = "provider_tts"

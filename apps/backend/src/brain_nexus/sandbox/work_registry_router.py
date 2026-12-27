@@ -127,15 +127,16 @@ class EngineLine(BaseModel):
 
 class _Change(BaseModel):
     id: str
-    setting: Literal["narration", "speech_model"]
+    setting: Literal["narration", "speech_model", "pictures", "broll"]
     from_value: str
     to_value: str
-    saving_pct: int = Field(description="how much less one order cost, in percent")
+    saving_pct: int = Field(description="how much less one order (of a moving scene: one second) cost, in percent")
 
 
 class EngineOption(_Change):
     """A cheaper engine for work the brand may choose the engine of, by real orders and the decisions of people."""
     state: Literal["ready", "not_open", "fewer_approved"]
+    per: Literal["order", "second"] = Field(description="what the two charges below are for")
     charged_before_microcredits: int
     charged_after_microcredits: int
     approved_before_pct: int
