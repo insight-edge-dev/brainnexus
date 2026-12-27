@@ -43,20 +43,23 @@ Presenter = Literal["heygen", "mock", "none"]
 PresenterAudio = Literal["provider_tts", "external_audio_lipsync", "assembly"]
 # Mission 44: which engine makes a clip. ``auto``: ``provider_routing`` decides per piece and records why.
 PresenterEngine = Literal["auto", "avatar_6", "avatar_3"]
-Broll = Literal["picture", "auto", "video_1"]      # moving background scenes: our animated picture, or HeyGen Video 1
+# Mission 45: the ``elevenlabs_*`` engines are the second ones, for when the first is away; ``auto`` never takes them.
+Pictures = Literal["openai_image", "elevenlabs_image"]
+Broll = Literal["picture", "auto", "video_1", "elevenlabs_clip"]  # moving background scenes: our animated picture, or a provider's clip
 Motion = Literal["own", "auto", "hyperframes"]     # motion graphics: our own engine, or HyperFrames
 Quality = Literal["economy", "standard", "premium"]
 Mode = Literal["manual", "automatic"]  # who picks avatar and voice: the named ones, or ``studio_choice`` with its reasons
 OPTIONS: dict[str, tuple[str, ...]] = {
     "narration": ("elevenlabs", "heygen", "openai", "none"), "presenter": ("heygen", "none"),
     "presenter_audio": ("provider_tts", "external_audio_lipsync", "assembly"),
-    "presenter_engine": ("auto", "avatar_6", "avatar_3"), "broll": ("picture", "auto", "video_1"),
+    "presenter_engine": ("auto", "avatar_6", "avatar_3"), "broll": ("picture", "auto", "video_1", "elevenlabs_clip"),
+    "pictures": ("openai_image", "elevenlabs_image"),
     "motion": ("own", "auto", "hyperframes"), "quality": ("economy", "standard", "premium"),
     "mode": ("automatic", "manual"), "speech_model": speech_models.OPTIONS,  # "automatic": ``speech_models.choose`` decides
     "pace": ("slower", "normal", "faster"), "delivery": ("steady", "natural", "expressive"),
 }  # what a Super Admin may let a client choose from
 PEOPLE = ("avatar", "voice_en", "voice_hi")  # settings whose options are ids the Super Admin names (``provider_people``)
-FIELDS = ("text", "narration", "presenter", "presenter_audio", "presenter_engine", "broll", "motion", "quality", "avatar",
+FIELDS = ("text", "narration", "presenter", "presenter_audio", "presenter_engine", "pictures", "broll", "motion", "quality", "avatar",
           "mode", "speech_model", "pace", "delivery")
 _PERSON = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -70,6 +73,7 @@ class PipelineOverride(BaseModel):
     presenter: Presenter | None = None
     presenter_audio: PresenterAudio | None = None
     presenter_engine: PresenterEngine | None = None
+    pictures: Pictures | None = None
     broll: Broll | None = None
     motion: Motion | None = None
     quality: Quality | None = None
@@ -104,6 +108,7 @@ class ProviderPipeline(BaseModel):
     presenter: Presenter = "heygen"
     presenter_audio: PresenterAudio = "provider_tts"
     presenter_engine: PresenterEngine = "auto"
+    pictures: Pictures = "openai_image"
     broll: Broll = "picture"
     motion: Motion = "own"
     quality: Quality = "premium"
@@ -133,6 +138,11 @@ class ProviderPipeline(BaseModel):
         return self.model_copy(update={
             "text": "mock", "narration": "none" if self.narration == "none" else "mock",
             "presenter": "none" if self.presenter == "none" else "mock"})
+
+    @property
+    def artwork(self) -> str:
+        """The provider that is asked for a picture."""
+        return self.text if self.text == "mock" else "elevenlabs" if self.pictures == "elevenlabs_image" else self.text
 
     def lip_sync(self) -> bool:
         """True only for the documented external-audio route; ``assembly`` never claims lip-sync."""
