@@ -61,7 +61,7 @@ export function ContentOverviewPanel({
               {quickLinks ? (
                 <div className="btn-row" data-testid="content-quick-links">
                   <Link className="btn btn-sm" href="/content?status=awaiting_approval" data-testid="content-quick-approval">
-                    <Icon name="approvals" size={14} /> Review awaiting approval ({count("awaiting_approval")})
+                    <Icon name="approvals" size={14} /> Awaiting approval ({count("awaiting_approval")})
                   </Link>
                   <Link className="btn btn-sm" href="/content?status=revision_required&status=failed&status=held" data-testid="content-quick-attention">
                     <Icon name="alert" size={14} /> Needs attention ({attention})
