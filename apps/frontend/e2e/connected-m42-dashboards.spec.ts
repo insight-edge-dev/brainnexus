@@ -52,7 +52,7 @@ test.describe("client and brand must be selected", () => {
       const log = await installM37(page, adminGets(), pinned);
       await page.goto(path);
       await expect(page.getByTestId("choose-client")).toContainText("Choose a client above");
-      await expect(page.getByLabel("Client", { exact: true })).toHaveCount(1);
+      await expect(page.getByRole("combobox", { name: "Client", exact: true })).toHaveCount(1);
       await noOutage(page);
       expect(log.calls.filter((c) => own.test(c.path)).map((c) => c.path)).toEqual([]);
       // the choice goes into the address: a reload keeps it

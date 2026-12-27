@@ -312,6 +312,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_intelligence_ops_router(sandbox))  # imports, retry, quarantine, source health, insights
     from brain_nexus.sandbox.library_router import build_library_router  # Mission 45
     app.include_router(build_library_router(sandbox))  # what people feed: jobs, library, versions, archive
+    from brain_nexus.sandbox.training_center_router import build_training_center_router
+    app.include_router(build_training_center_router(sandbox))  # the overview of all of it, and all feedback of people
     from brain_nexus.sandbox.knowledge_playground import build_playground_router
     app.include_router(build_playground_router(sandbox))  # a question to the knowledge, stored without its text
     from brain_nexus.sandbox.competitor_book import build_competitor_book_router
