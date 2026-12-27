@@ -24,6 +24,7 @@ from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.guardian.capacity import Capacity
 from brain_nexus.core.guardian.destinations import Destinations
 from brain_nexus.core.guardian.endings import Endings
+from brain_nexus.core.guardian.event_keeping import EventKeeping
 from brain_nexus.core.guardian.inventory import Inventory
 from brain_nexus.core.guardian.open_orders import OpenOrders
 from brain_nexus.core.guardian.plans import Plans
@@ -38,7 +39,7 @@ LOG = logging.getLogger("brain_nexus.guardian")
 NAMES = {"renewals": "Renewals", "links": "Links", "connections": "Connections", "access_keys": "Dates of access keys", "refused_requests": "Refused requests", "missed_runs": "Automations that did not run",
          "waiting_runs": "Runs that wait too long", "knowledge_feed": "Imports of knowledge", "planted_orders": "Hidden orders in sources", "runway": "Balances of the providers", "provider_errors": "Errors of the providers", "open_orders": "Orders without a known outcome",
          "served_models": "Models the providers used", "provider_plans": "Plans of the providers",
-         "watchdog": "Watchdog", "unusual_figures": "Unusual figures of the day",
+         "watchdog": "Watchdog", "unusual_figures": "Unusual figures of the day", "event_keeping": "Clearing of old events",
          "backups": "Backups", "capacity": "Server and workers", "orchestration": "Hand-overs and double posts", "reminders": "Reminders", "receivers": "Sending of alerts"}
 
 
@@ -80,6 +81,7 @@ class Checks:
         self.refusals = Refusals(db, settings)
         self.models = ServedModels(db, settings)
         self.plans = Plans(db, settings)
+        self.keeping = EventKeeping(db, settings)
         self.start_run = parts.get("start_run")
 
     def _one(self, name: str, tenant: str, fn: Callable[[], Any], failed: list[str]) -> Any:
@@ -136,6 +138,7 @@ class Checks:
         self._one("refused_requests", op, lambda: self.refusals.check(at), failed)
         self._one("capacity", op, lambda: self.capacity.check(at), failed)
         self._one("orchestration", op, lambda: orchestration.check(self.db, tenants, at), failed)
+        self._one("event_keeping", op, lambda: self.keeping.clear(tenants, at), failed)
         for t in [op, *tenants]:
             self._one("reminders", t, lambda t=t: self._remind(t, at), failed)
         self._one("receivers", op, self.receivers.deliver, failed)
