@@ -188,10 +188,19 @@ class LibraryEntries(_Out):
     counts: dict[str, int]
 
 
+class LibraryTwin(_Out):
+    """The same content, kept for another brand or category of the same client."""
+    entry_id: str
+    title: str
+    brand_id: str | None = None
+    category: str | None = None
+
+
 class LibraryFed(_Out):
     entry: LibraryEntry
     job: LibraryJobState | None = None
     already_there: bool
+    also_in: list[LibraryTwin] = []
 
 
 class LibraryJobs(_Out):

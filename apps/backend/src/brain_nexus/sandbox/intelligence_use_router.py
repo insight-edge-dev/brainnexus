@@ -104,6 +104,16 @@ class PassportResult(BaseModel):
     metrics: dict[str, float]
 
 
+class PassportPlan(BaseModel):
+    ref: str
+    kind: Literal["event", "word", "season"]
+    title: str
+    says: str
+    source: str
+    approved_by: str
+    use: Literal["given", "found"]
+
+
 class PassportAccess(BaseModel):
     grants: int
     niches: list[str]
@@ -125,6 +135,7 @@ class ContextPassport(BaseModel):
     rules_version: int | None = None
     learning: list[PassportLearning]
     results: list[PassportResult]
+    plans: list[PassportPlan] = Field(default=[], description="approved events, seasons and search words that fit the subject of the task")
     instruction: str | None = None
     instruction_version: str | None = Field(default=None, description="the approved version that was added to the fixed rules; null: the rules alone")
     prompt_sha256: str | None = None
@@ -232,6 +243,11 @@ class PromptTestEntry(BaseModel):
     title: str | None = None
 
 
+class PromptTestModel(BaseModel):
+    task_kind: str
+    model_id: str | None = None
+
+
 class PromptTest(BaseModel):
     topic: str
     task: str
@@ -247,6 +263,7 @@ class PromptTest(BaseModel):
     model_asked: Literal[False]
     limits: str
     active_version: str
+    models: list[PromptTestModel] = Field(default=[], description="the model each task would ask at the time of the test; none was asked")
 
 
 class PromptDraft(BaseModel):
@@ -313,7 +330,93 @@ class PromptComparison(BaseModel):
     items: list[PromptVersionUse]
 
 
+class PromptVersionTest(BaseModel):
+    execution_id: str
+    version_id: str
+    test: PromptTest
+
+
+# ---- a version on trial with a share of the pieces ----------------------------------------------------------------------------------
+class PromptTrialGroup(BaseModel):
+    version_id: str | None = Field(default=None, description="null: no piece yet")
+    pieces: int
+    practice: int
+    mixed: int = Field(description="the version changed on the way (stopped or taken back): not counted")
+    decided: int = Field(description="real pieces a person decided about")
+    as_written: int = Field(description="of these: approved without a change")
+
+
+class PromptTrialResult(BaseModel):
+    state: Literal["collecting", "better", "no_difference", "worse"]
+    text: str
+    needed: int
+    low: float | None = None
+    high: float | None = None
+    may_be_proposed: bool
+
+
+class PromptTrialPiece(BaseModel):
+    execution_id: str
+    arm: Literal["new", "before"]
+    version_id: str
+    model_id: str | None = None
+    topic: str | None = None
+    at: str
+    practice: bool
+    mixed: bool
+    decision: Literal["open", "approved", "refused", "changed", "taken_back"]
+
+
+class PromptTrialEvent(BaseModel):
+    kind: Literal["stopped", "proposed", "accepted", "declined"]
+    note: str
+    by: str
+    at: str
+
+
+class PromptTrial(BaseModel):
+    trial_id: str
+    execution_id: str
+    role_id: str
+    capability_id: str
+    used_for: list[str]
+    version_id: str
+    share: int
+    reason: str
+    started_by: str
+    started_at: str
+    state: Literal["running", "stopped", "proposed", "accepted", "declined"]
+    new: PromptTrialGroup
+    before: PromptTrialGroup
+    result: PromptTrialResult
+    pieces: list[PromptTrialPiece]
+    events: list[PromptTrialEvent]
+    can_stop: bool
+    can_propose: bool
+    can_decide: bool
+
+
+class PromptTrialList(BaseModel):
+    brand_id: str
+    items: list[PromptTrial]
+
+
+class PromptTrialIn(PromptBrandIn):
+    execution_id: uuid.UUID
+    share: int = Field(ge=5, le=50, description="percent of the new pieces of this brand that get the version")
+    reason: str = Field(min_length=5, max_length=500)
+
+
+class PromptTrialNoteIn(PromptBrandIn):
+    note: str = Field(min_length=3, max_length=500)
+
+
+class PromptTrialDecisionIn(PromptTrialNoteIn):
+    accept: bool
+
+
 def build_intelligence_use_router(svc: Any) -> APIRouter:
+    from brain_nexus.agents.central_brain.prompt_trials import PromptTrials
     from brain_nexus.agents.central_brain import context_views
     from brain_nexus.agents.central_brain.contracts import PromptOptimizationParams
     from brain_nexus.agents.central_brain.prompt_studio import PromptStudio
@@ -408,6 +511,42 @@ def build_intelligence_use_router(svc: Any) -> APIRouter:
     def compare(brand_id: str, role_id: str, capability_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = of_brand(authorization, brand_id)
         return {"brand_id": brand_id, "items": call(studio.compare, p.scope.tenant_id, brand_id, role_id, capability_id)}
+
+    @r.post("/prompts/versions/{execution_id}/test", response_model=PromptVersionTest)
+    def test_version(execution_id: str, body: PromptTestIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Test a version that exists with the model of now (needed after the model of a task changed). No model is asked."""
+        p = of_brand(authorization, body.brand_id, write=True, tenant_id=body.tenant_id)
+        return call(studio.test_version, p, p.scope.tenant_id, body.brand_id, execution_id, body.topic)
+
+    trials = PromptTrials(svc.db, svc.settings, registry)
+
+    @r.get("/prompts/trials", response_model=PromptTrialList, dependencies=reads)
+    def list_trials(brand_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = of_brand(authorization, brand_id)
+        return {"brand_id": brand_id, "items": call(trials.list, p, p.scope.tenant_id, brand_id)}
+
+    @r.post("/prompts/trials", response_model=PromptTrial, status_code=201)
+    def start_trial(body: PromptTrialIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = of_brand(authorization, body.brand_id, write=True, tenant_id=body.tenant_id)
+        return call(trials.start, p, p.scope.tenant_id, body.brand_id, str(body.execution_id), body.share, body.reason)
+
+    @r.post("/prompts/trials/{trial_id}/stop", response_model=PromptTrial)
+    def stop_trial(trial_id: str, body: PromptTrialNoteIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = of_brand(authorization, body.brand_id, write=True, tenant_id=body.tenant_id)
+        return call(trials.stop, p, p.scope.tenant_id, body.brand_id, trial_id, body.note)
+
+    @r.post("/prompts/trials/{trial_id}/propose", response_model=PromptTrial)
+    def propose_trial(trial_id: str, body: PromptTrialNoteIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        p = of_brand(authorization, body.brand_id, write=True, tenant_id=body.tenant_id)
+        return call(trials.propose, p, p.scope.tenant_id, body.brand_id, trial_id, body.note)
+
+    @r.post("/prompts/trials/{trial_id}/decision", response_model=PromptTrial)
+    def decide_trial(trial_id: str, body: PromptTrialDecisionIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Another person than the one who proposed it. Only an accepted version is used for all pieces."""
+        p = of_brand(authorization, body.brand_id, tenant_id=body.tenant_id)
+        if not p.human:
+            raise SandboxError(403, "FORBIDDEN", "only a person decides about a proposal")
+        return call(trials.decide, p, p.scope.tenant_id, body.brand_id, trial_id, body.accept, body.note)
 
     return r
 

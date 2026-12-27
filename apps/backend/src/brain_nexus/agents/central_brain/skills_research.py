@@ -589,6 +589,16 @@ class Candidate(SkillModel):
     synthetic: bool
     status: Literal["CANDIDATE", "EXPIRED", "REJECTED", "DUPLICATE", "NOT_FETCHED"]
     reasons: tuple[str, ...]
+    same_as: str | None = None  # the entry of this run that stands for the same announcement
+    source_refs: tuple[dict[str, str], ...] = ()  # every place this announcement came through
+
+
+def announcement_keys(x: dict[str, Any]) -> tuple[str, ...]:
+    """Two notes are one announcement when they say the same and name the same first source. The same words alone are not
+    enough (two places may report independently), and the same source alone is not (one report holds many statements)."""
+    said = re.sub(r"\W+", " ", f"{x['topic']} {x['claim']}").strip().casefold()
+    first = sorted({" ".join(str(e["evidence_ref"]).split()).casefold() for e in x.get("evidence") or () if e.get("stance") == "supports"})
+    return tuple(f"same:{sha([said, r])[:32]}" for r in first)
 
 
 TRADE_CALL = "reads like a call to buy or sell: never used as an observation"
@@ -602,6 +612,19 @@ class CandidateSignals(SkillModel):
     route_to_w04: tuple[str, ...]
     prior_sha256: None = None
     sha256: str
+
+
+def _join(first: dict[str, Any], again: dict[str, Any]) -> None:
+    """The second note of one announcement: the first one stands for both and names both places. A place that only repeats
+    the same first source confirms nothing, so it never counts as a further source; the higher risk holds for both."""
+    first["source_refs"] = (*first["source_refs"], *again["source_refs"])
+    known = {(e.get("evidence_ref"), e.get("source_id"), e.get("stance")) for e in first["evidence"]}
+    first["evidence"] = (*first["evidence"], *(e for e in again["evidence"] if (e.get("evidence_ref"), e.get("source_id"), e.get("stance")) not in known))
+    order = ("low", "medium", "high")
+    first["risk"] = max(first["risk"], again["risk"], key=lambda r: order.index(r) if r in order else 2)
+    first["synthetic"] = first["synthetic"] or again["synthetic"]
+    again.update(status="DUPLICATE", same_as=first["signal_id"],
+                 reasons=(f"the same announcement from the same first source as \"{first['topic']}\": it counts once, with both places",))
 
 
 def candidate_signals(rt: StepRuntime, inp: SignalsInput) -> HandlerResult:
@@ -630,7 +653,8 @@ def candidate_signals(rt: StepRuntime, inp: SignalsInput) -> HandlerResult:
             route.add(sid)  # unavailable connector -> W04
     seen = set(inp.seen_signal_ids)
     in_run: set[str] = set()
-    out: list[Candidate] = []
+    lead: dict[str, dict[str, Any]] = {}  # announcement -> the candidate that stands for it
+    out: list[dict[str, Any]] = []
     for x in inp.signals:
         sid, src = str(x["signal_id"]), str(x["source_id"])
         r = rows.get(src)
@@ -656,15 +680,24 @@ def candidate_signals(rt: StepRuntime, inp: SignalsInput) -> HandlerResult:
             status = "EXPIRED"
             reasons.append("expired trend: revalidate with fresh evidence or archive")
         in_run.add(sid)
-        out.append(Candidate(signal_id=sid, source_id=src, kind=str(x["kind"]), topic=str(x["topic"]),
-                             claim=str(x["claim"]), observed_at=x["observed_at"], expires_at=x["expires_at"],
-                             risk=str(x.get("risk", "low")), urgency=str(x.get("urgency", "low")),
-                             evidence=tuple(x.get("evidence") or ()), synthetic=bool(x.get("synthetic")),
-                             status=status, reasons=tuple(reasons)))  # type: ignore[arg-type]
+        me: dict[str, Any] = dict(
+            signal_id=sid, source_id=src, kind=str(x["kind"]), topic=str(x["topic"]), claim=str(x["claim"]), observed_at=x["observed_at"],
+            expires_at=x["expires_at"], risk=str(x.get("risk", "low")), urgency=str(x.get("urgency", "low")), evidence=tuple(x.get("evidence") or ()),
+            synthetic=bool(x.get("synthetic")), status=status, reasons=tuple(reasons), source_refs=({"source_id": src, "signal_id": sid},))
+        if status == "CANDIDATE":
+            keys = announcement_keys(x)
+            twin = next((lead[k] for k in keys if k in lead), None)
+            if twin is not None:
+                _join(twin, me)
+            elif seen & set(keys):
+                me.update(status="DUPLICATE", reasons=("the same announcement from the same first source was entered in an earlier run",))
+            for k in keys if me["status"] == "CANDIDATE" or twin is not None else ():
+                lead.setdefault(k, twin or me)
+        out.append(me)
     targets = tuple({"source_id": s.source_id, "connector_id": s.connector_id,
                      "poll_interval_minutes": s.poll_interval_minutes, "entitled": True}
                     for s in inp.sources if _usable(rows[s.source_id]) and s.poll_interval_minutes)
-    res_out = seal(CandidateSignals, {"candidates": tuple(out), "sources": tuple(rows[k] for k in sorted(rows)),
+    res_out = seal(CandidateSignals, {"candidates": tuple(Candidate(**c) for c in out), "sources": tuple(rows[k] for k in sorted(rows)),
                                       "polling_targets": targets, "fetches": tuple(fetches),
                                       "route_to_w04": tuple(sorted(route))})
     return HandlerResult(ResultStatus.COMPLETED, res_out, (), 1.0)
@@ -689,6 +722,7 @@ class Dossier(SkillModel):
     confidence: float
     synthetic: bool
     next_action: str
+    source_refs: tuple[dict[str, str], ...] = ()
 
 
 class Verification(SkillModel):
@@ -724,7 +758,7 @@ def verify_signals(rt: StepRuntime, inp: VerifyInput) -> HandlerResult:
                            topic=c.topic, claim=c.claim, claim_status=claim, status=status,  # type: ignore[arg-type]
                            supporting_sources=tuple(sup), contradicting=tuple(con),
                            evidence_refs=tuple(sorted(e["evidence_ref"] for e in ev)), confidence=max(conf, 0.0),
-                           synthetic=synthetic, next_action=nxt))
+                           synthetic=synthetic, next_action=nxt, source_refs=c.source_refs))
     res = seal(Verification, {"dossiers": tuple(out), "verified": sum(1 for d in out if d.status == "VERIFIED"),
                               "pending": sum(1 for d in out if d.status == "PENDING_EVIDENCE"),
                               "conflicting": sum(1 for d in out if d.status == "CONFLICTING"),
@@ -751,7 +785,7 @@ class AudienceContext(SkillModel):
 def audience_context(rt: StepRuntime, inp: AudienceInput) -> HandlerResult:
     rt.use_tool("aggregate audience analytics")
     rt.use_tool("anonymizer")
-    known = {d.signal_id for d in inp.verification.dossiers}
+    known = {i: d.signal_id for d in inp.verification.dossiers for i in (d.signal_id, *(r["signal_id"] for r in d.source_refs))}
     acc, rej = [], []
     by: dict[str, list[str]] = {}
     for a in inp.audience:
@@ -774,7 +808,7 @@ def audience_context(rt: StepRuntime, inp: AudienceInput) -> HandlerResult:
             rej.append({**item, "reasons": reasons})
         else:
             acc.append({**item, "cohort_size": size, "evidence_ref": a.get("evidence_ref")})
-            by.setdefault(str(a["signal_id"]), []).append(str(a.get("segment")))
+            by.setdefault(known[a["signal_id"]], []).append(str(a.get("segment")))
     res = seal(AudienceContext, {"accepted": tuple(acc), "rejected": tuple(rej),
                                  "by_signal": {k: tuple(v) for k, v in sorted(by.items())},
                                  "prior_sha256": inp.verification.sha256})
@@ -828,6 +862,7 @@ class Opportunity(SkillModel):
     status: Literal["PROPOSED"] = "PROPOSED"
     stream: Stream | None = None  # None only on records made before Mission 45
     stream_reason: str | None = None
+    source_refs: tuple[dict[str, str], ...] = ()  # every place the announcement came through
 
 
 class Opportunities(SkillModel):
@@ -864,10 +899,13 @@ def score_opportunities(rt: StepRuntime, inp: OpportunityInput) -> HandlerResult
                      ("aggregate audience context: " + ", ".join(seg)) if seg else
                      "no admissible audience context (not inferred)",
                      f"expires {c.expires_at}: revalidate or archive after expiry")
+        places = sorted({r["source_id"] for r in d.source_refs})
+        if len(d.source_refs) > 1:
+            rationale += (f"the same announcement came in {len(d.source_refs)} times through {', '.join(places)}: one subject, counted once",)
         stream, basis = traffic_stream(c.kind, c.observed_at, c.expires_at)
         opps.append(Opportunity(stream=stream, stream_reason=basis, opportunity_id=f"opp-{sha([d.dossier_id, c.expires_at])[:12]}", signal_id=d.signal_id,
                                 dossier_id=d.dossier_id, topic=d.topic, rationale=rationale, score=score, risk=c.risk,
-                                urgency=c.urgency, expires_at=c.expires_at, synthetic=d.synthetic))
+                                urgency=c.urgency, expires_at=c.expires_at, synthetic=d.synthetic, source_refs=d.source_refs))
     res = seal(Opportunities, {"opportunities": tuple(sorted(opps, key=lambda o: (-o.score, o.opportunity_id))),
                                "not_scored": tuple(skipped), "prior_sha256": inp.audience.sha256})
     return HandlerResult(ResultStatus.COMPLETED, res, (), 0.9)

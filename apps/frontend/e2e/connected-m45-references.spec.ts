@@ -20,7 +20,7 @@ const reference = (over: Record<string, unknown> = {}) => ({
   archived: false, guides: false, guides_not_because: "nobody has decided about it yet", used_in_briefs: 0, created_by: "fx-editor", created_at: "2026-12-26T09:00:00.000Z", history: [], ...over,
 });
 const library = (items: unknown[], over: Record<string, unknown> = {}) => ({
-  items, vocabulary: VOCABULARY, analyzer: "fixture", may_add: true, may_decide: true, note: "This is stored knowledge: no model is trained.",
+  items, vocabulary: VOCABULARY, analyzer: "fixture", may_add: true, may_upload: true, may_decide: true, note: "This is stored knowledge: no model is trained.",
   guides: ["static", "carousel", "thumbnail", "video"].map((format_kind) => ({ format_kind, guide: null })), ...over,
 });
 

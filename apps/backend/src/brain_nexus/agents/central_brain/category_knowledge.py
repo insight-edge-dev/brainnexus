@@ -230,7 +230,12 @@ def install(cls: Any) -> None:
             # the first key points and never displaces it. Without category knowledge nothing changes here.
             from brain_nexus.agents.central_brain.service import b7f_with_memory_knowledge
 
-            ctx = topic_first(with_category_knowledge(b7f_with_memory_knowledge(ctx)), obj.intent.topic)
+            ctx = with_category_knowledge(b7f_with_memory_knowledge(ctx))
+            if (tk := ctx.get("topic_knowledge")) is not None and tk.value:  # what the client fed about exactly this subject leads
+                vals = role_context.nearest_first(list(tk.value), obj.intent.topic)
+                new = tk.model_copy(update={"value": vals, "ref_ids": tuple(k["item_id"] for k in vals)})
+                ctx = ctx.model_copy(update={"items": tuple(new if i.key == "topic_knowledge" else i for i in ctx.items)})
+            ctx = topic_first(ctx, obj.intent.topic)
         if plan.workflow_id in REFERENCE_WORKFLOWS and (voice := brand_voice.of_context(ctx)) and voice.focus:
             from brain_nexus.agents.central_brain.service import B7F_WORKFLOWS, b7f_with_memory_knowledge
 
@@ -293,11 +298,12 @@ def _influence(choice: dict[str, Any] | None, context: Any) -> dict[str, Any] | 
     records.update({r["ref"]: {**records.get(r["ref"], {}), **r} for r in choice.get("learning_used") or []})
     results = choice.get("results_used") or []
     signals = choice.get("signals_used") or []
-    if not (records or results or signals or choice.get("synthetic_numbers_ignored")):
+    plans = choice.get("plans_used") or []
+    if not (records or results or signals or plans or choice.get("synthetic_numbers_ignored")):
         return None
     hook = (learned or {}).get("hook_style")
     changed = []
-    if (choice.get("effect") or {}).get("changed") or (choice.get("effect") or {}).get("changed_by_signals"):
+    if (choice.get("effect") or {}).get("changed") or (choice.get("effect") or {}).get("changed_by_signals") or (choice.get("effect") or {}).get("changed_by_plans"):
         changed.append("topic")
     if hook and hook["style"] != "lesson":
         changed.append("hook")
@@ -305,7 +311,8 @@ def _influence(choice: dict[str, Any] | None, context: Any) -> dict[str, Any] | 
         changed.append("brief")
     return {"learning": [{k: r.get(k) for k in ("ref", "target_key", "uses", "basis", "basis_label", "synthetic")}
                          for r in records.values()],
-            "measured_results": results, "signals": signals, "synthetic_numbers_ignored": choice.get("synthetic_numbers_ignored") or 0,
+            "measured_results": results, "signals": signals, "plans": [{k: x[k] for k in ("ref", "kind", "title", "says", "source", "approved_by")} for x in plans],
+            "synthetic_numbers_ignored": choice.get("synthetic_numbers_ignored") or 0,
             "effect": choice.get("effect"), "hook_style": hook["style"] if hook else None,
             "writing_guidance": [g["text"] for g in (learned or {}).get("guidance") or []], "changed": changed}
 

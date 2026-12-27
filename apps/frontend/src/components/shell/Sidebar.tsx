@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
-import { OUTSIDE_PAGES, PROTOTYPE_VERSION, RELEASE_REF, menuFor } from "../../lib/nav";
+import { OUTSIDE_PAGES, RELEASE_REF, menuFor } from "../../lib/nav";
 import { areaAt, areasFor, viewKind, viewOf, type Area } from "../../lib/areas";
 import { findPortalNav, portalKind, portalNav } from "../../lib/portal";
 import { formatUtc } from "../../lib/format";
@@ -62,7 +62,7 @@ function Areas({ areas, active }: { areas: Area[]; active: { area: Area; href: s
 /** The build the server runs, as the server says; a version is never made up. */
 function Build() {
   const { mode, context } = useShellStatus();
-  if (mode === "offline-demo") return <strong className="mono">{PROTOTYPE_VERSION}</strong>;
+  if (mode === "offline-demo") return <strong className="mono">{RELEASE_REF}</strong>;
   const b = context.data?.build;
   if (!b?.commit) return <strong data-testid="build" data-source={b?.source ?? "unknown"}>{context.status === "loading" ? "…" : "not reported"}</strong>;
   return (

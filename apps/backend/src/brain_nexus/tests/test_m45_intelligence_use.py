@@ -4,6 +4,7 @@ instruction changes only after a second person, and a correction becomes the nex
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from types import SimpleNamespace
 
@@ -114,6 +115,8 @@ def test_journey_c_what_a_brand_says_about_itself_shows_in_its_piece(c, db):
     a, b = words(db, ONE, plain), words(db, ONE, said)
     assert "for beginners" in b and "for beginners" not in a and a != b
     seen = passports(c, ONE, said)["items"]
+    times = [x["read_at"] for x in seen] + [e["expires_at"] for x in seen for e in x["entries"] if e["expires_at"]]
+    assert times and all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", t) for t in times)  # the pages refuse any other form
     assert {x["voice_version"] for x in seen if "voice" in role_needs.of(x["role_id"]).sources} != {None}
     assert all(x["voice_version"] is None for x in passports(c, ONE, plain)["items"])
     # the other client said nothing and gets nothing of it
@@ -202,6 +205,8 @@ def test_journey_f_a_correction_becomes_guidance_only_after_two_people(c, db):
     after = produce(c, TWO, "Bread oven steam")
     assert formal in words(db, TWO, after)
     assert any(g["ref"].startswith(f"learning:brand:{p['proposal_id']}") for x in passports(c, TWO, after)["items"] for g in x["learning"])
+    used = [o for x in passports(c, TWO, after)["items"] for o in x["own"]]
+    assert used and all(o["now"] == "in_use" and o["title"] for o in used)  # the learning is no memory entry that "is gone"
     assert not [g for x in passports(c, ONE, produce(c, ONE, "Bread oven steam"))["items"] for g in x["learning"]]  # another client learns nothing from it
     now = A.ok(c.get(f"{V1}/learning/insights", headers=h(TWO), params={"brand_id": brand}))["insights"]
     assert next(x for x in now if x["key"] == i["key"])["proposal_status"] == "ACTIVE"
@@ -221,6 +226,20 @@ def test_an_insight_can_be_set_aside_with_a_reason_and_taken_up_again(c):
     assert get()["state"] == "set_aside" and get()["set_aside"]["reason"] == "titles are cut off on phones"
     A.ok(c.post(f"{V1}/learning/insights/set-aside", headers=h(TWO), json={**body, "decision": "taken_up_again", "reason": "asked again"}))
     assert get()["state"] == "open"
+
+
+def test_the_page_of_all_feedback_says_where_each_word_led(c):
+    q = {"brand_id": f"{TWO}-one"}
+    d = A.ok(c.get(f"{V1}/training-center/feedback", headers=h(TWO), params=q))
+    of = {x["said"]: x["led_to"] for x in d["items"]}
+    learned = next(v for k, v in of.items() if k.startswith(WISH))
+    assert (learned["state"], learned["to"]) == ("closed", "proposal")  # activated once, then taken back
+    assert of["Use longer titles."]["state"] == "open" and of["Use longer titles."]["to"] == "proposal"
+    assert d["counts"]["piece"] == d["total"] >= 2 and d["open"] >= 1 and not d["more"]
+    assert "Use longer titles." not in c.get(f"{V1}/training-center/feedback", headers=h(ONE), params={"brand_id": f"{ONE}-one"}).text
+    one = A.ok(c.get(f"{V1}/training-center", headers=h(TWO), params=q))
+    assert one["feedback"] == {"total": d["total"], "open": d["open"], "more": False} and one["learning"]["applied"] == 0
+    assert one["last_pieces"] and all(x["used_at"] for x in one["last_pieces"])
 
 
 # ---- prompt studio ------------------------------------------------------------------------------------------------------------------------------

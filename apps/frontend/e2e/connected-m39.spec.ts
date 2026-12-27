@@ -573,7 +573,7 @@ test.describe("Approvals: independent sign-offs", () => {
     await expect(so.getByTestId("signoffs-progress")).toHaveText("1 of 2");
     await expect(so.getByTestId("signoffs-progress")).toHaveAttribute("data-satisfied", "false");
     await expect(so.getByTestId("signoffs-policy")).toContainText("Dual independent");
-    await expect(so.getByTestId("signoffs-financial")).toContainText("a financial_reviewer sign-off is still needed");
+    await expect(so.getByTestId("signoffs-financial")).toContainText("a financial reviewer still has to sign");
     await expect(so.getByTestId("signoffs-missing")).toContainText("1 more independent approver");
     await expect(so.getByTestId("signoffs-auth")).toHaveAttribute("data-authorized", "false");
     await expect(so.locator("[data-testid=signoff-row][data-valid=false]")).toContainText("content changed: signed v1, current v2");
@@ -605,7 +605,8 @@ test.describe("Approvals: independent sign-offs", () => {
   });
 
   test("a first sign-off under a dual policy reads 'still pending', never 'Rejected'", async ({ page }) => {
-    await installM37(page, m39Gets(CTX_APPROVER), (c) =>
+    const gets = m39Gets(CTX_APPROVER), list = gets.approvals as { items: object[] };
+    await installM37(page, { ...gets, approvals: { ...list, deciding: { may_decide: true, people: 2, roles: ["sandbox_approver", "financial_reviewer"] }, items: list.items.map((i, n) => (n ? i : { ...i, why_not: null })) } }, (c) =>
       c.method === "POST" && c.path === "approvals/fx-approval-0001/decision" ? { body: { approval_id: "fx-approval-0001", approver_id: "fx-approver", decision: "PENDING", capacity: "content", receipt: null, signoff_id: "fx-so-3", synthetic: true } } : undefined,
     );
     await page.goto("/approvals");
