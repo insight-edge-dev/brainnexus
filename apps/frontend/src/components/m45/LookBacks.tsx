@@ -6,7 +6,7 @@
  * Nothing changes by itself.
  */
 import { useCallback, useId, useState } from "react";
-import type { LookBackFigures, LookBackItem, LookBackReview, LookBackView } from "../../contracts/generated";
+import type { LookBackCapacity, LookBackItem, LookBackReview, LookBackView } from "../../contracts/generated";
 import { HOW } from "../../lib/conversions-client";
 import { formatUtc, humanize, platformLabel } from "../../lib/format";
 import { lookBackApi } from "../../lib/look-back";
@@ -52,10 +52,22 @@ function Team({ brandId }: { brandId: string }) {
         ) : null}
         {v?.waiting ? <p className="small" style={{ margin: 0 }} data-testid="look-back-waiting">{v.waiting} {v.waiting === 1 ? "look back is" : "look backs are"} due.</p> : null}
         {v && v.items.length && v.why_not ? <p className="small muted" style={{ margin: 0 }} data-testid="look-back-role">{v.why_not}</p> : null}
+        {v?.items.length ? <Capacity c={v.capacity} /> : null}
         {v?.items.map((x) => <Item key={`${x.job_id}-${x.days}`} x={x} v={v} onDone={refresh} />)}
       </div>
     </section>
   );
+}
+
+/** Whether more pieces could be made at all, from the work of the last days. */
+function capacityText(c: LookBackCapacity): string {
+  if (c.state === "not_measured") return `Room for more pieces: not known. Nothing was finished in the last ${c.hours} hours.`;
+  const did = `In the last ${c.hours} hours ${c.came_in} came in and ${c.finished} were made, ${c.hours_per_piece} hours each; ${c.waiting} wait, ${c.late} were begun late.`;
+  return `${c.state === "room" ? "Room for more pieces: yes." : "Room for more pieces: no."} ${did}`;
+}
+
+function Capacity({ c }: { c: LookBackCapacity }) {
+  return <p className="small" style={{ margin: 0 }} data-testid="look-back-capacity" data-state={c.state}>{capacityText(c)}</p>;
 }
 
 function Item({ x, v, onDone }: { x: LookBackItem; v: LookBackView; onDone: () => void }) {
@@ -111,7 +123,7 @@ function Item({ x, v, onDone }: { x: LookBackItem; v: LookBackView; onDone: () =
   );
 }
 
-function Figures({ f }: { f: Pick<LookBackFigures, "metrics" | "baseline" | "results"> }) {
+function Figures({ f }: { f: Pick<LookBackItem, "metrics" | "baseline" | "results"> }) {
   const known = Object.keys(f.metrics).filter((k) => f.metrics[k] != null || f.baseline.metrics[k] != null);
   return (
     <>
@@ -159,6 +171,7 @@ function Review({ r }: { r: LookBackReview }) {
       <Figures f={r.figures} />
       <span className="small"><strong>Found:</strong> {r.finding}</span>
       <span className="small"><strong>Next:</strong> {r.next_label}. {r.next_text} ({r.person_name}, until {r.do_by})</span>
+      {r.figures.capacity ? <span className="small muted">{capacityText(r.figures.capacity)}</span> : null}
       <Limits limits={r.limits} />
       <span className="small muted">Written by {r.written_by_name}, {formatUtc(r.written_at)}{r.version > 1 ? `, version ${r.version}` : ""}</span>
     </div>
@@ -198,8 +211,9 @@ function Form({ x, v, onClose, onDone }: { x: LookBackItem; v: LookBackView; onC
       <label className="field" htmlFor={`${id}-n`}>
         <span>What comes next</span>
         <select id={`${id}-n`} className="select" value={f.next_step} onChange={(e) => set({ next_step: e.target.value as typeof f.next_step })}>
-          {v.next_steps.map((n) => <option key={n.key} value={n.key}>{n.label}</option>)}
+          {v.next_steps.map((n) => <option key={n.key} value={n.key} disabled={n.key === "more" && v.capacity.state !== "room"}>{n.label}</option>)}
         </select>
+        {v.capacity.state !== "room" ? <span className="small muted">More pieces like this can be chosen when the measured work leaves room for them.</span> : null}
       </label>
       <label className="field" htmlFor={`${id}-t`}>
         <span>In your own words</span>

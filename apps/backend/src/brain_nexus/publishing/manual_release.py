@@ -39,8 +39,8 @@ from brain_nexus.core.contracts import PublishMode, PublishRequest, Route, forma
 from brain_nexus.core.guardian import stop
 from brain_nexus.media import media_status, output_class
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import destinations
-from brain_nexus.publishing.day_limit import SENTENCE as WAITS
+from brain_nexus.publishing import destinations, near_repeat, platform_rules, urgent
+from brain_nexus.publishing.day_limit import SENTENCE as WAITS, behind
 from brain_nexus.publishing.engine.service import PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError, ReleasePath, WhatsAppPath, YouTubePath
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
@@ -183,6 +183,10 @@ class ManualRelease:
         # that a request which cannot go on never takes the one place of the installation.
         if (why := stop.publish_refusal(conn, tenant, brand, job["platform"], f"pub:{job['job_id']}:0", sha)):
             refuse(why, stop.SENTENCE.get(why, "the publish gate refuses this publication"))
+        if (why := platform_rules.refusal(conn, tenant, brand, job["platform"], job["approval_id"])):  # Mission 46 (G46-01)
+            refuse(why, platform_rules.SENTENCE[why])
+        if (why := near_repeat.refusal(conn, job, practice=False)):  # Mission 45 (G46-14)
+            refuse(why, near_repeat.SENTENCE[why])
         return sorted(authors), sorted({s["human_key"] for s in st.signers})
 
     # ---- the record --------------------------------------------------------------------------------------
@@ -242,13 +246,15 @@ class ManualRelease:
     def status(self, p: Principal, job_id: str) -> dict[str, Any]:
         """What the page shows for one job. ``open`` says only that the steps can be used here."""
         why = closed_reasons(self.engine.settings, self.environ)
-        self.engine.get(p, job_id)  # scope check
-        with self.db.scoped(p.scope.tenant_id) as conn:
+        brand = self.engine.get(p, job_id)["brand_id"]  # scope check
+        with self.db.scoped(p.scope.tenant_id, brand) as conn:
+            job = self.engine._job(conn, p.scope.tenant_id, job_id)
+            alike = near_repeat.view(conn, job, near_repeat.is_practice(conn, job)) if job["state"] in WAITING else None
             rid = conn.execute(text("SELECT release_id FROM manual_releases WHERE tenant_id=:t AND job_id=:j"
                                     " ORDER BY created_at DESC LIMIT 1"),
                                {"t": p.scope.tenant_id, "j": uuid.UUID(job_id)}).scalar()
             last = self._view(conn, p.scope.tenant_id, rid) if rid else None
-        return {"open": not why, "reasons": [{"code": w, "message": REASONS[w]} for w in why], "release": last,
+        return {"open": not why, "reasons": [{"code": w, "message": REASONS[w]} for w in why], "release": last, "alike": alike,
                 "roles": {"request": PUBLISHER_ROLE, "review": REVIEWER_ROLE, "go": GO_ROLE, "place": PUBLISHER_ROLE}}
 
     def package(self, p: Principal, job_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -270,6 +276,8 @@ class ManualRelease:
                 channel_url = self.paths[job["platform"]].channel(conn, job, channel_url)
                 self._once(conn, job)
                 authors, signers = self._check_item(conn, p, job, rid)
+                if behind(conn, self._request(p, job, rid)[1]):  # C097: the one place of the installation stays free for it
+                    raise ReleaseError(409, urgent.FIRST, WAITS[urgent.FIRST])
                 conn.execute(text(
                     "INSERT INTO manual_releases (release_id, tenant_id, brand_id, account_id, job_id, approval_id,"
                     " asset_sha256, content_sha256, platform, channel_url, environment, state, author_keys, signer_keys, requested_by,"
@@ -346,7 +354,7 @@ class ManualRelease:
                 dp, req = self._request(p, job, r["release_id"])
                 out = self.engine.gate.open_manual_release(conn, dp, req, r["release_id"])
                 if out.decision.value != "ALLOW":
-                    raise ReleaseError(409, out.reason, WAITS.get(out.reason, "the publish gate refuses this publication"))
+                    raise ReleaseError(409, out.reason, {**WAITS, **platform_rules.SENTENCE, **near_repeat.SENTENCE}.get(out.reason, "the publish gate refuses this publication"))
                 self._move(conn, r["release_id"], "PLACED", placed_by=p.actor_id, placer_key=key)
                 job = self.engine._set(conn, job, p.actor_id, "RECONCILE_REQUIRED", "MANUAL_WORK_ORDER_ISSUED",
                                        "manual_work_order_opened", attempts=1, gate_key=req.idempotency_key,

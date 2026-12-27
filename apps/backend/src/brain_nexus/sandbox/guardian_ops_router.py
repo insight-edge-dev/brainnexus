@@ -341,9 +341,49 @@ class ServedModel(BaseModel):
     at: WireTime
 
 
+class ProviderPlanRecord(BaseModel):
+    record_id: str
+    kind: Literal["plan", "test"]
+    plan: str | None
+    source: Literal["person", "provider"]
+    changed: bool
+    orders_included: bool | None
+    commercial_use: bool | None
+    proof: str
+    person_name: str | None
+    recorded_by: str
+    recorded_at: WireTime
+
+
+class ProviderPlan(BaseModel):
+    provider_id: str
+    state: Literal["not_recorded", "recorded", "changed", "tested", "refused"] = Field(description="changed: nobody tested the right yet")
+    orders_wait: bool
+    plan: str | None
+    record_id: str | None = Field(description="the plan a test refers to")
+    history: list[ProviderPlanRecord]
+
+
+class ProviderPlanIn(_In):
+    provider_id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    plan: str = Field(min_length=1, max_length=120, pattern=r"\S", description="as the account names it")
+    other_conditions: bool = Field(default=False, description="true: the same plan, but its conditions changed")
+    person_name: str = Field(min_length=3, max_length=120)
+    proof: str = Field(min_length=5, max_length=500)
+
+
+class ProviderPlanTestIn(_In):
+    record_id: str = Field(pattern=UUID_RE)
+    orders_included: bool = Field(description="the plan includes the models and functions we order")
+    commercial_use: bool = Field(description="the plan allows commercial use of the results")
+    person_name: str = Field(min_length=3, max_length=120)
+    proof: str = Field(min_length=5, max_length=500)
+
+
 class ProviderHealth(BaseModel):
     runway: list[ProviderRunway]
     models: list[ServedModel]
+    plans: list[ProviderPlan]
 
 
 class OpenOrder(BaseModel):
@@ -772,7 +812,7 @@ def build_guardian_ops_router(svc: Any, checks: Checks | None = None) -> APIRout
     def guardian_providers(authorization: Auth = None) -> dict[str, Any]:
         def go(p: Principal) -> dict[str, Any]:
             require_platform_admin(p)
-            return {"runway": ch.runway.read(), "models": ch.models.read()}
+            return {"runway": ch.runway.read(), "models": ch.models.read(), "plans": ch.plans.read()}
         return _call(go, svc.principal(authorization))
 
     @r.get("/provider-errors", response_model=ProviderErrorList)
@@ -792,6 +832,15 @@ def build_guardian_ops_router(svc: Any, checks: Checks | None = None) -> APIRout
     @r.post("/balances", response_model=BalanceStatement, status_code=201)
     def guardian_balance(body: BalanceIn, authorization: Auth = None) -> dict[str, Any]:
         return _call(ch.runway.state_balance, svc.principal(authorization), body.provider_id, **body.model_dump(exclude={"provider_id"}))
+
+    @r.post("/plans", response_model=ProviderPlan, status_code=201)
+    def guardian_plan(body: ProviderPlanIn, authorization: Auth = None) -> dict[str, Any]:
+        return _call(ch.plans.state_plan, svc.principal(authorization), body.provider_id, **body.model_dump(exclude={"provider_id"}))
+
+    @r.post("/plans/{provider_id}/test", response_model=ProviderPlan)
+    def guardian_plan_test(provider_id: Annotated[str, Path(pattern=r"^[a-z][a-z0-9_-]{0,63}$")], body: ProviderPlanTestIn,
+                           authorization: Auth = None) -> dict[str, Any]:
+        return _call(ch.plans.test, svc.principal(authorization), provider_id, **body.model_dump())
 
     @r.get("/balances/{provider_id}", response_model=BalanceStatementList)
     def guardian_balances(provider_id: Annotated[str, Path(pattern=r"^[a-z][a-z0-9_-]{0,63}$")], authorization: Auth = None) -> dict[str, Any]:

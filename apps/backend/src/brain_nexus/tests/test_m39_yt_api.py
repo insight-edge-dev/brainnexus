@@ -458,8 +458,18 @@ def test_expired_access_token_is_refreshed(env, admin_engine):
     assert c.post(f"/sandbox/v1/publishing/jobs/{job2['job_id']}/execute", headers=H).json()["state"] == "PUBLISHED"
 
 
-def test_too_many_requests_waits_and_other_channels_go_on(env, admin_engine, monkeypatch):
-    """T043: the platform answers 429 to one channel. Its job waits, nothing is sent again before that, another channel publishes."""
+def _limit_alerts(db, account: str) -> list[tuple[str, str]]:
+    from brain_nexus.core.guardian import alerts as AL
+
+    with db.scoped(T1) as conn:
+        return [(a["severity"], a["detail"]) for a in AL.rows(conn, T1, "open") if a["kind"] == "connection.limit" and a["subject_id"] == account]
+
+
+def test_too_many_requests_waits_and_other_channels_go_on(env, admin_engine, monkeypatch, db):
+    """T043, R02-04: the platform answers 429 to one channel. Its job waits, nothing is sent again before that, another channel publishes.
+    A person hears of it at once; before the next try every permission is asked again; the alert ends when the channel publishes."""
+    from brain_nexus.core.guardian import connections as GC
+
     c, mock = env["client"], env["mock"]
     slow, other = _account(admin_engine, "m39yt-429"), _account(admin_engine, "m39yt-429-other")
     for a in (slow, other):
@@ -478,10 +488,61 @@ def test_too_many_requests_waits_and_other_channels_go_on(env, admin_engine, mon
     n = len(asked)
     early = c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/execute", headers=H)
     assert early.json()["error_code"] == "RETRY_NOT_DUE" and len(asked) == n and mock.inserted == before  # the pause is kept
+    ((severity, detail),) = _limit_alerts(db, slow)  # raised by the engine itself, no check has run yet
+    assert severity == "warning" and "1 post(s) wait" in detail and _limit_alerts(db, other) == []
+    GC.check(db, T1)
+    assert len(_limit_alerts(db, slow)) == 1  # still one, still open
+    with db.scoped(T1) as conn:
+        seen = {x["account_id"]: x for x in GC.read(conn, T1)}
+    assert (seen[slow]["state"], seen[slow]["posts_wait"], seen[other]["state"]) == ("warning", True, "ok")
     monkeypatch.setattr(mock, "_upload_init", real)
     free = _submit(c, other, sha=env["assets"].add(os.urandom(1000))).json()
     assert c.post(f"/sandbox/v1/publishing/jobs/{free['job_id']}/execute", headers=H).json()["state"] == "PUBLISHED"
     assert mock.inserted == before + 1
+
+    def due() -> dict:
+        with admin_engine.begin() as a:  # the pause is over
+            a.execute(text("UPDATE publication_jobs SET next_attempt_at=now() - interval '1 second' WHERE job_id=:j AND state='FAILED_RETRYABLE'"),
+                      {"j": job["job_id"]})
+        return c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/execute", headers=H).json()
+
+    set_status = text("UPDATE youtube_connections SET status=:s WHERE account_id=:a")
+    with admin_engine.begin() as a:
+        a.execute(set_status, {"s": "needs_reauth", "a": slow})
+    held = due()  # the permission ended while it waited: asked again, nothing is sent
+    assert (held["state"], held["last_code"]) == ("HELD", "ACCOUNT_NEEDS_REAUTH") and mock.inserted == before + 1
+    with admin_engine.begin() as a:
+        a.execute(set_status, {"s": "connected", "a": slow})
+    assert due()["state"] == "PUBLISHED" and mock.inserted == before + 2
+    GC.check(db, T1)
+    assert _limit_alerts(db, slow) == []
+
+
+def test_a_channel_that_reached_the_quota_of_the_day_needs_a_person(env, admin_engine, monkeypatch, db):
+    """R02-04: tried as often as allowed and given up: the alert becomes serious and stays until the channel publishes again."""
+    from brain_nexus.core.guardian import connections as GC
+
+    c, mock = env["client"], env["mock"]
+    aid = _account(admin_engine, "m39yt-429-end")
+    assert _connect(c, mock, aid)[1].status_code == 200
+    job, real = _submit(c, aid, sha=env["assets"].add(os.urandom(1000))).json(), mock._upload_init
+    monkeypatch.setattr(mock, "_upload_init", lambda *a: mock._err(429, "rateLimitExceeded"))
+    for _ in range(12):
+        r = c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/execute", headers=H).json()
+        if r["state"] != "FAILED_RETRYABLE":
+            break
+        with admin_engine.begin() as a:
+            a.execute(text("UPDATE publication_jobs SET next_attempt_at=now() - interval '1 second' WHERE job_id=:j"), {"j": job["job_id"]})
+    assert (r["state"], r["last_code"]) == ("FAILED_TERMINAL", "RATE_LIMITED"), r
+    ((severity, detail),) = _limit_alerts(db, aid)
+    assert severity == "critical" and "given up" in detail
+    GC.check(db, T1)
+    assert len(_limit_alerts(db, aid)) == 1
+    monkeypatch.setattr(mock, "_upload_init", real)
+    free = _submit(c, aid, sha=env["assets"].add(os.urandom(1000))).json()
+    assert c.post(f"/sandbox/v1/publishing/jobs/{free['job_id']}/execute", headers=H).json()["state"] == "PUBLISHED"
+    GC.check(db, T1)
+    assert _limit_alerts(db, aid) == []
 
 
 def test_revoked_or_invalid_grant_makes_the_account_unhealthy_and_blocks_publishing(env, admin_engine):

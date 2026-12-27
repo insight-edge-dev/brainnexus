@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.infra.db import Database
-from brain_nexus.publishing import day_limit, next_steps
+from brain_nexus.publishing import day_limit, next_steps, platform_rules
 from brain_nexus.publishing.registries.store import RegistryStore
 
 MAX_RUNS = 200
@@ -64,6 +64,7 @@ def _accounts(conn: Connection, tenant: str, brand: str, looks: dict[str, dict[s
                     "last_day": (day_limit.audience_until(conn, tenant, brand, a["account_id"]) or {}).get("until"),
                     "audience": {k: e[k] for k in ("entry_id", "status", "value", "author_id", "created_at")} if e and e["action"] == "RECORD" else None,
                     "withdrawn": {"by": e["author_id"], "at": e["created_at"], "note": e["note"]} if e and e["action"] == "REVOKE" else None,
+                    "rules": platform_rules.SENTENCE.get(platform_rules.refusal(conn, tenant, brand, a["platform"]) or ""),
                     "automatic": [{"format": f, "missing": day_limit.missing(conn, tenant, brand, a["account_id"], a["platform"], f)}
                                   for f in day_limit.automatic_formats(conn, tenant, a["account_id"])]})
     return out
