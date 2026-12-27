@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from contextlib import contextmanager
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -20,7 +22,7 @@ CONTENT = ("content_passport_approvals", "content_passports", "content_relations
 
 GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "guardian_receivers",
             "guardian_incident_events", "guardian_incidents", "guardian_balances", "guardian_destination_checks", "guardian_asset_blocks", "guardian_asset_events", "guardian_assets", "guardian_measurements",
-            "guardian_alert_events", "guardian_alerts")  # Mission 45
+            "guardian_alert_events", "guardian_alerts", "provider_plan_waits", "provider_plan_records")  # Mission 45
 PLANS = ("prompt_trial_pieces", "prompt_trial_events", "prompt_trials", "prompt_model_tests", "brand_planning_decisions", "brand_planning_entries")  # Mission 45, 0088
 RELEASES = ("release_events", "release_decisions", "release_records")
 
@@ -28,7 +30,8 @@ RELEASES = ("release_events", "release_decisions", "release_records")
 @contextmanager
 def cleared_build(engine, tenant: str, brand: str, places: list[tuple[str, str]]):
     """A server on which named people cleared the installed build for these places (property, platform); without it a server
-    lets nothing go live (Mission 45, ``core.release_records``). The build, the people and the proofs are made up."""
+    lets nothing go live (Mission 45, ``core.release_records``). The build, the people and the proofs are made up; so is the look at the
+    official rules of these platforms, without which nothing goes live either (Mission 46)."""
     from brain_nexus.core import release_manifest as RM
 
     sha, mp = hashlib.sha256(uuid.uuid4().bytes).hexdigest(), pytest.MonkeyPatch()
@@ -47,15 +50,48 @@ def cleared_build(engine, tenant: str, brand: str, places: list[tuple[str, str]]
                     " evidence_name, intent, decided_by) VALUES ('platform-operator', :t, :i, :g, 'GO', :m, :e, 'made up report',"
                     " 'only for tests', :by)"),
                     {"t": tenant, "i": i, "g": gate, "m": sha, "e": hashlib.sha256(f"{i}{gate}".encode()).hexdigest(), "by": by})
+    rules = [e for platform in sorted({x for _, x in places}) for e in record_rules(engine, tenant, brand, platform)]
     mp.setattr(RM, "status", lambda: {"state": "VALID", "text": "", "manifest": {"manifest_sha256": sha}, "signed_at": None, "key_id": None})
     try:
         yield
     finally:
         mp.undo()
+        forget_rules(engine, rules)
         with engine.begin() as c:
             c.execute(text("SET LOCAL session_replication_role = replica"))
             for t in ("release_decisions", "release_records"):
                 c.execute(text(f"DELETE FROM {t} WHERE release_id = ANY(:i)"), {"i": ids})
+
+
+def looked(**kw) -> dict:
+    """A look at the rules of a platform, made up."""
+    today = date.today()
+    return {"source_url": "https://www.whatsapp.com/legal/channels-guidelines", "looked_on": today.isoformat(), "sha256": "a" * 64,
+            "until": (today + timedelta(days=60)).isoformat(), "follows": "A made up conclusion, only for tests.", **kw}
+
+
+def record_rules(engine, tenant: str, brand: str, platform: str, *, minutes_ago: int = 0, decision: str | None = "APPROVED", topics=("content", "tools"), **kw) -> list:
+    """What one person recorded about the official rules of a platform and another one approved (Mission 46, G46-01). Made up."""
+    ids = [uuid.uuid4() for _ in topics]
+    with engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for e, topic in zip(ids, topics, strict=True):
+            c.execute(text("INSERT INTO registry_entries (entry_id, tenant_id, brand_id, registry, subject_key, action, value, author_id, author_role,"
+                           " author_human, synthetic, entry_sha256, created_at) VALUES (:e, :t, :b, 'platform_rules', :k, 'RECORD', CAST(:v AS jsonb), 'rules-reader',"
+                           " 'publisher', true, false, :h, now() - make_interval(mins => :m))"),
+                      {"e": e, "t": tenant, "b": brand, "k": f"{platform}:{topic}", "v": json.dumps(looked(**kw)), "h": "0" * 64, "m": minutes_ago})
+            if decision:
+                c.execute(text("INSERT INTO registry_reviews (review_id, tenant_id, brand_id, entry_id, decision, reviewer_id, reviewer_role, reviewer_human,"
+                               " synthetic, created_at) VALUES (:r, :t, :b, :e, :d, 'rules-checker', 'sandbox_approver', true, false, now() - make_interval(mins => :m))"),
+                          {"r": uuid.uuid4(), "t": tenant, "b": brand, "e": e, "d": decision, "m": minutes_ago})
+    return ids
+
+
+def forget_rules(engine, ids: list) -> None:
+    with engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in ("registry_reviews", "registry_entries"):
+            c.execute(text(f"DELETE FROM {t} WHERE entry_id = ANY(:i)"), {"i": ids})
 
 
 COMMERCIAL = ("billing_case_decisions", "billing_cases", "shared_cost_shares", "shared_costs", "plan_terms", "credit_price_versions",
@@ -116,8 +152,8 @@ def drop_publishing_facts(c) -> None:
     if c.execute(text("SELECT to_regclass('visit_opt_outs')")).scalar():  # 0098
         c.execute(text("DELETE FROM visit_opt_outs"))
     c.execute(text(f"DELETE FROM {_visit_events(c)} WHERE kind = 'qualified'"))
-    c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin'))"))
-    c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin')"))
+    c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'platform_rules'))"))
+    c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'platform_rules')"))
     c.execute(text("UPDATE channel_schedule_config SET quiet_from = NULL, quiet_to = NULL WHERE quiet_from IS NOT NULL"))
     if c.execute(text("SELECT to_regclass('youtube_video_viewing')")).scalar():
         c.execute(text("DELETE FROM youtube_video_viewing"))

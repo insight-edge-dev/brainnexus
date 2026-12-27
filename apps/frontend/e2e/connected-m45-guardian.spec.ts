@@ -22,6 +22,10 @@ const RENEWAL = {
   proof: "Fixture invoice", proof_on: "2026-01-01", blocks_level: "global", blocks_key: "*", status: "ran_out", days_left: -7, blocks_now: true, version: 3, created_by: "fx-admin", created_at: T, updated_at: T, retired_at: null,
 };
 const MODEL = (o: object) => ({ provider_id: "openai", ordered: "fixture-model", served: "fixture-model-2026-03-05", state: "ok", request_id: "00000000-0000-4000-8000-000000000901", tenant_id: "fx-client", at: T, ...o });
+const PLAN_ID = "00000000-0000-4000-8000-000000000911";
+const PLANNED = { record_id: PLAN_ID, kind: "plan", plan: "Fixture plan B", source: "person", changed: true, orders_included: null, commercial_use: null, proof: "account page", person_name: "Fixture Owner", recorded_by: "fx-admin", recorded_at: T };
+const PLAN = (o: object = {}) => ({ provider_id: "openai", state: "not_recorded", orders_wait: false, plan: null, record_id: null, history: [], ...o });
+const CHANGED = PLAN({ provider_id: "heygen", state: "changed", orders_wait: true, plan: "Fixture plan B", record_id: PLAN_ID, history: [PLANNED] });
 const RUNWAY = (over: Record<string, unknown> = {}) => ({ provider_id: "openai", unit: "usd_micro", balance: null, as_of: null, source: null, person_name: null, proof: null, used_since: null, used_last_day: 0, orders_total: 3, spike: null, left: null, per_day: null, days_left: null, level: null, state: "unknown", reason: "Nobody has stated a balance.", ...over });
 const FAILED = { request_id: "fx-req-1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", provider_id: "openai", operation: "text", model_id: null, error_class: "quota", provider_code: "fx_quota", http_status: 429, attempts: 1, at: T, retry_after_s: null, needs_settling: true, what_happened: "New orders to this provider wait. It was not tried again." };
 const LOST = { request_id: "00000000-0000-4000-8000-000000000902", tenant_id: "platform-operator", client_name: "Fixture organization", brand_id: "fx-brand-a", brand_name: "Fixture brand", provider_id: "heygen", operation: "video", model_id: "fixture-film", sent_at: T, since: T, needs_person: true, charged: "yes", provider_ref: "fx-film-1", reserved_micro_usd: 2_500_000, why: "Our program stopped before the answer came.", you_may_settle: true };
@@ -41,7 +45,7 @@ const GETS: Record<string, unknown> = {
   "guardian/overview": { checks: PASS(), measurements: [measure("memory_used", "unknown", null, "percent"), measure("disk_used", "warning", 78, "percent"), measure("waiting", "ok", 0, "runs")], open_alerts: { critical: 1 } },
   "guardian/alerts": { items: [ALERT] },
   "guardian/renewals": { items: [RENEWAL], not_listed: [{ kind: "certificate", name: "Certificate of the application", secret_name: null, blocks_level: null, blocks_key: null }], steps: [30, 15, 7, 3, 1] },
-  "guardian/providers": { runway: [RUNWAY(), RUNWAY({ provider_id: "heygen", balance: 9_000_000, left: 9_000_000, as_of: T, source: "person", person_name: "Fixture Owner", proof: "page", used_since: 0, per_day: 1_000_000, days_left: 9, state: "ok", reason: "Enough for now." })], models: [MODEL({}), MODEL({ ordered: "fixture-model-b", served: "fixture-model-c", state: "critical" }), MODEL({ provider_id: "heygen", ordered: "fixture-film", served: null, state: "unknown" })] },
+  "guardian/providers": { runway: [RUNWAY(), RUNWAY({ provider_id: "heygen", balance: 9_000_000, left: 9_000_000, as_of: T, source: "person", person_name: "Fixture Owner", proof: "page", used_since: 0, per_day: 1_000_000, days_left: 9, state: "ok", reason: "Enough for now." })], models: [MODEL({}), MODEL({ ordered: "fixture-model-b", served: "fixture-model-c", state: "critical" }), MODEL({ provider_id: "heygen", ordered: "fixture-film", served: null, state: "unknown" })], plans: [PLAN(), CHANGED] },
   "guardian/provider-errors": { days: 7, total: 1, counts: [{ provider_id: "openai", error_class: "quota", count: 1 }], items: [FAILED] },
   "guardian/open-orders": { answer_limit_minutes: 15, items: [LOST, { ...LOST, request_id: "00000000-0000-4000-8000-000000000903", tenant_id: "fx-client-a", client_name: "Fixture client", charged: "unknown", provider_ref: null, you_may_settle: false }] },
   "guardian/links": { checks_enabled: false, items: [LINK] },
@@ -324,6 +328,35 @@ test("backups: nothing found is not known, never good", async ({ page }) => {
   await open(page, "/platform/guardian/backups");
   for (const s of await page.getByTestId("backup-answer").all()) await expect(s).toHaveAttribute("data-state", "unknown");
   await expect(page.getByTestId("guardian-backups")).toContainText("No backup found.");
+});
+
+test("a changed plan holds the orders until a person tested the right with two answers and a name", async ({ page }) => {
+  let tested = false;
+  const log = await open(page, "/platform/guardian/providers", CTX_ADMIN, {}, (c) => {
+    if (c.path === "guardian/plans/heygen/test") return (tested = true), { body: { ...CHANGED, state: "tested", orders_wait: false } };
+    if (c.path === "guardian/plans") return err(409, "PLAN_UNCHANGED", "on record already");
+    if (c.path === "guardian/providers" && tested) return { body: { ...(GETS["guardian/providers"] as object), plans: [PLAN(), { ...CHANGED, state: "tested", orders_wait: false }] } };
+    return undefined;
+  });
+  const at = (p: string) => page.locator(`[data-plan-of="${p}"]`);
+  await expect(at("openai")).toHaveAttribute("data-state", "not_recorded");
+  await expect(at("openai").getByTestId("plan-test")).toHaveCount(0); // nothing to test yet
+  await expect(at("heygen")).toContainText("Orders wait");
+  await at("heygen").getByTestId("plan-test").click();
+  const send = page.getByTestId("plan-test-dialog-submit");
+  await page.getByTestId("plan-test-dialog-reason").fill("the page of the account");
+  await page.getByTestId("plan-orders-yes").check();
+  await page.getByTestId("plan-test-person").fill("Fixture Owner");
+  await expect(send).toBeDisabled(); // one answer is missing
+  await page.getByTestId("plan-use-yes").check();
+  await send.click();
+  await expect(at("heygen")).toHaveAttribute("data-state", "tested");
+  expect(posts(log.calls, "guardian/plans/heygen/test").map((c) => c.body)).toEqual([{ record_id: PLAN_ID, orders_included: true, commercial_use: true, person_name: "Fixture Owner", proof: "the page of the account" }]);
+  await at("heygen").getByTestId("plan-state").click();
+  await page.getByTestId("plan-person").fill("Fixture Owner");
+  await page.getByTestId("plan-dialog-reason").fill("the page of the account");
+  await page.getByTestId("plan-dialog-submit").click();
+  await expect(page.getByTestId("plan-dialog-error")).toBeVisible(); // a refusal stays in the dialog, nothing is reported as done
 });
 
 test("a role that may not read gets the reason instead of an empty page", async ({ page }) => {
