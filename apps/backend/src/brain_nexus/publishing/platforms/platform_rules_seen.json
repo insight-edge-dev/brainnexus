@@ -1,0 +1,101 @@
+{
+  "about": "What the official rule pages said on the day somebody looked, in our own words. No text of a platform is copied here. The digest is the SHA-256 of the visible text of the page with every run of white space made one space. A page nobody could read has no day, no digest and no conclusion. A look by our AI is never a review: reviewed_by stays empty until a named person has read the page.",
+  "seen": [
+    {
+      "platform": "whatsapp", "topic": "content",
+      "source_url": "https://www.whatsapp.com/legal/channels-guidelines",
+      "looked_on": "2026-12-27", "sha256": "59fb50110e704c208d9e88bd9089470b48949ba89185d861bb183bded82f642b",
+      "read": "the whole page",
+      "follows": "Every update must suit all ages. We post nothing that deceives, imitates somebody or sells regulated goods, and only material we hold the rights to. Few good updates are better than many. A channel that breaks this again and again can be closed, so a warning from WhatsApp stops further posts until a person has looked.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
+      "platform": "whatsapp", "topic": "tools",
+      "source_url": "https://www.whatsapp.com/legal/channels-terms-of-service",
+      "looked_on": "2026-12-27", "sha256": "5821a8bb08d32ca7f6c876aa67cc0ecf3d446254d0254d5e7d659e5790795277",
+      "read": "the whole page",
+      "follows": "The administrators of a channel answer for everything in it. The page names no way for software to post, so a person posts by hand and we send nothing ourselves. Functions of channels can change or end at any time, so we never promise a client one of them.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
+      "platform": "youtube", "topic": "content",
+      "source_url": "https://support.google.com/youtube/answer/9288567?hl=en",
+      "looked_on": "2026-12-27", "sha256": "33794c2ecee52489e51d765fa33100ea0e0877ef1910e15f7047dfffee55c234",
+      "read": "the overview; the single policies it leads to were not opened",
+      "follows": "The rules also count for private and unlisted videos, thumbnails, links and comments, so we check all of them before an upload. No misleading title or picture, no bought views, no false claims about health or elections, nothing dangerous. Breaking them can end the whole account, not only one video.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
+      "platform": "youtube", "topic": "tools",
+      "source_url": "https://developers.google.com/youtube/terms/developer-policies",
+      "looked_on": "2026-12-27", "sha256": "d201cc04ab8951fa08f6161c2ce0210a4ccb91136a9b56416e417e2a6025a7ab",
+      "read": "the parts about consent, keys, visibility, quotas, stored figures and children",
+      "follows": "The owner of the channel agrees to each kind of action before it happens, sees which channel is meant and chooses the visibility. We never change the words after the owner's last look. Access can be taken back at any time; what we stored through it is then deleted within seven days, and figures are renewed or deleted after thirty days. More quota needs an audit by YouTube.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
+      "platform": "x", "topic": "content",
+      "source_url": "https://x.com/en/tos",
+      "looked_on": "2026-12-27", "sha256": "41812dabcef7c9277e1f985cdfe284c7ba05c3bf772ce546e0cd0d887e939760",
+      "read": "the parts about content and misuse; the page with the single rules (help.x.com) refused an automatic look",
+      "follows": "Whoever holds the account answers for every post, also for one that software wrote or sent. No imitation of other people, no material without rights, no false sender. The single rules still have to be read by a person before this platform could be switched on.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
+      "platform": "x", "topic": "tools",
+      "source_url": "https://help.x.com/en/rules-and-policies/x-automation",
+      "looked_on": "2026-12-27", "sha256": "0427ca56991bc5652c0dfec3a3496bc88b6b38611624e8491ddedce1033cc678",
+      "read": "the ground rules and the part about automatic posts",
+      "follows": "Software may post only through the official interface and only after the holder of the account agreed to exactly this kind of post. The same or nearly the same post never goes to several accounts, and nothing is posted automatically about trending topics. Operating the website by a script is not allowed.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
+      "platform": "instagram", "topic": "content",
+      "source_url": "https://transparency.meta.com/policies/community-standards/",
+      "looked_on": "2026-12-27", "sha256": "29d01ba83173ce3a51dbf422e1ee8d770b4fdc8f090ea7c592424fb6d7f4e23c",
+      "read": "the overview, as a browser shows it; the single standards it leads to were not opened",
+      "follows": "The same standards count for Instagram as for the other services of Meta, everywhere, and also for content made with AI. We never misrepresent who speaks or what a picture shows. The standard for each subject has to be read by a person before this platform could be switched on.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
+      "platform": "instagram", "topic": "tools",
+      "source_url": "https://developers.facebook.com/documentation/instagram-platform/content-publishing",
+      "looked_on": "2026-12-27", "sha256": "eed252d4793986b5dc9ed803f4189dada6134793730483d0da36e4d849d0a79f",
+      "read": "the parts about limits, posts, carousels and stories",
+      "follows": "Software can post only for a professional account whose holder gave permission. At most 100 posts in 24 hours; a carousel holds up to 20 pictures or videos and counts as one. Pictures have to be JPEG and lie at a public address while they are fetched, so nothing confidential may ever be prepared this way.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
+      "platform": "telegram", "topic": "content",
+      "source_url": "https://telegram.org/tos",
+      "looked_on": "2026-12-27", "sha256": "b989f74e51a5b94898e186c8e43483367048a35a7557d2f9ced0542b521f5747",
+      "read": "the general terms at the top; the terms of the paid service below them do not concern us",
+      "follows": "No unwanted mass messages and no fraud. Public channels carry no call to violence, no illegal sexual content, no harmful false or faked material and nothing that breaks the rights of others.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
+      "platform": "telegram", "topic": "tools",
+      "source_url": "https://core.telegram.org/api/terms",
+      "looked_on": "2026-12-27", "sha256": "d6fc8a8b8f741a62432749148af5a467f93057d81bace0f320db93abff908a0e",
+      "read": "the whole page",
+      "follows": "Software acts for a person only with that person's knowledge and agreement and needs an identification of its own. What we read on Telegram is never used to train or improve AI. A breach has to be put right within ten days, otherwise the access ends.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
+      "platform": "google_seo", "topic": "content",
+      "source_url": "https://developers.google.com/search/docs/essentials/spam-policies",
+      "looked_on": "2026-12-27", "sha256": "f801b4404af27e94198bc196d0f3da54799903b59adb1abb51b90bebd5cc4cec",
+      "read": "the parts about mass-made pages, copied content, links and hidden or repeated words",
+      "follows": "It does not matter whether a person or AI wrote a page, but every page has to help its reader. We never make many pages only to be found, never republish the work of others with small changes, never buy or trade links, and show search engines the same page as people.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    },
+    {
+      "platform": "google_seo", "topic": "tools",
+      "source_url": "https://developers.google.com/search/docs/essentials",
+      "looked_on": "2026-12-27", "sha256": "28789ce27b11089cb094c7202400c76e941f913946f2e2bdd341fa945a85c777",
+      "read": "the overview",
+      "follows": "Being found costs nothing and cannot be bought or promised: a page that meets every requirement may still not be shown. So we never promise a client a place in the results.",
+      "looked_by": "Claude (AI)", "reviewed_by": null
+    }
+  ]
+}
