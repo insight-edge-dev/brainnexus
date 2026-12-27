@@ -316,7 +316,7 @@ def test_the_api_uses_only_media_with_a_recorded_provider_request(db, settings, 
 
         mock = store.put(tn, b, _picture(335), Provenance(source="synthetic", license_status="SYNTHETIC",
                                                           synthetic=True), label="placeholder")
-        monkeypatch.setattr(mj.MediaJobStore, "finalize", lambda *_a, **_k: {"created_by": "m42-ed"})
+        monkeypatch.setattr(mj.MediaJobStore, "finalize", lambda *_a, **_k: {"created_by": "m42-ed", "correlation_id": str(uuid.uuid4())})
         monkeypatch.setattr(mj, "view", lambda _row: {})
         done = wf.MediaJobCore(db).core_media_job_finalize(wf.FinalizeInput(
             tenant_id=tn, brand_id=b, job_id=str(uuid.uuid4()), attempt=1, state="SUCCEEDED", actor_id="m42-ed",

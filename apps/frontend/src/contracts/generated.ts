@@ -2440,6 +2440,37 @@ export interface ClientList {
   "total": number;
 }
 
+export interface ClientMessageAddress {
+  "address": string;
+  "asked_at": string;
+  "asked_by": string;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "client_name": string;
+  "decided_at": string | null;
+  "decided_person": string | null;
+  "decided_reason": string | null;
+  /** given up in the last 30 days */
+  "given_up": number;
+  "last_sent_at": string | null;
+  "name": string;
+  "next_at": string | null;
+  "problem": string | null;
+  /** received in the last 30 days */
+  "sent": number;
+  "state": "asked" | "allowed" | "refused" | "stopped";
+  "stopped_at": string | null;
+  "target_id": string;
+  "tenant_id": string;
+  /** of the message that waits now */
+  "tries": number;
+}
+
+export interface ClientMessageAddresses {
+  "items": ClientMessageAddress[];
+  "on": boolean;
+}
+
 export interface ClientOut {
   "brands": BrandOut[];
   "display_name": string | null;
@@ -7371,6 +7402,7 @@ export interface InterfaceAbout {
   "expires_at": string;
   "key_name": string;
   "left_in_this_minute": number;
+  "may_ask_for_content": boolean;
   "per_minute": number;
   "reads": string[];
   "schema_version": "1";
@@ -7381,24 +7413,47 @@ export interface InterfaceBrand {
   "name": string;
 }
 
+export interface InterfaceCalendar {
+  "complete": boolean;
+  "from": string;
+  "planned": InterfacePlanned[];
+  "scheduled": InterfaceScheduled[];
+  "schema_version": "1";
+  "to": string;
+}
+
 export interface InterfaceKey {
   "brand_id": string | null;
   "brand_name": string | null;
   "created_at": string;
   "created_by": string;
+  "ends_soon": boolean;
   "expires_at": string;
   "key_id": string;
   "last_used_at": string | null;
+  "may": ("pieces" | "results" | "calendar" | "ask")[];
   "name": string;
   "per_minute": number;
   "revoked_at": string | null;
-  "state": "works" | "ended" | "withdrawn";
+  /** maker_left: the person who made it is no administrator any more */
+  "state": "works" | "ended" | "withdrawn" | "maker_left";
+  /** the last 30 days, days without a request left out */
+  "used": InterfaceKeyDay[];
+}
+
+export interface InterfaceKeyDay {
+  "asked": number;
+  "day": string;
+  /** of these: refused because the key asked too often */
+  "refused": number;
 }
 
 export interface InterfaceKeyIn {
   /** null: every brand of the client */
   "brand_id"?: string | null;
   "days"?: number;
+  /** what the key opens; it never changes afterwards */
+  "may"?: ("pieces" | "results" | "calendar" | "ask")[];
   /** the system that gets the key */
   "name": string;
   "per_minute"?: number;
@@ -7456,6 +7511,80 @@ export interface InterfacePieces {
   /** keep it: the next request with it brings what changed since */
   "next_cursor": string | null;
   "schema_version": "1";
+}
+
+export interface InterfacePlanned {
+  "brand_id": string;
+  "entry_id": string;
+  "format": string | null;
+  "planned_date": string;
+  "platform": string;
+  "slot_local": string;
+  "status": string;
+  "timezone": string;
+  "topic": string | null;
+}
+
+export interface InterfaceResult {
+  "brand_id": string;
+  "format": string;
+  /** null: not known, which is not zero */
+  "metrics": Record<string, number | null>;
+  "period_end": string;
+  "period_start": string;
+  "platform": string;
+  /** a practice publication: it reached nobody */
+  "practice": boolean;
+  "publication_id": string;
+  "published_at": string;
+  "results": number | null;
+  /** no_figures: this platform gives none here */
+  "state": "measured" | "running" | "not_fetched" | "private" | "withdrawn" | "no_figures";
+  "title": string;
+  /** counted visits of the days; null: none were counted */
+  "visits": number | null;
+}
+
+export interface InterfaceResults {
+  /** false: only the newest 500 are here */
+  "complete": boolean;
+  "days": 7 | 30;
+  "items": InterfaceResult[];
+  "schema_version": "1";
+}
+
+export interface InterfaceScheduled {
+  "brand_id": string;
+  "format": string | null;
+  "piece_id": string;
+  "platform": string | null;
+  "scheduled_at": string;
+  "status": string;
+  "title": string;
+}
+
+export interface InterfaceWish {
+  "asked_at": string;
+  "brand_id": string;
+  "decided_at": string | null;
+  "format": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "piece_id": string | null;
+  "reason": string | null;
+  "request_id": string;
+  "schema_version": "1";
+  /** accepted: a person started it; that is no approval of the piece */
+  "state": "waiting" | "accepted" | "declined" | "withdrawn";
+  "topic": string;
+}
+
+export interface InterfaceWishIn {
+  /** may be left out when the key belongs to one brand */
+  "brand_id"?: string | null;
+  "details"?: string | null;
+  "format": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "language"?: string | null;
+  "topic": string;
+  "wanted_by"?: string | null;
 }
 
 export interface Invitation {
@@ -9725,6 +9854,53 @@ export interface MemoryList {
   "items": (Record<string, unknown>)[];
   "real_embeddings": "DISABLED" | "ENABLED";
   "synthetic": boolean;
+}
+
+export interface MessageAddress {
+  "address": string;
+  "asked_at": string;
+  "asked_by": string;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "decided_at": string | null;
+  "decided_person": string | null;
+  "decided_reason": string | null;
+  /** given up in the last 30 days */
+  "given_up": number;
+  "last_sent_at": string | null;
+  "name": string;
+  "next_at": string | null;
+  "problem": string | null;
+  /** received in the last 30 days */
+  "sent": number;
+  "state": "asked" | "allowed" | "refused" | "stopped";
+  "stopped_at": string | null;
+  "target_id": string;
+  /** of the message that waits now */
+  "tries": number;
+}
+
+export interface MessageAddressIn {
+  /** https, a name, no port, no question mark */
+  "address": string;
+  /** null: every brand of the client */
+  "brand_id"?: string | null;
+  /** the system that gets the messages */
+  "name": string;
+}
+
+export interface MessageAddresses {
+  "brands": InterfaceBrand[];
+  "items": MessageAddress[];
+  "most": number;
+  /** false: the operator has not switched messages on; nothing is sent */
+  "on": boolean;
+}
+
+export interface MessageDecisionIn {
+  "outcome": "allow" | "refuse" | "stop";
+  "person_name": string;
+  "reason": string;
 }
 
 export interface Meter {
@@ -16615,6 +16791,11 @@ export interface Shot {
   "start_s": number;
   "text_box_px": Record<string, number>;
   "visual": string;
+}
+
+export interface SigningKey {
+  "key": string;
+  "target_id": string;
 }
 
 export interface SignoffEntry {
