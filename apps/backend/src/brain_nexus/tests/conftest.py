@@ -235,7 +235,7 @@ def downgradable(admin_engine):
         # 0070: every approval of a piece records its passport; 0084: settings of a channel and what a figure means
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))
-        for t in (*RELEASES, *GUARDIAN, *CONTENT, "channel_format_settings", *_GUARDED):
+        for t in (*RELEASES, *GUARDIAN, *CONTENT, "channel_format_settings", "channel_profiles", *_GUARDED):
             c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM brain_execution_events WHERE kind = 'step_leased'"))  # 0051 checks every row on the way up
         for t in ("shared_knowledge_items", "client_intelligence_items"):  # 0079 checks every row on the way down

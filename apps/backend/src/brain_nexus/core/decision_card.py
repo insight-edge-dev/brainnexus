@@ -101,12 +101,17 @@ class DecisionCards:
         current = piece is None or piece["approval_id"] == str(aid)
         doing = {"label": piece["status_label"], "detail": piece["status_reason"]} if piece else None
         with self.db.scoped(tid, p.scope.brand_id) as conn:
+            added = conn.execute(text(
+                "SELECT actor, reason, detail FROM piece_control_events WHERE tenant_id=:t AND content_id=:c AND event='evidence_added'"
+                " ORDER BY event_id DESC LIMIT 20"), {"t": tid, "c": cid}).mappings().all() if piece and current else []
             earlier = self._earlier(conn, tid, p, row, [v["approval_id"] for v in piece["versions"] if v["approval_id"]] if piece
                                     else [], called)
         if piece is not None and not current:
             n = next((v["version"] for v in piece["versions"] if v["approval_id"] == str(aid)), None)
             piece = self.center.get(p, cid, tenant_id=tid if is_platform_admin(p) else None, version=n) if n else None
         points = self._piece_points(piece, unfinished) if piece else self._other_points(item, channel)
+        if added:
+            points.append(self._added(added, called, f"/content/{cid}"))
         points += self._rules(row, st, now)
         expired = row["expires_at"] is not None and row["expires_at"] <= now
         open_ = row["decision"] == "PENDING" and not expired and current
@@ -227,6 +232,13 @@ class DecisionCards:
         if it["selected_status"] == "failed":
             out.append(_point("made", "Production", "bad", it["selected_status_reason"], link))
         return out
+
+    @classmethod
+    def _added(cls, rows: list[Any], called: dict[str, str], link: str) -> dict[str, Any]:
+        """What a person laid beside the piece. The system has not checked it: the reviewer reads it."""
+        said = [f"{x['detail'].get('source')}{': ' + x['reason'] if x['reason'] else ''} (from {cls._name(called, x['actor'])})" for x in rows]
+        more = f" and {len(said) - 3} more" if len(said) > 3 else ""
+        return _point("added", "Evidence a person added", "warn", f"Not checked by the system, read it: {'; '.join(said[:3])}{more}.", link)
 
     @staticmethod
     def _other_points(item: dict[str, Any], channel: str | None) -> list[dict[str, Any]]:
