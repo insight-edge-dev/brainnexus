@@ -10,7 +10,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { CTX_EDITOR, CTX_VIEWER, CTX_APPROVER, automation, err, installM37, posts, type Call } from "./fixtures/m37-backend";
-import { JOBS, U, WA_ACCOUNTS, WA_JOB, WA_LEASE, invitation, job, m39Gets, ytConn } from "./fixtures/m39-backend";
+import { JOBS, SIGNOFFS, U, WA_ACCOUNTS, WA_JOB, WA_LEASE, invitation, job, m39Gets, ytConn } from "./fixtures/m39-backend";
 
 const START = (transport: "mock" | "real", url = "https://accounts.google.com/o/oauth2/v2/auth?client_id=sandbox-mock") => ({
   session_id: "fx-oauth-session-1",
@@ -587,6 +587,21 @@ test.describe("Approvals: independent sign-offs", () => {
     await expect(so.getByTestId("revision-done")).toContainText("earlier sign-offs no longer count");
     expect(posts(log.calls, "approvals/fx-approval-0001/revision")[0].body).toEqual({ asset_hash: "5".repeat(64), expected_content_version: 2, reason: "corrected a figure in the script" });
     await expect(page.getByTestId("connection-error")).toHaveCount(0); // the microsecond timestamps pass (narrow exemption)
+  });
+
+  test("regulated content approved without its financial review: a person asks for it, the piece is not made again", async ({ page }) => {
+    const old = { ...SIGNOFFS, decision: "GO", requirement: { ...SIGNOFFS.requirement, policy: "single_independent", min_signers: 1, financial_review_required: false, client_regulated: false, satisfied: true, missing: [], publication_missing: ["the sign-off of a financial reviewer"] } };
+    const path = "approvals/fx-approval-0001/financial-review";
+    const log = await installM37(page, { ...m39Gets(CTX_EDITOR), "approvals/fx-approval-0001/signoffs": old }, (c) => (c.method === "POST" && c.path === path ? { body: { approval_id: "fx-approval-0001", decision: "PENDING", previous_decision: "GO", content_version: 2, signatures_kept: true, synthetic: true } } : undefined));
+    await page.goto("/approvals");
+    await page.getByRole("button", { name: /Details for .*Fixture pending draft/ }).click();
+    const box = page.getByTestId("missing-review");
+    await expect(box).toContainText("cannot be released without the sign-off of a financial reviewer");
+    await box.getByTestId("missing-review-open").click();
+    await page.getByTestId("missing-review-dialog-reason").fill("The release needs it");
+    await page.getByTestId("missing-review-dialog-submit").click();
+    await expect(page.getByTestId("revision-done")).toContainText("open again and waits for a financial reviewer");
+    expect(posts(log.calls, path)[0].body).toEqual({ expected_content_version: 2, reason: "The release needs it" });
   });
 
   test("a first sign-off under a dual policy reads 'still pending', never 'Rejected'", async ({ page }) => {

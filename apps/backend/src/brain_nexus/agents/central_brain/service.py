@@ -55,7 +55,7 @@ from brain_nexus.agents.central_brain.store import BrainStore
 from brain_nexus.agents.handoff.repository import HandoffStore
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
-from brain_nexus.core import brand_places, property_gate, takeover
+from brain_nexus.core import brand_places, property_gate, step_leases, takeover
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, Scope
 from brain_nexus.core.policy import PolicyStore
@@ -523,15 +523,24 @@ class CentralBrain:
 
     def lease_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, attempt: int) -> None:
         """Mission 45 (K06): this worker holds the step from now on. Recorded once per attempt and worker, also when the
-        step then has to wait for a free slot, so a worker that dies between taking and starting it leaves a trace."""
+        step then has to wait for a free slot, so a worker that dies between taking and starting it leaves a trace.
+        T03: when the worker before left no result, the row names it as lost (``core.step_leases``)."""
         with self.db.scoped(tenant_id, brand_id) as conn:
-            last = conn.execute(text(
-                "SELECT payload->>'attempt' AS attempt, payload->>'worker_id' AS worker FROM brain_execution_events WHERE"
-                " execution_id = CAST(:e AS uuid) AND step_id = :s AND kind = 'step_leased' ORDER BY seq DESC LIMIT 1"),
-                {"e": execution_id, "s": step_id}).mappings().first()
-        if last is None or (last["attempt"], last["worker"]) != (str(attempt), self.worker_id):
-            self.store.record(tenant_id, brand_id, execution_id, "step_leased",
-                              {"attempt": attempt, "worker_id": self.worker_id, "at": _clock()}, step_id=step_id)
+            rows = [dict(r) for r in conn.execute(text(
+                "SELECT kind, payload, created_at FROM brain_execution_events WHERE execution_id = CAST(:e AS uuid)"
+                " AND step_id = :s AND kind = ANY(:k) ORDER BY seq"),
+                {"e": execution_id, "s": step_id, "k": list(step_leases.KINDS)}).mappings()]
+        now = datetime.now(timezone.utc)
+        before = step_leases.lease(rows, timeout_s=0, run_status="RUNNING", now=now)
+        mine = before.state in ("held", "expired") and not before.began and before.taken_at is not None and (
+            before.attempt, before.worker_id) == (attempt, self.worker_id)
+        if mine and now - before.taken_at < step_leases.RENEW_AFTER:
+            return
+        said: dict[str, Any] = {"attempt": attempt, "worker_id": self.worker_id, "at": _clock()}
+        after = step_leases.lease([*rows, {"kind": "step_leased", "payload": said}], timeout_s=0, run_status="RUNNING", now=now)
+        if len(after.lost) > len(before.lost):
+            said["lost"] = after.lost[-1]
+        self.store.record(tenant_id, brand_id, execution_id, "step_leased", said, step_id=step_id)
 
     def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
                      prior: dict[str, dict[str, Any]], attempt: int, inject: dict | None = None) -> dict[str, Any]:

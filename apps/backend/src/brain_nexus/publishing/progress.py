@@ -14,6 +14,8 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Connection, text
 
+from brain_nexus.publishing import made_public
+
 HUMAN = "HUMAN_PUBLICATION"
 WORDS: dict[str, tuple[str, str]] = {
     "PLANNED": ("Planned", "A time is planned. Nothing is published, and a release by hand is needed first."),
@@ -21,6 +23,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "RELEASED": ("Released", "Released for one post by hand. It is not recorded as published."),
     "PUBLISHED_BY_HAND": ("Published by hand", "A person posted it and recorded the link."),
     "UPLOADED_PRIVATE": ("Uploaded by hand, private", "A person uploaded it as a private video. The public cannot see it."),
+    "MADE_PUBLIC": ("Made public by hand", "A person made it public on the platform and recorded the link. Another person confirmed it."),
     "PUBLISHED": ("Published", "The platform confirmed the publication."),
     "CORRECTING": ("Published, correction open", "It has to be changed or removed on the platform. It may still be visible."),
     "CORRECTED": ("Published, corrected", "A person changed it on the platform and wrote when they saw it."),
@@ -70,7 +73,8 @@ def called_back(conn: Connection, tenant: str, jobs: Iterable[tuple[str, Any]]) 
     return out
 
 
-def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, now: datetime, back: str | None = None) -> str:
+def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, now: datetime, back: str | None = None,
+         public: bool = False) -> str:
     state, stand_in, r = job["state"], bool(job["synthetic"]), release or {}
     if r.get("state") in ("REQUESTED", "REVIEWED", "GO") and r["expires_at"] <= now:
         r = {}  # ran out: it has to be asked for again
@@ -79,7 +83,9 @@ def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, 
             return "TEST_ONLY" if stand_in else "UNKNOWN"
         if back:
             return back
-        return "UPLOADED_PRIVATE" if private(job["receipt"]) else "PUBLISHED_BY_HAND" if r.get("outcome") == "PUBLISHED" else "PUBLISHED"
+        if private(job["receipt"]):
+            return "MADE_PUBLIC" if public else "UPLOADED_PRIVATE"
+        return "PUBLISHED_BY_HAND" if r.get("outcome") == "PUBLISHED" else "PUBLISHED"
     if state == "CANCELLED":
         return "CANCELLED"
     if r.get("outcome") == "NOT_PLACED":
@@ -105,8 +111,8 @@ def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, 
 
 
 def of(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None = None, now: datetime | None = None,
-       back: str | None = None) -> dict[str, str]:
-    key = _key(job, kind, release, now or datetime.now(timezone.utc), back)
+       back: str | None = None, public: bool = False) -> dict[str, str]:
+    key = _key(job, kind, release, now or datetime.now(timezone.utc), back, public)
     return {"key": key, "label": WORDS[key][0], "text": WORDS[key][1]}
 
 
@@ -122,12 +128,13 @@ def of_jobs(conn: Connection, tenant: str, job_ids: Iterable[Any], now: datetime
         "  AND m.job_id = j.job_id ORDER BY m.created_at DESC LIMIT 1) r ON true"
         " WHERE j.tenant_id = :t AND j.job_id = ANY(CAST(:j AS uuid[]))"), {"t": tenant, "j": ids}).mappings().all() if ids else []
     back = called_back(conn, tenant, [(r["brand_id"], r["job_id"]) for r in rows if r["state"] == "PUBLISHED" and not r["synthetic"]])
+    public = made_public.confirmed(conn, tenant, [(r["brand_id"], r["job_id"]) for r in rows if not r["synthetic"] and private(r["receipt"])])
     return {str(r["job_id"]): of(dict(r), r["approver_kind"], {"state": r["r_state"], "outcome": r["outcome"], "expires_at": r["expires_at"]}
-                                 if r["r_state"] else None, now, back.get(str(r["job_id"]))) for r in rows}
+                                 if r["r_state"] else None, now, back.get(str(r["job_id"])), str(r["job_id"]) in public) for r in rows}
 
 
 # what the client should see first when a piece has several jobs: what went out, then what is nearest to it
-FIRST = ("CORRECTING", "PUBLISHED", "PUBLISHED_BY_HAND", "CORRECTED", "UPLOADED_PRIVATE", "UNKNOWN", "SENDING", "RELEASED",
+FIRST = ("CORRECTING", "PUBLISHED", "PUBLISHED_BY_HAND", "MADE_PUBLIC", "CORRECTED", "UPLOADED_PRIVATE", "UNKNOWN", "SENDING", "RELEASED",
          "WAITING_FOR_RELEASE", "APPROVE_AGAIN", "PLAN_AGAIN", "PLANNED", "WITHDRAWN", "FAILED",
          "NOT_POSTED", "CANCELLED", "TEST_ONLY")
 

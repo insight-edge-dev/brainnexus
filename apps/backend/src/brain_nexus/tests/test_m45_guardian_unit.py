@@ -158,6 +158,37 @@ def test_switched_off_means_not_checked(monkeypatch):
     assert look({"https://shop.test/offer": PAGE})["result"] == "not_checked"
 
 
+GOOD = (b'<html><head><title>Offer</title><meta name="Description" content="What it is"><link rel="canonical" href="/offer">'
+        b"</head><body><svg><title>drawing</title></svg><h1>Our <b>offer</b></h1></body></html>")
+
+
+@pytest.mark.parametrize("page,robots,points", [
+    ((200, {}, GOOD), (200, {"content-type": "text/plain"}, b"User-agent: *\nDisallow: /cart\n"), []),
+    ((200, {}, GOOD), (404, {}, b"no such file"), []),
+    ((200, {}, GOOD), (200, {"content-type": "text/plain"}, b"User-agent: *\nDisallow: /\n"), ["robots"]),
+    ((200, {}, GOOD), (200, {"content-type": "text/plain"}, b"User-agent: OtherBot\nDisallow: /\n"), []),
+    ((200, {"x-robots-tag": "noindex, nofollow"}, GOOD), (404, {}, b""), ["noindex"]),
+    ((200, {"x-robots-tag": "otherbot: noindex"}, GOOD), (404, {}, b""), []),
+    ((200, {}, GOOD.replace(b"<title>Offer", b'<meta name="robots" content="NOINDEX"><title>Offer')), (404, {}, b""), ["noindex"]),
+    ((200, {}, GOOD.replace(b'"/offer"', b'"https://www.shop.test/offer/"')), (404, {}, b""), []),
+    ((200, {}, GOOD.replace(b'"/offer"', b'"/other"')), (404, {}, b""), ["canonical"]),
+    ((200, {}, b"<html><body><svg><title>drawing</title></svg><h1> </h1></body></html>"), (404, {}, b""), ["title", "description", "heading"])])
+def test_what_a_page_says_to_search_engines(on, page, robots, points):
+    r = look({"https://shop.test/offer": page, "https://shop.test/robots.txt": robots})
+    assert (r["result"], r["search"]["points"], r["search"]["robots_read"]) == ("healthy", points, True)
+    assert r["search"]["original"] == ("https://shop.test/other" if points == ["canonical"] else None)
+
+
+def test_a_robots_file_nobody_could_read_is_not_known_and_the_link_still_works(on):
+    for broken in ((503, {}, b""), (429, {}, b"")):
+        r = look({"https://shop.test/offer": (200, {}, GOOD), "https://shop.test/robots.txt": broken})
+        assert (r["result"], r["search"]["points"], r["search"]["robots_read"]) == ("healthy", [], False)
+    moved = look({"https://shop.test/offer": (301, {"location": "/new"}, b""), "https://shop.test/new": (200, {}, GOOD.replace(b"/offer", b"/new")),
+                  "https://shop.test/robots.txt": (404, {}, b"")})
+    assert moved["search"]["points"] == []  # the page behind the redirect names itself
+    assert "search" not in look({"https://shop.test/offer": (500, {}, b"")})
+
+
 def test_the_real_network_is_refused_in_tests(on):
     r = DE.look("https://shop.test/offer")
     assert (r["result"], r["code"]) == ("not_checked", "REAL_TRANSPORT_IN_TEST")
@@ -293,5 +324,34 @@ def test_a_restore_check_leaves_its_result_good_or_bad(tmp_path):
     assert got["restore_ok"] is False and got["restore_problems"] == ["the restored database has no tables"]
     assert B.judge(got, got["restore_at"])["restore_check"]["state"] == "critical"
     assert not list((tmp_path / "restore_checks").glob("*.tmp"))
+    for compared, says in (({"tables": 3, "rows": 1234}, "All 1,234 rows are"), (None, "Its rows were not compared")):
+        rv.write_record(tmp_path, "20261227T010000Z", 0.0, verified=True, problems=[], compared=compared)
+        got = B.read(env={"BN_BACKUP_DIR": str(tmp_path)})
+        answer = B.judge(got, got["restore_at"])["restore_check"]
+        assert answer["state"] == "ok" and says in answer["text"]
     with pytest.raises(SystemExit):  # a check of any other folder, or of counts only, is no record
         rv.main(["--backup", str(tmp_path), "--record"])
+
+
+def test_the_launch_run_takes_the_restore_from_its_record_and_not_from_what_is_typed(tmp_path, monkeypatch):
+    from brain_nexus.agents.central_brain import b6f_pipeline as W25
+    from brain_nexus.core.guardian import backups as B
+
+    typed = [{"drill_id": "said", "kind": "backup_restore", "result": "PASS"}, {"drill_id": "alert", "kind": "alert", "result": "PASS"}]
+    monkeypatch.setattr(W25, "_val", lambda ctx, key, default=None: ctx.get(key, default))
+
+    def drills() -> dict[str, str]:
+        got = W25.w25_step_inputs(3, {"w25_restore": {"drill": W25.restore_drill()}}, {"drills": typed}, {}, "", {}, None)["drills"]
+        return {x["kind"]: x["result"] for x in got} | {"n": len(got)}
+
+    monkeypatch.delenv(B.METRICS_ENV, raising=False)
+    monkeypatch.setenv(B.DIR_ENV, str(tmp_path))
+    assert W25.restore_drill() is None and drills()["n"] == 2  # no record here: only what a person stated
+    rv = restore_script()
+    rv.write_record(tmp_path, "20261227T010000Z", 0.0, verified=False, problems=["the restored database has no tables"])
+    assert drills() == {"backup_restore": "FAIL", "alert": "PASS", "n": 2}
+    for f in (tmp_path / "restore_checks").iterdir():
+        f.unlink()
+    good = rv.write_record(tmp_path, "20261227T010000Z", 0.0, verified=True, problems=[])
+    assert drills()["backup_restore"] == "PASS" and good.stem in W25.restore_drill()["ref"]
+    assert W25.restore_drill(datetime.now(timezone.utc) + timedelta(days=9))["result"] == "NOT_RUN"  # too old to count

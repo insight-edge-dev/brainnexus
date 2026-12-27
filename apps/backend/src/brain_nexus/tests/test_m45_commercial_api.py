@@ -88,6 +88,11 @@ def world(c, db, settings):
     prices = ok(c.get(f"{X}/prices", headers=H("padmin")))["items"]
     ok(c.post(f"{X}/prices", headers=H("padmin"), json={**NAMED, "status": "EXAMPLE", "expected_version": max([x["version"] for x in prices], default=0),
                                                         "credit_price_micropaisa": 900 * M, "charges": CHARGES}), 201)
+    n = max([x["version"] for x in prices], default=0) + 1
+    for kind, ref in (("PLAN_TERMS", "m45cx-plan:1"), ("CREDIT_PRICE", str(n))):
+        said = {**NAMED, "kind": kind, "ref": ref, "outcome": "APPROVED"}
+        no(c.post(f"{X}/second-person", headers=H("padmin"), json=said), 403, "SELF_APPROVAL")
+        assert ok(c.post(f"{X}/second-person", headers=H("padmin2"), json=said), 201)["state"] == "approved"
     out = {}
     for cid in (A, B):
         cr = ok(c.post(CLIENTS, headers=H("padmin"), json={"tenant_id": cid, "display_name": f"M45 {cid} (synthetic)", "plan_id": "m45cx-plan",
@@ -152,6 +157,7 @@ BODY = {
                                      "example": True, "lines": [{"line_id": "1", "meter": "requests", "amount": "1"}]},
     ("POST", "/supplier-invoices/compare"): {"provider_id": "openai", "invoice_id": "I-1"},
     ("POST", "/billing-cases/{case_id}"): {**NAMED, "outcome": "EXPLAINED"},
+    ("POST", "/second-person"): {**NAMED, "kind": "CREDIT_PRICE", "ref": "1", "outcome": "APPROVED"},
     ("POST", "/prices"): {**NAMED, "expected_version": 0, "credit_price_micropaisa": 1, "charges": CHARGES},
     ("POST", "/plans/{plan_id}/terms"): {**NAMED, "status": "EXAMPLE", "expected_version": 0, "terms": {"credits_month_microcredits": 1, "credits_year_microcredits": 1}},
     ("POST", "/clients/{tenant_id}/subscription"): {**WHY, "plan_id": "m45cx-plan", "billing_period": "month"},
@@ -162,6 +168,7 @@ BODY = {
     ("POST", "/clients/{tenant_id}/credits/correct"): {**WHY, "microcredits": 1},
     ("POST", "/clients/{tenant_id}/credits/{hold_id}/refund"): {**WHY, "microcredits": 1},
     ("POST", "/clients/{tenant_id}/credits/{hold_id}/release"): WHY,
+    ("PUT", "/clients/{tenant_id}/brand-limits/{brand_id}"): {**WHY, "month_microcredits": 1, "expected_version": 0},
     ("PUT", "/clients/{tenant_id}/invoices/{invoice_id}/tax"): {"tax_note": "example"},
     ("POST", "/clients/{tenant_id}/invoices/{invoice_id}/issue"): None,
     ("POST", "/clients/{tenant_id}/invoices/{invoice_id}/discard"): WHY,
@@ -198,15 +205,17 @@ def test_every_address_of_the_operator_refuses_everybody_else(c, world):
 
 
 def test_a_clients_own_pages_show_only_its_own(c, world):
-    for url in ("/my-plan", "/my-plan/invoices", "/my-data", "/my-data/support-log"):
+    for url in ("/my-plan", "/my-plan/brand-limits", "/my-plan/invoices", "/my-data", "/my-data/support-log"):
         no(c.get(MY + url, headers=H("padmin")), 403, "CLIENT_ONLY")
         assert c.get(MY + url).status_code == 401
         ok(c.get(MY + url, headers=H(f"{A}:admin")))
-        if url != "/my-plan":
+        if url not in ("/my-plan", "/my-plan/brand-limits"):
             for who in ("viewer", "author"):  # documents and data belong to the client's administrator
                 no(c.get(MY + url, headers=H(f"{A}:{who}")), 403, "CLIENT_ADMIN_REQUIRED")
     for who in ("viewer", "author"):
         assert ok(c.get(f"{MY}/my-plan", headers=H(f"{A}:{who}")))["sees_documents"] is False
+        assert ok(c.get(f"{MY}/my-plan/brand-limits", headers=H(f"{A}:{who}")))["may_change"] is False
+        no(c.put(f"{MY}/my-plan/brand-limits/{A}-one", headers=H(f"{A}:{who}"), json={**WHY, "month_microcredits": 1, "expected_version": 0}), 403, "FORBIDDEN")
         no(c.post(f"{MY}/my-data/export", headers=H(f"{A}:{who}"), json={}), 403, "CLIENT_ADMIN_REQUIRED")
         no(c.post(f"{MY}/my-data/deletion", headers=H(f"{A}:{who}"), json=WHY), 403, "CLIENT_ADMIN_REQUIRED")
 

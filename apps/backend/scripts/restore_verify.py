@@ -11,7 +11,7 @@ What it does, in order (nothing else is touched: no host port is published, no e
  4. reports per-table row counts + content digests (same SQL as ``sandbox_db.py status``), the alembic revision,
     tables without FORCE RLS, and every tenant audit chain: linkage always; HMAC only when the operator's
     environment provides BN_PROTO_AUDIT_HMAC_KEY (+ BN_PROTO_AUDIT_KEY_ID); the key is never printed;
- 5. with ``--expect-status FILE`` (``sandbox_db.py status --json`` captured when the backup was taken), compares
+ 5. with ``expected_status.json`` in the backup (written in the same snapshot as the dump), or ``--expect-status FILE`` (``sandbox_db.py status --json`` captured when the backup was taken), compares
     revision, per-table rows and digests, and audit chain heads; any difference fails;
  6. with ``--tombstone-ledger FILE`` (M38 lane I, QA501-Q07-03): verifies the out-of-database tombstone ledger's HMAC
     chain (needs BN_PROTO_AUDIT_HMAC_KEY + BN_PROTO_AUDIT_KEY_ID; an invalid or unverifiable ledger fails) and lists
@@ -46,29 +46,38 @@ from brain_nexus.infra import deploy_safety  # noqa: E402
 PG_IMAGE = "pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
 RESTORE_DB = "bn_restore_verify"
 SUPERUSER = "bn_restore_admin"
+STATUS_FILE = "expected_status.json"  # infra/deploy/backup/consistent_dump.sh
 # Same digest SQL as scripts/sandbox_db.py (kept textually identical; test_b96_restore_verify asserts it).
 DIGEST_SQL = """
 SELECT c.relname, (xpath('/row/n/text()', x))[1]::text::int, (xpath('/row/d/text()', x))[1]::text
 FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace,
 LATERAL query_to_xml(format(
-  'SELECT count(*) AS n, coalesce(md5(string_agg(r::text, %L ORDER BY r::text)), %L) AS d FROM %I.%I r',
+  'SELECT count(*) AS n, coalesce(md5(string_agg(r::text, %L ORDER BY r::text COLLATE "C")), %L) AS d FROM %I.%I r',
   '|', 'empty', ns.nspname, c.relname), false, true, '') AS x
 WHERE ns.nspname = 'public' AND c.relkind = 'r'
 ORDER BY 1
 """
 RLS_EXEMPT = {"alembic_version", "kill_switches"}  # mirrors test_b96_rls_catalog.RLS_EXEMPT
 _ROLE_RE = re.compile(r'(?:OWNER TO|GRANT [^;]*? TO|REVOKE [^;]*? FROM|CREATE POLICY [^;]*? TO|SET ROLE)\s+"?([a-z_][a-z0-9_]*)"?')
-_RESERVED_ROLES = {"public", "postgres", "current_user", "session_user", "current_role", SUPERUSER}
+_RESERVED_ROLES = {"public", "current_user", "session_user", "current_role", SUPERUSER}
 
 
 def _docker(*args: str, stdin=None, check=True, text=True) -> subprocess.CompletedProcess:
     env = dict(os.environ, MSYS_NO_PATHCONV="1")
-    return subprocess.run(["docker", *args], stdin=stdin, capture_output=True, text=text, check=check, env=env)
+    r = subprocess.run(["docker", *args], stdin=stdin, capture_output=True, env=env)
+    if text:
+        # The database speaks UTF-8. The computer's own encoding (cp1252 on Windows) would make a sound audit chain look
+        # changed, so data is read strictly as UTF-8. A message may be in any encoding: it never stops the check.
+        r.stdout, r.stderr = r.stdout.decode("utf-8", "strict" if check and r.returncode == 0 else "replace"), \
+            r.stderr.decode("utf-8", "replace")
+    if check:
+        r.check_returncode()
+    return r
 
 
 def _psql(name: str, sql: str, db: str = RESTORE_DB) -> str:
-    r = _docker("exec", "-i", name, "psql", "-v", "ON_ERROR_STOP=1", "-X", "-q", "-At", "-U", SUPERUSER, "-d", db,
-                "-c", sql)
+    r = _docker("exec", "-i", "-e", "PGCLIENTENCODING=UTF8", "-e", "PGTZ=UTC", name, "psql", "-v",
+                "ON_ERROR_STOP=1", "-X", "-q", "-At", "-U", SUPERUSER, "-d", db, "-c", sql)
     return r.stdout
 
 
@@ -202,19 +211,22 @@ def offhost_check(present_ids: list[str], env: dict | None = None, *, min_seq: i
             "present_in_restore": len(present_ids), "tombstones_to_reapply": gaps}, []
 
 
-def write_record(root: Path, backup: str, started: float, *, verified: bool, problems: list[str]) -> Path:
+def write_record(root: Path, backup: str, started: float, *, verified: bool, problems: list[str],
+                 compared: dict | None = None) -> Path:
     """What this check found, for ``core.guardian.backups``. Written whole or not at all."""
     d = root / "restore_checks"
     d.mkdir(exist_ok=True)
     out = d / f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.json"
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps({"backup": backup, "verified": verified, "seconds": round(time.monotonic() - started, 1),
-                               "problems": problems}, indent=2), encoding="utf-8")
+                               "problems": problems, "compared": compared}, indent=2), encoding="utf-8")
     tmp.replace(out)
     return out
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")  # a name the console cannot show must not end the check
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--backup", help="backup directory (SHA256SUMS + one *.dump)")
@@ -255,8 +267,14 @@ def main(argv: list[str] | None = None) -> int:
     if report["tables_without_force_rls"]:
         problems.append(f"tables without FORCE RLS after restore: {report['tables_without_force_rls']}")
     problems += [f"audit chain {t}: {c['reason']}" for t, c in report["audit_chains"].items() if not c["valid"]]
-    if a.expect_status:
-        problems += compare(report, json.loads(Path(a.expect_status).read_text(encoding="utf-8")))
+    kept = directory / STATUS_FILE
+    expected = Path(a.expect_status) if a.expect_status else kept if STATUS_FILE in backup.listed else None
+    compared = None
+    if expected is not None:
+        want = json.loads(expected.read_bytes())
+        problems += compare(report, want)
+        compared = {"tables": len(want.get("tables", {})), "rows": sum(t["rows"] for t in want.get("tables", {}).values())}
+    report["compared"] = compared
     present = report.pop("tombstone_ids", [])
     if a.tombstone_ledger:
         report["tombstone_ledger"], tprob = tombstone_check(a.tombstone_ledger, present)
@@ -271,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     report["problems"] = problems
     report["verified"] = not problems
     if a.record:
-        write_record(root, directory.name, started, verified=not problems, problems=problems)
+        write_record(root, directory.name, started, verified=not problems, problems=problems, compared=compared)
     if a.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
@@ -280,6 +298,8 @@ def main(argv: list[str] | None = None) -> int:
               f"{sum(t['rows'] for t in report['tables'].values())} rows")
         for t, c in report["audit_chains"].items():
             print(f"  audit {t}: {c['rows']} rows, valid={c['valid']} ({c['mode']}: {c['reason']})")
+        print("  not compared: the backup holds no count of its rows" if compared is None else
+              f"  compared with the database at the moment of the backup: {compared['tables']} tables, {compared['rows']} rows")
         print("VERIFIED" if not problems else "FAILED:\n  " + "\n  ".join(problems))
     return 0 if not problems else 2
 

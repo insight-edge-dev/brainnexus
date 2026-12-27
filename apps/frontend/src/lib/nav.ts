@@ -200,5 +200,5 @@ export function menuFor(groups: NavGroup[], dev: boolean): NavGroup[] {
   return groups.map((g) => ({ ...g, items: g.items.filter((i) => !i.href || !DEV_PAGES.includes(i.href)) })).filter((g) => g.items.length > 0);
 }
 
-export const PROTOTYPE_VERSION = "0.0.0-prototype";
+/** The one number of this release; the server has the same one (core/release_manifest.py), a test compares them. */
 export const RELEASE_REF = "5.0.2-RC4";
