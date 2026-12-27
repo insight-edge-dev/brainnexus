@@ -21,7 +21,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import brand_voice, wording
+from brain_nexus.agents.central_brain import brand_voice, breaking_subject, wording
 from brain_nexus.agents.central_brain.contracts import (
     ContextItem,
     ContextStatus,
@@ -165,10 +165,15 @@ class ContextEngine:
                                  source="request:objective", trust=Trust.UNTRUSTED))
 
         dropped: list[str] = []
+        # Mission 45 (TR04-06): for news only a note about the news itself counts, a shared category does not
+        news = breaking_subject.look(self.db, scope.tenant_id, scope.brand_id or "", obj.intent.topic, correlation_id) \
+            if obj.platform in PLANNING_PLATFORMS else None
 
         def mem_item(key: str, kinds: tuple[str, ...], tags: tuple[str, ...] = (), limit: int = 6,
                      topic: str | None = None) -> None:
             hindi = key == "topic_knowledge" and req.language == "hi"
+            if news is not None and key == "topic_knowledge":
+                tags, topic = (), obj.intent.topic
             asks = topic is not None or hindi  # Mission 44: the topic decides what is found; a tag alone is not needed
             rows_ = mem.knowledge(mp, scope.brand_id or "", kinds, () if asks else tags, KNOWLEDGE_READ if asks else limit)
             if key == "topic_knowledge":  # Mission 44: a piece is made from knowledge in its own language only
@@ -177,7 +182,7 @@ class ContextEngine:
                 near = semantic.look(self.db, self.settings, mp, scope.brand_id or "", obj.intent.topic, levels=("brand",)) \
                     if obj.intent.topic else None
                 rows_ = about(rows_, obj.intent.topic, tags, near,
-                              search.TOUCHES if hindi else search.GROUNDS)  # Hindi items carry no fitting tags
+                              search.TOUCHES if hindi and news is None else search.GROUNDS)  # Hindi items carry no fitting tags
                 voice = next((i.value["voice"] for i in items if i.key == brand_voice.KEY), None)
                 if voice and key == "topic_knowledge":  # Mission 45: a fact the client asks for is not lost at the limit
                     rows_ = brand_voice.wanted_first(rows_, tuple(voice["focus"]))
@@ -190,6 +195,8 @@ class ContextEngine:
                 kept.append({"item_id": str(r["item_id"]), "kind": r["kind"], "title": r["title"],
                              "tags": list(r.get("tags") or []),
                              "content": r["content"], "source_ref": r["source_ref"], "version": r["version"]})
+            if news is not None and key == "topic_knowledge":
+                kept = [*(n for n in news.value["approved_news"] if not _instruction_like(n["content"])), *kept]
             items.append(ContextItem(key=key, status=ContextStatus.AVAILABLE if kept else ContextStatus.MISSING,
                                      value=kept or None, source="db:memory_items", trust=Trust.TRUSTED,
                                      ref_ids=tuple(k["item_id"] for k in kept)))
@@ -235,6 +242,8 @@ class ContextEngine:
             vals = vals[: int(knowledge.get("limit", 6))]
             items[-1] = tk.model_copy(update={"value": vals or None, "ref_ids": tuple(k["item_id"] for k in vals),
                                               "status": ContextStatus.AVAILABLE if vals else ContextStatus.MISSING})
+        if news is not None:
+            items.append(news)
         history = mem.content_history(mp, scope.brand_id or "", limit=20)
         items.append(ContextItem(key="content_history", status=ContextStatus.AVAILABLE,
                                  value=[{"item_id": str(h["item_id"]), "title": h["title"], "review": h["review"]}
@@ -263,6 +272,7 @@ class ContextEngine:
             if ev is not None:
                 dropped.extend(f"mem:{c}" for c in ev["screened_chunk_ids"])
                 ev = {**ev, "items": wording.keep(ev["items"], req.language)}
+                ev = breaking_subject.own_evidence(ev, obj.intent.topic) if news is not None else ev
                 items.append(ContextItem(key="memory_evidence", status=ContextStatus.AVAILABLE, value=ev,
                                          source="db:memory_chunks+memory_embeddings", trust=Trust.UNTRUSTED,
                                          ref_ids=tuple(f"mem:{i['chunk_id']}" for i in ev["items"])))

@@ -7,9 +7,13 @@ from __future__ import annotations
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import breaking_subject
+from brain_nexus.agents.central_brain.category_knowledge import with_category_knowledge
+from brain_nexus.agents.central_brain.contracts import ContextItem
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.contracts import Scope
@@ -74,7 +78,10 @@ def test_a_breaking_subject_goes_through_every_check_to_the_decision_of_a_second
     early = ok(c.post("/sandbox/v1/production/runs", headers=H("author"), json={
         "brand_id": P.BA, "property_id": P.PA, "pipeline": "whatsapp", "topic": chance["topic"],
         "planned_date": (date.today() + timedelta(days=330)).isoformat()}), 202)
-    assert early["run_status"] == "COMPLETED_WITH_HOLDS" and any("no approved knowledge about this subject" in s["reason"] for s in early["stages"])
+    with db.scoped(T1, P.BA) as conn:  # what was taken for knowledge about it, should this ever fail
+        used = [tuple(r) for r in conn.execute(text("SELECT DISTINCT item_ref, title, source_label FROM knowledge_references WHERE execution_id::text = :e"), {"e": early["run_id"]})]
+    assert early["run_status"] == "COMPLETED_WITH_HOLDS", (used, [(s["key"], s["status"], s["reason"]) for s in early["stages"]])
+    assert any("no approved knowledge about this subject" in s["reason"] for s in early["stages"])
     assert item(c, f"pr-{early['run_id']}")["status"] != "awaiting_approval"
     for title, content in KNOWN:
         BrandMemory(db).add_knowledge(AUTHOR, P.BA, kind="knowledge", title=title, content=content, source_ref="exchange.pdf")
@@ -97,6 +104,94 @@ def test_a_breaking_subject_goes_through_every_check_to_the_decision_of_a_second
     refused(approve(c, now, asset_hash="0" * 64), 409, "ASSET_HASH_MISMATCH")
     assert approve(c, now, who="author").status_code in (403, 409)  # not the person who made it, also when it is urgent
     assert ok(approve(c, now))["item"]["status"] == "approved"
+
+
+OFFICE = (("Summer opening hours of the office", "In summer the office in the old town opens later and closes later on each day of the week."),
+          ("Who answers in summer", "During the summer opening hours the office answers calls until it closes."),
+          ("Where the summer hours are shown", "The new opening hours of the office in summer hang at its door in the old town."))
+SHORT, LONG = "Office opening hours in summer", "The office in the old town has new opening hours in summer and closes later"
+
+
+def approved(c, db, mark, topic, claim):
+    got = seen(c, mark, topic=topic, claim=claim)
+    assert got["status"] == "AWAITING_APPROVAL", got
+    with db.scoped(T1) as conn:
+        sha = conn.execute(text("SELECT asset_sha256 FROM approvals WHERE approval_id = CAST(:a AS uuid)"), {"a": got["approval_id"]}).scalar_one()
+    ok(c.post(f"/sandbox/v1/approvals/{got['approval_id']}/decision", headers=H("approver"), json={"decision": "approve", "asset_hash": sha}))
+    return got["execution_id"]
+
+
+def test_how_long_the_news_is_does_not_decide_whether_the_brand_knows_something_about_it(c, db):
+    """An order names its category at its end. Whether that word is still among the first words of the order must not matter."""
+    claim = "The office announced its hours for the summer"
+    for n, topic in enumerate((SHORT, LONG)):
+        approved(c, db, f"tr0406-office-{n}", topic, claim)
+    channel = next(x["channel_id"] for x in ok(c.get("/sandbox/v1/channels", headers=H("author")))["items"]
+                   if x["brand_id"] == P.BA and x["platform"] == "whatsapp")
+
+    def draft(topic):
+        v = ok(c.post("/sandbox/v1/brain/executions", headers=H("author"), json={
+            "objective": f"Topic: {topic}\n\nCreate educational whatsapp content explaining {topic}. Angle: the basics. Category: forex.",
+            "brand_id": P.BA, "property_id": P.PA, "platform": "whatsapp", "channel_id": channel, "format": "text"}), 202)
+        with db.scoped(T1, P.BA) as conn:
+            row = conn.execute(text("SELECT status, failure, context, normalized FROM brain_executions WHERE execution_id = CAST(:e AS uuid)"),
+                               {"e": v["execution_id"]}).mappings().one()
+        known = next(i for i in row["context"]["items"] if i["key"] == "topic_knowledge")["value"] or []
+        return row, "forex" in row["normalized"]["keywords"], [k["title"] for k in known]
+
+    (short, inside, none), (long, outside, nothing) = draft(SHORT), draft(LONG)
+    assert (inside, none, nothing) == (True, [], [])
+    assert outside is False  # the two really differ in what decided before
+    for row in (short, long):
+        assert row["status"] == "HELD", (row["status"], row["failure"])
+    _, _, usual = draft("How an office decides its opening hours")  # no news: the notes of the category count as before
+    assert "Stop-loss orders" in usual
+
+    for title, content in OFFICE:
+        BrandMemory(db).add_knowledge(AUTHOR, P.BA, kind="knowledge", title=title, content=content, source_ref="office.pdf")
+    for topic in (SHORT, LONG):
+        row, _, known = draft(topic)
+        assert row["status"] == "AWAITING_APPROVAL", (row["status"], row["failure"], known)
+        assert known and set(known) <= {t for t, _ in OFFICE}, known
+
+
+def test_a_piece_made_from_the_news_has_its_approved_statement_and_another_client_no_news(c, db):
+    topic, claim = "A new door for the reading room", "The reading room has a new door on its garden side"
+    run_id = approved(c, db, "tr0406-door", topic, claim)
+    made = ok(c.post("/sandbox/v1/production/runs", headers=H("author"), json={
+        "brand_id": P.BA, "property_id": P.PA, "pipeline": "whatsapp", "topic": topic, "text_only": True,
+        "from_signal": {"run_id": run_id, "signal_id": "tr0406-door"}, "planned_date": (date.today() + timedelta(days=332)).isoformat()}), 202)
+    assert not any("no approved knowledge about this subject" in str(s["reason"]) for s in made["stages"]), made["stages"]
+    with db.scoped(T1, P.BA) as conn:
+        ctx = conn.execute(text("SELECT context FROM brain_executions WHERE correlation_id LIKE :c AND spec_workflow_id = 'W06'"),
+                           {"c": f"prod-{made['run_id'][:8]}-%"}).scalars().first()
+    known = next(i for i in ctx["items"] if i["key"] == "topic_knowledge")["value"]
+    assert [(k["item_id"], k["content"]) for k in known] == [(f"signal:{run_id}:tr0406-door", claim)]
+    assert breaking_subject.look(db, T1, P.BA, topic.upper() + ".") is not None
+    assert breaking_subject.look(db, P.T2, P.BB, topic) is None and breaking_subject.look(db, T1, P.BA, "A new door") is None
+
+
+def test_knowledge_of_the_industry_stands_beside_a_note_about_the_news_and_never_for_it():
+    def item(key, value):
+        return ContextItem(key=key, status="AVAILABLE" if value else "MISSING", value=value, source="test", trust="trusted")
+
+    entry = {"item_ref": "kn:shared:1", "level": "shared", "title": "Offices", "content": "An office keeps its opening hours at its door.",
+             "usage": "claim_support", "distance": 0.1, "provenance": {"source_label": "industry"}}
+    note = {"item_id": "n1", "title": OFFICE[0][0], "content": OFFICE[0][1], "kind": "knowledge", "tags": [], "source_ref": "office.pdf", "version": 1}
+
+    def known(own, news):
+        items = (item("topic_knowledge", own), item("category_knowledge", {"items": [entry]}), *([item(breaking_subject.KEY, {"topic": SHORT})] if news else []))
+        ctx = with_category_knowledge(SimpleNamespace(
+            items=items, get=lambda k: next((i for i in items if i.key == k), None),
+            model_copy=lambda update: SimpleNamespace(get=lambda k: next((i for i in update["items"] if i.key == k), None))))
+        return [k["item_id"] for k in ctx.get("topic_knowledge").value or []]
+
+    assert known(None, True) == [] and known([note], True) == ["n1", "kn:shared:1"] and known(None, False) == ["kn:shared:1"]
+    chunk = {"usage": "claim_support", "title": None}
+    ev = breaking_subject.own_evidence({"claim_support_ids": ["a", "b"], "items": [
+        {**chunk, "chunk_id": "a", "content": OFFICE[2][1]}, {**chunk, "chunk_id": "b", "content": "A stop-loss order closes a position."},
+        {"usage": "context_only", "chunk_id": "c", "content": "Something else."}]}, SHORT)
+    assert ev["claim_support_ids"] == ["a"] and [i["chunk_id"] for i in ev["items"]] == ["a", "c"]
 
 
 def give(c, ref, to, who="author", **over):
