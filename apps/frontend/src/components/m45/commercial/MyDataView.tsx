@@ -124,7 +124,7 @@ function Access({ mode }: { mode: ApiMode }) {
   if (r.state.status === "error") return <ActionError error={r.state.error} testId="access-error" />;
   if (!r.state.data) return <LoadingState label="Reading who opened something…" rows={1} />;
   return (
-    <Card title="What the operator opened or changed" note="Every time a person of the operator opened something of yours or changed it." testId="access">
+    <Card title="What the operator opened or changed" note={`Every time a person of the operator opened something of yours or changed it. Here are the last ${r.state.data.limit} changes and the last ${r.state.data.limit} looks.`} testId="access">
       <DataTable
         testId="access-table"
         caption="Access by the operator"

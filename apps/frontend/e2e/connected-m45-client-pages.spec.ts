@@ -87,3 +87,39 @@ test("the consent list under the brand policy is asked for the chosen client, an
   await expect(page.getByTestId("registry-form")).toHaveCount(0);
   expect(log.calls.filter((c) => c.path.startsWith("conversions") || (c.path.startsWith("registries/") && c.method !== "GET"))).toEqual([]);
 });
+
+test("the runs of every kind are asked for the chosen client, and none can be started there", async ({ page }) => {
+  const run = {
+    execution_id: "00000000-0000-4000-8000-0000000000e1", status: "AWAITING_APPROVAL", spec_workflow_id: "W34", workflow: "W34", approval_id: null, from_records: false,
+    steps: [{ step: 1, capability_id: "V4C25", status: "COMPLETED", findings: ["a run of the chosen client"], holds: [] }], holds: [], gates_pending: [], created_at: T,
+    acceptance_evidence: false, applied: false, published: false, synthetic: true,
+  };
+  const log = await installM37(page, { ...gets(), "brain/executions": EMPTY }, (c) => {
+    if (!c.path.endsWith("/runs")) return undefined;
+    const q = new URLSearchParams(c.search);
+    return q.get("tenant_id") === "fx-client-a" && q.get("brand_id") === "fx-brand-b"
+      ? { body: { ...EMPTY, items: [run] } }
+      : { status: 404, body: { error_code: "NOT_FOUND", message: "brand not found" } };
+  });
+  await page.goto("/runs?tenant=fx-client-a&brand=fx-brand-b");
+  const kinds = page.getByTestId("evidence-workflow-select");
+  await expect(kinds).toBeVisible();
+  for (const kind of await kinds.locator("option").evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value))) {
+    const from = log.calls.length;
+    await kinds.selectOption(kind);
+    await expect(page.getByTestId("evidence-steps"), kind).toContainText("a run of the chosen client");
+    if (kind !== "W34") await expect.poll(() => log.calls.slice(from).filter((c) => c.path.endsWith("/runs")).length, { message: kind }).toBe(1);
+    await expect(page.getByTestId("evidence-submit"), kind).toHaveCount(0);
+  }
+  expect(log.calls.filter((c) => c.path.endsWith("/runs") && c.method !== "GET")).toEqual([]);
+});
+
+test("the order of the steps on the strategy page is asked for the chosen client only", async ({ page }) => {
+  const list = { as_of: "2026-12-27", more: 0, brands_without_steps: 1, incomplete: 0, items: [] };
+  const log = await installM37(page, { ...gets(), "clients/fx-client-a": client(), "content-strategy/priorities": list });
+  await page.goto("/workspace/strategy?tenant=fx-client-a&brand=fx-brand-b");
+  await expect(page.getByTestId("priorities")).toContainText("1 brand has no approved steps");
+  const asked = log.calls.filter((c) => c.path === "content-strategy/priorities").map((c) => new URLSearchParams(c.search).get("tenant_id"));
+  expect(asked.length).toBeGreaterThan(0);
+  expect(new Set(asked)).toEqual(new Set(["fx-client-a"])); // before the client was known the page asked for the operator's own brands and was refused
+});

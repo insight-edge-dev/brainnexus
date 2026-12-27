@@ -5,6 +5,8 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type {
+  ActiveTimes,
+  ActiveTimesList,
   BrandList,
   CalendarEntryDetail,
   CalendarEntryList,
@@ -34,7 +36,7 @@ import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { publishingApi } from "../../lib/publishing-client";
-import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
+import { useRetryAll, useSandbox, type SandboxState } from "../../lib/use-sandbox";
 import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -117,7 +119,7 @@ function ExecutionOutcome({ ex }: { ex: CalendarExecutionSummary }) {
   );
 }
 
-function PlanPanel({ brandId, start, channels, block, onDone }: { brandId: string; start: string; channels: ChannelConfigItem[]; block: string | null; onDone: () => void }) {
+function PlanPanel({ brandId, start, channels, times, block, onDone }: { brandId: string; start: string; channels: ChannelConfigItem[]; times: SandboxState<ActiveTimesList>; block: string | null; onDone: () => void }) {
   const ids = { horizon: useId(), research: useId() };
   const [horizon, setHorizon] = useState(7);
   const [research, setResearch] = useState("");
@@ -178,6 +180,7 @@ function PlanPanel({ brandId, start, channels, block, onDone }: { brandId: strin
               placeholder="What you would like to have a piece about" />
           </div>
         </div>
+        <ReaderTimes times={times} channels={channels} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !!block} data-testid="plan-button">
             <Icon name="zap" size={14} /> {busy ? "Planning…" : "Propose plan"}
@@ -188,6 +191,27 @@ function PlanPanel({ brandId, start, channels, block, onDone }: { brandId: strin
         {result && <ExecutionOutcome ex={result} />}
       </div>
     </section>
+  );
+}
+
+/** Which times a plan proposed now would use, and why: when readers come, or that there are too few figures to say so. */
+function ReaderTimes({ times, channels }: { times: SandboxState<ActiveTimesList>; channels: ChannelConfigItem[] }) {
+  if (times.error) return <p className="small muted" style={{ margin: 0 }} data-testid="reader-times-error">When readers come could not be read now. A plan can still be proposed.</p>;
+  const rows = times.data?.items ?? [];
+  if (!rows.length) return null;
+  const known = rows.filter((t) => t.state === "known").length;
+  return (
+    <details data-testid="reader-times">
+      <summary className="small">{known ? `When readers come is known for ${known} of ${rows.length} ${rows.length === 1 ? "channel" : "channels"}` : rows.some((t) => t.state === "none") ? "Readers come at all hours: no time stands out" : "Too few figures yet to say when readers come"}</summary>
+      <ul className="list small" style={{ margin: 0, padding: 0 }}>
+        {rows.map((t) => (
+          <li key={t.channel_id} className="list-row stack" data-testid="reader-times-row" data-state={t.state} style={{ gap: 2, paddingLeft: 0, paddingRight: 0, overflowWrap: "anywhere" }}>
+            <strong>{platformLabel(t.platform)} · {channels.find((c) => c.channel_id === t.channel_id)?.label ?? t.channel_id}: <span className="mono">{t.plan_slots.join(", ")}</span></strong>
+            <span className="muted">{t.plan_text}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -460,13 +484,14 @@ function EntryDetail({ entryId, block, topics, seasons, onChanged, onClose }: { 
   );
 }
 
-function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; config: ChannelConfigItem[]; block: string | null; onSaved: () => void }) {
+function ConfigPanel({ brandId, config, times, block, onSaved }: { brandId: string; config: ChannelConfigItem[]; times: ActiveTimes[]; block: string | null; onSaved: () => void }) {
   const ids = { tz: useId(), ppw: useId(), slots: useId(), gap: useId(), from: useId(), to: useId() };
   const [editing, setEditing] = useState<ChannelConfigItem | null>(null);
   const [form, setForm] = useState({ tz: "", ppw: 0, slots: "", gap: 60, from: "", to: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const seen = times.find((t) => t.channel_id === editing?.channel_id);
   function edit(c: ChannelConfigItem) {
     setEditing(c);
     setError(null);
@@ -550,7 +575,9 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
             </div>
             <div className="field">
               <label htmlFor={ids.slots}>Slots (HH:MM, comma separated)</label>
-              <input id={ids.slots} className="input" value={form.slots} onChange={(e) => setForm({ ...form, slots: e.target.value })} />
+              <input id={ids.slots} className="input" value={form.slots} onChange={(e) => setForm({ ...form, slots: e.target.value })} data-testid="config-slots" />
+              {seen ? <span className="field-hint" data-testid="config-reader-times">{seen.text}</span> : null}
+              {seen?.times.length ? <div className="btn-row"><button type="button" className="btn btn-sm" onClick={() => setForm({ ...form, slots: seen.times.map((t) => t.start).join(", ") })} data-testid="config-use-times">Use the times when readers come</button></div> : null}
             </div>
             <div className="field">
               <label htmlFor={ids.gap}>Minimum gap between posts (minutes)</label>
@@ -800,7 +827,9 @@ function ConnectedCalendar() {
   const retryAll = useRetryAll(brands.retry, entries.retry, config.retry);
   const loadLimits = useCallback(() => (brand ? publishingApi.formatSettings(brand, from, to) : Promise.resolve<FormatSettingsView>({ start: from, end: to, items: [] })), [brand, from, to]);
   const limits = useSandbox<FormatSettingsView>("connected-sandbox", loadLimits);
-  const refreshAll = useRetryAll(entries.refresh, config.refresh, limits.refresh);
+  const loadTimes = useCallback(() => (brand ? sandboxApi.calendarActiveTimes(brand) : Promise.resolve<ActiveTimesList>({ items: [] })), [brand]);
+  const times = useSandbox<ActiveTimesList>("connected-sandbox", loadTimes);
+  const refreshAll = useRetryAll(entries.refresh, config.refresh, limits.refresh, times.refresh);
   const seasons = useSeasons("connected-sandbox", brand, (entries.state.data?.items ?? []).map((e) => e.topic));
   const block = roleBlock(context.state.data?.roles, ROLE_REQUIREMENTS.calendarWriter);
 
@@ -833,9 +862,9 @@ function ConnectedCalendar() {
   // for an account that may only look they stay closed, with the reason in the line itself
   const tools = (
     <>
-      <PhoneFold title="Propose a plan" testId="fold-plan"><PlanPanel brandId={brand} start={start} channels={channels} block={block} onDone={refreshAll} /></PhoneFold>
+      <PhoneFold title="Propose a plan" testId="fold-plan"><PlanPanel brandId={brand} start={start} channels={channels} times={times.state} block={block} onDone={refreshAll} /></PhoneFold>
       <PhoneFold title="Add an entry" testId="fold-add" startOpen={asked.has("variant")}><AddEntryPanel brandId={brand} start={start} config={channels} block={block} onDone={refreshAll} /></PhoneFold>
-      <PhoneFold title="Posting frequency" testId="fold-frequency"><ConfigPanel brandId={brand} config={channels} block={block} onSaved={refreshAll} /></PhoneFold>
+      <PhoneFold title="Posting frequency" testId="fold-frequency"><ConfigPanel brandId={brand} config={channels} times={times.state.data?.items ?? []} block={block} onSaved={refreshAll} /></PhoneFold>
     </>
   );
   return (

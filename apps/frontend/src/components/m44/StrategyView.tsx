@@ -46,7 +46,7 @@ function Connected({ mode }: { mode: ApiMode }) {
         <>
           <Header />
           <ScopeBar scope={scope} testId="strategy-scope" />
-          {scope.tenantId ? <div className="mt-2 mb-2"><PrioritiesCard key={scope.tenantId} mode={mode} own={{ tenant: tenantParam }} /></div> : null}
+          {scope.tenantId && brand ? <div className="mt-2 mb-2"><PrioritiesCard key={scope.tenantId} mode={mode} own={{ tenant: tenantParam }} /></div> : null}
           {!brand ? (
             <NoBrandInScope scope={scope} testId="strategy-no-brand">
               A content strategy belongs to a brand. Add a brand in the workspace first.

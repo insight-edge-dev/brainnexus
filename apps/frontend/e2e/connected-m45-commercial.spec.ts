@@ -537,7 +537,7 @@ test("your data: what a key did, that it ends soon, and that it ended with the p
       { ...k, key_id: "k2", name: "Old shop", may: ["pieces"], state: "maker_left", revoked_at: T, ends_soon: false, used: [], last_used_at: null },
     ],
   };
-  await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": MY_DATA, "my-data/support-log": { items: [] }, "my-data/messages": NO_MESSAGES, "my-data/keys": keys });
+  await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": MY_DATA, "my-data/support-log": { items: [], limit: 100 }, "my-data/messages": NO_MESSAGES, "my-data/keys": keys });
   await page.goto("/my-data");
   const [one, two] = [page.getByTestId("keys-table-row").first(), page.getByTestId("keys-table-row").nth(1)];
   await expect(one).toContainText("the list of pieces, results, may ask for content");
@@ -554,7 +554,7 @@ test("your data: what a key did, that it ends soon, and that it ended with the p
 test("your data: another system gets messages only after the operator allowed its address", async ({ page }) => {
   let now: MessageAddresses = { ...NO_MESSAGES, brands: [{ brand_id: "fx-brand-a", name: "Fixture brand" }] };
   const keys: InterfaceKeys = { on: true, address: "/interface/v1", brands: [], items: [], most: { keys: 5, per_minute: 120, days: 366 } };
-  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": MY_DATA, "my-data/support-log": { items: [] }, "my-data/keys": keys }, (c) => {
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": MY_DATA, "my-data/support-log": { items: [], limit: 100 }, "my-data/keys": keys }, (c) => {
     if (c.path === "my-data/messages/t1/signing-key") return { body: { target_id: "t1", key: "bns_example" } };
     if (c.path === "my-data/messages/t1/stop") now = { ...now, items: [address({ state: "stopped", stopped_at: T })] };
     else if (c.path !== "my-data/messages") return undefined;
@@ -622,7 +622,7 @@ test("your data: a key for another system is shown once and can be withdrawn", a
   const KEY = `bnk.${CLIENT}.${"x".repeat(43)}`;
   const mine: MyData = { holds: [], not_reached: [], on_hold: false, requests: [], rules: [], waiting_days: [7, 30] };
   let now: InterfaceKeys = { on: false, address: "/interface/v1", items: [], brands: [{ brand_id: "fx-brand-a", name: "Fixture brand" }], most: { keys: 5, per_minute: 120, days: 366 } };
-  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": mine, "my-data/support-log": { items: [] }, "my-data/messages": NO_MESSAGES }, (c) => {
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": mine, "my-data/support-log": { items: [{ at: T, what: "opened a file of a piece", read_only: true, reason: null }], limit: 100 }, "my-data/messages": NO_MESSAGES }, (c) => {
     if (c.path === "my-data/keys/k1/withdraw") now = { ...now, items: [item({ state: "withdrawn", revoked_at: T })] };
     else if (c.path === "my-data/keys" && c.method === "POST") {
       if (posts(log.calls, c.path).length === 1) return err(409, "INTERFACE_OFF", "The operator has not switched this on.");
@@ -635,6 +635,9 @@ test("your data: a key for another system is shown once and can be withdrawn", a
   await expect(page.getByTestId("keys-off")).toContainText("No other system can read anything");
   await expect(page.getByTestId("key-make")).toHaveCount(0);
   await expect(page.getByTestId("export-start")).toBeEnabled(); // the rest of the page is as before
+  await expect(page.getByTestId("access")).toContainText("the last 100 changes and the last 100 looks");
+  await expect(page.getByTestId("access")).toContainText("Opened a file of a piece");
+  await expect(page.getByTestId("access")).not.toContainText("No, changed"); // opening a file changes nothing
   now = { ...now, on: true };
   await page.reload();
   await page.getByTestId("key-make").click();

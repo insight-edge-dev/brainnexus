@@ -387,6 +387,7 @@ def test_about_reports_only_what_the_records_say(env, runs):
     assert a["generation"] == "simulated" and a["internal"]["providers"]
     assert not any(x["kind"] == "real" for x in a["internal"]["providers"])
     assert a["internal"]["agents"] and all(x["role_id"] for x in a["internal"]["agents"])
+    assert all(x["role"] and x["role"] != x["role_id"] and x["capability"] for x in a["internal"]["agents"])  # the page shows names, not numbers
     n = sum(x["files"] for x in a["rights"]["by_status"]) + a["rights"]["not_in_library"]
     assert n == len([x for x in d["assets"] if x["version"] == 1])
     assert d["links"]["execution"] == f"/executions/production/{runs['a']['run']['run_id']}"

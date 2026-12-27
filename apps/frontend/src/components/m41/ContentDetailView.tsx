@@ -1217,7 +1217,7 @@ function AboutCard({ d }: { d: ContentItemDetail }) {
               <ul className="small plain">
                 {(internal.agents ?? []).map((g, i) => (
                   <li key={i}>
-                    {g.role_id ?? "role not reported"} · {g.capability_id ?? "capability not reported"} · {g.status ?? "status not reported"}
+                    {g.role ?? "Role not reported"} · {g.capability ?? "work not reported"} · {g.status ? humanize(g.status).toLowerCase() : "status not reported"}
                   </li>
                 ))}
               </ul>
