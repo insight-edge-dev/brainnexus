@@ -252,7 +252,7 @@ function StatusCard({ d, tenant, onVersion }: { d: ContentItemDetail; tenant: st
             </span>
           </div>
           <p style={{ margin: 0 }} data-testid="content-status-reason">
-            {d.selected_status_reason}
+            {d.selected_reason_text ?? d.selected_status_reason}
           </p>
           {latest && isProducing(d.selected_status) ? (
             <p className="small" style={{ margin: 0 }} role="status" data-testid="content-producing">
@@ -262,7 +262,7 @@ function StatusCard({ d, tenant, onVersion }: { d: ContentItemDetail; tenant: st
           ) : null}
           {d.selected_required_action ? (
             <p className="small" style={{ margin: 0 }} data-testid="content-required-action">
-              <Icon name="arrow" size={13} /> <strong>Next:</strong> {d.selected_required_action}
+              <Icon name="arrow" size={13} /> <strong>Next:</strong> {d.selected_next_step ?? d.selected_required_action}
             </p>
           ) : null}
         </div>
@@ -794,7 +794,7 @@ function VersionsPanel({ mode, d, tenant, onVersion }: { mode: ApiMode; d: Conte
                   </td>
                   <td style={{ maxWidth: 280 }}>
                     <LifecycleBadge status={v.status} label={v.status_label} />
-                    <div className="cell-sub">{v.status_reason}</div>
+                    <div className="cell-sub">{v.reason_text ?? v.status_reason}</div>
                   </td>
                   <td className="nowrap" title={formatUtc(v.created_at)}>
                     {relativeTime(v.created_at)}
@@ -879,7 +879,7 @@ function Comparison({ a, b, tenant }: { a: ContentItemDetail; b: ContentItemDeta
         <strong>
           v{d.selected_version} · <LifecycleBadge status={d.selected_status} label={d.selected_status_label} />
         </strong>
-        <span className="small muted">{d.selected_status_reason}</span>
+        <span className="small muted">{d.selected_reason_text ?? d.selected_status_reason}</span>
         {media ? (
           <>
             <FileView key={media.sha256} item={{ ...viewerItem(d, media, tenant, versionAssets(d.assets, d.selected_version)), label: `${assetLabel(media)}, version ${d.selected_version}` }} />
@@ -1342,7 +1342,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
               const about = forPublication && passport ? { passport_sha256: passport.passport_sha256, confirmed_checks: confirmed } : {};
               const r = await contentApi.approve(d.content_id, tenant, { ...decision, note: note.trim() || null, for_publication: forPublication, ...about }, key);
               if (r.approval_decision === "PENDING") return finish(`Your signature is recorded; the approval is not complete yet. ${forPublication ? "Another person still has to sign for the publication. The approvals page names who is missing." : "Another independent person has to sign as well."}`);
-              return finish(`${forPublication ? "Approved for publication" : "Approved in the rehearsal"} (${r.approval_decision ?? r.outcome}). ${r.item.required_action ?? ""}`.trim());
+              return finish(`${forPublication ? "Approved for publication" : "Approved in the rehearsal"} (${r.approval_decision ?? r.outcome}). ${r.item.next_step ?? r.item.required_action ?? ""}`.trim());
             })
           }
         >

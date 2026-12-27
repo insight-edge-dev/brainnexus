@@ -101,6 +101,8 @@ test.describe("pages about one subject", () => {
 
   test("tabs show only what the account may open, and none stay for a page on its own", () => {
     expect(tabsFor(portalNav("client"), "/plan")?.pages.map((p) => p.href)).toEqual(["/plan", "/spending", "/my-data"]); // the other money pages are the platform's
+    // drafts for the team: a client's reader does not have them in the menu
+    for (const kind of ["client", "super_admin"] as const) expect(tabsFor(portalNav(kind), "/content")?.pages.map((p) => p.href)).toContain("/content/posts");
     expect(tabsFor(portalNav("client_viewer"), "/content")?.pages.map((p) => p.href)).toEqual(["/content", "/content/requests", "/content/published", "/content/corrections"]);
     expect(tabsFor(portalNav("super_admin"), "/platform/clients/fx-client-a")).toBeNull();
     expect(tabsFor(portalNav("super_admin"), "/budget")?.active).toBe("/budget");
