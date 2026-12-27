@@ -3210,6 +3210,12 @@ export interface ContentLifecyclePhase {
   "state": "done" | "current" | "held" | "failed" | "rejected" | "cancelled" | "not_needed" | "not_started";
 }
 
+export interface ContentLink {
+  "code": string;
+  "page": string | null;
+  "text": string;
+}
+
 export interface ContentLinks {
   "automation": string | null;
   "execution": string | null;
@@ -3467,6 +3473,7 @@ export interface ContentScript {
   "caption": string | null;
   "chars": number;
   "generation_execution_id": string;
+  "measured_link"?: ContentLink | null;
   "metadata_description": string | null;
   "metadata_title": string | null;
   "payload_sha256": string | null;
@@ -14002,6 +14009,46 @@ export interface ResolvedTemplate {
 
 export interface RestoreIn {
   "expected_latest_version": number;
+}
+
+export interface ResultFinding {
+  "job_id": string;
+  "proposal": ResultProposal | null;
+  "results": number;
+  "run_id": string;
+  "text": string;
+  "topic": string;
+  "visits": number;
+}
+
+export interface ResultGroup {
+  "findings": ResultFinding[];
+  "how": "reported" | "by_hand" | "practice";
+  "pieces": number;
+  "platform": string;
+  "results": number;
+  "state": "too_few" | "no_difference" | "found";
+  "text": string;
+  "visits": number;
+}
+
+export interface ResultLearningView {
+  "applied_by_itself": false;
+  "brand_id": string;
+  "groups": ResultGroup[];
+  "rule": string;
+}
+
+export interface ResultProposal {
+  "proposal_id": string;
+  "status": string;
+}
+
+export interface ResultProposeIn {
+  "brand_id": string;
+  "how": "reported" | "by_hand" | "practice";
+  "job_id": string;
+  "note"?: string | null;
 }
 
 export interface RetentionPolicy {
