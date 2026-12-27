@@ -27,6 +27,7 @@ import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrandSelect, useActor } from "../forms/shared";
+import { ClientLedger } from "../m45/commercial/ClientLedger";
 import { RealFigures } from "../m45/commercial/RealFigures";
 import { CreditRunForm } from "./UsageForms";
 import { Opt } from "./UsageView";
@@ -43,12 +44,16 @@ function Delta({ value }: { value: number }) {
   return <span>{s}</span>;
 }
 
-function Header({ onRefresh }: { onRefresh?: () => void }) {
+function Header({ onRefresh, client = false }: { onRefresh?: () => void; client?: boolean }) {
   return (
     <PageHeader
       eyebrow="Insights"
       title="Credit Ledger"
-      subtitle="The test credits of a brand: balance, what was reserved and used, and the price list behind it. Test credits are not money, and nothing is billed here."
+      subtitle={
+        client
+          ? "The credits of the client: what is free, what the work of a brand holds, and what the records say about it. Nothing is billed here."
+          : "The test credits of a brand: balance, what was reserved and used, and the price list behind it. Test credits are not money, and nothing is billed here."
+      }
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -428,6 +433,16 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
   const refresh = () => {
     for (const r of [wallet, ledger, recon, book, runs]) r.refresh();
   };
+  if (wallet.state.data?.wallet_of === "client" && wallet.state.data.brand_id === brand)
+    return (
+      <>
+        <Header onRefresh={refresh} client />
+        <div className="stack">
+          <BrandSelect id="w30-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
+          <ClientLedger key={brand} w={wallet.state.data} ledger={ledger.state.data} recon={recon.state.data} runs={runs.state.data?.items ?? []} unread={([[ledger, "entries"], [recon, "the check of the balance"], [runs, "earlier records"]] as const).filter(([x]) => x.state.status === "error").map(([, name]) => name)} onDone={refresh} />
+        </div>
+      </>
+    );
   return (
     <>
       <Header onRefresh={offline ? undefined : refresh} />

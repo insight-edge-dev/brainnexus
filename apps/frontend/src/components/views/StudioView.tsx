@@ -17,6 +17,8 @@ import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { formatTimeUtc, formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { countText } from "../../lib/reported";
+import { adaptText, claimText, STAND_IN, stateText, stepText, stoppedText, whoText } from "../../lib/studio-words";
+import { SectionGate } from "../m41/common";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { CreativePackage, isCreativeMedia } from "./CreativePackage";
@@ -43,10 +45,10 @@ const FORMATS: Record<string, { value: string; label: string }[]> = {
   ],
 };
 
-/** Execution engines. The legacy sandbox workflow stays the default; Central Brain V1 is opt-in. */
+/** The two ways to a stand-in draft. The short one stays the default. */
 const ENGINES = [
-  { value: "sandbox_workflow", label: "Test draft (default)" },
-  { value: "central_brain", label: "Central Brain V1 (deterministic routing)" },
+  { value: "sandbox_workflow", label: "Short: only the brief" },
+  { value: "central_brain", label: "Complete: with the knowledge of the brand" },
 ] as const;
 type Engine = (typeof ENGINES)[number]["value"];
 
@@ -61,7 +63,7 @@ function Header() {
       title="Content Studio"
       subtitle={
         <>
-          Describe a piece, let a draft be made and look at the result. Drafts here are samples for trying things out: <SyntheticLabel />.
+          Order a stand-in draft and follow it to the approval. No AI service writes here: the texts only show how the work runs. <SyntheticLabel />
         </>
       }
     />
@@ -93,18 +95,19 @@ type ShortMedia = {
 
 /** W09 short / W08 long-form video package: planned specs only. Nothing is rendered, voiced or uploaded. */
 function ShortPackage({ media }: { media: ShortMedia }) {
+  const client = useClientAudience();
   const long = (media.format ?? "").startsWith("long-form");
   return (
     <div data-testid={long ? "studio-long-package" : "studio-short-package"}>
       <div className="row" style={{ marginBottom: "0.4rem" }}>
         <span className="field-label">
-          {long ? `Long-form video package · version ${media.version ?? 1}` : "Short-video package"} · manifest only, not rendered
+          {long ? `Long-form video package · version ${media.version ?? 1}` : "Short-video package"} · a plan, no video was made
         </span>
         <SyntheticLabel />
       </div>
       <div className="grid grid-2">
         <ul className="small stack" style={{ gap: "0.25rem", listStyle: "none", padding: 0, margin: 0 }}>
-          <li>Profile <span className="mono">{media.profile ?? "—"}</span></li>
+          {client ? null : <li>Profile <span className="mono">{media.profile ?? "—"}</span></li>}
           <li>Planned duration {media.duration_s ?? "—"} s · {countText(media.shots)} shots · {countText(media.caption_cues)} caption cues</li>
           <li>Cover headline “{media.cover_headline ?? "—"}”</li>
           <li>Hashtags {(media.hashtags ?? []).join(" ") || "—"}</li>
@@ -112,7 +115,7 @@ function ShortPackage({ media }: { media: ShortMedia }) {
         <ul className="small stack" style={{ gap: "0.25rem", listStyle: "none", padding: 0, margin: 0 }}>
           {Object.entries(media.assets ?? {}).map(([k, h]) => (
             <li key={k}>
-              {humanize(k)} <span className="mono">{shortId(h, 16)}</span>
+              {humanize(k)} {client ? "planned" : <span className="mono">{shortId(h, 16)}</span>}
             </li>
           ))}
         </ul>
@@ -150,12 +153,12 @@ function BrainPlanSection({ executionId }: { executionId: string }) {
   return (
     <div className="stack" data-testid="studio-brain-plan">
       <div className="row">
-        <span className="field-label grow">Central Brain plan &amp; step outcomes</span>
+        <span className="field-label grow">The plan and what each step did</span>
         <button type="button" className="btn btn-sm" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="studio-brain-plan-toggle">
           {open ? "Hide plan" : "Show plan"}
         </button>
         <Link className="btn btn-sm" href="/runs">
-          Track in Workflow Runs
+          See all runs
         </Link>
       </div>
       {open && <BrainExecutionLoader executionId={executionId} />}
@@ -164,31 +167,31 @@ function BrainPlanSection({ executionId }: { executionId: string }) {
 }
 
 function ResultPanel({ req }: { req: ContentRequestOut }) {
-  const proposal = req.optimization_proposal as { summary?: string } | null;
-  const claim = req.claim_check as { status?: string; note?: string; regulated_property?: boolean } | null;
+  const client = useClientAudience();
+  const fitted = adaptText(req.optimization_proposal?.rounds, req.platform);
+  const claim = req.claim_check as { status?: string; claims?: unknown; regulated_property?: boolean } | null;
   const brain = req.engine === "central_brain";
   const creative = isCreativeMedia(req.media) ? req.media : null;
   const media = creative ? null : ((req.media ?? null) as ShortMedia | null);
-  const specWf = req.spec_workflow_id ?? "—";
+  const planned = req.spec_workflow_id === "W08" || req.spec_workflow_id === "W09" ? "The video is planned, not made." : req.spec_workflow_id === "W10" ? "The pictures are planned, not made." : "";
   return (
     <section className="card" data-testid="studio-result">
       <div className="card-head">
         <div>
-          <h2>Generated draft</h2>
+          <h2>Stand-in draft</h2>
           <p>
-            {platformLabel(req.platform)} · {humanize(req.format)} · request <span className="mono">{shortId(req.request_id)}</span> ·{" "}
-            {formatUtc(req.created_at)}
+            {platformLabel(req.platform)} · {humanize(req.format)} · {formatUtc(req.created_at)}
           </p>
         </div>
-        <StatusBadge value={req.status} />
+        <StatusBadge value={req.status} label={stateText(req.status)} />
       </div>
       <div className="card-body stack">
         <div className="grid grid-2">
           <div>
-            <div className="field-label" style={{ marginBottom: "0.5rem" }}>Workflow execution</div>
+            <div className="field-label" style={{ marginBottom: "0.5rem" }}>What was done</div>
             {req.steps.length === 0 && (
               <p className="small muted" data-testid="studio-steps-empty">
-                No workflow steps reported for this request.
+                No steps were recorded for this order.
               </p>
             )}
             <ol className="steps" data-testid="studio-steps">
@@ -196,64 +199,49 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
                 <li key={s.step} className="step">
                   <StepIcon status={s.status} />
                   <div>
-                    <div className="step-name">{humanize(s.step)}</div>
+                    <div className="step-name">{stepText(s.step)}</div>
                     <div className="step-meta">
-                      {s.agent_role} · {s.finished_at ? formatTimeUtc(s.finished_at) : s.started_at ? `started ${formatTimeUtc(s.started_at)}` : "waiting"}
-                      {s.error_code ? ` · ${s.error_code}` : ""}
+                      {[whoText(s.agent_role), s.finished_at ? formatTimeUtc(s.finished_at) : s.started_at ? `started ${formatTimeUtc(s.started_at)}` : null, s.error_code ? stoppedText(s.error_code) : null].filter(Boolean).join(" · ")}
                     </div>
                   </div>
-                  <StatusBadge value={s.status} />
+                  <StatusBadge value={s.status} label={stateText(s.status)} />
                 </li>
               ))}
             </ol>
-            <p className="small muted mt-1">
-              Workflow <span className="mono">{shortId(req.workflow_id, 28)}</span>
-            </p>
             <p className="small muted mt-1" data-testid="studio-cost">
               {/* as reported in the request's metrics; synthetic mock units, never money */}
               Cost: {(() => {
                 const u = req.metrics?.units_reserved;
-                return typeof u === "number" ? `${u} test unit(s) reserved (simulated AI service, not billed)` : `units reserved ${countText(null)}`;
+                return typeof u === "number" ? `${u} test units set aside; nothing is billed` : `test units ${countText(null)}`;
               })()}
             </p>
-            {brain && (
-              <p className="small muted mt-1" data-testid="studio-brain-info">
-                Central Brain execution <span className="mono">{shortId(req.brain_execution_id ?? "", 28)}</span> · spec
-                workflow {specWf} · deterministic routing (no LLM reasoning) ·{" "}
-                {specWf === "W09" || specWf === "W08"
-                  ? "media is planned, not rendered; nothing is uploaded"
-                  : specWf === "W10"
-                    ? "images are specified, not rendered or generated; nothing is uploaded"
-                    : "publish and community steps are not reached"}
-              </p>
-            )}
+            <p className="small muted mt-1">{planned} Nothing is published.</p>
           </div>
           <div className="stack">
             <div>
               <div className="field-label" style={{ marginBottom: "0.4rem" }}>Approval</div>
               {req.approval ? (
                 <Notice tone="warn" icon="approvals">
-                  Submitted to the approval queue automatically ·{" "}
-                  <StatusBadge value={req.approval.status} />{" "}
-                  <Link href="/approvals">Open Approvals →</Link>
+                  Sent to the approvals by itself · <StatusBadge value={req.approval.status} label={stateText(req.approval.status)} />{" "}
+                  <Link href="/approvals">Open the approvals</Link>
                 </Notice>
               ) : (
-                <Notice tone="bad">No approval was requested for this run.</Notice>
+                <Notice tone="bad">No approval was asked for.</Notice>
               )}
             </div>
             {claim && (
               <div>
-                <div className="field-label" style={{ marginBottom: "0.4rem" }}>Claim check</div>
+                <div className="field-label" style={{ marginBottom: "0.4rem" }}>Statements in the draft</div>
                 <p className="small">
-                  <StatusBadge value={claim.status ?? "unknown"} /> {claim.regulated_property ? "· regulated property" : ""}
+                  <StatusBadge value={claim.status ?? "unknown"} label={claim.status ? stateText(claim.status) : "Not reported"} /> {claim.regulated_property ? "· special rules apply to this subject" : ""}
                 </p>
-                {claim.note && <p className="small muted mt-1">{claim.note}</p>}
+                <p className="small muted mt-1" data-testid="studio-claims">{claimText(claim)}</p>
               </div>
             )}
-            {proposal?.summary && (
+            {fitted && (
               <div>
-                <div className="field-label" style={{ marginBottom: "0.4rem" }}>Optimization proposal (preview)</div>
-                <p className="small">{proposal.summary}</p>
+                <div className="field-label" style={{ marginBottom: "0.4rem" }}>Channel</div>
+                <p className="small">{fitted}</p>
               </div>
             )}
           </div>
@@ -263,15 +251,25 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
         {creative && <CreativePackage media={creative} />}
         <div>
           <div className="row" style={{ marginBottom: "0.4rem" }}>
-            <span className="field-label">Draft preview</span>
+            <span className="field-label">The stand-in text</span>
             <SyntheticLabel />
           </div>
-          <div className="draft" data-testid="studio-draft">{req.draft ?? "(the workflow returned no draft text)"}</div>
+          <p className="small" data-testid="studio-stand-in" style={{ margin: "0 0 0.4rem" }}>{STAND_IN}</p>
+          <div className="draft" data-testid="studio-draft">{req.draft ?? "No text was made."}</div>
         </div>
         <details>
           <summary className="small muted" style={{ cursor: "pointer" }}>Brief sent</summary>
           <div className="draft mt-1" style={{ maxHeight: 180 }}>{req.brief}</div>
         </details>
+        {client ? null : (
+          <details className="support small" data-testid="studio-support">
+            <summary>Details for support</summary>
+            <p style={{ overflowWrap: "anywhere" }}>
+              Order: <code>{req.request_id}</code> · Queue: <code>{req.workflow_id}</code>
+              {req.brain_execution_id ? <> · Run: <code>{req.brain_execution_id}</code> ({req.spec_workflow_id})</> : null}
+            </p>
+          </details>
+        )}
       </div>
     </section>
   );
@@ -283,8 +281,8 @@ function ConnectedStudio() {
   const channels = useSandbox<ChannelList>("connected-sandbox", sandboxApi.channels);
   const ctx = useSandbox<ContextResponse>("connected-sandbox", sandboxApi.context);
   const reading = !!useClientRead();
-  const history = useSandbox<ContentRequestList>("connected-sandbox", sandboxApi.contentRequests);
-  const retryAll = useRetryAll(brands.retry, channels.retry, ctx.retry, history.retry);
+  const history = useSandbox<ContentRequestList>("connected-sandbox", sandboxApi.newestContentRequests);
+  const retryAll = useRetryAll(brands.retry, channels.retry, ctx.retry);
   const ids = { brand: useId(), prop: useId(), channel: useId(), format: useId(), engine: useId(), topic: useId(), brief: useId() };
 
   const [brandId, setBrandId] = useState("");
@@ -322,7 +320,7 @@ function ConnectedStudio() {
         if (!cancelled) setResult(r);
       },
       (e: unknown) => {
-        if (!cancelled) setError(e instanceof SandboxApiError ? `${e.message} (${e.errorCode})` : "Could not load the request.");
+        if (!cancelled) setError(e instanceof SandboxApiError ? e.message : "This order could not be opened.");
       },
     );
     return () => {
@@ -359,13 +357,14 @@ function ConnectedStudio() {
       setResult(full);
       refreshHistory();
     } catch (e) {
-      setError(e instanceof SandboxApiError ? `${e.message} (${e.errorCode})` : "The content request failed.");
+      setError(e instanceof SandboxApiError ? e.message : "The stand-in draft could not be made.");
     } finally {
       setBusy(false);
     }
   }
 
-  const failed = [brands, channels, ctx, history].find((s) => s.state.status === "error");
+  // the list of orders has its own place to load and to fail: the form does not wait for it
+  const failed = [brands, channels, ctx].find((s) => s.state.status === "error");
   if (failed?.state.error) {
     return (
       <>
@@ -374,7 +373,7 @@ function ConnectedStudio() {
       </>
     );
   }
-  if (!brands.state.data || !channels.state.data || !ctx.state.data || !history.state.data) {
+  if (!brands.state.data || !channels.state.data || !ctx.state.data) {
     return (
       <>
         <Header />
@@ -384,7 +383,6 @@ function ConnectedStudio() {
   }
 
   const canSubmit = !busy && !!effectiveChannel && !!effectiveFormat && composedBrief.length > 0 && composedBrief.length <= 4000;
-  const past = [...history.state.data.items].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 
   return (
     <>
@@ -395,10 +393,10 @@ function ConnectedStudio() {
             <section className="card">
               <div className="card-head">
                 <div>
-                  <h2>New content request</h2>
-                  <p>Only channels in the approved planning scope can be selected.</p>
+                  <h2>Order a stand-in draft</h2>
+                  <p>Only channels that are open for planning can be chosen.</p>
                 </div>
-                <span className="badge badge-info">Simulated AI service</span>
+                <span className="badge badge-info">No AI service</span>
               </div>
               <form
                 className="card-body"
@@ -429,7 +427,7 @@ function ConnectedStudio() {
                       </select>
                     </div>
                     <div className="field">
-                      <label htmlFor={ids.channel}>Authorized channel</label>
+                      <label htmlFor={ids.channel}>Channel</label>
                       <select id={ids.channel} className="select" value={effectiveChannel?.channel_id ?? ""} onChange={(e) => { setChannelId(e.target.value); setFormat(""); }} disabled={busy || scopeChannels.length === 0}>
                         {(["whatsapp", "youtube"] as const).map((p) => {
                           const list = scopeChannels.filter((c) => c.platform === p);
@@ -442,7 +440,7 @@ function ConnectedStudio() {
                           ) : null;
                         })}
                       </select>
-                      <span className="field-hint">{scopeChannels.length} authorized · {disabledCount} disabled channels hidden</span>
+                      <span className="field-hint">{scopeChannels.length} open for planning{disabledCount ? ` · ${disabledCount} more are switched off` : ""}</span>
                     </div>
                     <div className="field">
                       <label htmlFor={ids.format}>Content format</label>
@@ -453,7 +451,7 @@ function ConnectedStudio() {
                       </select>
                     </div>
                     <div className="field span-2">
-                      <label htmlFor={ids.engine}>Execution engine</label>
+                      <label htmlFor={ids.engine}>Kind of draft</label>
                       <select id={ids.engine} className="select" value={engine} onChange={(e) => setEngine(e.target.value as Engine)} disabled={busy} data-testid="engine-select">
                         {ENGINES.map((en) => (
                           <option key={en.value} value={en.value}>{en.label}</option>
@@ -467,8 +465,8 @@ function ConnectedStudio() {
                             ? "Plans a long video with script, storyboard, subtitles and chapters from the approved knowledge of the brand. It stops when there is too little knowledge; the plan waits for approval."
                             : platform === "youtube"
                             ? "Plans a Short with script, storyboard, subtitles and cover from the approved knowledge of the brand. No video is made yet; the plan waits for approval."
-                            : "Writes a draft from the approved knowledge of the brand; it waits for approval. Educational content only: other wishes are refused."
-                          : "Writes a test draft and asks for approval."}
+                            : "Puts a stand-in text together from the approved knowledge of the brand; it waits for approval. Educational subjects only: other wishes are refused."
+                          : "Puts a short stand-in text together from the brief and asks for approval."}
                       </span>
                     </div>
                     <div className="field span-2">
@@ -483,9 +481,9 @@ function ConnectedStudio() {
                     <div className="span-2 row">
                       <button type="submit" className="btn btn-primary" disabled={!canSubmit} data-testid="generate-button">
                         {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="studio" size={15} />}
-                        {busy ? "Running workflow…" : "Generate sample content"}
+                        {busy ? "Working…" : "Make a stand-in draft"}
                       </button>
-                      <span className="small muted">{engine === "central_brain" ? "All steps of the Central Brain" : "One short order"} · costs nothing · nothing is delivered</span>
+                      <span className="small muted">{engine === "central_brain" ? "All steps, up to a minute" : "One short step"} · costs nothing · nothing is delivered</span>
                     </div>
                   </div>
                 )}
@@ -496,7 +494,7 @@ function ConnectedStudio() {
           {busy && (
             <div role="status" data-testid="studio-running">
               <Notice tone="info" icon="workflows">
-                Writing the draft and asking for approval…
+                Putting the stand-in text together and asking for approval…
               </Notice>
             </div>
           )}
@@ -510,8 +508,8 @@ function ConnectedStudio() {
           ) : (
             !busy && (
               <section className="card">
-                <EmptyState icon="file" title={reading ? "No request opened" : "No draft yet"} testId="studio-empty">
-                  {reading ? "Open a request from the list to see its result." : "Fill in the brief and choose Generate sample content. The result, workflow steps and approval status will appear here."}
+                <EmptyState icon="file" title={reading ? "No order opened" : "No draft yet"} testId="studio-empty">
+                  {reading ? "Open an order from the list to see its result." : "Fill in the brief and choose Make a stand-in draft. The text, the steps and the approval appear here."}
                 </EmptyState>
               </section>
             )
@@ -522,15 +520,16 @@ function ConnectedStudio() {
           <section className="card">
             <div className="card-head">
               <div>
-                <h2>Recent requests</h2>
-                <p>{past.length} in this scope</p>
+                <h2>Recent orders</h2>
+                <p data-testid="studio-orders-count">{history.state.data ? (history.state.data.total > history.state.data.items.length ? `The newest ${history.state.data.items.length} of ${history.state.data.total}` : `${history.state.data.total} in all`) : ""}</p>
               </div>
             </div>
-            {past.length === 0 ? (
-              <EmptyState icon="inbox" title="No content requests yet" testId="history-empty" />
+            <SectionGate state={history.state} retry={history.retry} what="the orders" testId="studio-orders">
+            {(list) => list.items.length === 0 ? (
+              <EmptyState icon="inbox" title="No order yet" testId="history-empty" />
             ) : (
               <ul className="list">
-                {past.slice(0, 10).map((r) => (
+                {list.items.map((r) => (
                   <li key={r.request_id}>
                     <button
                       type="button"
@@ -542,21 +541,22 @@ function ConnectedStudio() {
                         <Icon name={r.platform === "youtube" ? "youtube" : "whatsapp"} size={15} />
                       </span>
                       <span className="grow">
-                        <span className="list-title" style={{ display: "block" }}>{r.brief.split("\n")[0].replace(/^Topic:\s*/, "")}</span>
+                        <span className="list-title" style={{ display: "block" }}>{r.subject || "Without a subject"}</span>
                         <span className="list-sub">
                           {platformLabel(r.platform)} · {humanize(r.format)} · {formatUtc(r.created_at)}
                         </span>
                       </span>
-                      <StatusBadge value={r.status} />
+                      <StatusBadge value={r.status} label={stateText(r.status)} />
                     </button>
                   </li>
                 ))}
               </ul>
             )}
+            </SectionGate>
           </section>
           {effectiveBrand && !client && <OwnRecordsOnly><PresenterVideoPanel brandId={effectiveBrand} /></OwnRecordsOnly>}
           <Notice tone="warn" icon="lock">
-            Drafts are test data and wait for approval. Nothing is published.
+            Every text here is a stand-in. Nothing is published.
           </Notice>
         </div>
       </div>

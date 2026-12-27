@@ -54,6 +54,19 @@ export function PlatformTabs({ current }: { current: "/platform" | "/platform/cl
   );
 }
 
+/** So many events are open next to the machines; the earlier ones unfold. */
+const SHOWN = 6;
+const auditRow = (a: Record<string, unknown>, i: number) => (
+  <li key={i} className="list-row" data-testid="audit-row">
+    <div>
+      <div className="list-title">{typeof a.event_type === "string" ? actionText(a.event_type) : NOT_REPORTED}</div>
+      <div className="list-sub">
+        {reported(a.tenant_id as string | undefined)} · {reported(a.actor_id as string | undefined)} · {typeof a.created_at === "string" ? formatUtc(a.created_at) : NOT_REPORTED}
+      </div>
+    </div>
+  </li>
+);
+
 function num(o: Record<string, unknown> | null | undefined, k: string): number | null {
   const v = o?.[k];
   return typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -184,18 +197,15 @@ function Body({ o }: { o: PlatformOverview }) {
                 No audit events reported.
               </p>
             ) : (
-              <ul className="list">
-                {audit.slice(0, 15).map((a, i) => (
-                  <li key={i} className="list-row" data-testid="audit-row">
-                    <div>
-                      <div className="list-title">{typeof a.event_type === "string" ? actionText(a.event_type) : NOT_REPORTED}</div>
-                      <div className="list-sub">
-                        {reported(a.tenant_id as string | undefined)} · {reported(a.actor_id as string | undefined)} · {typeof a.created_at === "string" ? formatUtc(a.created_at) : NOT_REPORTED}
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul className="list">{audit.slice(0, SHOWN).map(auditRow)}</ul>
+                {audit.length > SHOWN ? (
+                  <details data-testid="audit-more">
+                    <summary className="small">{Math.min(audit.length, 15) - SHOWN} earlier</summary>
+                    <ul className="list">{audit.slice(SHOWN, 15).map(auditRow)}</ul>
+                  </details>
+                ) : null}
+              </>
             )}
           </div>
         </section>

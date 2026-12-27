@@ -1,6 +1,6 @@
 """Sandbox implementations for W24 "Durable event processing and failure recovery".
 
-Trigger: worker failure, lost heartbeat, timeout, connector error, service restart or corrupted job. Six steps
+Starts when a worker, connector or service failed, a time limit passed or a job is damaged. Six steps
 in the spec's order (A47 owns steps 3 and 5; the same handler serves both, selected by ``stage``):
 
 | Step | Role | Capability | Output (spec wording) |
@@ -57,14 +57,14 @@ DISPOSITIONS = ("RETRY_PROPOSED", "DEAD_LETTER", "BLOCKED", "RECONCILE_REQUIRED"
                 "PAUSE_WRITES", "HOLD_SYSTEMIC")
 RECONCILE_STATES = ("NO_SIDE_EFFECT", "RECONCILED_NOT_PUBLISHED", "RECONCILED_PUBLISHED", "RECONCILED_PREPARED_ONLY",
                     "UNKNOWN_SIDE_EFFECT_HOLD")
-W24_GATES = ("Atomic/idempotent transition; duplicate event is no-op with audit.",
-             "No out-of-order transition; predecessor and approval gates enforced.",
-             "Bounded exponential backoff with jitter for transient only; repeated failure to dead-letter.",
-             "Never blind retry irreversible action.",
-             "No replay of unapproved changes; manual edits audited.",
-             "High-impact recovery approved; no silent resume after systemic failure.")
-W24_EXCEPTIONS = ("Permanent/unauthorized -> block; ambiguous side effect -> reconcile/manual; storage failure -> "
-                  "pause new writes, restore with integrity check.")
+W24_GATES = ("Each change happens completely or not at all; a repeated event only leaves a log entry.",
+             "Steps keep their order; the step before and its approvals are complete.",
+             "Only passing errors are retried, with growing random pauses; after that the job is set aside.",
+             "What cannot be undone is never retried blindly.",
+             "Unapproved changes are not repeated; edits by hand are logged.",
+             "Large recoveries are approved; after a general failure nothing restarts quietly.")
+W24_EXCEPTIONS = ("Not permitted or permanent: block. Unclear outside effect: reconcile or ask a person. Storage "
+                  "failed: pause writing and restore with an integrity check.")
 
 
 def _sha(obj: Any) -> str:

@@ -574,7 +574,9 @@ class CreditOperationIn(BrainModel):
 
     op: Literal["grant", "reserve", "settle", "release"]
     op_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")]
-    amount_microcredits: Annotated[int, Field(ge=0, le=10**12)] | None = None
+    amount_microcredits: Annotated[int, Field(ge=0, le=10**12)] | None = None  # test credits only
+    unit: Annotated[str, Field(pattern=r"^[a-z][a-z_]{1,39}$")] | None = None  # credits of a client: the kind of work, at the approved price
+    quantity: Annotated[int, Field(ge=1, le=100_000)] | None = None  # how many are held, or were made
     reservation_op_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")] | None = None
     outcome: Literal["accepted", "declined", "cancelled"] | None = None
     spend_reservation_id: Annotated[str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")] | None = None
@@ -582,8 +584,9 @@ class CreditOperationIn(BrainModel):
 
 
 class CreditLedgerParams(BrainModel):
-    """W30 NEXUS credit ledger and pricing engine (platform/channel "credits"). SYNTHETIC TEST CREDITS ONLY: no
-    billing, payment, invoice, top-up purchase or commercial price. Every run ends pending a named human."""
+    """W30 NEXUS credit ledger and pricing engine (platform/channel "credits"). For a client with credits of its own the run writes
+    the client's wallet at the approved price (``credit_client``); otherwise it works with test credits. No billing, payment, invoice
+    or purchase. Every run ends pending a named human."""
 
     trigger: Literal["scheduled_reconciliation", "usage_event", "price_change_request", "authorized_request"] = \
         "authorized_request"

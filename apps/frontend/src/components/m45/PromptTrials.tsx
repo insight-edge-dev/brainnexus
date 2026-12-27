@@ -11,12 +11,13 @@ import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ReasonDialog, useAction } from "../m37/common";
 import { LdStatus, SyntheticMark, ToneBadge } from "../m41ld/common";
-import { EmptyState } from "../ui/primitives";
+import { EmptyState, Notice } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
-type Ask = "stop" | "propose" | "accept" | "decline";
+type Ask = "stop" | "resume" | "propose" | "accept" | "decline";
 const ASK: Record<Ask, { button: string; title: string; explain: string; done: string; tone: "primary" | "success" | "danger" }> = {
   stop: { button: "Stop the trial", title: "Stop this trial", explain: "From the next step of any piece on, all pieces work with the version before. What was made stays, and its figures stay visible.", done: "Stopped. All pieces work with the version before.", tone: "danger" },
+  resume: { button: "Let it go on", title: "Let this trial go on", explain: "The new version was approved as written less often than the version before. If you let the trial go on, its share of the new pieces works with it again. It is held again when enough new pieces were decided and it is still worse. Say why you want to go on.", done: "The trial goes on with the same share of the new pieces.", tone: "danger" },
   propose: { button: "Propose it for all pieces", title: "Propose the version for all pieces", explain: "Nothing changes by the proposal. Another person decides.", done: "Proposed. Another person decides; until then nothing changes.", tone: "primary" },
   accept: { button: "Use it for all pieces", title: "Use this version for all pieces", explain: "From the next piece on every piece of this brand works with it. It can be taken back at any time.", done: "Accepted. Every new piece of this brand works with it.", tone: "success" },
   decline: { button: "Decline", title: "Decline the proposal", explain: "The version before stays in use. The trial and its figures stay visible.", done: "Declined. The version before stays in use.", tone: "danger" },
@@ -38,7 +39,7 @@ export function PromptTrials({ mode, brand, tenant, tick, onChanged }: { mode: A
       <div className="card-head">
         <div>
           <h2 id={`${id}-h`}>Trials</h2>
-          <p>A share of the pieces of this brand works with the new version, all others with the version before. The system decides which piece is in which group, and it never changes. The result is a proposal; a second person decides.</p>
+          <p>A share of the pieces of this brand works with the new version, all others with the version before. The system decides which piece is in which group, and it never changes. A version that turns out clearly worse is held by itself, and a person decides how it goes on. The result is a proposal; a second person decides.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -70,7 +71,7 @@ export function PromptTrials({ mode, brand, tenant, tick, onChanged }: { mode: A
             setAsk(null);
             a.run(async () => {
               const key = ldKey(`trial-${what}`);
-              if (what === "stop" || what === "propose") await intelApi.trialStep(t.trial_id, what, { ...of, note }, key);
+              if (what === "stop" || what === "resume" || what === "propose") await intelApi.trialStep(t.trial_id, what, { ...of, note }, key);
               else await intelApi.trialDecision(t.trial_id, { ...of, note, accept: what === "accept" }, key);
               refresh();
               onChanged();
@@ -136,6 +137,13 @@ function Trial({ t, busy, onAsk }: { t: PromptTrial; busy: boolean; onAsk: (w: A
         {r.text}
         {r.low != null && r.high != null ? ` The share of pieces approved as written differs by ${Math.round(r.low * 100)} to ${Math.round(r.high * 100)} points, with 95 % certainty.` : ""}
       </p>
+      {t.state === "held" ? (
+        <Notice tone="bad" icon="alert">
+          <span data-testid="trial-held">
+            <strong>Held by the system.</strong> New pieces work with the version before. Stop the trial, or let it go on with a reason.
+          </span>
+        </Notice>
+      ) : null}
       {t.pieces.length ? (
         <details className="small">
           <summary>The pieces, newest first</summary>
@@ -150,16 +158,22 @@ function Trial({ t, busy, onAsk }: { t: PromptTrial; busy: boolean; onAsk: (w: A
         </details>
       ) : null}
       {t.events.length ? (
-        <ul className="small muted" style={{ margin: 0, paddingLeft: "1.1rem" }} aria-label="What people decided">
+        <ul className="small muted" style={{ margin: 0, paddingLeft: "1.1rem" }} aria-label="What happened to this trial">
           {t.events.map((e) => (
-            <li key={e.kind}>
-              {TRIAL_STATE[e.kind].text} by {e.by}, {formatUtc(e.at)}: {e.note}
+            <li key={`${e.kind}-${e.at}`}>
+              {TRIAL_STATE[e.kind].text}
+              {e.kind === "held" ? "" : ` by ${e.by}`}, {formatUtc(e.at)}: {e.note}
             </li>
           ))}
         </ul>
       ) : null}
       <div className="btn-row">
-        {t.state === "running" ? (
+        {t.state === "held" ? (
+          <button type="button" className="btn btn-sm" disabled={busy || !t.can_resume} onClick={() => onAsk("resume")} data-testid="trial-resume">
+            {ASK.resume.button}
+          </button>
+        ) : null}
+        {t.state === "running" || t.state === "held" ? (
           <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => onAsk("stop")} data-testid="trial-stop">
             {ASK.stop.button}
           </button>

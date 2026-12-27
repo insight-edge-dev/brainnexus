@@ -3,7 +3,8 @@
 /** Mission 45: one piece from its claims to its results, on its page under Sources. Read-only; a step without a record says so. */
 import Link from "next/link";
 import { useCallback, type ReactNode } from "react";
-import type { ClaimPathView, PathKnowledge, PathPublication, PathVersion } from "../../contracts/generated";
+import type { ClaimPathView, PathFollowUp, PathKnowledge, PathPublication, PathVersion } from "../../contracts/generated";
+import { contentHref } from "../../lib/content-client";
 import { formatUtc, humanize, platformLabel } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { passportApi } from "../../lib/passport-client";
@@ -26,19 +27,19 @@ export function PieceTrace({ mode, contentId, tenant, stamp }: { mode: ApiMode; 
       <div className="card-head">
         <div>
           <h2 id="piece-path-h">From claim to result</h2>
-          <p>What the piece rests on, which version was approved, where it went and what it brought. Everything is read from the stored records.</p>
+          <p>What the piece rests on, which version was approved, where it went, what it brought and what follows it. Everything is read from the stored records.</p>
         </div>
       </div>
       <div className="card-body">
         <ResourceGate resources={[res]} header={null} loadingLabel="Loading the path…" rows={2}>
-          {() => <Path d={res.state.data as ClaimPathView} />}
+          {() => <Path d={res.state.data as ClaimPathView} tenant={tenant} />}
         </ResourceGate>
       </div>
     </section>
   );
 }
 
-function Path({ d }: { d: ClaimPathView }) {
+function Path({ d, tenant }: { d: ClaimPathView; tenant: string | null }) {
   const gap = (step: ClaimPathView["missing"][number]["step"]) => {
     const m = d.missing.find((x) => x.step === step);
     return m ? (
@@ -104,6 +105,12 @@ function Path({ d }: { d: ClaimPathView }) {
         ))}
         {gap("figures")}
       </Step>
+      <Step title="What follows it">
+        {d.follow_ups.map((f) => (
+          <FollowUp key={`${f.direction}-${f.kind_label}-${f.content_id}`} f={f} tenant={tenant} />
+        ))}
+        {gap("follow_ups")}
+      </Step>
     </ol>
   );
 }
@@ -150,6 +157,15 @@ function Publication({ p }: { p: PathPublication }) {
       {p.placed_by ? ` by hand by ${p.placed_by}` : ""}
       {out && !p.practice ? (p.exact ? ", exactly the approved version" : ", not proven to be the approved version") : ""}. {p.address ? <a href={p.address} target="_blank" rel="noreferrer noopener">Open the publication</a> : null}{" "}
       <SyntheticMark synthetic={p.practice} />
+    </p>
+  );
+}
+
+function FollowUp({ f, tenant }: { f: PathFollowUp; tenant: string | null }) {
+  return (
+    <p className="small" style={{ margin: 0, overflowWrap: "anywhere" }} data-testid="path-follow-up" data-direction={f.direction}>
+      <strong>{f.direction === "to" ? f.kind_label : "It follows"}</strong>: {f.content_id.startsWith("nv-") ? f.title : <Link href={contentHref(f.content_id, tenant)}>{f.title}</Link>} ({f.format_label}).{" "}
+      {f.state === "proposed" ? "Proposed, nobody decided yet." : f.link ? "Chosen, and public." : "Chosen, not public yet."} {f.reason}
     </p>
   );
 }

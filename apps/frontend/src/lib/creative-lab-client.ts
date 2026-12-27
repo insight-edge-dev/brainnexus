@@ -36,6 +36,7 @@ import type {
   MediaRightsResponse,
 } from "../contracts/generated";
 import { INLINE_AUDIO_TYPES, INLINE_IMAGE_TYPES, INLINE_VIDEO_TYPES } from "./creative-client";
+import { humanize } from "./format";
 import { NOT_REPORTED } from "./reported";
 import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 
@@ -123,15 +124,15 @@ export function verdictView(v: string | null | undefined): VerdictView {
       return {
         tone: "ok",
         label: "QC passed · pending human review",
-        detail: "The deterministic rubric passed. This is not commercial acceptance: a named human reviewer must still accept it, and publishing stays BLOCKED.",
+        detail: "Every fixed check passed. A named person still has to accept the piece; until then it cannot be published.",
       };
     case "REPAIR_REQUIRED":
-      return { tone: "warn", label: "Repair required", detail: "Failing checks that a bounded re-render can fix. Repair runs component-first within the per-item attempt and budget limits." };
+      return { tone: "warn", label: "Repair required", detail: "Some checks failed that a repair can correct. Only the failing part is made again, a limited number of times." };
     case "HELD":
       return {
         tone: "bad",
         label: "Held",
-        detail: "Held for a human: a mandatory gate failed, a defect cannot be fixed by a re-render, the repair limits were reached, or quality stayed below the threshold.",
+        detail: "It waits for a person: a check that must pass failed, a fault cannot be repaired, the repairs are used up, or the quality stayed too low.",
       };
     case null:
     case undefined:
@@ -397,7 +398,7 @@ export function artworkText(production: Record<string, unknown> | null | undefin
   const used = a.used_in_render === true ? "used in the render" : a.used_in_render === false ? "not used in the render" : `use in render ${NOT_REPORTED}`;
   if (a.used_in_render === true)
     return `Provider image used in the render (style ${str(a.style) ?? NOT_REPORTED}). Provider ${provider}; request on record: ${str(gw.receipt) ?? NOT_REPORTED}.`;
-  return `Stand-in: ${str(a.stand_in) ?? NOT_REPORTED} (style ${str(a.style) ?? NOT_REPORTED}). Provider gateway answer: ${decision}, provider ${provider}, ${used}.`;
+  return `Drawn by this system as a stand-in (style ${humanize(str(a.style) ?? NOT_REPORTED).toLowerCase()}). Picture of an AI service: ${humanize(decision).toLowerCase()}, service ${provider}, ${used}.`;
 }
 
 export function msText(ms: number | null | undefined): string {

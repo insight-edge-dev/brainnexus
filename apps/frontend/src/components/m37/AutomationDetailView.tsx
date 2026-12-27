@@ -90,7 +90,7 @@ function Connected({ mode, automationId }: { mode: ApiMode; automationId: string
   const load = useCallback(() => automationsApi.get(tp, automationId), [tp, automationId]);
   const auto = useSandbox<AutomationDetail>(ready ? mode : "offline-demo", load);
   const at = auto.state.data;
-  useTrail(at ? [tp && { level: "client", label: tp, href: `/platform/clients/${encodeURIComponent(tp)}` }, { level: "brand", label: at.brand_id }, { level: "workflow", label: at.name }] : []);
+  useTrail(at ? [tp && { level: "client", label: tp, href: `/platform/clients/${encodeURIComponent(tp)}` }, { level: "brand", label: scope.brands.find((b) => b.brand_id === at.brand_id)?.name ?? at.brand_id }, { level: "workflow", label: at.name }] : []);
   return (
     <ResourceGate
       resources={[scope.ctx, auto]}

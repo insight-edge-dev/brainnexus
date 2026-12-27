@@ -132,6 +132,7 @@ class LibraryJob(LibraryJobState):
     filename: str | None = None
     byte_size: int
     can_retry: bool
+    entry_deleted: bool = False  # the reading ended well, and the entry was deleted later
 
 
 class LibraryEntry(_Out):

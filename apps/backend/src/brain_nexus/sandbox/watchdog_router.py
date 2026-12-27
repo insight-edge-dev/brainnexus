@@ -261,7 +261,6 @@ def build_watchdog_router(svc: SandboxService) -> APIRouter:
 
     @r.get("/state", response_model=WatchdogStateOut)
     def state(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        # internal principals only (a client principal is refused), and nobody who is signed in for a client
         platform_only(svc.principal(authorization), "the state of the servers is kept by the platform team")
         return read_watchdog_state(os.environ.get(WATCHDOG_ENV))
 
