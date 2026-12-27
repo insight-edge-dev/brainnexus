@@ -29,7 +29,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import CLIENT_ROLES, Principal
 from brain_nexus.core.client_read import own_brand
 from brain_nexus.core.clients import ClientError, is_platform_admin, require_platform_admin, row, target_tenant
-from brain_nexus.core.separation import is_same_person, is_self_decision
+from brain_nexus.core.separation import is_same_person, own_accounts
 from brain_nexus.core.work_people import WORK_ROLES, people, person
 
 AUTHOR_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher"})
@@ -299,9 +299,9 @@ class ContentStrategies:
         audit_event(conn, self.settings, tenant=t, actor=p.actor_id, event_type=f"content_strategy.{what}", ref=ref_of(r),
                     detail={"brand_id": r["brand_id"], "version": r["version"], "sha256": r["payload_sha256"], **detail})
 
-    def _view(self, p: Principal, r: Mapping[str, Any], today: date | None = None) -> dict[str, Any]:
+    def _view(self, p: Principal, r: Mapping[str, Any], mine: frozenset[str], today: date | None = None) -> dict[str, Any]:
         v = {**row(r), "payload": r["payload"], "basis": r["basis"], "ref": ref_of(r)}
-        author = is_self_decision(r["created_by"], p.actor_id) or is_self_decision(r["edited_by"], p.actor_id)
+        author = bool({r["created_by"], r["edited_by"]} & mine)
         v["expired"] = r["valid_to"] is not None and r["valid_to"] < (today or datetime.now(timezone.utc).date())
         v["can"] = {"edit": r["status"] == "DRAFT" and self.may_write(p), "submit": r["status"] == "DRAFT" and self.may_write(p),
                     "decide": r["status"] == "SUBMITTED" and self.may_decide(p) and not author,
@@ -328,9 +328,10 @@ class ContentStrategies:
             steps = steps_of(conn, t, brand, now, datetime.now(timezone.utc).date()) if now else []
             crowded([s for s in steps if s["state"] != "done"])
             steps = [{**s, "can_mark": self.may_mark(p, s)} for s in named(with_questions(conn, t, steps))]
+            mine = own_accounts(conn, t, p, {x for r in rows for x in (r["created_by"], r["edited_by"])})
             team = [{"actor_id": x["actor_id"], "name": x["name"]} for x in people(conn, t, brand, WORK_ROLES)] if self.may_write(p) else []
         return {"tenant_id": t, "brand_id": brand, "in_force": now["strategy_id"] if now else None,
-                "versions": [self._view(p, r) for r in rows], "used_by_runs": int(used or 0), "planned_items": int(planned or 0),
+                "versions": [self._view(p, r, mine) for r in rows], "used_by_runs": int(used or 0), "planned_items": int(planned or 0),
                 "can_write": self.may_write(p), "next_steps": steps, "team": team,
                 "note": f"Version {now['version']} is in force: planning, calendar and scripts follow it." if now else
                         "No approved strategy is in force: planning uses the brand's knowledge and approved learning only."}
@@ -386,7 +387,7 @@ class ContentStrategies:
                     "UPDATE content_strategies SET payload = CAST(:p AS jsonb), payload_sha256 = :h, valid_from = :f, valid_to = :u,"
                     f" edited_by = :a WHERE strategy_id = :i RETURNING {COLUMNS}"), {**args, "i": open_["strategy_id"]}).mappings().one()
             self._audit(conn, p, t, "saved", r, {"new_version": open_ is None, "from_proposal": from_proposal})
-            return self._view(p, r)
+            return self._view(p, r, own_accounts(conn, t, p, (r["created_by"], r["edited_by"])))
 
     def _locked(self, conn: Connection, brand: str, strategy_id: str) -> Any:
         try:
@@ -412,7 +413,7 @@ class ContentStrategies:
             r = conn.execute(text(f"UPDATE content_strategies SET status = :s{sql} WHERE strategy_id = :i RETURNING {COLUMNS}"),
                              {"s": new, "i": r["strategy_id"], **(args or {})}).mappings().one()
             self._audit(conn, p, t, new.lower(), r, {"note": (args or {}).get("n")})
-            return self._view(p, r)
+            return self._view(p, r, own_accounts(conn, t, p, (r["created_by"], r["edited_by"])))
 
     def submit(self, p: Principal, tenant_id: str | None, brand: str, strategy_id: str) -> dict[str, Any]:
         self._writer(p)
