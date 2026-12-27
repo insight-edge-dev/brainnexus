@@ -161,7 +161,7 @@ def test_practice_and_hand_records_stay_apart(http, ready):
     assert after["by_hand"][0] == before["by_hand"][0] + 1
     got = report(http)
     by = {j["journey"]: j["practice"] for j in got["journeys"]}
-    assert got["forecast"] is None and (by["course-real"], by["course-practice"]) == (False, True)
+    assert "forecast" not in got and (by["course-real"], by["course-practice"]) == (False, True)
     assert KEY not in json.dumps(got) and got["sources"][0]["key_present"] is True
 
 

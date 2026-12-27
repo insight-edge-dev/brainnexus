@@ -87,11 +87,11 @@ def give(env, rid, tenant, **kw):
     return c.post(f"{URL}/{rid}/clients", headers=w.h("padmin1"), json={"tenant_id": tenant, "starts_on": day(), "note": WHY, **kw})
 
 
-def logo(env, home):
+def logo(env, home, ink="#F2F6FA"):
     """An approved logo with a cleared right, made by three people of the reseller's own account."""
     c, w = env
     b = f"{home}-one"
-    r = ok(c.post("/sandbox/v1/creative/references/logo", headers={**w.h(f"{b}:editor"), "content-type": "application/octet-stream"}, content=picture(ink="#F2F6FA"),
+    r = ok(c.post("/sandbox/v1/creative/references/logo", headers={**w.h(f"{b}:editor"), "content-type": "application/octet-stream"}, content=picture(ink=ink),
                   params={"brand_id": b, "rights": "own", "rights_confirmed": "true"}), 201)
     return b, r["reference_id"], r["asset_sha256"]
 
@@ -210,6 +210,28 @@ def test_the_logo_is_approved_and_cleared_and_goes_with_its_right(env):
     assert look_of(env, f"{one}:viewer") == {**got, "logo": None}
     assert c.get(LOGO, headers=w.h(f"{one}:viewer")).status_code == 404
     assert ok(c.get(URL, headers=w.h("padmin1")))["resellers"][0]["look"]["logo"]["held_because"] == "the right to use this file is not cleared"
+
+
+def test_a_person_with_chosen_brands_sees_the_same_logo_as_everybody_else(env):
+    c, w = env
+    home, _one, two, _other = w.clients
+    b, ref, sha = logo(env, home, ink="#EAF0F6")  # another file than in the test before
+    ok(c.post(f"/sandbox/v1/creative/references/{ref}/decision", headers=w.h(f"{home}:approver"), json={"brand_id": b, "verdict": "approved", "reason": "our logo"}))
+    rights(env, home, b, sha)
+    rid = reseller(env, home=home)
+    ok(paint(env, rid, logo={"brand_id": b, "reference_id": ref}), 201)
+    ok(give(env, rid, two), 201)
+    who, team = f"{two}:viewer", f"/sandbox/v1/clients/{two}/team"
+    ok(c.post(team, headers=w.h(f"{two}:admin1"), json={"actor_id": f"{two}-viewer", "display_name": "Reader", "roles": ["client_viewer"], "choose_access": True}), 201)
+    v = ok(c.get(f"{team}/{two}-viewer/access", headers=w.h(f"{two}:admin1")))["version"]
+    ok(c.put(f"{team}/{two}-viewer/access", headers=w.h(f"{two}:admin1"), json={
+        "expected_version": v, "reason": "only this brand", "grants": [{"brand_id": f"{two}-one", "role": "viewer"}]}))
+    assert look_of(env, who) == look_of(env, f"{two}:admin1") and look_of(env, who)["logo"] == {"version": 1, "on_dark": True}
+    r = c.get(LOGO, headers=w.h(who))
+    assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
+    # the look opens nothing: the brand assets of the agency stay closed, and so does the other brand of the own client
+    assert c.get("/sandbox/v1/creative/references", headers=w.h(who), params={"brand_id": b}).status_code in (403, 404)
+    assert c.get("/sandbox/v1/creative/references", headers=w.h(who), params={"brand_id": f"{two}-two"}).status_code in (403, 404)
 
 
 def test_an_assignment_opens_no_data_of_the_client_to_the_reseller(env):

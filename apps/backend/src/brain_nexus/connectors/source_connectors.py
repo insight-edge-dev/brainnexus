@@ -16,6 +16,7 @@ sandbox nothing is fetched from the network. Three adapter kinds exist, and they
 Gate rules enforced here (deterministic, never an LLM):
 * methods ``scrape`` and ``rank_check`` are never admitted (no scraping, no unauthorized automated rank checks);
 * a paid connector is never assumed: a real connector without provider-gateway approval is REFUSED;
+* a real connector without its approved record (``core.connector_records``: what it may do, terms, until when) is REFUSED;
 * retries are bounded (``MAX_ATTEMPTS``); rate limits get a bounded backoff *schedule* (recorded, not slept);
 * a delayed / unavailable / failed / rate-limited / refused fetch returns NO records and an explicit outcome:
   it is never reported as zero;
@@ -26,7 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -193,6 +194,8 @@ class SourceConnectorGateway:
     registry: Mapping[str, Any] = field(default_factory=lambda: DEFAULT_REGISTRY)
     # connector_id -> the adapter of an approved connector (Mission 45); without one a real connector stays disabled
     real_adapters: Mapping[str, SourceConnectorPort] = field(default_factory=dict)
+    # (connector, "read") -> why its approved record does not allow that (Mission 46, T07); nobody who can say so means no
+    record: Callable[[str, str], tuple[str, str] | None] | None = None
 
     def admit(self, connector_id: str, method: str) -> Admission:
         spec = self.connectors.get(connector_id)
@@ -210,6 +213,9 @@ class SourceConnectorGateway:
                                  " entry or spend cap (paid usage is never assumed); route to W04 manual evidence", spec)
             if connector_id not in self.real_adapters:
                 return Admission(False, "REAL_CONNECTOR_DISABLED", "real source connectors ship disabled", spec)
+            no = self.record(connector_id, "read") if self.record else ("CONNECTOR_NOT_APPROVED", "no approved record says what this connector may do")
+            if no is not None:
+                return Admission(False, *no, spec)
         if spec.kind == "manual" and method not in ("export", "manual_upload"):
             return Admission(False, "METHOD_MISMATCH", "manual import accepts exports and manual uploads only", spec)
         return Admission(True, "ADMITTED", f"{spec.kind} connector ({spec.provider_category})", spec)

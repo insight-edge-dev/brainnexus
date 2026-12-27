@@ -21,6 +21,7 @@ from brain_nexus.publishing.registries.store import RegistryStore
 from brain_nexus.tests import test_m44_manual_release as R
 from brain_nexus.tests import test_m45_youtube_release as YR
 from brain_nexus.tests.conftest import T1
+from brain_nexus.tests.m44_support import record_look
 from brain_nexus.tests.test_m44_manual_release import clean, who  # noqa: F401 (fixtures)
 from brain_nexus.tests.test_m44_manual_release import env as release_env  # noqa: F401 (fixture)
 from brain_nexus.tests.test_m44_youtube_from_approved import env, quick  # noqa: F401 (fixtures)
@@ -205,6 +206,7 @@ def test_a_link_goes_out_only_to_a_registered_page(yt, db, admin_engine, monkeyp
     n = R.releases(admin_engine)
     assert "was not checked" in str(R.refused(ask, "DESTINATION_NOT_CHECKED", way, job)) and R.releases(admin_engine) == n
     works(db, monkeypatch, page)
+    record_look(admin_engine, T1, R.B, page)
     rid, seen = upto(way, job, "GO"), R.shown(way["rel"], job)
     pages.revoke(who("author", "brand_editor"), R.B, "destination", page)
     before = stand(admin_engine, rid, job)
@@ -224,6 +226,7 @@ def test_a_platform_whose_rule_forbids_links_gets_none(yt, db, admin_engine, mon
 
     pages.review(approver, R.B, pages.record(author, R.B, "destination", page, {"regulated": False, "notice": NOTICE})["entry_id"], "APPROVED")
     works(db, monkeypatch, page)
+    record_look(admin_engine, T1, R.B, page)
     rule("youtube", False)()
     job = R.item(yt, admin_engine, words=f"Read more: {page}")[0]
     rid, seen = upto(way, job, "GO"), R.shown(way["rel"], job)

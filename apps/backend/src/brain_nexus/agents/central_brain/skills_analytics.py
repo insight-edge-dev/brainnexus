@@ -62,8 +62,9 @@ REPORTING_ONLY_PLATFORMS = frozenset({"telegram"})  # "Telegram restricted metri
 
 
 def beyond_reporting(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The figures that may leave the report: into a recommendation, a comparison or the context of an AI step."""
-    return [r for r in rows if str(r.get("platform") or "").strip().lower() not in REPORTING_ONLY_PLATFORMS]
+    """The figures that may leave the report: into a recommendation, a comparison or the context of an AI step. A figure of one region does
+    not speak for the channel, so it is only shown."""
+    return [r for r in rows if str(r.get("platform") or "").strip().lower() not in REPORTING_ONLY_PLATFORMS and not r.get("region")]
 
 
 MAX_PER_CHANNEL = 60  # sandbox rate limit per channel and run (the contract caps a run at 200 observations)
@@ -139,6 +140,7 @@ class Observation(SkillModel):
     denominator: float | None = None
     confidence: str | None = None  # of an estimate only, with its reason
     confidence_reason: str | None = None
+    region: str | None = None  # C103: about one country or region only; none: the whole channel
 
 
 class Window(SkillModel):
@@ -174,6 +176,7 @@ class MetricFact(SkillModel):
     denominator: float | None = None
     confidence: str | None = None
     confidence_reason: str | None = None
+    region: str | None = None
 
 
 # ---- 1. A42 / C046 (W16): metric entitlement matrix -------------------------------------------------
@@ -398,7 +401,7 @@ def metric_facts(rt: StepRuntime, inp: FactInput) -> HandlerResult:
                        window_days=window_days(o.window_start_at, o.window_end_at), observed_at=o.observed_at,
                        definition_version=o.definition_version, record_id=r.record_id, evidence_ref=o.evidence_ref,
                        numerator=o.numerator, denominator=o.denominator, confidence=o.confidence,
-                       confidence_reason=o.confidence_reason)
+                       confidence_reason=o.confidence_reason, region=o.region)
         by_obs[o.observation_id] = f
         facts.append(f)
     by_class = {c: sum(1 for f in facts if f.measure_class == c)
@@ -439,7 +442,7 @@ class QualityVerdict(SkillModel):
 
 
 def fact_key(f: MetricFact) -> tuple[str, ...]:
-    return (f.platform, f.channel_id, f.metric, f.window_start_at, f.window_end_at)
+    return (f.platform, f.channel_id, f.metric, f.window_start_at, f.window_end_at, f.region or "")
 
 
 def quality_verdict(rt: StepRuntime, inp: QualityInput) -> HandlerResult:
@@ -456,7 +459,7 @@ def quality_verdict(rt: StepRuntime, inp: QualityInput) -> HandlerResult:
     for k, fs in sorted(groups.items()):
         if len({f.value for f in fs}) > 1:
             conflicts.append({"platform": k[0], "channel_id": k[1], "metric": k[2], "window_start_at": k[3],
-                              "window_end_at": k[4], "fact_ids": sorted(f.fact_id for f in fs),
+                              "window_end_at": k[4], "region": k[5] or None, "fact_ids": sorted(f.fact_id for f in fs),
                               "values": sorted({f.value for f in fs if f.value is not None}),
                               "resolution": "UNRESOLVED: correct the source or annotate; never averaged or picked"})
             conflicted |= {f.fact_id for f in fs}
@@ -577,7 +580,7 @@ def reporting_view(rt: StepRuntime, inp: ViewInput) -> HandlerResult:
             {"fact_id": f.fact_id, "metric": f.metric, "value": f.value, "unit": f.unit, "status": f.status,
              "missing_reason": f.missing_reason, "measure_class": f.measure_class, "evidence_class": f.evidence_class,
              "synthetic": f.synthetic, "version": f.version, "flags": list(q[f.fact_id].flags),
-             "window_start_at": f.window_start_at, "window_end_at": f.window_end_at})
+             "window_start_at": f.window_start_at, "window_end_at": f.window_end_at, "region": f.region})
     platforms = tuple({"platform": p, "channels": [{"channel_id": c, "metrics": ms} for c, ms in sorted(chs.items())]}
                       for p, chs in sorted(plats.items()))
     v = inp.quality.verdict
