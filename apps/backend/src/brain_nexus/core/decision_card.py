@@ -87,12 +87,18 @@ class DecisionCards:
             why_revoked = conn.execute(text("SELECT revoked_reason FROM approvals WHERE approval_id=:a"), {"a": aid}).scalar()
             unfinished = AD.unfinished_stage(conn, tid, str(aid))
             banned = AD.forbidden_keys(conn, row, AD._run_for(conn, tid, str(aid)))
-            own = f"actor:{p.actor_id}" in banned or AD.human_key(conn, tid, p.actor_id, getattr(p, "user_id", None)) in banned
+            me = AD.human_key(conn, tid, p.actor_id, getattr(p, "user_id", None))
+            own = f"actor:{p.actor_id}" in banned or me in banned
+            signed = me in {s["human_key"] for s in st.signers}
             planned = conn.execute(text(
                 "SELECT result->'state'->'entry'->>'planned_date' FROM brain_executions WHERE tenant_id=:t AND"
                 " objective->>'kind'='production_run_b9c' AND result->'state'->>'approval_id'=:a ORDER BY created_at DESC LIMIT 1"),
                 {"t": tid, "a": str(aid)}).scalar()
-            able = [x for x in people(conn, tid, row["brand_id"], NEEDED["approval"]) if f"actor:{x['actor_id']}" not in banned]
+            able = [x for x in people(conn, tid, row["brand_id"], NEEDED["approval"]) if f"actor:{x['actor_id']}" not in banned
+                    and x["actor_id"] not in {s["approver_actor_id"] for s in st.signers}
+                    # when only the financial review is missing, nobody else can complete it
+                    and (AD.FINANCIAL_ROLE in x["roles"] or not (st.requirement.financial_required and AD.needs_financial(st)
+                                                                 and len(st.signers) >= st.requirement.min_signers))]
         cid = (item.get("about") or {}).get("content_id")
         channel = f"/content/{cid}?tab=platforms" if cid and str(row["subject_ref"] or "").startswith("native:") else None
         if channel:  # a version for one channel has an approval of its own; the piece it comes from is another request
@@ -119,10 +125,10 @@ class DecisionCards:
             wait = [*wait, f"The piece is still being made ({unfinished.replace('_', ' ')})."]
         state = ("superseded" if not current else "expired" if expired and row["decision"] == "PENDING" else
                  {"PENDING": "open", "GO": "approved", "REJECTED": "rejected", "REVOKED": "withdrawn"}[row["decision"]])
-        refusal = self._refusal(p, tid, row, state, own, wait)
+        refusal = self._refusal(p, tid, row, state, own, wait, signed)
         return {
             "approval_id": str(aid), "tenant_id": tid, "title": item["display_title"], "group": item["group"],
-            "content_id": cid, "state": state, "state_reason": self._said(state, row, why_revoked),
+            "content_id": cid, "state": state, "state_reason": self._said(state, row, why_revoked, st),
             "requested_at": format_utc(row["created_at"]), "requested_by": self._name(called, row["author_id"]),
             "decided_by": self._name(called, row["approver_id"]) if row["approver_id"] else None, "note": row["decision_note"],
             "for_publication": row["approver_kind"] == AD.PUBLICATION_KIND,
@@ -181,7 +187,7 @@ class DecisionCards:
         return out
 
     @staticmethod
-    def _said(state: str, row: dict[str, Any], why: str | None) -> str:
+    def _said(state: str, row: dict[str, Any], why: str | None, st: AD.State) -> str:
         if state == "superseded":
             return "A newer version of this piece exists. Decide about that one."
         if state == "expired":
@@ -189,6 +195,8 @@ class DecisionCards:
         if state == "withdrawn":
             said = str(why or "")
             return "This request was withdrawn" + (f": {said.partition(': ')[2] or said}" if said else ".")
+        if state == "open" and st.for_publication and AD.needs_financial(st):
+            return "It is signed for publication by a content approver and waits for a financial reviewer: this content is regulated."
         if state == "open" and row["invalidated_at"]:
             return "An earlier decision about this content is no longer valid. It has to be decided again."
         return {"open": "This waits for an independent person.", "approved": "Approved: exactly this version and nothing else.",
@@ -268,7 +276,7 @@ class DecisionCards:
         return out
 
     @staticmethod
-    def _refusal(p: Principal, tid: str, row: dict[str, Any], state: str, own: bool, wait: list[str]) -> str | None:
+    def _refusal(p: Principal, tid: str, row: dict[str, Any], state: str, own: bool, wait: list[str], signed: bool) -> str | None:
         if state != "open":
             return "This request is not open."
         if p.scope.tenant_id != tid or is_platform_admin(p) and tid != operator_tenant():
@@ -277,6 +285,8 @@ class DecisionCards:
             return "Your role does not decide. An approver of the team does."
         if own:
             return "You asked for this, made it, edited it or held it. Another person decides."
+        if signed:
+            return "You have signed this version already. Another person has to sign as well."
         return wait[0] if wait else None
 
     @staticmethod

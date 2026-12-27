@@ -50,6 +50,11 @@ def test_one_content_approver_does_not_complete_a_regulated_piece_for_publicatio
     assert req["financial_review_required"] and not req["satisfied"] and req["missing"] == ["a financial_reviewer sign-off"]
     card = S.call(c, "second", f"work/decisions/{p['approval']}")
     assert card["state"] == "open" and card["signatures"]["missing"] == ["the signature of a financial reviewer"]
+    assert "waits for a financial reviewer" in card["state_reason"]
+    assert [x["actor_id"] for x in card["owner"]["people"]] == []  # nobody of this team has the role: nobody else is offered
+    mine = S.call(c, "approver", f"work/decisions/{p['approval']}")
+    assert {o["reason"] for o in mine["options"] if o["key"] in ("approve", "approve_for_publication")} == {
+        "You have signed this version already. Another person has to sign as well."}
     # the open approval is one for publication: another content approver neither completes nor ends it as a rehearsal
     assert next(o for o in card["options"] if o["key"] == "approve")["allowed"] is False
     S.approve(c, "second", p, publication=False, code=409, error="PUBLICATION_REVIEW_OPEN")
