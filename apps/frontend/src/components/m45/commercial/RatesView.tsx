@@ -8,9 +8,13 @@ import { formatUtc, humanize } from "../../../lib/format";
 import type { ApiMode } from "../../../lib/mode";
 import { providerName } from "../../../lib/studio-client";
 import { AskDialog, Card, CommercialPage, DataTable, Example, type Ask } from "./kit";
+import { SecondPerson } from "./SecondPerson";
 
 const NUMBER = /^\d{1,12}(\.\d{1,12})?$/;
 const SOURCE: Ask = { name: "source_ref", label: "Where the figure comes from", wide: true, hint: "For example the price page of the provider and the day you read it.", check: (v) => (v.trim().length < 3 ? "Name the source." : null) };
+const STATED = [["NOT_KNOWN", "Not known"], ["NOT_INCLUDED", "Not in the rate"], ["INCLUDED", "In the rate"]] as const;
+const statedText = (c: RateCard) =>
+  [["Taxes", c.taxes], ["Payment fees", c.fees]].map(([k, v]) => `${k}: ${v === "INCLUDED" ? "in the rate" : v === "NOT_INCLUDED" ? "not in it" : "not known"}`).join(". ");
 const EXAMPLE: Ask = { name: "example", label: "This is only an example, not the real figure", kind: "check", optional: true };
 
 function change(now: RateCard, before: RateCard | undefined): string {
@@ -32,7 +36,7 @@ export function RatesView({ mode }: { mode: ApiMode }) {
       mode={mode}
       eyebrow="Commercial"
       title="Rates of the suppliers"
-      subtitle="A rate counts for orders from its start on. Orders that were counted already keep their rate; nothing is changed backwards."
+      subtitle="A rate counts after a second person approved it, for orders from its start on. Orders that were counted already keep their rate; nothing is changed backwards."
       load={commercialApi.rates}
       loadingLabel="Reading the rates…"
     >
@@ -41,7 +45,7 @@ export function RatesView({ mode }: { mode: ApiMode }) {
         for (const c of r.cards) lines.set(`${c.provider_id}|${c.meter}`, [...(lines.get(`${c.provider_id}|${c.meter}`) ?? []), c]);
         const known = new Map(r.meters.map((m) => [`${m.provider_id}|${m.meter}|${m.unit}`, m]));
         for (const c of r.cards) known.set(`${c.provider_id}|${c.meter}|${c.unit}`, c);
-        const missing = r.meters.filter((m) => !lines.has(`${m.provider_id}|${m.meter}`));
+        const missing = r.meters.filter((m) => !lines.get(`${m.provider_id}|${m.meter}`)?.some((c) => c.in_force));
         return (
           <>
             <Card
@@ -67,8 +71,12 @@ export function RatesView({ mode }: { mode: ApiMode }) {
                       `${humanize(c.meter)} (per ${humanize(c.unit).toLowerCase()})`,
                       <span key="v">
                         {c.version} {c.in_force ? <span className="badge badge-ok">In use</span> : null} <Example on={c.example} />
+                        <SecondPerson s={c.second} what={`version ${c.version} of this rate`} onDone={async () => put(await commercialApi.rates())} />
                       </span>,
-                      c.rate_per_unit === null ? "not known" : `${c.rate_per_unit} ${c.currency}`,
+                      <span key="r">
+                        {c.rate_per_unit === null ? "not known" : `${c.rate_per_unit} ${c.currency}`}
+                        <div className="cell-sub">{statedText(c)}</div>
+                      </span>,
                       change(c, versions[i + 1]),
                       formatUtc(c.effective_from),
                       c.source_ref ?? "—",
@@ -97,6 +105,7 @@ export function RatesView({ mode }: { mode: ApiMode }) {
                   cells: [
                     <span key="c">
                       {f.from_currency} {f.in_force ? <span className="badge badge-ok">In use</span> : null} <Example on={f.example} />
+                      <SecondPerson s={f.second} what="this exchange rate" onDone={async () => put(await commercialApi.rates())} />
                     </span>,
                     f.rate ?? "not known",
                     formatUtc(f.as_of),
@@ -118,13 +127,15 @@ export function RatesView({ mode }: { mode: ApiMode }) {
                   { name: "rate", label: "Cost of one unit", kind: "number", check: (v) => (NUMBER.test(v.trim()) ? null : "Write a number, for example 0.0000025.") },
                   { name: "currency", label: "Currency", kind: "select", options: [["USD", "US dollar"], ["INR", "Rupee"]] },
                   { name: "start", label: "Counts from", kind: "date" },
+                  { name: "taxes", label: "Taxes", kind: "select", options: STATED },
+                  { name: "fees", label: "Payment fees", kind: "select", options: STATED },
                   SOURCE,
                   EXAMPLE,
                 ]}
                 onSubmit={async (v) => {
                   const m = known.get(v.what)!;
                   const last = Math.max(0, ...r.cards.filter((c) => c.provider_id === m.provider_id && c.meter === m.meter).map((c) => c.version));
-                  put(await commercialApi.addRate({ provider_id: m.provider_id, meter: m.meter, unit: m.unit, rate_per_unit: v.rate.trim(), currency: v.currency as "USD" | "INR", effective_from: `${v.start}T00:00:00.000Z`, source_ref: v.source_ref.trim(), example: v.example === "yes", expected_version: last }));
+                  put(await commercialApi.addRate({ provider_id: m.provider_id, meter: m.meter, unit: m.unit, rate_per_unit: v.rate.trim(), currency: v.currency as "USD" | "INR", taxes: v.taxes as "NOT_KNOWN", fees: v.fees as "NOT_KNOWN", effective_from: `${v.start}T00:00:00.000Z`, source_ref: v.source_ref.trim(), example: v.example === "yes", expected_version: last }));
                 }}
               />
             ) : null}

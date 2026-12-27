@@ -34,17 +34,18 @@ _SPECS: dict[str, dict] = {
     "boss": {"actor_id": "m44s-boss", "roles": ["tenant_admin", *MAKER], "tenant_id": T1},
     "token": {"actor_id": "m44s-token", "roles": ["sandbox_approver"], "tenant_id": T1},
     "person": {"actor_id": "m44s-person", "roles": ["sandbox_approver"], "tenant_id": T1},
+    "money": {"actor_id": "m44s-money", "roles": ["financial_reviewer"], "tenant_id": T1},
     "viewer": {"actor_id": "m44s-viewer", "roles": ["client_viewer"], "tenant_id": T1},
 }
 TOK = {k: secrets.token_urlsafe(32) for k in _SPECS}
 
 
 class Accounts(DevTokenAuthenticator):
-    """The person signs in with an account of their own; every other caller holds a shared access token."""
+    """The person and the financial reviewer sign in with an account of their own; every other caller holds a shared access token."""
 
     def authenticate(self, authorization):
         p = super().authenticate(authorization)
-        return replace(p, user_id=str(uuid.uuid5(uuid.NAMESPACE_DNS, p.actor_id))) if p.actor_id == "m44s-person" else p
+        return replace(p, user_id=str(uuid.uuid5(uuid.NAMESPACE_DNS, p.actor_id))) if p.actor_id in ("m44s-person", "m44s-money") else p
 
 
 def call(c, who, path, code=200, method="get", body=None, **params):
@@ -304,10 +305,12 @@ def test_a_real_piece_needs_a_person_with_their_own_account_and_then_is_approved
     left = [k["key"] for k in call(env, "boss", f"content/items/pr-{runs['real']}/passport").json()["checks"] if k["state"] != "pass"]
     if left:  # an open point is confirmed by name
         assert decision(env, "person", runs["real"], 409, True)[0]["error_code"] == "PASSPORT_CHECKS_OPEN"
-    got, aid = decision(env, "person", runs["real"], 200, True, confirm=left)
+    # the piece is about trading: the content approver alone does not complete it, a financial reviewer signs as well
+    assert decision(env, "person", runs["real"], 200, True, confirm=left)[0]["decision"] == "PENDING"
+    got, aid = decision(env, "money", runs["real"], 200, True, confirm=left)
     assert (got["decision"], got["approver_kind"]) == ("GO", ms.PUBLICATION_KIND)
     s = status_of(env, "real", runs["real"])
-    assert (s["release"], s["approved_by"], s["rehearsed"]) == ("APPROVED_FOR_PUBLICATION", "m44s-person", False)
+    assert (s["release"], s["approved_by"], s["rehearsed"]) == ("APPROVED_FOR_PUBLICATION", "m44s-money", False)
     assert s["approved_at"]
     gate = PublishGate(db, settings)
     with admin_engine.connect() as c:

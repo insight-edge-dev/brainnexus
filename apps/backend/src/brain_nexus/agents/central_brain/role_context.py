@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -23,6 +24,7 @@ from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import role_needs, wording
 from brain_nexus.agents.central_brain.prompt_release import TARGET_OF, TITLES
+from brain_nexus.agents.central_brain.intent import STOPWORDS
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.memory.embeddings import normalize
@@ -234,6 +236,18 @@ def facts_for(run: Any, role_id: str = "A15", most: int = 4) -> list[dict[str, s
             for e in approved_for(ctx, run.st.get("knowledge") or [], most) if e["level"] != "brand"]
 
 
+def nearest_first(points: list[dict[str, Any]], topic: str | None) -> list[dict[str, Any]]:
+    """An entry the client fed itself leads when it meets more words of the subject than every note of the brand does; all others keep
+    their order. A step reads only the first few points: a document about exactly this subject must not stand behind general notes."""
+    words = {w for w in re.findall(r"\w+", (topic or "").lower()) if len(w) >= 4} - STOPWORDS
+    own = [str(k.get("source_ref") or "") for k in points]
+    fed, industry = [s.startswith("client knowledge:") for s in own], [s.startswith("shared knowledge:") for s in own]
+    met = [len(words & set(re.findall(r"\w+", f"{k.get('title') or ''} {k.get('content') or k.get('text') or ''}".lower()))) for k in points]
+    best = max((n for n, f, i in zip(met, fed, industry) if not (f or i)), default=0)
+    lead = sorted((i for i, f in enumerate(fed) if f and met[i] > best), key=lambda i: -met[i])
+    return [points[i] for i in lead] + [k for i, k in enumerate(points) if i not in lead]
+
+
 def brief(ctx: dict[str, Any]) -> dict[str, Any]:
     """For the record of the stage itself: counts and what is missing; the whole is in ``run_contexts``."""
     return {"role_id": ctx["role_id"], "fetched_at": ctx["fetched_at"], "given": len(ctx.get("given") or ()), "found": len(ctx["entries"]),
@@ -284,5 +298,5 @@ def references(ctx: dict[str, Any], body: dict[str, Any], *, step: str, capabili
             for e in ctx["entries"] if use[e["ref"]] != "found"]
 
 
-__all__ = ["agent", "approved_for", "brief", "facts_for", "find", "for_stage", "gather", "keep", "keep_stage", "of_stage", "passport", "question_of",
+__all__ = ["agent", "approved_for", "brief", "facts_for", "find", "for_stage", "gather", "keep", "keep_stage", "nearest_first", "of_stage", "passport", "question_of",
            "references", "sha"]

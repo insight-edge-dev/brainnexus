@@ -118,7 +118,7 @@ def judge(b: dict[str, Any], now: datetime) -> dict[str, dict[str, Any]]:
     elif age(b["restore_at"]) > RESTORE_MAX.total_seconds():
         restore = (age(b["restore_at"]) / 86400, "warning", "The last restore check is older than 8 days.")
     else:
-        restore = (age(b["restore_at"]) / 86400, "ok", "A backup was restored and compared.")
+        restore = (age(b["restore_at"]) / 86400, "ok", "A backup was restored; its tables, walls between clients and audit trail were checked.")
     sec = b["restore_seconds"] if isinstance(b["restore_seconds"], (int, float)) and b["restore_ok"] else None
     long = sec is not None and sec > RESTORE_TIME_MAX.total_seconds()
     took = (None if sec is None else sec / 60, "unknown" if sec is None else "warning" if long else "ok",

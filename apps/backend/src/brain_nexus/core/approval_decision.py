@@ -23,6 +23,9 @@ Requirement (``requirement``):
   Then at least one signer must sign in the ``financial`` capacity (role ``financial_reviewer``). Single-policy
   approvals of non-regulated clients keep the Mission 38 behaviour (one ``sandbox_approver``; still
   ``SANDBOX_SYNTHETIC``, never valid for the ``release_human`` gate).
+* publication (Mission 45): ``needs_financial`` is the one question of an approval FOR PUBLICATION and of a release by hand.
+  Regulated content without a financial sign-off stays ``PENDING`` until a financial reviewer signs, whatever the client's
+  settings say. A rehearsal does not ask it. ``ask_financial`` opens an older approval again that lacks this sign-off.
 * human: a ``dual_independent`` or financial sign-off needs ``principal.human``. Workload identities
   (``automation_runner`` / ``agent`` roles, ``automation-runner:``/``agent:`` actor ids) are refused everywhere.
 
@@ -37,7 +40,7 @@ from __future__ import annotations
 import json
 import os
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -71,6 +74,7 @@ FINANCIAL_PENDING = (409, "FINANCIAL_REVIEW_REQUIRED")
 
 
 NOT_PERSONAL = (403, "PERSONAL_ACCOUNT_REQUIRED")
+PUBLICATION_OPEN = (409, "PUBLICATION_REVIEW_OPEN")
 
 
 class DecisionRefused(Exception):
@@ -229,6 +233,7 @@ class State:
     satisfied: bool = False
     missing: list[str] = field(default_factory=list)
     legacy: bool = False
+    for_publication: bool = False  # open and signed for publication: the rehearsal alone would have been complete
 
     def view(self) -> dict[str, Any]:
         return {**self.requirement.view(), "collected": len(self.signers),
@@ -237,7 +242,23 @@ class State:
                              "signed_at": format_utc(s["created_at"])  # Mission 39 lane J: ms-Z UTC
                              if isinstance(s.get("created_at"), datetime) else s.get("created_at")}
                             for s in self.signers],
-                "satisfied": self.satisfied, "missing": self.missing, "legacy_single_record": self.legacy}
+                "satisfied": self.satisfied, "missing": self.missing, "legacy_single_record": self.legacy,
+                "publication_missing": ["the sign-off of a financial reviewer"] if needs_financial(self) else []}
+
+
+def needs_financial(st: State) -> bool:
+    """Regulated content that no financial reviewer signed: it is neither approved for publication nor released."""
+    return st.requirement.regulated_content and not any(s["capacity"] == "financial" for s in st.signers)
+
+
+def _for_publication(req: Requirement) -> Requirement:
+    return replace(req, financial_required=True, human_required=True) if req.regulated_content else req
+
+
+def _waits(row: dict[str, Any], st: State) -> bool:
+    """Everybody a rehearsal needs has signed and the approval is still open: it was signed for publication and the financial
+    review is missing. (A rehearsal would have ended with that signature.)"""
+    return row.get("decision") == "PENDING" and bool(st.signers) and st.satisfied and needs_financial(st)
 
 
 _SIGNOFF_COLS = ("signoff_id, approver_actor_id, approver_user_id, human_key, approver_human, roles, capacity,"
@@ -291,10 +312,19 @@ def state(conn: Connection, row: dict[str, Any], *, at: datetime | None = None,
         missing.append(f"{req.min_signers - len(signers)} more independent approver(s)")
     if req.financial_required and not any(s["capacity"] == "financial" for s in signers):
         missing.append("a financial_reviewer sign-off")
-    return State(requirement=req, signers=signers, satisfied=not missing, missing=missing, legacy=legacy)
+    st = State(requirement=req, signers=signers, satisfied=not missing, missing=missing, legacy=legacy)
+    if _req is None and _waits(row, st):  # a reader is told what the open approval really waits for
+        return replace(state(conn, row, at=at, run=run, _req=_for_publication(req)), for_publication=True)
+    return st
 
 
 # ---- signer eligibility ---------------------------------------------------------------------------------------
+def is_decider(p: Principal) -> bool:
+    """May this account decide about pieces at all (Mission 45)? For what a page offers; every decision is checked again,
+    and nobody decides about a piece of their own."""
+    return bool(p.roles & DECIDER_ROLES) and not is_client(p) and not is_workload(p)
+
+
 def check_signer(p: Principal, *, human_required: bool, roles: frozenset[str] = DECIDER_ROLES) -> None:
     """Shared rule for every human approval: never a client, never a workload, the right role, human if required."""
     if is_client(p):
@@ -385,6 +415,10 @@ def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *
                                          " whatever the session, role or actor id)")
     if for_publication and decision != "reject":
         _publication_allowed(conn, p, row)
+        req = _for_publication(req)
+    elif decision != "reject" and _waits(row, st):
+        raise DecisionRefused(PUBLICATION_OPEN, "this piece was signed for publication and waits for a financial reviewer; approve it"
+                                                " for publication too, or reject it")
     live = content_passport.before_decision(conn, row, for_publication=for_publication, expected=passport_sha256,
                                             confirmed=confirmed_checks or [], regulated=regulated_slugs) if decision != "reject" else None
     fin_have = any(s["capacity"] == "financial" for s in st.signers)
@@ -485,12 +519,12 @@ def _signed(conn: Connection, row: dict[str, Any]) -> int:
                         ).scalar_one()
 
 
-def _reopen(conn: Connection, row: dict[str, Any], asset_hash: str | None, reason: str) -> None:
+def _reopen(conn: Connection, row: dict[str, Any], asset_hash: str | None, reason: str, *, same_version: bool = False) -> None:
     conn.execute(text(
-        "UPDATE approvals SET asset_sha256=:h, content_version=content_version+1, decision='PENDING',"
+        "UPDATE approvals SET asset_sha256=:h, content_version=content_version+:n, decision='PENDING',"
         " approver_id=NULL, approver_role=NULL, approver_human=false, approver_kind=NULL, decision_note=NULL,"
         " invalidated_at=now(), invalidated_reason=:r WHERE approval_id=:a"),
-        {"h": asset_hash, "r": reason[:500], "a": uuid.UUID(str(row["approval_id"]))})
+        {"h": asset_hash, "n": 0 if same_version else 1, "r": reason[:500], "a": uuid.UUID(str(row["approval_id"]))})
 
 
 def void(conn: Connection, row: dict[str, Any], reason: str) -> bool:
@@ -500,6 +534,39 @@ def void(conn: Connection, row: dict[str, Any], reason: str) -> bool:
         return False
     _reopen(conn, row, row.get("asset_sha256"), reason)
     return True
+
+
+ASKER_ROLES = REVISER_ROLES | DECIDER_ROLES
+
+
+def ask_financial(conn: Connection, p: Principal, row: dict[str, Any], *, expected_version: int, reason: str,
+                  regulated_slugs: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """Open an approved piece again because its financial review is missing (it was approved before the approval asked for it, or
+    in the rehearsal only). The piece stays as it is. Signatures for a publication still count while they last; those of a
+    rehearsal end. Only ever removes authority: nothing is approved by it. The caller holds the row ``FOR UPDATE``."""
+    from brain_nexus.core import content_passport
+
+    if is_client(p) or is_workload(p) or not p.human or not p.roles & ASKER_ROLES:
+        raise DecisionRefused((403, "FORBIDDEN"), "a person of the client's team who makes or approves content asks for this")
+    with content_passport.brand_claim(conn, row.get("brand_id")):
+        piece = str(row.get("subject_ref") or "").startswith("native:") or content_passport.run_of_approval(
+            conn, row["tenant_id"], row["approval_id"]) is not None
+    if not piece:
+        raise DecisionRefused((409, "NOT_A_PIECE"), "only the approval of a finished piece can be opened for this review")
+    version = int(row.get("content_version") or 1)
+    if expected_version != version:
+        raise DecisionRefused((409, "VERSION_CONFLICT"), "the approval's content changed since it was read", {"content_version": version})
+    if row["decision"] != "GO":
+        raise DecisionRefused((409, "NOT_APPROVED"), "only an approved piece is opened again; this one is not approved")
+    if row.get("expires_at") is not None and row["expires_at"] <= _now():
+        raise DecisionRefused(EXPIRED, "this approval request expired; the content needs a new review")
+    times = [s["created_at"] for s in _signoffs(conn, row) if s["decision"] == "approve" and s["content_version"] == version]
+    if not needs_financial(state(conn, row, at=max(times) if times else None, regulated_slugs=regulated_slugs)):
+        raise DecisionRefused((409, "NOTHING_MISSING"), "no financial review is missing for this piece")
+    keeps = row.get("approver_kind") == PUBLICATION_KIND
+    _reopen(conn, row, row.get("asset_sha256"), f"FINANCIAL_REVIEW_ASKED: {reason}", same_version=keeps)
+    return {"approval_id": str(row["approval_id"]), "decision": "PENDING", "previous_decision": "GO",
+            "content_version": version if keeps else version + 1, "signatures_kept": keeps}
 
 
 def revise_content(conn: Connection, p: Principal, row: dict[str, Any], *, new_hash: str, expected_version: int,
@@ -523,6 +590,6 @@ def revise_content(conn: Connection, p: Principal, row: dict[str, Any], *, new_h
             "previous_content_version": version}
 
 
-__all__ = ["DecisionRefused", "Outcome", "Requirement", "State", "check_signer", "decide", "effective_policy",
-           "forbidden_keys", "human_key", "is_workload", "load", "publish_authorization", "requirement",
+__all__ = ["DecisionRefused", "Outcome", "Requirement", "State", "ask_financial", "check_signer", "decide", "effective_policy",
+           "forbidden_keys", "human_key", "is_workload", "load", "needs_financial", "publish_authorization", "requirement",
            "revise_content", "signoff_ttl", "state", "void", "POLICY_SIGNERS", "FINANCIAL_ROLE", "CONTENT_ROLE"]

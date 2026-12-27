@@ -223,6 +223,20 @@ def test_an_insight_can_be_set_aside_with_a_reason_and_taken_up_again(c):
     assert get()["state"] == "open"
 
 
+def test_the_page_of_all_feedback_says_where_each_word_led(c):
+    q = {"brand_id": f"{TWO}-one"}
+    d = A.ok(c.get(f"{V1}/training-center/feedback", headers=h(TWO), params=q))
+    of = {x["said"]: x["led_to"] for x in d["items"]}
+    learned = next(v for k, v in of.items() if k.startswith(WISH))
+    assert (learned["state"], learned["to"]) == ("closed", "proposal")  # activated once, then taken back
+    assert of["Use longer titles."]["state"] == "open" and of["Use longer titles."]["to"] == "proposal"
+    assert d["counts"]["piece"] == d["total"] >= 2 and d["open"] >= 1 and not d["more"]
+    assert "Use longer titles." not in c.get(f"{V1}/training-center/feedback", headers=h(ONE), params={"brand_id": f"{ONE}-one"}).text
+    one = A.ok(c.get(f"{V1}/training-center", headers=h(TWO), params=q))
+    assert one["feedback"] == {"total": d["total"], "open": d["open"], "more": False} and one["learning"]["applied"] == 0
+    assert one["last_pieces"] and all(x["used_at"] for x in one["last_pieces"])
+
+
 # ---- prompt studio ------------------------------------------------------------------------------------------------------------------------------
 def test_a_draft_is_tested_sent_approved_by_somebody_else_used_and_taken_back(c, db):
     brand, line = f"{ONE}-one", "Give every pillar one example from a home kitchen."
