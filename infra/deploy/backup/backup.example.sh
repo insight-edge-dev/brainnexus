@@ -63,6 +63,14 @@ if [ "$BN_BACKUP_DRY_RUN" != "0" ]; then
   exit 0
 fi
 
+# Mission 45: nothing leaves this server without the name of the person who approved the destination, the day and the region.
+for v in BN_BACKUP_APPROVED_BY BN_BACKUP_APPROVED_ON BN_BACKUP_REGION BN_BACKUP_KEEP_DAYS; do
+  case "${!v:-}" in ""|REPLACE*) echo "backup: $v is empty: no person has approved the destination $BN_BACKUP_RCLONE_REMOTE. Nothing was dumped or sent." >&2; exit 2 ;; esac
+done
+if grep -qi 'AGE-SECRET-KEY-' "$BN_BACKUP_AGE_RECIPIENTS_FILE"; then
+  echo "backup: $BN_BACKUP_AGE_RECIPIENTS_FILE holds a PRIVATE key; only public recipients (age1...) belong there. Nothing was dumped or sent." >&2; exit 2
+fi
+
 command -v age >/dev/null && command -v rclone >/dev/null && command -v sha256sum >/dev/null \
   || { echo "backup: age, rclone and sha256sum are required (pinned versions; T01)" >&2; exit 2; }
 

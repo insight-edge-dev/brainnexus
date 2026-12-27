@@ -8,12 +8,12 @@
  */
 import Link from "next/link";
 import { useCallback, useId, useRef, useState } from "react";
-import type { InheritedDecisionItem, InheritedDecisionList, OwnerDecisionIn, OwnerDecisionItem, OwnerDecisionList, OwnerDecisionRecord } from "../../contracts/generated";
+import type { InheritedDecisionItem, InheritedDecisionList, OwnerDecisionGroup, OwnerDecisionIn, OwnerDecisionItem, OwnerDecisionList, OwnerDecisionRecord } from "../../contracts/generated";
 import { usdText } from "../../lib/executions-client";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { intentKey } from "../../lib/multiclient-client";
-import { decisionsApi, isOpen, OUTCOME_TEXT, readTestMode, type TestMode } from "../../lib/owner-decisions-client";
+import { decidedNewest, decisionsApi, isOpen, openFirst, OUTCOME_TEXT, readTestMode, type TestMode } from "../../lib/owner-decisions-client";
 import { choiceName } from "../../lib/provider-selection-client";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -41,7 +41,6 @@ export function DecisionsView({ mode }: { mode: ApiMode }) {
 
 function Connected({ mode }: { mode: ApiMode }) {
   const list = useSandbox<OwnerDecisionList>(mode, decisionsApi.list);
-  const [all, setAll] = useState(false);
   const [asking, setAsking] = useState<OwnerDecisionItem | null>(null);
   const act = useAction();
   return (
@@ -51,29 +50,12 @@ function Connected({ mode }: { mode: ApiMode }) {
           <Notice tone="info">
             A decision recorded here is a record. It does not switch on a provider, spend money, approve content or open production. Those steps keep their own approvals.
           </Notice>
-          <div className="row" style={{ flexWrap: "wrap", gap: "0.8rem" }}>
-            <strong data-testid="decisions-count">
-              {d.open} open · {d.decided} decided
-            </strong>
-            <label className="row small" style={{ gap: "0.35rem" }}>
-              <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} data-testid="decisions-all" /> Show decided ones too
-            </label>
-          </div>
+          <strong data-testid="decisions-count">
+            {d.open} open · {d.decided} decided
+          </strong>
           <ActionStatus a={act} testId="decision" />
-          {d.groups.map((g) => {
-            const items = d.items.filter((i) => i.group === g.key && (all || isOpen(i) || !i.recordable));
-            return (
-              <section key={g.key} className="card" aria-labelledby={`dec-${g.key}`} data-testid={`decisions-${g.key}`}>
-                <div className="card-head">
-                  <h2 id={`dec-${g.key}`}>{g.title}</h2>
-                  {g.key === "placements" ? <span className="card-sub">{d.items.filter((i) => i.group === g.key).reduce((n, i) => n + i.refs.length, 0)} places where the plan names a skill that no workflow can reach yet, as {d.items.filter((i) => i.group === g.key).length} questions.</span> : null}
-                </div>
-                <div className="card-body stack">
-                  {items.length ? items.map((i) => <Item key={i.item_id} i={i} mode={mode} onDecide={() => (act.reset(), setAsking(i))} />) : <EmptyState icon="check" title="Everything here is decided." />}
-                </div>
-              </section>
-            );
-          })}
+          <Questions id="open" title="Open" none="Everything here is decided." items={openFirst(d.items)} groups={d.groups} mode={mode} onDecide={(i) => (act.reset(), setAsking(i))} />
+          <Questions id="decided" title="Decided" none="Nothing is decided yet." items={decidedNewest(d.items)} groups={d.groups} mode={mode} folded onDecide={(i) => (act.reset(), setAsking(i))} />
           {asking ? (
             <Decide
               key={asking.item_id}
@@ -169,13 +151,48 @@ function InheritedForm({ i, busy, error, onCancel, onSend }: { i: InheritedDecis
   );
 }
 
-function Item({ i, mode, onDecide }: { i: OwnerDecisionItem; mode: ApiMode; onDecide: () => void }) {
+const PAGE = 10;
+
+/** One line for each question; a click shows the recommendation, what follows and the way to decide. Ten at a time. */
+function Questions({ id, title, none, items, groups, mode, folded = false, onDecide }: { id: string; title: string; none: string; items: OwnerDecisionItem[]; groups: OwnerDecisionGroup[]; mode: ApiMode; folded?: boolean; onDecide: (i: OwnerDecisionItem) => void }) {
+  const [shown, setShown] = useState(folded ? 0 : PAGE);
+  const more = Math.min(PAGE, items.length - shown);
   return (
-    <article className="decision" data-testid="decision-item" data-item={i.item_id} data-open={isOpen(i) ? "true" : "false"} aria-labelledby={`t-${i.item_id}`}>
-      <div className="row" style={{ justifyContent: "space-between", gap: "0.6rem", flexWrap: "wrap" }}>
-        <h3 id={`t-${i.item_id}`}>{i.title}</h3>
-        <span className={`badge ${!i.recordable ? "badge-neutral" : isOpen(i) ? "badge-warn" : "badge-ok"}`}>{!i.recordable ? "in the terminal" : isOpen(i) ? "open" : "decided"}</span>
+    <section className="card" aria-labelledby={`dec-${id}`} data-testid={`decisions-${id}`}>
+      <div className="card-head">
+        <h2 id={`dec-${id}`}>{title}</h2>
       </div>
+      <div className="card-body stack">
+        {items.length ? items.slice(0, shown).map((i, n) => <Item key={i.item_id} i={i} area={groups.find((g) => g.key === i.group)?.title ?? ""} first={!folded && n === 0} mode={mode} onDecide={() => onDecide(i)} />) : <EmptyState icon="check" title={none} />}
+        {more > 0 ? (
+          <div>
+            <button type="button" className="btn btn-sm" onClick={() => setShown(shown + PAGE)} data-testid={`decisions-${id}-more`}>
+              Show {more}{shown ? " more" : ""} of {items.length}
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function Item({ i, area, first, mode, onDecide }: { i: OwnerDecisionItem; area: string; first: boolean; mode: ApiMode; onDecide: () => void }) {
+  const [open, setOpen] = useState(first);
+  return (
+    <details className="decision" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="decision-item" data-item={i.item_id} data-open={isOpen(i) ? "true" : "false"}>
+      <summary>
+        <strong>{i.title}</strong> <span className={`badge ${!i.recordable ? "badge-neutral" : isOpen(i) ? "badge-warn" : "badge-ok"}`}>{!i.recordable ? "in the terminal" : isOpen(i) ? (i.decision ? "later" : "open") : "decided"}</span>
+        <span className="small muted" style={{ display: "block" }}>{area}</span>
+      </summary>
+      {open ? <Facts i={i} mode={mode} onDecide={onDecide} /> : null}
+    </details>
+  );
+}
+
+function Facts({ i, mode, onDecide }: { i: OwnerDecisionItem; mode: ApiMode; onDecide: () => void }) {
+  const readable = i.refs.filter((r) => !/^[AO]\d{2}\b/.test(r)); // the numbers of agents and abilities say nothing to a person; the list keeps them
+  return (
+    <>
       <p>{i.question}</p>
       <dl className="decision-facts">
         <div>
@@ -191,9 +208,9 @@ function Item({ i, mode, onDecide }: { i: OwnerDecisionItem; mode: ApiMode; onDe
           <dd>{i.link ? <Link href={i.link}>{i.where}</Link> : i.where}</dd>
         </div>
       </dl>
-      {i.refs.length ? (
+      {readable.length ? (
         <p className="small muted" data-testid="decision-refs">
-          Reference: {i.refs.join(" · ")}
+          Reference: {readable.join(" · ")}
         </p>
       ) : null}
       {i.recordable ? null : <TestModePanel mode={mode} />}
@@ -213,7 +230,7 @@ function Item({ i, mode, onDecide }: { i: OwnerDecisionItem; mode: ApiMode; onDe
           </button>
         </div>
       ) : null}
-    </article>
+    </>
   );
 }
 

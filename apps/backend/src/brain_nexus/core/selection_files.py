@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -19,6 +19,7 @@ from brain_nexus.core.content_items import ContentError
 
 FORMAT, VERSION = "brain-nexus.selection-file", 1
 MAX_BYTES = 100_000
+CLOCKS, OLD_DAYS = timedelta(minutes=5), 90  # how far two computers may differ; from when on the age of a file is said
 MOST_PIECES, MOST_EXTRAS, MOST_BRANDS = 1_000, 100, 50  # pieces of one kind a month, of one extra, brands in one file
 MONEY = 10**15  # paisa; far above every real amount and still exact in a browser
 _ID = r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
@@ -97,6 +98,14 @@ def write(client: str, choice: SelectionChoice, prices: dict[str, Any], total_pa
     return c, text
 
 
+def age(made: datetime, now: datetime) -> list[str]:
+    """A file from the future is refused: its time was not written here. One from long ago is marked for the person who decides."""
+    if made > now + CLOCKS:
+        raise ContentError(422, "FILE_FROM_FUTURE", "The time in this file lies in the future, so it was not made by this application like this. Take it out again.")
+    days = (now - made).days
+    return [f"This file is from {made:%Y-%m-%d}, {days:,} days ago. Ask whether it is still what is wanted."] if days > OLD_DAYS else []
+
+
 def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     out = dict(pairs)
     if len(out) != len(pairs):
@@ -126,7 +135,7 @@ def read(raw: str) -> tuple[Content, str]:
     if not isinstance(doc, dict):
         raise unreadable
     if doc.get("format") != FORMAT:
-        raise ContentError(422, "FILE_WRONG_FORMAT", "This is not a selection file of Brain Nexus.")
+        raise ContentError(422, "FILE_WRONG_FORMAT", "This is not a selection file of this application.")
     if type(doc.get("version")) is not int or doc["version"] != VERSION:
         raise ContentError(422, "FILE_WRONG_VERSION", f"This file has another version than {VERSION}, the one that can be read here.")
     if set(doc) != {"format", "version", "content", "checksum"} or not isinstance(doc["content"], dict):
@@ -142,4 +151,4 @@ def read(raw: str) -> tuple[Content, str]:
     return c, sha
 
 
-__all__ = ["SelectionChoice", "Content", "FORMAT", "MAX_BYTES", "MONEY", "MOST_BRANDS", "MOST_EXTRAS", "MOST_PIECES", "VERSION", "checksum", "read", "write"]
+__all__ = ["SelectionChoice", "Content", "FORMAT", "MAX_BYTES", "MONEY", "MOST_BRANDS", "MOST_EXTRAS", "MOST_PIECES", "OLD_DAYS", "VERSION", "age", "checksum", "read", "write"]

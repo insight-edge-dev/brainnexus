@@ -16,7 +16,7 @@ import { ActionStatus, ConnectedOnly, RoleNote, ScopeBar, ScopeOnNotFound, useAc
 import { SectionGate } from "../m41/common";
 import { ScopeRequired } from "../ScopeRequired";
 import Link from "next/link";
-import { EmptyState, Notice, PageHeader } from "../ui/primitives";
+import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { PresenterCard, VoiceRow } from "./People";
 
 function Header() {
@@ -47,6 +47,7 @@ function Connected({ mode }: { mode: ApiMode }) {
     <div className="stack" data-testid="content-settings">
       <Header />
       {scope.ctx.state.error ? <SectionGate state={scope.ctx.state} retry={scope.ctx.retry} what="Your account" testId="settings-account">{() => null}</SectionGate> : null}
+      {!known && !scope.ctx.state.error ? <LoadingState label="Loading your settings…" rows={2} /> : null}
       {known && scope.admin && !reading ? <ScopeRequired missing="client" /> : null}
       {known && (!scope.admin || reading) ? (
         <>

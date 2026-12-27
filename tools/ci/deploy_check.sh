@@ -151,5 +151,7 @@ for s in backup.example.sh restore_drill.example.sh; do
 done
 expect_refusal "backup.example.sh: a backup root outside /var/backups|/srv/backups" bash "$BK/backup.example.sh" "$tmp/rootbk.env"
 expect_refusal "restore_drill.example.sh: a malformed archive name" bash "$BK/restore_drill.example.sh" "$tmp/backup.env" "../x.tar.age"
+sed 's/^BN_BACKUP_DRY_RUN=.*/BN_BACKUP_DRY_RUN=0/' "$tmp/backup.env" >"$tmp/realbk.env"
+expect_refusal "backup.example.sh: nobody has approved the destination" bash "$BK/backup.example.sh" "$tmp/realbk.env"
 [ ! -e "$tmp/ran" ] || { echo "backup templates: an env file executed code"; exit 1; }
 echo "backup templates: dry runs valid; env files read literally (code, non-BN_ lines, BN_DEPLOY_ENV=dev, bad backup root, bad archive name refused)"

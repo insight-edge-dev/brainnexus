@@ -130,13 +130,20 @@ test("one list for the brands of a client: a launch nobody answers for stands ab
 
 test("Super Admin: the next steps of all clients in one order, each with its client, person and what stands against it", async ({ page }) => {
   await install(page, CTX_ADMIN, { "platform/content-strategies": { items: [] }, "platform/priorities": { as_of: "2026-12-27", more: 0, brands_without_steps: 1, incomplete: 0, items: [
+    ENTRY({ kind: "trial", title: "A new version on trial is held: Script of a real piece", goal: "Held by the system since 2026-12-27: its pieces were approved as written less often. New pieces work with the version before.", owner: null, owner_name: null, due: null, metric: "decision", target: null, state: "open", strategy_version: null, approved_by: null, gaps: ["A person has to decide: stop the trial, or let it go on with a reason."] }),
     ENTRY({ state: "late", conflicts: [{ text: "The person who should do it is not an active member of the team any more.", evidence: "the team list, 2026-12-27" }] }),
     ENTRY({ tenant_id: "fx-client-b", brand_id: "fx-brand-b", title: "Ask for reviews", state: "later", client_name: "Client B", brand_name: "Brand B" })] } });
   await page.goto("/platform/strategies");
-  await expect(page.getByTestId("plan-step")).toHaveCount(2);
-  await expect(page.getByTestId("plan-step").first()).toContainText("Step of the strategy. Client A, Brand A. Fixture Editor");
+  await expect(page.getByTestId("plan-step")).toHaveCount(3);
+  const trial = page.getByTestId("plan-step").first();
+  await expect(trial).toContainText("Held");
+  await expect(trial).toContainText("Trial of an instruction. Client A, Brand A. Held by the system since");
+  await expect(trial).not.toContainText("Nobody yet");
+  await expect(trial.getByTestId("plan-gap")).toContainText("stop the trial, or let it go on");
+  await expect(trial.getByRole("link")).toHaveAttribute("href", "/prompts?tenant=fx-client-a&brand=fx-brand-a");
+  await expect(page.getByTestId("plan-step").nth(1)).toContainText("Step of the strategy. Client A, Brand A. Fixture Editor");
   await expect(page.getByTestId("plan-conflict")).toContainText("Seen in the team list");
-  await expect(page.getByTestId("plan-step").nth(1).getByRole("link")).toHaveAttribute("href", "/workspace/strategy?tenant=fx-client-b&brand=fx-brand-b");
+  await expect(page.getByTestId("plan-step").nth(2).getByRole("link")).toHaveAttribute("href", "/workspace/strategy?tenant=fx-client-b&brand=fx-brand-b");
   await expect(page.getByTestId("priorities")).toContainText("1 brand has no approved steps.");
 });
 

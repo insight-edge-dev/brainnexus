@@ -245,6 +245,7 @@ test("calendar: a planned publication is called planned or waiting, never publis
   const jobs = [job("fx-job-1", "PENDING", { not_before: at, progress: PLANNED }), job(ID, "HELD", { not_before: at, progress: WAITING })];
   await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "publishing/jobs": { items: jobs } }, (c) => {
     if (c.method !== "GET" || !c.path.startsWith("calendar/")) return undefined;
+    if (c.path === "calendar/active-times") return { body: { items: [] } };
     if (c.path === "calendar/entries") return { body: { items: [], counts: {}, next_cursor: null, synthetic: true } };
     return { body: { items: [{ channel_id: "fx-ch", brand_id: "fx-brand-1", platform: "whatsapp", label: "Fixture channel", posts_per_day: 1, timezone: "UTC", slots: ["09:00"], min_gap_minutes: 60, active: true, version: 1, updated_at: T, synthetic: true }], synthetic: true } };
   });

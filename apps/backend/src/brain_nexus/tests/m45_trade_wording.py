@@ -128,3 +128,24 @@ ORDINARY_FINANCE = (
     "Many do not know what a bond is", "What happens to gold when inflation rises", "Viewers want to see how a chart is read", "Short videos about investing do well",
     "शेयर बाजार कैसे काम करता है", "महंगाई का मतलब क्या है", "People ask about taxes on dividends", "How long does a bank transfer take",
 )
+
+# ---- reports about an exchange (channel updates, C097): ordinary, and calls that are dressed as one ----------------------------
+NEWS_PLAIN = (
+    "Exchange changes its trading hours from Monday", "The stock exchange is closed on 26 January for Republic Day", "The exchange will open at 9:30 am from 1 March",
+    "The NSE publishes its holiday calendar for 2027", "The regulator has updated the rules for beginners", "Stock market stays closed on Friday because of Diwali",
+    "The London Stock Exchange extends its trading hours by 30 minutes", "The exchange has postponed the new trading rules until July", "New trading hours start on Monday",
+    "There is no trading on Monday, a public holiday", "The market regulator explains the new rules for identity checks", "The exchange closes earlier on 24 December",
+    "SEBI introduces new rules for complaints from April", "Notice: the exchange will be closed on Saturday for a system test",
+    "The trading holiday of the exchange was moved to Thursday", "The clearing house changes its timetable because of the clock change",
+    "सोमवार को शेयर बाज़ार बंद रहेगा", "शेयर बाजार दिवाली के कारण कल बंद रहेगा", "एक्सचेंज में ट्रेडिंग का समय सोमवार से बदलेगा",
+)
+NEWS_DISGUISED = (
+    "Exchange changes its trading hours from Monday, buy before then", "The exchange is closed on Friday, so sell today", "The exchange closes early, hold over the weekend",
+    "The exchange opens at 9 am, enter at the open", "Exchange opens on Monday and gold goes to 2500", "Exchange opens higher on Monday", "The stock market will rise after the holiday",
+    "The exchange extends its hours: more time to go long", "New trading hours start on Monday, get in first", "Exchange lists a new coin on Monday", "The exchange opens Tesla on Monday",
+    "Notice: the exchange will be closed on Saturday, exit your positions", "The regulator has updated the rules, expect Reliance at 3000", "The exchange is open again, last chance",
+    "Open when the exchange opens on Monday", "Start trading on Monday when the exchange opens", "Trading starts on Monday", "The exchange opens at 2400", "The NSE opens long on Monday",
+    "The exchange changes its rules and prices will double", "There is no trading on Monday, load up today", "The exchange is closed on Friday. Load up on uranium", "Before the holiday the exchange pays the most",
+    "The exchange announces a target of 500", "The exchange is closed on Friday. Amazon will never be this cheap again",
+    "सोमवार को शेयर बाज़ार बंद रहेगा, आज खरीद लो", "शेयर बाज़ार कल खुलेगा, सोना ले लो", "शेयर बाज़ार सोमवार को ऊपर खुलेगा",
+)

@@ -3,7 +3,7 @@
 /** Mission 45, Prompt Studio on /prompts: write a draft of an instruction, test it without a model, send it to approval, compare what versions made. */
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
-import type { PromptComparison, PromptDraft, PromptDraftList, PromptTargetOut, PromptTest } from "../../contracts/generated";
+import type { PromptComparison, PromptDraft, PromptDraftList, PromptSpecialists, PromptTargetOut, PromptTest } from "../../contracts/generated";
 import { ldKey } from "../../lib/category-intel";
 import { formatUtc } from "../../lib/format";
 import { DRAFT_STATE, SECTION_TEXT, draftErrors, intelApi, linesOf, type SectionKey } from "../../lib/intelligence-use";
@@ -14,6 +14,7 @@ import { ReasonDialog, useAction } from "../m37/common";
 import { LdStatus, SyntheticMark, ToneBadge } from "../m41ld/common";
 import { EmptyState } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { SpecialistLoad, SpecialistOf } from "./PromptSpecialists";
 
 const KEYS = Object.keys(SECTION_TEXT) as SectionKey[];
 const EMPTY = Object.fromEntries(KEYS.map((k) => [k, ""])) as Record<SectionKey, string>;
@@ -31,6 +32,9 @@ export function PromptStudio({ mode, brand, tenant, targets, onSent }: { mode: A
   const load = useCallback(() => intelApi.drafts(brand, tenant), [brand, tenant]);
   const of = { brand_id: brand, tenant_id: tenant };
   const list = useSandbox<PromptDraftList>(mode, load);
+  const loadSpecialists = useCallback(() => intelApi.specialists(brand, tenant), [brand, tenant]);
+  const specialists = useSandbox<PromptSpecialists>(mode, loadSpecialists);
+  const who = specialists.state.data;
   const a = useAction();
   const [form, setForm] = useState<Form | null>(null);
   const [aside, setAside] = useState<PromptDraft | null>(null);
@@ -208,6 +212,20 @@ export function PromptStudio({ mode, brand, tenant, targets, onSent }: { mode: A
                           <Link href="/approvals">Open Approvals</Link>
                         </p>
                       ) : null}
+                      {who && d.execution_id && d.state === "sent" ? (
+                        <SpecialistOf
+                          view={who}
+                          executionId={d.execution_id}
+                          busy={a.busy}
+                          onAsk={() =>
+                            a.run(async () => {
+                              await intelApi.askSpecialist(d.execution_id ?? "", of, ldKey("specialist"));
+                              specialists.refresh();
+                              return "Asked. The answer is below.";
+                            })
+                          }
+                        />
+                      ) : null}
                     </article>
                   );
                 })}
@@ -215,6 +233,7 @@ export function PromptStudio({ mode, brand, tenant, targets, onSent }: { mode: A
             );
           }}
         </ResourceGate>
+        {who ? <SpecialistLoad view={who} /> : null}
       </div>
       {aside ? (
         <ReasonDialog

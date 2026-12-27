@@ -70,6 +70,7 @@ def _registry(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, 
                                                 "regulated": bool((r["value"] or {}).get("regulated")),
                                                 "purpose": (r["value"] or {}).get("purpose"),
                                                 "languages": (r["value"] or {}).get("languages"),
+                                                "notice": (r["value"] or {}).get("notice"), "forms": (r["value"] or {}).get("forms"),
                                                 "platforms": (r["value"] or {}).get("platforms")} if good else None)
     return out
 
@@ -80,7 +81,7 @@ def active(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, Any
     out = _registry(conn, tenant, brand)
     for url in conn.execute(text("SELECT url FROM property_destinations WHERE tenant_id=:t AND brand_id=:b AND state='approved'"),
                             {"t": tenant, "b": brand}).scalars():
-        out.setdefault(norm(url), {"url": url, "entry_id": None, "regulated": False, "purpose": None, "languages": None, "platforms": None})
+        out.setdefault(norm(url), {"url": url, "entry_id": None, "regulated": False, "purpose": None, "languages": None, "platforms": None, "notice": None, "forms": None})
     return {page: x for page, x in out.items() if x is not None}
 
 

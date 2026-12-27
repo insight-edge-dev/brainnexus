@@ -28,7 +28,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit
+from brain_nexus.core import audit, limit_refusals
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, _json, is_platform_admin, row, target_tenant
 from brain_nexus.core.commercial import subscriptions
@@ -175,7 +175,7 @@ class AccountStore:
         aid = body.get("account_id") or f"{brand}-{platform}-{uuid.uuid4().hex[:8]}"
         if not ACCOUNT_ID.match(aid):
             raise ClientError(422, "VALIDATION_FAILED", "account_id must be a lowercase id")
-        with self.db.scoped(tid, brand) as conn:
+        with limit_refusals.noted(self.db, self.settings, tid, brand, p.actor_id, "max_accounts"), self.db.scoped(tid, brand) as conn:
             st = conn.execute(text("SELECT status FROM tenants WHERE tenant_id=:t"), {"t": tid}).scalar()
             if st in ("suspended", "archived"):
                 raise ClientError(403, f"CLIENT_{st.upper()}", f"client is {st}: accounts cannot be added")

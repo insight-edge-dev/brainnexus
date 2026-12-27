@@ -29,7 +29,7 @@ const CHANGED = PLAN({ provider_id: "heygen", state: "changed", orders_wait: tru
 const RUNWAY = (over: Record<string, unknown> = {}) => ({ provider_id: "openai", unit: "usd_micro", balance: null, as_of: null, source: null, person_name: null, proof: null, used_since: null, used_last_day: 0, orders_total: 3, spike: null, left: null, per_day: null, days_left: null, level: null, state: "unknown", reason: "Nobody has stated a balance.", ...over });
 const FAILED = { request_id: "fx-req-1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", provider_id: "openai", operation: "text", model_id: null, error_class: "quota", provider_code: "fx_quota", http_status: 429, attempts: 1, at: T, retry_after_s: null, needs_settling: true, what_happened: "New orders to this provider wait. It was not tried again." };
 const LOST = { request_id: "00000000-0000-4000-8000-000000000902", tenant_id: "platform-operator", client_name: "Fixture organization", brand_id: "fx-brand-a", brand_name: "Fixture brand", provider_id: "heygen", operation: "video", model_id: "fixture-film", sent_at: T, since: T, needs_person: true, charged: "yes", provider_ref: "fx-film-1", reserved_micro_usd: 2_500_000, why: "Our program stopped before the answer came.", you_may_settle: true };
-const LINK = { url: "https://fixture.example/offer", tenant_id: "fx-client-a", brand_id: "fx-brand-a", state: "not_checked", may_be_published: false, reason: "never checked", search: null, last_check: null };
+const LINK = { url: "https://fixture.example/offer", tenant_id: "fx-client-a", brand_id: "fx-brand-a", state: "not_checked", may_be_published: false, reason: "never checked", search: null, content: { state: "unknown", holds: [], found: [], unknown: [], notice: null, sha256: null, read_at: null }, last_check: null };
 const CONNECTION = { tenant_id: "fx-client-a", platform: "youtube", account_id: "fx-acc-yt", brand_id: "fx-brand-a", name: "Fixture channel", state: "critical", posts_wait: true, text: "The permission was taken back.", code: "REVOKED", renewed_at: null, since: T, test_connection: true, ends_at: null };
 const REFUSED = { person_tenant: "fx-client-a", actor_id: "fx-editor", aimed_client: "fx-client-b", sort: "outside", refused: 7, most_in_a_quarter: 6, first_at: T, last_at: T, code: "SCOPE_DENIED", route: "GET /sandbox/v1/clients/{tenant_id}" };
 const QUEUED = { run_id: "00000000-0000-4000-8000-0000000000c1", tenant_id: "fx-client-a", brand_id: "fx-brand-a", automation_id: "fx-auto-1", name: "Fixture automation", trigger: "schedule", status: "queued", priority: 2, priority_name: "On schedule", created_at: T, started_at: null, attempt: 1, why: "CLIENT_SHARE", why_text: "This client uses its share of the places." };
@@ -53,7 +53,7 @@ const GETS: Record<string, unknown> = {
   "guardian/refused-requests": { hours: 24, warn_from: 5, items: [REFUSED] },
   "guardian/endings": { items: [ENDED], waiting: [WAITS], sweep: { ...PASS(), at: null, running: false } },
   "guardian/queue": { items: [QUEUED], running: 0, waiting: 1, limits: { places: 4, kept_for_urgent: 1 } },
-  "guardian/backups": { backup_at: null, backup_where: null, failed_at: null, restore_at: null, restore_problems: [], answers: { backup_age: answer("unknown", null, "No backup found."), restore_check: answer("unknown", null, "Never checked."), restore_time: answer("unknown", null, "Not measured."), backup_away: answer("unknown", null, "Not known.") } },
+  "guardian/backups": { away: { key: null, destination: null, sending: false, copies: [], problem: null }, backup_at: null, backup_where: null, failed_at: null, restore_at: null, restore_problems: [], answers: { backup_age: answer("unknown", null, "No backup found."), restore_check: answer("unknown", null, "Never checked."), restore_time: answer("unknown", null, "Not measured."), backup_away: answer("unknown", null, "Not known.") } },
   "studio/catalogue": CATALOGUE,
   "guardian/receivers": { delivery_enabled: false, items: [RECEIVER] },
 };
@@ -120,6 +120,22 @@ test("when the checks do not run the page says that what it shows is old", async
   await expect(page.getByTestId("checks-state")).toHaveAttribute("data-running", "false");
   await expect(page.getByTestId("checks-state")).toContainText("have not run since");
   await expect(page.getByTestId("measurement")).toContainText("too old");
+});
+
+test("the page says whether the watchdog passed its weekly challenge and what the daily look found", async ({ page }) => {
+  await open(page, "/platform/guardian", CTX_ADMIN, { "guardian/overview": { checks: PASS(), open_alerts: {}, measurements: [
+    measure("watchdog_alive", "ok", 1, "alive", { subject: "watchdog", detail: { text: "It writes its journal." } }),
+    measure("watchdog_challenge", "critical", 2, "days", { subject: "watchdog", detail: { text: "It failed its last challenge: a stopped service was not noticed." } }),
+    measure("unusual_look", "warning", 1, "figures", { subject: "all", detail: { text: "27 December: 1 of 12 figures unusual. 6 not judged: these clients have less than 14 days." } }),
+  ] } });
+  const row = (m: string) => page.locator(`[data-testid="measurement"][data-measure="${m}"]`);
+  await expect(row("watchdog_alive")).toContainText("Watchdog");
+  await expect(row("watchdog_alive")).toContainText("running");
+  await expect(row("watchdog_challenge")).toContainText("Watchdog: last weekly challenge");
+  await expect(row("watchdog_challenge")).toContainText("a stopped service was not noticed");
+  await expect(row("watchdog_challenge")).toHaveAttribute("data-state", "critical");
+  await expect(row("unusual_look")).toContainText("Unusual figures of the day");
+  await expect(row("unusual_look")).toContainText("6 not judged");
 });
 
 test("seen is not solved: the alert stays open after somebody has seen it", async ({ page }) => {
@@ -231,6 +247,26 @@ test("links: what a page says to search engines stands next to the link and does
   await usable(page, "links, search engines");
 });
 
+test("links: what stands on the page, what stops a real post and what nobody could see", async ({ page }) => {
+  const notice = "This page belongs to a made up shop.";
+  const link = (url: string, content: unknown) => ({ ...LINK, url, state: "healthy", may_be_published: true, reason: null, content });
+  await open(page, "/workspace/watch/links", CTX_EDITOR, { "guardian/links": { checks_enabled: true, items: [
+    link("https://fixture.example/a", { state: "hold", notice: { words: notice, found: "hidden" }, sha256: "a".repeat(64), read_at: T,
+      holds: [{ code: "PAGE_NOTICE_MISSING", text: "the registered notice does not stand visibly on the page this piece leads to" }], found: ["A form asks for a payment"], unknown: ["The page runs scripts; what they add or hide was not read"] }),
+    link("https://fixture.example/b", { state: "ok", notice: { words: notice, found: "visible" }, sha256: "b".repeat(64), read_at: T, holds: [], found: ["No button and no link leads to another registered page"], unknown: [] })] } });
+  const said = page.getByTestId("link-content");
+  await expect(said.nth(0)).toContainText("Real posts wait");
+  await expect(said.nth(0).getByTestId("link-notice")).toContainText("visitors do not see it");
+  await expect(said.nth(0).getByTestId("link-hold")).toHaveText("A real post waits: the registered notice does not stand visibly on the page this piece leads to.");
+  await said.nth(0).locator("summary").click();
+  await expect(said.nth(0)).toContainText("A form asks for a payment");
+  await expect(said.nth(0).getByTestId("link-unknown")).toHaveText("Not known: The page runs scripts; what they add or hide was not read");
+  await expect(said.nth(0)).toContainText("a".repeat(64));
+  await expect(said.nth(1)).toContainText("Page read");
+  await expect(said.nth(1).getByTestId("link-hold")).toHaveCount(0);
+  await usable(page, "links, what stands on the page");
+});
+
 test("connections: the Super Admin sees whose requests were refused, a client never asks for it", async ({ page }) => {
   await open(page, "/platform/guardian/connections");
   await expect(page.getByTestId("refused")).toHaveAttribute("data-sort", "outside");
@@ -328,6 +364,25 @@ test("backups: nothing found is not known, never good", async ({ page }) => {
   await open(page, "/platform/guardian/backups");
   for (const s of await page.getByTestId("backup-answer").all()) await expect(s).toHaveAttribute("data-state", "unknown");
   await expect(page.getByTestId("guardian-backups")).toContainText("No backup found.");
+  await expect(page.getByTestId("copies-missing")).toContainText("a public key, an approved destination");
+});
+
+test("backups: an encrypted copy says where it lies, who approved that, and that nobody has opened it yet", async ({ page }) => {
+  const away = {
+    key: { keys: [`age1${"q".repeat(58)}`], recorded_by: "Fixture Owner", recorded_at: T }, sending: false, problem: null,
+    destination: { n: 2, kind: "s3", address: "https://store.fixture.example/copies", region: "eu-central-1", keep_days: 90, approved_by: "Fixture Owner", approved_at: T, reason: "Fixture reason" },
+    copies: [{ name: "20261228T010203Z", sha256: "0".repeat(64), bytes: 1_200_000_000, holds: [{ file: "brain_nexus.dump", bytes: 1_100_000_000 }], revision: null, made_at: T, sent_at: T, sent_to: 2, keep_until: T, looked_at: T, found: false, returned_at: null, returned_ok: null }],
+  };
+  await open(page, "/platform/guardian/backups", CTX_ADMIN, { "guardian/backups": { ...(GETS["guardian/backups"] as object), away } });
+  await expect(page.getByTestId("copies-missing")).toContainText("the switch for sending");
+  const copy = page.getByTestId("backup-copy");
+  await expect(copy).toContainText("1.20 GB");
+  await expect(copy).toContainText("Not found, or changed");
+  await expect(copy).toContainText("Nobody has opened it again yet.");
+  await expect(page.getByTestId("guardian-backups")).toContainText("approved by Fixture Owner");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await copy.locator("summary").click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 });
 
 test("a changed plan holds the orders until a person tested the right with two answers and a name", async ({ page }) => {

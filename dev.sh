@@ -11,7 +11,7 @@
 #   ./dev.sh infra up|stop|status|config   Postgres/Temporal/Garage (compose project brain-nexus-dev; volumes never deleted)
 #   ./dev.sh backend | frontend        start one app in the background (logs in .run/)
 #   ./dev.sh build                     production build of the frontend into apps/frontend/.next
-#   ./dev.sh watchdog [start|status|ack ID --actor NAME --eta ETA|reset ID --actor NAME --reason TEXT]
+#   ./dev.sh watchdog [start|status|challenge|ack ID --actor NAME --eta ETA|reset ID --actor NAME --reason TEXT]
 #                                      T22 watchdog foundation (separate process, own state in .local/watchdog;
 #                                      monitoring only, mock notification sink, never restarts anything)
 #   ./dev.sh workers [start|stop|status|check] [core|media|all]   local Temporal workers (clean env; health :8091/:8092)
@@ -26,6 +26,8 @@
 #   ./dev.sh sandbox init              first-time setup: local secrets, roles, DB, migrations, idempotent seed
 #   ./dev.sh sandbox migrate|status|backup|guard-check
 #   ./dev.sh sandbox restore-check     restores the newest backup into a throwaway container, checks it, keeps the result
+#   ./dev.sh sandbox away status       encrypted copies away from this computer: key|destination|stop (a person), make|send|look
+#   ./dev.sh sandbox restore-check --encrypted FILE --identity KEYFILE   the same check with an encrypted copy
 #   ./dev.sh sandbox restore TS --confirm bn_sandbox_dev   puts a backup back; the present database is KEPT under another name
 #   ./dev.sh sandbox reset             DESTRUCTIVE: interactive confirmation, backup first, backend must be stopped
 # Tests (never touch bn_sandbox_dev; backend tests use a throwaway Postgres container)
@@ -394,8 +396,9 @@ cmd_watchdog() {
       wait_http "http://127.0.0.1:$WATCHDOG_PORT/" 60 || die "watchdog did not come up; see .run/watchdog.log"
       record_listener watchdog "$WATCHDOG_PORT" ;;
     status) watchdog_py status --state "$WATCHDOG_STATE" ;;
+    challenge) watchdog_py challenge --config "$WATCHDOG_CONFIG" --state "$WATCHDOG_STATE" ;;
     ack|reset) watchdog_py "$sub" "$@" --state "$WATCHDOG_STATE" ;;
-    *) die "usage: ./dev.sh watchdog [start|status|ack ID --actor NAME --eta ETA|reset ID --actor NAME --reason TEXT]" ;;
+    *) die "usage: ./dev.sh watchdog [start|status|challenge|ack ID --actor NAME --eta ETA|reset ID --actor NAME --reason TEXT]" ;;
   esac
 }
 
@@ -590,6 +593,8 @@ restore_sandbox() { # TS --confirm bn_sandbox_dev
     sandbox_db put-back "$aside" && die "the backup could not be put back; the database is what it was before"
     die "the backup could not be put back; the data is safe in $aside: ./dev.sh sandbox-db put-back $aside"
   fi
+  # T081: what went out after this backup is not in it; everything that waits is held until a person compared it (an older backup is migrated first)
+  sandbox_db hold-restored || die "the backup is back, but what may have gone out since is NOT held: do not start anything. Once more: ./dev.sh sandbox-db hold-restored. Back again: ./dev.sh sandbox-db put-back $aside"
   if [ -f "$dir/sandbox_state.json" ]; then
     keep="${STATE_FILE%.json}.${aside#"${SANDBOX_DB}"_}.json"
     [ ! -f "$STATE_FILE" ] || cp -p "$STATE_FILE" "$keep"
@@ -611,7 +616,9 @@ cmd_sandbox() {
     guard-check) sandbox_db guard-check ;;
     restore-check)  # Mission 45 (T24): the page Backups reads the kept result
       [ -f "$BACKUP_DIR/LATEST" ] || die "no backup yet: ./dev.sh sandbox backup"
-      with_backend_env "$(py)" scripts/restore_verify.py --latest --record ;;
+      case "${2:-}" in --encrypted) with_backend_env "$(py)" scripts/restore_verify.py "${@:2}" --record ;;  # an encrypted copy, with the key its owner brings
+        *) with_backend_env "$(py)" scripts/restore_verify.py --latest --record ;; esac ;;
+    away) shift; with_backend_env "$(py)" scripts/backup_away.py "$@" ;;  # Mission 45: docs/operations/BACKUP_AWAY.md
     backup) local d; d="$(backup_sandbox)"; say "backup written to ${d#"$ROOT"/}" ;;
     restore) shift; restore_sandbox "$@" ;;
     reset)
@@ -624,7 +631,7 @@ cmd_sandbox() {
       [ -f "$STATE_FILE" ] && mv "$STATE_FILE" "$d/sandbox_state.reset-moved.json"
       BN_SANDBOX_RESET_CONFIRMED="$ans" sandbox_db reset --confirm "$ans" ;;
     --yes) die "'sandbox --yes' was removed: it reset data. Use ./dev.sh up (keeps data) or ./dev.sh sandbox reset." ;;
-    *) die "usage: ./dev.sh sandbox init|migrate|status|backup|restore-check|restore|guard-check|reset" ;;
+    *) die "usage: ./dev.sh sandbox init|migrate|status|backup|restore-check|restore|away|guard-check|reset" ;;
   esac
 }
 
@@ -872,8 +879,8 @@ worker_env_lines() { # role
   # Mission 45: the core worker runs the Guardian checks. Outside addresses are asked only with the two switches; the names
   # BN_ALERT_* are the settings of the alert receivers (chat, sender), taken from this shell only.
   if [ "$role" = core ]; then
-    printf 'BN_BACKUP_DIR=%s\n' "${BN_BACKUP_DIR:-$BACKUP_DIR}"
-    for k in BN_BACKUP_METRICS_DIR BN_GUARDIAN_CHECK_MINUTES BN_DESTINATION_CHECKS_ENABLED BN_PUBLIC_ORIGIN BN_MAX_RUNNING_RUNS \
+    printf 'BN_BACKUP_DIR=%s\nBN_WATCHDOG_STATE=%s\n' "${BN_BACKUP_DIR:-$BACKUP_DIR}" "$WATCHDOG_STATE"
+    for k in BN_BACKUP_METRICS_DIR BN_BACKUP_AWAY_SEND BN_GUARDIAN_CHECK_MINUTES BN_DESTINATION_CHECKS_ENABLED BN_PUBLIC_ORIGIN BN_MAX_RUNNING_RUNS \
              BN_RESERVED_URGENT_RUNS BN_HOLD_LOW_PRIORITY_MEMORY_PERCENT $(compgen -e BN_ALERT_ || true); do
       [ -z "${!k:-}" ] || printf '%s=%s\n' "$k" "${!k}"
     done
@@ -1379,6 +1386,13 @@ cmd_benchmark() {
   esac
 }
 [ "${1:-}" = benchmark ] && { shift; cmd_benchmark "$@"; exit $?; }
+# ---- Mission 45 (TR20-03): one launch run on a named state, kept as one bundle of evidence. No provider, no GO, ends held ----
+cmd_launch_run() {
+  local p; p="$(py)"
+  sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)"
+  with_backend_env "$p" scripts/launch_run.py --allow-persistent-sandbox "$@"
+}
+[ "${1:-}" = launch-run ] && { shift; cmd_launch_run "$@"; exit $?; }
 # ---- end Mission 41 Lane E ----
 # ---- Mission 44 (operator-approved beyond RC4): one guided command for the real benchmark (OP-11) ----
 # ./dev.sh activate-benchmark --new             the empty approval file -> .local/benchmark_approval.json

@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.config import provisional_defaults as pd
+from brain_nexus.core import limit_refusals
 from brain_nexus.core.commercial import payments, second, subscriptions
 from brain_nexus.core.commercial.common import as_operator, now_utc
 from brain_nexus.core.guardian import connections
@@ -77,6 +78,11 @@ def _plan(conn: Connection, t: dict[str, Any], sub: dict[str, Any] | None) -> li
     # what a client has stays when its plan becomes smaller; only new ones are refused
     out.append(_check(1, "limits", UNKNOWN if ent is None else PROBLEM if over else GOOD, "no limits are recorded" if ent is None else
                       "more than the plan allows: " + ", ".join(over) if over else "brands, accounts and automations are within the plan"))
+    began = sub["period_start"] or sub["created_at"]  # before its first payment a subscription has no period yet
+    refused, since = limit_refusals.counted(conn, t["t"], began), _day(began)
+    out.append(_check(1, "refused at a limit", GOOD, f"since {since} something new was refused because a limit of the plan was reached: " + ", ".join(
+        f"{subscriptions.LIMIT_TEXT[k]} {n} times" for k, n in refused.items()) if refused else
+                      f"nothing was refused at a limit of the plan since {since}"))
     return out
 
 

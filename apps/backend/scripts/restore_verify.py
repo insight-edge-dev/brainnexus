@@ -21,6 +21,8 @@ What it does, in order (nothing else is touched: no host port is published, no e
     strictly verified (segments, signed heads, no truncation below the local ledger's record count).
  9. with ``--record`` (Mission 45, T24; only with ``--latest``): writes the result, good or bad, and the time it took to
     ``<backups>/restore_checks/<UTC>.json``, which the application shows and warns about.
+ 10. with ``--encrypted FILE --identity KEYFILE`` (Mission 45): opens an encrypted copy (infra/backup_away.py) into a folder that is
+    removed at the end, then does all of the above with it, and with ``--record`` notes the result beside the records of the copies.
  8. ``--counts-only``: for the Temporal databases, steps 1 to 3 and the row counts of step 4 only.
 Exit 0 = restore verified; 2 = restored but a check failed; 1/other = refused or restore failed.
 A W27 restore receipt is a human record made from this output; this tool does not write one.
@@ -57,7 +59,7 @@ LATERAL query_to_xml(format(
 WHERE ns.nspname = 'public' AND c.relkind = 'r'
 ORDER BY 1
 """
-RLS_EXEMPT = {"alembic_version", "kill_switches"}  # mirrors test_b96_rls_catalog.RLS_EXEMPT
+RLS_EXEMPT = {"alembic_version", "kill_switches", "restore_marks"}  # mirrors test_b96_rls_catalog.RLS_EXEMPT
 _ROLE_RE = re.compile(r'(?:OWNER TO|GRANT [^;]*? TO|REVOKE [^;]*? FROM|CREATE POLICY [^;]*? TO|SET ROLE)\s+"?([a-z_][a-z0-9_]*)"?')
 _RESERVED_ROLES = {"public", "current_user", "session_user", "current_role", SUPERUSER}
 
@@ -224,6 +226,29 @@ def write_record(root: Path, backup: str, started: float, *, verified: bool, pro
     return out
 
 
+def encrypted_check(a: argparse.Namespace, argv: list[str]) -> int:
+    """The same check for an encrypted copy. What was opened lies in a private folder and is removed, whatever happens."""
+    from brain_nexus.infra import backup_away as away
+
+    copy = Path(a.encrypted).resolve()
+    rec = away.Records(os.environ.get(away.DIR_ENV) or Path(__file__).resolve().parents[3] / ".local" / "backups")
+    try:
+        known = next((c for c in rec.copies() if f"{c['name']}.tar.age" == copy.name), None) if a.record else None
+        if a.record and (known is None or not copy.is_file() or away.sha256(copy) != known["sha256"]):
+            raise away.Refused("COPY_UNKNOWN", "This is not a copy that the records of this computer know, so its result cannot be recorded.")
+        with tempfile.TemporaryDirectory(prefix="bn-opened-") as t:
+            opened = away.unpack(copy, Path(a.identity), Path(t))
+            left_out = {"--record", "--encrypted", "--identity", a.encrypted, a.identity}
+            rest = [x for x in argv if x not in left_out and not x.startswith(("--encrypted=", "--identity="))]
+            code = main(["--backup", str(opened), *rest])
+        if known is not None:
+            rec.add("returned", name=known["name"], ok=code == 0)
+        return code
+    except away.Refused as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")  # a name the console cannot show must not end the check
@@ -231,6 +256,8 @@ def main(argv: list[str] | None = None) -> int:
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--backup", help="backup directory (SHA256SUMS + one *.dump)")
     src.add_argument("--latest", action="store_true", help="the newest verified dev backup (.local/backups/LATEST)")
+    src.add_argument("--encrypted", help="an encrypted copy, <time>.tar.age (needs --identity)")
+    ap.add_argument("--identity", help="file with the private key of the copy; its owner brings it for this one command")
     ap.add_argument("--counts-only", action="store_true",
                     help="a database that is not the application's (Temporal): checksum, restore and row counts only")
     ap.add_argument("--expect-status", help="JSON from `sandbox_db.py status --json` taken with the backup")
@@ -241,8 +268,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--record", action="store_true", help="keep the result beside the dev backups (only with --latest)")
     a = ap.parse_args(argv)
-    if a.record and (not a.latest or a.counts_only):
-        ap.error("--record needs --latest and a full check")
+    if a.record and (not (a.latest or a.encrypted) or a.counts_only):
+        ap.error("--record needs --latest or --encrypted, and a full check")
+    if bool(a.encrypted) != bool(a.identity):
+        ap.error("--encrypted and --identity belong together")
+    if a.encrypted:
+        return encrypted_check(a, argv if argv is not None else sys.argv[1:])
     started, root = time.monotonic(), None
     if a.latest:
         root = Path(__file__).resolve().parents[3] / ".local" / "backups"
