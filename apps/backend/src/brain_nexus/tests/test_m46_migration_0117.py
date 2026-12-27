@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.infra import bootstrap
-from brain_nexus.tests.m44_support import forget_connectors, record_connector
+from brain_nexus.tests.m44_support import drop_m44_rows, forget_connectors, record_connector
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
 REV, T = "0117_connector_records", "connector_records"
@@ -25,7 +25,7 @@ def state(engine) -> tuple:
 
 
 def test_round_trip_and_refusal(settings, admin_engine):
-    forget_connectors(admin_engine)
+    drop_m44_rows(admin_engine)
     try:
         _alembic("downgrade", REV)
         up = state(admin_engine)

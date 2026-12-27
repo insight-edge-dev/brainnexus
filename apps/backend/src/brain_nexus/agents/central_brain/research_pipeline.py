@@ -138,7 +138,8 @@ def w03_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
     if idx == 3:
         return {"scope": scope, "audience": list(req.get("audience") or []), "verification": by[2]}
     if idx == 4:
-        return {"scope": scope, "as_of": as_of, "candidates": by[1], "verification": by[2], "audience": by[3]}
+        return {"scope": scope, "as_of": as_of, "regulated": prop.get("risk_class") == "REGULATED", "candidates": by[1],
+                "verification": by[2], "audience": by[3]}
     if idx == 5:
         return {"scope": scope, "as_of": as_of, "regulated": prop.get("risk_class") == "REGULATED",
                 "opportunities": by[4], "audience": by[3]}
@@ -232,7 +233,7 @@ def finalize_w03(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
               "payload": payload, "payload_sha256": psha, "candidates": cand["candidates"],
               "sources": cand["sources"], "polling_targets": cand["polling_targets"], "fetches": cand["fetches"],
               "route_to_w04": cand["route_to_w04"], "dossiers": ver["dossiers"], "audience": aud,
-              "opportunities": opp["opportunities"], "not_scored": opp["not_scored"], "queue": q["items"],
+              "opportunities": opp["opportunities"], "observed": opp.get("observed") or [], "not_scored": opp["not_scored"], "queue": q["items"],
               "held_for_clarification": [d["signal_id"] for d in held], "evidence_synthetic_only": synthetic_only,
               "approval_level": plan.approval.level, "independent_approval_required": True, "findings": [],
               "claims": [], "applied": False, "published": False, "synthetic": True}

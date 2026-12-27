@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 import uuid
+from collections.abc import Collection, Iterable
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -22,7 +23,7 @@ from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc
-from brain_nexus.core.separation import is_same_person
+from brain_nexus.core.separation import is_same_person, own_accounts, verdict
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing import made_public
 from brain_nexus.publishing.registries import growth
@@ -272,6 +273,28 @@ class RegistryStore:
                note: str | None = None) -> dict[str, Any]:
         return self._insert(p, brand_id, registry, subject_key, "REVOKE", {}, note)
 
+    @staticmethod
+    def _why_not(p: Principal, tenant_id: str, e: dict[str, Any], own: Collection[str], *, synthetic: bool = False) -> str | None:
+        """Why this person may not check this entry now, or nothing: asked by the decision and by everything that shows an entry."""
+        if p.scope.tenant_id != tenant_id or (not synthetic and (not p.human or REVIEWER_ROLE not in p.roles)):
+            return "ROLE"
+        if e["author_id"] in own:
+            return "OWN_WORK"
+        return "NOT_OPEN" if e["action"] != "RECORD" or e["review"] is not None or e["synthetic"] != synthetic else None
+
+    def say(self, p: Principal, tenant_id: str, brand_id: str, shown: Iterable[dict[str, Any] | None]) -> None:
+        """Adds to each shown record of an entry (its ``entry_id``) whether this person may check it (``SecondPerson``)."""
+        records = [x for x in shown if x]
+        if not records:
+            return
+        with self.db.scoped(tenant_id, brand_id) as conn:
+            rows = conn.execute(text(self._SELECT + " WHERE e.entry_id = ANY(:i)"), {"i": [uuid.UUID(str(x["entry_id"])) for x in records]}).mappings()
+            known = {e["entry_id"]: e for e in map(self._view, rows)}
+            own = own_accounts(conn, tenant_id, p, {e["author_id"] for e in known.values() if self._why_not(p, tenant_id, e, ()) is None})
+        for x in records:
+            e = known.get(str(x["entry_id"]))
+            x.update(verdict("NOT_OPEN" if e is None else self._why_not(p, tenant_id, e, own)))
+
     def review(self, p: Principal, brand_id: str, entry_id: str, decision: Literal["APPROVED", "REJECTED"],
                note: str | None = None, *, synthetic: bool = False) -> dict[str, Any]:
         if not synthetic and (not p.human or REVIEWER_ROLE not in p.roles):
@@ -280,14 +303,15 @@ class RegistryStore:
         if e is None:
             raise RegistryError(404, "NOT_FOUND", "registry entry not found")
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
-            own = is_same_person(conn, p.scope.tenant_id, p, e["author_id"])
-        if own:
+            own = (e["author_id"],) if is_same_person(conn, p.scope.tenant_id, p, e["author_id"]) else ()
+        why = self._why_not(p, p.scope.tenant_id, e, own, synthetic=synthetic)
+        if why == "OWN_WORK":
             raise RegistryError(409, "SELF_REVIEW", "the author of a registry entry can never review it (R16-02)")
         if e["action"] != "RECORD":
             raise RegistryError(409, "NOT_REVIEWABLE", "a revocation applies at once and is not reviewed")
         if e["review"] is not None:
             raise RegistryError(409, "ALREADY_DECIDED", f"this entry is already {e['review']['decision']}")
-        if e["synthetic"] != synthetic:
+        if why is not None:
             raise RegistryError(409, "SYNTHETIC_MISMATCH", "a synthetic entry is reviewed only by a fixture")
         try:
             with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
