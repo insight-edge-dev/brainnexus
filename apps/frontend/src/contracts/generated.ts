@@ -1885,6 +1885,8 @@ export interface ChannelConfigItem {
   "min_gap_minutes": number;
   "platform": string;
   "posts_per_week": number;
+  "quiet_from": string | null;
+  "quiet_to": string | null;
   "slots": string[];
   "source": "configured" | "sandbox_default";
   "timezone": string;
@@ -1899,6 +1901,10 @@ export interface ChannelConfigList {
 export interface ChannelConfigUpdate {
   "min_gap_minutes"?: number;
   "posts_per_week": number;
+  /** on the clock of the channel; nothing is posted from here */
+  "quiet_from"?: string | null;
+  /** until here; may be on the next day */
+  "quiet_to"?: string | null;
   "slots": string[];
   "timezone": string;
 }

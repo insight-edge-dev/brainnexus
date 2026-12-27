@@ -30,6 +30,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.media import media_status
 from brain_nexus.publishing import progress
 from brain_nexus.publishing.calendar import CalendarError, check_timezone, clashes, local_to_utc, parse_date, topic_key
+from brain_nexus.publishing.day_limit import in_quiet, zone_of
 from brain_nexus.publishing.engine.service import CLOSED, IN_FLIGHT, EngineError
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, channels_for_brand
@@ -216,6 +217,9 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         conf = brain.calendar.config(p.scope.tenant_id, b, [c])[0]
         zone, day = tz or conf["timezone"], call(parse_date, planned_date)
         at, notes = call(local_to_utc, day, slot_local, zone)
+        if in_quiet(at.astimezone(zone_of(conf["timezone"])).strftime("%H:%M"), conf["quiet_from"], conf["quiet_to"]):
+            notes = (*notes, f"This is in the quiet hours of the channel, {conf['quiet_from']} to {conf['quiet_to']} ({conf['timezone']})."
+                             " Nothing is posted then.")
         near = []
         for e in brain.calendar.list_entries(p.scope.tenant_id, b, start=day - AROUND, end=day + AROUND, channel_id=channel_id,
                                              include_inactive=False):
@@ -265,7 +269,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         c = channel(b, channel_id)
         call(brain.calendar.set_config, p.scope.tenant_id, b, p.actor_id, c, tz=body.timezone,
              posts_per_week=body.posts_per_week, slots=body.slots, min_gap_minutes=body.min_gap_minutes,
-             correlation_id=corr(request))
+             quiet_from=body.quiet_from, quiet_to=body.quiet_to, correlation_id=corr(request))
         return next(x for x in brain.calendar.config(p.scope.tenant_id, b, [c]))
 
     @r.post("/plan", status_code=202, response_model=m.CalendarExecutionSummary)

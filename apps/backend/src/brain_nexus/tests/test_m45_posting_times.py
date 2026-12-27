@@ -1,4 +1,4 @@
-"""The shortest gap between two posts of a channel (Mission 45, PROPOSED): kept by the publish gate, for the stand-in and for a release
+"""The shortest gap between two posts of a channel and its quiet hours (Mission 45, PROPOSED): kept by the publish gate, for the stand-in and for a release
 by hand. The value is the one a person saved in the calendar; the channel is found through the entry a piece was made for.
 
 Everything runs on the throwaway database against the stand-ins; nothing is posted or uploaded.
@@ -9,11 +9,12 @@ from __future__ import annotations
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import text
 
-from brain_nexus.publishing.day_limit import TOO_SOON, posting_times
+from brain_nexus.publishing.day_limit import QUIET, TOO_SOON, in_quiet, posting_times
 from brain_nexus.tests import test_m44_manual_release as R
 from brain_nexus.tests import test_m44_youtube_from_approved as Y
 from brain_nexus.tests import test_m45_format_settings as F
@@ -164,3 +165,50 @@ def test_the_gate_itself_holds_when_a_post_went_out_meanwhile(env, admin_engine,
     monkeypatch.setattr(ES.day_limit, "too_soon", first_not)
     out = engine.execute(who("publisher"), two)
     assert (out["state"], out["last_code"]) == ("HELD", TOO_SOON) and env["mock"].inserted == sent and len(asked) == 2
+
+
+# ---- quiet hours ------------------------------------------------------------------------------------------------------------
+
+
+def hush(admin_engine, channel, start, end, *, platform="whatsapp", brand=R.B, zone="UTC"):
+    """Quiet from ``start`` to ``end`` minutes from now, on the clock of the channel."""
+    now = datetime.now(ZoneInfo(zone))
+    times(admin_engine, channel, 0, platform=platform, brand=brand)
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE channel_schedule_config SET timezone=:z, quiet_from=:f, quiet_to=:u WHERE channel_id=:c AND brand_id=:b"),
+                  {"z": zone, "c": channel, "b": brand, "f": f"{now + timedelta(minutes=start):%H:%M}", "u": f"{now + timedelta(minutes=end):%H:%M}"})
+
+
+@pytest.mark.parametrize("clock,start,end,want", [
+    ("21:59", "22:00", "07:00", False), ("22:00", "22:00", "07:00", True), ("00:00", "22:00", "07:00", True), ("06:59", "22:00", "07:00", True),
+    ("07:00", "22:00", "07:00", False), ("13:00", "13:00", "14:00", True), ("14:00", "13:00", "14:00", False), ("12:59", "13:00", "14:00", False),
+    ("03:00", None, None, False)])
+def test_what_is_in_the_quiet_hours(clock, start, end, want):
+    assert in_quiet(clock, start, end) is want
+
+
+@pytest.mark.parametrize("zone", ["UTC", "Asia/Kolkata", "America/Los_Angeles"])  # on the clock of the channel, not of the server
+def test_a_release_by_hand_waits_for_the_end_of_the_quiet_hours(release_env, admin_engine, zone):  # noqa: F811
+    env, acc = release_env, F.account(admin_engine)
+    one = F.go(env, admin_engine, acc)
+    hush(admin_engine, acc, -60, 60, zone=zone)
+    assert "quiet hours" in str(R.refused(F.place, QUIET, env, one))
+    hush(admin_engine, acc, 60, -60, zone=zone)  # all day but these two hours
+    assert F.place(env, one)["state"] == "PLACED"
+
+
+def test_quiet_hours_hold_only_their_own_channel(release_env, admin_engine):  # noqa: F811
+    env, acc, other = release_env, F.account(admin_engine), F.account(admin_engine)
+    hush(admin_engine, acc, -60, 60)
+    assert F.place(env, F.go(env, admin_engine, other))["state"] == "PLACED"
+    R.refused(F.place, QUIET, env, F.go(env, admin_engine, acc))
+
+
+def test_practice_keeps_the_quiet_hours_without_using_an_attempt(env, admin_engine):  # noqa: F811
+    acc, engine = Y.channel(env, admin_engine, connect=True), env["s"].engine
+    hush(admin_engine, acc, -60, 60, platform="youtube")
+    one, sent = Y.rehearsal(env, admin_engine, acc)[0]["job_id"], env["mock"].inserted
+    held = engine.execute(who("publisher"), one)
+    assert (held["state"], held["last_code"], held["attempts"]) == ("HELD", QUIET, 0) and env["mock"].inserted == sent
+    hush(admin_engine, acc, 60, -60, platform="youtube")
+    assert engine.execute(who("publisher"), one)["state"] == "PUBLISHED"

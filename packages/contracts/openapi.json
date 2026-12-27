@@ -12031,6 +12031,28 @@
             "title": "Posts Per Week",
             "type": "integer"
           },
+          "quiet_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet From"
+          },
+          "quiet_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet To"
+          },
           "slots": {
             "items": {
               "type": "string"
@@ -12070,6 +12092,8 @@
           "posts_per_week",
           "slots",
           "min_gap_minutes",
+          "quiet_from",
+          "quiet_to",
           "source",
           "updated_by"
         ],
@@ -12114,6 +12138,32 @@
             "minimum": 0.0,
             "title": "Posts Per Week",
             "type": "integer"
+          },
+          "quiet_from": {
+            "anyOf": [
+              {
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "on the clock of the channel; nothing is posted from here",
+            "title": "Quiet From"
+          },
+          "quiet_to": {
+            "anyOf": [
+              {
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "until here; may be on the next day",
+            "title": "Quiet To"
           },
           "slots": {
             "items": {
