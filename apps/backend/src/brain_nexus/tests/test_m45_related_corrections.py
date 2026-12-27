@@ -172,6 +172,7 @@ def test_nothing_counts_as_recalled_before_somebody_saw_it(c, db, admin_engine):
     (place,) = [i for i in v["items"] if i["state"] == "open"]
     path = f"content/corrections/{v['correction_id']}/items/{place['item_id']}"
     assert place["todo"] == "take_down"
+    assert v["times"] == {"public_places": 1, "seen_changed": 0, "minutes_public_after": None, "minutes_until_closed": None}  # not yet is not 0
     now = datetime.now(timezone.utc)
     S.call(c, "maker", path, {"note": "It is gone."}, code=422, error="OBSERVATION_MISSING")
     S.call(c, "maker", path, {"note": "It is gone.", "observed_at": (now - timedelta(days=1)).isoformat()}, code=422, error="OBSERVATION_TIME")
@@ -182,12 +183,13 @@ def test_nothing_counts_as_recalled_before_somebody_saw_it(c, db, admin_engine):
     S.call(c, "approver", f"content/corrections/{v['correction_id']}/close", {"note": "everything done"}, code=409, error="NOT_FINISHED")
     v = S.call(c, "maker", path, {"note": "I deleted it in the studio.", "observed_at": now.isoformat(), "evidence": "screenshot-1.png"})
     assert v["open_items"] == 0 and [i["evidence"] for i in v["items"] if i["kind"] == "published"] == ["screenshot-1.png"] and [i["observed_at"] is not None for i in v["items"] if i["kind"] == "published"] == [True]
+    assert (v["times"]["seen_changed"], v["times"]["minutes_public_after"], v["times"]["minutes_until_closed"]) == (1, 0, None)
     S.call(c, "maker", path, {"note": "Again and again", "observed_at": now.isoformat(), "evidence": "screenshot-1.png"}, code=409, error="ALREADY_DONE")
     S.call(c, "maker", f"content/corrections/{v['correction_id']}/close", {"note": "everything done"}, code=403)  # who recorded it is no reviewer
     S.call(c, "editor", f"content/corrections/{v['correction_id']}/close", {"note": "everything done"}, code=403)
     S.call(c, "viewer", f"content/corrections/{v['correction_id']}/close", {"note": "everything done"}, code=403)
     v = S.call(c, "approver", f"content/corrections/{v['correction_id']}/close", {"note": "Checked on the channel."})
-    assert v["state"] == "closed" and v["closed_by"] == "m45c-approver"
+    assert v["state"] == "closed" and v["closed_by"] == "m45c-approver" and v["times"]["minutes_until_closed"] == 0
     long2 = S.finished(admin_engine, "Spread explained again", pipeline="longform")
     S.approve(c, "approver", long2)
     assert usable(db, long2["approval"]) is None  # the property is free again
@@ -354,3 +356,11 @@ def test_an_interrupted_pass_leaves_nothing_half_done(c, db, settings, admin_eng
     with admin_engine.connect() as x:
         assert set(x.execute(text("SELECT state FROM publication_jobs WHERE brand_id = :b"), {"b": S.A}).scalars()) == {"FAILED_RETRYABLE"}
     assert box.catch_up(T1, S.A)["stopped"] == 2 and box.run()["failed"] == 0
+
+
+def test_how_long_a_correction_took_is_counted_from_its_record():
+    from brain_nexus.core.corrections import minutes
+
+    start = datetime(2026, 12, 27, 10, 0, tzinfo=timezone.utc)
+    assert minutes(start, None) is None and minutes(start, start + timedelta(minutes=95)) == 95
+    assert minutes(start, start - timedelta(seconds=20)) == 0  # a clock that is a little behind is not a negative time

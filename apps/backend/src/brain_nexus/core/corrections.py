@@ -50,6 +50,11 @@ _COLS = ("correction_id, brand_id, property_id, content_id, content_version, kin
 _ITEM = "item_id, kind, ref, label, platform, link, todo, state, done_by, done_at, note, observed_at, evidence"
 
 
+def minutes(start: datetime, end: datetime | None) -> int | None:
+    """Whole minutes; ``None``: it is not over, or nobody wrote down when it was."""
+    return None if end is None else max(0, round((end - start).total_seconds() / 60))
+
+
 # ---- questions other records ask ------------------------------------------------------------------------------------------
 def open_for(conn: Connection, tenant: str, brand: str, content_id: str) -> dict[str, Any] | None:
     r = conn.execute(text(f"SELECT {_COLS} FROM content_corrections WHERE tenant_id = :t AND brand_id = :b AND content_id = :c AND"
@@ -448,9 +453,15 @@ class Corrections(PieceStore):
         items = [x for x in items if x["kind"] != "waiting"]
         why = self.may(p, TEAM)
         left = sum(x["state"] == "open" for x in items)
+        seen = [datetime.fromisoformat(str(x["observed_at"]).replace("Z", "+00:00")) for x in items if x["kind"] == "published" and x["state"] == "done"
+                and x["observed_at"]]
+        places = [x for x in items if x["kind"] == "published" and x["state"] != "not_needed"]
+        off = max(seen) if places and all(x["state"] == "done" and x["observed_at"] for x in places) else None
         no = self._not_the_closer(conn, p, tid, dict(r)) if r["state"] == "open" and why is None else None
         return {**row(r), "correction_id": str(r["correction_id"]), "kind_label": KINDS[r["kind"]], "items": items, "open_items": left,
-                "waiting": waiting,
+                "waiting": waiting, "times": {
+                    "public_places": len(places), "seen_changed": len(seen), "minutes_public_after": minutes(r["opened_at"], off),
+                    "minutes_until_closed": minutes(r["opened_at"], r["closed_at"])},
                 "can_act": why is None and r["state"] == "open", "why_not": why,
                 "close_blocked": None if r["state"] != "open" else why or (f"{left} point{' is' if left == 1 else 's are'} still open."
                                                                           if left else no[2] if no else None)}
