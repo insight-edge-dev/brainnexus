@@ -6,7 +6,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
 import { baseFixtures } from "./fixtures/connected-backend";
-import { CTX_EDITOR, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
+import { CTX_APPROVER, CTX_EDITOR, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
 import { job, m39Gets } from "./fixtures/m39-backend";
 import { CID, SLIDE1, SLIDE2, detail, m41Gets, serveMedia } from "./fixtures/m41-backend";
 
@@ -111,8 +111,8 @@ const placed = {
   environment: "staging", state: "PLACED", outcome: null, requested_by: "fx-a", reviewed_by: "fx-b", go_by: "fx-c", placed_by: "fx-editor", placement_url: null, expires_at: T, created_at: T, updated_at: T, decisions: [],
 };
 
-async function openJob(page: Page, j: Record<string, unknown>, over: Record<string, unknown>, handler?: (c: Call) => { body: unknown } | undefined) {
-  const log = await installM37(page, { ...m39Gets(CTX_EDITOR), "publishing/jobs": { items: [j] }, [`publishing/jobs/${ID}`]: j, [`publishing/jobs/${ID}/history`]: { items: [] }, ...over }, handler);
+async function openJob(page: Page, j: Record<string, unknown>, over: Record<string, unknown>, handler?: (c: Call) => { body: unknown; status?: number } | undefined, ctx: Parameters<typeof m39Gets>[0] = CTX_EDITOR) {
+  const log = await installM37(page, { ...m39Gets(ctx), "publishing/jobs": { items: [j] }, [`publishing/jobs/${ID}`]: j, [`publishing/jobs/${ID}/history`]: { items: [] }, ...over }, handler);
   await page.goto("/workspace?tab=publishing");
   await page.locator(`[data-testid=pub-row][data-job="${ID}"]`).getByTestId("pub-open").click();
   return log;
@@ -141,6 +141,71 @@ test("YouTube release, open: the link counts only with the statement that the vi
   await page.getByTestId("wa-release-next").click();
   await expect.poll(() => posts(log.calls, `youtube/releases/${REL}/receipt`).length).toBe(1);
   expect(posts(log.calls, `youtube/releases/${REL}/receipt`)[0].body).toMatchObject({ placement_url: "https://youtu.be/fxvideo0001", visibility: "private", asset_sha256: placed.asset_sha256, note: "seen in Studio" });
+});
+
+// ---- a private upload that a person made public -----------------------------------------------------------------------
+const UPLOADED = job(ID, "PUBLISHED", {
+  format: "short_video", attempts: 1, synthetic: false, platform_ref: "fxvideo0001", receipt: { synthetic: false, privacy_status: "private", video_id: "fxvideo0001" }, content: { title: SHEET.title, privacy_status: "private", media_sha256: SLIDE1 },
+  progress: { key: "UPLOADED_PRIVATE", label: "Uploaded by hand, private", text: "A person uploaded it as a private video. The public cannot see it." },
+});
+const publicEntry = (author_id: string, status: string, over: Record<string, unknown> = {}) => ({
+  entry_id: REL, registry: "made_public", subject_key: ID, action: "RECORD", value: { url: "https://www.youtube.com/watch?v=fxvideo0001", public_at: T }, note: null, author_id, author_role: "publisher", synthetic: false,
+  entry_sha256: "a".repeat(64), created_at: T, review: null, current: true, status, published: false, ...over,
+});
+const uploadGets = (items: unknown[]) => ({ [`youtube/jobs/${ID}/package`]: YT_PACK, [`youtube/jobs/${ID}/release`]: STATUS, "registries/made_public/entries": { items, next_cursor: null } });
+
+test("made public: a person records the public link and the time, and it waits for another person", async ({ page }) => {
+  let items: unknown[] = [];
+  const log = await openJob(page, UPLOADED, uploadGets([]), (c) => {
+    if (c.path !== "registries/made_public/entries") return undefined;
+    if (c.method === "POST") {
+      items = [publicEntry("fx-editor", "PENDING_REVIEW")];
+      return { status: 201, body: items[0] };
+    }
+    return { body: { items, next_cursor: null } };
+  });
+  const box = page.getByTestId("made-public");
+  await expect(box).toContainText("Nothing is sent to YouTube.");
+  await expect(page.getByTestId("made-public-go")).toBeDisabled();
+  await page.getByTestId("made-public-url").fill("https://studio.youtube.com/video/fxvideo0001/edit");
+  await page.getByTestId("made-public-at").fill("2026-12-26T14:30");
+  await expect(page.getByTestId("made-public-url-bad")).toBeVisible(); // only people of the channel can open that page
+  await expect(page.getByTestId("made-public-go")).toBeDisabled();
+  await page.getByTestId("made-public-url").fill("https://youtu.be/fxvideo0001");
+  await allWidths(page, "made-public", "made-public");
+  await page.getByTestId("made-public-go").click();
+  await expect(page.getByTestId("made-public-done")).toContainText("Another person has to confirm it.");
+  await expect(box).toHaveAttribute("data-status", "PENDING_REVIEW");
+  await expect(page.getByTestId("made-public-confirm")).toBeDisabled(); // never the one who recorded it
+  await expect(page.getByTestId("made-public-review-note")).toContainText("another approver");
+  const sent = posts(log.calls, "registries/made_public/entries")[0].body as { subject_key: string; action: string; value: { url: string; public_at: string } };
+  expect(sent).toMatchObject({ subject_key: ID, action: "RECORD", brand_id: "fx-brand-a", value: { url: "https://youtu.be/fxvideo0001" } });
+  expect(sent.value.public_at).toMatch(/^2026-12-26T\d{2}:\d{2}:00\.000Z$/);
+});
+
+test("made public: another person confirms it; it can be taken back at once", async ({ page }) => {
+  let entry = publicEntry("fx-somebody", "PENDING_REVIEW");
+  const log = await openJob(page, UPLOADED, uploadGets([]), (c) => {
+    if (!c.path.startsWith("registries/made_public/entries")) return undefined;
+    if (c.path.endsWith("/review")) entry = publicEntry("fx-somebody", "ACTIVE", { review: { decision: "APPROVED", reviewer_id: "fx-approver", reviewed_at: T } });
+    else if (c.method === "POST") entry = publicEntry("fx-approver", "REVOCATION", { action: "REVOKE", value: {} });
+    return { status: c.method === "POST" ? 201 : 200, body: c.method === "POST" ? entry : { items: [entry], next_cursor: null } };
+  }, CTX_APPROVER);
+  await expect(page.getByTestId("made-public-entry").getByRole("link")).toHaveAttribute("href", "https://www.youtube.com/watch?v=fxvideo0001");
+  await page.getByTestId("made-public-confirm").click();
+  await expect(page.getByTestId("made-public-done")).toContainText("Confirmed. The video counts as published.");
+  await expect(page.getByTestId("made-public-entry")).toContainText("recorded by fx-somebody · confirmed by fx-approver");
+  expect(posts(log.calls, `registries/made_public/entries/${REL}/review`)[0].body).toMatchObject({ decision: "approve", brand_id: "fx-brand-a" });
+  await page.getByTestId("made-public-undo").click();
+  await expect(page.getByTestId("made-public-done")).toContainText("private again");
+  await expect(page.getByTestId("made-public-form")).toBeVisible();
+  expect(posts(log.calls, "registries/made_public/entries")[0].body).toMatchObject({ action: "REVOKE", subject_key: ID, value: {} });
+});
+
+test("a practice upload has no such record", async ({ page }) => {
+  await openJob(page, job(ID, "PUBLISHED", { format: "short_video", progress: TEST_ONLY, content: { media_sha256: SLIDE1 } }), uploadGets([]));
+  await expect(page.getByTestId("pub-state-text")).toContainText("stand-in");
+  await expect(page.getByTestId("made-public")).toHaveCount(0);
 });
 
 test("WhatsApp: several pictures are listed in the order in which they are posted", async ({ page }) => {

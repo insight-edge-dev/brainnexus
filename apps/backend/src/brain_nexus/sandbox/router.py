@@ -154,10 +154,12 @@ def build_router(svc: SandboxService) -> APIRouter:
         return svc.spend(p)
 
     @r.get("/audit", response_model=m.AuditResponse)
-    def audit_log(request: Request, limit: str | None = None, cursor: str | None = None,
+    def audit_log(request: Request, limit: str | None = None, cursor: str | None = None, newest_first: bool = False,
                   authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         result = svc.audit_rows(p)
+        if newest_first:  # Mission 45: the last thing that happened, not the last one of the first page
+            result["items"].reverse()
         lim = _int_param(limit, "limit", 50, 1, 100)
         return _page(result["items"], request, lim, cursor, {
             "chain_valid": result["chain_valid"], "chain_reason": result["chain_reason"], "synthetic": True})
