@@ -1244,10 +1244,13 @@ class AutomationStore:
             nar = plan["narration"]
             if nar.get("voice_id") and nar["requested_provider"] == "elevenlabs":
                 from brain_nexus.media import voice_tasks
+                from brain_nexus.media.studio_library import in_force_in
 
                 why = voice_tasks.consent_problem(nar["voice_id"], brand_id=a["brand_id"], language=nar["language"],
-                                                  use="narration", consents=voice_tasks.load_consents_safe())
+                                                  use="narration", consents=in_force_in(conn, tid, a["brand_id"])[1])
                 nar["consent"] = "IN_FORCE" if why is None else why.split(":", 1)[0]
+                if why is not None:
+                    nar["consent_note"] = why.split(":", 1)[1].strip()
         n = conn.execute(text("SELECT count(*) FROM automation_runs WHERE tenant_id=:t AND automation_id=:a"
                               " AND trigger <> 'test'"), {"t": tid, "a": uuid.UUID(a["automation_id"])}).scalar_one()
         requested_format = (event or {}).get("content_format")

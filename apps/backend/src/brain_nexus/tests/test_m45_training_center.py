@@ -40,7 +40,7 @@ def _get(c, who, path="", **q):
 
 
 def _feed(c, db, settings, tenant, brand, words, title):
-    e = _ok(c.post(f"{C}/{tenant}/library", headers=W.h(f"{tenant}:admin1"), json={"text": words, "title": title, "brand_id": brand}), 202)
+    e = _ok(c.post(f"{C}/{tenant}/library", headers=W.h(f"{tenant}:admin1"), json={"ai_use": "allowed", "text": words, "title": title, "brand_id": brand}), 202)
     FeedWorker(db, settings, isolation="inline").run_once(20)
     return e["entry"]["entry_id"]
 
