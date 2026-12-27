@@ -714,7 +714,7 @@ class PublishingEngine:
         return job_view({k: v for k, v in out.items() if k != "tenant_id"})
 
     def mark_unknown(self, p: Principal, job_id: str, reason: str) -> dict[str, Any]:
-        """A person sees that a running send does not come back and says so (official operation hold): its result counts as
+        """A person sees that a running send does not come back and says so: its result counts as
         unknown from now on. Nothing is sent again, and a result that still arrives is recorded and settles nothing."""
         self._internal(p)
         if not p.human or "publisher" not in p.roles:

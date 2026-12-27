@@ -1,4 +1,4 @@
-"""Targets and limits per channel and format (Mission 45, PROPOSED; official operation configure, per format).
+"""Targets and limits per channel and format (Mission 45, PROPOSED; C040).
 
 A person says how important a format is on a channel, how many pieces a week are wanted and how many may go out on one day of the
 channel. The day limit is enforced by the publish gate, for the stand-in and for a release by hand; practice never uses up a real
