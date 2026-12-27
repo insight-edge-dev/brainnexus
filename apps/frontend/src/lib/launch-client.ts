@@ -9,6 +9,7 @@ import type {
   MemberAccessIn,
   DestinationDecision,
   DestinationIn,
+  PlaceMap,
   PropertyDryRun,
   PropertyIn,
   PropertyList,
@@ -30,6 +31,7 @@ const P = (tid: string, pid: string) => `${C(tid)}/properties/${seg(pid)}`;
 export const launchApi = {
   launch: (tid: string) => sandboxGet<ClientLaunch>(`${C(tid)}/launch`),
   list: (tid: string, brandId?: string | null) => sandboxGet<PropertyList>(`${C(tid)}/properties${qs({ brand_id: brandId })}`),
+  places: (tid: string) => sandboxGet<PlaceMap>(`${C(tid)}/places`),
   get: (tid: string, pid: string) => sandboxGet<PropertyOut>(P(tid, pid)),
   basics: (tid: string, brandId: string) => sandboxGet<BrandBasicsOut>(`${C(tid)}/brands/${seg(brandId)}/basics`),
   create: (tid: string, brandId: string, body: PropertyIn) => sandboxPost<PropertyOut>(`${C(tid)}/brands/${seg(brandId)}/properties`, body, intentKey("property")),
@@ -109,7 +111,7 @@ export const PUBLISH_FORMATS: Record<string, { key: string; label: string }[]> =
     { key: "long_video", label: "Long video" },
   ],
 };
-export const FORMAT_TEXT: Record<string, string> = { channel_update: "Channel update", short_video: "Short", long_video: "Long video", all_formats: "Whole account" };
+export const FORMAT_TEXT: Record<string, string> = { channel_update: "Channel update", short_video: "Short", long_video: "Long video", all_formats: "Whole account", whatsapp_text: "Text", whatsapp_image: "Picture with text", whatsapp_carousel: "Several pictures", poll: "Poll", document: "Document", community: "Community post", live: "Live stream" };
 export const ACCESS_ROLE: Record<MemberAccess["possible_roles"][number], { label: string; what: string }> = {
   viewer: { label: "Look only", what: "Sees content and settings. No figures, no downloads." },
   analyst: { label: "Look and analyse", what: "Also sees figures and may download them." },

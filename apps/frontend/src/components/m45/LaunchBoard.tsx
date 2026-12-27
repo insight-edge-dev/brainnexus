@@ -13,6 +13,7 @@ import { clientsApi } from "../../lib/multiclient-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, useAction, type WorkspaceScope } from "../m37/common";
 import { EmptyState, LoadingState } from "../ui/primitives";
+import { PlacesMap } from "../m46/PlacesMap";
 import { BrandBasics } from "./BrandBasics";
 import { BrandFormCheck } from "./BrandFormCheck";
 import { Field, SaveRow, useErrors } from "./fields";
@@ -99,6 +100,7 @@ export function LaunchBoard({ mode, scope, withForm = false }: { mode: ApiMode; 
             );
           })}
           {l.properties.some((p) => p.status === "archived") ? <label className="check-row small"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived properties</label> : null}
+          <PlacesMap key={tid} mode={mode} tid={tid} stamp={`${l.properties.map((p) => p.version).join("-")}`} />
           <ActionStatus a={a} testId="launch" />
         </div>
       </section>

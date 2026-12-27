@@ -136,10 +136,10 @@ export function ContentItems({ items, admin, view, onQuick }: { items: readonly 
                 </div></td>
                 <td data-label="Status" style={{ maxWidth: 340 }}><div>
                   <Status it={it} />
-                  <div className="cell-sub">{it.status_reason}</div>
+                  <div className="cell-sub">{it.reason_text ?? it.status_reason}</div>
                   {it.required_action ? (
                     <div className="cell-sub" data-testid="content-row-action">
-                      <Icon name="arrow" size={12} /> {it.required_action}
+                      <Icon name="arrow" size={12} /> {it.next_step ?? it.required_action}
                     </div>
                   ) : null}
                 </div></td>

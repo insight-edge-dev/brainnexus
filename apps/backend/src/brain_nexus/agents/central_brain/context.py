@@ -218,7 +218,8 @@ class ContextEngine:
         mem_item("audience", ("audience",))
         if obj.platform in PLANNING_PLATFORMS or req.article is not None:  # Mission 45: what the client says about its content
             items = brand_voice.into_context(items, brand_voice.said(
-                self.db, scope.tenant_id, scope.brand_id or "", platform=obj.platform, correlation_id=correlation_id), req.language)
+                self.db, scope.tenant_id, scope.brand_id or "", platform=obj.platform, correlation_id=correlation_id, language=req.language,
+                property_id=scope.property_id), req.language)
         if knowledge is None:  # a chaptered long-form video (W08) needs more grounded points than a post
             from brain_nexus.agents.central_brain.planner import LONGFORM_FORMATS
 

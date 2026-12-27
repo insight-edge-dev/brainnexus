@@ -12,5 +12,7 @@ registerErrorText({
   TOO_EARLY: "These days are not over yet.",
   FIGURES_MISSING: "Fetch the figures first.",
   PROMISE_REFUSED: "A look back promises nothing.",
+  CAPACITY_NOT_MEASURED: "Nobody knows yet whether more pieces can be made.",
+  CAPACITY_FULL: "Work is waiting already. More pieces are not planned now.",
   NOT_COUNTED: "The days of this piece cannot be counted.",
 });

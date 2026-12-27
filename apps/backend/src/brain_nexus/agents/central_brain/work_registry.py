@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import execution_audit, role_contracts, supporting_requests
+from brain_nexus.agents.central_brain import content_parts, execution_audit, role_contracts, supporting_requests
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.core.clients import row
 
@@ -44,8 +44,10 @@ def _add(a: dict[str, Any] | None, b: dict[str, Any]) -> dict[str, Any]:
     return {"runs": a["runs"] + b["runs"], "last_at": max(a["last_at"], b["last_at"])}
 
 
-def _flows(own: list[str], advises: list[str]) -> str:
+def _flows(own: list[str], advises: list[str], retired: bool = False) -> str:
     """Whether a workflow uses this role, in one sentence. A role without a step is not made to look used."""
+    if retired:
+        return "Retired. It gets no new work until an administrator puts it back."
     if own:
         return "Has a step of its own in the workflows below."
     if advises:
@@ -97,14 +99,16 @@ def view(db: Any, registry: CentralRegistry, tenant: str, brand: str) -> dict[st
                    {*a.owned_capabilities, *(c.id for c in registry.capabilities.values() if c.owner_id == a.id)}), "workflows": sorted(of_role.get(a.id, ())),
                "mission": a.contract.mission, "gets": list(a.contract.gets), "gives": list(a.contract.gives), "in_charge": a.owner,
                "tests": len(a.test_references), "group": role_contracts.group(a.id), "own_steps_in": sorted(own.get(a.id, ())),
-               "advises_in": sorted(advises.get(a.id, ())), "used_text": _flows(sorted(own.get(a.id, ())), sorted(advises.get(a.id, ()))),
+               "advises_in": sorted(advises.get(a.id, ())), "used_text": _flows(sorted(own.get(a.id, ())), sorted(advises.get(a.id, ())), a.id in registry.retired_roles),
                **_state(found["agents"][a.id]), **_used(by_role.get(a.id))} for a in registry.agents.values()]
     abilities = [{"id": c.id, "name": c.name, "platform": c.platform, "department": c.department, "agent_id": c.owner_id, "agent": name[c.owner_id],
                   "priority": c.priority, "workflows": sorted(in_flow.get(c.id, ())), "tools": sorted({t for i in impls.get(c.id, []) for t in i.tools}),
                   "versions": sorted({i.version for i in impls.get(c.id, [])}), "tests": len({t for i in impls.get(c.id, []) for t in i.tests}),
-                  "asks_a_model": any(i.uses_provider for i in impls.get(c.id, [])), **_state(found["capabilities"][c.id]), **_used(by_cap.get(c.id))}
+                  "asks_a_model": any(i.uses_provider for i in impls.get(c.id, [])), "formats": content_parts.formats(c.id),
+                  "figures": content_parts.figures(c.id), "checked_by": content_parts.checkers(waited_by.get(c.owner_id, [])), **_state(found["capabilities"][c.id]), **_used(by_cap.get(c.id))}
                  for c in registry.capabilities.values()]
     tools = [{"name": t, "agents": sorted(a["name"] for a in agents if t in a["tools"]), "used_by": sorted(c["name"] for c in abilities if t in c["tools"])}
              for t in sorted({t for a in agents for t in a["tools"]})]
     return {"brand_id": brand, "version": registry.sha256, "workflows": workflows, "agents": agents, "abilities": abilities, "tools": tools,
+            "formats": [{"key": k, "platform": p, "name": n} for k, (p, n) in content_parts.FORMATS.items()],
             "refused_tools": refused}

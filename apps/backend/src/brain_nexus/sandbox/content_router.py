@@ -44,6 +44,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
 from brain_nexus.core.content_items import STATUSES, ContentCenter
 from brain_nexus.core.content_requests import ContentRequests
+from brain_nexus.core.resellers import own_look
 from brain_nexus.media.client_spending import ClientSpending
 from brain_nexus.media.media_status import NAME_PREFIX, MediaStatus, file_name
 from brain_nexus.media.media_status import Origin as MediaOrigin
@@ -114,6 +115,8 @@ class ContentItemSummary(_Out):
     status_label: str
     status_reason: str
     required_action: str | None
+    reason_text: str | None = None  # the reason in words, without a code: what the pages show
+    next_step: str | None = None
     stalled: bool
     version: int
     versions_count: int
@@ -217,6 +220,7 @@ class ContentVersion(_Out):
     status: ContentStatus
     status_label: str
     status_reason: str
+    reason_text: str | None = None
     created_at: str | None
     production_run_id: str | None
     automation_run_id: str | None
@@ -689,6 +693,8 @@ class ContentItemDetail(ContentItemSummary):
     selected_status_label: str
     selected_status_reason: str
     selected_required_action: str | None
+    selected_reason_text: str | None = None
+    selected_next_step: str | None = None
     versions: list[ContentVersion]
     timeline: list[ContentPhase]
     assets: list[ContentAsset]
@@ -798,6 +804,18 @@ class ContentOverview(_Out):
     generated_at: str
 
 
+class PortalLogo(_Out):
+    version: int = Field(description="asks for the file again when the look changed (/portal/look/preview)")
+    on_dark: bool = Field(description="false: it stands on a light plate")
+
+
+class PortalLook(_Out):
+    name: str
+    button_colour: str | None
+    accent_colour: str | None
+    logo: PortalLogo | None
+
+
 class PortalMe(_Out):
     portal: Literal["super_admin", "client"]
     platform_role: Literal["platform_admin", "platform_operator", "platform_reviewer", "platform_member"] | None
@@ -811,6 +829,7 @@ class PortalMe(_Out):
     operator_tenant_id: str
     permissions: list[str]
     notes: list[str]
+    look: PortalLook | None = Field(default=None, description="how the application looks for the people of this client; null: as always")
 
 
 # ---- request models ------------------------------------------------------------------------------------------------
@@ -1229,7 +1248,8 @@ def build_content_router(svc: Any) -> APIRouter:
 
     @r.get("/portal/me", response_model=PortalMe)
     def portal_me(authorization: str | None = Header(default=None)):
-        return portal_view(reader(authorization))
+        p = reader(authorization)
+        return {**portal_view(p), "look": own_look(svc.db, p.scope.tenant_id)}
 
     # ---- actions -----------------------------------------------------------------------------------------------
     def _current(p: Principal, content_id: str, tenant_id: str | None, expected: int):
