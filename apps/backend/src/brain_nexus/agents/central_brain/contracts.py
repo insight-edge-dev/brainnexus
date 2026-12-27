@@ -770,6 +770,7 @@ class HistoricalRecordIn(BrainModel):
     evidence_ref: Annotated[str, Field(min_length=3, max_length=200)]
     synthetic: bool = False
     missing_reason: Annotated[str, Field(min_length=3, max_length=200)] | None = None
+    region: Annotated[str, Field(min_length=2, max_length=60, pattern=r"^[^\x00-\x1f<>{}]+$")] | None = None  # Mission 45: where it was measured
 
     @model_validator(mode="after")
     def _honest(self) -> "HistoricalRecordIn":

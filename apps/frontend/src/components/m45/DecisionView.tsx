@@ -6,12 +6,13 @@
  * decision is sent with the version and the fingerprint this page shows; when either changed, the server refuses it.
  */
 import Link from "next/link";
-import { useCallback, useId, useState } from "react";
-import type { DecisionCard } from "../../contracts/generated";
+import { useCallback, useEffect, useId, useState } from "react";
+import type { DecisionCard, PassportView } from "../../contracts/generated";
 import { contentApi, contentHref } from "../../lib/content-client";
 import { shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { intentKey } from "../../lib/multiclient-client";
+import { openChecks, passportApi } from "../../lib/passport-client";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { decisionHref, localText, placeQuery, workApi } from "../../lib/work-client";
@@ -22,11 +23,15 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { Notice, PageHeader } from "../ui/primitives";
 import { AssignPerson } from "./AssignPerson";
+import { ApprovalChecks } from "./PassportPanel";
+import { PieceControl } from "./PieceControl";
 
 const POINT = { ok: ["badge-ok", "In order"], warn: ["badge-warn", "Look at it"], bad: ["badge-bad", "Wrong"], unknown: ["badge-warn", "Not known"] } as const;
 const STATE = { open: ["badge-info", "Waits for a decision"], approved: ["badge-ok", "Approved"], rejected: ["badge-bad", "Rejected"], withdrawn: ["badge-neutral", "Withdrawn"], expired: ["badge-bad", "Time is over"], superseded: ["badge-neutral", "Replaced by a newer version"] } as const;
 const RISK = { low: ["badge-ok", "Low"], medium: ["badge-warn", "Medium"], high: ["badge-bad", "High"] } as const;
 type Option = DecisionCard["options"][number];
+/** What an approval for publication is about: exactly the passport the person saw and the open points they confirmed. */
+type About = { passport_sha256?: string | null; confirmed_checks?: string[] };
 
 export function DecisionView({ mode, approvalId, tenant }: { mode: ApiMode; approvalId: string; tenant: string | null }) {
   const load = useCallback(() => workApi.decision(approvalId, tenant), [approvalId, tenant]);
@@ -45,12 +50,12 @@ export function DecisionView({ mode, approvalId, tenant }: { mode: ApiMode; appr
     );
   return (
     <SectionGate state={card.state} retry={card.retry} what="This request" testId="decision-state" rows={3}>
-      {(d) => <Card d={d} tenant={tenant} back={back} onChange={card.refresh} />}
+      {(d) => <Card d={d} mode={mode} tenant={tenant} back={back} onChange={card.refresh} />}
     </SectionGate>
   );
 }
 
-function Card({ d, tenant, back, onChange }: { d: DecisionCard; tenant: string | null; back: React.ReactNode; onChange: () => void }) {
+function Card({ d, mode, tenant, back, onChange }: { d: DecisionCard; mode: ApiMode; tenant: string | null; back: React.ReactNode; onChange: () => void }) {
   const a = useAction();
   const [ask, setAsk] = useState<Option | null>(null);
   const b = d.bound_to;
@@ -79,10 +84,11 @@ function Card({ d, tenant, back, onChange }: { d: DecisionCard; tenant: string |
         <p className="small muted" style={{ margin: 0 }}>The recommendation follows fixed rules from the evidence below. No AI decides. {d.nothing_happened}</p>
         {d.now ? <p style={{ margin: 0 }} data-testid="decision-now"><strong>The piece now: {d.now.label}.</strong> {d.now.detail}</p> : null}
         {d.content_id ? (
-          <span>
+          <span className="btn-row">
             <Link className="btn btn-primary" href={contentHref(d.content_id, tenant, b.piece_version)} data-testid="decision-open-content">
               Look at the content first
             </Link>
+            {tenant ? <Link className="btn" href={`/platform${placeQuery({ client: tenant, piece: d.content_id })}`} data-testid="decision-open-map">Where this piece stands</Link> : null}
           </span>
         ) : null}
       </section>
@@ -100,6 +106,7 @@ function Card({ d, tenant, back, onChange }: { d: DecisionCard; tenant: string |
                     <span className="list-title">{p.label}</span>
                     <span className="list-sub" style={{ whiteSpace: "normal", display: "block" }}>{p.detail}</span>
                   </span>
+                  {p.link && !d.content_id ? <Link className="btn btn-sm" href={p.link} data-testid="decision-point-open">Open it</Link> : null}
                 </li>
               ))}
             </ul>
@@ -140,6 +147,7 @@ function Card({ d, tenant, back, onChange }: { d: DecisionCard; tenant: string |
               </dl>
             </div>
           </section>
+          {d.content_id && d.state === "open" ? <PieceControl mode={mode} contentId={d.content_id} tenant={tenant} stamp={d.approval_id} onChange={onChange} /> : null}
           <section className="card" aria-labelledby="effect-h">
             <div className="card-head"><h2 id="effect-h">Effect and risk</h2></div>
             <div className="card-body stack">
@@ -193,12 +201,12 @@ function Card({ d, tenant, back, onChange }: { d: DecisionCard; tenant: string |
           </section>
         </div>
       </div>
-      {ask ? <Confirm d={d} o={ask} busy={a.busy} error={a.error} onCancel={() => setAsk(null)} onSend={(note, key) => void a.run(async () => { const msg = await send(d, ask.key, tenant, note, key); setAsk(null); onChange(); return msg; })} /> : null}
+      {ask ? <Confirm d={d} o={ask} tenant={tenant} busy={a.busy} error={a.error} onCancel={() => setAsk(null)} onSend={(note, key, about) => void a.run(async () => { const msg = await send(d, ask.key, tenant, note, key, about); setAsk(null); onChange(); return msg; })} /> : null}
     </div>
   );
 }
 
-async function send(d: DecisionCard, o: Option["key"], tenant: string | null, note: string, key: string): Promise<string> {
+async function send(d: DecisionCard, o: Option["key"], tenant: string | null, note: string, key: string, about: About): Promise<string> {
   const asset_hash = d.bound_to.asset_hash ?? "";
   const content_version = d.bound_to.version;
   if (d.content_id && d.bound_to.piece_version) {
@@ -211,24 +219,40 @@ async function send(d: DecisionCard, o: Option["key"], tenant: string | null, no
       await contentApi.reject(d.content_id, tenant, { ...body, note }, key);
       return "Rejected. Nothing of it goes out.";
     }
-    const r = await contentApi.approve(d.content_id, tenant, { ...body, note: note || null, for_publication: o === "approve_for_publication" }, key);
+    const r = await contentApi.approve(d.content_id, tenant, { ...body, note: note || null, for_publication: o === "approve_for_publication", ...about }, key);
     return r.approval_decision === "GO" ? "Approved: exactly this version. Nothing was posted by it." : "Your signature is recorded. Another independent person has to sign as well.";
   }
   const r = await sandboxApi.decideApproval(d.approval_id, { decision: o === "reject" ? "reject" : "approve", asset_hash, content_version, note: note || null }, key);
   return r.decision === "GO" ? "Approved: exactly this version." : r.decision === "PENDING" ? "Your signature is recorded. Another independent person has to sign as well." : "Rejected.";
 }
 
-function Confirm({ d, o, busy, error, onSend, onCancel }: { d: DecisionCard; o: Option; busy: boolean; error: unknown; onSend: (note: string, key: string) => void; onCancel: () => void }) {
+function Confirm({ d, o, tenant, busy, error, onSend, onCancel }: { d: DecisionCard; o: Option; tenant: string | null; busy: boolean; error: unknown; onSend: (note: string, key: string, about: About) => void; onCancel: () => void }) {
   const id = useId();
   const [note, setNote] = useState("");
   const [key] = useState(() => intentKey("decision")); // one intent: a second click of the same dialog never decides twice
   const must = o.key === "reject" || o.key === "request_revision";
   const against = o.key.startsWith("approve") && d.recommendation.option !== "approve";
-  const ok = (!must && !against) || note.trim().length >= 5;
+  const publish = o.key === "approve_for_publication" && d.content_id ? d.content_id : null;
+  const [passport, setPassport] = useState<PassportView | null>(null);
+  const [failed, setFailed] = useState<unknown>(null);
+  const [confirmed, setConfirmed] = useState<string[]>([]);
+  useEffect(() => {
+    if (!publish) return;
+    let on = true;
+    passportApi.passport(publish, tenant).then((p) => on && setPassport(p), (e: unknown) => on && setFailed(e));
+    return () => { on = false; };
+  }, [publish, tenant]);
+  const open = passport ? openChecks(passport.checks) : null;
+  const checked = !publish || (!!open && !open.stops.length && open.look.every((c) => confirmed.includes(c.key)));
+  const ok = checked && ((!must && !against) || note.trim().length >= 5);
+  const about: About = publish && passport ? { passport_sha256: passport.passport_sha256, confirmed_checks: confirmed } : {};
   return (
-    <ConfirmDialog title={`${o.label}?`} confirmLabel={o.label} confirmTone={o.key === "reject" ? "danger" : o.key === "request_revision" ? "primary" : "success"} busy={busy} confirmDisabled={!ok} testId="decision-dialog" onCancel={onCancel} onConfirm={() => ok && onSend(note.trim(), key)}>
+    <ConfirmDialog title={`${o.label}?`} confirmLabel={o.label} confirmTone={o.key === "reject" ? "danger" : o.key === "request_revision" ? "primary" : "success"} busy={busy} confirmDisabled={!ok} testId="decision-dialog" onCancel={onCancel} onConfirm={() => ok && onSend(note.trim(), key, about)}>
       <p><strong>{d.title}</strong></p>
       <p>{o.effect}</p>
+      {publish && passport ? <ApprovalChecks checks={passport.checks} confirmed={confirmed} onChange={setConfirmed} /> : null}
+      {publish && !passport && !failed ? <p className="small muted" role="status">Reading the checks of this piece…</p> : null}
+      {failed ? <ActionError error={failed} testId="decision-checks-failed" /> : null}
       {against ? <Notice tone="warn">The recommendation is not to approve this now. Write why you do it anyway.</Notice> : null}
       <div className="field">
         <label htmlFor={id}>{must ? "Why (recorded; the team reads it)" : against ? "Why anyway (recorded)" : "Note (optional, recorded)"}</label>

@@ -15,6 +15,7 @@ import { NOT_REPORTED } from "../../lib/reported";
 import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { PiecePerformance } from "../m45/PiecePerformance";
+import { WeeklyCourse } from "../m45/WeeklyCourse";
 import { EmptyState, Notice } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
 import { ActionStatus, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
@@ -106,7 +107,7 @@ function AccountAnalytics({ mode, scope, accountId, days }: { mode: ApiMode; sco
   const cmp = useSandbox(mode, loadCmp);
   const loadProp = useCallback(() => avail(youtubeApi.proposals(accountId, periods)), [accountId, periods]);
   const prop = useSandbox(mode, loadProp);
-  const loadSnap = useCallback(() => avail(youtubeApi.snapshots(accountId, 20)), [accountId]);
+  const loadSnap = useCallback(() => avail(youtubeApi.snapshots(accountId, 500)), [accountId]);
   const snaps = useSandbox(mode, loadSnap);
   const act = useAction();
   const block = roleBlock(scope.roles, ANALYST);
@@ -226,7 +227,12 @@ function AccountAnalytics({ mode, scope, accountId, days }: { mode: ApiMode; sco
         )}
       </SectionState>
       <SectionState state={snaps.state} retry={snaps.retry} what="Snapshots" contract="GET /sandbox/v1/youtube/accounts/{account_id}/analytics/snapshots" testId="yta-snapshots-state">
-        {(s) => <Snapshots items={s.items} />}
+        {(s) => (
+          <>
+            <WeeklyCourse accountId={accountId} items={s.items} block={block} onDone={refresh} />
+            <Snapshots items={s.items.slice(0, 20)} />
+          </>
+        )}
       </SectionState>
     </div>
   );

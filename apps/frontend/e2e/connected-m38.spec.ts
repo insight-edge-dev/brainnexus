@@ -209,6 +209,30 @@ test.describe("Automation Studio: runs", () => {
     expect(posts(log.calls, "automations/runs/fx-run-failed/retry")).toHaveLength(2);
   });
 
+  test("run detail: a person carries one run on by hand, with a reason, and the page says who has it", async ({ page }) => {
+    let mine = false;
+    const own = { own_hands: { by: "fx-editor", reason: "the ending needs me", from: "awaiting_approval", at: "2026-12-21T10:09:00.000Z" } };
+    const log = await installM37(page, m38Gets(CTX_EDITOR), (c) => {
+      if (c.method === "GET" && c.path === "automations/runs/fx-run-wait")
+        return { body: mine ? runDetail("fx-run-wait", "held", [stage("qa", "succeeded")], { error_code: "TAKEOVER_FENCED", detail: own }) : runDetail("fx-run-wait", "awaiting_approval", [stage("qa", "succeeded")]) };
+      if (c.path === "automations/runs/fx-run-wait/take-over") {
+        mine = true;
+        return { body: { run_id: "fx-run-wait", status: "held", approval_withdrawn: true, message: "The run stopped here; the piece is yours." } };
+      }
+      return undefined;
+    });
+    await page.goto("/automations/fx-auto-1/runs/fx-run-wait");
+    await page.getByTestId("run-take-over").click();
+    await expect(page.getByTestId("run-take-over-dialog-submit")).toBeDisabled();
+    await page.getByTestId("run-take-over-dialog-reason").fill("the ending needs me");
+    await page.getByTestId("run-take-over-dialog-submit").click();
+    await expect(page.getByTestId("run-own-hands")).toContainText("fx-editor carries this run on by hand");
+    await expect(page.getByTestId("run-detail-failure")).toHaveCount(0); // it is no failure
+    await expect(page.getByTestId("run-take-over")).toHaveCount(0);
+    await expect(page.getByTestId("run-detail-retry")).toBeEnabled(); // handing back
+    expect(posts(log.calls, "automations/runs/fx-run-wait/take-over")[0].body).toEqual({ reason: "the ending needs me" });
+  });
+
   test("run detail: cancel needs a reason; viewer controls disabled with the role reason", async ({ page }) => {
     const gets = { ...m38Gets(CTX_EDITOR), "automations/runs/fx-run-held": runDetail("fx-run-held", "held", [stage("qa", "succeeded")]) };
     const log = await installM37(page, gets, (c) => (c.path === "automations/runs/fx-run-held/cancel" ? { body: runRow("fx-run-held", "cancelled") } : undefined));

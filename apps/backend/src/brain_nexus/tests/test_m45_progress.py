@@ -51,7 +51,7 @@ def test_every_stand_has_its_own_words(j, kind, r, key):
 
 def test_only_what_is_out_is_called_published():
     said = {k: label for k, (label, _) in PG.WORDS.items() if label.lower().startswith("published")}
-    assert set(said) == {"PUBLISHED", "PUBLISHED_BY_HAND"}
+    assert set(said) == {"PUBLISHED", "PUBLISHED_BY_HAND", "CORRECTING", "CORRECTED"}  # these two may still be visible
     assert len({label for label, _ in PG.WORDS.values()}) == len(PG.WORDS)  # no two stands read the same
     assert set(PG.FIRST) == set(PG.WORDS)
 

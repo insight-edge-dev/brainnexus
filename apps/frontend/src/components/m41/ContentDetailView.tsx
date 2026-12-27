@@ -16,7 +16,7 @@ import { usdText } from "../../lib/executions-client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { ContentAsset, ContentItemDetail, ContentPhase, ContentPhaseOutput } from "../../contracts/generated";
+import type { ContentAsset, ContentItemDetail, ContentPhase, ContentPhaseOutput, PassportView } from "../../contracts/generated";
 import { LifecycleBadge } from "../m44/LifecycleBadge";
 import {
   CONTENT_ERROR_TEXT,
@@ -46,6 +46,13 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { ScopeRequired } from "../ScopeRequired";
 import { MediaBadge } from "../m44/MediaBadge";
+import { CorrectionPanel } from "../m45/Corrections";
+import { DerivedPanel } from "../m45/DerivedPanel";
+import { FeedbackPanel } from "../m45/FeedbackPanel";
+import { NativePanel } from "../m45/NativePanel";
+import { ApprovalChecks, PassportPanel } from "../m45/PassportPanel";
+import { RelatedPanel } from "../m45/RelatedPanel";
+import { openChecks, passportApi } from "../../lib/passport-client";
 import { metricText } from "../m39/YouTubeAnalyticsPanel";
 import { PlanWhatsApp } from "../m44/PlanWhatsApp";
 import { YT_METRIC_LABEL, figureAge } from "../../lib/publishing-client";
@@ -68,13 +75,19 @@ import { Kv, SectionGate } from "./common";
 
 registerErrorText(CONTENT_ERROR_TEXT);
 
-type Tab = "preview" | "script" | "sources" | "timeline" | "quality" | "versions" | "history";
+type Tab = "preview" | "script" | "sources" | "timeline" | "quality" | "passport" | "platforms" | "languages" | "related" | "corrections" | "feedback" | "versions" | "history";
 const TABS: { key: Tab; label: string }[] = [
   { key: "preview", label: "Preview" },
   { key: "script", label: "Script & captions" },
   { key: "sources", label: "Sources" },
   { key: "timeline", label: "Timeline" },
   { key: "quality", label: "Quality" },
+  { key: "passport", label: "Passport" },
+  { key: "platforms", label: "Platform versions" },
+  { key: "languages", label: "Languages & Shorts" },
+  { key: "related", label: "Related" },
+  { key: "corrections", label: "Corrections" },
+  { key: "feedback", label: "Feedback" },
   { key: "versions", label: "Versions" },
   { key: "history", label: "Revisions" },
 ];
@@ -83,7 +96,7 @@ const OUTPUT_TAB: Partial<Record<ContentPhaseOutput["kind"], Tab>> = { media: "p
 const OUTPUT_CARD: Partial<Record<ContentPhaseOutput["kind"], string>> = { approval: "content-approval-h", schedule: "content-schedule-h", publication: "content-schedule-h", performance: "content-schedule-h" };
 type Dialog = "approve" | "reject" | "revision" | "regenerate" | "resume" | "retry";
 
-export function ContentDetailView({ mode, contentId, tenant, version }: { mode: ApiMode; contentId: string; tenant: string | null; version: number | null }) {
+export function ContentDetailView({ mode, contentId, tenant, version, startTab }: { mode: ApiMode; contentId: string; tenant: string | null; version: number | null; startTab: string | null }) {
   if (mode !== "connected-sandbox") {
     return (
       <>
@@ -92,12 +105,12 @@ export function ContentDetailView({ mode, contentId, tenant, version }: { mode: 
       </>
     );
   }
-  return <Detail mode={mode} contentId={contentId} tenant={tenant} initialVersion={version} />;
+  return <Detail mode={mode} contentId={contentId} tenant={tenant} initialVersion={version} startTab={startTab} />;
 }
 
-function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; contentId: string; tenant: string | null; initialVersion: number | null }) {
+function Detail({ mode, contentId, tenant, initialVersion, startTab }: { mode: ApiMode; contentId: string; tenant: string | null; initialVersion: number | null; startTab: string | null }) {
   const [version, setVersion] = useState<number | null>(initialVersion);
-  const [tab, setTab] = useState<Tab>("preview");
+  const [tab, setTab] = useState<Tab>(TABS.find((t) => t.key === startTab)?.key ?? "preview");
   const [focus, setFocus] = useState<string | null>(null);
   const load = useCallback(() => contentApi.get(contentId, tenant, version), [contentId, tenant, version]);
   const detail = useSandbox<ContentItemDetail>(mode, load);
@@ -185,6 +198,12 @@ function Detail({ mode, contentId, tenant, initialVersion }: { mode: ApiMode; co
                 {tab === "sources" ? <PieceSources d={d} /> : null}
                 {tab === "timeline" ? <TimelinePanel d={d} /> : null}
                 {tab === "quality" ? <QualityPanel d={d} /> : null}
+                {tab === "passport" ? <PassportPanel mode={mode} contentId={d.content_id} tenant={tenant} stamp={`${d.versions_count}:${d.status}`} /> : null}
+                {tab === "platforms" ? <NativePanel mode={mode} contentId={d.content_id} brandId={d.brand_id} tenant={tenant} /> : null}
+                {tab === "languages" ? <DerivedPanel mode={mode} contentId={d.content_id} tenant={tenant} /> : null}
+                {tab === "related" ? <RelatedPanel mode={mode} contentId={d.content_id} tenant={tenant} /> : null}
+                {tab === "corrections" ? <CorrectionPanel mode={mode} contentId={d.content_id} tenant={tenant} onChange={detail.refresh} /> : null}
+                {tab === "feedback" ? <FeedbackPanel mode={mode} contentId={d.content_id} tenant={tenant} /> : null}
                 {tab === "versions" ? <VersionsPanel mode={mode} d={d} tenant={tenant} onVersion={choose} /> : null}
                 {tab === "history" ? <HistoryPanel d={d} /> : null}
               </div>
@@ -1211,6 +1230,17 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
   const [key, setKey] = useState("");
   const [note, setNote] = useState("");
   const [forPublication, setForPublication] = useState(false);
+  const [confirmed, setConfirmed] = useState<string[]>([]);
+  // Mission 45: an approval for publication is about exactly the passport that is shown here.
+  const [passport, setPassport] = useState<PassportView | null>(null);
+  const choosePublication = () => {
+    setForPublication(true);
+    setConfirmed([]);
+    setPassport(null);
+    void a.run(async () => setPassport(await passportApi.passport(d.content_id, tenant)));
+  };
+  const checks = passport ? openChecks(passport.checks) : null;
+  const blocked = forPublication && (!checks || checks.stops.length > 0 || checks.look.some((c) => !confirmed.includes(c.key)));
   const noteId = useId();
   const acts = d.actions;
   const media = statusOf(d);
@@ -1287,11 +1317,13 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
           confirmLabel="Approve"
           confirmTone="success"
           busy={a.busy}
+          confirmDisabled={blocked}
           onCancel={close}
           testId="content-approve-dialog"
           onConfirm={() =>
             void a.run(async () => {
-              const r = await contentApi.approve(d.content_id, tenant, { ...decision, note: note.trim() || null, for_publication: forPublication }, key);
+              const about = forPublication && passport ? { passport_sha256: passport.passport_sha256, confirmed_checks: confirmed } : {};
+              const r = await contentApi.approve(d.content_id, tenant, { ...decision, note: note.trim() || null, for_publication: forPublication, ...about }, key);
               return finish(`${forPublication ? "Approved for publication" : "Approved in the rehearsal"} (${r.approval_decision ?? r.outcome}). ${r.item.required_action ?? ""}`.trim());
             })
           }
@@ -1306,7 +1338,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
               <input type="radio" name="approve-kind" checked={!forPublication} onChange={() => setForPublication(false)} data-testid="content-approve-rehearsal" /> Approve in the rehearsal: the workflow goes on, nothing may be published
             </label>
             <label className="row small" style={{ gap: "0.4rem" }}>
-              <input type="radio" name="approve-kind" checked={forPublication} disabled={!!media.code || !d.media_status} onChange={() => setForPublication(true)} data-testid="content-approve-publication" /> Approve for publication: exactly these words and files
+              <input type="radio" name="approve-kind" checked={forPublication} disabled={!!media.code || !d.media_status} onChange={choosePublication} data-testid="content-approve-publication" /> Approve for publication: exactly these words and files
             </label>
             {media.code || !d.media_status ? (
               <span className="small muted" data-testid="content-approve-publication-why">
@@ -1314,6 +1346,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
               </span>
             ) : null}
           </fieldset>
+          {forPublication && passport ? <ApprovalChecks checks={passport.checks} confirmed={confirmed} onChange={setConfirmed} /> : null}
           <div className="field">
             <label htmlFor={noteId}>Note (optional, recorded with the decision)</label>
             <textarea id={noteId} className="textarea" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="content-approve-note" />

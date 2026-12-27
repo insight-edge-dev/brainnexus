@@ -25,8 +25,8 @@ import { WorkTimeline, entryText } from "./WorkTimeline";
 const STATE = { open: ["badge-bad", "Open"], repaired: ["badge-warn", "Repaired, not checked"], closed: ["badge-ok", "Checked and closed"] } as const;
 const CAUSE: Record<IncidentRepairIn["cause"], string> = { provider: "A provider", connection: "A connection or a right", content: "The content", software: "Our software", server: "The server", person: "A mistake of a person", other: "Something else" };
 const PLATFORMS = ["youtube", "whatsapp", "facebook", "instagram", "linkedin", "x", "telegram"];
-const scopeText = (i: Pick<GuardianIncident, "scope_level" | "scope_key">): string =>
-  i.scope_level === "global" ? "All clients" : `${{ tenant: "Client", brand: "Brand", platform: "Platform", provider: "Provider" }[i.scope_level] ?? i.scope_level} ${i.scope_key}`;
+const scopeText = (i: Pick<GuardianIncident, "scope_level" | "scope_key" | "scope_name">): string =>
+  i.scope_level === "global" ? "All clients" : `${{ tenant: "Client", brand: "Brand", platform: "Platform", provider: "Provider" }[i.scope_level] ?? i.scope_level} ${i.scope_name ?? i.scope_key}`;
 export const incidentHref = (i: Pick<GuardianIncident, "incident_id" | "tenant_id">): string => `/platform/guardian/incidents/${encodeURIComponent(i.incident_id)}?client=${encodeURIComponent(i.tenant_id)}`;
 
 export function IncidentsView({ mode, alert, client }: { mode: ApiMode; alert: string | null; client: string | null }) {
@@ -222,7 +222,7 @@ function Detail({ i, old, onChange }: { i: GuardianIncidentDetail; old: boolean;
             {i.work_stopped ? (
               <>
                 <p style={{ margin: 0 }}>The work is still stopped{i.state === "closed" ? ", although the incident is closed. Closing starts nothing" : ""}.</p>
-                <button type="button" className="btn btn-sm" onClick={() => start("release")} disabled={a.busy} data-testid="incident-release">Let the work go on…</button>
+                <button type="button" className="btn btn-sm" style={{ justifySelf: "start" }} onClick={() => start("release")} disabled={a.busy} data-testid="incident-release">Let the work go on…</button>
               </>
             ) : (
               <p className="small muted" style={{ margin: 0 }}>{i.events.some((e) => e.event === "work_stopped") ? "The work that was stopped may go on." : "This incident has not stopped any work."}</p>

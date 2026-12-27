@@ -29,6 +29,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import create_engine, text
 
+from brain_nexus.core.property_gate import ALL_ON
 from brain_nexus.scenarios.api import Api, ApiError, Identity
 from brain_nexus.scenarios.records import ScenarioReport, StageRecord, StageStatus
 from brain_nexus.scenarios.runner import SCENARIOS, STAGES, ScenarioRunner
@@ -152,9 +153,10 @@ def seed_demo(settings: Any, db: Any, cfg: DemoBrand, *, allow_persistent_sandbo
             c.execute(text("INSERT INTO brands (brand_id, tenant_id, name) VALUES (:b, :t, :n)"
                            " ON CONFLICT (brand_id) DO NOTHING"),
                       {"b": cfg.brand_id, "t": cfg.tenant_id, "n": cfg.brand_name})
-            c.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class)"
-                           " VALUES (:p, :t, :b, :s, 'STANDARD') ON CONFLICT (property_id) DO NOTHING"),
-                      {"p": cfg.property_id, "t": cfg.tenant_id, "b": cfg.brand_id, "s": cfg.property_slug})
+            c.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class, status, switches)"
+                           " VALUES (:p, :t, :b, :s, 'STANDARD', 'active', CAST(:on AS jsonb)) ON CONFLICT (property_id) DO NOTHING"),
+                      {"p": cfg.property_id, "t": cfg.tenant_id, "b": cfg.brand_id, "s": cfg.property_slug,
+                       "on": ALL_ON})
             owner = c.execute(text("SELECT tenant_id FROM brands WHERE brand_id=:b"), {"b": cfg.brand_id}).scalar_one()
         if owner != cfg.tenant_id:
             raise ValueError(f"brand {cfg.brand_id} already exists in another tenant: refused")

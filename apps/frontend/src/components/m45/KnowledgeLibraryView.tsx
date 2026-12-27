@@ -264,6 +264,7 @@ function EntryDrawer({ mode, place, id, brandName, onClose, onChanged }: { mode:
                 {humanize(d.state)} by {d.ended_by}, {formatUtc(d.ended_at)}: {d.end_reason}
               </p>
             ) : null}
+            <AboutPersons d={d} />
             <Review d={d} busy={a.busy} onDecide={(v, decision, note) => act(() => api.review(d.entry_id, v, { decision, note: note || null }, ldKey("review")), decision === "approve" ? "Approved and stored." : "Refused. The text is no longer used.")} />
             {d.may.edit ? (
               <div className="btn-row" data-testid="entry-actions">
@@ -388,6 +389,22 @@ function EntryDrawer({ mode, place, id, brandName, onClose, onChanged }: { mode:
   );
 }
 
+const ABOUT: [string, string, string][] = [["emails", "e-mail address", "e-mail addresses"], ["phones", "phone number", "phone numbers"], ["id_numbers", "identity number", "identity numbers"], ["card_numbers", "card number", "card numbers"]];
+
+/** Details of persons in the text: how many, never which. */
+function AboutPersons({ d }: { d: LibraryEntryDetail }) {
+  const p = d.history.find((x) => x.version === d.shown_version)?.measured?.personal as Record<string, number> | undefined;
+  const found = ABOUT.filter(([k]) => p?.[k]).map(([k, one, many]) => `${p![k]} ${p![k] === 1 ? one : many}`);
+  if (!found.length) return null;
+  return (
+    <div data-testid="entry-personal">
+      <Notice>
+        This text names {found.join(", ")}. {d.level === "shared" ? "It can reach the agents of every client in the subject. " : ""}If they belong to private persons, hand the text over again without them.
+      </Notice>
+    </div>
+  );
+}
+
 function Review({ d, busy, onDecide }: { d: LibraryEntryDetail; busy: boolean; onDecide: (version: number, decision: "approve" | "reject", note: string) => void }) {
   const id = useId();
   const [note, setNote] = useState("");
@@ -395,7 +412,8 @@ function Review({ d, busy, onDecide }: { d: LibraryEntryDetail; busy: boolean; o
   if (!v || (v.status !== "review" && v.status !== "current")) return null;
   const held = v.status === "review";
   const orders = held && d.sections.some((s) => s.status === "quarantined"); // it waits because of its text, not because of what it is for
-  const why = orders ? "This text reads like an instruction to an AI." : "Agents follow this at their work, so another person approves it before it is used.";
+  const number = orders && d.sections.some((s) => (s.quarantine_reason ?? "").startsWith("holds the number"));
+  const why = number ? "This text holds the number of an identity document or a payment card." : orders ? "This text reads like an instruction to an AI." : "Agents follow this at their work, so another person approves it before it is used.";
   if (v.review_state === "approved")
     return (
       <p className="small" data-testid="entry-approved">
@@ -415,7 +433,7 @@ function Review({ d, busy, onDecide }: { d: LibraryEntryDetail; busy: boolean; o
       <div className="stack" style={{ flex: 1 }}>
         <span>
           <strong>{orders ? why : "Is this text right?"}</strong>{" "}
-          {!orders && held ? `${why} An earlier approved version stays in use until then.` : orders ? "Read it below. If you approve it, it is used as information; what it orders is never carried out." : "Approved text may support a statement. Until then it is context only."}
+          {!orders && held ? `${why} An earlier approved version stays in use until then.` : number ? "Better refuse it and hand the text over without the number. If you approve it, everybody who may read this knowledge sees the number." : orders ? "Read it below. If you approve it, it is used as information; what it orders is never carried out." : "Approved text may support a statement. Until then it is context only."}
         </span>
         <div className="field">
           <label htmlFor={id}>{orders ? "Why may it be used? (needed to approve)" : "Remark (optional)"}</label>

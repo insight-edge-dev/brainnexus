@@ -17,6 +17,7 @@ registerErrorText({
   DEPENDENCY_RAN_OUT: "Something this work depends on ran out and its renewal is not recorded.",
   DESTINATION_UNHEALTHY: "A link in this post does not work.",
   RIGHTS_ENDED: "The right to a file in this post is still over. Record its renewal in the media library first.",
+  RIGHTS_UNREADABLE: "The record of where a file in this post comes from cannot be read. Add the file again.",
   SECOND_PERSON_REQUIRED: "Another person has to confirm this, not the one who reported it.",
   DESTINATION_NOT_CHECKED: "A link in this post was not checked in the last 24 hours.",
 });

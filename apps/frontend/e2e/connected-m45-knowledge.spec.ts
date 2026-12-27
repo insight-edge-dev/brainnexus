@@ -70,6 +70,21 @@ test("a picture waits for a sentence about it; a text and an address have their 
   await expect.poll(() => posts(log.calls, LIB).at(-1)?.body).toMatchObject({ url: "https://example.org/hours" });
 });
 
+test("what is said about competitors is kept apart from facts; one brand's notes have their own page", async ({ page }) => {
+  const { log } = await open(page, "/intelligence/feed");
+  await page.getByTestId("feed-way-text").click();
+  await page.getByTestId("feed-title").fill("Others");
+  await page.getByTestId("feed-text").fill("Other bakers show one short film a day.");
+  await page.getByTestId("feed-purpose").selectOption("competitors");
+  await expect(page.getByTestId("feed-form")).toContainText("Used after another person approved it");
+  await page.getByTestId("feed-send").click();
+  await expect(page.getByTestId("feed-action-done")).toContainText("is stored and being read");
+  expect(posts(log.calls, LIB)[0].body).toMatchObject({ purpose: "competitors", brand_id: null });
+  await page.getByTestId("details-brand").selectOption("fx-brand-a");
+  await expect(page.getByTestId("feed-purpose")).toBeDisabled();
+  await expect(page.getByTestId("feed-purpose")).toHaveValue("facts");
+});
+
 test("library: search, open, new version, back to the earlier one, archive, use again, delete with its consequence", async ({ page }) => {
   const { log } = await open(page, "/intelligence/library", "editor", (b) => {
     b.add("Price list", "Rye bread costs four.", "fx-other");
@@ -144,8 +159,9 @@ test("knowledge of the whole client: the page says which brand does not use it, 
 });
 
 test("library: details are changed and stay changed", async ({ page }) => {
-  const { log } = await open(page, "/intelligence/library", "editor", (b) => (b.add("Holidays", "Closed on Mondays."), b.finish()));
+  const { log } = await open(page, "/intelligence/library", "editor", (b) => (b.add("Holidays", "Closed on Mondays. Ask shop@bread.example."), b.finish()));
   await page.getByTestId("library-table-open").click();
+  await expect(page.getByTestId("entry-personal")).toContainText("This text names 1 e-mail address.");
   await page.getByTestId("entry-part-details").click();
   await page.getByTestId("entry-edit").click();
   await page.getByTestId("entry-edit-title").fill("Holidays 2027");

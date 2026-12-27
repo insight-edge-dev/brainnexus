@@ -17,6 +17,7 @@ import type { TeamMember } from "../../lib/multiclient-client";
 import { formatUtc, humanize } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
+import { roleText, rolesText } from "../../lib/role-names";
 import { useSandbox } from "../../lib/use-sandbox";
 import { EmptyState, Notice, StatusBadge } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
@@ -119,7 +120,7 @@ export function InvitationsPanel({ mode, scope }: { mode: ApiMode; scope: Worksp
                           </div>
                         </td>
                         <td className="small">
-                          {i.roles.map(humanize).join(", ")}
+                          {rolesText(i.roles)}
                           <div className="cell-sub">
                             {i.brand_id ?? "All brands"}
                             {i.account_ids?.length ? ` · accounts ${i.account_ids.join(", ")}` : ""}
@@ -241,6 +242,9 @@ function TokenOnce({ client, inv, onDismiss }: { client: string; inv: Invitation
   );
 }
 
+/** The person starts without any brand; an administrator then chooses them under Access. */
+const CHOOSE = "*choose";
+
 function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: BrandOut[]; busy: boolean; disabledReason: string | null; onSubmit: (b: InvitationIn) => void }) {
   const id = useId();
   const [actor, setActor] = useState("");
@@ -265,7 +269,8 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
           actor_id: actor.trim(),
           display_name: name.trim(),
           roles,
-          brand_id: brand || null,
+          brand_id: brand === CHOOSE ? null : brand || null,
+          ...(brand === CHOOSE ? { choose_access: true } : {}),
           ...(acc ? { account_ids: acc } : {}),
           ...(email.trim() ? { email: email.trim() } : {}),
           ...(subject.trim() ? { subject: subject.trim() } : {}),
@@ -296,6 +301,7 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
           <label htmlFor={`${id}-b`}>Brand scope</label>
           <select id={`${id}-b`} className="select" data-testid="inv-brand" value={brand} onChange={(e) => setBrand(e.target.value)}>
             <option value="">Every brand of the organization</option>
+            <option value={CHOOSE}>None yet: I choose the brands afterwards</option>
             {brands.map((b) => (
               <option key={b.brand_id} value={b.brand_id}>
                 {b.name} ({b.brand_id})
@@ -318,7 +324,7 @@ function InvitationForm({ brands, busy, disabledReason, onSubmit }: { brands: Br
         <div className="chip-row">
           {INVITE_ROLES.map((r) => (
             <label key={r} className="check-row">
-              <input type="checkbox" data-testid={`inv-role-${r}`} checked={roles.includes(r)} onChange={(e) => setRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r))} /> {humanize(r)}
+              <input type="checkbox" data-testid={`inv-role-${r}`} checked={roles.includes(r)} onChange={(e) => setRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r))} /> {roleText(r)}
             </label>
           ))}
         </div>
