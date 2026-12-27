@@ -179,8 +179,10 @@ def test_what_a_real_run_refuses_a_test_refuses_too(api, db, monkeypatch):
 def test_the_migration_goes_down_and_up_with_a_test_next_to_a_planned_entry(api, db, settings, admin_engine):
     """A test uses the slot and topic of a planned entry; without ``test_run`` both would collide."""
     from brain_nexus.infra import bootstrap
+    from brain_nexus.tests.m44_support import drop_m44_rows
     from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
+    drop_m44_rows(admin_engine)  # what other files of the same run left would rightly stop the way back
     cols = ("tenant_id, brand_id, property_id, channel_id, platform, planned_date, slot_local, timezone, topic, topic_key,"
             " angle, category, format, priority, financial, trend_origin, source, created_by")
     with admin_engine.begin() as c:

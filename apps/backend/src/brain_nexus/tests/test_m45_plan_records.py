@@ -222,6 +222,7 @@ def test_the_database_keeps_the_history_and_the_walls_and_0101_goes_back_only_wi
                               " VALUES (:t, :b, :b, 'x', 'x', 'y', 'y', 'why', 'because', 'me') RETURNING question_id"), {"t": A, "b": ONE}).scalar_one()
         conn.execute(text("INSERT INTO priority_question_ends (question_id, tenant_id, brand_id, outcome, reason, decided_by) VALUES (:q, :t, :b, 'first', 'mine', 'me')"),
                      {"q": q, "t": A, "b": ONE})
+    drop_m44_rows(admin_engine, keep=("plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts"))
     with pytest.raises(DBAPIError, match="PLAN_RECORDS_PRESENT"):
         _alembic("downgrade", "0101_plan_records-1")
     drop_m44_rows(admin_engine)
