@@ -35,6 +35,9 @@ function StateWord({ state, old = false }: { state: WorkState; old?: boolean }) 
   );
 }
 
+/** A step in plain words; a word that is not known here is shown as it is stored. */
+const STEP_WORD: Record<string, string> = { PASS: "Done", HELD: "On hold", BLOCKED: "Stopped", FAILED: "Failed", RUNNING: "At work", PENDING: "Not begun", NOT_APPLICABLE: "Not needed" };
+
 const countText = (c: MapNode["counts"]): string => COUNT.filter(([k]) => c[k]).map(([k, w]) => `${c[k]} ${w}`).join(" · ") || "no piece of work";
 
 export function WorkMap({ mode }: { mode: ApiMode }) {
@@ -154,7 +157,7 @@ function Orbit({ nodes, centre, state, old, current, onOpen }: { nodes: MapPlatf
               <button type="button" className={`orbit-node ${old ? "" : `tone-${n.state}`}`} aria-current={current === n.id} onClick={() => onOpen(n)} data-testid="map-platform" data-platform={n.id} data-state={n.state}>
                 <span>
                   <strong>{n.label}</strong>
-                  <small>{old ? "not current" : STATE_WORD[n.state]}{n.accounts ? ` · ${n.accounts} account(s)` : ""}</small>
+                  <small>{old ? "not current" : STATE_WORD[n.state]}{n.accounts ? ` · ${n.accounts} ${n.accounts === 1 ? "account" : "accounts"}` : ""}</small>
                 </span>
               </button>
             </li>
@@ -184,11 +187,11 @@ function Children({ d, old, go }: { d: WorkMapOut; old: boolean; go: (p: Place) 
           {d.children.map((c) => (
             <tr key={c.id} data-testid="map-child" data-id={c.id} data-state={c.state}>
               <th scope="row">
-                <button type="button" className="btn btn-ghost btn-sm" style={{ textAlign: "left", whiteSpace: "normal", justifyContent: "flex-start", minHeight: 36 }} onClick={() => go(placeAt(d.path, c))} data-testid="map-open">
+                <button type="button" className="map-name" onClick={() => go(placeAt(d.path, c))} data-testid="map-open">
                   {c.label}
                 </button>
               </th>
-              <td><StateWord state={c.state} old={old} /></td>
+              <td>{c.standing && !old ? <span className="badge badge-neutral" data-testid="map-standing">{c.standing === "suspended" ? "Suspended" : "Archived"}</span> : <StateWord state={c.state} old={old} />}</td>
               <td className="small">{c.status ? humanize(c.status) : countText(c.counts)}</td>
               <td className="small nowrap">{c.last_news ? relativeTime(c.last_news) : "none"}</td>
             </tr>
@@ -217,7 +220,7 @@ function Piece({ d, admin }: { d: WorkMapOut; admin: boolean }) {
       <ul className="list" data-testid="map-steps">
         {p.steps.map((s) => (
           <li key={s.key} className="list-row" data-testid="map-step" data-status={s.status} style={{ flexWrap: "wrap" }}>
-            <StatusBadge value={s.status} />
+            <StatusBadge value={s.status} label={STEP_WORD[s.status]} />
             <span className="grow" style={{ minWidth: 180 }}>
               <span className="list-title">{s.label}</span>
               <span className="list-sub" style={{ whiteSpace: "normal", display: "block" }}>{s.reason}</span>

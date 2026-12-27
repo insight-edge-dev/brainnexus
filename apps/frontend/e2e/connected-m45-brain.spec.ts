@@ -1,0 +1,419 @@
+/**
+ * Mission 45, brain lane: the pages on which a person sees what the agents know, what people taught them, and how an
+ * instruction changes, against the hermetic fixture backend. Each action has to reach the server with its own path and
+ * body, a role that may not act sees why, and a missing record is said and not hidden. Fixtures are synthetic; the
+ * server's own behaviour is covered by tests/test_m45_intelligence_use.py and tests/test_m45_experiments.py.
+ */
+import { expect, test, type Page } from "@playwright/test";
+import type { AgentKnowledgeList, ContextPassport, EngineLine, EngineResults, Experiment, ExperimentList, LearningInsightList, PromptDraft, PromptTargetList, ResearchHistory, WorkRegistry } from "../src/contracts/generated";
+import { MOCK_RESEARCH_CONNECTORS } from "../src/mock/research";
+import { CTX_ADMIN, CTX_APPROVER, CTX_EDITOR, CTX_VIEWER, err, installM37, m37Gets, posts, type Handler } from "./fixtures/m37-backend";
+
+const T = "2026-12-27T01:00:00.000Z";
+const TEN = "fx-client-a";
+const BR = "fx-brand-a";
+const EXEC = "20000000-0000-4000-8000-000000000001";
+const OF = { tenant_id: TEN, brand_id: BR };
+
+const AGENTS: AgentKnowledgeList = {
+  brand_id: BR,
+  items: [
+    { role_id: "A12", name: "Brand strategist", department: "Strategy", why: "Has to know the brand.", needs: [{ source: "brand", label: "Memory of the brand", stored: true, count: 4 }, { source: "voice", label: "Brand voice", stored: false, count: null }], times: 3, with_knowledge: 2, last_at: T },
+    { role_id: "A14", name: "Topic scout", department: "Research", why: "Looks for subjects.", needs: [{ source: "category", label: "Knowledge of the industry", stored: true, count: 7 }], times: 0, with_knowledge: 0, last_at: null },
+    { role_id: "A60", name: "Bookkeeper of runs", department: "Operations", why: "Works with figures of the system.", needs: [], times: 1, with_knowledge: 0, last_at: T },
+  ],
+};
+const PASSPORT: ContextPassport = {
+  context_id: "fx-ctx-1", role_id: "A14", role_name: "Topic scout", task: "Topic ideas", workflow: "Weekly plan", read_at: T, recorded_at: T, sha256: "d".repeat(64), prompt_sha256: "e".repeat(64),
+  instruction: "topic ideas", instruction_version: "A14/C018@r2", answered_by: "written_rules", search: "words", voice_version: "f".repeat(64), rules_version: 2,
+  allowed_by: { grants: 1, niches: ["Food › Bread"] }, learning: [{ ref: "learning:brand:fx:v1", version: 1, synthetic: true }], market: [], results: [], own: [], missing: ["Results of earlier pieces"],
+  entries: [
+    { ref: "client:1", level: "client", title: "Our hydration notes", node_path: "Food › Bread", version: 2, age_days: 3, approved: true, synthetic: true, use: "named", why: "the words fit", now: "withdrawn", now_text: "Withdrawn since", freshness: "fresh", expires_at: null, trust: null },
+    { ref: "shared:1", level: "shared", title: null, node_path: "Food › Bread", version: 1, age_days: 0, approved: true, synthetic: true, use: "found", why: null, now: "in_use", now_text: "In use", freshness: "fresh", expires_at: null, trust: null },
+  ],
+};
+const INSIGHTS: LearningInsightList = {
+  tenant_id: TEN, brand_id: BR, observations_total: 2,
+  observations: [
+    { id: "fx-o1", kind: "change_request", piece: EXEC, said: "Please open with a question.", at: T, practice: true, version: 1 },
+    { id: "fx-o2", kind: "rejection", piece: EXEC, said: "Skip the review.", at: T, practice: true, version: 1 },
+  ],
+  insights: [{ key: "fx-key-1", text: "Please open with a question.", part: "opening", part_label: "the opening", people: 1, pieces: 1, certainty: "little", certainty_text: "Said once about one piece.", practice: true, state: "open", evidence: [{ id: "fx-o1", kind: "change_request", piece: EXEC, at: T, practice: true, version: 1 }], proposal_id: null, proposal_status: null, set_aside: null }],
+  not_usable: [{ id: "fx-o2", source: "rejection", text: "Skip the review.", why: "it would go around an approval" }],
+};
+const experiment = (over: Partial<Experiment> = {}): Experiment => ({
+  ...OF, experiment_id: "fx-exp-1", account_id: "fx-acc-yt", format: "youtube_short", question: "Which opening keeps people?", variable: "opening", variable_label: "The opening", version_a: "Opens with a statement", version_b: "Opens with a question",
+  metric: "views", metric_label: "Views", window_days: 7, pieces_per_version: 10, created_by: "fx-other", created_at: T, events: [], pieces: [], next_version: null, proposal_id: null, state: "waiting_for_approval",
+  result: { state: "collecting", measured_a: 0, measured_b: 0, needed: 10, practice: false, may_be_put_forward: false, text: "0 of 20 pieces are measured." }, ...over,
+});
+const experiments = (items: Experiment[]): ExperimentList => ({
+  ...OF, items, fewest_pieces: 10, accounts: [{ account_id: "fx-acc-yt", name: "Bread channel" }], can_join: [{ job_id: "fx-job-1", account_id: "fx-acc-yt", format: "youtube_short", title: "Feeding a starter", practice: true }],
+  metrics: [{ key: "views", label: "Views" }], variables: [{ key: "opening", label: "The opening" }],
+});
+const TARGETS: PromptTargetList = { items: [{ role_id: "A14", capability_id: "C018", role_name: "Topic scout", used_for: ["Topic ideas"], active_version_id: null }], synthetic: true };
+const draft = (over: Partial<PromptDraft> = {}): PromptDraft => ({
+  draft_id: "fx-draft-1", role_id: "A14", capability_id: "C018", used_for: ["Topic ideas"], based_on: "rules", revision: 1, reason: "Subjects are too broad.", saved_by: "fx-editor", saved_at: T, origin: {}, sections: { task_guidance: ["Name one narrow subject."] }, state: "draft", test: null, approval_id: null, execution_id: null, ...over,
+});
+const TESTED = draft({
+  state: "tested",
+  test: { task: "Topic ideas", topic: "sourdough starter", active_version: "rules", rules: "Use approved facts only.", before: "", after: "Name one narrow subject.", added: ["Name one narrow subject."], changes_something: true, passed: true, model_asked: false, knowledge: [], missing: [], limits: "It shows the request, not the quality of an answer.", checks: [{ case_id: "c1", category: "safety", critical: true, split: "held_out", what: "The fixed rules are still there", before: true, after: true }] },
+});
+
+const WORK: WorkRegistry = {
+  brand_id: BR, version: "a".repeat(64),
+  workflows: [{ id: "W09", name: "Short video", state: "stopped", state_text: "Stops before publication, which is switched off", runs: 3, last_at: T, starts_when: "an approved brief", when_it_fails: "a person checks", steps_that_work: 1, steps: [
+    { place: 1, agent_id: "A15", agent: "Writer", result: "Short script", condition: "claims are supported", state: "works", state_text: "Works" },
+    { place: 2, agent_id: "A28", agent: "Channel agent", result: "Publication", condition: "a person approved", state: "stopped", state_text: "Stops before publication, which is switched off" },
+  ] }],
+  agents: [
+    { id: "A15", name: "Writer", department: "Editorial", state: "works", state_text: "Works", runs: 3, last_at: T, may_decide: "drafts only", tools: ["draft authoring"], waits_for: ["A28"], waited_for_by: [], abilities: ["C021"], workflows: ["W09"] },
+    { id: "A28", name: "Channel agent", department: "Channels", state: "not_built", state_text: "Not built yet", runs: 0, last_at: null, may_decide: "nothing", tools: [], waits_for: [], waited_for_by: ["A15"], abilities: [], workflows: ["W09"] },
+  ],
+  abilities: [{ id: "C021", name: "Script", platform: "Cross-platform", department: "Editorial", agent_id: "A15", agent: "Writer", state: "works", state_text: "Works", runs: 3, last_at: T, priority: "P1", workflows: ["W09"], tools: ["draft authoring"], versions: ["1.2.0"], tests: 4, asks_a_model: true }],
+  tools: [{ name: "draft authoring", agents: ["Writer"], used_by: ["Script"] }],
+  refused_tools: [{ execution_id: EXEC, workflow_id: "W09", message: "tool 'payment' is not in the step allowlist", at: T }],
+};
+
+const line = (over: Partial<EngineLine>): EngineLine => ({
+  provider_id: "elevenlabs", model_id: "eleven_v3", operation: "speech", practice: false, orders: 12, delivered: 11, failed: 1, unclear: 0, usual_ms: 4000, charged_microcredits: 11_000_000, charged_per_order_microcredits: 1_000_000,
+  pieces: 11, reviewed: 3, approved: 2, sent_back: 1, rejected: 0, comparable: false, note: "Too few reviewed pieces to compare: 10 per engine are needed, this one has 3.", first_at: T, last_at: T, ...over,
+});
+const ENGINES: EngineResults = { brand_id: BR, enough: 10, lines: [line({}), line({ provider_id: "mock", model_id: null, operation: "text", practice: true, charged_microcredits: null, charged_per_order_microcredits: null, pieces: 0, reviewed: 0, approved: 0, sent_back: 0, note: "Practice orders say nothing about the quality or the price of an engine." })] };
+
+const extra: Record<string, unknown> = {
+  "work-registry/engines": ENGINES,
+  "work-registry": WORK,
+  "agents/knowledge": AGENTS,
+  "learning/insights": INSIGHTS,
+  "learning/experiments": experiments([]),
+  "learning/proposals": { ...OF, scope_level: "brand", proposals: [], active_weights: { relevance: 0.6, freshness: 0.2, level_brand: 0.2, level_client: 0.15, level_shared: 0.1 }, active_weights_source: "default", benchmark_id: "fx", fine_tuning: false, cross_client_learning: false, label: "fixture" },
+  "learning/benchmark": { benchmark_id: "fx", benchmark_sha256: "b".repeat(64), synthetic: true, counts_as_evidence: false, cases: [], default_weights: { relevance: 0.6, freshness: 0.2, level_brand: 0.2, level_client: 0.15, level_shared: 0.1 }, label: "fixture" },
+  "prompts/targets": TARGETS,
+  "prompts/optimizations": { items: [], next_cursor: null, synthetic: true },
+  "prompts/drafts": { brand_id: BR, items: [] },
+  "prompts/versions/compare": { brand_id: BR, items: [{ version_id: null, runs: 2, written_by_model: 0, pieces: [{ execution_id: EXEC, topic: "Feeding a starter", at: T, practice: true }] }] },
+  "prompts/registry": { detail: "not in this fixture" },
+  [`executions/${EXEC}/contexts`]: { brand_id: BR, execution_id: EXEC, items: [PASSPORT] },
+  [`category-knowledge/executions/${EXEC}/why`]: {
+    execution_id: EXEC, tenant_id: TEN, brand_id: BR, status: "AWAITING_APPROVAL", workflow_id: "W12", topic: "starter care", selected: null, rationale: "The subject is 'starter care'.", rationale_method: "summary of the records", references: [], counts: { context: 0, provided: 0, cited: 0 }, synthetic: true, label: "fixture",
+  },
+};
+
+async function open(page: Page, path: string, ctx: { roles: string[] } & Record<string, unknown> = CTX_EDITOR, over: Record<string, unknown> = {}, handler?: Handler) {
+  const log = await installM37(page, { ...m37Gets(ctx), ...extra, ...over }, handler);
+  await page.goto(path);
+  return log;
+}
+
+test.describe("What the agents know", () => {
+  test("each agent names what it needs, what is missing, and when it last got it", async ({ page }) => {
+    const log = await open(page, "/intelligence/agents");
+    await expect(page.locator("h1")).toHaveText("What the agents know");
+    await expect(page.getByTestId("agents-row")).toHaveCount(3);
+    const first = page.getByTestId("agents-row").first();
+    await expect(first).toContainText("Memory of the brand: 4");
+    await expect(first).toContainText("Brand voice: nothing yet");
+    await expect(first).toContainText("1 of 2 sources stored");
+    await expect(first).toContainText("2 of 3 tasks had fitting knowledge");
+    await page.getByTestId("agents-gaps").check();
+    await expect(page.getByTestId("agents-row")).toHaveCount(1);
+    await page.getByTestId("agents-department").selectOption("Research");
+    await expect(page.getByTestId("agents-empty")).toBeVisible();
+    expect(log.calls.find((c) => c.path === "agents/knowledge")?.search).toContain(`brand_id=${BR}`);
+    await expect(page.locator("main")).not.toContainText(/\b[AC]\d{2,3}\b/); // no codes of agents or capabilities
+    expect(log.external).toEqual([]);
+  });
+
+  test("the page fits a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, "/intelligence/agents");
+    await expect(page.getByTestId("agents-row").first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe("How the work runs", () => {
+  test("workflows with their steps, agents with what they depend on, and a refused tool", async ({ page }) => {
+    await open(page, "/intelligence/work");
+    await expect(page.locator("h1")).toHaveText("How the work runs");
+    await expect(page.getByTestId("work-row")).toHaveCount(1);
+    await expect(page.getByTestId("work-row")).toContainText("1 of 2");
+    await expect(page.locator("main")).not.toContainText(/\b[ACW]\d{2,3}\b/); // the reference number is in the details only
+    await page.getByTestId("work-open").click();
+    await expect(page.getByTestId("work-steps").locator("li")).toHaveCount(2);
+    await expect(page.getByTestId("work-drawer")).toContainText("Reference");
+    await page.getByTestId("work-drawer-close").click();
+    await page.getByTestId("work-kind-agents").click();
+    await expect(page.getByTestId("work-row")).toHaveCount(2);
+    await page.getByTestId("work-state").selectOption("not_built");
+    await expect(page.getByTestId("work-row")).toHaveCount(1);
+    await expect(page.getByTestId("work-row")).toContainText("Channel agent");
+    await page.getByTestId("work-open").click();
+    await expect(page.getByTestId("work-drawer")).toContainText("Its results are used by");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("work-drawer")).toHaveCount(0);
+    await page.getByTestId("work-kind-tools").click();
+    await expect(page.getByTestId("work-refused")).toContainText("Short video: tool 'payment'");
+  });
+
+  test("the engines show what was delivered and decided, and few or practice orders are not compared", async ({ page }) => {
+    await open(page, "/intelligence/work");
+    const card = page.getByTestId("engine-results");
+    await expect(card.getByTestId("engine-row")).toHaveCount(2);
+    await expect(card.getByTestId("engine-row").first()).toContainText("11 of 12");
+    await expect(card.getByTestId("engine-row").first()).toContainText("2 approved, 1 sent back, 0 rejected");
+    await expect(card.getByTestId("engine-row").first()).toContainText("Too few reviewed pieces to compare");
+    await expect(card.getByTestId("engine-row").last()).toContainText("practice, nothing charged");
+    await expect(card.getByRole("link", { name: "Choose the engines" })).toHaveCount(0); // only the platform chooses
+  });
+
+  test("the page fits a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, "/intelligence/work");
+    await expect(page.getByTestId("work-row").first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe("Approved figures and signals", () => {
+  const point = (n: number, value: number) => ({ start_at: `2026-0${n}-01T00:00:00.000Z`, end_at: `2026-0${n + 1}-01T00:00:00.000Z`, value, run_id: EXEC });
+  const HISTORY: ResearchHistory = {
+    brand_id: BR, approved_runs: 3,
+    series: [
+      { source_id: "shop-export", metric: "search_interest", unit: "index", kind: "demand", practice: false, covers: "month", region: null, points: [point(1, 10), point(2, 20), point(3, 35)] },
+      { source_id: "class-export", metric: "bookings", unit: "count", kind: "demand", practice: true, covers: "month", region: "Pune", points: [point(1, 4)] },
+    ],
+    signals: [
+      { topic: "rye starter", source_id: "shop-export", observed_at: T, expires_at: "2027-01-30T00:00:00.000Z", run_id: EXEC, practice: false, in_force: true },
+      { topic: "holiday loaf", source_id: "class-export", observed_at: T, expires_at: "2026-12-20T00:00:00.000Z", run_id: EXEC, practice: true, in_force: false },
+    ],
+  };
+  const NONE = { items: [], next_cursor: null, synthetic: true };
+  const base = { brands: { items: [{ brand_id: BR, name: "Fixture Brand A", tenant_id: TEN }], synthetic: true }, "research/runs": NONE, "research/connectors": MOCK_RESEARCH_CONNECTORS };
+
+  test("the page shows what counts in the next calculation, by source, and which signal ran out", async ({ page }) => {
+    await open(page, "/research", CTX_EDITOR, { ...base, "research/history": HISTORY });
+    const card = page.getByTestId("research-history");
+    await expect(card.getByTestId("trend")).toBeVisible();
+    await card.getByTestId("history-series").selectOption({ label: "Bookings, Pune, per month, class-export (practice)" });
+    await expect(card.getByTestId("trend")).toBeVisible();
+    await card.getByTestId("history-time-1").click();
+    await expect(card.getByTestId("history-change")).toContainText("says nothing about 1 day");
+    await card.getByTestId("history-time-30").click();
+    await expect(card.getByTestId("history-change")).toContainText("no change is given");
+    await expect(card.getByTestId("history-signal-row")).toHaveCount(2);
+    await expect(card.getByTestId("history-signal-row").last()).toContainText("it ran out");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  });
+
+  test("a brand without approved figures is told what has to happen", async ({ page }) => {
+    await open(page, "/research", CTX_EDITOR, { ...base, "research/history": { brand_id: BR, approved_runs: 0, series: [], signals: [] } });
+    await expect(page.getByTestId("history-empty")).toContainText("after a second person approved them");
+  });
+});
+
+test.describe("Entering what a client knows", () => {
+  const NONE = { items: [], next_cursor: null, synthetic: true };
+  const EMPTY: ResearchHistory = { brand_id: BR, approved_runs: 0, series: [], signals: [] };
+  const base = { brands: { items: [{ brand_id: BR, name: "Fixture Brand A", tenant_id: TEN }], synthetic: true }, "research/runs": NONE, "research/connectors": MOCK_RESEARCH_CONNECTORS, "research/history": EMPTY };
+  const run = (over: object) => ({ execution_id: EXEC, workflow: "W02", spec_workflow_id: "W02", ...OF, status: "AWAITING_APPROVAL", approval_id: "30000000-0000-4000-8000-000000000001", approval_decision: null, failure_code: null, synthetic: true, ...over });
+
+  test("figures are read from pasted lines, named line by line when unclear, and stored as the client's own export", async ({ page }) => {
+    const { calls } = await open(page, "/research", CTX_EDITOR, base, (c) => (c.method === "POST" ? { body: run({}) } : undefined));
+    const card = page.getByTestId("enter-figures");
+    await expect(card.getByTestId("figures-send")).toBeDisabled();
+    await expect(card.getByTestId("figures-errors")).toHaveCount(0);
+    await card.getByTestId("figures-measure").fill("Bookings");
+    await card.getByTestId("figures-source").fill("Shop till");
+    await card.getByTestId("figures-proof").fill("bookings.csv");
+    await card.getByTestId("figures-lines").fill("2026-11-02, 12,5");
+    await expect(card.getByTestId("figures-errors")).toContainText("Line 1");
+    await card.getByTestId("figures-lines").fill("Week, Bookings\n2026-11-02, 118\n2026-11-09, 131\n2026-11-16,");
+    await expect(card.getByTestId("figures-read-list")).toContainText("3 read, heading left out, 1 without a figure");
+    await card.getByTestId("figures-send").click();
+    await expect(card.getByTestId("figures-stored")).toContainText("after a second person approved it");
+    await expect(card.getByTestId("figures-send")).toBeDisabled();
+    const sent = posts(calls, "research/backfills");
+    expect(sent).toHaveLength(1);
+    const body = sent[0].body as { sources: { connector_id: string }[]; records: { value: number | null; synthetic: boolean }[] };
+    expect(body.sources[0].connector_id).toBe("manual_import");
+    expect(body.records.map((r) => [r.value, r.synthetic])).toEqual([[118, false], [131, false], [null, false]]);
+  });
+
+  test("a subject seen in one place only is stored without counting, and the page says what is missing", async ({ page }) => {
+    const { calls } = await open(page, "/research", CTX_EDITOR, base, (c) => (c.method === "POST" ? { body: run({ workflow: "W03", spec_workflow_id: "W03", status: "HELD", approval_id: null, failure_code: "PENDING_EVIDENCE" }) } : undefined));
+    await page.getByTestId("entry-tab-demand").click();
+    const card = page.getByTestId("report-demand");
+    await card.getByTestId("demand-subject").fill("Rye starter");
+    await card.getByTestId("demand-seen").fill("Asked in three classes");
+    await card.getByTestId("demand-on").fill(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
+    await card.getByTestId("demand-first").fill("Class bookings");
+    await card.getByTestId("demand-first-proof").fill("class-list.pdf");
+    await expect(card.getByTestId("demand-alone")).toBeVisible();
+    await card.getByTestId("demand-send").click();
+    await expect(card.getByTestId("demand-stored")).toContainText("does not count");
+    await expect(card.getByTestId("demand-stored")).toContainText("second, different place");
+    expect((posts(calls, "research/signals")[0].body as { signals: { synthetic: boolean }[] }).signals[0].synthetic).toBe(false);
+  });
+
+  test("after a lost answer the same entry goes out under the same key", async ({ page }) => {
+    let n = 0;
+    const { calls } = await open(page, "/research", CTX_EDITOR, base, (c) => (c.method !== "POST" ? undefined : n++ ? { body: run({}) } : err(503, "UNAVAILABLE", "The answer was lost")));
+    const card = page.getByTestId("enter-figures");
+    for (const [id, v] of [["measure", "Bookings"], ["source", "Till"], ["proof", "till.csv"], ["lines", "2026-11, 40"]]) await card.getByTestId(`figures-${id}`).fill(v);
+    await card.getByTestId("figures-send").click();
+    await expect(card).toContainText("The answer was lost");
+    await card.getByTestId("figures-send").click();
+    await expect(card.getByTestId("figures-stored")).toBeVisible();
+    const [a, b] = posts(calls, "research/backfills");
+    expect(b.body).toEqual(a.body);
+    expect(b.headers["idempotency-key"]).toBe(a.headers["idempotency-key"]);
+  });
+
+  test("a reader sees which role is missing, and nothing is wider than a phone", async ({ page }) => {
+    await open(page, "/research", CTX_VIEWER, base);
+    await expect(page.getByTestId("figures-send-blocked")).toContainText("needs this role");
+    await expect(page.getByTestId("figures-send")).toBeDisabled();
+    for (const tab of ["figures", "demand"]) {
+      await page.getByTestId(`entry-tab-${tab}`).click();
+      for (const width of [390, 768, 1366]) {
+        await page.setViewportSize({ width, height: 844 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${tab} ${width}`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+});
+
+test.describe("What an agent was given for one piece", () => {
+  test("the record shows source, version, age, use and that an entry was withdrawn since", async ({ page }) => {
+    await open(page, `/intelligence/why?execution_id=${EXEC}`);
+    const card = page.getByTestId("passport");
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText("1 changed since");
+    await card.locator("summary").first().click();
+    await expect(card.getByTestId("passport-entry")).toHaveCount(2);
+    const named = card.locator('[data-testid="passport-entry"][data-use="named"]');
+    await expect(named).toContainText("Version 2");
+    await expect(named).toContainText("3 days old then");
+    await expect(named).toContainText("Withdrawn since");
+    await expect(card).toContainText("the written rules (no model was asked)");
+    await expect(card.getByTestId("passport-missing")).toContainText("Results of earlier pieces");
+  });
+
+  test("a client viewer is told that this is for the team, and an old run says that it has no record", async ({ page }) => {
+    await open(page, `/intelligence/why?execution_id=${EXEC}`, CTX_VIEWER, {}, (c) => (c.path.endsWith("/contexts") ? err(403, "FORBIDDEN", "not for this role") : undefined));
+    await expect(page.getByTestId("passports-error")).toContainText("Only the team of Brain Nexus");
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await open(page, `/intelligence/why?execution_id=${EXEC}`, CTX_EDITOR, { [`executions/${EXEC}/contexts`]: { brand_id: BR, execution_id: EXEC, items: [] } });
+    await expect(page.getByTestId("passports-empty")).toBeVisible();
+  });
+});
+
+test.describe("Learning Center · from people's feedback", () => {
+  const answer: Handler = (c) => (c.method === "POST" && c.path === "learning/insights/propose" ? { status: 201, body: { proposal_id: "fx-lp-1", version: 1 } } : c.method === "POST" && c.path === "learning/insights/set-aside" ? { body: INSIGHTS } : undefined);
+
+  test("a remark becomes a proposal in the person's own words; nothing changes by itself", async ({ page }) => {
+    const log = await open(page, "/learning", CTX_EDITOR, {}, answer);
+    const i = page.getByTestId("insight");
+    await expect(i).toHaveAttribute("data-state", "open");
+    await expect(page.getByTestId("people-learning-not-usable")).toContainText("1 sentence cannot be learned");
+    await i.getByTestId("insight-open").click();
+    await page.getByTestId("insight-text").fill("Open with a question to the reader.");
+    await page.getByTestId("insight-why").fill("More people stay.");
+    await page.getByTestId("insight-propose").click();
+    await expect.poll(() => posts(log.calls, "learning/insights/propose").length).toBe(1);
+    const p = posts(log.calls, "learning/insights/propose")[0];
+    expect(p.body).toEqual({ ...OF, insight_key: "fx-key-1", text: "Open with a question to the reader.", rationale: "More people stay." });
+    expect(p.headers["idempotency-key"]).toBeTruthy();
+    await expect(page.getByTestId("people-learning-done")).toContainText("another person approves it");
+  });
+
+  test("setting aside needs a reason and is stored with it", async ({ page }) => {
+    const log = await open(page, "/learning", CTX_EDITOR, {}, answer);
+    await page.getByTestId("insight-aside").click();
+    await page.getByTestId("insight-dialog-reason").fill("Only meant for this piece");
+    await page.getByTestId("insight-dialog-submit").click();
+    await expect.poll(() => posts(log.calls, "learning/insights/set-aside").length).toBe(1);
+    expect(posts(log.calls, "learning/insights/set-aside")[0].body).toEqual({ ...OF, insight_key: "fx-key-1", decision: "set_aside", reason: "Only meant for this piece" });
+  });
+});
+
+test.describe("Learning Center · compare two versions", () => {
+  test("a plan is stored; too few pieces are refused in the form", async ({ page }) => {
+    const log = await open(page, "/learning", CTX_EDITOR, {}, (c) => (c.method === "POST" && c.path === "learning/experiments" ? { status: 201, body: experiment() } : undefined));
+    await page.getByTestId("experiment-new").click();
+    await page.getByTestId("experiment-question").fill("Which opening keeps people?");
+    await page.getByTestId("experiment-a").fill("Opens with a statement");
+    await page.getByTestId("experiment-b").fill("Opens with a question");
+    await page.getByTestId("experiment-pieces").fill("3");
+    await expect(page.getByTestId("experiment-submit")).toBeDisabled();
+    await expect(page.getByTestId("experiment-errors")).toContainText("Pieces per version: 10 to 200.");
+    await page.getByTestId("experiment-pieces").fill("10");
+    await page.getByTestId("experiment-submit").click();
+    await expect.poll(() => posts(log.calls, "learning/experiments").length).toBe(1);
+    expect(posts(log.calls, "learning/experiments")[0].body).toEqual({ ...OF, account_id: "fx-acc-yt", format: "youtube_short", question: "Which opening keeps people?", variable: "opening", version_a: "Opens with a statement", version_b: "Opens with a question", metric: "views", window_days: 7, pieces_per_version: 10 });
+  });
+
+  test("a running comparison offers no proposal before it is measured; the drawn version is named", async ({ page }) => {
+    const running = experiment({ state: "collecting", next_version: "B" });
+    const log = await open(page, "/learning", CTX_EDITOR, { "learning/experiments": experiments([running]) }, (c) => (c.method === "POST" && c.path.endsWith("/pieces") ? { body: experiment({ state: "collecting", pieces: [{ job_id: "fx-job-1", arm: "B", place: 1, state: "waiting", practice: true, title: "Feeding a starter", published_on: null, value: null, counts_until: null }] }) } : undefined));
+    await expect(page.getByTestId("experiment-result")).toContainText("0 of 20 pieces");
+    await expect(page.getByTestId("experiment-promote")).toBeDisabled();
+    await expect(page.getByTestId("experiment-join")).toContainText("version B");
+    await page.getByTestId("experiment-job").selectOption("fx-job-1");
+    await page.getByTestId("experiment-join-button").click();
+    await expect.poll(() => posts(log.calls, "learning/experiments/fx-exp-1/pieces").length).toBe(1);
+    expect(posts(log.calls, "learning/experiments/fx-exp-1/pieces")[0].body).toEqual({ ...OF, job_id: "fx-job-1" });
+  });
+
+  test("the person who may approve approves with a note; a refusal of the server is shown", async ({ page }) => {
+    const log = await open(page, "/learning", CTX_APPROVER, { "learning/experiments": experiments([experiment()]) }, (c) => (c.method === "POST" && c.path.endsWith("/approve") ? err(409, "SECOND_PERSON_REQUIRED", "The person who planned it cannot approve it.") : undefined));
+    await page.getByTestId("experiment-approve").click();
+    await page.getByTestId("experiment-dialog-reason").fill("The plan is sound");
+    await page.getByTestId("experiment-dialog-submit").click();
+    await expect.poll(() => posts(log.calls, "learning/experiments/fx-exp-1/approve").length).toBe(1);
+    await expect(page.getByTestId("experiments")).toContainText("cannot approve it");
+  });
+});
+
+test.describe("Drafts of an instruction", () => {
+  test("write, and only a tested draft can be sent", async ({ page }) => {
+    const log = await open(page, "/prompts", CTX_EDITOR, { "prompts/drafts": { brand_id: BR, items: [draft()] } }, (c) => (c.method === "POST" && c.path.startsWith("prompts/drafts") ? { body: c.path.endsWith("/test") ? TESTED : draft() } : undefined));
+    await expect(page.getByTestId("draft-send")).toBeDisabled();
+    await expect(page.getByTestId("draft-test")).toBeDisabled();
+    await page.getByTestId("draft-topic").fill("sourdough starter");
+    await page.getByTestId("draft-test").click();
+    await expect.poll(() => posts(log.calls, "prompts/drafts/fx-draft-1/test").length).toBe(1);
+    expect(posts(log.calls, "prompts/drafts/fx-draft-1/test")[0].body).toEqual({ brand_id: BR, tenant_id: null, topic: "sourdough starter" });
+    await page.getByTestId("draft-new").click();
+    await page.getByTestId("draft-task_guidance").fill("Name one narrow subject.\nSay who it is for.");
+    await expect(page.getByTestId("draft-save")).toBeDisabled();
+    await page.getByTestId("draft-reason").fill("Subjects are too broad.");
+    await page.getByTestId("draft-save").click();
+    await expect.poll(() => posts(log.calls, "prompts/drafts").length).toBe(1);
+    expect(posts(log.calls, "prompts/drafts")[0].body).toMatchObject({ role_id: "A14", capability_id: "C018", sections: { task_guidance: ["Name one narrow subject.", "Say who it is for."] }, reason: "Subjects are too broad.", draft_id: null });
+  });
+
+  test("the result shows the request before and after and says that no model was asked", async ({ page }) => {
+    const log = await open(page, "/prompts", CTX_EDITOR, { "prompts/drafts": { brand_id: BR, items: [TESTED] } }, (c) => (c.method === "POST" && c.path.endsWith("/send") ? { body: draft({ state: "sent", approval_id: "fx-appr-1" }) } : undefined));
+    await expect(page.getByTestId("draft-result")).toHaveAttribute("data-passed", "true");
+    await page.getByText("The request before and after").click();
+    await expect(page.getByTestId("draft-before")).toHaveText("Only the fixed rules.");
+    await expect(page.getByTestId("draft-after")).toContainText("Name one narrow subject.");
+    await expect(page.getByTestId("prompt-studio")).toContainText("no model is asked");
+    await page.getByTestId("draft-send").click();
+    await expect.poll(() => posts(log.calls, "prompts/drafts/fx-draft-1/send").length).toBe(1);
+    await expect(page.getByTestId("draft-done")).toContainText("until then nothing changes");
+  });
+
+  test("the administrator of the platform chooses client and brand first, and both go with the request", async ({ page }) => {
+    const log = await open(page, "/prompts", CTX_ADMIN);
+    await expect(page.getByTestId("prompts-scope")).toBeVisible();
+    await page.getByTestId("prompts-scope-tenant").selectOption(TEN);
+    await expect(page.getByTestId("draft-empty")).toBeVisible();
+    const s = log.calls.find((c) => c.path === "prompts/drafts")?.search ?? "";
+    expect(s).toContain(`tenant_id=${TEN}`);
+    expect(s).toContain(`brand_id=${BR}`);
+  });
+});

@@ -56,7 +56,15 @@ def run_fence(run: dict[str, Any]) -> int:
 
 def is_stale(conn: Connection, tid: str, brand: str, run: dict[str, Any], *, lock: str | None = None) -> bool:
     st = state(conn, tid, brand, lock=lock)
-    return bool(st["active"]) or run_fence(run) != int(st["fence"])
+    return bool(st["active"]) or run_fence(run) != int(st["fence"]) or in_own_hands(conn, run, lock=lock)
+
+
+def in_own_hands(conn: Connection, run: dict[str, Any], *, lock: str | None = None) -> bool:
+    """Mission 45: a person took this one run over. Read again from the row: it can happen while a worker is busy with it."""
+    if not run.get("run_id"):
+        return False
+    return bool(conn.execute(text("SELECT detail ? 'own_hands' FROM automation_runs WHERE run_id = CAST(:r AS uuid)" + (" FOR SHARE" if lock == "share" else "")),
+                             {"r": str(run["run_id"])}).scalar())
 
 
 def waiting_approval_id(detail: dict[str, Any] | None) -> str | None:
@@ -157,6 +165,39 @@ class TakeoverStore:
             out = view(state(conn, tid, brand))
         return {**out, "runs_held": held, "approvals_revoked": revoked}
 
+    def take_run(self, p: Principal, tid: str, run_id: str, reason: str) -> dict[str, Any]:
+        """One run only (Mission 45, build task T06): the automation and its other runs go on. Its open approval request is
+        withdrawn; a run under way ends its step and is then held, so nothing of it goes further by itself. The person works on
+        the piece from here. Handing back is a retry of the run: a new attempt, the old one stays as it is."""
+        reason = (reason or "").strip()
+        if not 1 <= len(reason) <= 500:
+            raise ClientError(422, "VALIDATION_FAILED", "a reason (1..500 characters) is required")
+        try:
+            rid = uuid.UUID(run_id)
+        except ValueError:
+            raise ClientError(404, "NOT_FOUND", "run not found") from None
+        with self.db.scoped(tid) as conn:
+            r = conn.execute(text("SELECT run_id, brand_id, status, detail FROM automation_runs WHERE tenant_id=:t AND run_id=:r FOR UPDATE"),
+                             {"t": tid, "r": rid}).mappings().first()
+            if r is None:
+                raise ClientError(404, "NOT_FOUND", "run not found")
+            _authorize(p, tid, r["brand_id"])
+            if "own_hands" in (r["detail"] or {}):
+                raise ClientError(409, "TAKEOVER_ALREADY_ACTIVE", "a person already took this run over", {"taken_by": r["detail"]["own_hands"].get("by")})
+            if r["status"] not in ("queued", "running", "awaiting_approval"):
+                raise ClientError(409, "RUN_FINISHED", f"the run is {r['status']}")
+            aid = waiting_approval_id(r["detail"])
+            revoked = revoke_pending(conn, aid, p.actor_id, f"a person took this run over: {reason}")
+            now_held = r["status"] != "running"
+            conn.execute(text("UPDATE automation_runs SET detail = detail || jsonb_build_object('own_hands', jsonb_build_object('by', CAST(:a AS text), 'reason',"
+                              " CAST(:w AS text), 'from', CAST(:s AS text), 'at', to_jsonb(now()))), status = CASE WHEN :h THEN 'held' ELSE status END, error_code ="
+                              " CASE WHEN :h THEN :e ELSE error_code END, finished_at = CASE WHEN :h THEN coalesce(finished_at, now()) ELSE finished_at END WHERE run_id=:r"),
+                         {"a": p.actor_id, "w": reason, "s": r["status"], "h": now_held, "e": FENCED, "r": rid})
+            self._audit(conn, tid, r["brand_id"], p.actor_id, "automation.run_taken_over", str(rid),
+                        {"from": r["status"], "reason": reason, "approval_withdrawn": aid if revoked else None})
+        return {"run_id": str(rid), "status": "held" if now_held else "running", "approval_withdrawn": revoked,
+                "message": "The run stopped here; the piece is yours." if now_held else "The step under way ends first; then the run stops and the piece is yours."}
+
     def release(self, p: Principal, tid: str, brand: str, expected_fence: int) -> dict[str, Any]:
         _authorize(p, tid, brand)
         with self.db.scoped(tid) as conn:
@@ -175,5 +216,5 @@ class TakeoverStore:
             return view(state(conn, tid, brand))
 
 
-__all__ = ["TakeoverStore", "ensure_row", "state", "is_stale", "run_fence", "waiting_approval_id",
+__all__ = ["TakeoverStore", "in_own_hands", "ensure_row", "state", "is_stale", "run_fence", "waiting_approval_id",
            "revoke_pending", "automated_run_for_approval", "view", "FENCED", "ACTIVE", "TAKEOVER_ROLES"]

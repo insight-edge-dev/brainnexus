@@ -243,6 +243,8 @@ with milliseconds (`…000Z`), including the Temporal times in the state endpoin
 
 ## Approvals and rights that end (Mission 45)
 
+- Every pass also reads the decided records of access keys (page Security): a key that ends within 14 days, one that ended, one that is
+  due for renewal, and a possible leak that waits for a decision each raise an alert. A renewal counts when a second person approved it.
 - Every pass of the Guardian also looks at the imports of knowledge: one that nobody has worked on for 30 minutes warns as critical,
   because the core worker then stands still; one that failed for good warns its own client until it was tried again and arrived.
 - The schedule `bn-guardian-endings` runs every minute. A post that has not started waits when its approval ended or when the

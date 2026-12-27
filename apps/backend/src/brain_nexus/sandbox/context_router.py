@@ -35,6 +35,7 @@ def handoff_out(r: dict[str, Any]) -> dict[str, Any]:
         "receiver_role_id", "receiver_capability_id", "subject_kind", "subject_id", "execution_id", "approval_id",
         "originating_owner", "passport_sha256", "envelope_sha256", "record_sha256", "receipt_sha256",
         "context_version", "policy_version", "decided_by", "decided_at", "created_at")} | {
+        "due_date": rec.get("due_date"), "expired": bool(r.get("expired")),
         "objective": rec.get("objective") or "", "passport_id": pp.get("passport_id") or "",
         "seal_kind": rcpt.get("seal_kind") or "",
         "sources": [{k: s.get(k) for k in REF_KEYS} for s in pp.get("sources", [])],

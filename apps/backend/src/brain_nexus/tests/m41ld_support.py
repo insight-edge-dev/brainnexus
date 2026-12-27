@@ -45,7 +45,7 @@ class World:
 
 def world(prefix: str, n_clients: int = 2) -> World:
     sfx = secrets.token_hex(3)
-    w = World(prefix=prefix, clients=[f"{prefix}-{x}-{sfx}" for x in "abc"[:n_clients]])
+    w = World(prefix=prefix, clients=[f"{prefix}-{x}-{sfx}" for x in "abcdef"[:n_clients]])
 
     def add(key: str, spec: dict[str, Any]) -> None:
         t = secrets.token_urlsafe(32)

@@ -8,12 +8,21 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from brain_nexus.core.guardian import checks as CH
-from brain_nexus.tests.test_m45_guardian_db import A, c, world  # noqa: F401
+from brain_nexus.tests.test_m45_guardian_db import c, people, two_clients  # noqa: F401
 from brain_nexus.tests.test_m45_guardian_endings import approval, clean, job, now_of, sha  # noqa: F401
 from brain_nexus.workflows import guardian_schedule as GS
 
+A, B = "m45k", "m45l"
+people(A, B)
 QUEUE = f"proto-core-m45gt-{uuid.uuid4().hex[:10]}"
+
+
+@pytest.fixture(scope="module")
+def world(c):  # noqa: F811
+    return two_clients(c, A, B)
 
 
 async def _worker(db, during, seconds: float = 60) -> None:

@@ -45,9 +45,9 @@ function Outcome({ result, testId, variant }: { result: ResearchRunResult; testI
   return (
     <SubmissionOutcome run={{ ...result, approval_id: result.approval_id ?? null }} actorId={null} testId={testId} what="whether this research run is accepted (nothing is fetched or published)">
       <p className="muted" data-testid={`${testId}-detail`} data-failure-code={result.failure_code ?? ""}>
-        {result.failure_code ? `Held: ${humanize(result.failure_code)}${result.route_to ? ` (routed to ${result.route_to} manual evidence)` : ""}. ` : ""}
-        Evidence {result.evidence_status ? humanize(result.evidence_status) : "not assessed"}
-        {typeof result.queued === "number" ? ` · ${result.queued} queued` : ""}.
+        {result.failure_code ? `It does not count: ${humanize(result.failure_code).toLowerCase()}${result.route_to ? ", so a person has to enter it by hand" : ""}. ` : ""}
+        Based on: {result.evidence_status ? humanize(result.evidence_status).toLowerCase() : "not looked at"}
+        {typeof result.queued === "number" ? `, ${result.queued} waiting for a decision` : ""}.
       </p>
       <VariantOutcome variant={variant} executionId={result.execution_id} />
     </SubmissionOutcome>
@@ -103,8 +103,8 @@ export function BackfillForm({ brandId, offline, actorId, onDone }: FormProps) {
     <section className="card" data-testid="w02-form">
       <div className="card-head">
         <div>
-          <h2>Submit a historical backfill</h2>
-          <p>Manual export or test data sources with their historical records. Nothing is fetched; an empty value stays missing and never becomes 0.</p>
+          <h2>Older figures, every field</h2>
+          <p>Your own export or practice data. Nothing is fetched; an empty value stays missing and never becomes 0.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -128,12 +128,12 @@ export function BackfillForm({ brandId, offline, actorId, onDone }: FormProps) {
         </div>
         <RowEditor title="Sources (manual export or test data only)" noun="Source" fields={SOURCE_FIELDS} rows={sources} onChange={setSources} makeRow={sourceRow} max={20} min={1} testId="w02-sources" />
         <RowEditor title="Historical records" noun="Record" fields={RECORD_FIELDS} rows={records} onChange={setRecords} makeRow={recordRow} max={300} testId="w02-records" />
-        <TextField id={`${id}-note`} label="Note (optional; treated as data)" value={note} onChange={setNote} maxLength={500} />
+        <TextField id={`${id}-note`} label="Note (optional)" value={note} onChange={setNote} maxLength={500} />
         <FormErrors errors={errors} testId="w02-form-errors" />
         <RequesterNotice actorId={actorId} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={offline || s.busy || errors.length > 0} onClick={() => s.submit(backfillBody(draft))} data-testid="w02-submit">
-            <Icon name="database" size={14} /> {s.busy ? "Submitting…" : "Submit backfill"}
+            <Icon name="database" size={14} /> {s.busy ? "Submitting…" : "Store these figures"}
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}
@@ -157,7 +157,7 @@ export function SignalsForm({ brandId, offline, actorId, onDone }: FormProps) {
     <section className="card" data-testid="w03-form">
       <div className="card-head">
         <div>
-          <h2>Submit observed signals</h2>
+          <h2>Observed demand, every field</h2>
           <p>
             Candidate signals from manual or test sources. A claim is untrusted until verified; conflicting evidence is held and unverified signals stay pending evidence.
             Nothing is dispatched.
@@ -181,12 +181,12 @@ export function SignalsForm({ brandId, offline, actorId, onDone }: FormProps) {
         </div>
         <RowEditor title="Sources (manual export or test data only)" noun="Signal source" fields={SOURCE_FIELDS} rows={sources} onChange={setSources} makeRow={sourceRow} max={20} min={1} testId="w03-sources" />
         <RowEditor title="Candidate signals (one evidence item each in this editor)" noun="Signal" fields={SIGNAL_FIELDS} rows={signals} onChange={setSignals} makeRow={signalRow} max={50} testId="w03-signals" />
-        <TextField id={`${id}-note`} label="Signals note (optional; treated as data)" value={note} onChange={setNote} maxLength={500} />
+        <TextField id={`${id}-note`} label="Note (optional)" value={note} onChange={setNote} maxLength={500} />
         <FormErrors errors={errors} testId="w03-form-errors" />
         <RequesterNotice actorId={actorId} />
         <div className="btn-row">
           <button type="button" className="btn btn-primary" disabled={offline || s.busy || errors.length > 0} onClick={() => s.submit(signalsBody(draft))} data-testid="w03-submit">
-            <Icon name="search" size={14} /> {s.busy ? "Submitting…" : "Submit signals"}
+            <Icon name="search" size={14} /> {s.busy ? "Submitting…" : "Store this observation"}
           </button>
         </div>
         {s.error && <Notice tone="bad">{s.error}</Notice>}

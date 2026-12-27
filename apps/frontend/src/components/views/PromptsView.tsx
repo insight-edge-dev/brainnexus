@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { BrandList, PromptOptimizationList, PromptOptimizationResult, PromptRegistryOut, PromptRollbackResult, PromptTargetList, PromptTargetOut } from "../../contracts/generated";
 import { MOCK_PROMPT_OPTIMIZATIONS, MOCK_PROMPT_REGISTRY, MOCK_PROMPT_TARGETS, MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
@@ -14,6 +14,9 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { PromptOptimizationForm } from "../forms/PromptOptimizationForm";
+import { ScopeBar, useWorkspaceScope } from "../m37/common";
+import { NoBrandInScope } from "../m41ld/common";
+import { PromptStudio, VersionPieces } from "../m45/PromptStudio";
 import { useActor } from "../forms/shared";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 
@@ -167,7 +170,7 @@ function OptimizationDetail({ o, name }: { o: PromptOptimizationResult; name: st
   );
 }
 
-function RegistryCard({ reg, name, brandId, offline, onDone }: { reg: PromptRegistryOut; name: string; brandId: string; offline: boolean; onDone: () => void }) {
+function RegistryCard({ reg, name, brandId, tenant, offline, onDone }: { reg: PromptRegistryOut; name: string; brandId: string; tenant: string | null; offline: boolean; onDone: () => void }) {
   const reasonId = useId();
   const [target, setTarget] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -184,7 +187,7 @@ function RegistryCard({ reg, name, brandId, offline, onDone }: { reg: PromptRegi
     setBusy(true);
     setError(null);
     try {
-      const out = await sandboxApi.rollbackPromptRelease(brandId, target, { reason: reason.trim() }, newKey());
+      const out = await sandboxApi.rollbackPromptRelease(brandId, target, { reason: reason.trim() }, newKey(), tenant);
       setDone(out);
       setTarget(null);
       setReason("");
@@ -280,8 +283,8 @@ function RegistryCard({ reg, name, brandId, offline, onDone }: { reg: PromptRegi
   );
 }
 
-function Registry({ mode, name, brandId, roleId, capabilityId, onDone }: { mode: ApiMode; name: string; brandId: string; roleId: string; capabilityId: string; onDone: () => void }) {
-  const load = useCallback(() => sandboxApi.promptRegistry(brandId, roleId, capabilityId), [brandId, roleId, capabilityId]);
+function Registry({ mode, name, brandId, tenant, roleId, capabilityId, onDone }: { mode: ApiMode; name: string; brandId: string; tenant: string | null; roleId: string; capabilityId: string; onDone: () => void }) {
+  const load = useCallback(() => sandboxApi.promptRegistry(brandId, roleId, capabilityId, tenant), [brandId, roleId, capabilityId, tenant]);
   const reg = useConsoleResource<PromptRegistryOut>(mode, load, MOCK_PROMPT_REGISTRY);
   if (reg.state.status === "error" && reg.state.error) return <ConnectionError error={reg.state.error} onRetry={reg.retry} />;
   if (!reg.state.data) return <LoadingState label="Loading the versions…" rows={1} />;
@@ -290,6 +293,7 @@ function Registry({ mode, name, brandId, roleId, capabilityId, onDone }: { mode:
       reg={reg.state.data}
       name={name}
       brandId={brandId}
+      tenant={tenant}
       offline={mode === "offline-demo"}
       onDone={() => {
         reg.refresh();
@@ -300,17 +304,43 @@ function Registry({ mode, name, brandId, roleId, capabilityId, onDone }: { mode:
 }
 
 export function PromptsView({ mode }: { mode: ApiMode }) {
+  const scope = useWorkspaceScope(mode);
+  if (mode !== "offline-demo" && !scope.settled && scope.ctx.state.status !== "error")
+    return (
+      <>
+        <Header />
+        <LoadingState label="Loading your memberships…" rows={1} />
+      </>
+    );
+  if (mode === "offline-demo" || !scope.admin) return <Instructions mode={mode} />;
+  return (  // an administrator of the platform chooses the client and the brand first
+    <>
+      {scope.tenantId && scope.brandId ? (
+        <Instructions key={`${scope.tenantId}|${scope.brandId}`} mode={mode} of={{ brand: scope.brandId, tenant: scope.tenantId }} picker={<ScopeBar scope={scope} testId="prompts-scope" />} />
+      ) : (
+        <>
+          <Header />
+          <ScopeBar scope={scope} testId="prompts-scope" />
+          <NoBrandInScope loading={scope.client.state.status === "loading"} testId="prompts-no-brand" />
+        </>
+      )}
+    </>
+  );
+}
+
+function Instructions({ mode, of, picker }: { mode: ApiMode; of?: { brand: string; tenant: string }; picker?: ReactNode }) {
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const [chosen, setChosen] = useState("");
-  const brand = pickBrand(brands.state.data?.items, chosen);
+  const brand = of?.brand ?? pickBrand(brands.state.data?.items, chosen);
+  const tenant = of?.tenant ?? null;
   const load = useCallback(
-    () => (brand ? sandboxApi.promptOptimizations(brand) : Promise.resolve<PromptOptimizationList>({ items: [], next_cursor: null, synthetic: true })),
-    [brand],
+    () => (brand ? sandboxApi.promptOptimizations(brand, tenant) : Promise.resolve<PromptOptimizationList>({ items: [], next_cursor: null, synthetic: true })),
+    [brand, tenant],
   );
   const runs = useConsoleResource<PromptOptimizationList>(mode, load, MOCK_PROMPT_OPTIMIZATIONS);
-  const loadTargets = useCallback(() => (brand ? sandboxApi.promptTargets(brand) : Promise.resolve<PromptTargetList>({ items: [], synthetic: true })), [brand]);
+  const loadTargets = useCallback(() => (brand ? sandboxApi.promptTargets(brand, tenant) : Promise.resolve<PromptTargetList>({ items: [], synthetic: true })), [brand, tenant]);
   const targets = useConsoleResource<PromptTargetList>(mode, loadTargets, MOCK_PROMPT_TARGETS);
   const [open, setOpen] = useState("");
   const retryAll = useRetryAll(brands.retry, runs.retry, targets.retry);
@@ -346,7 +376,8 @@ export function PromptsView({ mode }: { mode: ApiMode }) {
       <Header onRefresh={offline ? undefined : refreshAll} />
       <div className="stack">
         {offline && <OfflineSampleNotice what="proposals for instructions" />}
-        {brands.state.data.items.length > 1 && (
+        {picker}
+        {!of && brands.state.data.items.length > 1 && (
           <div className="field">
             <label htmlFor="w21-brand">Brand</label>
             <select id="w21-brand" className="select" value={brand} onChange={(e) => setChosen(e.target.value)}>
@@ -359,15 +390,17 @@ export function PromptsView({ mode }: { mode: ApiMode }) {
           <KpiCard label="Waiting for a decision" value={pending} note="Another person decides in Approvals" icon="clock" tone={pending ? "amber" : ""} testId="kpi-w21-pending" />
           <KpiCard label="Stopped" value={items.filter((i) => i.status === "HELD").length} note="Data not allowed, something got worse, or a fixed rule was touched" icon="ban" />
         </div>
+        {!offline && brand ? <PromptStudio key={brand} mode={mode} brand={brand} tenant={tenant} targets={known} onSent={refreshAll} /> : null}
         <Targets items={known} chosen={open} onChoose={setOpen} />
+        {!offline && brand && open ? <VersionPieces key={`${brand}-${open}`} mode={mode} brand={brand} tenant={tenant} roleId={open.split("/")[0] ?? ""} capabilityId={open.split("/")[1] ?? ""} /> : null}
         {shown.map((t) => {
           const [roleId, capabilityId] = t.split("/");
-          return <Registry key={`${brand}-${t}`} mode={mode} name={nameOf(roleId, capabilityId)} brandId={brand} roleId={roleId} capabilityId={capabilityId} onDone={refreshAll} />;
+          return <Registry key={`${brand}-${t}`} mode={mode} name={nameOf(roleId, capabilityId)} brandId={brand} tenant={tenant} roleId={roleId} capabilityId={capabilityId} onDone={refreshAll} />;
         })}
-        <PromptOptimizationForm brandId={brand} offline={offline} actorId={actorId} targets={known} onDone={refreshAll} />
+        {of ? null : <PromptOptimizationForm brandId={brand} offline={offline} actorId={actorId} targets={known} onDone={refreshAll} />}
         {items.length === 0 ? (
           <EmptyState icon="refresh" title="No proposal yet" testId="w21-empty">
-            A proposal starts with a fault somebody has seen and a comparison on test cases. Use the form above.
+            A proposal starts with a draft above that was tested and sent.
           </EmptyState>
         ) : (
           items.map((o) => <OptimizationDetail key={o.execution_id} o={o} name={nameOf(o.target_role_id, o.target_capability_id)} />)

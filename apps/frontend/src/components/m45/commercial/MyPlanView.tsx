@@ -61,9 +61,18 @@ export function MyPlanView({ mode }: { mode: ApiMode }) {
                 note={r.credit_price ? `One credit costs ${rupees(r.credit_price.micropaisa)}${r.credit_price.status === "EXAMPLE" ? " (only an example, not a real price)" : ""}.` : undefined}
               >
                 <div className="card-body">
-                  <CreditNumbers w={r.credits} />
+                  {r.credits.exists && r.credits.available_microcredits === null ? (
+                    <p className="small" data-testid="credits-of-the-whole">How many credits your organization has is shown to people who work for all of its brands. The start of a piece checks whether enough are free.</p>
+                  ) : (
+                    <CreditNumbers w={r.credits} />
+                  )}
                 </div>
-                <CreditEntries w={r.credits} />
+                <CreditEntries w={r.credits} own={r.own_brands_only} />
+                {r.own_brands_only ? (
+                  <p className="card-body small muted" data-testid="own-brands-only">
+                    {r.credits.available_microcredits === null ? "" : "The numbers above are for your whole organization. "}The list names only the pieces of the brands you work for.
+                  </p>
+                ) : null}
               </Card>
             ) : null}
             {r.sees_documents ? <MyDocuments mode={mode} /> : null}

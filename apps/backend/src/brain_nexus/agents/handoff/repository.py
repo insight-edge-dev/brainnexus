@@ -31,6 +31,18 @@ COLUMNS = ("task_id, tenant_id, brand_id, property_id, niche_id, receiver_role_i
            " policy_sha256, passport, record, receipt, feedback, approval_id, status, decided_by, decided_at,"
            " created_by, synthetic, created_at")
 STATUSES = ("PENDING_ACCEPTANCE", "ACCEPTED", "REJECTED")
+# Mission 45 (T03): a handoff with a due date runs out by itself. The day ends at the brand's own midnight; nobody has to
+# mark it, so no job can forget it. A person can still reject it, and make a new one from what is current then.
+EXPIRED = ("(context_handoffs.status = 'PENDING_ACCEPTANCE' AND (context_handoffs.record ->> 'due_date') ~ '^\\d{4}-\\d{2}-\\d{2}$' AND"
+           " (now() AT TIME ZONE COALESCE((SELECT z.name FROM brands b JOIN pg_timezone_names z ON z.name = b.settings ->> 'timezone'"
+           " WHERE b.tenant_id = context_handoffs.tenant_id AND b.brand_id = context_handoffs.brand_id), 'UTC'))::date"
+           " > (context_handoffs.record ->> 'due_date')::date)")
+COLUMNS += f", {EXPIRED} AS expired"
+
+
+def expired(conn: Connection, approval_id: Any) -> bool:
+    """True when this approval would accept a handoff whose due date has passed."""
+    return bool(conn.execute(text(f"SELECT {EXPIRED} FROM context_handoffs WHERE approval_id = :a"), {"a": approval_id}).scalar())
 
 
 class HandoffConflict(Exception):
@@ -148,6 +160,8 @@ class HandoffStore:
                 if cur["status"] != status:
                     raise HandoffConflict("ALREADY_DECIDED", f"handoff is already {cur['status']}")
                 return _row(cur)
+            if cur["expired"] and status == "ACCEPTED":
+                raise HandoffConflict("HANDOFF_EXPIRED", "the due date of this handoff has passed")
             conn.execute(text("UPDATE context_handoffs SET status=:s, decided_by=:by, decided_at=now()"
                               " WHERE task_id=:t"), {"s": status, "by": actor, "t": tid})
             self._audit(conn, tenant_id, brand_id, actor, f"handoff.{status.lower()}", task_id,
@@ -157,4 +171,4 @@ class HandoffStore:
         return _row(r)
 
 
-__all__ = ["HandoffStore", "HandoffConflict", "STATUSES"]
+__all__ = ["HandoffStore", "HandoffConflict", "STATUSES", "expired"]

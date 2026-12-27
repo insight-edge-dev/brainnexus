@@ -41,13 +41,13 @@ function catalog(): Map<string, NavEntry> {
 // of the platform, so they come last.
 const SUPER_ADMIN: Layout = [
   { label: "Platform", items: ["/", "/universe", "/platform", "/platform/clients", "/platform/guardian", "/platform/plans", "/platform/decisions", "/settings/content", "/avatar-studio"] },
-  { label: "Content", items: ["/operations", "/activity", "/content", "/content/requests", "/approvals", "/calendar", "/media/library", "/content/published"] },
+  { label: "Content", items: ["/operations", "/activity", "/content", "/content/requests", "/approvals", "/content/corrections", "/quality", "/calendar", "/media/library", "/content/published"] },
   { label: "Automation", items: ["/automations", "/executions", "/intelligence/brain"] },
-  { label: "Results", items: ["/analytics", "/cockpit"] },
+  { label: "Results", items: ["/analytics", "/search-figures", "/cockpit"] },
   { label: "Commercial", items: ["/platform/commercial", "/platform/commercial/prices", "/platform/commercial/costs", "/platform/commercial/rates", "/platform/commercial/supplier-bills", "/platform/commercial/applications", "/platform/commercial/data"] },
   { label: "Installation", folded: true, items: ["/spending", "/health", "/platform/readiness", "/platform/provider-selection", "/providers", "/readiness", "/platform/release", "/security", "/recovery", "/continuity", "/lifecycle", "/factory", "/prompts", "/benchmark", "/spend"] },
-  { label: "Subjects & knowledge", folded: true, items: ["/platform/feed", "/platform/library", "/platform/sources", "/platform/guides", "/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/competitors", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/learning"] },
-  { label: "Tools of a brand's team", folded: true, items: ["/workspace", "/workspace/watch", "/studio", "/production", "/runs", "/platforms", "/media", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/intelligence", "/research", "/memory", "/articles", "/pipeline", "/onboarding", "/policy", "/evidence", "/handoffs", "/think-tank", "/usage", "/credits", "/budget", "/demo"] },
+  { label: "Subjects & knowledge", folded: true, items: ["/platform/feed", "/platform/library", "/platform/sources", "/platform/guides", "/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy", "/intelligence/competitors", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/agents", "/intelligence/work", "/learning"] },
+  { label: "Tools of a brand's team", folded: true, items: ["/workspace", "/workspace/watch", "/client-studio", "/studio", "/production", "/runs", "/platforms", "/media", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/intelligence", "/research", "/memory", "/articles", "/pipeline", "/onboarding", "/policy", "/evidence", "/handoffs", "/think-tank", "/usage", "/credits", "/budget", "/demo"] },
   { label: "Administration", items: ["/session", "/admin"] },
 ];
 
@@ -62,14 +62,14 @@ const OWN: Record<string, NavEntry> = {
 };
 
 const CLIENT: Layout = [
-  { label: "Workspace", items: ["/", "/content", OWN.work, "/activity", "/content/requests", "/calendar", "/approvals", "/media/library", "/content/published"] },
+  { label: "Workspace", items: ["/", "/content", OWN.work, "/activity", "/content/requests", "/calendar", "/approvals", "/content/corrections", "/media/library", "/content/published"] },
   { label: "Brand", items: ["/universe", OWN.brand, "/settings/content", OWN.presenter, OWN.channels] },
   { label: "Automation", items: ["/automations", "/executions"] },
-  { label: "Results", items: [OWN.performance, OWN.reports] },
+  { label: "Results", items: [OWN.performance, "/search-figures", OWN.reports] },
   // Mission 41 central merge: Lane D client pages (never the /platform taxonomy or shared-knowledge review pages)
-  { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/intelligence/competitors", "/intelligence/playground", "/intelligence/brain", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/learning", "/memory"] },
+  { label: "Subjects & knowledge", folded: true, items: ["/workspace/strategy", "/workspace/niches", "/intelligence", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/intelligence/competitors", "/intelligence/playground", "/intelligence/brain", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/agents", "/intelligence/work", "/learning", "/memory"] },
   // a fixed list: a new page of the console never gets into a client's menu by itself (Mission 45)
-  { label: "More tools", folded: true, items: ["/workspace/watch", "/spending", "/studio", "/production", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/plan", "/my-data"] },
+  { label: "More tools", folded: true, items: ["/workspace/watch", "/client-studio", "/spending", "/studio", "/production", "/quality", "/creative/briefs", "/creative/qc", "/creative/references", "/creative/ratings", "/creative/dna", "/media", "/articles", "/research", "/policy", "/evidence", "/think-tank", "/onboarding", "/plan", "/my-data"] },
 ];
 
 /**
@@ -88,7 +88,7 @@ const CLIENT_ADMIN: Layout = [{ label: "Administration", items: ["/session", "/a
  * page-by-page proof in apps/backend/src/brain_nexus/tests/test_m41_portal_access.py).
  */
 const VIEWER: Layout = [
-  { label: "Workspace", items: ["/", "/content", "/activity", "/content/requests", "/content/published"] },
+  { label: "Workspace", items: ["/", "/content", "/activity", "/content/requests", "/content/corrections", "/content/published"] },
   { label: "Brand", items: ["/universe", OWN.brand, "/settings/content", OWN.presenter, "/automations", "/executions", OWN.reports] },
   { label: "Account", items: ["/plan", "/session"] },
 ];

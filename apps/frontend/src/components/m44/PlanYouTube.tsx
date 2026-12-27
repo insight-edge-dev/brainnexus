@@ -26,7 +26,7 @@ export function PlanYouTube({ d, onDone }: { d: ContentItemDetail; onDone: () =>
         This piece was approved for the rehearsal only. A real YouTube video needs an approval for publication.
       </p>
     );
-  return <Plan key={a.approval_id} approvalId={a.approval_id} brandId={d.brand_id} onDone={onDone} />;
+  return <YouTubePlan key={a.approval_id} approvalId={a.approval_id} brandId={d.brand_id} onDone={onDone} />;
 }
 
 type YesNo = "" | "yes" | "no";
@@ -37,7 +37,8 @@ const QUESTIONS = [
 ] as const;
 type Answers = Record<(typeof QUESTIONS)[number][0], YesNo>;
 
-function Plan({ approvalId, brandId, onDone }: { approvalId: string; brandId: string; onDone: () => void }) {
+/** The same for any approval, for example the one of a platform version. */
+export function YouTubePlan({ approvalId, brandId, onDone }: { approvalId: string; brandId: string; onDone: () => void }) {
   const loadAccounts = useCallback(() => accountsApi.list(null, { brand_id: brandId, platform: "youtube" }), [brandId]);
   const accounts = useSandbox<Awaited<ReturnType<typeof accountsApi.list>>>("connected-sandbox", loadAccounts).state;
   const loadChoices = useCallback(() => youtubeApi.choices(approvalId), [approvalId]);

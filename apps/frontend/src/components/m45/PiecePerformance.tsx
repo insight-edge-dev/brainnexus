@@ -7,7 +7,7 @@
  */
 import Link from "next/link";
 import { useCallback, useState } from "react";
-import type { PiecePerformanceItem, PiecePerformanceView } from "../../contracts/generated";
+import type { FigureDefinition, PiecePerformanceItem, PiecePerformanceView } from "../../contracts/generated";
 import { humanize } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { PUBLISH_ROLES, YT_METRIC_LABEL, figureAge, youtubeApi } from "../../lib/publishing-client";
@@ -51,7 +51,7 @@ export function PiecePerformance({ mode, accountId, roles }: { mode: ApiMode; ac
     <section className="stack" aria-labelledby="piece-perf-h" data-testid="piece-performance" data-days={days}>
       <h3 id="piece-perf-h">Each video beside comparable ones</h3>
       <p className="small">Every video over the same number of days after its own publication, compared only with videos of this channel and the same format.</p>
-      <div className="btn-row">
+      <div className="toolbar">
         <FilterSelect label="Days after publication" value={String(days)} options={DAYS.map((d) => ({ value: String(d), label: `First ${d} days` }))} onChange={(v) => setDays(Number(v))} testId="piece-perf-days" />
         <FilterSelect label="Figure" value={metric} options={METRICS.map((m) => ({ value: m, label: label(m) }))} onChange={setMetric} testId="piece-perf-metric" />
         <button type="button" className="btn btn-sm" data-testid="piece-perf-fetch" disabled={act.busy || !!block || !r.state.data?.data?.waiting} onClick={() => void fetchAll()}>
@@ -70,22 +70,37 @@ export function PiecePerformance({ mode, accountId, roles }: { mode: ApiMode; ac
 /** The number, and its length beside the highest one shown here. Videos are separate things: no line joins them. */
 function Bar({ n, top }: { n: number; top: number }) {
   return (
-    <>
+    <div>
       {num(n)}
       {top > 0 && n >= 0 ? (
         <div className="meter" aria-hidden="true" style={{ minWidth: "5rem", marginTop: 4 }}>
           <span style={{ width: `${(100 * n) / top}%` }} />
         </div>
       ) : null}
-    </>
+    </div>
+  );
+}
+
+/** What the chosen figure counts, as a person recorded it and another one approved it. */
+function Meaning({ of, name }: { of: FigureDefinition | undefined; name: string }) {
+  return (
+    <p className="small" data-testid="piece-perf-meaning">
+      {of ? (
+        <>
+          <strong>{of.label}</strong> ({humanize(of.unit).toLowerCase()}): {of.counts}{of.window ? `. Days: ${of.window}` : ""}. <a href={of.source_url} target="_blank" rel="noreferrer noopener">Description of the platform</a>
+        </>
+      ) : (
+        <span className="muted">Nobody has recorded and approved yet what “{name}” counts. It is done under <Link href="/policy">Policy</Link>.</span>
+      )}
+    </p>
   );
 }
 
 function Shown({ v, metric }: { v: PiecePerformanceView; metric: string }) {
   const columns: Column<PiecePerformanceItem>[] = [
-    { id: "title", head: "Video", cell: (x) => <>{x.title ?? "Title not reported"}{x.synthetic ? <span className="badge badge-warn"> test data</span> : null}</> },
+    { id: "title", head: "Video", cell: (x) => <span>{x.title ?? "Title not reported"} {x.synthetic ? <span className="badge badge-warn">test data</span> : null}</span> },
     { id: "format", head: "Format", cell: (x) => humanize(x.format), wide: true },
-    { id: "days", head: "Days", cell: (x) => `${day(x.period_start)} to ${day(x.period_end)}` },
+    { id: "days", head: "Days", cell: (x) => <span><span className="nowrap">{day(x.period_start)}</span> to <span className="nowrap">{day(x.period_end)}</span></span> },
     { id: "value", head: label(metric), num: true, cell: (x) => (x.state !== "measured" ? "–" : x.metrics[metric] == null ? NOT_REPORTED : <Bar n={x.metrics[metric] ?? 0} top={top} />) },
     { id: "place", head: "Place", cell: (x) => <span data-testid="piece-perf-place">{x.state === "measured" ? placeText(x, metric) : x.state_text}</span> },
     { id: "age", head: "Figures", cell: (x) => (x.age && x.fetched_at ? figureAge({ state: x.age, fetched_at: x.fetched_at }) : "–"), wide: true },
@@ -93,6 +108,7 @@ function Shown({ v, metric }: { v: PiecePerformanceView; metric: string }) {
   const top = Math.max(0, ...v.pieces.map((x) => (x.state === "measured" ? (x.metrics[metric] ?? 0) : 0)));
   return (
     <div className="stack">
+      <Meaning of={v.definitions?.[metric]} name={label(metric)} />
       {v.waiting ? <p className="small" data-testid="piece-perf-waiting">{v.waiting} {v.waiting === 1 ? "video has" : "videos have"} no figures yet although the days are over.</p> : null}
       <DataTable caption={`Videos and their ${label(metric)}`} columns={columns} rows={v.pieces} rowKey={(x) => x.job_id} none={<p>No published video of this channel yet.</p>} testId="piece-perf-table" />
       <h4>Differences worth a question</h4>

@@ -25,7 +25,7 @@ type Rule = { id: string; label: string; icon: IconName; pages: string[] };
 
 const INTERNAL: Rule[] = [
   { id: "overview", label: "Overview", icon: "overview", pages: ["/", "/universe", "/platform"] },
-  { id: "brands", label: "Brands", icon: "brand", pages: ["/platform/clients", "/content", "/calendar", "/media", "/workspace", "/analytics", "/platforms", "/studio", "/avatar-studio", "/settings/content", "/creative", "/onboarding", "/production", "/quality", "/search-figures", "/studio-selections"] },
+  { id: "brands", label: "Brands", icon: "brand", pages: ["/platform/clients", "/content", "/calendar", "/media", "/workspace", "/analytics", "/platforms", "/studio", "/avatar-studio", "/settings/content", "/creative", "/onboarding", "/production", "/quality", "/search-figures", "/client-studio"] },
   { id: "live", label: "Live Ops", icon: "activity", pages: ["/operations", "/automations", "/executions", "/recovery", "/runs", "/handoffs", "/factory", "/pipeline", "/workspace/watch", "/demo"] },
   { id: "decisions", label: "Decisions", icon: "approvals", pages: ["/approvals", "/platform/decisions", "/cockpit", "/spending", "/think-tank", "/policy", "/evidence"] },
   { id: "activity", label: "Activity", icon: "clock", pages: ["/activity"] },
@@ -37,7 +37,7 @@ const TEAM_ORDER = ["overview", "live", "decisions", "incidents", "brands", "act
 
 const CLIENT: Rule[] = [
   { id: "overview", label: "Overview", icon: "overview", pages: ["/"] },
-  { id: "content", label: "Content", icon: "inbox", pages: ["/content", "/approvals", "/calendar", "/media", "/automations", "/executions", "/operations", "/studio", "/production", "/creative", "/quality", "/studio-selections", "/policy", "/evidence", "/think-tank"] },
+  { id: "content", label: "Content", icon: "inbox", pages: ["/content", "/approvals", "/calendar", "/media", "/automations", "/executions", "/operations", "/studio", "/production", "/creative", "/quality", "/client-studio", "/policy", "/evidence", "/think-tank"] },
   { id: "performance", label: "Performance", icon: "analytics", pages: ["/analytics", "/cockpit", "/search-figures"] },
   { id: "universe", label: "Universe", icon: "globe", pages: ["/universe", "/workspace", "/platforms", "/settings/content", "/avatar-studio", "/onboarding", "/intelligence", "/learning", "/memory", "/research", "/articles"] },
   { id: "updates", label: "Updates", icon: "clock", pages: ["/activity"] },
