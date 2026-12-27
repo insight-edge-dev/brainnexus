@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from brain_nexus.core import brand_words
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, _json, claim, operator_tenant, require_platform_admin, row
+from brain_nexus.core.commercial import second
 from brain_nexus.core.commercial.common import audit_row, now_utc, words
 from brain_nexus.core.invitations import InvitationStore, normalize_email
 from brain_nexus.core.notifications import notify
@@ -79,7 +80,7 @@ class Signups:
             plans = [{"plan_id": r.plan_id, "name": r.name, "price_month_paisa": r.terms.get("price_month_paisa") if r.status == "OWNER_SET" else None,
                       "trial_days": r.terms.get("trial_days") or 0} for r in conn.execute(text(
                           "SELECT DISTINCT ON (t.plan_id) t.plan_id, p.name, t.terms, t.status FROM plan_terms t JOIN subscription_plans p USING (plan_id)"
-                          " WHERE p.active ORDER BY t.plan_id, t.version DESC"))]
+                          f" WHERE p.active AND {second.counts('PLAN_TERMS', 't')} ORDER BY t.plan_id, t.version DESC"))]
         return {"open": True, "plans": plans}
 
     def apply(self, b: dict[str, Any]) -> dict[str, Any]:

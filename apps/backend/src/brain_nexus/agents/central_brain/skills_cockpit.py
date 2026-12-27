@@ -47,8 +47,8 @@ OPEN_STATUSES = frozenset({"RECEIVED", "PLANNED", "RUNNING"})
 MAX_CARDS = 50
 MAX_STREAM = 50
 PROVIDER_ANALYTICS_CAPS = ("C062", "C079", "C088", "C094", "C103", "C119", "C127")
-NO_PROVIDER = ("no authorized provider analytics in the sandbox: A38 platform-analytics capabilities "
-               f"({', '.join(PROVIDER_ANALYTICS_CAPS)}) are not implemented and the spend cap is 0")
+NO_PROVIDER = ("this report does not read figures of the platforms yet "
+               f"(not built for it: {', '.join(PROVIDER_ANALYTICS_CAPS)})")
 SEVERITY_ORDER = {"BLOCKING": 0, "ATTENTION": 1, "INFO": 2}
 W19_GATES = (
     "Founder internal, team authorized assigned work, clients only permitted brand views; no browser-only security.",

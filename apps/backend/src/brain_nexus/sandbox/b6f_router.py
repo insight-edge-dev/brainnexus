@@ -6,7 +6,8 @@
 | ``/sandbox/v1/journeys`` | W15 audience journey and CTA (preparation only; step 6 prepare-only) |
 | ``/sandbox/v1/subscriptions`` | W31 subscription & entitlements (sandbox calculation; inputs PENDING_OWNER) |
 | ``/sandbox/v1/tenancy`` | W32 multi-tenant self-service (isolation, onboarding, privacy evidence) |
-| ``/sandbox/v1/monitoring`` | W33 multiverse monitoring (cockpit, views, optimization proposals) |
+| ``/sandbox/v1/monitoring`` | W33 multiverse monitoring (cockpit, views, optimization proposals); with ``from_records``
+  (Mission 45) the server reads everything from the stored records of the brand |
 | ``/sandbox/v1/certification`` | W34 final engineering certification (checklists; T19/T47/T50/T51/T48 PENDING) |
 | ``/sandbox/v1/launch-readiness`` | W25 launch gate preparation (Batch 7 lane E; go/no-go request only, canary BLOCKED) |
 
@@ -37,6 +38,7 @@ from brain_nexus.agents.central_brain.b6f_params import (
     W34Input,
     W25Input,
 )
+from brain_nexus.core import monitoring_records
 from brain_nexus.core.authz import Principal
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -107,6 +109,7 @@ class B6FRunResult(BaseModel):
     acceptance_evidence: Literal[False] = False
     applied: Literal[False] = False
     published: Literal[False] = False
+    from_records: bool = False
     synthetic: Literal[True] = True
 
 
@@ -130,7 +133,8 @@ def run_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, 
             "approval_level": res.get("approval_level"), "payload": res.get("payload"), "steps": steps,
             "holds": list(res.get("holds") or []), "gates_pending": list(res.get("gates_pending") or []),
             "created_at": view.get("created_at"), "acceptance_evidence": False, "applied": False,
-            "published": False, "synthetic": True}
+            "published": False, "from_records": bool((((view.get("objective") or {}).get("b6f") or {}).get("w33") or {}).get("from_records")),
+            "synthetic": True}
 
 
 def _build(svc: SandboxService, prefix: str, workflow: str, body_model: Any) -> APIRouter:
@@ -157,8 +161,12 @@ def _build(svc: SandboxService, prefix: str, workflow: str, body_model: Any) -> 
         if not (p.roles & WRITE_ROLES):
             raise SandboxError(403, "FORBIDDEN", f"{workflow} runs need the publisher or brand_editor role")
         b = brand_of(p, body.brand_id)
+        data = body.model_dump(exclude={"brand_id", "note"})
+        if data.get("from_records"):
+            if body.model_fields_set - {"brand_id", "note", "from_records"}:
+                raise SandboxError(422, "VALIDATION_FAILED", "from_records reads everything itself: send nothing else")
+            data |= monitoring_records.read(svc.db, svc.settings, p.scope.tenant_id, b)
         try:
-            data = body.model_dump(exclude={"brand_id", "note"})
             params = B6FParams.model_validate({"workflow": workflow, "note": body.note, INPUT_FIELD[workflow]: data})
         except ValidationError as e:
             raise SandboxError(422, "VALIDATION_FAILED", "; ".join(
