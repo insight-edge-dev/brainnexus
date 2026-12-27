@@ -438,7 +438,7 @@ def test_w29_context_reads_staging_usage_as_non_billable(db, settings, limits, s
     assert gw.execute(P(), P().scope, r).reason == "SUCCEEDED"
     um = SimpleNamespace(trigger="manual", period_start="2000-01-01T00:00:00Z", period_end="2999-01-01T00:00:00Z",
                          trace_execution_id=None, trace_task_id=None, trace_asset_sha256=None, tenant_wide=False,
-                         allocation_basis=[])
+                         allocation_basis=[], basis_from="supplied", basis_measured_at=None)
     items = usage_pipeline.usage_context(SimpleNamespace(db=db), P(), SimpleNamespace(brand_id=B1, usage_metering=um))
     st = next(i for i in items if i.key == "staging_usage").value
     assert (st["billing_scope"], st["commercial_billing"], st["purpose"]) == ("NON_BILLABLE", "OFF", su.PURPOSE)

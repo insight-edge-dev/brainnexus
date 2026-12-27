@@ -13,6 +13,7 @@ from brain_nexus.tests.m44_support import CONTENT, drop_m44_rows
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
 THIS = "0070_content_passports"
+MADE = [t for t in CONTENT if t != "broadcast_plans"]  # 0115 makes that one; its own test looks at it
 
 
 def test_round_trip_and_refusal(settings, admin_engine):
@@ -21,10 +22,10 @@ def test_round_trip_and_refusal(settings, admin_engine):
         _alembic("downgrade", THIS)
         _alembic("downgrade", "-1")
         with admin_engine.connect() as c:
-            assert not [t for t in CONTENT if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar()]
+            assert not [t for t in MADE if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar()]
         _alembic("upgrade", THIS)
         with admin_engine.begin() as c:
-            for t in CONTENT:
+            for t in MADE:
                 assert c.execute(text("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE relname=:t"), {"t": t}).scalar(), t
             c.execute(text("SET LOCAL session_replication_role = replica"))
             c.execute(text("INSERT INTO quality_rubrics (rubric_id, tenant_id, brand_id, content_type, version, criteria, created_by) VALUES"
