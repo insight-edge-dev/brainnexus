@@ -42951,6 +42951,17 @@
             "title": "Platform",
             "type": "string"
           },
+          "rules": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules"
+          },
           "withdrawn": {
             "anyOf": [
               {
@@ -72506,6 +72517,282 @@
         "title": "Place",
         "type": "object"
       },
+      "PlaceCell": {
+        "properties": {
+          "accounts": {
+            "title": "Accounts",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "PLATFORM_OFF",
+              "NO_ACCOUNT",
+              "OFF",
+              "MANUAL",
+              "AUTOMATIC"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "ways": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceWay"
+            },
+            "title": "Ways",
+            "type": "array"
+          }
+        },
+        "required": [
+          "property_id",
+          "platform",
+          "accounts",
+          "state",
+          "ways"
+        ],
+        "title": "PlaceCell",
+        "type": "object"
+      },
+      "PlaceFormat": {
+        "properties": {
+          "goes_out_as": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Goes Out As",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "possible": {
+            "title": "Possible",
+            "type": "boolean"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "possible",
+          "sent",
+          "goes_out_as"
+        ],
+        "title": "PlaceFormat",
+        "type": "object"
+      },
+      "PlaceMap": {
+        "description": "Every property on every platform (QA501-Q03-04). A place that is off stays listed.",
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "platforms": {
+            "items": {
+              "$ref": "#/components/schemas/PlacePlatform"
+            },
+            "title": "Platforms",
+            "type": "array"
+          },
+          "properties": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceProperty"
+            },
+            "title": "Properties",
+            "type": "array"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "properties",
+          "platforms",
+          "cells"
+        ],
+        "title": "PlaceMap",
+        "type": "object"
+      },
+      "PlacePlatform": {
+        "properties": {
+          "formats": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceFormat"
+            },
+            "title": "Formats",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "posting",
+              "search"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "why_off": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Off"
+          }
+        },
+        "required": [
+          "platform",
+          "label",
+          "kind",
+          "on",
+          "planned",
+          "why_off",
+          "formats"
+        ],
+        "title": "PlacePlatform",
+        "type": "object"
+      },
+      "PlaceProperty": {
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "brand_name": {
+            "title": "Brand Name",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "requested",
+              "active",
+              "paused",
+              "archived"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property_id",
+          "brand_id",
+          "brand_name",
+          "name",
+          "kind",
+          "status"
+        ],
+        "title": "PlaceProperty",
+        "type": "object"
+      },
+      "PlaceWay": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Name"
+          },
+          "evidence_state": {
+            "enum": [
+              "none",
+              "declared",
+              "verified"
+            ],
+            "title": "Evidence State",
+            "type": "string"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "manual",
+              "automatic"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "account_name",
+          "format",
+          "mode",
+          "evidence_state"
+        ],
+        "title": "PlaceWay",
+        "type": "object"
+      },
       "PlacesEndIn": {
         "additionalProperties": false,
         "properties": {
@@ -76643,6 +76930,34 @@
           "reason"
         ],
         "title": "PlatformRetryDecisionView",
+        "type": "object"
+      },
+      "PlatformRules": {
+        "additionalProperties": false,
+        "description": "The official rules of each platform (G46-01): who looked, on which day, and what follows for us.",
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RulesItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "max_days": {
+            "title": "Max Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "brand_id",
+          "max_days",
+          "items"
+        ],
+        "title": "PlatformRules",
         "type": "object"
       },
       "PlatformSourceView": {
@@ -94587,7 +94902,8 @@
               "next_step",
               "discovery",
               "audience",
-              "origin"
+              "origin",
+              "platform_rules"
             ],
             "title": "Registry",
             "type": "string"
@@ -101373,6 +101689,302 @@
           "created_at"
         ],
         "title": "RubricOut",
+        "type": "object"
+      },
+      "RulesItem": {
+        "additionalProperties": false,
+        "properties": {
+          "hold": {
+            "anyOf": [
+              {
+                "enum": [
+                  "PLATFORM_RULES_UNKNOWN",
+                  "PLATFORM_RULES_TOO_OLD",
+                  "PLATFORM_RULES_CHANGED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "in_use": {
+            "title": "In Use",
+            "type": "boolean"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "platform_label": {
+            "title": "Platform Label",
+            "type": "string"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RulesRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RulesSeen"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject_key": {
+            "title": "Subject Key",
+            "type": "string"
+          },
+          "topic": {
+            "enum": [
+              "content",
+              "tools"
+            ],
+            "title": "Topic",
+            "type": "string"
+          },
+          "topic_label": {
+            "title": "Topic Label",
+            "type": "string"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "platform",
+          "platform_label",
+          "in_use",
+          "topic",
+          "topic_label",
+          "subject_key",
+          "hosts",
+          "seen",
+          "record",
+          "hold",
+          "why"
+        ],
+        "title": "RulesItem",
+        "type": "object"
+      },
+      "RulesRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "PENDING_REVIEW",
+              "REJECTED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/RulesValue"
+          }
+        },
+        "required": [
+          "entry_id",
+          "status",
+          "value",
+          "recorded_by",
+          "recorded_at",
+          "reviewed_by",
+          "reviewed_at"
+        ],
+        "title": "RulesRecord",
+        "type": "object"
+      },
+      "RulesSeen": {
+        "additionalProperties": false,
+        "description": "What our AI saw on the page. Without a day nobody could read it.",
+        "properties": {
+          "follows": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follows"
+          },
+          "looked_by": {
+            "title": "Looked By",
+            "type": "string"
+          },
+          "looked_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Looked On"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "read": {
+            "title": "Read",
+            "type": "string"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "topic": {
+            "enum": [
+              "content",
+              "tools"
+            ],
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "topic",
+          "source_url",
+          "looked_on",
+          "sha256",
+          "read",
+          "follows",
+          "looked_by",
+          "reviewed_by"
+        ],
+        "title": "RulesSeen",
+        "type": "object"
+      },
+      "RulesValue": {
+        "additionalProperties": false,
+        "properties": {
+          "applies_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applies To"
+          },
+          "follows": {
+            "title": "Follows",
+            "type": "string"
+          },
+          "looked_on": {
+            "title": "Looked On",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "source_url": {
+            "title": "Source Url",
+            "type": "string"
+          },
+          "until": {
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_url",
+          "looked_on",
+          "until",
+          "sha256",
+          "follows"
+        ],
+        "title": "RulesValue",
         "type": "object"
       },
       "RunCounts": {
@@ -156018,6 +156630,141 @@
         ]
       }
     },
+    "/sandbox/v1/clients/{tenant_id}/places": {
+      "get": {
+        "description": "The whole map of places: each property on each platform. Reads only.",
+        "operationId": "places_sandbox_v1_clients__tenant_id__places_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceMap"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request (malformed input, constraint violation)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated (missing or invalid token)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (insufficient permissions or scope)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (idempotency key reuse, state violation)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed (contract schema mismatch)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service unavailable (dependency down or degraded)"
+          }
+        },
+        "summary": "Places",
+        "tags": [
+          "properties"
+        ]
+      }
+    },
     "/sandbox/v1/clients/{tenant_id}/plans": {
       "get": {
         "description": "Mission 38: active plans of the shared catalogue, readable by any principal of the client.",
@@ -203259,6 +204006,91 @@
         ]
       }
     },
+    "/sandbox/v1/platform-rules": {
+      "get": {
+        "operationId": "rules_sandbox_v1_platform_rules_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformRules"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rules",
+        "tags": [
+          "growth"
+        ]
+      }
+    },
     "/sandbox/v1/platform/clients": {
       "get": {
         "operationId": "list_clients_sandbox_v1_platform_clients_get",
@@ -229221,7 +230053,8 @@
                 "next_step",
                 "discovery",
                 "audience",
-                "origin"
+                "origin",
+                "platform_rules"
               ],
               "title": "Registry",
               "type": "string"
@@ -229350,7 +230183,8 @@
                 "next_step",
                 "discovery",
                 "audience",
-                "origin"
+                "origin",
+                "platform_rules"
               ],
               "title": "Registry",
               "type": "string"
@@ -229449,7 +230283,8 @@
                 "next_step",
                 "discovery",
                 "audience",
-                "origin"
+                "origin",
+                "platform_rules"
               ],
               "title": "Registry",
               "type": "string"

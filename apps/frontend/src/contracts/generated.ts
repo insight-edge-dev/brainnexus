@@ -6765,6 +6765,7 @@ export interface GrowthAccount {
   "last_day": string | null;
   "name": string;
   "platform": string;
+  "rules"?: string | null;
   "withdrawn": AudienceWithdrawn | null;
 }
 
@@ -11363,6 +11364,56 @@ export interface Place {
   "name": string | null;
 }
 
+export interface PlaceCell {
+  "accounts": number;
+  "platform": string;
+  "property_id": string;
+  "state": "PLATFORM_OFF" | "NO_ACCOUNT" | "OFF" | "MANUAL" | "AUTOMATIC";
+  "ways": PlaceWay[];
+}
+
+export interface PlaceFormat {
+  "goes_out_as": string[];
+  "key": string;
+  "label": string;
+  "possible": boolean;
+  "sent": boolean;
+}
+
+export interface PlaceMap {
+  "cells": PlaceCell[];
+  "platforms": PlacePlatform[];
+  "properties": PlaceProperty[];
+  "tenant_id": string;
+}
+
+export interface PlacePlatform {
+  "formats": PlaceFormat[];
+  "kind": "posting" | "search";
+  "label": string;
+  "on": boolean;
+  "planned": number;
+  "platform": string;
+  "why_off": string | null;
+}
+
+export interface PlaceProperty {
+  "brand_id": string;
+  "brand_name": string;
+  "kind": string;
+  "name": string;
+  "property_id": string;
+  "status": "draft" | "requested" | "active" | "paused" | "archived";
+}
+
+export interface PlaceWay {
+  "account_id": string | null;
+  "account_name": string | null;
+  "evidence_state": "none" | "declared" | "verified";
+  "format": string;
+  "mode": "off" | "manual" | "automatic";
+}
+
 export interface PlacesEndIn {
   "brand_id": string;
   "reason": string;
@@ -12086,6 +12137,12 @@ export interface PlatformRetryDecisionView {
   "action": "RETRY" | "RECONCILE" | "STOP";
   "delay_seconds": number | null;
   "reason": string;
+}
+
+export interface PlatformRules {
+  "brand_id": string;
+  "items": RulesItem[];
+  "max_days": number;
 }
 
 export interface PlatformSourceView {
@@ -14909,7 +14966,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin" | "platform_rules";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;
@@ -15974,6 +16031,51 @@ export interface RubricOut {
   "criteria": Criterion[];
   "rubric_id": string;
   "version": number;
+}
+
+export interface RulesItem {
+  "hold": "PLATFORM_RULES_UNKNOWN" | "PLATFORM_RULES_TOO_OLD" | "PLATFORM_RULES_CHANGED" | null;
+  "hosts": string[];
+  "in_use": boolean;
+  "platform": string;
+  "platform_label": string;
+  "record": RulesRecord | null;
+  "seen": RulesSeen | null;
+  "subject_key": string;
+  "topic": "content" | "tools";
+  "topic_label": string;
+  "why": string | null;
+}
+
+export interface RulesRecord {
+  "entry_id": string;
+  "recorded_at": string;
+  "recorded_by": string;
+  "reviewed_at": string | null;
+  "reviewed_by": string | null;
+  "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
+  "value": RulesValue;
+}
+
+export interface RulesSeen {
+  "follows": string | null;
+  "looked_by": string;
+  "looked_on": string | null;
+  "platform": string;
+  "read": string;
+  "reviewed_by": string | null;
+  "sha256": string | null;
+  "source_url": string;
+  "topic": "content" | "tools";
+}
+
+export interface RulesValue {
+  "applies_to"?: string | null;
+  "follows": string;
+  "looked_on": string;
+  "sha256": string;
+  "source_url": string;
+  "until": string;
 }
 
 export interface RunCounts {

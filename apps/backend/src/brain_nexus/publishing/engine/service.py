@@ -60,7 +60,7 @@ from brain_nexus.core.contracts import (Decision, EventStatus, PublishMode, Publ
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import day_limit, destinations
+from brain_nexus.publishing import day_limit, destinations, platform_rules
 from brain_nexus.publishing.engine.contracts import (REAL_SEND_REFUSED, DeliveryContext, DeliveryResult,
                                                      PlatformAdapter, SendRefused)
 from brain_nexus.publishing.engine.registry import AdapterRegistry
@@ -596,7 +596,8 @@ class PublishingEngine:
                 raise EngineError(409, "CONCURRENT_UPDATE", "publication job changed; reload")
             if blocked is None:
                 ask = self._request(dp, job, gate_key)
-                blocked = day_limit.unknown(conn, ask) or day_limit.not_now(conn, ask)  # said here without using up an attempt; the gate decides
+                # said here without using up an attempt; the gate decides
+                blocked = day_limit.unknown(conn, ask) or platform_rules.automatic_refusal(conn, ask) or day_limit.not_now(conn, ask)
             if blocked:
                 out = self._set(conn, job, p.actor_id, "HELD", blocked, "held")
                 return job_view({k: v for k, v in out.items() if k != "tenant_id"})
