@@ -108,6 +108,7 @@ const NOT_DONE = "This could not be done.";
 registerErrorText({
   CONTENT_CHANGED: "The piece changed since you opened it. Load the page again and look at it.",
   PASSPORT_CHANGED: "The piece is not the approved one any more. It needs a new approval.",
+  NEWS_TAKEN_BACK: "The approval of the news this piece reports was taken back, so it does not go out.",
   NEWS_RAN_OUT: "The news this piece reports ran out. Make a new update from what is true now.",
   PASSPORT_CHECKS_FAILED: "A check of this piece is not fine, so it cannot be approved for publication.",
   PASSPORT_CHECKS_OPEN: "Look at the open checks and confirm each of them.",

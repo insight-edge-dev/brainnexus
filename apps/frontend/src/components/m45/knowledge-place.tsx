@@ -9,7 +9,7 @@ import { BASIS_TEXT, TRUST_TEXT, basesFor, libraryOptions, type Owner } from "..
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
-import { EmptyState, Notice, PageHeader } from "../ui/primitives";
+import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
 export type Area = "platform" | "client";
@@ -95,7 +95,9 @@ function Connected({ mode, area, header, testId, children }: { mode: ApiMode; ar
             ) : (
               <ScopeBar scope={scope} testId={`${testId}-scope`} />
             )}
-            {!ready ? (
+            {!ready && !scope.settled ? (
+              <LoadingState label="Loading the clients…" rows={2} />
+            ) : !ready ? (
               <EmptyState icon="users" title={scope.admin ? "Choose a client." : "You are not a member of an organization yet."} testId={`${testId}-no-client`} />
             ) : (
               <ResourceGate resources={[nodes, options]} header={null} loadingLabel="Loading subject areas…" rows={2}>

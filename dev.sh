@@ -26,6 +26,8 @@
 #   ./dev.sh sandbox init              first-time setup: local secrets, roles, DB, migrations, idempotent seed
 #   ./dev.sh sandbox migrate|status|backup|guard-check
 #   ./dev.sh sandbox restore-check     restores the newest backup into a throwaway container, checks it, keeps the result
+#   ./dev.sh sandbox away status       encrypted copies away from this computer: key|destination|stop (a person), make|send|look
+#   ./dev.sh sandbox restore-check --encrypted FILE --identity KEYFILE   the same check with an encrypted copy
 #   ./dev.sh sandbox restore TS --confirm bn_sandbox_dev   puts a backup back; the present database is KEPT under another name
 #   ./dev.sh sandbox reset             DESTRUCTIVE: interactive confirmation, backup first, backend must be stopped
 # Tests (never touch bn_sandbox_dev; backend tests use a throwaway Postgres container)
@@ -209,6 +211,11 @@ with_backend_env() {
     unset BN_TEST_PG_DISPOSABLE
     native_env_paths
     cd "$BACKEND" && "$@" )
+}
+# The same for a program that asks a person: Git Bash (mintty) gives Python no console, so winpty does, when a terminal is there.
+with_terminal() {
+  if [ -t 0 ] && [ -t 1 ] && [ -n "${MSYSTEM:-}" ] && command -v winpty >/dev/null 2>&1; then with_backend_env winpty "$(py)" "$@"
+  else with_backend_env "$(py)" "$@"; fi
 }
 sandbox_db() { local p; p="$(py)"; with_backend_env "$p" scripts/sandbox_db.py "$@"; }
 
@@ -613,8 +620,10 @@ cmd_sandbox() {
     status) sandbox_db status ;;
     guard-check) sandbox_db guard-check ;;
     restore-check)  # Mission 45 (T24): the page Backups reads the kept result
-      [ -f "$BACKUP_DIR/LATEST" ] || die "no backup yet: ./dev.sh sandbox backup"
-      with_backend_env "$(py)" scripts/restore_verify.py --latest --record ;;
+      [ -f "$BACKUP_DIR/LATEST" ] || [ "${2:-}" = --encrypted ] || die "no backup yet: ./dev.sh sandbox backup"
+      case "${2:-}" in --encrypted) with_terminal scripts/restore_verify.py "${@:2}" --record ;;  # an encrypted copy, with the key its owner brings
+        *) with_backend_env "$(py)" scripts/restore_verify.py --latest --record ;; esac ;;
+    away) shift; with_terminal scripts/backup_away.py "$@" ;;  # Mission 45: docs/operations/BACKUP_AWAY.md
     backup) local d; d="$(backup_sandbox)"; say "backup written to ${d#"$ROOT"/}" ;;
     restore) shift; restore_sandbox "$@" ;;
     reset)
@@ -627,7 +636,7 @@ cmd_sandbox() {
       [ -f "$STATE_FILE" ] && mv "$STATE_FILE" "$d/sandbox_state.reset-moved.json"
       BN_SANDBOX_RESET_CONFIRMED="$ans" sandbox_db reset --confirm "$ans" ;;
     --yes) die "'sandbox --yes' was removed: it reset data. Use ./dev.sh up (keeps data) or ./dev.sh sandbox reset." ;;
-    *) die "usage: ./dev.sh sandbox init|migrate|status|backup|restore-check|restore|guard-check|reset" ;;
+    *) die "usage: ./dev.sh sandbox init|migrate|status|backup|restore-check|restore|away|guard-check|reset" ;;
   esac
 }
 
@@ -876,7 +885,7 @@ worker_env_lines() { # role
   # BN_ALERT_* are the settings of the alert receivers (chat, sender), taken from this shell only.
   if [ "$role" = core ]; then
     printf 'BN_BACKUP_DIR=%s\nBN_WATCHDOG_STATE=%s\n' "${BN_BACKUP_DIR:-$BACKUP_DIR}" "$WATCHDOG_STATE"
-    for k in BN_BACKUP_METRICS_DIR BN_GUARDIAN_CHECK_MINUTES BN_DESTINATION_CHECKS_ENABLED BN_PUBLIC_ORIGIN BN_MAX_RUNNING_RUNS \
+    for k in BN_BACKUP_METRICS_DIR BN_BACKUP_AWAY_SEND BN_GUARDIAN_CHECK_MINUTES BN_DESTINATION_CHECKS_ENABLED BN_PUBLIC_ORIGIN BN_MAX_RUNNING_RUNS \
              BN_RESERVED_URGENT_RUNS BN_HOLD_LOW_PRIORITY_MEMORY_PERCENT $(compgen -e BN_ALERT_ || true); do
       [ -z "${!k:-}" ] || printf '%s=%s\n' "$k" "${!k}"
     done

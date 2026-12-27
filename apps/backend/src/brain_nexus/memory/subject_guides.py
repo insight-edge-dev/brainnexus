@@ -200,33 +200,46 @@ def guides(lib: Any, p: Principal, level: str, tenant_id: str | None) -> dict[st
 
 
 # ---- using -------------------------------------------------------------------------------------------------------------------------
-def in_force(db: Any, tenant: str, brand: str, *, now: datetime | None = None, agent_role: str | None = None,
-             levels: Sequence[str] = ("shared", "client")) -> list[dict[str, Any]]:
-    """The approved guides of a brand's subject areas, the one that counts most first. Read under the brand's own rights."""
-    at = now or datetime.now(timezone.utc)
+def areas(index: dict[str, dict[str, Any]], allowed: dict[str, str], selected: list[dict[str, Any]]) -> dict[str, int]:
+    """The areas a brand's guides may come from: area -> how far above the brand's own area it lies."""
+    near: dict[str, int] = {}
+    for s in selected:
+        for above, n in enumerate(lineage(index, str(s["node_id"]))):
+            if n in allowed:  # an area above that the client may not use gives no guide either
+                near[n] = min(near.get(n, 99), above)
+    return near
+
+
+def stored(conn: Connection, level: str, tenant: str, near: dict[str, int], at: datetime, agent_role: str | None) -> list[dict[str, Any]]:
+    """The approved guide texts of ``level`` in these areas. The transaction must hold the claim of ``tenant`` (and of the brand)."""
+    if not near:
+        return []
+    more, table = (", i.brand_id", "client_intelligence_items") if level == "client" else ("", "shared_knowledge_items")
     q = ("SELECT i.item_id, i.node_id, i.title, i.content, i.source_label, i.permission_basis, i.published_at, i.collected_at, i.expires_at,"
-         " i.review_state, i.reviewed_by, i.synthetic, i.embedding_synthetic, i.entry_id, i.entry_version, i.section, i.trust, i.valid_from, i.purpose{more}"
-         " FROM {table} i WHERE i.tenant_id=:t AND i.status='active' AND i.purpose='guide' AND i.review_state='approved'"
+         " i.review_state, i.reviewed_by, i.synthetic, i.embedding_synthetic, i.entry_id, i.entry_version, i.section, i.trust, i.valid_from, i.purpose"
+         f"{more} FROM {table} i WHERE i.tenant_id=:t AND i.status='active' AND i.purpose='guide' AND i.review_state='approved'"
          " AND (i.expires_at IS NULL OR i.expires_at > :now) AND (i.valid_from IS NULL OR i.valid_from <= :now)"
          " AND (cardinality(i.agents) = 0 OR CAST(:role AS text) IS NULL OR CAST(:role AS text) = ANY(i.agents))"
          " AND i.node_id = ANY(CAST(:nodes AS uuid[])) ORDER BY i.entry_id, i.section LIMIT 400")
+    return [{"brand_id": None, **row(r), "level": level} for r in conn.execute(text(q), {"now": at, "role": agent_role, "nodes": sorted(near), "t": tenant}).mappings()]
+
+
+def in_force(db: Any, tenant: str, brand: str) -> list[dict[str, Any]]:
+    """The approved guides of a brand's subject areas, the one that counts most first. Read under the brand's own rights."""
+    at = datetime.now(timezone.utc)
     with db.scoped(tenant, brand) as conn:
         index = node_index(conn)
         allowed = authorized_set(index, authorized_roots(conn, tenant))
-        near: dict[str, int] = {}  # area -> how far above the brand's own area
-        for s in brand_selected_nodes(conn, index, tenant, brand):
-            for above, n in enumerate(lineage(index, str(s["node_id"]))):
-                if n in allowed:  # an area above that the client may not use gives no guide either
-                    near[n] = min(near.get(n, 99), above)
-        if not near:
-            return []
-        par = {"now": at, "role": agent_role, "nodes": sorted(near)}
-        rows = [] if "client" not in levels else [{**row(r), "level": "client"} for r in conn.execute(text(
-            q.format(more=", i.brand_id", table="client_intelligence_items")), {**par, "t": tenant}).mappings()]
-    if "shared" in levels:
+        near = areas(index, allowed, brand_selected_nodes(conn, index, tenant, brand, allowed))
+        rows = stored(conn, "client", tenant, near, at, None)
+    if near:
         with db.scoped(operator_tenant()) as conn:
-            rows += [{**row(r), "level": "shared", "brand_id": None} for r in conn.execute(text(
-                q.format(more="", table="shared_knowledge_items")), {**par, "t": operator_tenant()}).mappings()]
+            rows += stored(conn, "shared", operator_tenant(), near, at, None)
+    return in_order(rows, index, near, brand)
+
+
+def in_order(rows: list[dict[str, Any]], index: dict[str, dict[str, Any]], near: dict[str, int], brand: str) -> list[dict[str, Any]]:
+    """The texts put together to whole guides, the one that counts most first."""
     by: dict[str, dict[str, Any]] = {}
     for r in rows:
         if r["brand_id"] not in (None, brand):

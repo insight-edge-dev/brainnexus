@@ -556,7 +556,54 @@ class BackupAnswer(BaseModel):
     text: str
 
 
+class CopyFile(BaseModel):
+    file: str
+    bytes: int
+
+
+class BackupCopy(BaseModel):
+    name: str = Field(description="the time of the backup it holds")
+    sha256: str
+    bytes: int
+    holds: list[CopyFile]
+    revision: str | None
+    made_at: WireTime
+    sent_at: WireTime | None
+    sent_to: int | None
+    keep_until: WireTime | None = Field(description="a date for the person who keeps the destination; nothing is deleted by the application")
+    looked_at: WireTime | None
+    found: bool | None = Field(description="false: at the last look it was missing or changed")
+    returned_at: WireTime | None = Field(description="when a copy was opened with the private key, restored and compared")
+    returned_ok: bool | None
+
+
+class CopyKey(BaseModel):
+    keys: list[str] = Field(description="public keys; the private ones are never known here")
+    recorded_by: str
+    recorded_at: WireTime
+
+
+class CopyDestination(BaseModel):
+    n: int
+    kind: Literal["disk", "s3"]
+    address: str
+    region: str
+    keep_days: int
+    approved_by: str
+    approved_at: WireTime
+    reason: str
+
+
+class BackupAway(BaseModel):
+    key: CopyKey | None
+    destination: CopyDestination | None
+    sending: bool = Field(description="the switch BN_BACKUP_AWAY_SEND")
+    copies: list[BackupCopy]
+    problem: str | None
+
+
 class BackupHealth(BaseModel):
+    away: BackupAway
     backup_at: WireTime | None
     backup_where: str | None
     failed_at: WireTime | None
@@ -786,8 +833,41 @@ class GuardianReads:
     def backups(self, p: Principal) -> dict[str, Any]:
         require_platform_admin(p)
         b = backups.read()
-        return {**{k: b[k] for k in ("backup_at", "backup_where", "failed_at", "restore_at", "restore_problems")},
+        return {**{k: b[k] for k in ("backup_at", "backup_where", "failed_at", "restore_at", "restore_problems", "away")},
                 "answers": backups.judge(b, datetime.now().astimezone())}
+
+
+# ---- how long events are kept ------------------------------------------------------------------------------------------
+class KeepingRecord(BaseModel):
+    days: int | None
+    effective_from: WireTime
+    person_name: str
+    reason: str
+    recorded_by: str
+    recorded_at: WireTime
+
+
+class KeepingNext(BaseModel):
+    days: int | None
+    from_at: WireTime
+
+
+class EventKeepingView(BaseModel):
+    version: int
+    days: int | None = Field(description="the duration that counts now; null: without end")
+    next: KeepingNext | None = Field(description="recorded, but it does not count yet")
+    events: int
+    oldest_at: WireTime | None
+    last_text: str | None
+    last_at: WireTime | None
+    history: list[KeepingRecord]
+
+
+class EventKeepingIn(_In):
+    version: int = Field(ge=0)
+    days: int | None = Field(ge=90, le=3650, description="null: without end")
+    person_name: str = Field(min_length=3, max_length=120)
+    reason: str = Field(min_length=5, max_length=500)
 
 
 # ---- approvals and rights that ended ----------------------------------------------------------------------------------
@@ -973,6 +1053,18 @@ def build_guardian_ops_router(svc: Any, checks: Checks | None = None) -> APIRout
     @r.get("/backups", response_model=BackupHealth)
     def guardian_backups(authorization: Auth = None) -> dict[str, Any]:
         return _call(rd.backups, svc.principal(authorization))
+
+    # ---- how long events are kept ----
+    @r.get("/event-keeping", response_model=EventKeepingView)
+    def guardian_event_keeping(authorization: Auth = None) -> dict[str, Any]:
+        def go(p: Principal) -> dict[str, Any]:
+            require_platform_admin(p)
+            return ch.keeping.read()
+        return _call(go, svc.principal(authorization))
+
+    @r.post("/event-keeping", response_model=EventKeepingView, status_code=201)
+    def guardian_event_keeping_record(body: EventKeepingIn, authorization: Auth = None) -> dict[str, Any]:
+        return _call(lambda p: ch.keeping.record(p, **body.model_dump()), svc.principal(authorization))
 
     # ---- queue ----
     @r.get("/queue", response_model=QueueView)

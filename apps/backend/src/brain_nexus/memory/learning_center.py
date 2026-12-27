@@ -47,7 +47,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
@@ -317,10 +317,20 @@ def evaluate_payload(kind: str, payload: dict[str, Any], baseline: dict[str, flo
 def active_weights(db: Database, tenant_id: str, brand_id: str) -> tuple[dict[str, float], str]:
     """Brand ACTIVE version, else the platform's shared ACTIVE version, else the code defaults."""
     with db.scoped(tenant_id, brand_id) as conn:
-        r = conn.execute(text("SELECT proposal_id, version, payload, payload_sha256 FROM learning_proposals WHERE"
+        own = brand_version(conn, tenant_id, brand_id)
+    return weights_from(db, own)
+
+
+def brand_version(conn: Connection, tenant_id: str, brand_id: str) -> Any:
+    """The brand's own ACTIVE weights as they are stored, or None. The transaction must hold the (tenant, brand) claim."""
+    return conn.execute(text("SELECT proposal_id, version, payload, payload_sha256 FROM learning_proposals WHERE"
                               " tenant_id=:t AND brand_id=:b AND scope_level='brand' AND kind='retrieval_weighting'"
                               " AND target_key='composer.weights' AND status='ACTIVE'"),
                          {"t": tenant_id, "b": brand_id}).mappings().first()
+
+
+def weights_from(db: Database, r: Any) -> tuple[dict[str, float], str]:
+    """``r``: what ``brand_version`` found; without one the platform's shared version counts."""
     if r is None:
         with db.scoped(operator_tenant()) as conn:
             r = conn.execute(text("SELECT proposal_id, version, payload, payload_sha256 FROM learning_proposals WHERE"
@@ -714,12 +724,16 @@ class LearningCenter:
                           " rollback_reason=:r WHERE proposal_id=:p"),
                      {"a": p.actor_id, "r": reason, "p": cur["proposal_id"]})
         restored = None
-        if cur.get("previous_proposal_id"):
+        # Mission 45 (QA501-Q07-03): the older version comes back only if everything it was built on still stands. Knowledge that
+        # was withdrawn, quarantined or rejected in the meantime stays so; then the standard settings apply.
+        prev = conn.execute(text("SELECT lineage FROM learning_proposals WHERE proposal_id=:p"), {"p": cur.get("previous_proposal_id")}).first()
+        lost = [v["code"] for v in cc.lineage_checks(conn, tenant, brand, (prev[0] if prev else None) or []) if v["verdict"] == "held"]
+        if prev and not lost:
             r = conn.execute(text("UPDATE learning_proposals SET status='ACTIVE' WHERE proposal_id=:p AND"
                                   " status='SUPERSEDED' RETURNING proposal_id"), {"p": cur["previous_proposal_id"]}
                              ).first()
             restored = str(r[0]) if r else None
-        return {"status": "ROLLED_BACK", "restored": restored}
+        return {"status": "ROLLED_BACK", "restored": restored, **({"hold_codes": sorted(set(lost))} if lost else {})}
 
     def reject(self, p: Principal, proposal_id: str, body: dict[str, Any]) -> dict[str, Any]:
         self._approver(p, body.get("scope_level", "brand"))
