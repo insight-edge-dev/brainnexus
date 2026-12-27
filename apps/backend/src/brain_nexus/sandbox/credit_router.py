@@ -16,7 +16,7 @@ import hashlib
 import json
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -24,7 +24,7 @@ from brain_nexus.agents.central_brain import credit_ledger as cl
 from brain_nexus.agents.central_brain.contracts import CreditLedgerParams
 from brain_nexus.agents.central_brain.skills_credit import CREDIT_DEFINITION
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.client_read import is_client_owner
+from brain_nexus.core.client_read import client_scope, is_client_owner
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, CLIENT_ROLES, SandboxError, SandboxService
@@ -59,7 +59,7 @@ def run_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, 
 
 
 def build_credit_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/credits")
+    r = APIRouter(prefix="/sandbox/v1/credits", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")

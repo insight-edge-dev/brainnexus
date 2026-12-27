@@ -9,6 +9,7 @@ import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize } from "../../lib/format";
 import { countText } from "../../lib/reported";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -219,7 +220,7 @@ export function SecurityView({ mode }: { mode: ApiMode }) {
             ))}
           </div>
         </section>
-        <CredentialEventForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+        <OwnRecordsOnly><CredentialEventForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
         {items.length === 0 ? (
           <EmptyState icon="shield" title="No credential lifecycle events yet" testId="w23-empty">
             A raw secret, an out-of-scope reference or a refused operation is denied and logged before anything else runs.

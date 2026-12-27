@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from brain_nexus.core.release_records import ReleaseRecords
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.owner_decision_router import _call
+from brain_nexus.sandbox.wire_times import WireDetail, WireTime
 
 Auth = Annotated[str | None, Header()]
 Id = Annotated[str, Path(pattern=r"^[0-9a-fA-F-]{36}$")]
@@ -61,15 +62,15 @@ class ReleaseGateDecision(BaseModel):
     evidence_name: str
     intent: str
     decided_by: str
-    decided_at: str
+    decided_at: WireTime
     for_this_build: bool = Field(description="false: made for another build, it does not count here")
 
 
 class ReleaseEvent(BaseModel):
     event: str
-    detail: dict[str, Any]
+    detail: WireDetail
     actor: str
-    at: str
+    at: WireTime
 
 
 class ReleaseMissing(BaseModel):
@@ -87,13 +88,13 @@ class ReleaseRecord(BaseModel):
     builder: str
     qa: str
     human: str
-    expires_at: str
+    expires_at: WireTime
     state: Literal["open", "canary", "passed", "rolled_back", "withdrawn"]
     manifest_sha256: str | None
     created_by: str
-    created_at: str
-    started_at: str | None
-    ended_at: str | None
+    created_at: WireTime
+    started_at: WireTime | None
+    ended_at: WireTime | None
     decisions: list[ReleaseGateDecision]
     events: list[ReleaseEvent]
     missing: list[ReleaseMissing] = Field(description="what still stands between this release and its trial")

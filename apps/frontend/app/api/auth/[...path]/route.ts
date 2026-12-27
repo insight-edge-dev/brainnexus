@@ -101,7 +101,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     }
     return out;
   } catch {
-    return fail(`Cannot reach the local backend at ${base}. Start the backend and retry.`, 503, "BACKEND_UNAVAILABLE");
+    return fail("The service behind this page does not answer.", 503, "BACKEND_UNAVAILABLE");
   }
 }
 

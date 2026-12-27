@@ -113,7 +113,7 @@ function Body({ o }: { o: PlatformOverview }) {
         <KpiCard testId="kpi-accounts" label="Social accounts" icon="platforms" value={countText(num(t, "accounts"))} note={<Link href="/platform/guardian/connections">{`${countText(num(t, "connected_accounts"))} with a test connection`}</Link>} />
         <KpiCard testId="kpi-automations" label="Automations" icon="workflows" value={countText(num(t, "automations"))} note={<Link href="/automations">{`${countText(num(t, "members"))} people in all teams`}</Link>} />
         <KpiCard testId="kpi-failed" label="Failed runs" icon="alert" tone={num(t, "failed_runs") ? "red" : ""} value={countText(num(t, "failed_runs"))} note={<Link href="/platform/clients">Failed runs per client</Link>} />
-        <KpiCard testId="kpi-approvals" label="Pending approvals" icon="approvals" tone="amber" value={countText(num(t, "pending_approvals"))} note={<Link href="/content?status=awaiting_approval">Content awaiting approval</Link>} />
+        <KpiCard testId="kpi-approvals" label="Open approval requests" icon="approvals" tone="amber" value={countText(num(t, "pending_approvals"))} note={<Link href="/content?status=awaiting_approval">With working steps · content that waits</Link>} />
         <KpiCard
           testId="kpi-provider"
           label="Orders at AI services"
@@ -166,7 +166,7 @@ function Body({ o }: { o: PlatformOverview }) {
               {([["status", "All together"], ["database", "Database"], ["temporal", "Clock and order of the work"], ["objectstore", "Store of the files"], ["worker_heartbeat", "Programs that do the work"]] as const).map(([k, word]) => (
                 <div key={k} style={{ display: "contents" }}>
                   <dt>{word}</dt>
-                  <dd data-testid={`infra-${k}`}>{typeof infra?.[k] === "string" ? <StatusBadge value={infra[k] as string} /> : NOT_REPORTED}</dd>
+                  <dd data-testid={`infra-${k}`}>{typeof infra?.[k] === "string" ? <StatusBadge value={k === "worker_heartbeat" && infra[k] === "sandbox-in-api" ? "inside the application" : (infra[k] as string)} /> : NOT_REPORTED}</dd>
                 </div>
               ))}
               <dt>Last look of the watch</dt>

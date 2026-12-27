@@ -116,6 +116,13 @@ a.nav-item:hover { background: var(--surface); color: var(--text); text-decorati
 .sidebar-meta { border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); padding: 0.7rem 0.75rem; display: grid; gap: 0.45rem; font-size: 0.78rem; }
 .sidebar-meta-row { display: flex; justify-content: space-between; gap: 0.5rem; color: var(--text-3); }
 .sidebar-meta-row strong { color: var(--text-2); font-weight: 600; text-align: right; }
+.sidebar-meta-row strong > .cell-sub { display: block; }
+@media (min-width: 841px) and (min-height: 600px) {
+  /* a long menu scrolls by itself; what is installed stays whole below it (a low window scrolls as one) */
+  .sidebar { overflow: hidden; }
+  .sidebar > nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: -3px; padding: 3px; }
+  .sidebar-foot { flex: none; }
+}
 
 .workspace { display: flex; flex-direction: column; min-width: 0; }
 .topbar {
@@ -234,6 +241,7 @@ td .stack { grid-template-columns: auto; }
 .card-body { padding: 14px 18px 18px; }
 .card-head + .card-body { padding-top: 2px; }
 .card > .notice { margin: 0 18px 14px; }
+.card-body:empty { display: none; } .card > .toolbar:last-child, .card > .toolbar:has(+ .card-body:empty) { border-bottom: 0; }
 .card-foot { padding: 12px 18px; border-top: 1px solid var(--border); font-size: 0.78rem; color: var(--text-3); }
 .card.is-interactive { transition: border-color 0.15s, transform 0.15s; }
 .card.is-interactive:hover, .card.is-interactive:focus-within { border-color: #75cbd6; }

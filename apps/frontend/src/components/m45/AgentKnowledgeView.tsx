@@ -8,7 +8,7 @@ import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
-import { LdHeader, LdTabs, NoBrandInScope, ToneBadge } from "../m41ld/common";
+import { LdHeader, NoBrandInScope, ToneBadge } from "../m41ld/common";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
@@ -18,7 +18,6 @@ function Header() {
       area="client"
       title="What the agents know"
       subtitle="Each agent has a written list of what it needs. Before a task it gets the approved entries that fit the subject, never the whole memory. Storing a document does not train a model."
-      actions={<LdTabs area="client" current="/intelligence/agents" />}
     />
   );
 }
@@ -45,7 +44,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           {scope.tenantId && scope.brandId ? (
             <Agents key={`${scope.tenantId}|${scope.brandId}`} mode={mode} brand={scope.brandId} tenant={scope.tenantParam} />
           ) : (
-            <NoBrandInScope loading={scope.client.state.status === "loading"} testId="agents-no-brand" />
+            <NoBrandInScope scope={scope} testId="agents-no-brand" />
           )}
         </>
       )}

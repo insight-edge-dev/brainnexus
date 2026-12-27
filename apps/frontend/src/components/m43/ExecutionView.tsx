@@ -39,7 +39,7 @@ export function ExecutionView({ mode, kind, id }: { mode: ApiMode; kind: Executi
   if (mode === "offline-demo")
     return (
       <>
-        <PageHeader eyebrow="Executions" title="Execution" />
+        <PageHeader eyebrow="Runs" title="Run" />
         <ConnectedOnly what="An execution" />
       </>
     );
@@ -61,7 +61,7 @@ function Connected({ mode, kind, id }: { mode: ApiMode; kind: ExecutionKind; id:
       resources={[scope.ctx, res]}
       header={
         <>
-          <PageHeader eyebrow={KIND_LABEL[kind]} title="Execution" />
+          <PageHeader eyebrow={KIND_LABEL[kind]} title="Run" />
           <ScopeOnNotFound scope={scope} error={res.state.error} />
         </>
       }

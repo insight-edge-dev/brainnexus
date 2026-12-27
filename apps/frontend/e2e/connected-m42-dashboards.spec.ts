@@ -31,27 +31,46 @@ async function noOutage(page: Page) {
 }
 
 test.describe("client and brand must be selected", () => {
-  for (const [path, tab] of [
-    ["/media", "media"],
-    ["/platforms", "connections"],
-    ["/cockpit", "analytics"],
-  ] as const) {
-    test(`${path}: a Super Admin is asked for a client and a brand, and is taken to that client's workspace`, async ({ page }) => {
+  for (const path of ["/media", "/platforms", "/cockpit"]) {
+    test(`${path}: a Super Admin is asked for a client and a brand, and the workspace then opens on them`, async ({ page }) => {
       await installM37(page, adminGets(), pinned);
       await page.goto(path);
-      const s = page.getByTestId("scope-required");
-      await expect(s).toHaveCount(1); // one statement, not one per refused request
-      await expect(s).toHaveAttribute("data-state", "SCOPE_REQUIRED");
-      await expect(s.getByRole("heading")).toHaveText("Select a client and a brand");
+      await expect(page.getByTestId("client-read-choose")).toHaveText(/Choose a client above/);
+      await expect(page.getByLabel("Client", { exact: true })).toHaveCount(1); // one chooser
       await noOutage(page);
-      await expect(s.getByTestId("scope-required-open")).toHaveCount(0); // nothing chosen yet, nothing invented
-      await s.getByTestId("scope-required-bar-tenant").selectOption("fx-client-a");
-      await s.getByTestId("scope-required-bar-brand").selectOption("fx-brand-b");
-      await s.getByTestId("scope-required-open").click();
-      await expect(page).toHaveURL(new RegExp(`/workspace\\?tab=${tab}$`));
+      await page.getByTestId("client-read-bar-tenant").selectOption("fx-client-a");
+      await page.getByTestId("client-read-bar-brand").selectOption("fx-brand-b");
+      await expect(page).toHaveURL(new RegExp(`${path}\\?tenant=fx-client-a&brand=fx-brand-b$`));
+      await page.goto("/workspace");
       await expect(page.getByTestId("scope-bar-tenant")).toHaveValue("fx-client-a");
       await expect(page.getByTestId("scope-bar-brand")).toHaveValue("fx-brand-b");
-      await expect(page.getByTestId(`ws-tab-${tab}`)).toHaveAttribute("aria-selected", "true");
+    });
+  }
+
+  for (const [path, own] of [["/workspace", /^clients\/platform-operator\/|^accounts/], ["/executions", /^executions/], ["/client-studio", /^client-/], ["/content/corrections", /corrections/]] as const) {
+    test(`${path}: one chooser and no request about "nobody" before a client is chosen`, async ({ page }) => {
+      const log = await installM37(page, adminGets(), pinned);
+      await page.goto(path);
+      await expect(page.getByTestId("choose-client")).toContainText("Choose a client above");
+      await expect(page.getByLabel("Client", { exact: true })).toHaveCount(1);
+      await noOutage(page);
+      expect(log.calls.filter((c) => own.test(c.path)).map((c) => c.path)).toEqual([]);
+      // the choice goes into the address: a reload keeps it
+      await page.getByTestId("scope-bar-tenant").selectOption("fx-client-a");
+      await expect(page).toHaveURL(/[?&]tenant=fx-client-a/);
+      await expect(page.getByTestId("choose-client")).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByTestId("scope-bar-tenant")).toHaveValue("fx-client-a");
+    });
+  }
+
+  for (const [path, area] of [["/quality", "quality"], ["/search-figures", "search"], ["/workspace/niches", "niches"], ["/workspace/strategy", "strategy"], ["/intelligence/knowledge", "knowledge"]]) {
+    test(`${path}: asks for the client instead of loading without end or claiming there is no brand`, async ({ page }) => {
+      await installM37(page, adminGets(), pinned);
+      await page.goto(path);
+      await expect(page.getByTestId(`${area}-no-brand`)).toContainText("Choose a client above");
+      await expect(page.getByTestId("loading-state")).toHaveCount(0);
+      await expect(page.locator("main nav.tabs")).toHaveCount(0); // the tabs of the shell are the only row
     });
   }
 
@@ -59,7 +78,7 @@ test.describe("client and brand must be selected", () => {
     const log = await installM37(page, adminGets(), pinned);
     for (const path of ["/media", "/platforms"]) {
       await page.goto(path);
-      await expect(page.getByTestId("scope-required")).toBeVisible();
+      await expect(page.getByTestId("client-read-choose")).toBeVisible();
       await expect(page.getByText("No channels in scope")).toHaveCount(0); // a missing choice is not an empty result
     }
     expect(log.calls.filter((c) => pinned(c)).map((c) => c.path)).toEqual([]);
@@ -342,11 +361,11 @@ test.describe("overview pages say what is known", () => {
     await expect(page.getByTestId("ws-tab-connections")).toHaveAttribute("aria-selected", "true");
   });
 
-  test("a brand page without any brand says nothing was loaded instead of showing empty results", async ({ page }) => {
-    await installM37(page, adminGets({ "brain/executions": { items: [], next_cursor: null, synthetic: true } }), pinned);
+  test("a brand page without any brand asks for one instead of showing empty results", async ({ page }) => {
+    const log = await installM37(page, adminGets({ "brain/executions": { items: [], next_cursor: null, synthetic: true } }), pinned);
     await page.goto("/runs");
-    await expect(page.getByTestId("no-brand-in-scope")).toContainText("Empty lists on this page are not results");
-    await expect(page.getByTestId("no-brand-in-scope").getByRole("link")).toHaveAttribute("href", "/workspace");
+    await expect(page.getByTestId("client-read-choose")).toContainText("Choose a client above");
+    expect(log.calls.filter((c) => c.path.startsWith("brain/executions"))).toEqual([]);
   });
 
   test("the organization selector says it is loading, not that there is no membership or brand", async ({ page }) => {

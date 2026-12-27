@@ -52,7 +52,7 @@ export function PieceControl({ mode, contentId, tenant, stamp, onChange }: { mod
               <div data-testid="piece-holder" data-active={d.active} data-mine={d.mine}>
                 {d.active ? (
                   <Notice tone={d.mine ? "info" : "warn"} icon="user">
-                    <strong>{d.mine ? "You have this piece" : `${d.holder_name} has this piece`}</strong> since {localText(d.since)}: {d.reason}. The automation and every decision about it wait.
+                    <strong>{d.mine ? "You have this piece" : `${d.holder_name} has this piece`}</strong> since {localText(d.since)}: {(d.reason ?? "").replace(/[.\s]+$/, "")}. The automation and every decision about it wait.
                     {d.edited ? " The words were changed." : ""}
                   </Notice>
                 ) : (

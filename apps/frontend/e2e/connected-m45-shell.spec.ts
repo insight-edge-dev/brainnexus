@@ -153,10 +153,54 @@ test("the side panel names the build the server runs; without one it says so", a
   await page.goto("/");
   await expect(page.getByTestId("build")).toContainText("ab12cd34");
   await expect(page.locator("body")).not.toContainText("0.0.0");
+  expect((await page.getByTestId("build").innerText()).split("\n")).toHaveLength(2); // the commit and its day never run into each other
+  // a long menu scrolls by itself: the box stays whole, and the open page is in sight
+  for (const [w, h] of [[1366, 768], [1440, 900], [1280, 620]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const path of ["/calendar", "/client-studio"]) {
+      await page.goto(path);
+      await expect(page.locator('#app-menu [aria-current="page"]')).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId("sidebar-meta")).toBeInViewport({ ratio: 1 });
+    }
+  }
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await installM37(page, gets);
   await page.goto("/");
   await expect(page.getByTestId("build")).toHaveText("not reported");
+});
+
+test("an answer the page cannot read, a failure of the service and a lost connection are told apart", async ({ page }) => {
+  const at = page.getByTestId("connection-error");
+  await installM37(page, m41Gets("admin", { "guardian/backups": { backup_at: "2026-12-27T00:00:00+00:00" } }));
+  await page.goto("/platform/guardian/backups");
+  await expect(at).toHaveAttribute("data-state", "UNREADABLE");
+  await expect(at).toContainText("nothing of it is shown");
+  await expect(at.getByText("snake_case")).toBeHidden(); // for the person who looks into it, folded
+  await installM37(page, m41Gets("admin", { "guardian/backups": err(500, "INTERNAL", "It broke.") }));
+  await page.goto("/platform/guardian/backups");
+  await expect(at).toHaveAttribute("data-state", "FAILED");
+  await expect(at).not.toContainText("cannot be reached");
+  await page.route("**/api/sandbox/guardian/backups*", (r) => r.abort());
+  await page.goto("/platform/guardian/backups");
+  await expect(at).toHaveAttribute("data-state", "NO_CONNECTION");
+});
+
+test("a client's own plan and data are explained to the platform team, not asked for; no search leads there", async ({ page }) => {
+  const log = await installM37(page, m41Gets("admin"));
+  for (const path of ["/plan", "/my-data"]) {
+    await page.goto(path);
+    await expect(page.getByTestId("portal-guard")).toContainText("Open the client under Clients");
+    await expect(page.getByTestId("portal-guard").getByRole("link", { name: "Clients", exact: true })).toHaveAttribute("href", "/platform/clients");
+    await expect(page.locator(`#app-menu a[href="${path}"]`)).toHaveCount(0);
+  }
+  expect(log.calls.filter((c) => /my-(plan|data)/.test(c.path))).toEqual([]);
+  for (const words of ["Plan & Credits", "Your Data"]) {
+    await page.keyboard.press("Control+k");
+    await page.getByTestId("find-input").fill(words);
+    await expect(page.getByTestId("find").getByRole("status")).not.toHaveText("Searching…");
+    await expect(page.getByTestId("find-hit").filter({ hasText: words })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+  }
 });
 
 test("on a phone what waits stands before the charts and the map is folded", async ({ page }) => {

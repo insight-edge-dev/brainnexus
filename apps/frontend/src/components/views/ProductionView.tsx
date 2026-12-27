@@ -45,6 +45,7 @@ import { opaqueFor, SandboxApiError } from "../../lib/sandbox-client";
 import { MOCK_PRODUCTION_RUN, MOCK_PRODUCTION_RUNS } from "../../mock/production";
 import { MOCK_CONTEXT } from "../../mock/session";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { DevPrincipalSwitch } from "../DevPrincipalSwitch";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { MediaDeck } from "../m43/MediaViewer";
@@ -171,7 +172,7 @@ function RunDetail({ run, brand, actorId, offline, onChanged }: { run: Productio
       ) : null}
       {offline ? null : <RunFiles run={run} brand={brand} />}
       {run.activity && <ProductionActivityPanel a={run.activity} />}
-      <ProductionRecovery run={run} actorId={actorId} offline={offline} />
+      <OwnRecordsOnly><ProductionRecovery run={run} actorId={actorId} offline={offline} /></OwnRecordsOnly>
       <ProductionPipelinePanel run={run} />
       <p className="small" style={{ margin: 0 }} data-testid="production-ai" data-effective={ai.effective ?? ""}>
         AI mode requested {ai.requested ?? "not reported"}, effective {ai.effective ?? "not reported"}.
@@ -386,14 +387,14 @@ export function ProductionView({ mode }: { mode: ApiMode }) {
               {offline && <OfflineSampleNotice what="production runs" />}
               <DevPrincipalSwitch mode={mode} />
               <BrandSelect id="production-brand" brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
-              <StartForm
+              <OwnRecordsOnly><StartForm
                 brand={brand}
                 disabledReason={disabledReason}
                 onStarted={(r) => {
                   setLatest(r);
                   runs.refresh();
                 }}
-              />
+              /></OwnRecordsOnly>
               {latest && (
                 <ul className="stack" style={{ listStyle: "none", margin: 0, padding: 0 }} data-testid="production-latest">
                   <RunRow
