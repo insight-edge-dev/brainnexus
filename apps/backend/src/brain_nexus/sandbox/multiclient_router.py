@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_insights import ClientInsights
 from brain_nexus.core.clients import ClientError, ClientStore, target_tenant
+from brain_nexus.core.service_names import OriginRecord
 from brain_nexus.core.team import TeamStore
 from brain_nexus.publishing.accounts import AccountStore
 from brain_nexus.sandbox.models import ErrorBody
@@ -397,7 +398,7 @@ class UsageOut(_Out):
     by_account: list[dict[str, Any]]
     by_automation: list[dict[str, Any]]
     wallets: list[dict[str, Any]]
-    supplier_costs: list[dict[str, Any]] | None
+    supplier_costs: list[OriginRecord] | None
     supplier_costs_visible: bool
     alerts: list[dict[str, Any]]
     prices: Literal["PENDING_OWNER"]

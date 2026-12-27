@@ -10,6 +10,7 @@ import { ACCESS_ROLE, launchApi } from "../../lib/launch-client";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { clientsApi, type TeamMember } from "../../lib/multiclient-client";
+import { withKind } from "../../lib/property-kind";
 import { rolesText } from "../../lib/role-names";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, ReasonDialog, useAction, type WorkspaceScope } from "../m37/common";
@@ -152,7 +153,7 @@ function Form({ m, l, busy, onSave }: { m: Access; l: ClientLaunch; busy: boolea
         {brands.map((b) => (
           <div key={b.brand_id} className="stack" style={{ gap: "0.35rem" }}>
             {line(b.brand_id, b.name)}
-            {l.properties.filter((p) => p.brand_id === b.brand_id && p.status !== "archived" && (!rows[b.brand_id] || rows[`${b.brand_id}|${p.property_id}`])).map((p) => line(`${b.brand_id}|${p.property_id}`, `only ${p.name}`, true))}
+            {l.properties.filter((p) => p.brand_id === b.brand_id && p.status !== "archived" && (!rows[b.brand_id] || rows[`${b.brand_id}|${p.property_id}`])).map((p) => line(`${b.brand_id}|${p.property_id}`, `only ${withKind(p.name, p.kind)}`, true))}
           </div>
         ))}
         <ul className="small muted" style={{ margin: 0 }}>{roles.map((r) => <li key={r}><strong>{ACCESS_ROLE[r].label}:</strong> {ACCESS_ROLE[r].what}</li>)}</ul>
@@ -177,12 +178,16 @@ function Form({ m, l, busy, onSave }: { m: Access; l: ClientLaunch; busy: boolea
   );
 }
 
+const pageOf = (l: ClientLaunch, id: string): string => {
+  const p = l.properties.find((x) => x.property_id === id);
+  return p ? withKind(p.name, p.kind) : id;
+};
 const STATE = { active: ["ok", "Active"], ended: ["idle", "Ended"], withdrawn: ["idle", "Withdrawn"] } as const;
 
 function Grants({ m, l, busy, may, onWithdraw }: { m: Access; l: ClientLaunch; busy: boolean; may: boolean; onWithdraw: (grant: string, reason: string) => void }) {
   const [taking, setTaking] = useState<Access["grants"][number] | null>(null);
   if (!m.grants.length) return null;
-  const what = (g: Access["grants"][number]) => (g.property_id ? `${g.brand_name}: ${l.properties.find((p) => p.property_id === g.property_id)?.name ?? g.property_id}` : g.brand_name);
+  const what = (g: Access["grants"][number]) => (g.property_id ? `${g.brand_name}: ${pageOf(l, g.property_id)}` : g.brand_name);
   return (
     <>
       <div className="table-wrap">

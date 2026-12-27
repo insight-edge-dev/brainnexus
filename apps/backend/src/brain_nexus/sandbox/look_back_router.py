@@ -155,7 +155,7 @@ def build_look_back_router(svc: Any) -> APIRouter:
     def of_brand(authorization: str | None, brand_id: str) -> Principal:
         p = call(own_brand, svc.db, svc.principal(authorization), brand_id)
         if is_client(p):
-            raise SandboxError(403, "FORBIDDEN", "only the team of Brain Nexus writes and reads the look back")
+            raise SandboxError(403, "FORBIDDEN", "only the team of the platform writes and reads the look back")
         if p.scope.brand_id != brand_id:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         return p

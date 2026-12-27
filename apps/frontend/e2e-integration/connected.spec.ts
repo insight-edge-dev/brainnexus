@@ -374,10 +374,12 @@ test("content calendar loads real channels, config and entries (publishing block
 test("content calendar proposes a W05 plan and shows the honest outcome", async ({ page }) => {
   await page.goto("/calendar");
   await expect(page.getByTestId("config-row")).toHaveCount(10, { timeout: 15_000 });
+  await expect(page.getByTestId("plan-button")).toBeDisabled(); // this brand has two pages: a person says for which the plan is
+  await page.getByTestId("plan-page").selectOption("property-synthetic-a1");
   await page.getByTestId("plan-button").click();
   const outcome = page.getByTestId("calendar-outcome");
   await expect(outcome).toBeVisible({ timeout: 60_000 });
-  await expect(outcome).toContainText("W05");
+  await expect(outcome).toHaveAttribute("data-workflow", "W05"); // the page itself names no code
   // First run proposes entries pending one human approval; once every slot or topic is taken the
   // planner HOLDs instead of inventing topics. Both are honest outcomes on a persistent sandbox.
   const text = (await outcome.innerText()).toUpperCase();
@@ -584,7 +586,7 @@ test("security: a W23 event asking for publish is denied and logged; the vault r
   await page.getByTestId("w23-event").selectOption("access_change");
   // The connector field is a free-text input until /channels has loaded; wait for the channel select (race fix).
   await expect(page.locator('select[data-testid="w23-connector"]')).toBeVisible({ timeout: 15_000 });
-  await page.getByTestId("w23-connector").selectOption({ index: 1 }); // a real channel of the brand (from /channels)
+  await page.getByTestId("w23-connector").selectOption("property-synthetic-a1"); // a real channel of the brand (from /channels)
   await page.getByTestId("w23-grantee").fill("A29");
   await page.getByRole("checkbox", { name: /^Publish/ }).check();
   await page.getByTestId("w23-description").fill("e2e: request publish access (must be refused)");

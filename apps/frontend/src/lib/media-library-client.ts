@@ -18,6 +18,7 @@ import type {
 } from "../contracts/generated";
 import { humanize } from "./format";
 import { intentKey, qs } from "./multiclient-client";
+import { withKind } from "./property-kind";
 import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 
 export type { LibraryAsset, LibraryAssetDetail, LibraryDuplicates, LibraryList, LibraryReconcile, LibraryStoreHealth, LibraryUploads, LibraryUsage };
@@ -128,7 +129,7 @@ export function tierText(a: Pick<LibraryAsset, "tier" | "final_deliverable" | "u
 }
 
 /** For which page or channel a file was made; a file nobody has named says so. */
-export const placeText = (m: LibraryAsset["made_for"]): string => (!m ? "Page or channel not named" : m.property_id ? (m.property_name ?? m.property_id) : "The whole brand");
+export const placeText = (m: LibraryAsset["made_for"]): string => (!m ? "Page or channel not named" : m.property_id ? withKind(m.property_name ?? m.property_id, m.property_kind) : "The whole brand");
 const BASIS = { work: "named by the work that made it", only_property: "the only one of this brand", made_from: "named by the files it was made from", person: "named by" } as const;
 export const basisText = (m: NonNullable<LibraryAsset["made_for"]>): string => (m.basis === "person" ? `${BASIS.person} ${m.named_by}` : BASIS[m.basis]);
 

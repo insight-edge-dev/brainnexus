@@ -10,6 +10,7 @@ import type { ClientLaunch, PropertyIn } from "../../contracts/generated";
 import { brandIdOf, launchApi } from "../../lib/launch-client";
 import type { ApiMode } from "../../lib/mode";
 import { clientsApi } from "../../lib/multiclient-client";
+import { KIND_MARK } from "../../lib/property-kind";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, useAction, type WorkspaceScope } from "../m37/common";
 import { EmptyState, LoadingState } from "../ui/primitives";
@@ -90,7 +91,7 @@ export function LaunchBoard({ mode, scope, withForm = false }: { mode: ApiMode; 
                     {mine.map((p) => (
                       <li key={p.property_id} className="list-row" data-testid="launch-property" data-property={p.property_id} data-status={p.status}>
                         <button type="button" className="btn btn-ghost" aria-current={current === p.property_id ? "true" : undefined} data-testid="open-property" onClick={() => setPicked(p.property_id)}>{p.name}</button>
-                        <span className="small muted">{p.kind === "generic" ? "generic · " : ""}{p.status === "active" || p.status === "archived" ? "" : p.missing.length === 0 ? "nothing open" : p.missing.length === 1 ? "one point open" : `${p.missing.length} points open`}</span>
+                        <span className="small muted">{KIND_MARK[p.kind] ? `${KIND_MARK[p.kind]} · ` : ""}{p.status === "active" || p.status === "archived" ? "" : p.missing.length === 0 ? "nothing open" : p.missing.length === 1 ? "one point open" : `${p.missing.length} points open`}</span>
                         <PropertyBadge status={p.status} />
                       </li>
                     ))}
@@ -156,7 +157,7 @@ function PropertyForm({ tid, brandId, others, onCancel, onDone }: { tid: string;
     >
       <div className="form-grid">
         <Field id={`${id}-n`} label="Name" error={shown.name}><input id={`${id}-n`} className="input" data-testid="new-property-name" autoFocus value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></Field>
-        <div className="field"><label htmlFor={`${id}-k`}>Type</label><select id={`${id}-k`} className="select" data-testid="new-property-kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}><option value="branded">Branded</option><option value="generic">Generic: a page of its own</option></select></div>
+        <div className="field"><label htmlFor={`${id}-k`}>Type</label><select id={`${id}-k`} className="select" data-testid="new-property-kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}><option value="branded">Branded</option><option value="generic">Generic: a page of its own</option><option value="adjacent">Neighbouring: about a subject next to the brand&apos;s</option></select></div>
         <div className="field">
           <label htmlFor={`${id}-c`}>Start with the settings of</label>
           <select id={`${id}-c`} className="select" data-testid="new-property-copy" value={from} onChange={(e) => setFrom(e.target.value)}>

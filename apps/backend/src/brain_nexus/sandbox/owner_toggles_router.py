@@ -14,10 +14,11 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Header, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.clients import ClientError
+from brain_nexus.core.service_names import told
 from brain_nexus.sandbox.models import ErrorBody
 from brain_nexus.sandbox.service import SandboxError
 
@@ -63,6 +64,10 @@ class OwnerToggleEvent(_Out):
     effects: dict[str, Any]
     created: bool | None = None
 
+    @field_serializer("scope")
+    def _scope(self, v: str) -> str:  # the name of an automation is a person's own word and stays
+        return told(v) if self.scope_kind == "provider" else v
+
 
 class ToggleScope(_Out):
     kind: Literal["client", "brand", "provider", "platform", "automation"]
@@ -70,6 +75,10 @@ class ToggleScope(_Out):
     scope_key: str
     brand_id: str | None = None
     label: str
+
+    @field_serializer("label")
+    def _label(self, v: str) -> str:
+        return told(v) if self.kind == "provider" else v
 
 
 class ToggleRequested(_Out):

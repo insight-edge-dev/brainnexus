@@ -44,6 +44,14 @@ def no(r, status: int, code: str):
     return r.json()
 
 
+@pytest.fixture(scope="module", autouse=True)
+def no_neighbouring_page_left(admin_engine):
+    """The guard of 0104 asks before those of the older migrations; what this file made does not stand in the way of their own tests."""
+    yield
+    with admin_engine.begin() as conn:
+        conn.execute(text("UPDATE properties SET kind = 'generic' WHERE kind = 'adjacent'"))
+
+
 @pytest.fixture(scope="module")
 def c(db, settings, tmp_path_factory):
     mp = pytest.MonkeyPatch()
@@ -162,6 +170,11 @@ def test_a_single_property_is_less_than_its_brand(c, world):
     no(give(c, "sam", (ONE, "editor", {"property_id": f"{ONE}-main"}), code=0), 422, "PROPERTY_ROLE_NOT_ALLOWED")
     no(give(c, "sam", (TWO, "viewer", {"property_id": f"{ONE}-main"}), code=0), 404, "NOT_FOUND")
     no(give(c, "sam", (ONE, "viewer"), (ONE, "viewer", {"property_id": f"{ONE}-main"}), code=0), 422, "VALIDATION_FAILED")
+    # a page about a neighbouring subject (TR01-01) is given on its own like every other one
+    near = ok(c.post(f"{CL}/brands/{ONE}/properties", headers=H("admin"), json={"name": "Near by", "kind": "adjacent"}), 201)["property_id"]
+    give(c, "sam", (ONE, "viewer", {"property_id": near}))
+    assert [(p["property_id"], p["kind"]) for p in ok(c.get(f"{CL}/properties", headers=H("sam")))["items"]] == [(near, "adjacent")]
+    no(c.get(f"{CL}/properties/{ONE}-main", headers=H("sam")), 403, "SCOPE_DENIED")
 
 
 # ---- end and withdrawal ----------------------------------------------------------------------------------------------

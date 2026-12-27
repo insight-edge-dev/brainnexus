@@ -28,6 +28,7 @@ def test_round_trip_and_refusal(settings, admin_engine):
 
     drop_m44_rows(admin_engine)
     try:
+        _alembic("downgrade", REV)  # the rule as this step leaves it: a later step (0105) adds a kind of its own
         up = one(RULE)
         add("platform_rules")
         with pytest.raises(DBAPIError, match="PLATFORM_RULES_PRESENT"):

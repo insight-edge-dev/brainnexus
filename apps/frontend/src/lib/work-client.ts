@@ -1,7 +1,7 @@
 /** Mission 45: stops, one piece in the hands of a person, decisions, who has what, and where all work is (/sandbox/v1/work). */
 import type {
   AgencyFigures, AgentFactoryResult, AnswerIn, AssignIn, AssignmentList, AssignmentView, BrandPlaces, ChannelProfileOut, DecisionCard, EditIn, EvidenceIn, GuardianIncident, GuardianIncidentDetail, GuardianIncidentList, HandBackIn, HoldList, IncidentIn, IncidentRepairIn, MapNode, MeasuredReviewIn, PassOnIn,
-  PieceControlOut, PlacesEndIn, ProfileDecisionIn, ProfileIn, RoleChangeBoard, RoleChangeEndIn, RoleChangeIn, StopEnded, StopIn, StopPreview, TakeIn, WorkTimelineOut, WorkMapOut, WorkStop, WorkStopList,
+  PieceControlOut, PlacesEndIn, ProfileDecisionIn, ProfileIn, ResellerBoard, ResellerClientEndIn, ResellerClientIn, ResellerIn, ResellerLogos, ResellerLookIn, RoleChangeBoard, RoleChangeEndIn, RoleChangeIn, StopEnded, StopIn, StopPreview, TakeIn, WorkTimelineOut, WorkMapOut, WorkStop, WorkStopList,
 } from "../contracts/generated";
 import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
@@ -28,6 +28,11 @@ registerErrorText({
   ROLE_STILL_NEEDED: "Work still depends on this role. It stays until that work was moved.",
   ROLE_CHANGE_OPEN: "There is a change for this role already.",
   ROLE_CHANGE_MOVED_ON: "Somebody else changed this in the meantime. Reload the page.",
+  RESELLER_NAME_TAKEN: "A reseller with this name is recorded already.",
+  RESELLER_LOOK_MOVED_ON: "Somebody else changed this look in the meantime. Reload the page.",
+  RESELLER_CLIENT_ENDED: "This was ended already. Reload the page.",
+  CLIENT_HAS_RESELLER: "This client belongs to a reseller in that time. End that first, or choose other days.",
+  LOOK_NAMES_ANOTHER_CLIENT: "This is the name of another client. Its people would read it.",
   NOT_YOURS: "Only the person who has it can answer.",
   WRONG_STATE: "The incident is in another state by now. Reload the page.",
   INCIDENT_CLOSED: "A closed incident does not change.",
@@ -43,8 +48,8 @@ const key = () => intentKey("work");
 const at = (tenant: string | null) => qs({ tenant_id: tenant });
 
 /** One place on the path. Everything but the client is optional; "-" is work for which nothing is recorded on that level. */
-export type Place = Partial<Record<"client" | "brand" | "property" | "platform" | "automation" | "piece", string>>;
-const PARAM: Record<keyof Place, string> = { client: "tenant_id", brand: "brand_id", property: "property_id", platform: "platform", automation: "automation_id", piece: "content_id" };
+export type Place = Partial<Record<"subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece", string>>;
+const PARAM: Record<keyof Place, string> = { subject: "subject", client: "tenant_id", brand: "brand_id", property: "property_id", platform: "platform", role: "role", automation: "automation_id", piece: "content_id" };
 export const PLACES = Object.keys(PARAM) as (keyof Place)[];
 
 export const workApi = {
@@ -78,6 +83,12 @@ export const workApi = {
   roleChanges: (role: string | null, to: string | null) => sandboxGet<RoleChangeBoard>(`platform/role-changes${qs({ role_id: role, successor_id: to })}`),
   changeRole: (b: RoleChangeIn) => sandboxPost<RoleChangeBoard>("platform/role-changes", b, key()),
   endRoleChange: (id: string, b: RoleChangeEndIn) => sandboxPost<RoleChangeBoard>(`platform/role-changes/${seg(id)}/events`, b, key()),
+  resellers: () => sandboxGet<ResellerBoard>("platform/resellers"),
+  recordReseller: (b: ResellerIn) => sandboxPost<ResellerBoard>("platform/resellers", b, key()),
+  resellerLogos: (id: string) => sandboxGet<ResellerLogos>(`platform/resellers/${seg(id)}/logos`),
+  setResellerLook: (id: string, b: ResellerLookIn) => sandboxPost<ResellerBoard>(`platform/resellers/${seg(id)}/looks`, b, key()),
+  assignResellerClient: (id: string, b: ResellerClientIn) => sandboxPost<ResellerBoard>(`platform/resellers/${seg(id)}/clients`, b, key()),
+  endResellerClient: (id: string, assignment: string, b: ResellerClientEndIn) => sandboxPost<ResellerBoard>(`platform/resellers/${seg(id)}/clients/${seg(assignment)}/end`, b, key()),
   openIncident: (b: IncidentIn) => sandboxPost<GuardianIncident>("guardian/incidents", b, key()),
   incidentStep: (i: Pick<GuardianIncident, "incident_id" | "tenant_id">, step: "freeze" | "release" | "notes" | "refuse-repair" | "close", reason: string) =>
     sandboxPost<GuardianIncident>(`guardian/incidents/${seg(i.incident_id)}/${step}`, { tenant_id: i.tenant_id, reason }, key()),
@@ -92,8 +103,8 @@ export const STATE_WORD: Record<WorkState, string> = {
 export const STATE_TONE: Record<WorkState, string> = {
   stopped: "badge-bad", wrong: "badge-bad", unknown: "badge-warn", person: "badge-warn", decision: "badge-info", working: "badge-info", ok: "badge-ok", empty: "badge-neutral",
 };
-export const LEVEL_WORD: Record<MapNode["level"], string> = { agency: "Agency", client: "Client", brand: "Brand", property: "Property", platform: "Platform", automation: "Automation", piece: "Piece" };
-export const LEVELS_WORD: Record<MapNode["level"], string> = { agency: "Agency", client: "Clients", brand: "Brands", property: "Properties", platform: "Platforms", automation: "Automations", piece: "Pieces" };
+export const LEVEL_WORD: Record<MapNode["level"], string> = { agency: "Agency", subject: "Subject", client: "Client", brand: "Brand", property: "Property", platform: "Platform", role: "Role", automation: "Automation", piece: "Piece" };
+export const LEVELS_WORD: Record<MapNode["level"], string> = { agency: "Agency", subject: "Subjects", client: "Clients", brand: "Brands", property: "Properties", platform: "Platforms", role: "Roles in charge", automation: "Automations", piece: "Pieces" };
 
 /** Where a click on a step of the path or on an entry of the list leads. */
 export function placeAt(path: { level: string; id: string }[], next?: { level: string; id: string }): Place {
@@ -109,8 +120,10 @@ export function placeFrom(q: { get: (k: string) => string | null }): Place {
   const tenant = q.get("tenant"); // the pages about one brand name the client this way (lib/client-read.ts)
   return tenant && !out.client ? { ...out, client: tenant } : out;
 }
-/** For the platform team a place begins with the client. An address that names a brand alone (from another page) says nothing. */
-export const placeOf = (p: Place, admin: boolean): Place => (admin && !p.client ? {} : p);
+/** For the platform team a place begins with a subject, a platform or a client. An address that names a brand alone (from another page) says
+    nothing. Everybody else begins at their own client, so a subject in the address says nothing to them. */
+export const placeOf = (p: Place, admin: boolean): Place =>
+  !admin ? { ...p, subject: undefined } : p.client ? p : { subject: p.subject, platform: p.platform };
 
 /** "2 h", "3 days": how long something waits. */
 export const waitText = (hours: number): string => (hours < 1 ? "less than an hour" : hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} days`);

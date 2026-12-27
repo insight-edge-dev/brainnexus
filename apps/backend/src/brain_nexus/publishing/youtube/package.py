@@ -92,9 +92,9 @@ def steps(p: dict[str, Any], *, link: str | None, may_post: bool) -> list[str]:
     return out + ["Set every setting exactly as listed below. Switch off the notification of subscribers.",
                   "Set the visibility to Private and save. Never choose Public or a schedule.",
                   "Wait until the processing is finished. Look at picture, sound, cover and settings. If anything is wrong, delete"
-                  " the video and choose \"Not uploaded\" in Brain Nexus.",
+                  " the video and choose \"Not uploaded\" in this application.",
                   "Upload once. If YouTube shows an error, look at the list of videos before you do anything else.",
-                  "Copy the link of the video and record it in Brain Nexus with the time."]
+                  "Copy the link of the video and record it in this application with the time."]
 
 
 def load(engine: Any, p: Any, job_id: str, *, release: dict[str, Any] = CLOSED) -> tuple[dict[str, Any], dict[str, Any]]:

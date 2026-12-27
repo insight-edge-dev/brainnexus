@@ -36,6 +36,7 @@ import {
 import type { ApiMode } from "../../lib/mode";
 import { intentKey, registerErrorText } from "../../lib/multiclient-client";
 import { ORIGIN_OPTIONS, RELEASE_OPTIONS } from "../../lib/media-status";
+import { withKind } from "../../lib/property-kind";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, Pager, ReasonDialog, ScopeBar, ScopeOnNotFound, useAction, useWorkspaceScope } from "../m37/common";
 import { contentHref } from "../../lib/content-client";
@@ -572,7 +573,7 @@ function NamePlace({ d, busy, onSave }: { d: LibraryAssetDetail; busy: boolean; 
         <label htmlFor={id}>For which page or channel is it?</label>
         <select id={id} className="select" value={v} disabled={busy} onChange={(e) => setV(e.target.value)} data-testid="library-place">
           {now ? null : <option value="">Choose…</option>}
-          {d.properties.map((p) => <option key={p.property_id} value={p.property_id}>{p.name}</option>)}
+          {d.properties.map((p) => <option key={p.property_id} value={p.property_id}>{withKind(p.name, p.kind)}</option>)}
           {d.made_for?.property_id && !d.properties.some((p) => p.property_id === d.made_for?.property_id) ? <option value={d.made_for.property_id}>{placeText(d.made_for)} (archived)</option> : null}
           <option value={ALL_PLACES}>The whole brand</option>
         </select>

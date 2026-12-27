@@ -5,6 +5,7 @@ import type { CalendarEntryOut, ChannelConfigItem } from "../../contracts/genera
 import { dayName } from "../../lib/calendar-days";
 import type { Zone } from "../../lib/calendar-view";
 import { humanize, platformLabel } from "../../lib/format";
+import { withKind } from "../../lib/property-kind";
 import { MediaBadge } from "../m44/MediaBadge";
 import { ProgressBadge } from "../m44/ProgressBadge";
 import { Icon } from "../ui/Icon";
@@ -44,6 +45,7 @@ export function CalendarList({ rows, zone, config, labels, selected, onSelect, s
                       <span className="mono">{time}</span> {e.topic}
                       <span className="cell-sub" style={{ display: "block" }}>
                         {platformLabel(e.platform)} · {channel(e.channel_id)} · {humanize(e.format)}
+                        {e.property_name ? ` · for ${withKind(e.property_name, e.property_kind)}` : ""}
                         {zone === "channel" ? ` · ${e.timezone}` : ""}
                       </span>
                     </span>

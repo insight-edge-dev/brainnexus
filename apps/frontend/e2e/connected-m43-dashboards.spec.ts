@@ -68,7 +68,7 @@ test.describe("a Super Admin reads a client's pages", () => {
     expect(clientReadHref("/media", scope)).toBe("/media?tenant=a&brand=b");
     expect(withClient("creative/assets?limit=5", scope)).toBe("creative/assets?limit=5&tenant_id=a&brand_id=b");
     expect(withClient("creative/assets?brand_id=other", scope)).toBe("creative/assets?brand_id=b&tenant_id=a");
-    for (const p of ["conversions?start=2026-12-01", "next-steps", "channel-growth", "result-origins"]) expect(withClient(p, scope)).toContain("tenant_id=a&brand_id=b");
+    for (const p of ["conversions?start=2026-12-01", "next-steps", "channel-growth", "result-origins", "playlists"]) expect(withClient(p, scope)).toContain("tenant_id=a&brand_id=b");
     for (const p of ["context", "platform/clients", "mediation/x", "next-steps-of-others", "webhooks/conversions"]) expect(withClient(p, scope)).toBe(p);
     expect(withClient("creative/assets", null)).toBe("creative/assets");
   });
@@ -153,7 +153,7 @@ test.describe("media library", () => {
     const handler: Handler = (c) => {
       if (c.path === `media/library/assets/${SHA}` && c.method === "GET") return { body: detail({ made_for: made }) };
       if (c.path !== `media/library/assets/${SHA}/made-for`) return undefined;
-      made = { property_id: "fx-p2", property_name: "Fixture channel", audience: "People with their first job", basis: "person", named_by: "fx-editor", named_at: T };
+      made = { property_id: "fx-p2", property_name: "Fixture channel", property_kind: "adjacent", audience: "People with their first job", basis: "person", named_by: "fx-editor", named_at: T };
       return { body: detail({ made_for: made }) };
     };
     const log = await installM37(page, { ...m37Gets(), ...libraryGets() }, handler);
@@ -166,7 +166,7 @@ test.describe("media library", () => {
     await expect(page.getByTestId("library-place-save")).toBeDisabled();
     await page.getByLabel("For which page or channel is it?").selectOption("Fixture channel");
     await page.getByTestId("library-place-save").click();
-    await expect(page.getByTestId("library-detail-place")).toContainText("Fixture channel (named by fx-editor)");
+    await expect(page.getByTestId("library-detail-place")).toContainText("Fixture channel (neighbouring subject) (named by fx-editor)");
     await expect(page.getByTestId("library-detail-audience")).toContainText("People with their first job");
     expect(posts(log.calls, `media/library/assets/${SHA}/made-for`)[0].body).toEqual({ brand_id: "fx-brand-a", property_id: "fx-p2" });
     for (const width of [390, 1440]) {
@@ -240,7 +240,7 @@ test.describe("media library", () => {
 
 // ---- content requests ------------------------------------------------------------------------------------------------
 const request = (over: Record<string, unknown> = {}) => ({
-  brand_id: "fx-brand-a", brand_name: "Fixture Brand A", can_accept: true, can_cancel: false, can_decline: true, client_name: null, content_id: null, content_status: null, content_status_label: null, content_status_reason: null,
+  brand_id: "fx-brand-a", brand_name: "Fixture Brand A", can_accept: true, can_cancel: false, can_decline: true, client_name: null, content_id: null, content_status: null, content_status_label: null, content_status_reason: null, from_signal: null,
   created_at: T, decided_at: null, decided_by: null, decision_note: null, details: "Fixture detail", format: "carousel", format_label: "Carousel", language: "hi-Latn", automation_run_id: null, request_id: "fx-req-1", requested_by: "fx-colleague", state: "SUBMITTED", tenant_id: "fx-client-a",
   topic: "Fixture topic", updated_at: T, wanted_by: null, ...over,
 });
