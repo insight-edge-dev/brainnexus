@@ -251,6 +251,9 @@ class SandboxService:
                 p = self.authn.authenticate(authorization)
             except AuthError as e:
                 raise SandboxError(401, e.code.value, e.message) from e
+        from brain_nexus.core.access_refusals import note_person
+
+        note_person(p)  # Mission 45 (O46): a refusal further down is counted for this person
         reading = None
         if session or p.rostered:  # Mission 38 lane E: the client team roster can only narrow an OIDC session
             from brain_nexus.core.clients import ClientError

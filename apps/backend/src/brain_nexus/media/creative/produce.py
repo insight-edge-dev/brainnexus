@@ -853,8 +853,9 @@ def _measured_cues(sources: list[dict[str, Any]], windows: list[tuple[int, int]]
     out: list[Any] = []
     cps = float(subtitles.CAPTION_RULES["max_chars_per_second"])
     for src in sources:
-        cs = subtitles.cues_from_words([(w[0], int(w[1]), int(w[2])) for w in src["words"]])
-        end = next((e for s, e in windows if s <= src["start_ms"] < e), None)
+        scene = next(((s, e - 1) for s, e in windows if s <= src["start_ms"] < e), None)
+        cs = subtitles.cues_from_words([(w[0], int(w[1]), int(w[2])) for w in src["words"]], scene)
+        end = scene[1] + 1 if scene else None
         for c in cs:
             stop = c.end_ms
             if end is not None:  # the last line of a scene may stay until the scene ends when it was spoken fast
@@ -1669,6 +1670,7 @@ def produce_brief(ctx: Any, brief: StructuredCreativeBrief, *, aspects: tuple[st
     from brain_nexus.media.rights import DRAFT_WORDING_MARK
 
     unapproved = draft_wording(brief)
+    brief = PM.presented(brief, provider_inputs)
     media = _load_media(ctx, brief, provider_inputs, require_real=require_real, reuse=reuse, video_repair=video_repair)
     direction = DR.direction_for(brief)
     left_out = _off_subject(brief, direction, media) if direction is not None else []
@@ -1790,7 +1792,8 @@ def dispatch(ctx: Any, brief: StructuredCreativeBrief, *, artwork_results: dict[
         return {**res, "repair_of": repair_of} if repair_of else res
     vr = kw.get("video_repair")
     if require_real:
-        _load_media(ctx, brief, provider_inputs, require_real=True, reuse=kw.get("reuse"), video_repair=vr)
+        _load_media(ctx, PM.presented(brief, provider_inputs), provider_inputs, require_real=True, reuse=kw.get("reuse"),
+                    video_repair=vr)
     params = {"brief": brief.model_dump(mode="json"), "aspects": list(kw.get("aspects") or ()),
               "scale": int(kw.get("scale") or 1), "burn_in": bool(kw.get("burn_in", True)),
               "overrides": kw.get("overrides") or {}, "reuse": kw.get("reuse") or {},

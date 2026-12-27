@@ -194,6 +194,28 @@ def test_production_runs_are_content_items_with_a_derived_status(env, runs):
         assert c.get(U("/content/items"), headers=H("a_admin"), params=bad).status_code == 422, bad
 
 
+def test_lists_and_overview_say_who_may_decide(env, runs):
+    """Mission 45: the pages offer a decision only where the server says that this account may take it."""
+    c, cid = env, runs["a"]["cid"]
+    for who, may in (("a_admin", False), ("a_approver", True), ("a_author_approver", False), ("a_viewer", False), ("padmin", False)):
+        place = {"tenant_id": T1} if who == "padmin" else {}
+        it = next(i for i in _list(c, who, status="awaiting_approval", **place)["items"] if i["content_id"] == cid)
+        assert it["may_decide"] is may is _item(c, who, cid, **place)["actions"]["approve"]["allowed"], who
+        r = c.get(U("/command-overview"), headers=H(who), params={"days": 7, **place})
+        assert r.status_code == 200, r.text
+        o = r.json()
+        # the author holds the role: they may decide about other pieces, not about this one
+        assert o["deciding"]["may_decide"] is (who in ("a_approver", "a_author_approver")), who
+        assert o["deciding"]["roles"] == ["sandbox_approver", "financial_reviewer"]
+        assert (o["deciding"]["people"] is None) is (who == "a_viewer"), who
+        assert {d["may_decide"] for d in o["decisions"] if d["content_id"] == cid} == {may}, who
+        assert not any(d["may_decide"] for d in o["decisions"] if d["status"] != "awaiting_approval")
+    r = c.get(U("/command-overview"), headers=H("padmin"), params={"days": 7})
+    assert r.json()["deciding"] == {"may_decide": False, "roles": ["sandbox_approver", "financial_reviewer"], "people": None}
+    held = next(i for i in _list(c, "a_approver", status="held")["items"])
+    assert held["may_decide"] is False
+
+
 def test_a_capped_read_says_that_its_totals_are_not_complete(env, runs, monkeypatch):
     """Mission 42, 43: while the search index has a backlog, list and overview both say that records are missing."""
     from brain_nexus.core import content_index as ci

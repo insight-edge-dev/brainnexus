@@ -609,12 +609,15 @@ def resolve_claims(claims: Mapping[str, Any], *, issuer: str, mapping: RoleMappi
     sub = claims.get("sub")
     if not isinstance(sub, str) or not sub:
         raise OidcError(MISSING_CLAIM, "token must carry a subject")
-    rows = [m for m in memberships.memberships_for(issuer, sub, tenant_id=requested.tenant_id)
-            if m.issuer == issuer and m.subject == sub and m.active
-            and (m.tenant_id, m.brand_id, m.property_id) == (requested.tenant_id, requested.brand_id,
-                                                              requested.property_id)]
+    own = [m for m in memberships.memberships_for(issuer, sub, tenant_id=requested.tenant_id)
+           if m.issuer == issuer and m.subject == sub and m.active and m.tenant_id == requested.tenant_id]
+    rows = [m for m in own if (m.brand_id, m.property_id) == (requested.brand_id, requested.property_id)]
     if len(rows) != 1:
-        raise OidcError(NO_MEMBERSHIP, "no server-side membership for the requested scope", ErrorCode.FORBIDDEN)
+        err = OidcError(NO_MEMBERSHIP, "no server-side membership for the requested scope", ErrorCode.FORBIDDEN)
+        if not rows and requested.brand_id is None and requested.property_id is None:
+            # Mission 45: refused all the same; the sign-in page can offer this proven person their own brands
+            err.own_brands = sorted({m.brand_id for m in own if m.brand_id and m.property_id is None})  # type: ignore[attr-defined]
+        raise err
     m = rows[0]
     roles = mapping.roles_for(claims) & m.roles  # the IdP asserts, the server permits: both are required
     if m.kind == "client":

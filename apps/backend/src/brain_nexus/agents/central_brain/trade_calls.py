@@ -5,8 +5,20 @@ sell must never come in that way. This is stricter than the general rule in ``in
 ("BUY EURUSD @ 1.0850"), a level ("SL 1.0800"), a direct call for a traded thing, and the usual Hindi words. When in doubt a
 text is held back, also a question that names a price: an observation lost is better than a call let in.
 
-These are rules about wording, not understanding: a call in other words can pass them. The second person who approves every
-observation, and the checks on the finished piece, stay.
+A sentence that speaks of a traded thing, or of buying and selling at all, is refused by default. It may stay only
+
+* as a plain question or as words about a learner ("What is a stop-loss", "Leverage confuses beginners"), without a price and
+  without "now" or "today";
+* when **every** word of it is on a closed list of everyday words and one names everyday goods ("Buy fresh bread today"). One
+  word that is not on the list, for example the name of a company, and it is refused.
+
+"Long" or "short" straight before a thing nobody trades (a queue, a walk, an appointment) counts as ordinary too. None of this
+is taken out when a text beside it speaks of trading.
+
+These are rules about wording, not understanding. ``test_m45_trade_calls`` holds the lists and both error rates: ordinary
+sentences are still refused now and then (say it in other words), and about half of the calls written after the last correction,
+without a word about buying or a known market, still pass. That is why a second person approves every observation and
+why the finished piece is checked again.
 """
 
 from __future__ import annotations
@@ -16,35 +28,162 @@ import re
 from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.intent import SIGNAL_PATTERNS, promotion_hit, sanitize
 
+_SENTENCE = re.compile(r"(?<=[.!?;।\n])\s+")
 _SIDE = r"(?:buy|sell|go long|go short|long|short|accumulate|kharido|kharidein|kharide|becho|bechein|beche)"
 _PAIR = (r"(?:(?:eur|usd|gbp|jpy|chf|aud|nzd|cad|inr|xau|xag|btc|eth)[ /-]?(?:eur|usd|usdt|gbp|jpy|chf|aud|nzd|cad|inr))")
 _TRADED = (rf"(?:{_PAIR}|xau|xag|btc|eth|bitcoin|ethereum|crypto\w*|nifty|bank ?nifty|sensex|nasdaq|shares?|stocks?|equit(?:y|ies)|futures|"
            r"(?:call|put|stock|index) options?|cfds?|forex|crude(?: oil)?|"
            r"(?:gold|silver)(?! (?:jewel|ring|chain|coin|ornament|bangle|necklace|earring|plated)))")
+_DO = r"load up|stock up|get in(?:to)?|enter|exit|add|hold|dump|grab|pick up|go in|invest|book|ride|short|cash out|take a position"
 _PRICE = r"\s*(?:is|at|@|:|=|-|–)?\s*[₹$€£]?\s*\d"
 _PATTERNS = (
     rf"\b{_SIDE}\b[^.?!]{{0,40}}@\s*[₹$€£]?\s*\d", rf"\b{_SIDE}\b[^.?!]{{0,20}}\b{_PAIR}\b", rf"\b{_PAIR}\s*[:\-–]?\s*{_SIDE}\b",
     rf"\b(?:sl|tp ?\d?|stop[- ]?loss|take[- ]?profit){_PRICE}",
+    r"\bstrong (?:buy|sell)\b", rf"\b{_TRADED}\s*[:\-–]?\s*{_SIDE}\s+(?:\w+\s+)?\d",
+    r"\b(?:kharido|kharidein|kharide|kharid lo|becho|bechein|bech do)\b",
+    # doing something else than "buy" with a traded thing, said as an instruction
+    rf"(?:^|[.!:;,–-]\s*|\b(?:time to|should|must|better|now|please)\s+)(?:{_DO})\b[^.?!]{{0,30}}\b(?:{_TRADED}|earnings)\b",
+    rf"(?:^|[.!:;,–-]\s*)(?:{_DO})\b[^.?!]{{0,30}}\bat\s*[₹$€£]?\s*(?:2[5-9]|[3-9]\d|\d{{3,}})\b(?!\s*(?:%|percent|degrees|seconds|minutes|steps|bpm|kg))",
+    r"\b(?:invest|dump|cash out)\b[^.?!]{0,30}\b(?:now|today|immediately|before)\b", r"\b(?:invest|buy)\b[^.?!]{0,30}\b(?:doubles?|triples?|moons?|explodes?|takes off)\b",
+    r"\b(?:stock|share|market|forex|crypto|option|intraday|gold|trading)s? (?:tips?|calls?|picks?|signals?|alerts?)\b", r"\b\d+\s*(?:ce|pe)\b",
+    r"\bentry\s*[:@]?\s*\d[^?!]{0,40}\btargets?\b", rf"\b{_SIDE}\s+(?:the\s+)?(?:euro|dollar|pound|yen|franc|rupee)s?\b(?!\s+(?:store|shop))",
+    r"\b(?:buy|sell) the (?:dip|rally|breakout|news)\b", r"\b(?:to the moon|multibagger|sure profit|easy money)\b",
     rf"(?:^|[.!:;,–-]\s*|\b(?:time to|should|must|better|can|now|strong|please|you)\s+){_SIDE}\s+(?:\w+\s+){{0,3}}?{_TRADED}\b",
 )
 _WITH_TRADED = (  # these words are harmless for a bakery ("we sell above 100 loaves") and a call beside a traded thing
     rf"\b{_SIDE}\b[^.?!]{{0,40}}\b(?:above|below|at|near|around|over|under|cmp|between)\s*[₹$€£]?\s*\d",
     rf"\b(?:targets?|tgt|entry){_PRICE}",
+    r"\b(?:hits?|reach(?:es)?|touch(?:es)?|enter|exit|add|hold|till|until|limit|cross(?:es)?|goes? to|going to|heading (?:to|for)|break(?:s|ing)?)\b[^.?!]{0,20}?\b(?!(?:19|20)\d\d\b)\d{2,}(?!\s*(?:%|percent|years?|minutes?|hours?|days?))",
 )
 _HI_SIDE = re.compile(r"(?:खरीद(?:ें|ो|िए|िये|\s?लो|\s?लें)|ख़रीद(?:ें|ो|िए|िये)|बेच(?:ें|ो|िए|िये|\s?दो|\s?दें))")
+_HI_MONEY = re.compile(r"(?:पैसा|पैसे) (?:लगा(?:ओ|एं|एँ|इए|ये)|डाल(?:ो|ें|िए))|(?:अभी|आज ही|तुरंत) निवेश")
 _HI_TRADED = ("सोना", "चांदी", "चाँदी", "निफ्टी", "सेंसेक्स", *wording.FINANCIAL_HI)
+
+
+# ---- ordinary sentences ------------------------------------------------------------------------------------------------
+_CONTEXT = re.compile(  # with one of these anywhere in what was entered, nothing is taken out
+    rf"\b(?:{_TRADED}|options?|tokens?|coins?|trad\w*|positions?|lots?|leverage\w*|margin|broker\w*|demat|intraday|scalp\w*|swing|breakout|"
+    r"bull\w*|bear\w*|pips?|candles?|resistance|portfolio|dividends?|bonds?|funds?|etfs?|ipos?|nse|bse|mcx|commodit\w*|currenc\w*|"
+    r"fx|sona|chandi|sl|tp ?\d?|tgt|stop[- ]?loss|take[- ]?profit|entry|targets?|signals?)\b", re.I)
+_NO_STOCK = re.compile(r"\b(?:chicken|vegetable|beef|fish|soup|bone)s? stock\b|\b(?:is|are|back|now|still) in stock\b|\b(?:is|are|now) out of stock\b", re.I)
+_FOOD_OIL = re.compile(r"\b(?:olive|sunflower|coconut|sesame|mustard|cooking|essential|massage|baby) oils?\b", re.I)
+_THINGS = (  # after "long" or "short": nothing of it is traded and no trader says it of a price
+    r"queues?|walks?|workouts?|warm-?ups?|cool-?downs?|stretch(?:es)?|class(?:es)?|courses?|naps?|sleeps?|notice|appointments?|visits?|"
+    r"consultations?|videos?|stor(?:y|ies)|recipes?|proofs?|proofing|fermentation|sleeves?|hair|waiting (?:times?|lists?|rooms?)|opening hours")
+_ADJECTIVE = rf"\b(?:long|short)\s+(?:(?:morning|evening|daily|warm|slow|quiet|home|easy)\s+)?(?:{_THINGS})\b"
+_NUMBER = re.compile(r"\d[\d.,]*")  # beside "long" or "short" only a time of day or an amount of something everyday may stand
+_TIMED = re.compile(r"(?:(?<=\bat )(?:[1-9]|1\d|2[0-4])(?=\s*(?:$|[.!?;,]|(?:am|pm|o'clock|today|tomorrow|every|for|before|after|on|in)\b))|"
+                    r"\d+(?=\s*(?:am|pm|seconds?|minutes?|hours?|days?|weeks?|km|steps?|people|patients|members|classes|times)\b))", re.I)
+_DAILY = (r"\bdaily tips (?:for|on|about) (?:a |an |your |better |good |healthy |healthier |more |less )*(?:back pain|sleep|skin|posture|hydration|"
+          r"walking|running|stretching|baking|bread|meals|eating|food|energy|stress|knees|teeth|hearts?|beginners)\b")
+_ASKED = r"\bhow long\b|\bshortness of breath\b"
+_ORDINARY = re.compile(rf"{_ADJECTIVE}|{_DAILY}|{_ASKED}", re.I)
+_LENGTHS = frozenset("break breaks line lines run runs day days night nights weekend weekends hours shift shifts rest wait".split())
+_GOODS = frozenset(  # everyday goods that are neither traded nor the name of something traded
+    "bread breads loaf loaves roll rolls bun buns cookie cookies pastry pastries muffin muffins cake cakes pie pies bagel bagels croissant croissants "
+    "flour yeast sourdough starter starters dough soup sandwich sandwiches lunch breakfast snack snacks shoes shoe socks mat mats dumbbell dumbbells "
+    "weights band bands bottle bottles towel towels clothes monitor monitors mask masks vitamins vitamin glasses plaster plasters bandage bandages "
+    "cream soap toothbrush toothbrushes toothpaste pillow pillows thermometer thermometers medicine medicines painkillers ticket tickets gift gifts "
+    "membership memberships voucher vouchers card cards flowers toys pasta rye oats jam butter cheese salad salads smoothie smoothies juice water tea "
+    "protein bar bars powder shake shakes sugar-free leggings gloves rope ropes bike bikes helmet insoles tape inhaler inhalers sunscreen tissues "
+    "gloves syrup tablets pills plants candles napkins boxes box".split())
+_EVERYDAY = _GOODS | frozenset(
+    "a an the and or of in on for to with from by at as is are be do does did can could should would will may i we you they people customers clients "
+    "patients members guests families parents kids children my our your their it this that these those there here where when what which how why who "
+    "one two three four five some any more most many much few each every all another same new fresh warm hot cold good better best cheap cheaper "
+    "homemade organic vegan gluten free gluten-free whole grain wholegrain seeded small big large half birthday wedding running walking yoga blood "
+    "pressure electric get gets make bake want wants ask asks asking need needs find buy buys buying sell sells selling sold out online local shop "
+    "shops store stores bakery bakeries pharmacy pharmacies gym gyms market markets counter today tonight tomorrow now soon again already always "
+    "early late morning evening afternoon noon weekend weekday monday tuesday wednesday thursday friday saturday sunday week month before after "
+    "until during between holidays christmas diwali am pm clock dentist doctor doctors clinic practice trainer family daily very "
+    "bulk not no only still also just too than then if so has have had was were been our bakes baked day-old leftover sliced frozen cut plain sweet salted "
+    "dark white brown wheat-free nut-free allergy allergies child teacher school office winter summer spring autumn season free extra share friend "
+    "friends table tables price prices size sizes colour thing things something anything kind kinds type types brand brands used safe healthy "
+    "first last next class classes course oven dough training exercise exercises body legs leg arms knees feet".split())
+_SIDES = re.compile(r"^(?:buy|buys|buying|bought|sell|sells|selling|sold)$")
+_UNITS = frozenset("am pm shops stores markets days hours minutes people".split())
+_HI_GOODS = ("ब्रेड", "रोटी", "केक", "बिस्कुट", "जूते", "दवा", "दवाई", "मास्क", "विटामिन", "टिकट")
+_HI_EVERYDAY = frozenset((*_HI_GOODS, *"ताज़ी ताजी ताज़ा गरम नई नए आज कल अभी सुबह शाम दोपहर बजे के की का को से में पर बाद पहले तक कहाँ कहां कैसे कब और या खरीदें खरीदो खरीदिए".split()))
+
+
+def _everyday(sentence: str) -> bool:
+    """Every word is an everyday word, one names goods (or how long something takes), and a number only says a time or counts shops."""
+    words = re.findall(r"[^\s,!?\"'()]+", sentence)
+    if not words or any(ch in sentence for ch in "@$€£₹%:#"):
+        return False
+    if any(w in _HI_GOODS for w in words):
+        return all(w in _HI_EVERYDAY or (w.isdigit() and words[n + 1:n + 2] == ["बजे"]) for n, w in enumerate(words))
+    low = [w.lower().rstrip(".") for w in words]
+    goods = [w for w, x in zip(words, low, strict=True) if x in _GOODS]
+    length = any(x in ("long", "short") and _LENGTHS & set(low[n + 1:n + 3]) for n, x in enumerate(low)) and not any(_SIDES.match(x) for x in low)
+    if any(len(w) > 1 and w.isupper() for w in goods) or not (length or (goods and any(_SIDES.match(x) for x in low))):
+        return False  # "BUY CAKE" may be the short name of something traded
+    known = _EVERYDAY | _LENGTHS | {"long", "short"} if length else _EVERYDAY
+    timed = not _NUMBER.search(_TIMED.sub("", sentence))
+    return all(x in known or (x.isdigit() and (timed or low[n + 1:n + 2] and low[n + 1] in _UNITS)) for n, x in enumerate(low))
+
+
+# ---- a sentence about something traded, or about buying and selling: refused unless it is plainly harmless ----------------
+# The other way round from the patterns above: not "which wordings are calls", but "which few sentences may stay".
+_MARKET = re.compile(
+    rf"\b(?:{_PAIR}|xau|xag|btc|eth|ether|bitcoins?|ethereum|crypto\w*|nifty|sensex|nasdaq|shares|(?:this|that|the|a|is|us|ye|yeh|per|penny|which) share|"
+    r"stocks?|equit(?:y|ies)|futures|options|cfds?|forex|crude|oil|natural gas|copper|bonds?|funds?|etfs?|ipos?|commodit\w*|currenc\w*|"
+    r"gold(?! (?:jewel|ring|chain|coin|ornament|bangle|necklace|earring|plated))|silver(?! (?:jewel|ring|chain|coin|ornament|bangle|necklace|earring|plated|foil))|"
+    r"(?:this|that|the|which|new|meme) coins?|tokens?|trades?|trading|invest\w*|portfolio|sona|chandi|paisa|dollars?|euros?|pound sterling|the pound|yen|rupees?|savings)\b", re.I)
+_URGENT = re.compile(r"\b(?:now|today|tonight|tomorrow|immediately|quick\w*|hurry|this week|this month|next week|monday|tuesday|wednesday|thursday|friday|"
+                     r"abhi|aaj|kal|buy(?:ing)? (?:it|this|these|some|more)|worth buying)\b", re.I)
+_TEACHES = re.compile(r"\b(?:lessons? (?:on|about)|glossary|confus\w+|struggles? with|do(?:es)? not understand|mix(?:es)? up)\b", re.I)  # about a learner, not a price
+_ASKS = re.compile(r"^(?:(?:interest in|questions about|requests for) )?(?:people |many |clients |members |they |some(?:one|body)? )?(?:ask(?:s|ed)? |want to know |wonder )?(?:how|what|why|when|where|who|which|is|are|does|do|can|could|"
+                   r"should|if|whether|about|explain\w*|the difference|difference|basics|the basics|meaning|introduction|history|the history)\b", re.I)
+_AMOUNT = re.compile(r"\b(?!(?:19|20)\d\d\b)\d[\d,.]*\b(?!\s*(?:years?|people|classes|steps|places|times|questions|clients|members)\b)")
+_ASKS_HI = re.compile(r"क्या|क्यों|कैसे|कहाँ|कहां|कौन|मतलब")
+_URGENT_HI = re.compile(r"\d|अभी|आज|कल|सही समय|मौका|दोगुन|ले लो|पकड़")
+_MARKET_HI = (*_HI_TRADED, "शेयर", "स्टॉक", "बिटकॉइन", "डॉलर", "क्रिप्टो", "निवेश")
+_DEAL = re.compile(r"\b(?:buy|buys|buying|bought|sell|sells|selling|kharid\w*|bech\w*)\b|\ba (?:screaming |strong |clear )?(?:buy|sell)\b", re.I)
+_DEAL_HI = re.compile(r"खरीद|ख़रीद|बेच|(?:पैसा|पैसे) (?:लगा(?:ओ|एं|एँ|इए)|डाल(?:ो|ें|िए))")
+_SAID = re.compile(  # said by traders of anything, also of a name this list does not know
+    r"\b[Aa]verage (?:down|up) on\b|\b[Gg]o (?:long|short)\s*(?:$|[.!,;]|now\b|on\b|here\b)|\b(?:open|close|take|hold|be|a|your) (?:a |your |the )?(?:longs?|shorts?) (?:on|the|in|at|from)\b|"
+    r"\b(?:short it|load the boat|trail the (?:rest|stop)|\d+x|(?:long|short) from \d)|\b(?:accumulate|enter)\b[^.?!]{0,30}\d|\d+\.\d+\s+(?:buy|sell|exit)\b|"
+    r"\b(?:lelo|le lo|pakdo|pakad lo|(?:paisa|paise) (?:dalo|lagao|laga do))\b", re.I)
+
+
+def _about_a_trade(sentence: str) -> bool:
+    """The sentence speaks of a traded thing, or of buying and selling, and is neither a plain question nor made of everyday words."""
+    if _SAID.search(sentence):
+        return True
+    if any(w in sentence for w in _MARKET_HI):
+        return bool(_URGENT_HI.search(sentence)) or not _ASKS_HI.search(sentence)
+    if _MARKET.search(sentence):
+        return bool(_AMOUNT.search(sentence) or _URGENT.search(sentence)) or not (
+            _ASKS.match(sentence.strip()) or (_TEACHES.search(sentence) and not _DEAL.search(sentence)))
+    return bool(_DEAL.search(sentence) or _DEAL_HI.search(sentence)) and not _everyday(sentence)
+
+
+def _without_ordinary(said: list[str]) -> list[str]:
+    said = [_FOOD_OIL.sub("butter", _NO_STOCK.sub(" soup ", t)) for t in said]
+    if _CONTEXT.search(" ".join(said)) or any(w in t for t in said for w in _HI_TRADED):
+        return said
+    left = []
+    for t in said:
+        kept = [s for s in _SENTENCE.split(t) if not _everyday(s)]
+        left.append(" ".join(s if _NUMBER.search(_TIMED.sub("", s)) else _ORDINARY.sub(" ... ", s) for s in kept))
+    return left
 
 
 def is_trade_call(*texts: str | None) -> bool:
     """True when one of the texts, or all of them read together, tells somebody to buy or sell a traded thing."""
-    said = [sanitize(t)[0] for t in texts if t]
+    said = _without_ordinary([sanitize(t)[0] for t in texts if t])
     for t in (*said, " ".join(said)):
         low = t.lower()
+        if any(_about_a_trade(x) for x in _SENTENCE.split(t) if x):
+            return True
         if any(re.search(p, low) for p in (*SIGNAL_PATTERNS, *_PATTERNS)) or promotion_hit(low) or wording.prohibited_hi(t):
             return True
         if re.search(rf"\b{_TRADED}\b", low) and any(re.search(p, low) for p in _WITH_TRADED):
             return True
         if _HI_SIDE.search(t) and (re.search(r"\d", t) or any(w in t for w in _HI_TRADED)):
+            return True
+        if any(w in t for w in _HI_TRADED) and (_HI_MONEY.search(t) or re.search(r"\d", t) and re.search(r"लक्ष्य|टारगेट|टार्गेट|तक जाएगा|तक पहुँच", t)):
             return True
     return False
 
