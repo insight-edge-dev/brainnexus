@@ -7,6 +7,7 @@ import importlib.util
 import json
 import re
 from dataclasses import replace
+from fnmatch import fnmatch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -157,9 +158,10 @@ def test_a_server_refuses_the_development_identity_provider(env):
 
 def test_the_development_sign_in_is_not_in_the_server_image():
     lines = [x.strip() for x in (BACKEND.parents[1] / ".dockerignore").read_text(encoding="utf-8").splitlines()]
-    allowed = lines.index("!apps/backend/scripts/**")
-    for pattern in ("apps/backend/scripts/dev_*.py", "apps/backend/scripts/demo_clients.py"):
-        assert lines.index(pattern) > allowed  # the last matching line decides
+    for name in ("dev_oidc_provider.py", "dev_identity_seed.py", "demo_clients.py", "demo_init.py"):
+        assert (BACKEND / "scripts" / name).is_file()
+        hits = [x for x in lines if x and not x.startswith("#") and fnmatch(f"apps/backend/scripts/{name}", x.lstrip("!").replace("**", "*"))]
+        assert hits[-1].startswith("apps/backend/scripts/"), name  # the last matching line decides, and it leaves the file out
     users = [p.name for p in (BACKEND / "scripts").glob("*.py") if "dev_oidc_provider" in p.read_text(encoding="utf-8")]
     assert set(users) <= {"dev_oidc_provider.py", "dev_identity_seed.py", "demo_clients.py"}
     # the browser passes `as` on to a loopback address only

@@ -24,6 +24,8 @@ from sqlalchemy import text
 from brain_nexus.connectors.activation_b91 import PROPOSED_BUDGET
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.clients import ClientError
+from brain_nexus.core.commercial.work_credits import OrderCredits, run_of_brief
 from brain_nexus.core.contracts import Scope, format_utc
 from brain_nexus.media import generation as gen
 from brain_nexus.sandbox.provider_selection_router import TestModeOut, TestModeStop, test_mode_stop
@@ -101,6 +103,21 @@ class GenerationPlannedRequest(BaseModel):
     route: dict[str, Any] | None = None
 
 
+class GenerationCreditLine(BaseModel):
+    unit: str
+    name: str
+    quantity: int
+    microcredits: int
+
+
+class GenerationCredits(BaseModel):
+    """The credits of the client this order would hold; none when it works without a subscription."""
+
+    microcredits: int | None
+    lines: list[GenerationCreditLine]
+    problem: GenerationProblem | None = None
+
+
 class GenerationPlanOut(BaseModel):
     brief_id: str
     ok: bool
@@ -109,6 +126,7 @@ class GenerationPlanOut(BaseModel):
     requests: list[GenerationPlannedRequest]
     dropped: list[GenerationItem]
     selection: GenerationSelection
+    credits: GenerationCredits | None = None
     network_calls: Literal[0] = 0
 
 
@@ -206,6 +224,12 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
                     "choices": ch, "automation_id": body.automation_id, "retakes": body.retakes, "correlation_id": cid,
                     "gateway": gateway(p.scope.tenant_id, b) if gateway is not None else None}
 
+    def paying(p: Principal, b: str, body: GenerationBody) -> OrderCredits:
+        """The order of a person is extra work of the piece its brief or its execution belongs to, or work of its own."""
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:
+            run = run_of_brief(conn, p.scope.tenant_id, b, body.brief_id) or body.execution_id
+        return OrderCredits(svc.db, p.scope.tenant_id, b, p.actor_id, run)
+
     def label(tenant: str) -> str | None:
         from brain_nexus.connectors import development_mode as dev
 
@@ -224,7 +248,10 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
             _g, pl = gen.open_order(svc.db, svc.settings, op, confirm_spend=True, **ask)
         except gen.GenerationRefused as e:
             raise _refused(e) from e
-        return {"brief_id": body.brief_id, **pl.view()}
+        out = {"brief_id": body.brief_id, **pl.view(), "credits": paying(p, b, body).needed(pl)}
+        if (why := (out["credits"] or {}).get("problem")) is not None:
+            out |= {"ok": False, "problems": [*out["problems"], why]}
+        return out
 
     @r.post("", response_model=GenerationOut)
     def order(body: GenerationBody, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -233,7 +260,9 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
         op, ask = asked(body, p, b, getattr(request.state, "correlation_id", "missing-correlation-id"))
         try:
             return gen.order(svc.db, svc.settings, op, confirm_spend=body.confirm_spend,
-                             execution_id=body.execution_id or "", **ask)
+                             execution_id=body.execution_id or "", credits=paying(p, b, body), **ask)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details or None) from e
         except gen.GenerationRefused as e:
             raise _refused(e) from e
 
