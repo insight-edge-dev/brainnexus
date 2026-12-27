@@ -77,7 +77,7 @@ class Orders:
                                        " tenant_id=:t AND request_id = ANY(:r)"), {"t": tenant, "r": [o["request_id"] for o in real]}).mappings():
                 locks.setdefault(x["request_id"], {})[x["kind"]] = dict(x)
             lines = {r.request_id: r for r in conn.execute(text(
-                "SELECT request_id, max(execution_id) AS run, max(role_id) AS role, max(step_id) AS step FROM usage_records WHERE tenant_id=:t"
+                "SELECT request_id, max(execution_id) AS run, max(role_id) AS role, max(step_id) AS step, max(provider_account_ref) AS account FROM usage_records WHERE tenant_id=:t"
                 " AND recorded_by=:by AND request_id = ANY(:r) GROUP BY request_id"),
                 {"t": tenant, "by": orders.RECORDER, "r": [str(o["request_id"]) for o in got]})}
             brands = {r[0]: r[1] for r in conn.execute(text("SELECT brand_id, name FROM brands WHERE tenant_id=:t"), {"t": tenant})}
@@ -103,7 +103,8 @@ class Orders:
             who, department = people.get(role or "", (None, None))
             out.append({
                 "request_id": str(o["request_id"]), "tenant_id": tenant, "client_name": name, "brand_id": o["brand_id"],
-                "brand_name": brands.get(o["brand_id"]), "provider_id": o["provider_id"], "operation": o["operation"], "model_id": o["model_id"],
+                "brand_name": brands.get(o["brand_id"]), "provider_id": o["provider_id"], "account": line.account if line else None,
+                "operation": o["operation"], "model_id": o["model_id"],
                 "state": o["state"], "attempt": seen[same] if run and same[1] else None, "tries": o["attempts"], "part": link.get("part"),
                 "role_id": role, "role_name": who, "department": department, "workflow_id": piece.get("workflow"),
                 "workflow_name": flows.get(piece.get("workflow") or ""), "execution_id": run,
@@ -121,6 +122,12 @@ class Orders:
         """What each run made: its place in the content list, its workflow, what the checks and the people said."""
         if not runs:
             return {}
+        # a piece goes on in the version that a person edited: what that one became counts for the orders of the first
+        now = {r["run"]: r["now"] for r in conn.execute(text(
+            "WITH RECURSIVE v AS (SELECT r AS run, r AS now, 0 AS n FROM unnest(CAST(:r AS text[])) r UNION ALL SELECT v.run,"
+            " e.execution_id::text, v.n + 1 FROM v JOIN brain_executions e ON e.tenant_id=:t AND"
+            " e.objective->'manual_edit'->>'source_run_id' = v.now) SELECT DISTINCT ON (run) run, now FROM v WHERE n > 0 ORDER BY run, n DESC"),
+            {"t": tenant, "r": runs}).mappings()}
         out = {}
         for r in conn.execute(text(
                 "SELECT e.execution_id, e.spec_workflow_id, e.objective->>'kind' AS kind, e.objective->>'pipeline' AS pipeline,"
@@ -129,12 +136,15 @@ class Orders:
                 " WHERE s->>'key'='evaluation' LIMIT 1) AS checked,"
                 " jsonb_path_exists(e.result, '$.stages[*] ? (@.key == \"approval\" && @.status == \"PASS\")') AS passed FROM brain_executions e LEFT JOIN approvals a ON a.tenant_id=e.tenant_id"
                 " AND a.approval_id::text = e.result->'state'->>'approval_id' WHERE e.tenant_id=:t AND e.execution_id::text = ANY(:r)"),
-                {"t": tenant, "r": runs}).mappings():
+                {"t": tenant, "r": [*runs, *now.values()]}).mappings():
             made = r["kind"] == "production_run_b9c"
             out[str(r["execution_id"])] = {
                 "workflow": r["spec_workflow_id"], "format": r["pipeline"], "title": r["title"], "platform": None, "decision": r["decision"],
                 "checked": r["checked"], "delivered": _delivered(r["run_status"], r["decision"], r["passed"]) if made else None,
                 "content_id": f"pr-{r['execution_id']}" if made else None}
+        for run, last in now.items():
+            if run in out and last in out:
+                out[run] |= {k: out[last][k] for k in ("title", "decision", "delivered")}
         for r in conn.execute(text(  # a piece that an automation made is listed under the automation's first run
                 "SELECT r.detail->'result'->>'run_id' AS run, o.run_id AS root FROM automation_runs r JOIN automation_runs o ON"
                 " o.tenant_id=r.tenant_id AND o.idempotency_key = split_part(split_part(r.idempotency_key, ':retry:', 1), ':auto:', 1)"

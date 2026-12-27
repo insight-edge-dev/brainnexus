@@ -111,6 +111,7 @@ export const USAGE = {
   alerts: [{ code: "SPEND_80_PCT", message: "reserved ceilings reached 80% of the monthly limit", percent: 84 }],
   prices: "PENDING_OWNER",
   real_spend_authorized: false,
+  limits_withheld: false,
 };
 
 const schema = (props: Record<string, unknown>) => ({ type: "object", title: "Cfg", additionalProperties: false, properties: props });

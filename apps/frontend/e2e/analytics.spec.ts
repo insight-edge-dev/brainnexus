@@ -126,6 +126,8 @@ test("W18 form offline: visible, cannot submit, states that self-approval is ref
   const calls = await noBackend(page);
   await page.goto("/analytics");
   const form = page.getByTestId("w18-form");
+  await expect(form).toBeHidden(); // results first, the forms behind them
+  await page.getByText("Ask for a proposal").click();
   await expect(form).toBeVisible();
   await expect(form).toContainText("not possible in the offline demonstration");
   await expect(form.getByTestId("requester-notice")).toContainText("refuses a decision by the requester");

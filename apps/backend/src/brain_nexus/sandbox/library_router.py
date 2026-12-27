@@ -61,6 +61,7 @@ class LibraryContent(_In):
 class LibraryFeedIn(LibraryDetails, LibraryContent):
     """Exactly one of: a file (name and content), a text, an address."""
     url: str | None = Field(default=None, max_length=2048)
+    purpose: Literal["facts", "competitors"] = "facts"  # what is said about competitors waits for a second person and never proves a statement
     batch_id: str | None = Field(default=None, pattern=UUID_RE)
     synthetic: bool = False
 

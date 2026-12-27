@@ -227,6 +227,26 @@ def test_knowledge_older_than_the_area_allows_is_held_back(c, area, db, settings
     assert not hit() and out["left_out"]["age"] >= 1
 
 
+def test_what_competitors_of_a_subject_do_is_approved_background_for_every_brand_of_it(c, area, db, settings, work):
+    said = {"text": "Bakers called HAGEBUTTE post one short film a day about rye.", "title": f"Others {TAG}", "node_id": area, "purpose": "competitors", "permission_basis": "own_property"}
+    e = _ok(c.post(P, headers=W.h("padmin1"), json=said), 202)["entry"]["entry_id"]
+    work()
+    hit = lambda b=ONE, t=A: [i for i in _find(db, settings, "HAGEBUTTE short film rye", b, t)["items"] if i["entry_id"] == e]  # noqa: E731
+    assert _ok(c.get(f"{P}/{e}", headers=W.h("padmin1")))["state"] == "waits_for_review" and not hit()
+    _err(c.post(f"{P}/{e}/versions/1/review", headers=W.h("padmin1"), json={"decision": "approve"}), 403, "SELF_APPROVAL")
+    _ok(c.post(f"{P}/{e}/versions/1/review", headers=W.h("padmin2"), json={"decision": "approve"}))
+    for b, t in ((ONE, A), (OTHER, B)):
+        assert [(i["usage"], i["claim_support"]) for i in hit(b, t)] == [("context_only", False)]  # approved, and still no proof
+    _err(c.post(P, headers=W.h(f"{A}:admin1"), json=said), 403, "PLATFORM_ADMIN_REQUIRED")
+    lib = f"{C}/{A}/library"
+    _err(c.post(lib, headers=W.h(f"{A}:admin1"), json={**said, "brand_id": ONE}), 422, "USE_THE_COMPETITOR_PAGE")
+    own = _ok(c.post(lib, headers=W.h(f"{A}:admin1"), json=said), 202)["entry"]["entry_id"]
+    work()
+    _err(c.put(f"{lib}/{own}", headers=W.h(f"{A}:admin1"), json={"brand_id": ONE}), 422, "KEEP_THE_PLACE")
+    _ok(c.post(f"{P}/{e}/archive", headers=W.h("padmin1"), json={"reason": "end of the test"}))
+    assert not hit()
+
+
 def test_seen_and_concluded_stay_apart_and_become_a_plan_with_evidence(c, area, db, settings, work):
     editor, admin = W.h(f"{ONE}:editor"), W.h(f"{A}:admin1")
     book = _ok(c.post(f"{BOOK}/competitors", headers=editor, json={"name": "Backhaus Nord", "addresses": {

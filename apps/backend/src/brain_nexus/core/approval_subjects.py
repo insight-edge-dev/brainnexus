@@ -1,6 +1,6 @@
 """What an approval is about (Mission 44, beyond RC4; sandbox, pre-T00). Read-only.
 
-``content``       a content item: the production run that waits for this approval names it
+``content``       a content item: the production run that waits for this approval names it; or its version for another platform (Mission 45)
 ``draft``         words or a package of a content workflow that is not a content item (Content Studio, earlier drafts)
 ``working_step``  anything else the Central Brain put before a person: a source import, an onboarding record, a report
 
@@ -31,6 +31,14 @@ SELECT r.result->'state'->>'approval_id' AS approval_id, r.execution_id, r.brand
  ORDER BY r.created_at, own.run_id IS NOT NULL, r.execution_id"""  # the last one names it: of two alike, the automation's
 
 
+def content_ids(conn: Any, tenant: str, approval_ids: list[str]) -> dict[str, str]:
+    """The piece each approval is about, by the name its page has. An approval about something else is left out."""
+    from brain_nexus.core.content_items import AUTOMATION_PREFIX
+
+    rows = conn.execute(text(_RUNS), {"t": tenant, "a": approval_ids, "prefix": AUTOMATION_PREFIX}).mappings() if approval_ids else []
+    return {r["approval_id"]: r["content_id"] for r in rows if r["content_id"]}
+
+
 def _plain(subject: str) -> tuple[str, str]:
     m = _REF.match(subject or "")
     kind, rest = (m.group(1), m.group(3)) if m else ("", subject or "")
@@ -55,17 +63,38 @@ def _later_versions(conn: Any, tenant: str, runs: dict[str, Any]) -> dict[str, s
     return out
 
 
+def _pieces(conn: Any, tenant: str, approval_ids: list[str]) -> dict[str, dict[str, Any]]:
+    from brain_nexus.core.content_items import AUTOMATION_PREFIX
+
+    runs = {r["approval_id"]: r for r in conn.execute(text(_RUNS), {
+        "t": tenant, "a": approval_ids, "prefix": AUTOMATION_PREFIX}).mappings()} if approval_ids else {}
+    later = _later_versions(conn, tenant, runs) if runs else {}
+    return {a: {**r, "content_id": later.get(str(r["execution_id"]), r["content_id"])} for a, r in runs.items()}
+
+
+def content_ids(conn: Any, tenant: str, approval_ids: list[str]) -> dict[str, str]:
+    """``{approval_id: content_id}`` of the approvals that belong to a content item or to a native version of one."""
+    from brain_nexus.core import native_versions
+    from brain_nexus.core.content_passport import brand_claim
+
+    out = {a: r["content_id"] for a, r in _pieces(conn, tenant, approval_ids).items() if r["content_id"]}
+    for a, brand, ref in conn.execute(text("SELECT approval_id::text, brand_id, subject_ref FROM approvals WHERE tenant_id = :t AND"
+                                           " approval_id::text = ANY(:a) AND subject_ref LIKE 'native:%'"),
+                                      {"t": tenant, "a": [x for x in approval_ids if x not in out]}).all():
+        with brand_claim(conn, brand):
+            if (n := native_versions.of_subject(conn, tenant, ref)) is not None:
+                out[a] = n["content_id"]
+    return out
+
+
 def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
     """Adds ``group``, ``display_title`` and ``about`` to approval items. ``conn`` is in the scope of the caller."""
-    from brain_nexus.core.content_items import AUTOMATION_PREFIX
+    from brain_nexus.core import native_versions
 
     ids = [i["approval_id"] for i in items]
     if not ids:
         return
-    runs = {r["approval_id"]: r for r in conn.execute(text(_RUNS), {
-        "t": tenant, "a": ids, "prefix": AUTOMATION_PREFIX}).mappings()}
-    later = _later_versions(conn, tenant, runs) if runs else {}
-    runs = {a: {**r, "content_id": later.get(str(r["execution_id"]), r["content_id"])} for a, r in runs.items()}
+    runs = _pieces(conn, tenant, ids)
     brain = {str(r["approval_id"]): r for r in conn.execute(text(
         "SELECT approval_id, execution_id, plan->>'workflow_id' AS wf, plan->>'workflow_name' AS name,"
         " result->>'title' AS title, left(result->>'payload', 900) AS words FROM brain_executions"
@@ -84,6 +113,10 @@ def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
             "workflow": ex["name"] if ex else None, "format_label": None, "status_label": None,
             "thumbnail_sha256": None, "media_status": None,
             "words": redact(ex["words"]) if ex and ex["words"] and ex["wf"] in CONTENT_WORKFLOWS else None}
+        n = native_versions.of_subject(conn, tenant, i["subject_ref"]) if (i["subject_ref"] or "").startswith("native:") else None
+        if n:
+            i["group"], i["about"]["content_id"] = "content", n["content_id"]
+            i["display_title"] = redact(native_versions.title_of(n))[:200]
 
 
 def previews(center: Any, p: Any, tenant: str, brand: str | None, items: list[dict[str, Any]]) -> None:
@@ -96,7 +129,9 @@ def previews(center: Any, p: Any, tenant: str, brand: str | None, items: list[di
         c = found.get((i.get("about") or {}).get("content_id") or "")
         if c:
             i["about"].update({k: c[k] for k in ("format_label", "status_label", "thumbnail_sha256", "media_status")})
-            if c["approval_id"] != i["approval_id"]:  # an earlier version: its own files are not the ones shown now
+            if (i.get("subject_ref") or "").startswith("native:"):  # a version of its own, with an approval of its own
+                i["about"].update(media_status=None, status_label=None)
+            elif c["approval_id"] != i["approval_id"]:  # an earlier version: its own files are not the ones shown now
                 i["about"].update(thumbnail_sha256=None, media_status=None, status_label="Earlier version")
 
 

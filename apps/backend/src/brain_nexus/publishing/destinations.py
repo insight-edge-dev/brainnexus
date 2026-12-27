@@ -1,7 +1,9 @@
 """Every link of a publication leads to a registered page (Mission 45; official operation destination-enroll).
 
 A page counts when a person recorded it in the destination registry and another person approved it
-(``publishing.registries``). The gate asks here: a text that links to anything else is not published. Tracking tags of a
+(``publishing.registries``), or approved it as a destination of one of the brand's properties (``property_destinations``,
+launch page): nobody approves the same page twice. A property set up in the launch page sends people only to its own
+approved destinations. The gate asks here: a text that links to anything else is not published. Tracking tags of a
 link (``utm_…``) do not matter; everything else does.
 """
 
@@ -12,6 +14,8 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import Connection, text
+
+from brain_nexus.core import property_gate
 
 NOT_REGISTERED = "DESTINATION_NOT_REGISTERED"
 _TAGS = re.compile(r"(?:utm_[a-z]+|gclid|fbclid)")
@@ -45,9 +49,9 @@ def links(content: Any) -> list[str]:
     return list({norm(x): x for x in reversed(found)}.values())[::-1]
 
 
-def active(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, Any]]:
-    """The approved pages of a brand by their one spelling: {page: {"url", "entry_id", "regulated"}}. The newest entry of a
-    page decides, so a revocation counts at once."""
+def _registry(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, Any] | None]:
+    """What the destination registry says about each page; ``None``: recorded there, but not approved now. The newest entry
+    of a page decides, so a revocation counts at once."""
     before = conn.execute(text("SELECT current_setting('app.brand_id', true)")).scalar() or ""
     conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": brand})
     rows = conn.execute(text(
@@ -55,27 +59,43 @@ def active(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, Any
         " ON r.entry_id = e.entry_id WHERE e.tenant_id=:t AND e.brand_id=:b AND e.registry='destination' AND NOT e.synthetic"
         " ORDER BY e.created_at DESC, e.entry_id DESC"), {"t": tenant, "b": brand}).mappings().all()
     conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": before})
-    out: dict[str, dict[str, Any]] = {}
-    seen: set[str] = set()
+    out: dict[str, dict[str, Any] | None] = {}
     for r in rows:
-        if (page := norm(r["subject_key"])) in seen:
-            continue
-        seen.add(page)
-        if r["action"] == "RECORD" and r["decision"] == "APPROVED":
-            out[page] = {"url": r["subject_key"], "entry_id": str(r["entry_id"]), "regulated": bool((r["value"] or {}).get("regulated"))}
+        good = r["action"] == "RECORD" and r["decision"] == "APPROVED"
+        out.setdefault(norm(r["subject_key"]), {"url": r["subject_key"], "entry_id": str(r["entry_id"]),
+                                                "regulated": bool((r["value"] or {}).get("regulated"))} if good else None)
     return out
 
 
-def unregistered(conn: Connection, tenant: str, brand: str, urls: list[str] | tuple[str, ...]) -> list[str]:
+def active(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, Any]]:
+    """The approved pages of a brand by their one spelling: {page: {"url", "entry_id", "regulated"}}. A page approved for one
+    of its properties counts too (without an entry), unless the registry took that page back."""
+    out = _registry(conn, tenant, brand)
+    for url in conn.execute(text("SELECT url FROM property_destinations WHERE tenant_id=:t AND brand_id=:b AND state='approved'"),
+                            {"t": tenant, "b": brand}).scalars():
+        out.setdefault(norm(url), {"url": url, "entry_id": None, "regulated": False})
+    return {page: x for page, x in out.items() if x is not None}
+
+
+def unregistered(conn: Connection, tenant: str, brand: str, urls: list[str] | tuple[str, ...],
+                 property_id: str | None = None) -> list[str]:
+    """The links that may not be published. With a property that was set up in the launch page, only its own approved
+    destinations count; one that worked before (``carried_over``) uses the pages of the brand."""
     if not urls:
         return []
-    known = active(conn, tenant, brand)
-    return [u for u in urls if norm(u) not in known]
+    own = property_id is not None and conn.execute(text(
+        "SELECT NOT carried_over FROM properties WHERE tenant_id=:t AND property_id=:p"), {"t": tenant, "p": property_id}).scalar()
+    if not own:
+        known = active(conn, tenant, brand)
+        return [u for u in urls if norm(u) not in known]
+    taken_back = {page for page, x in _registry(conn, tenant, brand).items() if x is None}
+    return [u for u in urls if norm(u) in taken_back
+            or property_gate.destination_refusal(conn, tenant, str(property_id), norm(u)) is not None]
 
 
 def sentence(urls: list[str]) -> str:
     return ("the text links to a page that is not registered for this brand: " + ", ".join(u[:120] for u in urls[:3])
-            + ". Record it under Destination verification; another person approves it")
+            + ". Record it under Destination verification or as a destination of the property; another person approves it")
 
 
 __all__ = ["NOT_REGISTERED", "active", "links", "norm", "sentence", "unregistered"]

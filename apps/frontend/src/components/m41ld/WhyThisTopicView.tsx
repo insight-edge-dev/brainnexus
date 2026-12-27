@@ -19,6 +19,7 @@ import { countText } from "../../lib/reported";
 import { runsApi } from "../../lib/runs-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
+import { ContextPassports } from "../m45/ContextPassport";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { LabelLine, LdHeader, LdTabs, LevelBadge, NoBrandInScope, SyntheticMark, ToneBadge } from "./common";
@@ -143,7 +144,7 @@ function Influence({ x }: { x: WhyInfluenceOut }) {
   return (
     <div className="stack" data-testid="why-influence" data-changed={x.changed.join(",")}>
       <h3 className="small" style={{ margin: 0 }}>
-        What the brand learned {x.changed.length ? `changed: ${x.changed.join(", ")}` : "changed nothing here"}
+        What the brand knows by now {x.changed.length ? `changed: ${x.changed.join(", ")}` : "changed nothing here"}
       </h3>
       {summary ? (
         <p className="small" style={{ margin: 0 }}>
@@ -161,6 +162,9 @@ function Influence({ x }: { x: WhyInfluenceOut }) {
           <li key={g}>Writing guidance: {g}</li>
         ))}
         {x.measured_results.length ? <li>Measured earlier pieces used: {x.measured_results.length}</li> : null}
+        {(x.signals ?? []).map((s) => (
+          <li key={`${s.run_id}|${s.topic}`} data-testid="why-signal">Approved signal: {s.topic}, counts until {formatUtc(s.expires_at)}</li>
+        ))}
         {x.synthetic_numbers_ignored ? <li>Numbers from test data left out: {x.synthetic_numbers_ignored}</li> : null}
       </ul>
     </div>
@@ -259,6 +263,7 @@ export function WhyThisTopicPanel({ mode, tenantId, brandId, executionId }: { mo
         ) : null}
         {w.influence ? <Influence x={w.influence} /> : null}
         {w.client_voice ? <ClientVoice x={w.client_voice} /> : null}
+        <ContextPassports mode={mode} tenantId={tenantId} brandId={brandId} executionId={executionId} />
         <div className="grid grid-kpi">
           <KpiCard icon="layers" label="Assembled as context" value={countText(countOf(w.counts, "context"))} />
           <KpiCard icon="file" label="Provided to a step" value={countText(countOf(w.counts, "provided"))} />

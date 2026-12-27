@@ -11,7 +11,9 @@ Opt-in per run (``topic_source = "knowledge"``); by default the requested topic 
   score of its topics in the brand's category insights), novelty against the brand's history, fit with the ACTIVE,
   human-approved Learning Center strategy and (Mission 44) the real, approved numbers of earlier pieces about the same
   thing. A component without data is ``None`` and does not count; synthetic numbers are never scored.
-* ``effect`` says what the choice would have been without the brand's learning and without its measured results.
+* Demand also comes from signals about the same thing that two sources support and a person approved (Mission 45), until
+  they run out.
+* ``effect`` says what the choice would have been without the brand's learning, its measured results or these signals.
 * Excluded, with the reason: a topic the brand already planned (same words, or a near duplicate), a topic an approved
   strategy avoids, and a title the pipeline's cover cannot hold.
 * No model decides here, and no learning changes itself: a strategy counts only after its human approval and activation.
@@ -27,7 +29,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import wording
+from brain_nexus.agents.central_brain import research_history, wording
 from brain_nexus.core import content_strategy
 from brain_nexus.core.clients import ClientError
 from brain_nexus.memory import active_learning, category_insights, enrichment, search, semantic
@@ -164,6 +166,25 @@ def _competitor_items(db: Any, tenant: str, brand: str, refs: list[str]) -> set[
     return out
 
 
+def _signals_about(signals: list[dict[str, Any]], topic: str, slugs: list[str]) -> list[dict[str, Any]]:
+    """The approved signals that name this topic: most words of the shorter one are in the other, and at least two of them
+    (or all, when the signal is a single word)."""
+    mine = _words(topic) | {w for s in slugs for w in _words(s)}
+    out = []
+    for s in signals:
+        theirs = _words(s["topic"])
+        both = len(theirs & mine)
+        if theirs and both / len(theirs) >= SAME_TOPIC_OVERLAP and both >= min(2, len(theirs)):
+            out.append(s)
+    return out
+
+
+def _without(c: dict[str, Any], without: tuple[str, ...]) -> float:
+    """The score as it would be without some of what the brand knows; "signals" takes back what they did to the demand."""
+    comp = {**c["components"], "demand": c["demand_without_signals"]} if "signals" in without else c["components"]
+    return _score(comp, without)
+
+
 def _score(comp: dict[str, float | None], without: tuple[str, ...] = ()) -> float:
     have = {k: v for k, v in comp.items() if v is not None and k not in without}
     return round(sum(WEIGHTS[k] * v for k, v in have.items()) / sum(WEIGHTS[k] for k in have), 4)
@@ -173,8 +194,8 @@ def _effect(ranked: list[dict[str, Any]], pick: dict[str, Any] | None, strategy:
             results: dict[str, Any], min_score: float, pipeline: str) -> dict[str, Any]:
     """What the same knowledge would have given without the brand's learning, its measured results, or both."""
     def winner(without: tuple[str, ...]) -> str | None:
-        ok = [(-_score(c["components"], without), c["topic"], c["item_ref"]) for c in ranked if
-              _score(c["components"], without) >= min_score and fits(c["topic"], pipeline) and (
+        ok = [(-_without(c, without), c["topic"], c["item_ref"]) for c in ranked if
+              _without(c, without) >= min_score and fits(c["topic"], pipeline) and (
                   c["excluded"] is None or c["excluded"].startswith("score below")
                   or ("strategy" in without and c["excluded"] == AVOIDED))]
         return min(ok)[1] if ok else None
@@ -182,6 +203,7 @@ def _effect(ranked: list[dict[str, Any]], pick: dict[str, Any] | None, strategy:
     chosen, plain = pick["topic"] if pick else None, winner(LEARNED)
     no_strategy, no_results = winner(("strategy",)), winner(("performance",))
     changed = chosen != plain
+    no_signals = winner(("signals",))
     parts = []
     if strategy:
         parts.append(f"approved learning {'changed' if chosen != no_strategy else 'confirmed'} the topic"
@@ -190,7 +212,10 @@ def _effect(ranked: list[dict[str, Any]], pick: dict[str, Any] | None, strategy:
     if any(p["score"] is not None for p in results["pieces"]):
         parts.append(f"measured results {'changed' if chosen != no_results else 'did not change'} the topic"
                      + (f" (without them: '{no_results}')" if chosen != no_results else ""))
-    return {"changed": changed, "without_learning_and_results": plain, "without_learning": no_strategy,
+    if any(c["signals"] for c in ranked):
+        parts.append(f"approved signals {'changed' if chosen != no_signals else 'did not change'} the topic"
+                     + (f" (without them: '{no_signals}')" if chosen != no_signals else ""))
+    return {"changed": changed, "changed_by_signals": chosen != no_signals, "without_signals": no_signals, "without_learning_and_results": plain, "without_learning": no_strategy,
             "without_measured_results": no_results,
             "summary": "; ".join(parts) or "no approved learning and no comparable measured result exists for this brand yet"}
 
@@ -221,6 +246,8 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
         demand, rising = {}, set()
     past, strategy = history(db, tenant, brand, run_id), active_strategy(db, tenant, brand, language)
     results = active_learning.measured(db, tenant, brand, exclude_run=run_id)
+    signals = research_history.wanted_now(research_history.approved_runs(db, tenant, brand, "W03"),
+                                          now.isoformat(timespec="milliseconds").replace("+00:00", "Z"))
     topics_of = {it["item_ref"]: [str(x) for x in it.get("topics") or []] for it in items}
     emb = SyntheticHashingEmbedder()
     past_vec = [(t, emb.vector(t)) for t in past]
@@ -237,6 +264,9 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
         want = max((demand[s] for s in slugs if s in demand), default=None)
         if want is not None and rising & set(slugs):
             want = min(1.0, want + 0.1)
+        about, plain_want = _signals_about(signals, topic, slugs), want
+        if about:
+            want = max([s["score"] for s in about] + ([want] if want is not None else []))
         rel = it["relevance"]
         comp = {"relevance": round(max(0.0, min(1.0, float(rel))), 4), "freshness": FRESHNESS_SCORE[it["freshness"]]
                 if it["freshness"] != "unknown" else None, "demand": round(want, 4) if want is not None else None,
@@ -249,6 +279,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
                f"score below {min_score}" if score < min_score else None)
         out[topic_key(topic)] = {"topic": topic, "item_ref": it["item_ref"], "item_id": it["item_id"],
                                  "level": it["level"], "score": score, "components": comp, "excluded": why,
+                                 "signals": about[:5], "demand_without_signals": round(plain_want, 4) if plain_want is not None else None,
                                  "measured_pieces": [{k: x[k] for k in ("run_id", "report_id", "topic", "metrics", "score")}
                                                      for x in pieces[:5]], "topics": slugs[:12], "provenance": it["provenance"],
                                  "synthetic": bool(it.get("synthetic", True)),
@@ -258,7 +289,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
     effect = _effect(ranked, pick, strategy, results, min_score, pipeline)
     reason = (f"'{pick['topic']}' scored {pick['score']} from {pick['level']} knowledge "
               f"({', '.join(f'{k} {v}' for k, v in pick['components'].items() if v is not None)})"
-              + (f"; {effect['summary']}" if strategy or results["pieces"] else "") if pick else
+              + (f"; {effect['summary']}" if strategy or results["pieces"] or signals else "") if pick else
               "no approved knowledge item qualifies as a topic" if ranked else
               "the brand may read no approved knowledge for this theme")
     return {"version": VERSION, "search": found["search"], "theme": theme, "language": language, "selected": pick, "reason": reason, "candidates": ranked[:15],
@@ -269,6 +300,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
                               for r in strategy["records"]] if strategy else [],
             "results_used": [{k: x[k] for k in ("run_id", "report_id", "topic", "metrics", "score")}
                              for x in results["pieces"][:10]],
+            "signals_used": list({s["run_id"] + s["topic"]: s for c in ranked for s in c["signals"]}.values())[:10],
             "synthetic_numbers_ignored": results["synthetic_numbers_ignored"],
             "effect": effect,
             "query_sha256": hashlib.sha256(theme.encode("utf-8")).hexdigest(),
@@ -302,6 +334,12 @@ def record_choice(db: Any, tenant: str, brand: str, execution_id: str, choice: d
                      "source_label": "approved metric report (recorded observations)", "source_kind": "metric_report",
                      "permission_basis": "brand_owned", "claim_support": False, "synthetic": False, "score": x["score"],
                      "query_sha256": choice["query_sha256"]})
+    # Mission 45: the approved signals that took part in it
+    for s in choice.get("signals_used") or []:
+        rows.append({"step_id": "topic_selection", "usage": "provided", "purpose": "approved_signal", "level": "brand",
+                     "item_ref": f"signal:{s['run_id']}:{hashlib.sha256(s['topic'].encode()).hexdigest()[:12]}", "item_id": s["run_id"], "title": s["topic"],
+                     "source_label": "approved research signal", "source_kind": "research_signal", "permission_basis": "brand_owned",
+                     "claim_support": False, "synthetic": False, "score": s["score"], "query_sha256": choice["query_sha256"]})
     return ck.record(db, tenant, brand, execution_id, rows)
 
 

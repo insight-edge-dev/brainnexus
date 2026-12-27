@@ -84,10 +84,24 @@ class PromptReleases:
         self.db, self.registry = db, registry
 
     def active(self, tenant: str, brand: str | None, role_id: str, capability_id: str) -> ActivePrompt | None:
+        now, releases = self._find(tenant, brand, role_id, capability_id)
+        if now is None:
+            return None
+        said = additions(registered_prompt(self.registry.snapshot, role_id, capability_id), now)
+        if not said or refused(said):
+            return None
+        run = next(r["execution_id"] for r in releases if r.get("version_id") == now.version_id)
+        return ActivePrompt(now.version_id, now.prompt_sha256, f"{HEAD.format(v=now.version_id)}\n\n{said}", run)
+
+    def version(self, tenant: str, brand: str | None, role_id: str, capability_id: str) -> RegisteredPrompt | None:
+        """The approved version itself, for whoever wants to build on it; None: the registry baseline."""
+        return self._find(tenant, brand, role_id, capability_id)[0]
+
+    def _find(self, tenant: str, brand: str | None, role_id: str, capability_id: str) -> tuple[RegisteredPrompt | None, list[dict[str, Any]]]:
         from brain_nexus.agents.central_brain.prompt_pipeline import ROLLBACK_ACTION, releases_from_rows, resolve_active
 
         if not brand:
-            return None
+            return None, []
         with self.db.scoped(tenant, brand) as conn:
             rows = [dict(r) for r in conn.execute(text(
                 "SELECT e.execution_id, e.status, e.objective, e.result, e.failure, e.approval_id, e.created_at FROM brain_executions e"
@@ -98,17 +112,11 @@ class PromptReleases:
                 " x.payload ->> 'action' = :act) ORDER BY e.created_at DESC LIMIT 5"),
                 {"t": tenant, "b": brand, "r": role_id, "c": capability_id, "act": ROLLBACK_ACTION}).mappings()]
         if not rows:
-            return None
+            return None, []
         releases = releases_from_rows(rows, {str(r["approval_id"]): "GO" for r in rows}, {}, role_id, capability_id)
         baseline = registered_prompt(self.registry.snapshot, role_id, capability_id)
         now = resolve_active(baseline, releases)
-        if now.source != "release":
-            return None
-        said = additions(baseline, now)
-        if not said or refused(said):
-            return None
-        run = next(r["execution_id"] for r in releases if r.get("version_id") == now.version_id)
-        return ActivePrompt(now.version_id, now.prompt_sha256, f"{HEAD.format(v=now.version_id)}\n\n{said}", run)
+        return (now if now.source == "release" else None), releases
 
     def for_task(self, tenant: str, brand: str | None, task_kind: str, role_id: str, capability_id: str) -> ActivePrompt | None:
         return self.active(tenant, brand, *TARGET_OF.get(task_kind, (role_id, capability_id)))
