@@ -28,6 +28,7 @@ from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 from brain_nexus.tests.test_m44_manual_release import clean, who  # noqa: F401 (fixtures)
 from brain_nexus.tests.test_m44_manual_release import env as release_env  # noqa: F401 (fixture)
 from brain_nexus.tests.test_m44_youtube_from_approved import env, quick  # noqa: F401 (fixtures)
+from brain_nexus.tests.test_m45_brand_places import runs
 from brain_nexus.tests.test_m45_piece_performance import channel  # noqa: F401 (fixture)
 
 ASHA, URL = "m45lb-asha", "/sandbox/v1/analytics/look-back"
@@ -98,6 +99,13 @@ def test_the_limits_are_never_empty_and_promise_nothing():
     assert not LB.PROMISE.search("It was watched longer. We will try the same opening again.")
 
 
+def test_room_for_more_is_measured_and_never_assumed():
+    c = {"finished": 4, "hours_per_piece": 0.5, "waiting": 0, "late": 0}
+    assert LB.room(c) == "room"
+    assert LB.room({**c, "waiting": 1}) == LB.room({**c, "late": 1}) == "full"
+    assert LB.room({**c, "finished": 0}) == LB.room({**c, "hours_per_piece": None}) == LB.room({**c, "finished": 0, "waiting": 3}) == "not_measured"
+
+
 # ---- stored publications ----------------------------------------------------------------------------------------------------
 def test_without_a_publication_there_is_nothing_to_look_back_at(back, db, settings, env, admin_engine):  # noqa: F811
     other = f"brand-m45lb-{uuid.uuid4().hex[:8]}"
@@ -162,6 +170,33 @@ def test_what_cannot_be_written(back):
     refused("VALIDATION_FAILED", write, back, job, do_by=date.today() - timedelta(days=3))
     refused("FORBIDDEN", write, back, job, p=who("approver"))
     assert item(back["of"].view(who("publisher"), T1, R.B), job, 7)["review"] is None and not back["of"].view(who("approver"), T1, R.B)["may_write"]
+
+
+def test_more_pieces_only_while_the_measured_work_leaves_room(back, admin_engine):
+    """TR13-06: capacity before growth. The runs are made up; the view and the rule read them as they read real ones."""
+    job = back["add"](10)
+    back["figures"](job, 7, views=5)
+    more = {"next_step": "more", "next_text": "Two more pieces with this opening."}
+    c = back["of"].view(who("publisher"), T1, R.B)["capacity"]
+    assert (c["state"], c["finished"], c["hours_per_piece"], c["hours"]) == ("not_measured", 0, None, LB.CAPACITY_HOURS)
+    refused("CAPACITY_NOT_MEASURED", write, back, job, **more)
+    try:
+        runs(admin_engine, R.B, [("succeeded", 300, 299, 269), ("queued", 20, None, None)])
+        c = back["of"].view(who("publisher"), T1, R.B)["capacity"]
+        assert (c["state"], c["finished"], c["waiting"], c["hours_per_piece"]) == ("full", 1, 1, 0.5)
+        refused("CAPACITY_FULL", write, back, job, **more)
+        with admin_engine.begin() as conn:
+            conn.execute(text("DELETE FROM automation_runs WHERE brand_id = :b AND status = 'queued'"), {"b": R.B})
+        r = item(write(back, job, **more), job, 7)["review"]
+        assert (r["next_step"], r["next_label"]) == ("more", LB.NEXT["more"])
+        assert (r["figures"]["capacity"]["state"], r["figures"]["capacity"]["finished"]) == ("room", 1)  # kept as it stood
+        runs(admin_engine, R.B, [("queued", 5, None, None)])
+        refused("CAPACITY_FULL", write, back, job, version=1, **more)
+        write(back, job, version=1, next_step="stop", next_text="Work off what waits first.")  # every other step stays free
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text("DELETE FROM automation_runs WHERE brand_id = :b AND created_by = 'm45c'"), {"b": R.B})
+            conn.execute(text("DELETE FROM automations WHERE brand_id = :b AND created_by = 'm45c'"), {"b": R.B})
 
 
 def test_the_database_keeps_a_look_back_and_knows_its_publication(back, db):

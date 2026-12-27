@@ -25,6 +25,7 @@ const short = (o: Partial<DerivedVersion> = {}): DerivedVersion =>
   });
 const derived = (o: Partial<DerivedView> = {}): DerivedView => ({
   can_change: true, content_id: CID, language: "en", languages: [{ key: "hi", label: "Hindi" }], lines: [{ key: "title", label: "Title", text: "Three steps" }, { key: "hook", label: "First sentence", text: "What first?" }],
+  guides: [{ language: "hi", name: "Hindi for India", text: "how people are addressed: आप" }],
   sample: false, short_choices: [{ number: 1, heading: "One", seconds: 20 }, { number: 2, heading: "Two", seconds: 30 }], short_reason: null, shorts: [], translations: [], why_not: null, word_lists: { hi: [{ source: "steps", target: "कदम" }, { source: "margin", target: "मार्जिन" }] }, ...o,
 });
 const passport: PassportView = {
@@ -69,6 +70,7 @@ test("a translation is written line by line; what is missing is said, and the wr
   await expect(page.getByTestId("translation-none")).toBeVisible();
   await page.getByTestId("translation-edit").click();
   await expect(page.getByTestId("translation-known")).toBeVisible();
+  await expect(page.getByTestId("translation-guide")).toContainText("Hindi for India");
   await expect(page.getByLabel("Word 1", { exact: true })).toHaveValue("steps");
   await expect(page.getByLabel("Word 2", { exact: true })).toHaveCount(0); // this piece does not use it
   await page.getByTestId("translation-title").fill("हिंदी शीर्षक");

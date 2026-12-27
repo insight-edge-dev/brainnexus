@@ -126,6 +126,28 @@ def test_the_next_call_uses_the_approved_version_and_a_rollback_ends_it(client):
     assert after.record.prompt_version is None and sent == sent0
 
 
+def test_the_role_reads_its_two_examples_until_a_person_disagrees(client, admin_engine):
+    from brain_nexus.agents.central_brain import role_examples as X
+    from brain_nexus.core.clients import operator_tenant
+
+    res, sent = call(client)
+    said = [x for x in sent if x[2].startswith(X.FOR_MODEL)]
+    assert said == [("developer", True, X.for_model("A15"))] and sent.index(said[0]) > 0  # trusted, and after the fixed rules
+    assert res.record.role_examples == {"role_id": "A15", "sha256": X.digest("A15"), "sent": True}
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("INSERT INTO role_judgements (judgement_id, tenant_id, role_id, example_sha256, good_is_right, bad_is_wrong, verdict, finding, person_name,"
+                       " evidence_ref, independent, recorded_by) VALUES (gen_random_uuid(), :t, 'A15', :s, false, true, 'with_changes', 'made up for this test',"
+                       " 'Test Person', 'a note', true, 'x')"), {"t": operator_tenant(), "s": X.digest("A15")})
+    try:
+        res, now = call(client)
+        assert res.record.role_examples is None and now == [x for x in sent if x not in said]
+    finally:
+        with admin_engine.begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            c.execute(text("DELETE FROM role_judgements WHERE person_name = 'Test Person'"))
+
+
 def test_a_second_release_builds_on_the_first_and_a_rollback_returns_to_it(client):
     one = release(client, "Say the unit of every figure.")
     _decide(client, one["approval_id"], H_APP)

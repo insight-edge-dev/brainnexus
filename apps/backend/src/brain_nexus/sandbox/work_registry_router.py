@@ -1,5 +1,6 @@
 """``GET /sandbox/v1/work-registry``: workflows, agents, abilities and tools with their state and dependencies, and
 ``/work-registry/engines``: what each engine really delivered for one brand (Mission 45).
+``/work-registry/examples``: a good and a bad example of every role, and the judgement of a person about them (TR08-04).
 
 Internal people only. A Super Admin names the client whose use of each part is counted. Read only: nothing is switched on here.
 """
@@ -11,7 +12,9 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
+from brain_nexus.core import role_changes
 from brain_nexus.core.access_scope import READING
+from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.authz import AuthError, is_client
 from brain_nexus.core.client_read import client_scope, for_client, is_reader, is_whole_client
 from brain_nexus.core.clients import ClientError, is_platform_admin
@@ -204,9 +207,99 @@ class ResourceUse(BaseModel):
     resting: list[str] = Field(description="roles without a step in this period")
 
 
+Verdict = Literal["fits", "with_changes", "does_not_fit"]
+
+
+class RoleExample(BaseModel):
+    """Invented; what it says about the role is shown by the named test."""
+    asked: str
+    handed: str
+    why: str
+    test: str | None = Field(description="the automatic test that shows it; null: no test shows it yet")
+
+
+class RoleJudgement(BaseModel):
+    """What a person said. Null: only the platform sees it."""
+    judgement_id: str | None
+    verdict: Verdict
+    verdict_text: str
+    good_is_right: bool
+    bad_is_wrong: bool
+    finding: str | None
+    person_name: str | None
+    evidence_ref: str | None = Field(description="where the person's own words are kept")
+    recorded_by: str | None
+    recorded_at: str
+    replaces: str | None
+    same_wording: bool = Field(description="false: the examples changed since; it no longer counts")
+
+
+class RoleEvaluation(BaseModel):
+    """What somebody of the team said about the work of a role. Feedback, not the judgement of an independent person."""
+    scope: Literal["brand", "client", "platform"]
+    outcome: Literal["like_good", "like_bad", "unclear"]
+    outcome_text: str
+    note: str
+    execution_id: str | None
+    practice: bool
+    given_by: str | None
+    given_at: str
+    same_wording: bool
+
+
+class RoleExamples(BaseModel):
+    role_id: str
+    example_sha256: str
+    good: RoleExample
+    bad: RoleExample
+    judgement: RoleJudgement | None = Field(description="null: nobody judged this role yet")
+    earlier: list[RoleJudgement]
+    evaluations: list[RoleEvaluation] = Field(description="newest first, at most 20")
+    like_good: int
+    like_bad: int
+
+
+class VerdictChoice(BaseModel):
+    key: Verdict
+    label: str
+
+
+class RoleExampleList(BaseModel):
+    note: str
+    roles: list[RoleExamples]
+    judged: int = Field(description="roles with a judgement about the present wording")
+    may_record: bool
+    may_evaluate: list[Literal["brand", "client", "platform"]] = Field(description="for whom this person may say something")
+    verdicts: list[VerdictChoice]
+    effect: Literal["NONE"] = "NONE"
+
+
+class RoleJudgementIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    example_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", description="the wording the person read")
+    good_is_right: bool
+    bad_is_wrong: bool
+    verdict: Verdict
+    finding: str = Field(min_length=10, max_length=2000)
+    person_name: str = Field(min_length=3, max_length=120, description="who judged")
+    evidence_ref: str = Field(min_length=5, max_length=300, description="where the person's own words are kept")
+    independent: bool = Field(description="the person made neither the role nor its examples")
+    replaces: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$", description="the judgement shown on the page")
+
+
+class RoleEvaluationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    brand_id: str = Field(min_length=1, max_length=128, description="the brand the person works in; the scope says for whom it is meant")
+    scope: Literal["brand", "client", "platform"]
+    example_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    outcome: Literal["like_good", "like_bad", "unclear"]
+    note: str = Field(min_length=5, max_length=1000)
+    execution_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$", description="only for a brand: the run it is about")
+
+
 def build_work_registry_router(svc: Any) -> APIRouter:
     from brain_nexus.agents.central_brain import work_registry
-    from brain_nexus.core import engine_change, engine_results, resource_use
+    from brain_nexus.core import engine_change, engine_results, resource_use, role_evaluations, role_judgements
 
     r = APIRouter(prefix="/sandbox/v1", tags=["intelligence"], responses=STANDARD_ERRORS)
 
@@ -226,7 +319,9 @@ def build_work_registry_router(svc: Any) -> APIRouter:
 
     @r.get("/work-registry", response_model=WorkRegistry, dependencies=[Depends(client_scope)])
     def registry(brand_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        return work_registry.view(svc.db, svc.brain.registry, scoped(authorization, brand_id), brand_id)
+        tenant = scoped(authorization, brand_id)
+        role_changes.apply(svc.db, svc.brain.registry)
+        return work_registry.view(svc.db, svc.brain.registry, tenant, brand_id)
 
     @r.get("/work-registry/engines", response_model=EngineResults, dependencies=[Depends(client_scope)])
     def engines(brand_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -254,6 +349,37 @@ def build_work_registry_router(svc: Any) -> APIRouter:
         tenant, p = scoped(authorization, brand_id), svc.principal(authorization)
         return resource_use.view(svc.db, {a.id: a.name for a in svc.brain.registry.agents.values()}, tenant, brand_id, hours,
                                  whole_client=is_platform_admin(p) or is_reader(p) or (is_whole_client(p) and READING.get() is None))
+
+    @r.get("/work-registry/examples", response_model=RoleExampleList, dependencies=[Depends(client_scope)])
+    def examples(brand_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """The same for every client: the roles belong to the platform. The brand only shows that the reader is of the team."""
+        return role_judgements.view(svc.db, svc.principal(authorization), scoped(authorization, brand_id), brand_id)
+
+    @r.post("/work-registry/examples/{role_id}/evaluation", response_model=RoleExampleList, status_code=201)
+    def evaluate(role_id: str, body: RoleEvaluationIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Feedback about the work of a role, for a brand, a client or the platform. It changes no role and no piece by itself."""
+        p, asked = svc.principal(authorization), body.model_dump(exclude={"brand_id"})
+        platform = body.scope == "platform"
+        tenant = None if platform else scoped(authorization, body.brand_id)
+        try:
+            role_evaluations.record(svc.db, svc.settings, p, tenant, body.brand_id, role_id, **asked)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details) from None
+        except AuditUnavailable:
+            raise SandboxError(503, "AUDIT_UNAVAILABLE", "the audit chain is unavailable; nothing was recorded", retryable=True) from None
+        return role_judgements.view(svc.db, p, tenant, None if platform else body.brand_id)
+
+    @r.post("/work-registry/examples/{role_id}/judgement", response_model=RoleExampleList, status_code=201)
+    def judge(role_id: str, body: RoleJudgementIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """A platform administrator records what a named person said about a role. It switches nothing on."""
+        p = svc.principal(authorization)
+        try:
+            role_judgements.record(svc.db, svc.settings, p, role_id, **body.model_dump())
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message, details=e.details) from None
+        except AuditUnavailable:
+            raise SandboxError(503, "AUDIT_UNAVAILABLE", "the audit chain is unavailable; nothing was recorded", retryable=True) from None
+        return role_judgements.view(svc.db, p)
 
     return r
 
