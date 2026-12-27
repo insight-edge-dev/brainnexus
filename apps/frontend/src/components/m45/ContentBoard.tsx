@@ -38,7 +38,7 @@ function Card({ it, admin, onQuick }: { it: ContentItemSummary; admin: boolean; 
         <span>
           {it.stopped_label ? <span className="badge badge-warn" data-testid="step-card-stopped">{it.stopped_label}</span> : null} <MediaBadge of={it} />
         </span>
-        <span className="small">{it.required_action ?? it.status_reason}</span>
+        <span className="small">{it.next_step ?? it.required_action ?? it.reason_text ?? it.status_reason}</span>
         <span className="small muted">{relativeTime(it.updated_at)}</span>
       </div>
     </li>

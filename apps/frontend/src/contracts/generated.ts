@@ -1754,6 +1754,7 @@ export interface CalendarSlotCheck {
 export interface CalibrationPiece {
   "content_id": string;
   "content_type": string;
+  "made_at"?: string | null;
   "title": string;
 }
 
@@ -2438,6 +2439,37 @@ export interface ClientList {
   "limit": number;
   "offset": number;
   "total": number;
+}
+
+export interface ClientMessageAddress {
+  "address": string;
+  "asked_at": string;
+  "asked_by": string;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "client_name": string;
+  "decided_at": string | null;
+  "decided_person": string | null;
+  "decided_reason": string | null;
+  /** given up in the last 30 days */
+  "given_up": number;
+  "last_sent_at": string | null;
+  "name": string;
+  "next_at": string | null;
+  "problem": string | null;
+  /** received in the last 30 days */
+  "sent": number;
+  "state": "asked" | "allowed" | "refused" | "stopped";
+  "stopped_at": string | null;
+  "target_id": string;
+  "tenant_id": string;
+  /** of the message that waits now */
+  "tries": number;
+}
+
+export interface ClientMessageAddresses {
+  "items": ClientMessageAddress[];
+  "on": boolean;
 }
 
 export interface ClientOut {
@@ -3318,6 +3350,7 @@ export interface ContentItemDetail {
   "may_decide"?: boolean;
   "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
+  "next_step"?: string | null;
   "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
   "performance": ContentPerformance;
   "phase"?: "requested" | "researching" | "planning" | "generating" | "rendering" | "quality_review" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "performance" | "learning" | null;
@@ -3332,12 +3365,15 @@ export interface ContentItemDetail {
   "published_at": string | null;
   "quality": ContentQuality;
   "real_asset_count": number;
+  "reason_text"?: string | null;
   "required_action": string | null;
   "retry": ContentRetry;
   "revisions": ContentRevisionOut[];
   "schedule": ContentSchedule | null;
   "scheduled_at": string | null;
   "script": ContentScript | null;
+  "selected_next_step"?: string | null;
+  "selected_reason_text"?: string | null;
   "selected_required_action": string | null;
   "selected_status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled";
   "selected_status_label": string;
@@ -3395,6 +3431,7 @@ export interface ContentItemSummary {
   "may_decide"?: boolean;
   "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
+  "next_step"?: string | null;
   "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
   "phase"?: "requested" | "researching" | "planning" | "generating" | "rendering" | "quality_review" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "performance" | "learning" | null;
   "phase_label"?: string | null;
@@ -3405,6 +3442,7 @@ export interface ContentItemSummary {
   "publication_progress"?: JobProgress | null;
   "published_at": string | null;
   "real_asset_count": number;
+  "reason_text"?: string | null;
   "required_action": string | null;
   "scheduled_at": string | null;
   "stalled": boolean;
@@ -3811,6 +3849,7 @@ export interface ContentVersion {
   "package_complete": boolean | null;
   "payload_sha256": string | null;
   "production_run_id": string | null;
+  "reason_text"?: string | null;
   "requested_by": string | null;
   "run_status": string | null;
   "status": "researching" | "planning" | "generating" | "rendering" | "quality_review" | "revision_required" | "awaiting_approval" | "approved" | "scheduled" | "publishing" | "published" | "failed" | "held" | "cancelled";
@@ -3901,9 +3940,13 @@ export interface ContextPassport {
   "answered_by"?: string | null;
   "context_id": string;
   "entries": PassportEntry[];
+  /** the good and the bad example of the role; null in a record from before */
+  "examples"?: PassportExamples | null;
   "instruction"?: string | null;
   /** the approved version that was added to the fixed rules; null: the rules alone */
   "instruction_version"?: string | null;
+  /** the guide for the language and region that this step read */
+  "language_guide"?: PassportGuide | null;
   "learning": PassportLearning[];
   "market": PassportSignal[];
   "missing": string[];
@@ -3928,6 +3971,8 @@ export interface ContextPassportList {
   "brand_id": string;
   "execution_id": string;
   "items": ContextPassport[];
+  /** this person may say how a role worked in the run */
+  "may_evaluate"?: boolean;
 }
 
 export interface ContextResponse {
@@ -5257,6 +5302,12 @@ export interface DerivedDecisionIn {
   "revision": number;
 }
 
+export interface DerivedGuide {
+  "language": string;
+  "name": string;
+  "text": string;
+}
+
 export interface DerivedLine {
   "key": string;
   "label": string;
@@ -5300,6 +5351,8 @@ export interface DerivedVersion {
 export interface DerivedView {
   "can_change": boolean;
   "content_id": string;
+  /** the guides of the brand for the region of this piece, one per language */
+  "guides": DerivedGuide[];
   "language": string;
   "languages": KeyLabel[];
   "lines": DerivedLine[];
@@ -6765,6 +6818,7 @@ export interface GrowthAccount {
   "last_day": string | null;
   "name": string;
   "platform": string;
+  "rules"?: string | null;
   "withdrawn": AudienceWithdrawn | null;
 }
 
@@ -7357,6 +7411,32 @@ export interface InheritedDecision {
   "rollback_tested"?: boolean | null;
 }
 
+export interface InheritedDecisionItem {
+  /** null: not decided here */
+  "decided_at": string | null;
+  "decision": OwnerDecisionRecord | null;
+  "earlier": OwnerDecisionRecord[];
+  /** its number in the specification, whose text is not part of this software */
+  "item_id": string;
+  "item_sha256": string;
+  "named_at": string | null;
+  /** null: nobody is named */
+  "owner_name": string | null;
+  "recordable": boolean;
+  /** the role the specification makes answerable for the closing of these decisions */
+  "role": string;
+  "set": "inherited" | "founder" | "team";
+  /** fixed: the specification itself settled it */
+  "state": "open" | "decided" | "fixed";
+}
+
+export interface InheritedDecisionList {
+  "items": InheritedDecisionItem[];
+  "not_named": number;
+  "open": number;
+  "total": number;
+}
+
 export interface InsightDecisionIn {
   "brand_id": string;
   "decision"?: "set_aside" | "taken_up_again";
@@ -7415,6 +7495,7 @@ export interface InterfaceAbout {
   "expires_at": string;
   "key_name": string;
   "left_in_this_minute": number;
+  "may_ask_for_content": boolean;
   "per_minute": number;
   "reads": string[];
   "schema_version": "1";
@@ -7425,24 +7506,47 @@ export interface InterfaceBrand {
   "name": string;
 }
 
+export interface InterfaceCalendar {
+  "complete": boolean;
+  "from": string;
+  "planned": InterfacePlanned[];
+  "scheduled": InterfaceScheduled[];
+  "schema_version": "1";
+  "to": string;
+}
+
 export interface InterfaceKey {
   "brand_id": string | null;
   "brand_name": string | null;
   "created_at": string;
   "created_by": string;
+  "ends_soon": boolean;
   "expires_at": string;
   "key_id": string;
   "last_used_at": string | null;
+  "may": ("pieces" | "results" | "calendar" | "ask")[];
   "name": string;
   "per_minute": number;
   "revoked_at": string | null;
-  "state": "works" | "ended" | "withdrawn";
+  /** maker_left: the person who made it is no administrator any more */
+  "state": "works" | "ended" | "withdrawn" | "maker_left";
+  /** the last 30 days, days without a request left out */
+  "used": InterfaceKeyDay[];
+}
+
+export interface InterfaceKeyDay {
+  "asked": number;
+  "day": string;
+  /** of these: refused because the key asked too often */
+  "refused": number;
 }
 
 export interface InterfaceKeyIn {
   /** null: every brand of the client */
   "brand_id"?: string | null;
   "days"?: number;
+  /** what the key opens; it never changes afterwards */
+  "may"?: ("pieces" | "results" | "calendar" | "ask")[];
   /** the system that gets the key */
   "name": string;
   "per_minute"?: number;
@@ -7500,6 +7604,80 @@ export interface InterfacePieces {
   /** keep it: the next request with it brings what changed since */
   "next_cursor": string | null;
   "schema_version": "1";
+}
+
+export interface InterfacePlanned {
+  "brand_id": string;
+  "entry_id": string;
+  "format": string | null;
+  "planned_date": string;
+  "platform": string;
+  "slot_local": string;
+  "status": string;
+  "timezone": string;
+  "topic": string | null;
+}
+
+export interface InterfaceResult {
+  "brand_id": string;
+  "format": string;
+  /** null: not known, which is not zero */
+  "metrics": Record<string, number | null>;
+  "period_end": string;
+  "period_start": string;
+  "platform": string;
+  /** a practice publication: it reached nobody */
+  "practice": boolean;
+  "publication_id": string;
+  "published_at": string;
+  "results": number | null;
+  /** no_figures: this platform gives none here */
+  "state": "measured" | "running" | "not_fetched" | "private" | "withdrawn" | "no_figures";
+  "title": string;
+  /** counted visits of the days; null: none were counted */
+  "visits": number | null;
+}
+
+export interface InterfaceResults {
+  /** false: only the newest 500 are here */
+  "complete": boolean;
+  "days": 7 | 30;
+  "items": InterfaceResult[];
+  "schema_version": "1";
+}
+
+export interface InterfaceScheduled {
+  "brand_id": string;
+  "format": string | null;
+  "piece_id": string;
+  "platform": string | null;
+  "scheduled_at": string;
+  "status": string;
+  "title": string;
+}
+
+export interface InterfaceWish {
+  "asked_at": string;
+  "brand_id": string;
+  "decided_at": string | null;
+  "format": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "piece_id": string | null;
+  "reason": string | null;
+  "request_id": string;
+  "schema_version": "1";
+  /** accepted: a person started it; that is no approval of the piece */
+  "state": "waiting" | "accepted" | "declined" | "withdrawn";
+  "topic": string;
+}
+
+export interface InterfaceWishIn {
+  /** may be left out when the key belongs to one brand */
+  "brand_id"?: string | null;
+  "details"?: string | null;
+  "format": "whatsapp" | "shorts" | "longform" | "static" | "carousel";
+  "language"?: string | null;
+  "topic": string;
+  "wanted_by"?: string | null;
 }
 
 export interface Invitation {
@@ -9125,19 +9303,25 @@ export interface LogoutResponse {
   "revoked_sessions"?: number;
 }
 
-export interface LookBackChoice {
-  "key": "go_on" | "compare" | "change" | "stop" | "wait";
-  "label": string;
+export interface LookBackCapacity {
+  "came_in": number;
+  "failed": number;
+  "finished": number;
+  "hours": number;
+  /** null: nothing was finished, so it is not known */
+  "hours_per_piece": number | null;
+  /** begun later than two hours after they came in */
+  "late": number;
+  /** pieces that may be made at the same time */
+  "places": number;
+  "running": number;
+  "state": "not_measured" | "full" | "room";
+  "waiting": number;
 }
 
-export interface LookBackFigures {
-  "baseline": StartingFigures;
-  "metrics": Record<string, number | null>;
-  "period_end": string;
-  "period_start": string;
-  "published_at": string;
-  "results": CountedResults[];
-  "state": "measured" | "running" | "not_fetched" | "private" | "withdrawn" | "no_platform_figures";
+export interface LookBackChoice {
+  "key": "go_on" | "compare" | "change" | "stop" | "wait" | "more";
+  "label": string;
 }
 
 export interface LookBackIn {
@@ -9147,7 +9331,7 @@ export interface LookBackIn {
   "expected_version": number;
   "finding": string;
   "job_id": string;
-  "next_step": "go_on" | "compare" | "change" | "stop" | "wait";
+  "next_step": "go_on" | "compare" | "change" | "stop" | "wait" | "more";
   "next_text": string;
   "person": string;
 }
@@ -9177,6 +9361,18 @@ export interface LookBackItem {
   "video_id": string | null;
 }
 
+export interface LookBackKept {
+  "baseline": StartingFigures;
+  /** null in a review written before this was kept */
+  "capacity"?: LookBackCapacity | null;
+  "metrics": Record<string, number | null>;
+  "period_end": string;
+  "period_start": string;
+  "published_at": string;
+  "results": CountedResults[];
+  "state": "measured" | "running" | "not_fetched" | "private" | "withdrawn" | "no_platform_figures";
+}
+
 export interface LookBackPerson {
   "actor_id": string;
   "name": string;
@@ -9185,11 +9381,11 @@ export interface LookBackPerson {
 export interface LookBackReview {
   "do_by": string;
   /** as they stood when it was written */
-  "figures": LookBackFigures;
+  "figures": LookBackKept;
   "finding": string;
   "limits": string[];
   "next_label": string;
-  "next_step": "go_on" | "compare" | "change" | "stop" | "wait";
+  "next_step": "go_on" | "compare" | "change" | "stop" | "wait" | "more";
   "next_text": string;
   "person": string;
   "person_name": string;
@@ -9201,6 +9397,7 @@ export interface LookBackReview {
 
 export interface LookBackView {
   "brand_id": string;
+  "capacity": LookBackCapacity;
   "days": number[];
   "items": LookBackItem[];
   "may_write": boolean;
@@ -9781,6 +9978,53 @@ export interface MemoryList {
   "synthetic": boolean;
 }
 
+export interface MessageAddress {
+  "address": string;
+  "asked_at": string;
+  "asked_by": string;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "decided_at": string | null;
+  "decided_person": string | null;
+  "decided_reason": string | null;
+  /** given up in the last 30 days */
+  "given_up": number;
+  "last_sent_at": string | null;
+  "name": string;
+  "next_at": string | null;
+  "problem": string | null;
+  /** received in the last 30 days */
+  "sent": number;
+  "state": "asked" | "allowed" | "refused" | "stopped";
+  "stopped_at": string | null;
+  "target_id": string;
+  /** of the message that waits now */
+  "tries": number;
+}
+
+export interface MessageAddressIn {
+  /** https, a name, no port, no question mark */
+  "address": string;
+  /** null: every brand of the client */
+  "brand_id"?: string | null;
+  /** the system that gets the messages */
+  "name": string;
+}
+
+export interface MessageAddresses {
+  "brands": InterfaceBrand[];
+  "items": MessageAddress[];
+  "most": number;
+  /** false: the operator has not switched messages on; nothing is sent */
+  "on": boolean;
+}
+
+export interface MessageDecisionIn {
+  "outcome": "allow" | "refuse" | "stop";
+  "person_name": string;
+  "reason": string;
+}
+
 export interface Meter {
   "meter": string;
   "provider_id": string;
@@ -10313,6 +10557,13 @@ export interface OfferProvider {
   "provider_id": string;
 }
 
+export interface OfferedPage {
+  /** empty: for texts in every language */
+  "languages": string[] | null;
+  "purpose": string;
+  "url": string;
+}
+
 export interface OfferedPlan {
   "name": string;
   "plan_id": string;
@@ -10611,6 +10862,15 @@ export interface OtherEngine {
   "provider_id": string;
 }
 
+export interface OverviewChangeIn {
+  "brand_id": string;
+  "closing"?: string | null;
+  "intro"?: string | null;
+  "pages"?: string[];
+  "picks": OverviewPick[];
+  "revision": number;
+}
+
 export interface OverviewClient {
   "awaiting_approval": number;
   "failed": number;
@@ -10624,6 +10884,24 @@ export interface OverviewClient {
   "tenant_id": string;
 }
 
+export interface OverviewEntry {
+  "by_person": boolean;
+  "content_id": string;
+  "kind": "week" | "resource";
+  "line": string;
+  "link": string;
+  "title": string;
+}
+
+export interface OverviewIn {
+  "brand_id": string;
+  "closing"?: string | null;
+  "intro"?: string | null;
+  "pages"?: string[];
+  "picks": OverviewPick[];
+  "week": string;
+}
+
 export interface OverviewPerformance {
   "engagement_rate": number | null;
   "reason": string;
@@ -10631,9 +10909,75 @@ export interface OverviewPerformance {
   "views": number | null;
 }
 
+export interface OverviewPick {
+  "content_id": string;
+  /** empty: the main sentence of the piece */
+  "line"?: string | null;
+}
+
 export interface OwnNameIn {
   "display_name": string;
   "expected_version": number;
+}
+
+export interface OwnPost {
+  "approval": NativeApproval | null;
+  "body": NativeBody;
+  "changed_after_approval": boolean;
+  "checks": PassportCheck[];
+  "closing": string | null;
+  "content_id": string;
+  "created_at": string;
+  "created_by": string;
+  "entries": OverviewEntry[];
+  "fields": string[];
+  "files": Record<string, string[]>;
+  "format": string;
+  "intro": string | null;
+  "label": string;
+  /** empty: the language of the piece */
+  "language": string | null;
+  "link": string | null;
+  "native_id": string;
+  "note": string | null;
+  "pages": UsefulPage[];
+  "passport_sha256": string;
+  "platform": string;
+  "poll_ends_on": string | null;
+  "poll_multiple": boolean;
+  /** what the team wants to learn; never published */
+  "purpose": string | null;
+  "revision": number;
+  "settings_from": string;
+  /** the Monday of an overview; empty: a question to the audience */
+  "week": string | null;
+  "withdrawn": boolean;
+}
+
+export interface OwnPostRevisionIn {
+  "brand_id": string;
+  "revision": number;
+}
+
+export interface OwnPostWithdrawIn {
+  "brand_id": string;
+  "note": string;
+  "revision": number;
+}
+
+export interface OwnPostsView {
+  "brand_id": string;
+  "can_change": boolean;
+  "languages": KeyLabel[];
+  "most_pages": number;
+  /** approved pages of the brand an overview may lead to */
+  "pages": OfferedPage[];
+  /** pieces everybody can open now, newest first */
+  "pieces": PublicPiece[];
+  "poll_places": PollPlace[];
+  "poll_rules": PollRules;
+  "posts": OwnPost[];
+  "why_not": string | null;
 }
 
 export interface OwnProfileOut {
@@ -10909,6 +11253,21 @@ export interface PassportEntry {
   "version"?: number | null;
   /** why the retrieval found it */
   "why"?: string | null;
+}
+
+export interface PassportExamples {
+  "bad": string | null;
+  /** what was handed over in the good example; null when the wording changed since */
+  "good": string | null;
+  "same_wording": boolean;
+  "sha256": string;
+  /** given: a model read them; rules: the step works by written rules; withheld: a person said one is not right */
+  "use": "given" | "rules" | "withheld";
+}
+
+export interface PassportGuide {
+  "name": string;
+  "version": string;
 }
 
 export interface PassportLearning {
@@ -11361,6 +11720,56 @@ export interface Place {
   "id": string | null;
   "kind": "all" | "client" | "brand" | "channel";
   "name": string | null;
+}
+
+export interface PlaceCell {
+  "accounts": number;
+  "platform": string;
+  "property_id": string;
+  "state": "PLATFORM_OFF" | "NO_ACCOUNT" | "OFF" | "MANUAL" | "AUTOMATIC";
+  "ways": PlaceWay[];
+}
+
+export interface PlaceFormat {
+  "goes_out_as": string[];
+  "key": string;
+  "label": string;
+  "possible": boolean;
+  "sent": boolean;
+}
+
+export interface PlaceMap {
+  "cells": PlaceCell[];
+  "platforms": PlacePlatform[];
+  "properties": PlaceProperty[];
+  "tenant_id": string;
+}
+
+export interface PlacePlatform {
+  "formats": PlaceFormat[];
+  "kind": "posting" | "search";
+  "label": string;
+  "on": boolean;
+  "planned": number;
+  "platform": string;
+  "why_off": string | null;
+}
+
+export interface PlaceProperty {
+  "brand_id": string;
+  "brand_name": string;
+  "kind": string;
+  "name": string;
+  "property_id": string;
+  "status": "draft" | "requested" | "active" | "paused" | "archived";
+}
+
+export interface PlaceWay {
+  "account_id": string | null;
+  "account_name": string | null;
+  "evidence_state": "none" | "declared" | "verified";
+  "format": string;
+  "mode": "off" | "manual" | "automatic";
 }
 
 export interface PlacesEndIn {
@@ -12088,6 +12497,12 @@ export interface PlatformRetryDecisionView {
   "reason": string;
 }
 
+export interface PlatformRules {
+  "brand_id": string;
+  "items": RulesItem[];
+  "max_days": number;
+}
+
 export interface PlatformSourceView {
   "accessed": string;
   "note": string;
@@ -12342,6 +12757,41 @@ export interface PolicyVersionOut {
   "summary": string;
   "synthetic"?: true;
   "version": number;
+}
+
+export interface PollChangeIn {
+  "answers": string[];
+  "brand_id": string;
+  "ends_on"?: string | null;
+  "language"?: "en" | "hi";
+  "multiple"?: boolean;
+  "purpose": string;
+  "question": string;
+  "revision": number;
+}
+
+export interface PollIn {
+  "answers": string[];
+  "brand_id": string;
+  "ends_on"?: string | null;
+  "language"?: "en" | "hi";
+  "multiple"?: boolean;
+  "purpose": string;
+  "question": string;
+}
+
+export interface PollPlace {
+  "available": boolean;
+  "label": string;
+  "platform": string;
+  "reason": string | null;
+}
+
+export interface PollRules {
+  "answer": number;
+  "least": number;
+  "most": number;
+  "question": number;
 }
 
 export interface PortalMe {
@@ -13939,6 +14389,7 @@ export interface ProviderErrorList {
 
 export interface ProviderHealth {
   "models": ServedModel[];
+  "plans": ProviderPlan[];
   "runway": ProviderRunway[];
 }
 
@@ -14018,6 +14469,51 @@ export interface ProviderOptionsOut {
 export interface ProviderOptionsUpdate {
   "choice": ProviderOptionsChoice;
   "expected_version": number;
+}
+
+export interface ProviderPlan {
+  "history": ProviderPlanRecord[];
+  "orders_wait": boolean;
+  "plan": string | null;
+  "provider_id": string;
+  /** the plan a test refers to */
+  "record_id": string | null;
+  /** changed: nobody tested the right yet */
+  "state": "not_recorded" | "recorded" | "changed" | "tested" | "refused";
+}
+
+export interface ProviderPlanIn {
+  /** true: the same plan, but its conditions changed */
+  "other_conditions"?: boolean;
+  "person_name": string;
+  /** as the account names it */
+  "plan": string;
+  "proof": string;
+  "provider_id": string;
+}
+
+export interface ProviderPlanRecord {
+  "changed": boolean;
+  "commercial_use": boolean | null;
+  "kind": "plan" | "test";
+  "orders_included": boolean | null;
+  "person_name": string | null;
+  "plan": string | null;
+  "proof": string;
+  "record_id": string;
+  "recorded_at": string;
+  "recorded_by": string;
+  "source": "person" | "provider";
+}
+
+export interface ProviderPlanTestIn {
+  /** the plan allows commercial use of the results */
+  "commercial_use": boolean;
+  /** the plan includes the models and functions we order */
+  "orders_included": boolean;
+  "person_name": string;
+  "proof": string;
+  "record_id": string;
 }
 
 export interface ProviderRight {
@@ -14144,6 +14640,17 @@ export interface ProviderUse {
   "model": string | null;
   "provider": string;
   "real": boolean;
+}
+
+export interface PublicPiece {
+  "blocked": string | null;
+  "content_id": string;
+  "day": string;
+  "language": string;
+  "line": string;
+  "link": string;
+  "platform": string;
+  "title": string;
 }
 
 export interface PublicationEventList {
@@ -14909,7 +15416,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin" | "platform_rules";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;
@@ -15916,6 +16423,149 @@ export interface RivalStudy {
   "steps": RivalStep[];
 }
 
+export interface RoleChange {
+  "asked_at": string;
+  "asked_by": string;
+  "asked_by_me": boolean;
+  "change_id": string;
+  "confirmed_at": string | null;
+  "confirmed_because": string | null;
+  "confirmed_by": string | null;
+  "ended_at": string | null;
+  "ended_because": string | null;
+  "ended_by": string | null;
+  "reason": string;
+  "role": string;
+  "role_id": string;
+  "state": "held" | "ready" | "retired" | "taken_back" | "put_back";
+  /** what depends on the role now; empty is required for the confirmation */
+  "still_needed": StillNeeded[];
+  /** the role that takes the work; null: the role is retired without one */
+  "successor": string | null;
+  "successor_id": string | null;
+}
+
+export interface RoleChangeBoard {
+  "changes": RoleChange[];
+  /** the role the question was about, before anybody asks for a change */
+  "look": RoleLook | null;
+  "roles": RoleOfPlatform[];
+}
+
+export interface RoleChangeEndIn {
+  "event": "confirmed" | "taken_back" | "put_back";
+  "note": string;
+}
+
+export interface RoleChangeIn {
+  "reason": string;
+  "role_id": string;
+  "successor_id"?: string | null;
+}
+
+export interface RoleEvaluation {
+  "execution_id": string | null;
+  "given_at": string;
+  "given_by": string | null;
+  "note": string;
+  "outcome": "like_good" | "like_bad" | "unclear";
+  "outcome_text": string;
+  "practice": boolean;
+  "same_wording": boolean;
+  "scope": "brand" | "client" | "platform";
+}
+
+export interface RoleEvaluationIn {
+  /** the brand the person works in; the scope says for whom it is meant */
+  "brand_id": string;
+  "example_sha256": string;
+  /** only for a brand: the run it is about */
+  "execution_id"?: string | null;
+  "note": string;
+  "outcome": "like_good" | "like_bad" | "unclear";
+  "scope": "brand" | "client" | "platform";
+}
+
+export interface RoleExample {
+  "asked": string;
+  "handed": string;
+  /** the automatic test that shows it; null: no test shows it yet */
+  "test": string | null;
+  "why": string;
+}
+
+export interface RoleExampleList {
+  "effect"?: "NONE";
+  /** roles with a judgement about the present wording */
+  "judged": number;
+  /** for whom this person may say something */
+  "may_evaluate": ("brand" | "client" | "platform")[];
+  "may_record": boolean;
+  "note": string;
+  "roles": RoleExamples[];
+  "verdicts": VerdictChoice[];
+}
+
+export interface RoleExamples {
+  "bad": RoleExample;
+  "earlier": RoleJudgement[];
+  /** newest first, at most 20 */
+  "evaluations": RoleEvaluation[];
+  "example_sha256": string;
+  "good": RoleExample;
+  /** null: nobody judged this role yet */
+  "judgement": RoleJudgement | null;
+  "like_bad": number;
+  "like_good": number;
+  "role_id": string;
+}
+
+export interface RoleJudgement {
+  "bad_is_wrong": boolean;
+  /** where the person's own words are kept */
+  "evidence_ref": string | null;
+  "finding": string | null;
+  "good_is_right": boolean;
+  "judgement_id": string | null;
+  "person_name": string | null;
+  "recorded_at": string;
+  "recorded_by": string | null;
+  "replaces": string | null;
+  /** false: the examples changed since; it no longer counts */
+  "same_wording": boolean;
+  "verdict": "fits" | "with_changes" | "does_not_fit";
+  "verdict_text": string;
+}
+
+export interface RoleJudgementIn {
+  "bad_is_wrong": boolean;
+  /** where the person's own words are kept */
+  "evidence_ref": string;
+  /** the wording the person read */
+  "example_sha256": string;
+  "finding": string;
+  "good_is_right": boolean;
+  /** the person made neither the role nor its examples */
+  "independent": boolean;
+  /** who judged */
+  "person_name": string;
+  /** the judgement shown on the page */
+  "replaces"?: string | null;
+  "verdict": "fits" | "with_changes" | "does_not_fit";
+}
+
+export interface RoleLook {
+  "role_id": string;
+  "still_needed": StillNeeded[];
+  "successor_id": string | null;
+}
+
+export interface RoleOfPlatform {
+  "name": string;
+  "retired": boolean;
+  "role_id": string;
+}
+
 export interface RoleProposalCreate {
   "acceptance": string[];
   "authority_level"?: "L1" | "L2" | "L3" | "L4";
@@ -15974,6 +16624,51 @@ export interface RubricOut {
   "criteria": Criterion[];
   "rubric_id": string;
   "version": number;
+}
+
+export interface RulesItem {
+  "hold": "PLATFORM_RULES_UNKNOWN" | "PLATFORM_RULES_TOO_OLD" | "PLATFORM_RULES_CHANGED" | null;
+  "hosts": string[];
+  "in_use": boolean;
+  "platform": string;
+  "platform_label": string;
+  "record": RulesRecord | null;
+  "seen": RulesSeen | null;
+  "subject_key": string;
+  "topic": "content" | "tools";
+  "topic_label": string;
+  "why": string | null;
+}
+
+export interface RulesRecord {
+  "entry_id": string;
+  "recorded_at": string;
+  "recorded_by": string;
+  "reviewed_at": string | null;
+  "reviewed_by": string | null;
+  "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
+  "value": RulesValue;
+}
+
+export interface RulesSeen {
+  "follows": string | null;
+  "looked_by": string;
+  "looked_on": string | null;
+  "platform": string;
+  "read": string;
+  "reviewed_by": string | null;
+  "sha256": string | null;
+  "source_url": string;
+  "topic": "content" | "tools";
+}
+
+export interface RulesValue {
+  "applies_to"?: string | null;
+  "follows": string;
+  "looked_on": string;
+  "sha256": string;
+  "source_url": string;
+  "until": string;
 }
 
 export interface RunCounts {
@@ -16797,6 +17492,11 @@ export interface Shot {
   "visual": string;
 }
 
+export interface SigningKey {
+  "key": string;
+  "target_id": string;
+}
+
 export interface SignoffEntry {
   "approver_id": string;
   "asset_hash": string;
@@ -17480,6 +18180,16 @@ export interface StepValue {
 export interface StepWord {
   "key": string;
   "label": string;
+}
+
+export interface StillNeeded {
+  "count": number;
+  "kind": "steps" | "abilities" | "duties" | "waited_for" | "in_charge" | "misfit" | "took_over" | "runs" | "trials";
+  /** release: only a new version of the program moves it; here: people do it in the application */
+  "moved_by": "release" | "here";
+  "text": string;
+  /** steps, abilities or roles by name; for runs and trials the clients */
+  "which": string[];
 }
 
 export interface StopAffected {
@@ -19739,6 +20449,11 @@ export interface UsageShareOut {
   "weight": string;
 }
 
+export interface UsefulPage {
+  "purpose": string;
+  "url": string;
+}
+
 export interface ValidatedChunk {
   "chars": number;
   "index": number;
@@ -19770,6 +20485,11 @@ export interface ValidationReport {
   "unverifiable": string[];
   "verdict": "PASS" | "FAIL" | "UNVERIFIABLE";
   "violations": string[];
+}
+
+export interface VerdictChoice {
+  "key": "fits" | "with_changes" | "does_not_fit";
+  "label": string;
 }
 
 export interface VersionCompareOut {

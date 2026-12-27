@@ -337,6 +337,58 @@ class ClientLaunch(BaseModel):
     may_edit: bool
 
 
+class PlaceFormat(BaseModel):
+    key: str
+    label: str
+    possible: bool  # something here can send it, and the platform is on
+    sent: bool
+    goes_out_as: list[str]
+
+
+class PlacePlatform(BaseModel):
+    platform: str
+    label: str
+    kind: Literal["posting", "search"]
+    on: bool
+    planned: int
+    why_off: str | None
+    formats: list[PlaceFormat]
+
+
+class PlaceProperty(BaseModel):
+    property_id: str
+    brand_id: str
+    brand_name: str
+    name: str
+    kind: str
+    status: Status
+
+
+class PlaceWay(BaseModel):
+    account_id: str | None
+    account_name: str | None
+    format: str
+    mode: Mode
+    evidence_state: Literal["none", "declared", "verified"]
+
+
+class PlaceCell(BaseModel):
+    property_id: str
+    platform: str
+    accounts: int
+    state: Literal["PLATFORM_OFF", "NO_ACCOUNT", "OFF", "MANUAL", "AUTOMATIC"]
+    ways: list[PlaceWay]
+
+
+class PlaceMap(BaseModel):
+    """Every property on every platform (QA501-Q03-04). A place that is off stays listed."""
+
+    tenant_id: str
+    properties: list[PlaceProperty]
+    platforms: list[PlacePlatform]
+    cells: list[PlaceCell]
+
+
 class AccessGrantIn(_In):
     brand_id: Id
     property_id: Id | None = None
@@ -411,6 +463,11 @@ def build_properties_router(svc: Any) -> APIRouter:
     def brand_basics(tenant_id: str, brand_id: str, authorization: str | None = Header(default=None)):
         """What is stored about the brand itself, and what applies where nothing was chosen. Reads only."""
         return call(basics.get, svc.principal(authorization, client_ok=True), tenant_id, brand_id)
+
+    @r.get("/places", response_model=PlaceMap)
+    def places(tenant_id: str, brand_id: str | None = None, authorization: str | None = Header(default=None)):
+        """The whole map of places: each property on each platform. Reads only."""
+        return call(props.places, svc.principal(authorization, client_ok=True), tenant_id, brand_id)
 
     @r.get("/properties", response_model=PropertyList)
     def list_properties(tenant_id: str, brand_id: str | None = None, authorization: str | None = Header(default=None)):

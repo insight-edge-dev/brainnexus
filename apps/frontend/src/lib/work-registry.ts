@@ -1,7 +1,8 @@
 /** Mission 45: workflows, agents, abilities and tools as they really are (GET work-registry). */
-import type { B6FRunResult, EngineBackIn, EngineResults, ResourceUse, WorkAbility, WorkAgent, WorkFlow, WorkRegistry } from "../contracts/generated";
+import type { B6FRunResult, EngineBackIn, EngineResults, ResourceUse, RoleEvaluationIn, RoleExampleList, RoleJudgementIn, WorkAbility, WorkAgent, WorkFlow, WorkRegistry } from "../contracts/generated";
 import type { Tone } from "./intelligence-use";
 import { ldKey } from "./category-intel";
+import { registerErrorText } from "./multiclient-client";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 
 export const workRegistry = (brand: string, tenant?: string | null) => sandboxGet<WorkRegistry>(`work-registry?${new URLSearchParams({ brand_id: brand, ...(tenant ? { tenant_id: tenant } : {}) })}`);
@@ -21,6 +22,17 @@ export function names(ids: string[], items: { id: string; name: string }[]): str
   const by = new Map(items.map((x) => [x.id, x.name]));
   return ids.map((i) => by.get(i)).filter((x): x is string => !!x);
 }
+
+/** A good and a bad example of every role, and what a named person said about them. */
+export const roleExamples = (brand: string, tenant?: string | null) => sandboxGet<RoleExampleList>(`work-registry/examples?${new URLSearchParams({ brand_id: brand, ...(tenant ? { tenant_id: tenant } : {}) })}`);
+export const recordJudgement = (role: string, b: RoleJudgementIn) => sandboxPost<RoleExampleList>(`work-registry/examples/${encodeURIComponent(role)}/judgement`, b, ldKey("role-judgement"));
+/** Feedback of the team about the work of a role: for a brand (also about one run), a client or the platform. */
+export const recordEvaluation = (role: string, b: RoleEvaluationIn) => sandboxPost<RoleExampleList>(`work-registry/examples/${encodeURIComponent(role)}/evaluation`, b, ldKey("role-evaluation"));
+registerErrorText({
+  WORDING_CHANGED: "The examples of this role were changed since you opened this page. Read them again, then say it.",
+  NOT_INDEPENDENT: "Only somebody who made neither the role nor its examples can judge them.",
+  VERDICT_UNCLEAR: "A role whose examples are not agreed with cannot fit without a change.",
+});
 
 export const engineResults = (brand: string, tenant?: string | null) => sandboxGet<EngineResults>(`work-registry/engines?${new URLSearchParams({ brand_id: brand, ...(tenant ? { tenant_id: tenant } : {}) })}`);
 export const WORK_OF_ENGINE: Record<string, string> = { text: "Text", structured: "Text", reasoning: "Text", embedding: "Search by meaning", image: "Picture", speech: "Voice", video: "Video" };

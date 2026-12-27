@@ -135,9 +135,10 @@ function Audience({ a, brandId, roles, onDone }: { a: GrowthAccount; brandId: st
       </span>
       {a.automatic.length ? a.automatic.map((x) => (
         <span key={x.format} className="small" data-testid="audience-automatic" data-ready={x.missing.length === 0}>
-          {humanize(x.format)} by itself: {x.missing.length ? <>held. Missing: {x.missing.map((m) => MISSING[m]).join(", ")}. {!reading && x.missing.some((m) => m !== "AUDIENCE") ? <Link href="/calendar">Set the limits in the calendar</Link> : null}</> : "all limits are known. Posting for real is switched off."}
+          {humanize(x.format)} by itself: {x.missing.length ? <>held. Missing: {x.missing.map((m) => MISSING[m]).join(", ")}. {!reading && x.missing.some((m) => m !== "AUDIENCE") ? <Link href="/calendar">Set the limits in the calendar</Link> : null}</> : a.rules ? "held, see below." : "all limits are known. Posting for real is switched off."}
         </span>
       )) : <span className="small muted">No format of this account goes out by itself; a person starts every post.</span>}
+      {a.rules ? <span className="small" data-testid="audience-rules">Held for real posts: {a.rules}. {reading ? null : <Link href="/policy">Read the rules on the policy page</Link>}</span> : null}
       {e?.status === "PENDING_REVIEW" ? <RegistryReview registry="audience" brandId={brandId} entry={e} roles={roles} onDone={onDone} testId="audience" /> : null}
       {reading ? null : block ? <RoleNote reason={block} testId="audience-role" /> : open ? (
         <form className="stack" data-testid="audience-form" onSubmit={(x) => { x.preventDefault(); if (!missing && !act.busy) send("RECORD"); }}>

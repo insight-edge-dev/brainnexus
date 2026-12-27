@@ -22,7 +22,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import role_needs, wording
+from brain_nexus.agents.central_brain import role_examples, role_needs, wording
 from brain_nexus.agents.central_brain.prompt_release import TARGET_OF, TITLES
 from brain_nexus.agents.central_brain.intent import STOPWORDS
 from brain_nexus.core.authz import Principal
@@ -77,13 +77,17 @@ def _market(db: Any, tenant: str, brand: str, question: str) -> list[dict[str, A
     return out[:10]
 
 
-def _voice(conn: Any, tenant: str, brand: str) -> dict[str, Any] | None:
+def _voice(conn: Any, tenant: str, brand: str, language: str | None = None, property_id: str | None = None, run_id: str | None = None
+           ) -> dict[str, Any] | None:
     from brain_nexus.agents.central_brain import brand_voice
+    from brain_nexus.core import language_guides
 
     own, client = brand_voice.settings_of(conn, tenant, brand)
     said = {k: own.get(k) or (client.get(k) if k == "brand_voice" else None) for k in ("tone", "brand_voice", "audience")}
     said = {k: v for k, v in said.items() if v}
-    return {"version": sha(said)[:16], "parts": sorted(said)} if said else None
+    guide, _ = language_guides.for_piece(conn, tenant, brand, language, property_id=property_id, run_id=run_id)
+    named = {"guide": {"name": language_guides.name(guide), "version": language_guides.version(guide)}} if guide else {}
+    return {"version": sha(said)[:16] if said else None, "parts": sorted(said), **named} if said or guide else None
 
 
 def _rules(conn: Any, tenant: str, brand: str) -> dict[str, Any] | None:
@@ -92,8 +96,23 @@ def _rules(conn: Any, tenant: str, brand: str) -> dict[str, Any] | None:
     return {"version": r["version"], "sha256": r["policy_sha256"]} if r else None
 
 
+def _examples(db: Any, role_id: str) -> dict[str, Any] | None:
+    """The good and the bad example of the role in their present wording; ``withheld``: a person said that one of them is not right."""
+    from brain_nexus.core.role_judgements import withheld
+
+    if role_id not in role_examples.EXAMPLES:
+        return None
+    return {"sha256": role_examples.digest(role_id), "use": "withheld" if role_id in withheld(db) else "rules"}
+
+
+def _shown(ctx: dict[str, Any], record: Any) -> dict[str, Any] | None:
+    """``given``: a model read them in this task. ``rules``: the step works by written rules, no model was asked."""
+    now = ctx.get("examples")
+    return {"sha256": record["sha256"], "use": "given"} if isinstance(record, dict) and record.get("sent") else now
+
+
 def gather(db: Any, settings: Any, tenant: str, brand: str, role_id: str, question: str, *, language: str | None = None,
-           run_id: str | None = None, skip: tuple[str, ...] = ()) -> dict[str, Any]:
+           run_id: str | None = None, property_id: str | None = None, skip: tuple[str, ...] = ()) -> dict[str, Any]:
     """Everything on the role's list that is stored for this brand; ``missing`` names what is on the list and not there."""
     from brain_nexus.memory import active_learning, brand_planning
 
@@ -119,8 +138,9 @@ def gather(db: Any, settings: Any, tenant: str, brand: str, role_id: str, questi
     if "plans" in need.sources and question:
         out["plans"] = brand_planning.for_topic(brand_planning.approved(db, tenant, brand, language), question)
     with db.scoped(tenant, brand) as conn:
-        out["voice"] = _voice(conn, tenant, brand) if "voice" in need.sources else None
+        out["voice"] = _voice(conn, tenant, brand, language, property_id, run_id) if "voice" in need.sources else None
         out["rules"] = _rules(conn, tenant, brand) if "rules" in need.sources else None
+    out["examples"] = _examples(db, role_id)
     have = {**{s: any(e["level"] == lv for e in out["entries"]) for s, lv in role_needs.KNOWLEDGE.items()},
             **{k: bool(out[k]) for k in ("voice", "market", "learning", "results", "rules", "plans")}}
     out["missing"] = [s for s in need.sources if not have[s] and s not in skip]
@@ -170,7 +190,8 @@ def for_step(db: Any, settings: Any, ctx: Any, role_id: str, topic: str | None, 
 
     asked = " ".join(x for x in (topic or "", " ".join(keywords or ())) if x)
     lang = next((i.value.get("language") for i in ctx.items if isinstance(i.value, dict) and i.key == "objective"), None)
-    got = gather(db, settings, ctx.scope.tenant_id, ctx.scope.brand_id, role_id, asked, language=lang, skip=("brand",))
+    got = gather(db, settings, ctx.scope.tenant_id, ctx.scope.brand_id, role_id, asked, language=lang,
+                 property_id=ctx.scope.property_id, skip=("brand",))
     old = ctx.get("category_knowledge")
     if not (old or got.get("hits")):
         return ctx, got
@@ -198,7 +219,7 @@ def keep_step(db: Any, tenant: str, brand: str, run_id: str, step: Any, workflow
     release = _said(output, "prompt_version")
     body = passport({**ctx, "given": given, "own": own}, task=PURPOSE_TEXT.get(step.capability_id or "", "One step of the piece"), output=output,
                     workflow=workflow, prompt={"release": (release or {}).get("version_id") if isinstance(release, dict) else release,
-                                               "prompt_sha256": _said(output, "prompt_sha256")})
+                                               "prompt_sha256": _said(output, "prompt_sha256")}, examples=_said(output, "role_examples"))
     keep(db, tenant, brand, run_id, step.step_id, body, step.capability_id)
 
 
@@ -226,7 +247,7 @@ def keep_stage(ai: Any, stage: str, task_kind: str, ctx: dict[str, Any] | None, 
     p, cap, step = res.provenance, TARGET_OF[task_kind][1], f"stage-{stage}"
     body = passport(ctx, task=TITLES.get(task_kind, stage), output=res.output.model_dump(mode="json"), workflow="production",
                     prompt={"template": f"{p.template_id}@{p.template_version}", "template_sha256": p.template_sha256, "prompt_sha256": p.prompt_sha256,
-                            "release": (res.record.prompt_version or {}).get("version_id"), "answered_by": p.answer_source})
+                            "release": (res.record.prompt_version or {}).get("version_id"), "answered_by": p.answer_source}, examples=res.record.role_examples)
     if keep(ai.gateway.db, ai.scope.tenant_id, ai.scope.brand_id, str(ai.run_id), step, body, cap):
         record(ai.gateway.db, ai.scope.tenant_id, ai.scope.brand_id, str(ai.run_id), [
             *references(ctx, body, step=step, capability_id=cap, purpose="role_context"),
@@ -276,7 +297,7 @@ def brief(ctx: dict[str, Any]) -> dict[str, Any]:
 
 
 # ---- the record ---------------------------------------------------------------------------------------------------------------
-def passport(ctx: dict[str, Any], *, task: str, output: Any, prompt: dict[str, Any], workflow: str) -> dict[str, Any]:
+def passport(ctx: dict[str, Any], *, task: str, output: Any, prompt: dict[str, Any], workflow: str, examples: Any = None) -> dict[str, Any]:
     """What is stored: no text of an entry, only what it was, in which version, and whether the output names it."""
     blob = json.dumps(output, default=str, ensure_ascii=False)
     given = set(ctx.get("given") or ())
@@ -289,7 +310,7 @@ def passport(ctx: dict[str, Any], *, task: str, output: Any, prompt: dict[str, A
             "market": [{"ref": m["ref"], "kind": m["kind"], "synthetic": m["synthetic"], "use": "given" if ctx.get("market_given") else "found"} for m in ctx["market"]],
             "plans": [{**{k: x[k] for k in ("ref", "kind", "title", "says", "source", "approved_by")}, "use": "given" if ctx.get("plans_given") else "found"}
                       for x in ctx.get("plans") or []],
-            "prompt": prompt, "workflow": workflow}
+            "prompt": prompt, "workflow": workflow, "examples": _shown(ctx, examples)}
 
 
 def keep(db: Any, tenant: str, brand: str, run_id: str, step: str, body: dict[str, Any], capability_id: str | None = None) -> bool:
