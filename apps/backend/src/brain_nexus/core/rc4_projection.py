@@ -128,7 +128,9 @@ SOURCES: dict[str, dict[str, str]] = {
         "checkout_enabled": "no checkout exists in this system"},
     "K22": {
         "version": "immutable: a change is a new grant", "evidence_refs": "client_invitations", "status": "a recorded grant",
-        "future_brands": "a grant without a brand covers later brands", "grant_approval_ref": "client_invitations"},
+        "future_brands": "client_team_members.include_new_brands; a grant without a team entry covers later brands when it names none",
+        "expires_at": "client_team_members.access_expires_at", "grant_approval_ref": "client_invitations",
+        "future_policy_ref": "the team entry that says what happens with later brands"},
     "K23": {
         "event_id": "view, metric and time", "tenant_id": "the client, or the platform operator", "brand_id": "the caller's brand",
         "version": "version of this read model", "evidence_refs": "the counted table",
@@ -146,8 +148,6 @@ SOURCES: dict[str, dict[str, str]] = {
 
 # contract -> field -> why no value can exist today
 NO_SOURCE: dict[str, dict[str, str]] = {
-    "K22": {"expires_at": "a grant does not end by itself; an administrator ends it",
-            "future_policy_ref": "no policy for later brands is stored"},
     "K23": {"property_id": "the dashboards count per client and brand"}}
 
 
@@ -880,15 +880,22 @@ def _k22(q: Ask) -> Iterator[Record]:
         r = Record("K22", f"membership:{m['membership_id']}", m, False)
         inv = _one(q.c, "SELECT invitation_id FROM client_invitations WHERE tenant_id = :t AND accepted_user_id = CAST(:u AS uuid)"
                         " ORDER BY accepted_at DESC", t=q.tenant, u=m["user_id"])
+        team = _one(q.c, "SELECT access_mode, include_new_brands, access_expires_at, version FROM client_team_members WHERE tenant_id = :t"
+                         " AND actor_id = :a", t=q.tenant, a=m["actor_id"]) or {}
+        given = _all(q.c, "SELECT brand_id, property_id FROM member_access_grants WHERE tenant_id = :t AND actor_id = :a AND revoked_at IS NULL"
+                          " AND (expires_at IS NULL OR expires_at > now()) ORDER BY brand_id, property_id NULLS FIRST",
+                     t=q.tenant, a=m["actor_id"]) if team.get("access_mode") == "selected" else [m]
         r.put("version", "1")
         r.put("evidence_refs", [f"invitation:{inv['invitation_id']}"] if inv else [])
         r.put("status", "observed")
-        r.put("brand_ids", [m["brand_id"]] if m["brand_id"] else [])
-        r.put("property_ids", [m["property_id"]] if m["property_id"] else [])
+        r.put("brand_ids", sorted({g["brand_id"] for g in given if g["brand_id"]}))
+        r.put("property_ids", sorted({g["property_id"] for g in given if g["property_id"]}))
+        r.put("expires_at", team.get("access_expires_at"), "it has no end date; an administrator ends it")
+        r.put("future_policy_ref", f"team-entry:{m['actor_id']}@v{team['version']}" if team else None, "this person is not in the client's team list")
         r.put("role", next((ROLE[x] for x in ("tenant_admin", "sandbox_approver", "viewer", "client_viewer") if x in m["roles"]), None),
               "the person works inside the team; the contract lists client roles only")
         r.put("revoked", not m["active"])
-        r.put("future_brands", m["brand_id"] is None)
+        r.put("future_brands", bool(team["include_new_brands"]) if team else m["brand_id"] is None)
         r.put("grant_approval_ref", f"invitation:{inv['invitation_id']}" if inv else None,
               "an administrator granted it directly, without an invitation")
         yield r

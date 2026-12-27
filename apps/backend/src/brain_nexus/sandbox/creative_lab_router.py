@@ -42,6 +42,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import text
 
+from brain_nexus.core import brand_basics
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import format_utc, utc_now_ms
@@ -691,14 +692,18 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         if body.use_dna:
             prof = dna.active_profiles(svc.db, t, b)  # ACTIVE only: a revoked source never informs a brief
             hints = dna.hints(prof) if prof else {}
+        with svc.db.scoped(t, b) as conn:
+            colours = brand_basics.look(conn, t, b)
         try:
             plan = build_batch(tenant_id=t, brand_id=b, requests=reqs, seed=body.seed,
-                               research_for=research_for if body.use_research else None, dna_hints=hints or None)
+                               research_for=research_for if body.use_research else None, dna_hints=hints or None,
+                               colours=colours or None)
             if body.use_references:  # approved references of the brand; a brief that exists keeps the guide it was made with
                 of = references.guide_for(svc.db, t, b, [x.brief_id for x in plan.briefs], utc_now_ms().date())
                 if any(of(x.brief_id, x.format_kind) is not None for x in plan.briefs):
                     plan = build_batch(tenant_id=t, brand_id=b, requests=reqs, seed=body.seed, guide_for=of,
-                                       research_for=research_for if body.use_research else None, dna_hints=hints or None)
+                                       research_for=research_for if body.use_research else None, dna_hints=hints or None,
+                                       colours=colours or None)
         except BriefRefused as e:
             raise SandboxError(422, e.code, e.message[:400], details=e.details or None) from e
         stored, existing, changed = [], [], []

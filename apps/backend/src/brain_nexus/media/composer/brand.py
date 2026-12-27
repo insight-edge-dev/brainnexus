@@ -66,12 +66,14 @@ def _font(path: str | None, size: int) -> Any:
     return ImageFont.truetype(path, size=size)
 
 
-def resolve_style(brand_id: str, template_id: str | None = None) -> BrandStyle:
+def resolve_style(brand_id: str, template_id: str | None = None, colours: dict[str, str] | None = None) -> BrandStyle:
+    """``colours``: the brand's own ones from its settings (Mission 45). An approved brand template always counts more;
+    chosen colours do not make a layout brand approved."""
     from brain_nexus.agents.central_brain.skills_creative import SANDBOX_STYLE, contrast_ratio
     from brain_nexus.media.templates import resolve_template
 
     t = resolve_template(brand_id, template_id)
-    pal = {**SANDBOX_STYLE["palette"], **t.palette}
+    pal = {**SANDBOX_STYLE["palette"], **t.palette, **({} if t.brand_approved else colours or {})}
     findings = list(t.problems)
     for fg, bg in (("text", "background"),):
         if contrast_ratio(pal[fg], pal[bg]) < MIN_CONTRAST:

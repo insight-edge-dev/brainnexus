@@ -1301,19 +1301,21 @@ def _claims_and_policy(text: str, topic: Topic, calc: fin.VerifiedCalculation | 
 def build_brief(*, tenant_id: str, brand_id: str, req: BriefRequest, design: DesignChoice, slot: int, batch_id: str,
                 topic: Topic, calc: fin.VerifiedCalculation | None, research: dict[str, Any] | None = None,
                 dna_refs: tuple[str, ...] = (), dna_influence: tuple[str, ...] = (), hook_pattern: HookPattern,
-                template_id: str | None = None, guide: ReferenceGuide | None = None) -> StructuredCreativeBrief:
+                template_id: str | None = None, colours: dict[str, str] | None = None,
+                guide: ReferenceGuide | None = None) -> StructuredCreativeBrief:
     from brain_nexus.media.composer.brand import resolve_style
     from brain_nexus.media.creative import artwork as art
 
     fmt, spec = resolve(req.format_key, req.platform)
     brief_id = "bf-" + _h(tenant_id, brand_id, batch_id, slot, req.identity())
-    style = resolve_style(brand_id, template_id)
+    style = resolve_style(brand_id, template_id, colours)
     if guide is not None and guide.light and (guide.light == "dark") != (design.palette_scheme in ("brand_dark", "ink_contrast")):
         design = design.model_copy(update={"palette_scheme": f"brand_{guide.light}"})
-    colours = style.palette
-    if guide is not None and guide.primary and not style.brand_approved:  # an approved brand kit stands above a reference
-        colours = {**colours, "primary": guide.primary, "secondary": mix(guide.primary, "#FFFFFF", 0.3), "accent": guide.accent or colours["accent"]}
-    palette = derive_palette(colours, design.palette_scheme)
+    base = style.palette
+    # an approved brand kit, and the main colour a person chose for the brand, stand above what a reference shows
+    if guide is not None and guide.primary and not style.brand_approved and not (colours or {}).get("primary"):
+        base = {**base, "primary": guide.primary, "secondary": mix(guide.primary, "#FFFFFF", 0.3), "accent": guide.accent or base["accent"]}
+    palette = derive_palette(base, design.palette_scheme)
     aspects = ((req.aspect,) + tuple(a for a in fmt.aspects if a != req.aspect)) if req.aspect in fmt.aspects \
         else fmt.aspects
     if req.aspect and req.aspect not in fmt.aspects:
@@ -1466,8 +1468,10 @@ def _dup(briefs: list[StructuredCreativeBrief], x: dict[str, Any]) -> DuplicateF
 def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], seed: str,
                 research_for: Callable[[str], dict[str, Any] | None] | None = None,
                 dna_hints: dict[str, Any] | None = None, template_id: str | None = None,
+                colours: dict[str, str] | None = None,
                 guide_for: Callable[[str, str], ReferenceGuide | None] | None = None) -> BatchPlan:
-    """``dna_hints``: ``{"preferred_families": [...], "refs": [...], "notes": [...]}`` from the Creative DNA library.
+    """``colours``: the brand's own palette by role (``core.brand_basics.look``).
+    ``dna_hints``: ``{"preferred_families": [...], "refs": [...], "notes": [...]}`` from the Creative DNA library.
     ``guide_for(brief_id, format_kind)``: what the brand's approved references say about one piece (``references``)."""
     if not 1 <= len(requests) <= MAX_BATCH:
         raise BriefRefused("BATCH_SIZE_OUT_OF_RANGE", f"a batch holds 1..{MAX_BATCH} items")
@@ -1514,7 +1518,7 @@ def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], 
             liked = [f for f in eligible[i] if g is not None and f in g.families]
             if liked and requests[i].copy_override is None:  # a finished script keeps the layouts that hold all its words
                 eligible[i] = liked
-    style = resolve_style(brand_id, template_id)
+    style = resolve_style(brand_id, template_id, colours)
     hue_for = {s: hue_bucket(derive_palette(style.palette, s).background) for s in SCHEMES}
     look = batch_id
     if len(requests) == 1 and requests[0].copy_override and requests[0].copy_override.script_ref.startswith("production-run:"):
@@ -1535,7 +1539,7 @@ def build_batch(*, tenant_id: str, brand_id: str, requests: list[BriefRequest], 
         briefs.append(build_brief(tenant_id=tenant_id, brand_id=brand_id, req=r, design=d, slot=i,
                                   batch_id=batch_id, topic=t, calc=c, research=research,
                                   dna_refs=tuple((dna_hints or {}).get("refs") or ())[:12],
-                                  dna_influence=infl[i], hook_pattern=pat, template_id=template_id, guide=guides[i]))
+                                  dna_influence=infl[i], hook_pattern=pat, template_id=template_id, colours=colours, guide=guides[i]))
     dups = near_duplicates([b.design_fingerprint for b in briefs])
     design_dups = tuple(_dup(briefs, x) for x in dups)
     copy_dups = []

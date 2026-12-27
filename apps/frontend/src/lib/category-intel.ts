@@ -702,6 +702,12 @@ export function seedSourceText(payload: Record<string, unknown> | null | undefin
   const src = payload?.source;
   if (!src || typeof src !== "object" || Array.isArray(src)) return null;
   const s = src as Record<string, unknown>;
+  // Mission 45: what people said about pieces, and a planned comparison of published pieces
+  if (s.kind === "feedback") {
+    const [n, m] = [Number(s.pieces) || 0, Number(s.people) || 0];
+    return `rests on what ${m} ${m === 1 ? "person" : "people"} said about ${n} ${n === 1 ? "piece" : "pieces"}${s.evidence_synthetic_only === true ? " (practice)" : ""}`;
+  }
+  if (s.kind === "experiment") return `rests on a comparison of ${Number(s.pieces) || 0} published pieces, ${String(s.window_days)} days each`;
   if (typeof s.execution_id !== "string" || typeof s.workflow !== "string") return null;
   const approval = s.approval && typeof s.approval === "object" ? (s.approval as Record<string, unknown>) : {};
   const refs = typeof s.knowledge_references_total === "number" ? `${s.knowledge_references_total} knowledge reference(s)` : "knowledge references not reported";

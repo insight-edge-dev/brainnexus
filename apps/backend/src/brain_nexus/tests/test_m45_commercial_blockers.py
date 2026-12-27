@@ -256,6 +256,7 @@ def test_an_order_from_before_without_a_start_keeps_the_time_it_was_made(db, set
     r = gwt.req()
     gw.execute(principal(), principal().scope, r)
     row = order(admin_engine, r.idempotency_key)
+    orders.catch_up(db, T1)  # orders of other test files of this client get their lines first
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         c.execute(text("UPDATE provider_requests SET started_at=NULL WHERE request_id=:r"), {"r": row["request_id"]})

@@ -261,6 +261,9 @@ class ApprovalDecisionRequest(RequestModel):
     # Mission 44: a rehearsal unless the person says that this version may be published; refused for a test fixture, a
     # development test, draft wording and media of unknown origin.
     for_publication: bool = False
+    # Mission 45: the passport the person looked at (another one is refused), and the open checks they confirm by name
+    passport_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    confirmed_checks: list[str] = Field(default_factory=list, max_length=10)
 
 
 class ApprovalDecisionResponse(ResponseModel):
@@ -806,6 +809,8 @@ class ContextHandoffOut(ResponseModel):
     execution_id: str
     approval_id: str
     originating_owner: str
+    due_date: str | None = None
+    expired: bool = False  # Mission 45: the due date has passed without a decision; it can no longer be accepted
     objective: str
     passport_id: str
     passport_sha256: str

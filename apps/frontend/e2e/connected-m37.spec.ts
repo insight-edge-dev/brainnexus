@@ -256,6 +256,14 @@ test.describe("client workspace", () => {
     await expect(page.locator("main")).not.toContainText(/₹|USD|INR/);
   });
 
+  test("billing: a person of chosen brands is told that the limits are not shown to them, never zero", async ({ page }) => {
+    await installM37(page, { ...m37Gets(CTX_EDITOR), "clients/fx-client-a/usage": { ...USAGE, limits_withheld: true, credit_allocation_microcredits: null, spend_limit_microcredits: null, alerts: [] } });
+    await page.goto("/workspace");
+    await page.getByTestId("ws-tab-billing").click();
+    await expect(page.getByTestId("billing-allocation")).toContainText("not shown to you");
+    await expect(page.getByTestId("billing-limit")).toContainText("not shown to you");
+  });
+
   test("billing: supplier costs shown only when the backend marks them visible; null cost not reported", async ({ page }) => {
     const usage = { ...USAGE, supplier_costs_visible: true, supplier_costs: [{ provider_id: "mock", operation: "text", requests: 4, mock_requests: 4, cost_microcredits: null }] };
     await installM37(page, { ...m37Gets(CTX_EDITOR), "clients/fx-client-a/usage": usage });

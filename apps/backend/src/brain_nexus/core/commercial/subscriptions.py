@@ -23,6 +23,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.config.settings import load_settings
+from brain_nexus.core.access_scope import whole_client
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import PLAN_LIMIT_MAX, ClientError, ClientStore, _json, require_platform_admin, row
 from brain_nexus.core.commercial import invoices, prices, wallet
@@ -295,7 +296,10 @@ class Subscriptions:
     def mine(self, p: Principal) -> dict[str, Any]:
         """The client's own plan and credits. No supplier cost, no cost basis, no spread, no other client."""
         t = client_of(p)
-        with self.db.scoped(t) as conn:
+        # a person of one brand, or of chosen brands (T17), sees the pieces of these only
+        chosen = p.brands is not None
+        own = p.brands if chosen else frozenset({p.scope.brand_id}) if p.scope.brand_id is not None else None
+        with whole_client(), self.db.scoped(t) as conn:  # the credits belong to the whole client; what of it is shown is decided below
             sub = advance(conn, t)
             out = _view(conn, sub, client=True)
             ent = conn.execute(text("SELECT max_brands, max_accounts, max_automations, max_concurrent_runs, credit_allocation_microcredits"
@@ -303,17 +307,16 @@ class Subscriptions:
             used = {"max_brands": "brands", "max_accounts": "social_accounts", "max_automations": "automations"}
             limits = [{"limit": k, "text": LIMIT_TEXT[k], "allowed": ent[k] if ent else None,
                        "in_use": conn.execute(text(f"SELECT count(*) FROM {used[k]} WHERE tenant_id=:t AND status <> 'archived'"),
-                                              {"t": t}).scalar_one() if k in used else None} for k in LIMIT_TEXT]
-            w = wallet.wallet_view(conn, t, since=sub["period_start"] if sub else None)
+                                              {"t": t}).scalar_one() if k in used and not chosen else None} for k in LIMIT_TEXT]
+            w = wallet.wallet_view(conn, t, since=sub["period_start"] if sub else None, brands=own)
             price = prices.in_force(conn, now_utc())
-        mine = p.scope.brand_id
-        if mine is not None:  # a person of one brand sees that brand's pieces only
-            w["entries"] = [e for e in w["entries"] if e["brand_id"] == mine]
-            w["holds"] = [h for h in w["holds"] if h["used_by_brand_id"] == mine]
+        if chosen:  # no total may count what such a person cannot open
+            w |= {k: None for k in ("available_microcredits", "held_microcredits", "used_microcredits", "used_this_period_microcredits", "balanced")}
+            w["ending"] = []
         docs = sees_documents(p)
         if not docs and out["subscription"]:
             out["subscription"]["price_paisa"], out["history"] = None, []
-        return {**out, "limits": limits, "credits": w, "sees_documents": docs,
+        return {**out, "limits": limits, "credits": w, "sees_documents": docs, "own_brands_only": own is not None,
                 "monthly_credit_limit_microcredits": (ent["credit_allocation_microcredits"] or None) if ent and not (
                     sub and sub["state"] != "expired") else None,
                 "credit_price": None if price is None or not docs else {"version": price["version"], "currency": price["currency"],

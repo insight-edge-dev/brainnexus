@@ -203,6 +203,13 @@ class TakeoverOut(BaseModel):
     approvals_revoked: list[str] | None = None
 
 
+class RunTakenOver(BaseModel):
+    run_id: str
+    status: str
+    approval_withdrawn: bool
+    message: str
+
+
 def build_automation_router(svc: Any) -> APIRouter:
     autos = AutomationStore(svc.db, svc.settings)
     from brain_nexus.core.clients import target_tenant
@@ -327,6 +334,13 @@ def build_automation_router(svc: Any) -> APIRouter:
                   authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         return call(lambda: takeovers.take(p, target_tenant(p, tenant_id), brand_id, body.reason))
+
+    @r.post("/runs/{run_id}/take-over", response_model=RunTakenOver)
+    def take_run_over(run_id: str, body: TakeoverIn, tenant_id: str | None = None,
+                      authorization: str | None = Header(default=None)):
+        """One run is carried on by a person; the automation and its other runs go on (Mission 45)."""
+        p = svc.principal(authorization)
+        return call(lambda: takeovers.take_run(p, target_tenant(p, tenant_id), run_id, body.reason))
 
     @r.post("/takeovers/{brand_id}/release", response_model=TakeoverOut)
     def hand_back(brand_id: str, body: ReleaseIn, tenant_id: str | None = None,

@@ -43,6 +43,8 @@ const STATUS_LABEL: Record<string, string> = {
   ACCEPTED: "Accepted",
   REJECTED: "Rejected",
 };
+/** A handoff whose due date passed without a decision ran out by itself; it can only be rejected (Mission 45). */
+const statusOf = (h: { status: string; expired?: boolean }) => (h.expired ? { value: "rejected", label: "Ran out, not accepted in time" } : { value: STATUS_TONE[h.status] ?? h.status, label: STATUS_LABEL[h.status] ?? h.status });
 const STATUS_TONE: Record<string, string> = { PENDING_ACCEPTANCE: "pending", ACCEPTED: "accepted", REJECTED: "rejected" };
 
 function newKey(): string {
@@ -237,11 +239,13 @@ function HandoffDetail({ taskId }: { taskId: string }) {
           <p>
             {humanize(d.subject_kind)} <code title={d.subject_id}>{shortId(d.subject_id)}</code> → <span title={`${d.target_workflow_id}, ${d.receiver_role_id}, ${d.receiver_capability_id}`}>{targetText(d.target_workflow_id)}</span> ·
             rules version {d.policy_version} · {d.objective || "no purpose given"}
+            {d.due_date ? ` · due ${d.due_date}` : ""}
           </p>
         </div>
-        <StatusBadge value={STATUS_TONE[d.status] ?? d.status} label={STATUS_LABEL[d.status] ?? d.status} />
+        <StatusBadge {...statusOf(d)} />
       </div>
       <div className="card-body stack">
+        {d.expired ? <Notice tone="warn">The due date has passed, so this handoff can no longer be accepted. Reject it in Approvals and prepare a new one from the present sources.</Notice> : null}
         <div className="stack" style={{ gap: "0.4rem" }}>
           <h3 style={{ margin: 0 }}>Who takes care of this task</h3>
           <AssignPerson kind="task" refId={d.task_id} tenant={null} />
@@ -325,7 +329,7 @@ function ConnectedHandoffs() {
     );
   }
   const items = list.state.data.items;
-  const count = (s: string) => items.filter((i) => i.status === s).length;
+  const count = (s: string) => items.filter((i) => i.status === s && !i.expired).length;
   const selected = shown ?? items[0]?.task_id ?? null;
   return (
     <>
@@ -372,13 +376,14 @@ function ConnectedHandoffs() {
                   </thead>
                   <tbody>
                     {items.map((i) => (
-                      <tr key={i.task_id} data-testid="handoff-row" data-status={i.status}>
-                        <td><StatusBadge value={STATUS_TONE[i.status] ?? i.status} label={STATUS_LABEL[i.status] ?? i.status} /></td>
+                      <tr key={i.task_id} data-testid="handoff-row" data-status={i.expired ? "EXPIRED" : i.status}>
+                        <td><StatusBadge {...statusOf(i)} /></td>
                         <td>
                           {humanize(i.subject_kind)} <code title={i.subject_id}>{shortId(i.subject_id)}</code>
                         </td>
                         <td>
                           <span title={`${i.target_workflow_id}, ${i.receiver_role_id}, ${i.receiver_capability_id}`}>{targetText(i.target_workflow_id)}</span>
+                          {i.due_date ? <div className="cell-sub">due {i.due_date}</div> : null}
                         </td>
                         <td className="muted">
                           {i.sources.length} sources · {i.hypotheses.length} hypotheses · {i.decisions.length} decisions · {i.excluded.length} excluded

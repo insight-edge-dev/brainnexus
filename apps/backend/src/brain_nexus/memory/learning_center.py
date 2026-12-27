@@ -136,7 +136,7 @@ def _citing(conn: Any, tenant: str, brand: str, execution_id: str) -> dict[str, 
     """Mission 41 Lane G: the brand's strategy proposal that already cites ``execution_id`` (the first version)."""
     r = conn.execute(text(
         f"SELECT {COLS} FROM learning_proposals WHERE tenant_id=:t AND brand_id=:b AND scope_level='brand'"
-        " AND kind='strategy' AND payload->'source'->>'execution_id' = :e ORDER BY version LIMIT 1"),
+        " AND kind='strategy' AND coalesce(payload->'source'->>'execution_id', payload->'source'->>'experiment_id') = :e ORDER BY version LIMIT 1"),
         {"t": tenant, "b": brand, "e": execution_id}).mappings().first()
     return row(r) if r is not None else None
 
@@ -428,10 +428,11 @@ class LearningCenter:
             if brand is not None and conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                                                   {"b": brand, "t": tenant}).first() is None:
                 raise ClientError(404, "NOT_FOUND", "brand not found")
-            if source is not None:  # Mission 41 Lane G (journey finding 7): one proposal per source execution
+            one = (source or {}).get("execution_id") or (source or {}).get("experiment_id")
+            if one is not None:  # Mission 41 Lane G (journey finding 7): one proposal per source execution; Mission 45: or comparison
                 conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('learning-from-execution:' || :t || ':'"
-                                  " || :e))"), {"t": tenant, "e": source["execution_id"]})
-                have = _citing(conn, tenant, brand, source["execution_id"])
+                                  " || :e))"), {"t": tenant, "e": one})
+                have = _citing(conn, tenant, brand, one)
                 if have is not None:
                     return self._present(have), False
             if corrects is not None:  # correction lineage: only a HELD proposal of the same scope, kind and target
@@ -451,7 +452,9 @@ class LearningCenter:
                         {"proposal_id": pid, "kind": kind, "target_key": target, "scope_level": scope_level,
                          **self._created_detail(conn, pid),
                          **({"source_execution_id": source["execution_id"],  # Mission 41 Lane G
-                             "source_workflow": source["workflow"]} if source else {})})
+                             "source_workflow": source["workflow"]} if source and "execution_id" in source else {}),
+                         **({"experiment_id": source["experiment_id"]} if source and source.get("kind") == "experiment" else {}),
+                         **({"feedback_insights": source["insights"]} if source and source.get("kind") == "feedback" else {})})
             out = self._load(conn, pid)
         return self._present(out), True
 

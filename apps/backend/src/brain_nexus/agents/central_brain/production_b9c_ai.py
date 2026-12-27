@@ -27,7 +27,7 @@ from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import Any, Literal
 
-from brain_nexus.agents.central_brain import prompt_release
+from brain_nexus.agents.central_brain import prompt_release, role_context
 from brain_nexus.agents.central_brain.intelligence.base import BrainTaskSpec, run_brain_task
 from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
 from brain_nexus.agents.central_brain.intelligence.provider_schema import GatewaySchemaHandle
@@ -202,6 +202,7 @@ class StageAI:
                  tasks: frozenset[str] | None = None):
         # the tasks a real run gives to the model; the others are answered by their own rules (Mission 44: "script" only)
         self.tasks = tasks if tasks is not None else frozenset(ALL_TASKS)
+        self.language: str | None = None  # of the piece; the runner sets it, knowledge in another language stays out
         self.gateway, self.principal, self.scope, self.run_id = gateway, principal, scope, run_id
         self.requested_mode: AiMode = mode
         self.max_microcredits = max_microcredits
@@ -237,6 +238,7 @@ class StageAI:
         """Run the stage's task; returns (output as JSON, provenance)."""
         spec = ALL_TASKS[stage_key]
         att = ATTRIBUTION
+        inp, context = role_context.of_stage(self, stage_key, spec.task_kind, inp)
         rid = None
         units = 0
         inner: Any = None
@@ -279,6 +281,7 @@ class StageAI:
             if rid is not None:
                 self.gateway.settle(self.principal, rid, inner.used_units)
         p = res.provenance
+        role_context.keep_stage(self, stage_key, spec.task_kind, context, res)
         responses = rec.responses if rec is not None else []
         if p.fallback_used:
             kind = "deterministic"
@@ -305,6 +308,7 @@ class StageAI:
             "guard_findings": list(p.guard_findings), "live_validated": False,
             # Final mission fm-3-brain: the accepted answer's source and the UI-facing origin label.
             "answer_source": p.answer_source, "origin": ORIGIN[kind],
+            **({"context": role_context.brief(context)} if context is not None else {}),
         }
         return res.output.model_dump(mode="json"), prov
 
