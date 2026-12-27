@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Header, Path, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from brain_nexus.core import access_refusals
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant, require_platform_admin
 from brain_nexus.core.guardian import alerts as AL
@@ -22,6 +23,7 @@ from brain_nexus.core.guardian.checks import Checks, fresh_s
 from brain_nexus.core.guardian.incidents import Incidents
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS, UUID_RE
 from brain_nexus.sandbox.owner_decision_router import _call
+from brain_nexus.sandbox.wire_times import WireDetail, WireTime
 from brain_nexus.workflows.automation.places import Queue
 
 Auth = Annotated[str | None, Header()]
@@ -40,9 +42,9 @@ class _In(BaseModel):
 # ---- alerts --------------------------------------------------------------------------------------------------------
 class GuardianAlertEvent(BaseModel):
     event: str
-    detail: dict[str, Any]
+    detail: WireDetail
     actor: str
-    at: str
+    at: WireTime
 
 
 class GuardianAlert(BaseModel):
@@ -60,14 +62,14 @@ class GuardianAlert(BaseModel):
     action: str
     link: str | None
     state: Literal["open", "resolved"]
-    first_seen_at: str
-    last_seen_at: str
+    first_seen_at: WireTime
+    last_seen_at: WireTime
     occurrences: int
-    notified_at: str | None
+    notified_at: WireTime | None
     notify_count: int
-    seen_at: str | None
+    seen_at: WireTime | None
     seen_by: str | None
-    resolved_at: str | None
+    resolved_at: WireTime | None
     resolved_by: str | None
     resolution: str | None
 
@@ -87,14 +89,14 @@ class GuardianMeasurement(BaseModel):
     value: float | None = Field(description="null: nobody could read it. A zero was measured")
     unit: str
     state: State
-    detail: dict[str, Any]
+    detail: WireDetail
     source: str
-    measured_at: str
+    measured_at: WireTime
     old: bool = Field(description="measured too long ago; its state is then unknown")
 
 
 class GuardianPass(BaseModel):
-    at: str | None
+    at: WireTime | None
     every_minutes: int
     failed: int | None
     running: bool = Field(description="false: the checks do not run, so nothing on the pages is current")
@@ -170,9 +172,9 @@ class Renewal(BaseModel):
     blocks_now: bool
     version: int
     created_by: str
-    created_at: str
-    updated_at: str
-    retired_at: str | None
+    created_at: WireTime
+    updated_at: WireTime
+    retired_at: WireTime | None
 
 
 class RenewalDetail(Renewal):
@@ -200,12 +202,21 @@ class LinkCheck(BaseModel):
     http_status: int | None
     redirects: int | None
     final_host: str | None
-    certificate_ends_at: str | None
+    certificate_ends_at: WireTime | None
     mobile_ready: bool | None
     duration_ms: int | None
     stand_in: bool
     checked_by: str
-    checked_at: str
+    checked_at: WireTime
+
+
+class LinkSearch(BaseModel):
+    """What the page says to search engines. ``points`` are open points in words; ``unknown``: read too long ago."""
+
+    state: Literal["ok", "warning", "unknown"]
+    points: list[str]
+    robots_read: bool
+    read_at: WireTime
 
 
 class GuardianLink(BaseModel):
@@ -215,6 +226,7 @@ class GuardianLink(BaseModel):
     state: Literal["healthy", "unhealthy", "not_checked"]
     may_be_published: bool
     reason: str | None
+    search: LinkSearch | None
     last_check: LinkCheck | None
 
 
@@ -239,10 +251,29 @@ class GuardianConnection(BaseModel):
     posts_wait: bool
     text: str
     code: str | None
-    renewed_at: str | None
-    since: str
+    renewed_at: WireTime | None
+    since: WireTime
     test_connection: bool
-    ends_at: str | None = Field(description="null: the platform does not say when the permission ends")
+    ends_at: WireTime | None = Field(description="null: the platform does not say when the permission ends")
+
+
+class RefusedRequest(BaseModel):
+    person_tenant: str = Field(description="the client this person belongs to")
+    actor_id: str
+    aimed_client: str = Field(description="empty: the request named no client that exists")
+    sort: Literal["outside", "power"] = Field(description="outside: data of others; power: a right this person does not have")
+    refused: int
+    most_in_a_quarter: int
+    first_at: WireTime
+    last_at: WireTime
+    code: str
+    route: str = Field(description="the pattern of the address, without any id")
+
+
+class RefusedRequestList(BaseModel):
+    hours: int
+    warn_from: int
+    items: list[RefusedRequest]
 
 
 class GuardianConnectionList(BaseModel):
@@ -254,7 +285,7 @@ class ProviderRunway(BaseModel):
     provider_id: str
     unit: Literal["usd_micro", "credits"]
     balance: int | None
-    as_of: str | None
+    as_of: WireTime | None
     source: Literal["person", "provider"] | None
     person_name: str | None
     proof: str | None
@@ -287,7 +318,7 @@ class ProviderErrorItem(BaseModel):
     provider_code: str | None
     http_status: int | None
     attempts: int
-    at: str
+    at: WireTime
     retry_after_s: float | None
     needs_settling: bool
     what_happened: str
@@ -300,8 +331,19 @@ class ProviderErrorList(BaseModel):
     items: list[ProviderErrorItem]
 
 
+class ServedModel(BaseModel):
+    provider_id: str
+    ordered: str
+    served: str | None = Field(description="null: the answer names no model")
+    state: State
+    request_id: str
+    tenant_id: str
+    at: WireTime
+
+
 class ProviderHealth(BaseModel):
     runway: list[ProviderRunway]
+    models: list[ServedModel]
 
 
 class BalanceIn(_In):
@@ -317,11 +359,11 @@ class BalanceStatement(BaseModel):
     provider_id: str
     unit: str
     amount: int
-    as_of: str
+    as_of: WireTime
     person_name: str
     proof: str
     recorded_by: str
-    recorded_at: str
+    recorded_at: WireTime
 
 
 class BalanceStatementList(BaseModel):
@@ -336,10 +378,10 @@ class BackupAnswer(BaseModel):
 
 
 class BackupHealth(BaseModel):
-    backup_at: str | None
+    backup_at: WireTime | None
     backup_where: str | None
-    failed_at: str | None
-    restore_at: str | None
+    failed_at: WireTime | None
+    restore_at: WireTime | None
     restore_problems: list[str]
     answers: dict[str, BackupAnswer]
 
@@ -355,8 +397,8 @@ class QueueItem(BaseModel):
     status: Literal["running", "queued"]
     priority: int
     priority_name: str
-    created_at: str
-    started_at: str | None
+    created_at: WireTime
+    started_at: WireTime | None
     attempt: int
     why: str | None
     why_text: str | None
@@ -422,15 +464,15 @@ class GuardianIncident(BaseModel):
     work_stopped: bool
     pause_ref: str | None
     opened_by: str
-    opened_at: str
+    opened_at: WireTime
     repair: str | None
     repair_proof: str | None
     cause: Cause | None
     repaired_by: str | None
-    repaired_at: str | None
+    repaired_at: WireTime | None
     close_note: str | None
     closed_by: str | None
-    closed_at: str | None
+    closed_at: WireTime | None
 
 
 class GuardianIncidentDetail(GuardianIncident):
@@ -464,7 +506,7 @@ class ReceiverDelivery(BaseModel):
     code: str
     receipt: str | None
     stand_in: bool
-    at: str | None = None
+    at: WireTime | None = None
 
 
 class Receiver(BaseModel):
@@ -477,17 +519,13 @@ class Receiver(BaseModel):
     enabled: bool
     version: int
     updated_by: str
-    updated_at: str
+    updated_at: WireTime
     last_delivery: ReceiverDelivery | None
 
 
 class ReceiverList(BaseModel):
     delivery_enabled: bool
     items: list[Receiver]
-
-
-def _iso(v: Any) -> Any:
-    return v.isoformat() if isinstance(v, datetime) else v
 
 
 class GuardianReads:
@@ -562,10 +600,14 @@ class GuardianReads:
                         if p.scope.brand_id in (None, x["brand_id"])]
         return {"items": out}
 
+    def refused(self, p: Principal, hours: int) -> dict[str, Any]:
+        require_platform_admin(p)
+        return {"hours": hours, "warn_from": access_refusals.WARN, "items": self.checks.refusals.list(hours)}
+
     def backups(self, p: Principal) -> dict[str, Any]:
         require_platform_admin(p)
         b = backups.read()
-        return {**{k: _iso(b[k]) for k in ("backup_at", "backup_where", "failed_at", "restore_at", "restore_problems")},
+        return {**{k: b[k] for k in ("backup_at", "backup_where", "failed_at", "restore_at", "restore_problems")},
                 "answers": backups.judge(b, datetime.now().astimezone())}
 
 
@@ -580,15 +622,15 @@ class EndItem(BaseModel):
     platform_ref: str | None
     todo: Literal["take_down_or_renew", "find_out"]
     state: Literal["open", "reported", "settled"]
-    created_at: str
+    created_at: WireTime
     outcome: Literal["taken_down", "renewed", "never_public"] | None
     report_note: str | None
-    observed_at: str | None
+    observed_at: WireTime | None
     reported_by: str | None
     settled_by: str | None
-    settled_at: str | None
+    settled_at: WireTime | None
     why: Literal["expired", "revoked"] | None = None
-    ended_at: str | None = None
+    ended_at: WireTime | None = None
 
 
 class WaitingPost(BaseModel):
@@ -597,7 +639,7 @@ class WaitingPost(BaseModel):
     job_id: str
     platform: str
     why: Literal["APPROVAL_EXPIRED", "RIGHTS_ENDED"]
-    since: str
+    since: WireTime
 
 
 class EndingList(BaseModel):
@@ -685,12 +727,16 @@ def build_guardian_ops_router(svc: Any, checks: Checks | None = None) -> APIRout
     def guardian_connections(tenant_id: Client = None, authorization: Auth = None) -> dict[str, Any]:
         return _call(rd.connections, svc.principal(authorization), tenant_id)
 
+    @r.get("/refused-requests", response_model=RefusedRequestList)
+    def guardian_refused_requests(hours: Annotated[int, Query(ge=1, le=720)] = 24, authorization: Auth = None) -> dict[str, Any]:
+        return _call(rd.refused, svc.principal(authorization), hours)
+
     # ---- providers ----
     @r.get("/providers", response_model=ProviderHealth)
     def guardian_providers(authorization: Auth = None) -> dict[str, Any]:
         def go(p: Principal) -> dict[str, Any]:
             require_platform_admin(p)
-            return {"runway": ch.runway.read()}
+            return {"runway": ch.runway.read(), "models": ch.models.read()}
         return _call(go, svc.principal(authorization))
 
     @r.get("/provider-errors", response_model=ProviderErrorList)

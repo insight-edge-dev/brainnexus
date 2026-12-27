@@ -33,6 +33,7 @@ HIGHER_IS_BETTER = frozenset({
 BASIS = {
     "synthetic_observations": "rests on synthetic numbers (sandbox): shown as such, never evidence",
     "recorded_observations": "rests on recorded observations of an approved report",
+    "results_seen": "rests on visits and results of published pieces that were seen together, not on a comparison",
     "people_feedback": "rests on what people said about earlier pieces of this brand",
     "practice_feedback": "rests on what people said about practice pieces only",
     "planned_comparison": "rests on a planned comparison of published pieces of this brand",
@@ -47,6 +48,8 @@ def _basis(payload: dict[str, Any]) -> str:
     src = payload.get("source") or {}
     if not src:
         return "human_judgement"
+    if src.get("kind") == "results" and not src.get("evidence_synthetic_only", True):  # Mission 45
+        return "results_seen"
     if src.get("kind") == "feedback":  # Mission 45: a correction, a wish or a rejection with its reason
         return "practice_feedback" if src.get("evidence_synthetic_only") else "people_feedback"
     if src.get("kind") == "experiment":
@@ -110,6 +113,8 @@ def active(db: Any, tenant: str, brand: str, language: str | None = None) -> dic
 def measured(db: Any, tenant: str, brand: str, *, exclude_run: str | None = None) -> dict[str, Any]:
     """``pieces``: earlier pieces of this brand with real, approved numbers and a 0..1 score per piece (the mean of each
     metric's share of the brand's own best). Fewer than two measured pieces compare nothing: every score is None."""
+    from brain_nexus.agents.central_brain.skills_analytics import beyond_reporting
+
     with db.scoped(tenant, brand) as conn:
         rows = conn.execute(text(
             "SELECT p.execution_id AS run_id, coalesce(p.result->'state'->>'selected_topic', p.objective->>'topic') AS"
@@ -125,7 +130,7 @@ def measured(db: Any, tenant: str, brand: str, *, exclude_run: str | None = None
     pieces, synthetic = [], 0
     for r in rows:
         values: dict[str, list[float]] = {}
-        for f in r["facts"] or []:
+        for f in beyond_reporting(r["facts"] or []):
             name = str(f.get("metric") or "").lower()
             if f.get("value") is None or not f.get("usable") or name not in HIGHER_IS_BETTER:
                 continue

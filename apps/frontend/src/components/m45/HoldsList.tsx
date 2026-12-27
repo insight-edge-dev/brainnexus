@@ -13,11 +13,14 @@ import { SectionGate } from "../m41/common";
 import { EmptyState, Notice } from "../ui/primitives";
 import { AssignPerson, personText } from "./AssignPerson";
 
+const FIRST = 12;
+
 export function HoldsList({ mode, tenant, brand, admin }: { mode: ApiMode; tenant: string | null; brand: string; admin: boolean }) {
   const load = useCallback(() => workApi.holds(tenant, brand || undefined), [tenant, brand]);
   const list = useSandbox<HoldList>(mode, load);
   const [open, setOpen] = useState<string | null>(null);
   const [only, setOnly] = useState<"all" | "nobody">("all");
+  const [shown, setShown] = useState(FIRST);
   usePoll(list.poll, 30_000, !!list.state.data && open === null);
   return (
     <section className="card" aria-labelledby="holds-h" data-testid="holds">
@@ -44,7 +47,7 @@ export function HoldsList({ mode, tenant, brand, admin }: { mode: ApiMode; tenan
                   <table>
                     <thead><tr><th scope="col">Piece</th><th scope="col">Why</th><th scope="col">Waits</th><th scope="col">Who has it</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
                     <tbody>
-                      {items.map((x) => (
+                      {items.slice(0, shown).map((x) => (
                         <Fragment key={x.content_id}>
                           <tr data-testid="hold-row" data-id={x.content_id} data-status={x.status}>
                             <th scope="row">
@@ -69,6 +72,12 @@ export function HoldsList({ mode, tenant, brand, admin }: { mode: ApiMode; tenan
                       ))}
                     </tbody>
                   </table>
+                  {items.length > shown ? (
+                    <p className="btn-row" style={{ padding: "0.75rem 1rem", margin: 0 }}>
+                      <span className="small muted">{shown} of {items.length}</span>
+                      <button type="button" className="btn btn-sm" onClick={() => setShown(shown + 25)} data-testid="holds-more">Show more</button>
+                    </p>
+                  ) : null}
                 </div>
               )}
             </>

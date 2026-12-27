@@ -11,6 +11,7 @@ import { UNKNOWN, usageApi, type UsageControls } from "../../lib/usage-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize, shortId } from "../../lib/format";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
@@ -105,7 +106,7 @@ function Controls({ c }: { c: UsageControls }) {
         <dl className="kv">
           <Opt label="Target currency" value={c.target_currency} />
           <Opt label="Unknown marker" value={c.unknown} />
-          <Opt label="Real spend cap" value={c.real_spend_cap_microcredits === undefined ? null : `${c.real_spend_cap_microcredits} (real spend denied)`} testId="w29-spend-cap" />
+          <Opt label="Real spending in the practice ledger" value={c.real_spend_cap_microcredits === undefined ? null : `${c.real_spend_cap_microcredits} (none can be booked here)`} testId="w29-spend-cap" />
           <Opt label="Discrepancy owner role" value={c.billing_owner_role ? humanize(c.billing_owner_role) : null} testId="w29-billing-owner" />
           <Opt label="Outcomes" value={c.outcomes?.map(humanize).join(", ")} />
           <Opt label="Usage sources" value={c.sources?.map(humanize).join(", ")} />
@@ -392,8 +393,8 @@ export function UsageView({ mode }: { mode: ApiMode }) {
         <Controls c={controls.state.data} />
         <RecordsTable items={records.state.data.items} />
         <RateCards data={rates.state.data} />
-        <UsageRecordForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
-        <UsageRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+        <OwnRecordsOnly><UsageRecordForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
+        <OwnRecordsOnly><UsageRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
         <UsageEvidenceForms mode={mode} />
         {runs.state.data.items.length === 0 ? (
           <EmptyState icon="activity" title="No usage metering runs yet" testId="w29-empty">

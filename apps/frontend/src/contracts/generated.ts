@@ -3210,6 +3210,12 @@ export interface ContentLifecyclePhase {
   "state": "done" | "current" | "held" | "failed" | "rejected" | "cancelled" | "not_needed" | "not_started";
 }
 
+export interface ContentLink {
+  "code": string;
+  "page": string | null;
+  "text": string;
+}
+
 export interface ContentLinks {
   "automation": string | null;
   "execution": string | null;
@@ -3467,6 +3473,7 @@ export interface ContentScript {
   "caption": string | null;
   "chars": number;
   "generation_execution_id": string;
+  "measured_link"?: ContentLink | null;
   "metadata_description": string | null;
   "metadata_title": string | null;
   "payload_sha256": string | null;
@@ -6398,6 +6405,7 @@ export interface GuardianLink {
   "last_check": LinkCheck | null;
   "may_be_published": boolean;
   "reason": string | null;
+  "search": LinkSearch | null;
   "state": "healthy" | "unhealthy" | "not_checked";
   "tenant_id": string;
   "url": string;
@@ -8363,6 +8371,13 @@ export interface LinkCheckIn {
   "url": string;
 }
 
+export interface LinkSearch {
+  "points": string[];
+  "read_at": string;
+  "robots_read": boolean;
+  "state": "ok" | "warning" | "unknown";
+}
+
 export interface LocalizeBody {
   "brand_id"?: string | null;
   "glossary"?: GlossaryTerm[];
@@ -9895,6 +9910,8 @@ export interface PaidPiece {
   "property_id"?: string | null;
   "slot_local"?: string | null;
   "studio"?: StudioRun | null;
+  /** a WhatsApp update of words only: no picture is ordered */
+  "text_only"?: boolean;
   "topic"?: string | null;
 }
 
@@ -9913,6 +9930,8 @@ export interface PaidStartBody {
   "property_id"?: string | null;
   "slot_local"?: string | null;
   "studio"?: StudioRun | null;
+  /** a WhatsApp update of words only: no picture is ordered */
+  "text_only"?: boolean;
   "topic"?: string | null;
 }
 
@@ -11681,6 +11700,7 @@ export interface ProductionRunCreate {
   "property_id"?: string | null;
   "slot_local"?: string | null;
   "studio"?: StudioRun | null;
+  "text_only"?: boolean;
   "topic"?: string;
   "topic_source"?: "requested" | "knowledge";
   "wishes"?: string | null;
@@ -12180,6 +12200,7 @@ export interface PropertyList {
 
 export interface PropertyMay {
   "activate": boolean;
+  "confirm_switches": boolean;
   "decide_destination": boolean;
   "edit": boolean;
   "propose_destination": boolean;
@@ -12213,6 +12234,7 @@ export interface PropertyOut {
   "routes": PropertyRoute[];
   "slug": string;
   "status": "draft" | "requested" | "active" | "paused" | "archived";
+  "switch_request": SwitchRequest | null;
   "switches": Record<string, boolean>;
   "updated_at": string;
   "updated_by": string | null;
@@ -12431,6 +12453,7 @@ export interface ProviderErrorList {
 }
 
 export interface ProviderHealth {
+  "models": ServedModel[];
   "runway": ProviderRunway[];
 }
 
@@ -13310,6 +13333,29 @@ export interface ReferencesOut {
   "vocabulary": Record<string, string[]>;
 }
 
+export interface RefusedRequest {
+  "actor_id": string;
+  /** empty: the request named no client that exists */
+  "aimed_client": string;
+  "code": string;
+  "first_at": string;
+  "last_at": string;
+  "most_in_a_quarter": number;
+  /** the client this person belongs to */
+  "person_tenant": string;
+  "refused": number;
+  /** the pattern of the address, without any id */
+  "route": string;
+  /** outside: data of others; power: a right this person does not have */
+  "sort": "outside" | "power";
+}
+
+export interface RefusedRequestList {
+  "hours": number;
+  "items": RefusedRequest[];
+  "warn_from": number;
+}
+
 export interface RegistryEntryCreate {
   "action"?: "RECORD" | "REVOKE";
   "brand_id"?: string | null;
@@ -14002,6 +14048,46 @@ export interface ResolvedTemplate {
 
 export interface RestoreIn {
   "expected_latest_version": number;
+}
+
+export interface ResultFinding {
+  "job_id": string;
+  "proposal": ResultProposal | null;
+  "results": number;
+  "run_id": string;
+  "text": string;
+  "topic": string;
+  "visits": number;
+}
+
+export interface ResultGroup {
+  "findings": ResultFinding[];
+  "how": "reported" | "by_hand" | "practice";
+  "pieces": number;
+  "platform": string;
+  "results": number;
+  "state": "too_few" | "no_difference" | "found";
+  "text": string;
+  "visits": number;
+}
+
+export interface ResultLearningView {
+  "applied_by_itself": false;
+  "brand_id": string;
+  "groups": ResultGroup[];
+  "rule": string;
+}
+
+export interface ResultProposal {
+  "proposal_id": string;
+  "status": string;
+}
+
+export interface ResultProposeIn {
+  "brand_id": string;
+  "how": "reported" | "by_hand" | "practice";
+  "job_id": string;
+  "note"?: string | null;
 }
 
 export interface RetentionPolicy {
@@ -14765,6 +14851,17 @@ export interface SeoDiagnosticsRunCreate {
   "reference_candidates"?: ReferenceCandidate[];
   "search_console_rows"?: GscRow[];
   "variant"?: "cannibalization" | "sitemap" | "structured_data" | "page_experience" | "image_seo" | "video_seo" | "content_freshness" | "followup_metric_definitions" | null;
+}
+
+export interface ServedModel {
+  "at": string;
+  "ordered": string;
+  "provider_id": string;
+  "request_id": string;
+  /** null: the answer names no model */
+  "served": string | null;
+  "state": "ok" | "warning" | "critical" | "unknown";
+  "tenant_id": string;
 }
 
 export interface ServerRequest {
@@ -16705,6 +16802,19 @@ export interface SweepOut {
   "purge_requested": string[];
   "soft_deleted": string[];
   "synthetic"?: boolean;
+}
+
+export interface SwitchDecisionIn {
+  "decision": "confirm" | "return";
+  "expected_version": number;
+  "reason": string;
+}
+
+export interface SwitchRequest {
+  "asked_at": string;
+  "asked_by": string;
+  "functions": ("research" | "content" | "publishing" | "analytics" | "seo" | "website" | "cta")[];
+  "reason": string;
 }
 
 export interface SwitchesIn {
