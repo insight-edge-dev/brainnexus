@@ -148,6 +148,18 @@ def test_the_universe_goes_down_one_level_at_a_time(overview):
         assert all(re.fullmatch(RFC3339_PATTERN, x["at"]) for x in o["parts"] if x["at"])
 
 
+def test_no_client_and_no_brand_is_left_out_of_the_universe(overview, monkeypatch):
+    """Only the pieces around a channel are cut (the content page has them all); the page shows clients and brands as complete."""
+    from brain_nexus.core import command_overview
+
+    monkeypatch.setattr(command_overview, "PIECES", 1)
+    boss = who(operator_tenant(), None, "platform_admin")
+    for o in (overview.universe(boss), overview.universe(boss, tenant_id=A)):
+        assert len(o["parts"]) == o["total"] >= 2
+    pieces = overview.universe(who(A), brand_id=A1, channel="whatsapp")
+    assert (len(pieces["parts"]), pieces["total"]) == (1, 3)
+
+
 def test_the_universe_never_leaves_the_own_organization(overview):
     assert {x["tenant_id"] for x in overview.universe(who(B))["parts"]} == {B}
     for q in ({"tenant_id": A}, {"brand_id": A1}, {"brand_id": A1, "channel": "whatsapp"}):

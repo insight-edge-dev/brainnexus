@@ -97,21 +97,26 @@ export function ConnectionError({ error, onRetry }: { error: SandboxErrorInfo; o
       </section>
     );
   }
+  // The service answered, but with a failure or in a form this page does not know: nothing of it is shown, and it is no lost connection.
+  const unreadable = error.error_code === "WIRE_CONTRACT";
+  const answered = unreadable || (error.status >= 500 && !/^BACKEND_UN|TIMEOUT/.test(error.error_code));
   return (
-    <section role="alert" data-testid="connection-error" className="connection-error">
+    <section role="alert" data-testid="connection-error" data-state={unreadable ? "UNREADABLE" : answered ? "FAILED" : "NO_CONNECTION"} className="connection-error">
       <h2>
-        <Icon name="alert" size={18} /> No connection to the service
+        <Icon name="alert" size={18} /> {unreadable ? "The answer cannot be shown" : answered ? "The service could not answer" : "No connection to the service"}
       </h2>
       <p>
-        Brain Nexus cannot be reached at the moment. <strong>{error.message}</strong>
+        {unreadable
+          ? "The service sent something in a form this page does not know, so nothing of it is shown. Your data is not changed."
+          : <>{answered ? "Something went wrong there. Your data is not changed by looking at this page." : "Brain Nexus cannot be reached at the moment."} <strong>{error.message}</strong></>}
       </p>
-      <p className="small">Wait a moment and try again. On a development computer: start the services first.</p>
+      <p className="small">{answered ? "Try again. If it stays, give the details below to your administrator." : "Wait a moment and try again. On a development computer: start the services first."}</p>
       <div>
         <button type="button" className="btn btn-primary" onClick={onRetry} data-testid="retry-button">
           <Icon name="refresh" size={15} /> Try again
         </button>
       </div>
-      {code}
+      {unreadable ? <SupportDetails error={error} more={error.message} /> : code}
     </section>
   );
 }

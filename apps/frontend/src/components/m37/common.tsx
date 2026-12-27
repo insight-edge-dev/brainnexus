@@ -38,7 +38,7 @@ export function ActionError({ error, testId = "action-error" }: { error: unknown
         <strong>{e.hint ?? "The system refused the request."}</strong> {e.message} (<code>{e.code}</code>)
         {e.correlationId ? (
           <span className="small muted">
-            {" "}· correlation <code>{e.correlationId}</code>
+            {" "}· reference <code>{e.correlationId}</code>
           </span>
         ) : null}
       </div>

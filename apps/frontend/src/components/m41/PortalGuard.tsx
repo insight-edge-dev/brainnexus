@@ -10,13 +10,15 @@
  * - Anybody of a client on a page about the installation (lib/portal.isInstallationPage, Mission 45), and
  *   a read-only client account on a team page: the page is replaced by the explanation (its endpoints refuse a
  *   client principal outright, so rendering its controls would offer actions that cannot work).
+ * - Somebody of the platform team on a page about the reader's own organization as a client (its plan, its data): the
+ *   explanation, with the way to the clients.
  *
  * Unknown portal (offline, loading, an older backend) renders every page as before.
  */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { PORTAL_LABEL, isInstallationPage, isPlatformRoute, portalKind, routeBlock } from "../../lib/portal";
+import { PORTAL_LABEL, isClientOnlyPage, isInstallationPage, isPlatformRoute, portalKind, routeBlock } from "../../lib/portal";
 import { useShellStatus } from "../shell/ShellStatus";
 import { Icon } from "../ui/Icon";
 import { LoadingState } from "../ui/primitives";
@@ -27,7 +29,7 @@ export function PortalGuard({ children }: { children: ReactNode }) {
   const kind = portalKind(portal.status === "ok" ? portal.data : null);
   const reason = routeBlock(kind, pathname);
   // Such a page asks for nothing until it is known whose portal this is.
-  if (mode === "connected-sandbox" && (portal.status === "loading" || portal.status === "idle") && isInstallationPage(pathname)) return <LoadingState label="Loading…" />;
+  if (mode === "connected-sandbox" && (portal.status === "loading" || portal.status === "idle") && (isInstallationPage(pathname) || isClientOnlyPage(pathname))) return <LoadingState label="Loading…" />;
   if (!reason || !kind || isPlatformRoute(pathname)) {
     // One tree shape whether or not the explanation shows, so the page is never remounted when the portal loads.
     const banner =
@@ -59,6 +61,7 @@ export function PortalGuard({ children }: { children: ReactNode }) {
         <Icon name="lock" size={16} />
         <div>
           <strong>{reason}</strong>{" "}
+          {kind === "super_admin" ? <><Link href="/platform/clients">Clients</Link>{" · "}</> : null}
           <Link href="/">Back to the overview</Link>
         </div>
       </div>

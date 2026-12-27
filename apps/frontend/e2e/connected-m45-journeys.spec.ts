@@ -89,7 +89,7 @@ test("a journey is put together from what is published and registered", async ({
   await page.getByTestId("registry-consent").selectOption("website-visitors");
   await page.getByTestId("registry-expiresOn").fill("2027-01-31");
   await page.getByTestId("registry-submit").click();
-  await expect(page.getByTestId("registry-recorded")).toContainText("Pending review");
+  await expect(page.getByTestId("registry-recorded")).toContainText("check of another approver");
   expect(posts(log.calls, "registries/journey/entries")[0].body).toMatchObject({ subject_key: "course", action: "RECORD", value: { name: "Course page", job_id: JOB, destination: PAGE, source: "shop-site", consent: "website-visitors", expires_on: "2027-01-31" } });
 });
 
@@ -123,6 +123,6 @@ test("the meaning of a figure is recorded from a list, with the page of the plat
   await expect(page.getByTestId("registry-submit")).toBeDisabled();
   await page.getByTestId("registry-sourceUrl").fill("https://support.google.com/youtube");
   await page.getByTestId("registry-submit").click();
-  await expect(page.getByTestId("registry-recorded")).toContainText("Pending review");
+  await expect(page.getByTestId("registry-recorded")).toContainText("check of another approver");
   expect(posts(log.calls, "registries/metric/entries")[0].body).toMatchObject({ subject_key: "youtube:views", value: { label: "Views", counts: "how often somebody started the video", window: null, source_url: "https://support.google.com/youtube" } });
 });

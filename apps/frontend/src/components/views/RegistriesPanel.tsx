@@ -185,7 +185,7 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
           <input id={`${id}-note`} className="input" maxLength={1000} value={d.note} onChange={(e) => set({ note: e.target.value })} />
         </div>
       </div>
-      <p className="muted small">{meta.hint} A recorded entry waits for a different human sandbox_approver; it never publishes anything.</p>
+      <p className="muted small">{meta.hint} A recorded entry waits for a second person who may approve; it never publishes anything.</p>
       <FormErrors errors={errors} testId="registry-errors" />
       <div className="btn-row">
         <button type="submit" className="btn btn-primary" disabled={busy || errors.length > 0 || disabledReason !== null} data-testid="registry-submit">
@@ -197,7 +197,7 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
       {done && (
         <Notice tone="ok">
           <span role="status" data-testid="registry-recorded">
-            Recorded {done.action} for <code>{done.subject_key}</code>: {REGISTRY_STATUS_TEXT[done.status]}.
+            {done.action === "REVOKE" ? "Withdrawn" : "Recorded"}: <code>{done.subject_key}</code>. {REGISTRY_STATUS_TEXT[done.status]}.
           </span>
         </Notice>
       )}
