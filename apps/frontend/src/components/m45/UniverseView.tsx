@@ -101,7 +101,8 @@ function Connected({ mode, at }: { mode: ApiMode; at: Spot }) {
   const { portal } = useShellStatus();
   const admin = portal.data?.platform_role === "platform_admin";
   const [days] = usePeriod();
-  const { client, brand, channel } = at;
+  // for the platform team a place begins with the client; an address that names a brand alone says nothing
+  const { client, brand, channel } = admin && !at.client ? { client: null, brand: null, channel: null } : at;
   const r = useSandbox<UniverseOut>(mode, useCallback(() => commandApi.universe({ days, tenant_id: client, brand_id: brand, channel }), [days, client, brand, channel]));
   usePoll(r.poll, pollMs(admin), !!r.state.data);
   // an organization with one brand starts at that brand: a level with one part is no choice
@@ -110,7 +111,7 @@ function Connected({ mode, at }: { mode: ApiMode; at: Spot }) {
   useEffect(() => { if (only) router.replace(spotHref({ client: null, brand: only, channel: null })); }, [only, router]);
   return (
     <SectionGate state={r.state} retry={r.retry} what="Universe" testId="universe-state" rows={3}>
-      {(x) => <Level d={x} at={at} admin={admin} />}
+      {(x) => <Level d={x} at={{ client, brand, channel }} admin={admin} />}
     </SectionGate>
   );
 }

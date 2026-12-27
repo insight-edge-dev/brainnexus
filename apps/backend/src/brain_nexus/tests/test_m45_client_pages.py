@@ -60,6 +60,22 @@ def test_the_administrator_sees_what_the_clients_own_editor_sees(api, brand, db,
         assert no(c.get(path, headers=h("super"), params={"tenant_id": TN, "brand_id": brand(OTHER)})) == (404, "NOT_FOUND"), path
 
 
+@pytest.mark.parametrize("registry", ["consent", "destination", "link_rule", "callback_source", "journey", "metric"])
+def test_the_registers_of_a_client_are_read_by_the_administrator_and_nobody_else(api, brand, db, registry):
+    c, _ = api
+    b, path = brand(), f"{V1}registries/{registry}/entries"
+    q = {"tenant_id": TN, "brand_id": b}
+    before = len(reads(db))
+    r = c.get(path, headers=h("super"), params=q)
+    assert r.status_code == 200 and r.json() == c.get(path, headers=h("editor"), params={"brand_id": b}).json()
+    assert len(reads(db)) == before + 1
+    assert no(c.get(path, headers=h("other"), params=q)) == (403, "SCOPE_DENIED")
+    assert no(c.get(path, headers=h("super"), params={"tenant_id": TN, "brand_id": brand(OTHER)})) == (404, "NOT_FOUND")
+    w = c.post(path, headers={**h("super"), "Idempotency-Key": f"m45-register-{registry}"}, params=q,
+               json={"brand_id": b, "subject_key": "k", "action": "REVOKE", "value": {}})
+    assert w.status_code in (403, 404, 422), w.text[:200]
+
+
 def test_no_write_of_these_pages_accepts_the_administrator_for_a_client(api, brand):
     c, _ = api
     b = brand()

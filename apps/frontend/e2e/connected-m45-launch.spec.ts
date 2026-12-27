@@ -15,8 +15,8 @@ function property(id: string, over: Record<string, unknown> = {}): Prop {
   return {
     property_id: id, tenant_id: "fx-client-a", brand_id: "fx-brand-a", brand_name: "Fixture Brand A", name: `Page ${id}`, slug: id, kind: "branded", presence: "website", risk_class: "GENERAL",
     status: "draft", version: 1, identity: {}, languages: [], regions: [], goals: [], approvers: [], rights: { basis: "unknown" }, carried_over: false, requested_by: null, requested_at: null, activated_by: null, activated_at: null,
-    switches: { research: false, content: false, publishing: false, analytics: false, seo: false, website: false, cta: false }, destinations: [], routes: [], history: [], created_at: T, updated_at: T,
-    may: { edit: true, propose_destination: true, decide_destination: true, request: true, activate: false }, ...over,
+    switches: { research: false, content: false, publishing: false, analytics: false, seo: false, website: false, cta: false }, destinations: [], routes: [], history: [], switch_request: null, created_at: T, updated_at: T,
+    may: { edit: true, propose_destination: true, decide_destination: true, request: true, activate: false, confirm_switches: false }, ...over,
   };
 }
 
@@ -54,6 +54,12 @@ function world(start: Prop[], mayEdit = true) {
       return { body: { property_id: p.property_id, ready: !missing.length, client_active: true, checks: ALL.map((k) => ({ key: k, label: `Point ${k}`, ok: !missing.includes(k), detail: `Detail of ${k}.` })), functions: [{ function: "content", label: "Content production", wanted: (p.switches as Record<string, boolean>).content, would_run: false, result: "It would be open for work after the activation." }], routes: [] } };
     }
     if (!m[2]) return save(p, Object.fromEntries(Object.entries(b).filter(([k]) => k !== "expected_version")));
+    if (m[2] === "/switches/decision") return save(p, { switch_request: null, switches: { ...(p.switches as object), ...(b.decision === "confirm" ? Object.fromEntries((p.switch_request as { functions: string[] }).functions.map((f) => [f, true])) : {}) } });
+    if (m[2] === "/switches" && p.status === "active") {
+      const want = Object.entries(b.switches as Record<string, boolean>);
+      const on = want.filter(([, x]) => x).map(([f]) => f);
+      return save(p, { switches: { ...(p.switches as object), ...Object.fromEntries(want.filter(([, x]) => !x)) }, switch_request: on.length ? { functions: on, reason: b.reason, asked_by: "fx-editor", asked_at: T } : null });
+    }
     if (m[2] === "/switches") return save(p, { switches: { ...(p.switches as object), ...(b.switches as object) } });
     if (m[2] === "/status") return save(p, b.step === "request" ? { status: "requested", requested_by: "fx-editor", requested_at: T, may: { ...(p.may as object), request: false, activate: false } } : { status: b.step === "activate" ? "active" : b.step === "pause" ? "paused" : "archived" });
     if (m[2] === "/destinations") return save(p, { destinations: [{ destination_id: "fx-d1", ...b, state: "proposed", proposed_by: "fx-editor", decided_by: null, note: null, version: 1 }] });
@@ -222,6 +228,34 @@ test.describe("launching a client", () => {
     await expect(page.locator('[data-testid="property-error"][data-code="VERSION_CONFLICT"]')).toBeVisible();
     await expect(page.getByRole("heading", { name: /Renamed by another person/ })).toBeVisible();
     expect((w.props.get("fx-p1")!.switches as Record<string, boolean>).content).toBe(false);
+  });
+
+  test("in an active property a function goes on only after another administrator confirms it", async ({ page }) => {
+    const ready = { status: "active", identity: { description: "x" }, languages: ["en"], regions: ["IN"], goals: [{ metric: "posts", target: 5, unit: "posts", days: 30 }], approvers: ["fx-approver"], rights: { basis: "owned" } };
+    const w = world([property("fx-p1", ready)]);
+    const log = await installM37(page, gets(), w.answer);
+    await page.goto("/onboarding");
+    await page.getByTestId("open-property").click(); // only a draft is opened by itself
+    await page.getByTestId("step-functions").click();
+    await page.getByTestId("switch-content").check();
+    await page.getByTestId("switch-save").click();
+    await page.getByTestId("switch-dialog-reason").fill("The season begins");
+    await page.getByTestId("switch-dialog-submit").click();
+    await expect(page.getByTestId("switch-waiting")).toContainText("to switch on: ");
+    await expect(page.getByTestId("switch-waiting")).toContainText("It stays off until then.");
+    await expect(page.getByTestId("switch-content")).not.toBeChecked();
+    await expect(page.getByTestId("switch-confirm")).toHaveCount(0); // not the person who asked
+    const p = w.props.get("fx-p1")!;
+    w.props.set("fx-p1", { ...p, may: { ...(p.may as object), confirm_switches: true }, switch_request: { ...(p.switch_request as object), asked_by: "fx-boss" } });
+    await page.reload();
+    await page.getByTestId("open-property").click();
+    await page.getByTestId("step-functions").click();
+    await page.getByTestId("switch-confirm").click();
+    await page.getByTestId("switch-decision-reason").fill("Rights and account checked");
+    await page.getByTestId("switch-decision-submit").click();
+    await expect(page.getByTestId("switch-content")).toBeChecked();
+    await expect(page.getByTestId("switch-waiting")).toHaveCount(0);
+    expect(posts(log.calls, `${C}/properties/fx-p1/switches/decision`)[0].body).toEqual({ decision: "confirm", reason: "Rights and account checked", expected_version: p.version });
   });
 
   test("a person who may only look sees no button that changes something", async ({ page }) => {

@@ -27,7 +27,10 @@ test.describe("the overview of the owner", () => {
     await expect(queue).toHaveCount(2);
     await expect(queue.first()).toHaveAttribute("data-level", "high");
     await expect(queue.nth(1)).toContainText("Test piece");
-    await expect(queue.nth(1).getByRole("link", { name: "Review and decide" })).toHaveAttribute("href", `/content/${CID}?tenant=fx-client-a`);
+    await expect(queue.nth(1).getByRole("link", { name: "Look at it" })).toHaveAttribute("href", `/content/${CID}?tenant=fx-client-a`);
+    await expect(queue.nth(1)).toContainText("Waits for an approver"); // the platform reads, the client's team decides
+    await expect(page.getByTestId("pulse-strip")).toContainText("1 wait for an approver");
+    await expect(page.getByTestId("who-decides")).toContainText("Approver or Financial reviewer");
     await expect(page.locator('[data-brand="fx-brand-c"]')).toContainText("not measured");
     await expect(page.locator('[data-brand="fx-brand-c"]')).toContainText("In the hands of fx-operator");
   });
@@ -103,6 +106,15 @@ test.describe("the universe", () => {
     await expect(page).toHaveURL(new RegExp(`/content/${CID}\\?tenant=fx-client-a$`));
   });
 
+  test("an address with a brand and no client opens every client", async ({ page }) => {
+    const log = await installM37(page, m41Gets("admin"), levels(true));
+    await page.goto("/universe?brand=fx-brand-a");
+    await expect(page.getByTestId("universe-fx-client-a")).toBeVisible();
+    expect(log.calls.filter((c) => c.path === "universe" && c.search.includes("brand_id"))).toEqual([]);
+    await page.goto("/universe?tenant=fx-client-a&brand=fx-brand-a");
+    await expect(page.getByTestId("universe-path")).toContainText("Fixture Brand A");
+  });
+
   test("a client starts at the own brands and names no client", async ({ page }) => {
     const log = await installM37(page, m41Gets("editor"), levels(false));
     await page.goto("/universe");
@@ -117,6 +129,11 @@ test.describe("the universe", () => {
 const watchdog = (o: Record<string, unknown> = {}) => ({ status: "OK", reason: "fixture", checked_at: T, last_activity_at: T, age_s: 2, stale_after_s: 60, services: [], open_incidents: [], active_freezes: [], synthetic: true, ...o });
 const incident = { incident_id: "fx-incident", service_id: "fx-worker", scope: "global", kind: "STALE_HEARTBEAT", severity: "SEV2", status: "OPEN", escalation_level: 1, acknowledged: false, service_recovered: false, opened_at: T };
 
+const THREE = ["one", "two", "three"].map((k) => ({ ...incident, incident_id: `fx-${k}` }));
+/** A person with a session, as the sign-in service answers it. */
+const signedIn = (c: { path: string; method: string }) =>
+  c.path === "/api/auth/session" ? { body: { session_id: "fx-session", actor_id: "fx-admin", roles: ["platform_admin"], scope: { tenant_id: "platform-operator", brand_id: null, property_id: null }, human: true, auth_method: "oidc", idle_expires_in_s: 600, absolute_expires_in_s: 6000 } } : undefined;
+
 test("the state of the system is the worst that is known, never green by hope", async ({ page }) => {
   const seen = page.getByTestId("health-indicator");
   const with_ = async (over: Record<string, unknown>) => {
@@ -127,13 +144,22 @@ test("the state of the system is the worst that is known, never green by hope", 
   await with_({ "watchdog/state": watchdog() });
   await expect(seen).toContainText("All services work");
   await with_({ "watchdog/state": watchdog({ open_incidents: [incident] }) });
-  await expect(seen).toContainText("1 open incident");
+  await expect(seen).toContainText("1 incident open");
   await expect(page.getByTestId("pulse-incidents")).toContainText("1 open");
-  await with_({ "watchdog/state": watchdog({ open_incidents: [incident], active_freezes: [{ scope: "global", incident_id: "fx-incident", actions: ["publish"], frozen_at: T }] }) });
-  await expect(seen).toContainText("1 stop in force");
-  await with_({ "watchdog/state": watchdog({ status: "STALE" }) });
+  // every service works again: a record to close, and no page calls it a stop, because it stops nothing
+  await with_({ "watchdog/state": watchdog({ open_incidents: [{ ...incident, service_recovered: true }], active_freezes: [{ scope: "global", incident_id: "fx-incident", actions: ["publish"], frozen_at: T }] }) });
+  await expect(seen).toContainText("1 incident to close");
+  await expect(page.getByTestId("pulse-incidents")).toContainText("1 to close");
+  await expect(page.getByTestId("pulse-stops")).toContainText("None");
+  await seen.click();
+  const meaning = (await page.getByTestId("state-meaning").innerText()).trim();
+  expect(meaning).toContain("switches nothing off");
+  await page.goto("/health");
+  await expect(page.getByTestId("watchdog-freezes")).toHaveText(meaning);
+  await with_({ "watchdog/state": watchdog({ status: "STALE" }), "work/stops": { active: [], recent: [], on_the_server: [{ level: "global", key: "*" }], may_stop: true } });
   await expect(seen).toContainText("Services answer, not watched");
-  await expect(page.getByTestId("pulse-stops")).toContainText("Not known");
+  await expect(page.getByTestId("pulse-incidents")).toContainText("Not known");
+  await expect(page.getByTestId("pulse-stops")).toContainText("1");
 });
 
 test("behind the work: how long somebody waits, services and backup; what nobody measured says so", async ({ page }) => {
@@ -176,7 +202,8 @@ test("an answer the page cannot read, a failure of the service and a lost connec
   await expect(at).toHaveAttribute("data-state", "UNREADABLE");
   await expect(at).toContainText("nothing of it is shown");
   await expect(at.getByText("snake_case")).toBeHidden(); // for the person who looks into it, folded
-  await installM37(page, m41Gets("admin", { "guardian/backups": err(500, "INTERNAL", "It broke.") }));
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await installM37(page, m41Gets("admin"), (c) => (c.path === "guardian/backups" ? err(500, "INTERNAL", "It broke.") : undefined));
   await page.goto("/platform/guardian/backups");
   await expect(at).toHaveAttribute("data-state", "FAILED");
   await expect(at).not.toContainText("cannot be reached");
@@ -213,6 +240,35 @@ test("on a phone what waits stands before the charts and the map is folded", asy
   await expect(page.getByTestId("universe")).toHaveJSProperty("open", false);
   await page.getByTestId("universe").locator("summary").click();
   await expect(page.getByTestId("universe-youtube")).toBeVisible();
+});
+
+test("the start page offers a decision only to a person who may take it, and says who can", async ({ page }) => {
+  const strip = page.getByTestId("pulse-strip"), row = page.getByTestId("activity-review").getByTestId("content-row").first(), who = page.getByTestId("who-decides");
+  await installM37(page, m41Gets("editor")); // an administrator of the client without the role Approver
+  await serveMedia(page);
+  await page.goto("/");
+  await expect(strip).toContainText("1 wait for an approver");
+  await expect(row.getByTestId("content-quick")).toHaveText(/^Look at it/);
+  await expect(who).toContainText("A person with the role Approver or Financial reviewer can. 2 people in your team have it.");
+  await expect(page.getByTestId("client-home")).not.toContainText(/Review and decide|for you to decide|to decide|@/);
+
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  const gets = m41Gets("approver");
+  await installM37(page, gets);
+  await serveMedia(page);
+  await page.goto("/");
+  await expect(strip).toContainText("1 to decide");
+  await expect(row.getByTestId("content-quick")).toHaveText(/^Review and decide/);
+  await expect(who).toHaveCount(0);
+
+  // the same approver made this piece: the server refuses it, so the page does not offer it
+  const items = gets["content/items"] as { items: Record<string, unknown>[] };
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await installM37(page, { ...gets, "content/items": { ...items, items: [{ ...items.items[0], may_decide: false }] } });
+  await serveMedia(page);
+  await page.goto("/");
+  await expect(row.getByTestId("content-quick")).toHaveText(/^Look at it/);
+  await expect(who).toContainText("nobody approves a piece of their own");
 });
 
 test("a client reviews from the list; the mark of a test piece stands once; a planned piece names its time and zone", async ({ page }) => {
@@ -344,10 +400,14 @@ test.describe("the shell", () => {
     await expect(box).toHaveJSProperty("open", false);
     await page.getByTestId("health-indicator").click();
     await expect(box.getByText("Automatic publishing")).toBeVisible();
+    await expect(box.getByText("Paid AI services")).toContainText("off");
+    await expect(box).not.toContainText("₹"); // no fixed amount; what was spent comes from the records, or it says so
+    await expect(page.getByTestId("state-spent")).toContainText("could not be read");
     await installM37(page, { ...gets, "system/health": { ...(gets["system/health"] as Record<string, unknown>), paid_usage: true } });
     await page.goto("/content");
     await expect(page.getByTestId("health-indicator")).toContainText("Safety setting differs");
     await expect(box).toHaveJSProperty("open", true);
+    await expect(box.getByText("Paid AI services")).toContainText("on"); // the answer of the server, not a sentence of the page
   });
 
   for (const [w, h] of [[360, 740], [390, 844], [415, 900], [720, 900], [840, 900], [844, 390], [1024, 768], [1280, 800], [1530, 900], [1920, 1080]] as const) {
@@ -355,13 +415,20 @@ test.describe("the shell", () => {
       await page.setViewportSize({ width: w, height: h });
       const long = "A very long name of a brand that somebody typed without a break Donaudampfschifffahrtsgesellschaftskapitaen";
       const o = command(true) as { brands: Record<string, unknown>[] };
-      await installM37(page, m41Gets("admin", { "command-overview": { ...o, brands: o.brands.map((b) => ({ ...b, brand_name: long, client_name: long })) } }));
+      await installM37(page, m41Gets("admin", { "command-overview": { ...o, brands: o.brands.map((b) => ({ ...b, brand_name: long, client_name: long })) }, "watchdog/state": watchdog({ open_incidents: THREE }) }), signedIn);
       // the widest common font: what fits with it fits on every computer
       await page.addInitScript(() => addEventListener("DOMContentLoaded", () => { const s = document.createElement("style"); s.textContent = "*{font-family:'DejaVu Sans',Verdana,sans-serif!important}"; document.head.append(s); }));
       await page.goto("/");
       await expect(page.getByTestId("brand-health-row").first()).toBeVisible();
       expect(await wide(page)).toBeLessThanOrEqual(0);
       await expect(page.getByTestId("bottom-nav")).toBeVisible({ visible: w <= 840 });
+      // everything in the top bar can be reached, also the way out beside three incidents
+      await expect(page.getByTestId("health-indicator")).toHaveAccessibleName(/^3 incidents open$/);
+      const out = page.getByTestId("shell-sign-out");
+      await expect(out).toHaveText("Sign out");
+      const place = await out.evaluate((e) => { const b = e.getBoundingClientRect(); return { right: b.right, whole: e.scrollWidth <= e.clientWidth, hit: document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === e }; });
+      expect(place.right).toBeLessThanOrEqual(w);
+      expect({ whole: place.whole, hit: place.hit }).toEqual({ whole: true, hit: true });
       const small = await page.locator(".bottom-nav a:visible, .bottom-nav button:visible, main .btn:visible, main select:visible, .segments button:visible").evaluateAll((l) => l.filter((e) => e.getBoundingClientRect().height < 24).map((e) => e.outerHTML.slice(0, 80)));
       expect(small).toEqual([]);
     });
@@ -515,6 +582,7 @@ test("what was made in a period is asked for that period and the one before it",
   });
   await page.goto("/analytics");
   await expect(page.getByTestId("period-all")).toContainText("3");
+  await expect(page.getByRole("heading", { name: "What was made" })).toHaveCount(1);
   await expect(page.getByTestId("period-all")).toContainText("2 fewer than in the 7 days before");
   await expect(page.getByTestId("period-stopped")).toContainText("1 more than in the 7 days before");
   await page.getByTestId("period-30").click();

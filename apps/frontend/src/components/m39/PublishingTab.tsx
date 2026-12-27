@@ -391,7 +391,7 @@ function ResolveDialog({ busy, onCancel, onConfirm }: { busy: boolean; onCancel:
         onConfirm(published === "yes" ? { published: true, platform_ref: ref.trim(), reason } : { published: false, reason });
       }}
     >
-      <p className="small">Check the channel yourself first. &quot;Published&quot; still needs the platform to confirm the reference (PLATFORM_REF_NOT_CONFIRMED otherwise); &quot;not published&quot; allows a new attempt.</p>
+      <p className="small">Check the channel yourself first. &quot;Published&quot; still needs the platform to confirm the reference; &quot;not published&quot; allows a new attempt.</p>
       <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="field-label">Outcome on the platform</legend>
         <label className="check-row">

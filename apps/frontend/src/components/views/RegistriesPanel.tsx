@@ -14,6 +14,7 @@ import { EMPTY_REGISTRY_DRAFT, REGISTRIES, REGISTRY_STATUS_TEXT, registriesApi, 
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, shortId } from "../../lib/format";
+import { OwnRecordsOnly, useClientRead } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
@@ -212,7 +213,8 @@ function EntryForm({ registry, brandId, offline, authorBlock, onDone }: { regist
 }
 
 function ConnectedEntries({ registry, brandId, actorId, reviewerBlock }: { registry: RegistryName; brandId: string; actorId: string | null; reviewerBlock: string | null }) {
-  const load = useCallback(() => (brandId ? registriesApi.entries(registry, brandId) : Promise.resolve(EMPTY)), [registry, brandId]);
+  const tenant = useClientRead()?.tenant_id ?? null;
+  const load = useCallback(() => (brandId ? registriesApi.entries(registry, brandId, tenant) : Promise.resolve(EMPTY)), [registry, brandId, tenant]);
   const s = useSandbox<RegistryEntryList>("connected-sandbox", load);
   if (s.state.status === "error" && s.state.error) return <ConnectionError error={s.state.error} onRetry={s.retry} />;
   if (!s.state.data) return <LoadingState label="Loading registry entries…" rows={2} />;
@@ -273,7 +275,7 @@ export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: str
         ) : (
           <ConnectedEntries key={`${registry}-${brandId}-${nonce}`} registry={registry} brandId={brandId} actorId={actorId} reviewerBlock={reviewerBlock} />
         )}
-        <EntryForm key={`${registry}-${brandId}`} registry={registry} brandId={brandId} offline={offline} authorBlock={authorBlock} onDone={() => setNonce((n) => n + 1)} />
+        <OwnRecordsOnly><EntryForm key={`${registry}-${brandId}`} registry={registry} brandId={brandId} offline={offline} authorBlock={authorBlock} onDone={() => setNonce((n) => n + 1)} /></OwnRecordsOnly>
       </div>
     </section>
   );

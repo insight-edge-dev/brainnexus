@@ -20,8 +20,9 @@ export const REGISTRIES: { id: RegistryName; title: string; subject: string; hin
 const seg = (s: string) => encodeURIComponent(s);
 
 export const registriesApi = {
-  entries: (registry: RegistryName, brandId: string) =>
-    sandboxGet<RegistryEntryList>(`registries/${registry}/entries?${new URLSearchParams({ brand_id: brandId, limit: "100" })}`),
+  /** `tenant`: the client a platform administrator reads; the server decides and records it. */
+  entries: (registry: RegistryName, brandId: string, tenant: string | null = null) =>
+    sandboxGet<RegistryEntryList>(`registries/${registry}/entries?${new URLSearchParams({ brand_id: brandId, limit: "100", ...(tenant ? { tenant_id: tenant } : {}) })}`),
   create: (registry: RegistryName, body: RegistryEntryCreate, key: string) => sandboxPost<RegistryEntryView>(`registries/${registry}/entries`, body, key),
   review: (registry: RegistryName, entryId: string, body: RegistryReviewCreate, key: string) =>
     sandboxPost<RegistryEntryView>(`registries/${registry}/entries/${seg(entryId)}/review`, body, key),

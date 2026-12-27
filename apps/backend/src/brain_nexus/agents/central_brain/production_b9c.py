@@ -55,6 +55,7 @@ from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, Mod
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
+from brain_nexus.agents.central_brain.skills_analytics import beyond_reporting
 from brain_nexus.connectors import client_spend
 from brain_nexus.core import brand_words, content_strategy, property_gate, work_control
 from brain_nexus.media.provider_pipeline import PipelineOverride
@@ -2396,7 +2397,7 @@ class _Ctx:
                    "failure": f"{w.get('failure_code')}: {w.get('failure_message')}",
                    "synthetic_observations": sum(1 for o in obs if o["synthetic"]),
                    # Final mission fm-3-brain: compact metric points for the stage-19 optimization task.
-                   "metrics": _metric_points(obs)}
+                   "metrics": _metric_points(beyond_reporting(obs))}
             self.st["w16"] = w16
             self.runner._art(self.st, rec, "performance.json", w)
         rec.evidence = dict(w16)

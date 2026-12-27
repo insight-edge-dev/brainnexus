@@ -243,7 +243,7 @@ export function WhatsAppAccount({ mode, a, readiness, manage, onChanged }: { mod
               ))}
             </select>
           </label>
-          <p>The switch raises the fence; any send from the previous engine is refused (FENCE_STALE). It is refused while a send is ambiguous or the account is blocked.</p>
+          <p>The switch raises the fence; any send from the previous engine is refused. It is refused while a send is ambiguous or the account is blocked.</p>
         </ReasonDialog>
       ) : null}
       {dialog === "revoke" || dialog === "clear" || dialog === "kill" || dialog === "unkill" ? (
@@ -421,7 +421,7 @@ function SettingsForm({ a, readiness, busy, onSave, onCancel }: { a: WaAccount; 
           ))}
         </ul>
       ) : null}
-      <p className="small muted">Direct messages are refused by policy. Changing the engine while one holds the lease needs the audited engine switch (USE_ENGINE_SWITCH).</p>
+      <p className="small muted">Direct messages are refused by policy. Changing the engine while one holds the lease is done above with “Switch engine”, which is recorded.</p>
       <div className="btn-row">
         <button type="submit" className="btn btn-sm btn-primary" data-testid="wa-set-save" disabled={busy || errors.length > 0}>
           Save settings

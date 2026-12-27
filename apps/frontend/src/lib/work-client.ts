@@ -91,15 +91,19 @@ export function placeQuery(p: Place): string {
   return qs(Object.fromEntries(PLACES.map((k) => [k, p[k]])));
 }
 export function placeFrom(q: { get: (k: string) => string | null }): Place {
-  return Object.fromEntries(PLACES.map((k) => [k, q.get(k)] as const).filter(([, v]) => v)) as Place;
+  const out = Object.fromEntries(PLACES.map((k) => [k, q.get(k)] as const).filter(([, v]) => v)) as Place;
+  const tenant = q.get("tenant"); // the pages about one brand name the client this way (lib/client-read.ts)
+  return tenant && !out.client ? { ...out, client: tenant } : out;
 }
+/** For the platform team a place begins with the client. An address that names a brand alone (from another page) says nothing. */
+export const placeOf = (p: Place, admin: boolean): Place => (admin && !p.client ? {} : p);
 
 /** "2 h", "3 days": how long something waits. */
 export const waitText = (hours: number): string => (hours < 1 ? "less than an hour" : hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} days`);
 /** A value of a date-time field as the moment it means here, or null while it is empty. */
 export const momentOf = (local: string): string | null => (local && !Number.isNaN(new Date(local).getTime()) ? new Date(local).toISOString() : null);
 /** A day and time field shows local time. */
-export const localText = (iso: string | null): string => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
+export const localText = (iso: string | null): string => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "");
 
 /** The page of one request for a decision; a platform administrator's link names the client. */
 export const decisionHref = (approvalId: string, tenant: string | null): string => `/approvals/${encodeURIComponent(approvalId)}${qs({ client: tenant })}`;

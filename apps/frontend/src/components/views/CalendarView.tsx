@@ -39,6 +39,7 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { useLinkedVariant } from "../forms/VariantField";
 import { countText } from "../../lib/reported";
+import { SeasonMark, useSeasons, type Seasons } from "../m45/Season";
 import "../m45/calendar.css";
 
 /** Labels never suggest that anything was published: the furthest state is a *prepared* schedule. */
@@ -298,7 +299,7 @@ function AddEntryPanel({ brandId, start, config, block, onDone }: { brandId: str
   );
 }
 
-function EntryDetail({ entryId, block, topics, onChanged, onClose }: { entryId: string; block: string | null; topics: Record<string, string>; onChanged: () => void; onClose: () => void }) {
+function EntryDetail({ entryId, block, topics, seasons, onChanged, onClose }: { entryId: string; block: string | null; topics: Record<string, string>; seasons: Seasons; onChanged: () => void; onClose: () => void }) {
   const [detail, setDetail] = useState<CalendarEntryDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -349,8 +350,9 @@ function EntryDetail({ entryId, block, topics, onChanged, onClose }: { entryId: 
           <h2>{e.topic}</h2>
           <p>
             {platformLabel(e.platform)} · <span className="mono">{e.channel_id}</span> · {e.planned_date} {e.slot_local} {e.timezone}
-            {e.scheduled_at_utc ? ` (${formatUtc(e.scheduled_at_utc)})` : ""} · {e.workflow_id} · {humanize(e.format)} · P{e.priority}
+            {e.scheduled_at_utc ? ` (${formatUtc(e.scheduled_at_utc)})` : ""} · {humanize(e.format)} · priority {e.priority}
           </p>
+          <SeasonMark seasons={seasons} subject={e.topic} day={e.planned_date} long />
         </div>
         <div className="row">
           <EntryBadge status={e.status} />
@@ -362,7 +364,7 @@ function EntryDetail({ entryId, block, topics, onChanged, onClose }: { entryId: 
       <div className="card-body stack">
         <p className="small muted">
           {e.angle ? `Angle: ${e.angle} · ` : ""}Category: {e.category} · source {e.source}
-          {e.financial ? " · financial topic (L4 human approval)" : ""} · version {e.version} {e.media_status ? <MediaBadge of={e} long /> : <SyntheticLabel />}
+          {e.financial ? " · a subject about money: a second person approves it" : ""} · version {e.version} {e.media_status ? <MediaBadge of={e} long /> : <SyntheticLabel />}
         </p>
         {e.last_error && <Notice tone="warn">Last attempt: {e.last_error}</Notice>}
         {e.conflicts?.length ? (
@@ -785,6 +787,7 @@ function ConnectedCalendar() {
   const loadLimits = useCallback(() => (brand ? publishingApi.formatSettings(brand, from, to) : Promise.resolve<FormatSettingsView>({ start: from, end: to, items: [] })), [brand, from, to]);
   const limits = useSandbox<FormatSettingsView>("connected-sandbox", loadLimits);
   const refreshAll = useRetryAll(entries.refresh, config.refresh, limits.refresh);
+  const seasons = useSeasons("connected-sandbox", brand, (entries.state.data?.items ?? []).map((e) => e.topic));
   const block = roleBlock(context.state.data?.roles, ROLE_REQUIREMENTS.calendarWriter);
 
   const failed = [brands, entries, config].find((s) => s.state.status === "error");
@@ -870,7 +873,7 @@ function ConnectedCalendar() {
           ) : month ? (
             <MonthGrid day={start} today={today} rows={rows} selected={selected} onSelect={setSelected} />
           ) : view === "list" ? (
-            <CalendarList rows={rows} zone={zone} config={channels} labels={ENTRY_STATUS_LABEL} selected={selected} onSelect={setSelected} />
+            <CalendarList rows={rows} zone={zone} config={channels} labels={ENTRY_STATUS_LABEL} selected={selected} onSelect={setSelected} seasons={seasons} />
           ) : (
             <>
               <WeekGrid days={days} config={shownRows(channels.filter((c) => (!filter.platform || c.platform === filter.platform) && (!filter.channel || c.channel_id === filter.channel)), items, all)} rows={rows} selected={selected} onSelect={setSelected} />
@@ -882,7 +885,7 @@ function ConnectedCalendar() {
           {placed.length === 0 ? <p className="small muted card-pad">Nothing is planned here yet. Let Brain Nexus propose a plan below, or add an entry yourself.</p> : rows.length === 0 ? <p className="small muted card-pad" data-testid="calendar-none-left">No entry of these days fits the filters.</p> : null}
         </section>
 
-        {selected && <EntryDetail key={selected} entryId={selected} block={block} topics={topics} onChanged={refreshAll} onClose={() => setSelected(null)} />}
+        {selected && <EntryDetail key={selected} entryId={selected} block={block} topics={topics} seasons={seasons} onChanged={refreshAll} onClose={() => setSelected(null)} />}
         <PlannedPublications brandId={brand} from={from} to={to} period={month ? "month" : view === "week" ? "week" : "period"} block={block} limits={limits.state.data?.items ?? []} onChanged={refreshAll} />
         <FormatLimits settings={limits.state.data?.items ?? null} error={limits.state.error ? errText(limits.state.error) : null} week={view === "week"} period={month ? "month" : view === "week" ? "week" : "period"} roles={context.state.data?.roles ?? null} onSaved={limits.refresh} />
         {block ? (

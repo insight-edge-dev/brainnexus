@@ -45,7 +45,7 @@ export function portalMe(kind: Portal) {
     return { ...base, actor_id: "fx-viewer", brand_id: "fx-brand-a", client_role: "client_viewer", permissions: ["content.read"], platform_role: null, portal: "client", roles: ["client_viewer"], tenant_id: "fx-client-a" };
   }
   if (kind === "approver") {
-    return { ...base, actor_id: "fx-approver", brand_id: "fx-brand-a", client_role: "approver", permissions: ["content.read", "content.approve"], platform_role: null, portal: "client", roles: ["sandbox_approver", "brand_editor"], tenant_id: "fx-client-a" };
+    return { ...base, actor_id: "fx-approver", brand_id: "fx-brand-a", client_role: "approver", permissions: ["content.read", "content.decide"], platform_role: null, portal: "client", roles: ["sandbox_approver", "brand_editor"], tenant_id: "fx-client-a" };
   }
   return { ...base, actor_id: "fx-editor", brand_id: null, client_role: "client_admin", permissions: ["content.read", "content.regenerate"], platform_role: null, portal: "client", roles: ["tenant_admin", "brand_editor", "publisher"], tenant_id: "fx-client-a" };
 }
@@ -181,7 +181,7 @@ export function command(admin: boolean, over: Record<string, unknown> = {}) {
     brand_id: id, brand_name: name, client_name: client, ended: 5, health: 80, last_change_at: T2, made: 6, manual_by: null, running: 1, stuck: 1, tenant_id: tenant, waiting: 1, ...o,
   });
   const wait = (id: string, status: string, title: string, o: Record<string, unknown> = {}) => ({
-    brand_id: "fx-brand-a", brand_name: "Fixture Brand A", client_name: "Fixture Client A", content_id: id, level: status === "failed" ? "high" : "normal", since: T2, status, tenant_id: "fx-client-a", test_fixture: false, title, ...o,
+    brand_id: "fx-brand-a", brand_name: "Fixture Brand A", client_name: "Fixture Client A", content_id: id, level: status === "failed" ? "high" : "normal", since: T2, status, tenant_id: "fx-client-a", test_fixture: false, title, may_decide: false, ...o,
   });
   const channel = (platform: string, o: Record<string, unknown> = {}) => ({ accounts: 0, active: 0, made: 0, platform, stuck: 0, ...o });
   return {
@@ -189,6 +189,7 @@ export function command(admin: boolean, over: Record<string, unknown> = {}) {
     brands_total: admin ? 2 : 1, bucket: "day", buckets: Array.from({ length: 7 }, (_, i) => `2026-12-${15 + i}T00:00:00.000Z`),
     channels: [channel("youtube", { accounts: 1, active: 1, made: 2 }), channel("instagram", { accounts: 1, made: 3, stuck: 1 }), channel("x"), channel("whatsapp", { accounts: 1 }), channel("telegram"), channel("google")],
     clients: admin ? 2 : 1, days: 7, decisions: [wait(CID2, "failed", "Holiday opening hours (fixture)"), wait(CID, "awaiting_approval", "Budgeting basics (fixture)", { test_fixture: true })], decisions_total: 2,
+    deciding: { may_decide: false, people: admin ? null : 2, roles: ["sandbox_approver", "financial_reviewer"] },
     from: "2026-12-15T00:00:00.000Z", health: { before: 75, ended: 5, good: 4, value: 80 },
     made: { before: 4, series: [1, 0, 2, 0, 1, 1, 1], series_before: [0, 1, 0, 1, 0, 1, 1], test_fixture: 1, value: 6 },
     oldest_waiting_at: T, now: { manual: admin ? 1 : 0, running: 1, scheduled: 1, silent: 0, stuck: 1, waiting: 1 }, reach: { before: null, reason: "No channel is connected that reports its figures; publishing is off.", value: null },
@@ -232,7 +233,7 @@ export function m41Gets(kind: Portal, over: Record<string, unknown> = {}): Recor
   return {
     ...m37Gets(ctx),
     "portal/me": portalMe(kind),
-    "command-overview": command(kind === "admin"),
+    "command-overview": command(kind === "admin", kind === "approver" ? { deciding: { may_decide: true, people: 2, roles: ["sandbox_approver", "financial_reviewer"] } } : kind === "viewer" ? { deciding: { may_decide: false, people: null, roles: ["sandbox_approver", "financial_reviewer"] } } : {}),
     activity: activity(),
     "me/profile": {
       actor_id: portalMe(kind).actor_id, brands: [{ brand_id: "fx-brand-a", name: "Fixture Brand A" }], client_name: "Fixture Client A", every_brand: kind !== "viewer",
@@ -241,7 +242,7 @@ export function m41Gets(kind: Portal, over: Record<string, unknown> = {}): Recor
         : { display_name: "Fixture Editor", may_rename: true, reason: null, version: 3 }),
     },
     "content/overview": overview(kind === "admin" ? { clients: ADMIN_CLIENTS } : {}),
-    "content/items": list([summary()]),
+    "content/items": list([summary({ may_decide: kind === "approver" })]),
     "content/board": board({ awaiting_approval: [summary()] }),
     [`content/items/${CID}`]: detail(),
     [`content/lifecycle/${CID}`]: lifecycle(),

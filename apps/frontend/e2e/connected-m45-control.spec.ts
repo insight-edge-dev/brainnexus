@@ -65,6 +65,15 @@ const walk: Handler = (c) => {
   return { body: w.map({ below: LEVELS[deep], level: LEVELS[deep - 1], path: P(deep + 1), state: "person", children: [w.node(next.level, next.id, next.label, "person", { person: 1 })], counts: { ...w.zero, person: 1 }, last_news: w.WT }) };
 };
 
+test("an address with a brand and no client, as another page leaves it, opens the map of all clients", async ({ page }) => {
+  const log = await open(page, "admin", "/platform?brand=fx-brand-a", {}, walk);
+  await expect(page.getByTestId("work-map").getByTestId("map-child").first()).toHaveAttribute("data-id", "fx-client-b");
+  await page.goto("/platform?tenant=fx-client-a&brand=fx-brand-a");
+  await expect(page.getByTestId("map-path")).toContainText("Fixture Brand A");
+  const asked = log.calls.filter((c) => c.path === "work/map").map((c) => new URLSearchParams(c.search));
+  expect(asked.filter((q) => q.get("brand_id") && !q.get("tenant_id"))).toEqual([]);
+});
+
 test("the platform page leads from all clients down to one piece and its orders, and back up", async ({ page }) => {
   const log = await open(page, "admin", "/platform", {}, walk);
   const map = page.getByTestId("work-map");

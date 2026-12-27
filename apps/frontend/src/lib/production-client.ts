@@ -49,7 +49,7 @@ export const RECOVERY_ACTIONS: NonNullable<ProductionRecoveryRequest["requested_
 export function recoveryBlock(run: Pick<ProductionRunOut, "status" | "requested_by" | "activity">, actorId: string | null, offline: boolean): string | null {
   if (offline) return "Offline Demo Mode: recovery needs the system";
   if (run.status !== "FAILED" && run.status !== "HELD") return `Only a FAILED or HELD run can be repaired (this run is ${run.status})`;
-  if (actorId && actorId !== run.requested_by) return `Only the requester (${run.requested_by}) can ask for recovery (NOT_RUN_REQUESTER)`;
+  if (actorId && actorId !== run.requested_by) return `Only the requester (${run.requested_by}) can ask for recovery`;
   if (!run.activity?.recovery_endpoint) return "The run has no generation execution to recover (NO_RECOVERY_SUBJECT: it stopped before stage 5)";
   return null;
 }

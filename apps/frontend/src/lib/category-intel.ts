@@ -261,7 +261,7 @@ export function nodeFormErrors(f: NodeForm, parent: Pick<TaxonomyNodeOut, "level
   if (want !== null) {
     if (!f.parent_id) e.push(`A ${f.level} needs a parent ${want}.`);
     else if (parent && parent.level !== want) e.push(`A ${f.level} must sit under a ${want} (LEVEL_MISMATCH).`);
-    else if (parent && parent.effective_status !== "active") e.push("The parent is retired (PARENT_RETIRED).");
+    else if (parent && parent.effective_status !== "active") e.push("The entry above it is retired.");
   }
   if (!SLUG_RE.test(f.slug)) e.push("Slug: lowercase letters, digits and hyphens, starting with a letter or digit (max 63).");
   const n = f.name.trim().length;
@@ -556,7 +556,7 @@ export function sourceFormErrors(f: SourceForm): string[] {
   if (n < 1 || n > 200) e.push("Name: 1–200 characters.");
   if (!f.permission_basis) e.push("A permission basis is required (PERMISSION_BASIS_REQUIRED).");
   if (f.level === "shared" && f.permission_basis === "client_supplied") e.push("A platform source cannot rest on client-supplied rights.");
-  if (f.robots_policy === "disallowed") e.push("The robots policy disallows collection (ROBOTS_DISALLOWED).");
+  if (f.robots_policy === "disallowed") e.push("The website does not allow reading by programs.");
   for (const [label, v] of [["URL", f.url], ["Terms URL", f.terms_url]] as const) {
     if (v && !/^https?:\/\/\S+$/i.test(v)) e.push(`${label}: must start with http:// or https://.`);
   }
