@@ -52,7 +52,7 @@ from brain_nexus.agents.central_brain.intelligence.claims_tasks import (
 from brain_nexus.agents.central_brain.intelligence.guard import AUTHORITY_DIRECTIVES
 from brain_nexus.agents.central_brain.intelligence.tasks import COMPLIANCE_ASSIST, EVALUATION, FINANCIAL_CLAIMS
 from brain_nexus.agents.central_brain.disclosure_rules import neutralize_disclosures
-from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS, SIGNAL_PATTERNS, promotion_hit
+from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS, promotion_hit, signal_hits
 from brain_nexus.agents.central_brain.skill_base import DraftSentence, SkillModel
 
 VERSION = "b8b.claims_pipeline.v1"
@@ -282,7 +282,7 @@ def prohibited_kind(s: str, financial: bool = True) -> str | None:
     """Signals and guaranteed outcomes always; misleading promotions, market predictions and calls to action in
     financial content (the extra patterns are stricter than ``compliance.content_policy``, never looser)."""
     low = s.lower()
-    if any(re.search(p, low) for p in SIGNAL_PATTERNS):
+    if signal_hits(low):
         return "signal"
     # home lane A: proven risk disclosures ("returns are not guaranteed") are neutralised first (disclosure_rules)
     rest = neutralize_disclosures(s)

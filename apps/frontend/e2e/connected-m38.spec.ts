@@ -143,6 +143,20 @@ test.describe("Automation Studio: Temporal schedules", () => {
     await expect(page.getByTestId("sched-detail")).toContainText("None scheduled.");
   });
 
+  test("after a missed run the page shows the real next time, which one was missed and why it is not made up", async ({ page }) => {
+    const why = "Nothing was started and there is no record of a try. It is not made up.";
+    const gets = m38Gets(CTX_EDITOR);
+    const detail = gets["automations/fx-auto-1"] as Record<string, unknown>;
+    const late = scheduleRow({ next_run_at: "2026-12-23T03:30:00.000Z", missed: { at: "2026-12-22T03:30:00.000Z", recorded: false, why } });
+    await installM37(page, { ...gets, "automations/fx-auto-1": { ...detail, schedules: [late, scheduleRow({ schedule_id: "fx-sched-2", missed: null })] } });
+    await page.goto("/automations/fx-auto-1");
+    const first = page.locator('[data-testid="sched-row"][data-schedule="fx-sched-1"]');
+    await expect(first).toContainText("next 23 Dec 2026, 03:30 UTC");
+    await expect(first.getByTestId("sched-missed")).toContainText("The last one was missed. It was due 22 Dec 2026, 03:30 UTC.");
+    await expect(first.getByTestId("sched-missed")).toContainText(why);
+    await expect(page.locator('[data-testid="sched-row"][data-schedule="fx-sched-2"]').getByTestId("sched-missed")).toHaveCount(0);
+  });
+
   test("no temporal block at all → 'not reported'", async ({ page }) => {
     await installM37(page, { ...m38Gets(CTX_EDITOR), "automations/schedules/fx-sched-1": scheduleDetail({}, null) });
     await page.goto("/automations/fx-auto-1");

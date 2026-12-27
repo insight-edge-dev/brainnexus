@@ -121,6 +121,7 @@ PROOFS: dict[str, dict[str, tuple[str, ...]]] = {
         "test_m45_visit_pages": ("test_another_brand_sees_nothing_and_the_table_keeps_its_rows",),
         "test_m45_plan_records": ("test_the_database_keeps_the_history_and_the_walls_and_0101_goes_back_only_without_records",),
         "test_m45_provider_plans": ("test_the_database_itself_keeps_the_orders_waiting",),
+        "test_m45_event_keeping": ("test_the_database_keeps_the_rule_and_the_events",),
     },
 }
 # rows that every client may read, each with the reason; nothing of a client is in them

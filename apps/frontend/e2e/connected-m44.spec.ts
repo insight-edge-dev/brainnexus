@@ -26,6 +26,9 @@ test("owner decisions: a named person records one with a note; the open developm
   await page.goto("/platform/decisions");
   await expect(page.getByTestId("decisions-count")).toHaveText("1 open · 0 decided");
   const dev = page.locator('[data-item="DEV"]');
+  await expect(page.getByTestId("decision-item").first()).toHaveAttribute("data-item", "PLACE"); // what is typed in a terminal comes last
+  await expect(page.getByTestId("test-mode")).toHaveCount(0);
+  await dev.locator("summary").click();
   await expect(dev.getByTestId("test-mode")).toHaveAttribute("data-state", "absent");
   await expect(dev.getByTestId("test-mode")).toContainText("not reported");
   await expect(dev.getByRole("button")).toHaveCount(0);
@@ -53,9 +56,35 @@ test("owner decisions: the money of the development test and why it stopped", as
   };
   await install(page, CTX_ADMIN, { "platform/decisions": LIST, "platform/decisions/inherited": TAKEN, "platform/clients": clients, "platform/provider-selections/test-mode": mode });
   await page.goto("/platform/decisions");
+  await page.locator('[data-item="DEV"] summary').click();
   await expect(page.getByTestId("test-mode")).toHaveAttribute("data-state", "stopped");
   await expect(page.getByTestId("test-mode")).toContainText("a charge is unclear");
   await expect(page.getByTestId("test-mode-provider")).toContainText(/USD 15\.00.*USD 2\.50.*USD 0\.50.*USD 12\.00.*The limit is reached\./);
+});
+
+test("owner decisions: open ones first, ten at a time; decided ones stay folded, the newest first", async ({ page }) => {
+  const said = (day: string, outcome = "recommendation") => ({ ...DECIDED, outcome, decided_at: `2026-12-${day}T09:00:00.000Z` });
+  const items = [item("OLD", "real_content", { decision: said("20") }), item("LATER", "real_content", { decision: said("21", "later") }), item("NEW", "placements", { decision: said("24") }),
+    ...Array.from({ length: 12 }, (_, n) => item(`Q${n}`, "placements"))];
+  await install(page, CTX_ADMIN, { "platform/decisions": { ...LIST, items, open: 13, decided: 2 }, "platform/clients": clients });
+  await page.goto("/platform/decisions");
+  const open = page.getByTestId("decisions-open"), decided = page.getByTestId("decisions-decided");
+  await expect(open.getByTestId("decision-item")).toHaveCount(10);
+  await expect(open.getByTestId("decision-item").first()).toContainText("Take the first way."); // the first one is unfolded
+  await expect(open.getByTestId("decision-item").nth(1)).not.toContainText("Take the first way.");
+  await expect(decided.getByTestId("decision-item")).toHaveCount(0);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    if (process.env.BN_SHOTS) await page.screenshot({ path: `${process.env.BN_SHOTS}/decisions-${width}.png`, fullPage: true });
+  }
+  await open.getByTestId("decisions-open-more").click();
+  await expect(open.getByTestId("decision-item")).toHaveCount(13);
+  await expect(open.getByTestId("decision-item").last()).toHaveAttribute("data-item", "LATER");
+  await expect(open.getByTestId("decisions-open-more")).toHaveCount(0);
+  await expect(decided.getByTestId("decisions-decided-more")).toHaveText("Show 2 of 2");
+  await decided.getByTestId("decisions-decided-more").click();
+  expect(await decided.getByTestId("decision-item").evaluateAll((l) => l.map((x) => x.getAttribute("data-item")))).toEqual(["NEW", "OLD"]);
 });
 
 test("decisions taken over: the list says who is not named, and naming a person keeps the decision open", async ({ page }) => {

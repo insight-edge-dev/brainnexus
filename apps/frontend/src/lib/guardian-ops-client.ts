@@ -1,6 +1,6 @@
 /** Mission 45: what is measured, what ends soon, what waits and what warns (/sandbox/v1/guardian). No keys, no content of a client. */
 import type {
-  BackupHealth, BalanceIn, BalanceStatement, BalanceStatementList, EndingList, EndItem, EndReportIn, GuardianAlertDetail, GuardianAlertList, GuardianConnectionList, GuardianLink, GuardianLinkList, GuardianOverview, GuardianPass, OpenOrderList, SettledOrder, SettleIn,
+  BackupHealth, BalanceIn, BalanceStatement, BalanceStatementList, EndingList, EndItem, EndReportIn, EventKeepingIn, EventKeepingView, GuardianAlertDetail, GuardianAlertList, GuardianConnectionList, GuardianLink, GuardianLinkList, GuardianOverview, GuardianPass, OpenOrderList, SettledOrder, SettleIn,
   LinkCheckIn, PriorityIn, PriorityOut, ProviderErrorList, ProviderHealth, ProviderPlan, ProviderPlanIn, ProviderPlanTestIn, QueueView, Receiver, ReceiverChangeIn, ReceiverDelivery, ReceiverIn, ReceiverList, RefusedRequestList, Renewal, RenewalChangeIn, RenewalDetail,
   RenewalIn, RenewalList, RenewalProofIn, RenewalRetireIn,
 } from "../contracts/generated";
@@ -53,6 +53,8 @@ export const guardianApi = {
   statePlan: (b: ProviderPlanIn) => send<ProviderPlan>("plans", b),
   testPlan: (provider: string, b: ProviderPlanTestIn) => send<ProviderPlan>(`plans/${seg(provider)}/test`, b),
   backups: () => sandboxGet<BackupHealth>("guardian/backups"),
+  eventKeeping: () => sandboxGet<EventKeepingView>("guardian/event-keeping"),
+  keepEvents: (b: EventKeepingIn) => send<EventKeepingView>("event-keeping", b),
   queue: () => sandboxGet<QueueView>("guardian/queue"),
   priority: (run: string, b: PriorityIn) => send<PriorityOut>(`queue/${seg(run)}/priority`, b),
   receivers: () => sandboxGet<ReceiverList>("guardian/receivers"),

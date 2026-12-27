@@ -227,7 +227,7 @@ def insert_approval(admin_engine, **over) -> uuid.UUID:
 
 # Rows of these tables make a downgrade below them refuse, by design: nothing of a client is ever deleted by a migration.
 # Children first. ``provider_requests`` and the selection rules are emptied only of the rows the guards ask about.
-_GUARDED = ("role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "member_access_grants", "property_events", "platform_admin_requests", "incident_acknowledgements", "manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
+_GUARDED = ("reseller_client_notes", "reseller_clients", "reseller_look_records", "reseller_looks", "resellers", "role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "member_access_grants", "property_events", "platform_admin_requests", "incident_acknowledgements", "manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
             "studio_selections", "studio_collection_items", "studio_collection_clients", "studio_collections",
             "owner_decisions", "development_ledger", "development_shutdowns", "development_authorizations",
             "provider_request_links", "client_provider_choices", "creative_briefs", "media_rights_decisions",
@@ -252,6 +252,7 @@ def downgradable(admin_engine):
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))
         for t in (*RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *CONTENT, "channel_format_settings", "channel_profiles", *_GUARDED):
             c.execute(text(f"DELETE FROM {t}"))
+        c.execute(text("UPDATE properties SET kind = 'generic' WHERE kind = 'adjacent'"))  # 0104
         c.execute(text("DELETE FROM brain_execution_events WHERE kind = 'step_leased'"))  # 0051 checks every row on the way up
         for t in ("shared_knowledge_items", "client_intelligence_items"):  # 0079 checks every row on the way down
             c.execute(text(f"DELETE FROM {t} WHERE entry_id IS NOT NULL"))

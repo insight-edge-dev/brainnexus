@@ -72,6 +72,9 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
 
 const CAME_AS: Record<string, string> = { manual_import: "Your own export", synthetic_fixture: "Practice data" };
 
+const MAY: Record<string, string> = { OWNER_EXPORT: "Yes, it is yours", SYNTHETIC: "For practice only" };
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
 /** A count as returned; null/absent is Missing (never 0). */
 function Count({ v, testId }: { v: unknown; testId?: string }) {
   if (typeof v !== "number") {
@@ -324,6 +327,7 @@ function ResearchRun({ r }: { r: ResearchRunResult }) {
         </>
       }
       approvalWhat={wf === "W02" ? "whether these figures count for the brand" : "whether these subjects count for the brand"}
+      stopText={r.failure_code && HELD_MEANING[r.failure_code] ? "Stopped." : undefined}
       stepsFallback={<p className="muted">The single steps are not listed here; the result is below.</p>}
     >
       <HeldReason r={r} />
@@ -381,10 +385,10 @@ function Connectors({ d }: { d: ResearchConnectorList }) {
               {d.items.map((c) => (
                 <tr key={c.connector_id} data-testid="research-connector" data-kind={c.kind} data-admitted={String(c.admitted_now)} data-entitlement={c.entitlement}>
                   <th scope="row">
-                    {CAME_AS[c.connector_id] ?? humanize(c.connector_id)}
+                    {CAME_AS[c.connector_id] ?? capital(c.provider_category)}
                   </th>
                   <td>{c.kind === "real" ? "Outside source, not connected" : c.kind === "mock" ? "Practice data" : "Entered by a person"}</td>
-                  <td data-testid="connector-entitlement">{c.entitlement === "UNKNOWN_PENDING_OWNER" ? "The owner has to decide" : humanize(c.entitlement)}</td>
+                  <td data-testid="connector-entitlement">{c.entitlement === "UNKNOWN_PENDING_OWNER" ? "The owner has to decide" : (MAY[c.entitlement] ?? humanize(c.entitlement))}</td>
                   <td>{c.paid === true ? "Yes" : c.paid === false ? "No" : "Not known"}</td>
                   <td data-testid="connector-admitted">{c.admitted_now ? "Can be used" : "Switched off"}</td>
                 </tr>

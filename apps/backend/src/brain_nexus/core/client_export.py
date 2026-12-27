@@ -26,6 +26,7 @@ from brain_nexus.core.properties import PropertyStore
 from brain_nexus.infra.db import Database
 
 MAX_ROWS = 5000
+KINDS = {"branded": "branded", "generic": "generic", "adjacent": "neighbouring subject"}  # in the words of the pages
 CONTENT = ("brand_name", "title", "format_label", "language", "platform", "status_label", "version", "created_at", "updated_at",
            "scheduled_at", "published_at", "synthetic", "content_id")
 
@@ -102,7 +103,7 @@ class ClientExport:
 
     def _properties(self, p: Principal, tid: str, brand: str | None, month: str) -> tuple[tuple[str, ...], list[list[Any]]]:
         return ("Brand", "Property", "Type", "State", "Languages", "Regions", "Switched on", "Approved addresses", "Property id"), [
-            [x["brand_name"], x["name"], x["kind"], x["status"], x["languages"], x["regions"],
+            [x["brand_name"], x["name"], KINDS[x["kind"]], x["status"], x["languages"], x["regions"],
              [f for f, on in x["switches"].items() if on], x["approved_destinations"], x["property_id"]]
             for x in PropertyStore(self.db, self.settings).list(p, tid, brand)]
 

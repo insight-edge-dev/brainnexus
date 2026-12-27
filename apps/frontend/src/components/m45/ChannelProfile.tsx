@@ -124,6 +124,9 @@ function Version({ v, state, word, testId }: { v: ProfileVersion; state: StateNa
       <div className="chip-row"><StateTag state={state}>{word}</StateTag><span className="small muted">Version {v.version} by {v.written_by_name}, {localText(v.written_at)}{v.decided_by_name ? `; approved by ${v.decided_by_name}` : ""}</span></div>
       <p style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{v.description}</p>
       <dl className="kv">
+        {([["What people get from it", v.promise], ["How often it posts", v.rhythm], ["Its series", v.series.join(", ") || null], ["Who is behind it", v.behind_it]] as const).map(([what, said]) => (
+          <Fact key={what} what={what} said={said} />
+        ))}
         <dt>Links</dt>
         <dd style={{ overflowWrap: "anywhere" }}>{v.links.length ? v.links.join(", ") : "none"}</dd>
         <dt>Account at the platform</dt>
@@ -133,6 +136,15 @@ function Version({ v, state, word, testId }: { v: ProfileVersion; state: StateNa
         ))}
       </dl>
     </div>
+  );
+}
+
+function Fact({ what, said }: { what: string; said: string | null }) {
+  return (
+    <>
+      <dt>{what}</dt>
+      <dd style={{ overflowWrap: "anywhere" }}>{said ?? <span className="muted">not written yet</span>}</dd>
+    </>
   );
 }
 
@@ -150,17 +162,49 @@ function WriteDialog({ d, busy, error, onSave, onCancel }: { d: ChannelProfileOu
   const was = (part: keyof typeof PART) => d.current?.people.find((x) => x.part === part && x.active)?.actor_id ?? "";
   const [text, setText] = useState(d.current?.description ?? "");
   const [links, setLinks] = useState<string[]>((d.current?.links ?? []).filter((x) => d.pages.some((p) => p.url === x)));
+  const [promise, setPromise] = useState(d.current?.promise ?? "");
+  const [rhythm, setRhythm] = useState(d.current?.rhythm ?? "");
+  const [series, setSeries] = useState((d.current?.series ?? []).join("\n"));
+  const [behind, setBehind] = useState(d.current?.behind_it ?? "");
+  const named = series.split("\n").map((x) => x.trim()).filter(Boolean);
+  const oneName = new Set(named.map((x) => x.toLowerCase())).size === named.length && named.length <= 10 && named.every((x) => x.length <= 80);
+  const enough = (x: string, n: number) => x.trim() === "" || x.trim().length >= n;
   const [identity, setIdentity] = useState(d.current?.platform_identity ?? d.connected_as?.identity ?? "");
   const [who, setWho] = useState({ looks_after: was("looks_after"), recovery_owner: was("recovery_owner"), recovery_second: was("recovery_second") });
   const same = !!who.recovery_owner && who.recovery_owner === who.recovery_second;
-  const named = identity.trim();
-  const ready = text.trim().length >= 10 && !!who.looks_after && !!who.recovery_owner && !!who.recovery_second && !same && (named === "" || named.length >= 3) && links.length <= 10;
+  const account = identity.trim();
+  const ready = oneName && enough(promise, 10) && enough(rhythm, 3) && enough(behind, 3) && text.trim().length >= 10 && !!who.looks_after && !!who.recovery_owner && !!who.recovery_second && !same && (account === "" || account.length >= 3) && links.length <= 10;
   return (
-    <ConfirmDialog title={`Profile of ${d.name}`} confirmLabel="Save for the decision" busy={busy} confirmDisabled={!ready} testId="ch-profile-dialog" onCancel={onCancel} onConfirm={() => ready && onSave({ expected_version: d.version, description: text.trim(), links, platform_identity: named || null, ...who })}>
+    <ConfirmDialog title={`Profile of ${d.name}`} confirmLabel="Save for the decision" busy={busy} confirmDisabled={!ready} testId="ch-profile-dialog" onCancel={onCancel} onConfirm={() => ready && onSave({ expected_version: d.version, description: text.trim(), promise: promise.trim() || null, rhythm: rhythm.trim() || null, series: named, behind_it: behind.trim() || null, links, platform_identity: account || null, ...who })}>
       <p className="small">Never write a password or a key here.</p>
       <div className="field">
         <label htmlFor={`${id}-text`}>What the channel says about itself ({text.length} of 1000, at least 10)</label>
         <textarea id={`${id}-text`} className="textarea" value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} data-testid="ch-profile-text" />
+      </div>
+      {d.draft ? (
+        <div className="stack small" style={{ gap: "0.4rem" }} data-testid="ch-profile-draft">
+          <p style={{ margin: 0 }}><strong>Suggested by a work run on {localText(d.draft.at)}, for the brand on {platformName(d.platform)}:</strong> {d.draft.promise}{d.draft.rhythm ? ` · ${d.draft.rhythm}` : ""}{d.draft.series.length ? ` · Topics that came back: ${d.draft.series.join(", ")}` : ""}</p>
+          {d.draft.names_who_is_behind_it === false ? <p style={{ margin: 0 }}>The guidelines of the brand do not say who is behind the channel. Write it below.</p> : null}
+          <div><button type="button" className="btn btn-sm" data-testid="ch-profile-draft-take" onClick={() => (setPromise(d.draft!.promise.slice(0, 300)), setRhythm(d.draft!.rhythm ?? rhythm), setSeries(d.draft!.series.length ? d.draft!.series.join("\n") : series))}>Take these words and change them</button></div>
+        </div>
+      ) : null}
+      <div className="field">
+        <label htmlFor={`${id}-promise`}>What people get from it (optional, at least 10 characters)</label>
+        <textarea id={`${id}-promise`} className="textarea" rows={2} value={promise} maxLength={300} onChange={(e) => setPromise(e.target.value)} data-testid="ch-profile-promise" />
+        <span className="field-hint">Say what is useful about it. No gifts for following, no guaranteed results.</span>
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-rhythm`}>How often it posts (optional)</label>
+        <input id={`${id}-rhythm`} className="input" value={rhythm} maxLength={200} onChange={(e) => setRhythm(e.target.value)} data-testid="ch-profile-rhythm" />
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-series`}>Its series, one name on each line (optional, up to 10)</label>
+        <textarea id={`${id}-series`} className="textarea" rows={3} value={series} onChange={(e) => setSeries(e.target.value)} aria-invalid={!oneName} data-testid="ch-profile-series" />
+        {oneName ? null : <span className="field-hint" role="status" data-testid="ch-profile-series-bad">Up to 10 different names, each up to 80 characters.</span>}
+      </div>
+      <div className="field">
+        <label htmlFor={`${id}-behind`}>Who is behind it, and whom it works with (optional)</label>
+        <input id={`${id}-behind`} className="input" value={behind} maxLength={300} onChange={(e) => setBehind(e.target.value)} data-testid="ch-profile-behind" />
       </div>
       <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0, gap: "0.35rem" }}>
         <legend className="small">Links in the profile</legend>

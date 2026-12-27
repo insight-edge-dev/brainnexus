@@ -82,6 +82,12 @@ published); alpine was not adopted (3 fixable HIGH today and musl). Refresh the 
 Rollback: restore the previous `ARG NODE_IMAGE` (bookworm digest) and the runtime stage from git history.
 
 ## orjson PYSEC-2026-4403..4406 (verified from OSV + Trail of Bits advisory, 2026-12-21)
+
+**Checked again on 2026-12-28 (PyPI and OSV): no corrected release of orjson exists.** The two packages that bring it in have
+moved to the maintained fork `meteorjson` in their newer releases. That replacement is tested and ready on a branch of its own
+(GitHub run 52158360018: 152 tests, both images and the sign-in checks; pip-audit without an open finding) and waits for the
+decision of the owner. Until then nothing changes here: external tracing stays refused at start, no request is read or answered
+with orjson, and the review dates in `tools/ci/reviewed_advisories.json` stay in force.
 Affected 2.0.10 … 3.13.0 (latest); **no fixed upstream release** (maintainer unresponsive). Pulled in by
 `langgraph-sdk` (hard import; `langgraph.runtime` imports it, so orjson cannot simply be excluded: simulated absence
 breaks `import langgraph.graph`) and `langsmith` (optional, has a json fallback). BRAIN NEXUS code never imports

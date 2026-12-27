@@ -714,12 +714,16 @@ class LearningCenter:
                           " rollback_reason=:r WHERE proposal_id=:p"),
                      {"a": p.actor_id, "r": reason, "p": cur["proposal_id"]})
         restored = None
-        if cur.get("previous_proposal_id"):
+        # Mission 45 (QA501-Q07-03): the older version comes back only if everything it was built on still stands. Knowledge that
+        # was withdrawn, quarantined or rejected in the meantime stays so; then the standard settings apply.
+        prev = conn.execute(text("SELECT lineage FROM learning_proposals WHERE proposal_id=:p"), {"p": cur.get("previous_proposal_id")}).first()
+        lost = [v["code"] for v in cc.lineage_checks(conn, tenant, brand, (prev[0] if prev else None) or []) if v["verdict"] == "held"]
+        if prev and not lost:
             r = conn.execute(text("UPDATE learning_proposals SET status='ACTIVE' WHERE proposal_id=:p AND"
                                   " status='SUPERSEDED' RETURNING proposal_id"), {"p": cur["previous_proposal_id"]}
                              ).first()
             restored = str(r[0]) if r else None
-        return {"status": "ROLLED_BACK", "restored": restored}
+        return {"status": "ROLLED_BACK", "restored": restored, **({"hold_codes": sorted(set(lost))} if lost else {})}
 
     def reject(self, p: Principal, proposal_id: str, body: dict[str, Any]) -> dict[str, Any]:
         self._approver(p, body.get("scope_level", "brand"))
