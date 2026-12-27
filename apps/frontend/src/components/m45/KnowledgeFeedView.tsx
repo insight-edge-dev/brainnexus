@@ -9,7 +9,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { LibraryEntries, LibraryFed, LibraryFeedIn, LibraryJob, LibraryJobs } from "../../contracts/generated";
 import { ldKey } from "../../lib/category-intel";
 import { formatUtc } from "../../lib/format";
-import { KIND_TEXT, STAGES, STAGE_TEXT, dayEnd, dayStart, fileProblem, isOpen, isPicture, libraryApi, stepsDone, words } from "../../lib/library-client";
+import { KIND_TEXT, NO_AI_ANSWER, STAGES, STAGE_TEXT, aiUseBody, dayEnd, dayStart, fileProblem, isOpen, isPicture, libraryApi, stepsDone, words, type AiUseAnswer } from "../../lib/library-client";
 import { toBase64 } from "../../lib/m43-ops";
 import { bytesText } from "../../lib/media-library-client";
 import type { ApiMode } from "../../lib/mode";
@@ -20,6 +20,7 @@ import { ActionStatus, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice } from "../ui/primitives";
+import { AiUseField } from "./AiUse";
 import { BrandAccess, DetailsFields, KnowledgePage, emptyDetails, type Area, type DetailsForm, type KnowledgePlace } from "./knowledge-place";
 
 type Chosen = { id: number; file: File; title: string; description: string; key: string; state: "ready" | "sending" | "refused"; problem: string | null };
@@ -123,6 +124,7 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
   const [url, setUrl] = useState("");
   const [key, setKey] = useState(() => ldKey("feed"));
   const [details, setDetails] = useState<DetailsForm>(() => emptyDetails(place.owner, fixedBrand ?? ""));
+  const [ai, setAi] = useState<AiUseAnswer>(NO_AI_ANSWER);
   const [about, setAbout] = useState<"facts" | "competitors">("facts");
   const purpose = details.brand ? "facts" : about; // what one brand sees at others has its own page
   const [there, setThere] = useState<{ id: string; title: string }[]>([]);
@@ -139,6 +141,7 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
     owner: details.owner.trim() || null,
     trust: details.trust,
     permission_basis: details.basis,
+    ...aiUseBody(ai),
     valid_from: dayStart(details.from),
     valid_until: dayEnd(details.until),
   });
@@ -319,6 +322,9 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
           </>
         )}
         <DetailsFields short place={place} value={details} onChange={setDetails} fixedBrand={fixedBrand} disabled={a.busy} />
+        <div className="form-grid">
+          <AiUseField value={ai} onChange={setAi} disabled={a.busy} />
+        </div>
         <div className="field">
           <label htmlFor={`${id}-about`}>What it is for</label>
           <select id={`${id}-about`} className="select" value={purpose} disabled={a.busy || !!details.brand} onChange={(e) => setAbout(e.target.value as typeof about)} data-testid="feed-purpose">

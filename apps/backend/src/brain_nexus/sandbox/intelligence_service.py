@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
-from brain_nexus.core import audit, property_gate
+from brain_nexus.core import ai_use, audit, property_gate
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand
 from brain_nexus.core.client_read import own_brand
 from brain_nexus.core.clients import ClientError
@@ -70,6 +70,13 @@ def _wire(row: Any) -> dict[str, Any]:
 def _require_write(p: Principal) -> None:
     if not p.roles & WRITE_ROLES:
         raise SandboxError(403, "FORBIDDEN", "write access requires publisher, brand_editor, tenant_admin or platform_admin role")
+
+
+def _said(p: Principal, answer: str | None, note: str | None) -> dict[str, Any]:
+    try:
+        return ai_use.stated(p, answer, note)
+    except ClientError as e:
+        raise SandboxError(e.status, e.code, e.message) from None
 
 
 def _uuid_or_404(value: str, what: str) -> str:
@@ -318,9 +325,9 @@ class IntelligenceService:
         conn.execute(text(
             "INSERT INTO research_sources (source_id, tenant_id, brand_id, source_type, name, url, config, "
             "fetch_interval_minutes, created_by, collector, permission_basis, backfill_days, retention_days, "
-            "sandbox_interval_seconds) "
-            "VALUES (:id, :t, :b, :st, :n, :url, CAST(:cfg AS jsonb), :fi, :cb, :col, :pb, :bd, :rd, :sbx)"),
-            {"id": sid, "t": p.scope.tenant_id, "b": brand_id, "st": body.source_type,
+            f"sandbox_interval_seconds, {ai_use.COLUMNS}) "
+            f"VALUES (:id, :t, :b, :st, :n, :url, CAST(:cfg AS jsonb), :fi, :cb, :col, :pb, :bd, :rd, :sbx, {ai_use.VALUES})"),
+            {**_said(p, body.ai_use, body.ai_use_note), "id": sid, "t": p.scope.tenant_id, "b": brand_id, "st": body.source_type,
              "n": body.name, "url": body.url, "cfg": _json(body.config),
              "fi": body.fetch_interval_minutes, "cb": p.actor_id, "col": col, "pb": basis,
              "bd": body.backfill_days, "rd": body.retention_days, "sbx": body.sandbox_interval_seconds})
@@ -625,11 +632,11 @@ class IntelligenceService:
             got = conn.execute(text(
                 "INSERT INTO research_items (item_id, tenant_id, brand_id, item_type, title, content, url, "
                 "published_at, source_id, competitor_id, tags, extracted_data, synthetic, content_hash, "
-                "processing_status, trust, collected_at) "
+                f"processing_status, trust, collected_at, {ai_use.COLUMNS}) "
                 "VALUES (:id, :t, :b, :it, :title, :content, :url, :pub, :sid, :cid, CAST(:tags AS jsonb), "
-                "CAST(:ed AS jsonb), :syn, :h, :ps, :tr, :now) "
+                f"CAST(:ed AS jsonb), :syn, :h, :ps, :tr, :now, {ai_use.VALUES}) "
                 "ON CONFLICT (tenant_id, brand_id, source_id, content_hash) DO NOTHING RETURNING item_id"),
-                {"id": iid, "t": t, "b": brand_id, "it": body.item_type,
+                {**_said(p, body.ai_use if body.source_id is None else None, body.ai_use_note), "id": iid, "t": t, "b": brand_id, "it": body.item_type,
                  "title": body.title, "content": body.content, "url": body.url,
                  "pub": body.published_at, "sid": str(body.source_id) if body.source_id else None,
                  "cid": str(body.competitor_id) if body.competitor_id else None,
@@ -850,7 +857,7 @@ class IntelligenceService:
             row = conn.execute(text(
                 "SELECT i.item_id, i.item_type, i.title, i.content, i.url, i.synthetic, i.processing_status, "
                 "i.knowledge_chunk_id, i.extracted_data, COALESCE(i.published_at, i.collected_at, i.created_at) AS at, "
-                "s.name AS source_name, s.source_type, s.permission_basis FROM research_items i LEFT JOIN "
+                f"s.name AS source_name, s.source_type, s.permission_basis, {ai_use.RESEARCH} AS for_ai FROM research_items i LEFT JOIN "
                 "research_sources s ON s.source_id = i.source_id AND s.tenant_id = i.tenant_id AND s.brand_id = "
                 "i.brand_id WHERE i.item_id=:i AND i.tenant_id=:t AND i.brand_id=:b AND i.revoked_at IS NULL"),
                 {"i": item_id, "t": t, "b": brand_id}).mappings().first()
@@ -858,6 +865,9 @@ class IntelligenceService:
             raise SandboxError(404, "NOT_FOUND", "item not found")
         if row["processing_status"] == "quarantined":
             raise SandboxError(409, "ITEM_QUARANTINED", "a quarantined item (instruction-like text) is never promoted")
+        if not row["for_ai"]:
+            raise SandboxError(409, "AI_USE_NOT_ALLOWED", "nobody recorded that AI may read this source; knowledge of the brand is read by "
+                               "AI. Record the permission first")
         if row["knowledge_chunk_id"] is not None:
             return {"item_id": item_id, "knowledge_chunk_id": str(row["knowledge_chunk_id"]),
                     "approval_state": "PENDING", "duplicate": True, "chunks": 0}
