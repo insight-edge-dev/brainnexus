@@ -19,6 +19,8 @@ from brain_nexus.core import property_gate
 
 NOT_REGISTERED = "DESTINATION_NOT_REGISTERED"
 NO_LINKS = "LINKS_NOT_ALLOWED"
+WRONG_PLACE = "PAGE_NOT_FOR_THIS_PLACE"
+NAMES = {"whatsapp": "WhatsApp", "youtube": "YouTube"}
 NO_LINKS_TEXT = "the approved link rule of this platform says that a text has no link: leave the link out, or use another platform"
 _TAGS = re.compile(r"(?:utm_[a-z]+|gclid|fbclid)")
 # what a platform turns into a link: an address with its scheme, "www.…", or a bare name such as example.com/page
@@ -66,7 +68,9 @@ def _registry(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, 
         good = r["action"] == "RECORD" and r["decision"] == "APPROVED"
         out.setdefault(norm(r["subject_key"]), {"url": r["subject_key"], "entry_id": str(r["entry_id"]),
                                                 "regulated": bool((r["value"] or {}).get("regulated")),
-                                                "purpose": (r["value"] or {}).get("purpose")} if good else None)
+                                                "purpose": (r["value"] or {}).get("purpose"),
+                                                "languages": (r["value"] or {}).get("languages"),
+                                                "platforms": (r["value"] or {}).get("platforms")} if good else None)
     return out
 
 
@@ -76,7 +80,7 @@ def active(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, Any
     out = _registry(conn, tenant, brand)
     for url in conn.execute(text("SELECT url FROM property_destinations WHERE tenant_id=:t AND brand_id=:b AND state='approved'"),
                             {"t": tenant, "b": brand}).scalars():
-        out.setdefault(norm(url), {"url": url, "entry_id": None, "regulated": False, "purpose": None})
+        out.setdefault(norm(url), {"url": url, "entry_id": None, "regulated": False, "purpose": None, "languages": None, "platforms": None})
     return {page: x for page, x in out.items() if x is not None}
 
 
@@ -112,9 +116,47 @@ def no_links(conn: Connection, tenant: str, brand: str, platform: str, urls: lis
     return allowed == "false"
 
 
-def sentence(urls: list[str]) -> str:
+def misplaced(conn: Connection, tenant: str, brand: str, platform: str, urls: list[str] | tuple[str, ...], language: str | None = None) -> str | None:
+    """A sentence when a link leads to a page that was approved for other platforms or for other languages only."""
+    pages = active(conn, tenant, brand) if urls else {}
+    for u in urls:
+        page = pages.get(norm(u)) or {}
+        if page.get("platforms") and platform not in page["platforms"]:
+            return f"this page was approved for {' and '.join(NAMES[x] for x in page['platforms'])} only: {u[:120]}"
+        if page.get("languages") and language and language[:2].lower() not in page["languages"]:
+            return f"this page was approved for texts in {', '.join(page['languages'])} only: {u[:120]}"
+    return None
+
+
+def language_of(conn: Connection, tenant: str, approval_id: Any) -> str | None:
+    """The language of the piece an approval is about."""
+    return conn.execute(text("SELECT objective->>'language' FROM brain_executions WHERE tenant_id=:t AND objective->>'kind'='production_run_b9c' AND"
+                             " result->'state'->>'approval_id'=:a ORDER BY created_at DESC LIMIT 1"), {"t": tenant, "a": str(approval_id)}
+                        ).scalar() if approval_id else None
+
+
+def replacement(conn: Connection, tenant: str, brand: str, urls: list[str] | tuple[str, ...], property_id: str | None = None) -> dict[str, str]:
+    """For pages that count no longer: the page that was approved to take their place and counts itself. Nothing is exchanged by
+    itself, because the words of a piece are approved with their link."""
+    before = conn.execute(text("SELECT current_setting('app.brand_id', true)")).scalar() or ""
+    conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": brand})
+    said = conn.execute(text(
+        "SELECT e.subject_key, e.value->>'replacement' FROM registry_entries e JOIN registry_reviews r ON r.entry_id = e.entry_id AND"
+        " r.decision='APPROVED' WHERE e.tenant_id=:t AND e.brand_id=:b AND e.registry='destination' AND e.action='RECORD' AND NOT e.synthetic"
+        " ORDER BY e.created_at DESC, e.entry_id DESC"), {"t": tenant, "b": brand}).all()
+    conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": before})
+    last: dict[str, str | None] = {}
+    for page, other in said:
+        last.setdefault(norm(page), other)
+    out = {u: other for u in urls if (other := last.get(norm(u)))}
+    no = set(unregistered(conn, tenant, brand, list(out.values()), property_id))
+    return {u: x for u, x in out.items() if x not in no}
+
+
+def sentence(urls: list[str], instead: dict[str, str] | None = None) -> str:
     return ("the text links to a page that is not registered for this brand: " + ", ".join(u[:120] for u in urls[:3])
-            + ". Record it under Destination verification or as a destination of the property; another person approves it")
+            + ". Record it under Destination verification or as a destination of the property; another person approves it"
+            + "".join(f". Approved in its place: {x[:120]} (it needs a new version of the text and its approval)" for x in list((instead or {}).values())[:3]))
 
 
-__all__ = ["NOT_REGISTERED", "NO_LINKS", "NO_LINKS_TEXT", "active", "links", "no_links", "norm", "sentence", "unregistered"]
+__all__ = ["NOT_REGISTERED", "NO_LINKS", "NO_LINKS_TEXT", "WRONG_PLACE", "active", "language_of", "links", "misplaced", "no_links", "norm", "replacement", "sentence", "unregistered"]

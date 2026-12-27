@@ -33,7 +33,7 @@ const canary = {
   ended_by: null, ended_at: null, end_reason: null, auto_promote: false, activates_anything: false, label: LABEL,
 };
 const alert = {
-  alert_id: ALERT, brand_id: BR, metric_key: "retrieval_similarity", method: "psi", reference: {}, current: {}, statistic: 0.31, threshold: 0.25, severity: "critical", window_key: "7d", status: "OPEN",
+  alert_id: ALERT, brand_id: BR, metric_key: "retrieval.relevance", method: "psi", reference: {}, current: {}, statistic: 0.31, threshold: 0.25, severity: "critical", window_key: "7d", status: "OPEN",
   acknowledged_by: null, acknowledged_at: null, note: null, created_at: T, auto_action: false,
 };
 const proposal = {
@@ -144,10 +144,14 @@ test("a client viewer reads source health but never requests the quarantine", as
   expect(log.calls.filter((c) => c.path.includes("quarantine"))).toEqual([]);
 });
 
-test("learning monitoring: shadow, canary, drift scan, stop and acknowledge", async ({ page }) => {
+test("learning monitoring: comparison, trial, look for changes, stop and acknowledge", async ({ page }) => {
   const log = await open(page, "/learning", CTX_EDITOR);
-  await expect(page.getByTestId("shadow-row")).toContainText("No regression");
+  await expect(page.getByTestId("shadow-row")).toContainText("Not worse");
+  await expect(page.getByTestId("shadow-row")).toContainText("How knowledge is weighed, version 2, compared with the standard setting");
   await expect(page.getByTestId("monitor-canary")).toBeDisabled();
+  await expect(page.getByTestId("monitor-why")).toContainText("Choose a version first.");
+  // the people who use this page are not asked to know the technical names of the methods
+  await expect(page.getByTestId("learning-monitor")).not.toContainText(/canary|shadow|drift|retrieval|composer/i);
   await page.getByTestId("monitor-proposal").selectOption(PROP);
   await page.getByTestId("monitor-shadow").click();
   await expect(page.getByTestId("monitor-done")).toContainText("not evidence");

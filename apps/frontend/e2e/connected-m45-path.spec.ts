@@ -20,6 +20,7 @@ const PATH: ClaimPathView = {
     { job_id: "j1", platform: "youtube", version: 1, state: "PUBLISHED", practice: false, exact: true, published_at: T, platform_ref: "x", address: null, placed_by: null, figures: { from_day: "2026-12-01", to_day: "2026-12-14", read_at: T, practice: false, values: [{ label: "Views", value: 1200 }] }, link_results: [{ how: "reported", how_text: "reported by the page of the link", clicks: 1, results: 2, last_at: T }] },
     { job_id: "j2", platform: "whatsapp", version: 1, state: "PUBLISHED", practice: true, exact: true, published_at: T, platform_ref: null, address: null, placed_by: null, figures: null, link_results: [] },
   ],
+  follow_ups: [{ direction: "to", kind_label: "The full video", state: "accepted", reason: "Same subject, more time.", content_id: "ar-20000000-0000-4000-8000-0000000000aa", title: "Bread in ten minutes", format_label: "Video", link: null }],
 };
 
 test("the page names claim, source, version, publication and figures, and practice stays practice", async ({ page }) => {
@@ -37,13 +38,16 @@ test("the page names claim, source, version, publication and figures, and practi
   await expect(pubs.last()).toContainText("practice run, nothing was published");
   await expect(page.getByTestId("path-figures")).toContainText("Views 1,200");
   await expect(page.getByTestId("path-figures")).toContainText("1 click, 2 results");
+  const next = page.getByTestId("path-follow-up");
+  await expect(next).toContainText("The full video: Bread in ten minutes (Video). Chosen, not public yet.");
+  await expect(next.getByRole("link", { name: "Bread in ten minutes" })).toHaveAttribute("href", /\/content\/ar-20000000/);
   await usable(page, "/content");
 });
 
 test("a step without a record is named, and nothing is made up", async ({ page }) => {
-  const empty: ClaimPathView = { ...PATH, claims: [], other_knowledge: [], publications: [], versions: [], missing: [
+  const empty: ClaimPathView = { ...PATH, claims: [], other_knowledge: [], publications: [], versions: [], follow_ups: [], missing: [
     { step: "claims", text: "No claim that two people stand behind was used in this piece." }, { step: "sources", text: "No run of this piece recorded what it was made from." },
-    { step: "versions", text: "No production run is recorded for this piece." }, { step: "publications", text: "It is not published, and nothing was prepared." }, { step: "figures", text: "Figures exist only after a publication." }] };
+    { step: "versions", text: "No production run is recorded for this piece." }, { step: "publications", text: "It is not published, and nothing was prepared." }, { step: "figures", text: "Figures exist only after a publication." }, { step: "follow_ups", text: "No piece is chosen that follows this one." }] };
   await installM37(page, m41Gets("editor", { [`content/items/${CID}`]: detail(), [`content/items/${CID}/path`]: empty }));
   await serveMedia(page);
   await page.goto(`/content/${CID}`);

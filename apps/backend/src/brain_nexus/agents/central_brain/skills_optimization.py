@@ -1,6 +1,6 @@
 """Sandbox implementations for W18 "Performance diagnostics and controlled optimization".
 
-Trigger: metric anomaly, cohort review, missed objective, trend opportunity or completed content cycle. W18 works
+Starts with an unusual metric, a cohort review, a missed goal, a trend or the end of a content cycle. W18 works
 ONLY from earlier W16/W17 executions that a named human approved (GO of the exact report hash); it refuses any
 other source, an insufficient-evidence report and a synthetic-only report (synthetic is never used as real). Seven
 steps in the spec's order:

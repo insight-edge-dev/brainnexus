@@ -1,8 +1,8 @@
 # OpenAI staging evaluation — preparation (sandbox, pre-T00) — 2026-12-19, batch 5 lane B
 
 Status: **prepared by an AI agent. Not run, not approved, not a procurement decision, not gate evidence.**
-Spec position: procurement P02 `CORE_AFTER_APPROVAL`, owner L02-B ("primary reasoning, research, imagery, speech as
-applicable; use mocks now; procurement cap and model/rate snapshot before use"). Production HOLD · paid provider
+Spec position: procurement P02 `CORE_AFTER_APPROVAL`, owner L02-B (main provider for text, research,
+pictures and speech; mocks until a limit and a price snapshot are approved). Production HOLD · paid provider
 execution OFF · real spend cap 0.
 
 ## What exists (code, all DB-free tested with zero sockets)

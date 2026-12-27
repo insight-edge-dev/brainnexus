@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import text
@@ -143,6 +144,40 @@ def test_two_people_editing_at_once_and_wrong_values(c, world):
         assert c.patch(f"{P}/{MAIN}", headers=H("admin"), json={"expected_version": v, **bad}).status_code == 422, bad
     no(c.patch(f"{P}/{MAIN}", headers=H("admin"), json={"expected_version": v, "approvers": ["m45q-approver"]}), 422, "APPROVER_UNKNOWN")
     assert prop(c)["name"] == "One" and prop(c)["languages"] == ["en", "hi"]
+
+
+def test_a_goal_has_one_person_who_answers_for_it_and_a_date(c, world, db):
+    def points(pid: str = MAIN) -> list[str]:
+        return ok(c.get(f"{P}/{pid}/dry-run", headers=H("admin")))["open_points"]
+
+    def send(**over):
+        return c.patch(f"{P}/{MAIN}", headers=H("admin"), json={"expected_version": prop(c)["version"], "goals": [{**FILLED["goals"][0], **over}]})
+
+    assert points() == ['Goal "approved posts" has nobody who answers for it and no date.']
+    due = (datetime.now(timezone.utc) + timedelta(days=40)).date().isoformat()
+    for who in (f"{B}-approver", f"{A}-viewer", "nobody"):  # another client, only looks, does not exist
+        assert no(send(owner=who), 422, "GOAL_OWNER_UNKNOWN")["details"]["unknown"] == [who]
+    no(send(due_on="2020-01-01"), 422, "GOAL_DATE_OVER")
+    assert send(due_on="2027-02-31").status_code == 422 and send(owner=[f"{A}-approver", f"{A}-admin"]).status_code == 422
+    assert points() == ['Goal "approved posts" has nobody who answers for it and no date.']  # nothing of that was kept
+    ok(send(owner=f"{A}-approver"))
+    assert points() == ['Goal "approved posts" has no date.']
+    ok(send(owner=f"{A}-approver", due_on=due))
+    g = prop(c)["goals"][0]
+    assert (g["owner"], g["due_on"], points()) == (f"{A}-approver", due, [])
+    assert "goals" not in {x["key"] for x in ok(c.get(f"{P}/{MAIN}/dry-run", headers=H("admin")))["checks"] if not x["ok"]}
+    # a copy takes the goal, never the person or the date
+    copy = ok(c.post(f"{CL}/brands/{ONE}/properties", headers=H("admin"), json={"name": "Copied goals", "kind": "branded", "copy_from": MAIN}), 201)
+    assert (copy["goals"][0]["metric"], copy["goals"][0]["owner"], copy["goals"][0]["due_on"]) == ("approved posts", None, None)
+    assert points(copy["property_id"]) == ['Goal "approved posts" has nobody who answers for it and no date.']
+    ok(step(c, copy["property_id"], "archive"))
+    # the person leaves, the day passes: both are said, and what was agreed stays readable
+    with db.scoped(A) as conn:
+        conn.execute(text("UPDATE properties SET goals=jsonb_set(jsonb_set(goals, '{0,due_on}', '\"2026-01-31\"'), '{0,owner}', '\"m45p-left\"')"
+                          " WHERE property_id=:p"), {"p": MAIN})
+    assert points() == ['Goal "approved posts": m45p-left no longer works for this brand.', 'Goal "approved posts": its date, 2026-01-31, is over.']
+    ok(send(owner=f"{A}-approver", due_on="2026-01-31"))  # an old date that was already there does not stop another change
+    ok(send())
 
 
 def test_only_a_second_administrator_activates(c, world, db):
@@ -517,9 +552,15 @@ def test_0067_down_and_up_and_a_refusal_while_records_exist(c, world, admin_engi
     from brain_nexus.infra import bootstrap
     from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
+    request.getfixturevalue("downgradable")  # without the rows of other files: here one record of this migration has to be what stops it
+    with admin_engine.begin() as conn:
+        conn.execute(text("INSERT INTO property_events (tenant_id, brand_id, property_id, event, actor_id, version) SELECT tenant_id, brand_id, property_id,"
+                          " 'm45-0067', 'test', 1 FROM properties LIMIT 1"))
     with pytest.raises(RuntimeError, match="downgrade refused"):
         _alembic("downgrade", "0067_brand_access-1")
-    request.getfixturevalue("downgradable")
+    with admin_engine.begin() as conn:
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        assert conn.execute(text("DELETE FROM property_events WHERE event = 'm45-0067'")).rowcount == 1
     try:
         _alembic("downgrade", "0067_brand_access-1")
         with admin_engine.connect() as conn:

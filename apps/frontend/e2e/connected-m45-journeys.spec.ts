@@ -25,6 +25,7 @@ const REPORT = {
     { definition: "def-2", label: "Read the page", meaning: "Open for one minute.", recorded_at: T, in_force: true },
     { definition: "def-1", label: "Opened the page", meaning: "Open for ten seconds.", recorded_at: "2026-12-01T09:00:00.000Z", in_force: false },
   ],
+  opted_out: 1,
   unknown: {
     reported: 1, by_hand: 1, taken_back: 1,
     items: [
@@ -46,7 +47,7 @@ const LEARNING = {
 };
 
 async function analytics(page: Page, ctx: Parameters<typeof m37Gets>[0], report: unknown, handler?: (c: Call) => { body: unknown; status?: number } | undefined) {
-  const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, conversions: report, "conversions/choices": CHOICES, "conversions/learning": LEARNING, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } }, handler);
+  const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, conversions: report, "conversions/choices": CHOICES, "conversions/learning": LEARNING, "result-origins": { brand_id: "fx-brand-1", pieces: [], words: [], found_later: [] }, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } }, handler);
   await page.goto("/analytics");
   return log;
 }
@@ -92,6 +93,25 @@ test("by hand: a result belongs to a click that is still open; a person never ty
   await page.getByTestId("journey-record-go").click();
   await expect(page.getByTestId("journey-record-done")).toContainText("Recorded and counted once.");
   expect(posts(log.calls, "conversions/events")[0].body).toMatchObject({ journey: "course", visit: "visit-one", kind: "conversion", evidence_ref: "shop export, week 52", reverses: null });
+});
+
+test("a visitor who does not want to be measured: said once, stored by a person for one visit, shown as a number only", async ({ page }) => {
+  const log = await analytics(page, CTX_EDITOR, REPORT, (c) => (c.method === "POST" && c.path === "conversions/events" ? { body: { event_id: "o-1", kind: "opt_out", counted: false, duplicate: false, practice: false, origin: "known" } } : undefined));
+  await expect(page.getByTestId("journey-opted-out")).toHaveText("1 visit asked not to be measured in this period. It is in none of the figures.");
+  await page.getByTestId("journey-record").locator("summary").click();
+  await page.getByTestId("journey-record-kind").selectOption("opt_out");
+  await expect(page.getByTestId("journey-record-before").locator("option")).toHaveCount(3); // both visits, also the one with a result
+  await page.getByTestId("journey-record-at").fill("2026-12-27T10:00");
+  await page.getByTestId("journey-record-evidence").fill("letter of 27 December");
+  await expect(page.getByTestId("journey-record-go")).toBeDisabled(); // not before a visit is chosen
+  await page.getByTestId("journey-record-before").selectOption("e-2");
+  await page.getByTestId("journey-record-go").click();
+  await expect(page.getByTestId("journey-record-done")).toContainText("in no figure any more");
+  expect(posts(log.calls, "conversions/events")[0].body).toMatchObject({ kind: "opt_out", journey: "course", visit: "visit-two", reverses: null, definition: null });
+  if (SHOTS) for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByTestId("journey-results").screenshot({ path: `${SHOTS}/visit-opt-out-${width}.png` });
+  }
 });
 
 test("by hand: a result of unknown origin names no piece, and a qualified visit names its definition", async ({ page }) => {
@@ -235,4 +255,225 @@ test("the meaning of a figure is recorded from a list, with the page of the plat
   await page.getByTestId("registry-submit").click();
   await expect(page.getByTestId("registry-recorded")).toContainText("check of another approver");
   expect(posts(log.calls, "registries/metric/entries")[0].body).toMatchObject({ subject_key: "youtube:views", value: { label: "Views", counts: "how often somebody started the video", window: null, source_url: "https://support.google.com/youtube" } });
+});
+
+const STEP = (id: string, title: string, over: object = {}) => ({ content_id: id, title, platform: "whatsapp", format: "whatsapp", says: "Save this for later.", entry: null, figures: null, ...over });
+const STEPS = {
+  brand_id: "fx-brand-1",
+  purposes: [{ key: "none", label: "Informs only" }, { key: "resource", label: "Offers something to read or use" }, { key: "registration", label: "Invites to register" }, { key: "follow", label: "Invites to follow one of our channels" }],
+  places: [{ key: "text", label: "In the text" }, { key: "description", label: "In the description" }, { key: "spoken", label: "Spoken or shown in the video" }],
+  pieces: [
+    STEP("pr-1", "Three budgeting rules (fixture)"),
+    STEP("pr-2", "Stop loss basics (fixture)", { entry: { entry_id: "s-2", status: "PENDING_REVIEW", author_id: "fx-somebody", created_at: T, value: { purpose: "resource", need: "a simple start", step: "read the free lesson", words: "Read the free lesson", where: "text", destination: PAGE, notice: null } }, figures: [{ how: "reported", clicks: 12, results: 3 }, { how: "by_hand", clicks: 0, results: 0 }] }),
+  ],
+  groups: [{ purpose: "resource", label: "Offers something to read or use", pieces: 3, measured: 1, figures: [{ how: "reported", clicks: 12, results: 3 }, { how: "by_hand", clicks: 0, results: 0 }] }],
+};
+const ACCOUNT = { account_id: "acc-1", platform: "whatsapp", display_name: "Fixture channel", handle: "fixture", status: "draft", brand_id: "fx-brand-1" };
+const LOOK = (id: string, over: object) => ({
+  entry_id: id, registry: "discovery", subject_key: "acc-1|directory|budget tips|en-in", action: "RECORD", note: null, author_id: "fx-somebody", author_role: "publisher", synthetic: false, entry_sha256: "a".repeat(64), created_at: T,
+  current: true, status: "ACTIVE", published: false, review: { decision: "APPROVED", reviewer_id: "fx-approver", reviewed_at: T },
+  value: { account_id: "acc-1", place: "Channel directory", words: "budget tips", locale: "en-IN", found: true, position: 7, seen_on: "2026-12-26" }, ...over,
+});
+
+const LINE = (metric: string, values: (number | null)[], over: object = {}) => ({
+  channel_id: "ch-1", platform: "whatsapp", metric, kind: "native", unit: "count", practice: false, days: null, stands: true, change: null, ...over,
+  points: values.map((value, i) => ({ start_at: "2026-11-24T00:00:00.000Z", end_at: `2026-12-${String(6 + 7 * i).padStart(2, "0")}T00:00:00.000Z`, value, reason: value === null ? "not shown for this channel" : null, run_id: "r-1" })),
+});
+const GROWTH = {
+  brand_id: "fx-brand-1",
+  channels: [
+    { channel_id: "ch-1", platform: "whatsapp", label: "WhatsApp channel 1", unknown: ["reach", "poll_votes"], series: [LINE("followers", [1180, 1240, 1225], { change: -15 }), LINE("unfollows", [12, null], { stands: false, days: 7 })] },
+    { channel_id: "ch-2", platform: "whatsapp", label: "WhatsApp channel 2", unknown: ["followers"], series: [] },
+  ],
+  invitations: [{ content_id: "pr-3", title: "Budget video (fixture)", platform: "youtube", status: "ACTIVE", account_id: "acc-1", words: "Follow our channel for a daily tip", destination: "https://whatsapp.com/channel/fixture", figures: null }],
+  accounts: [
+    { account_id: "acc-1", platform: "whatsapp", name: "Fixture channel", last_day: "2027-01-05", withdrawn: null, automatic: [{ format: "channel_update", missing: ["TIMES", "DAY"] }], audience: { entry_id: "a-1", status: "ACTIVE", author_id: "fx-somebody", created_at: T, value: { what_was_seen: "who left and what people answered", seen_on: "2026-12-26", until: "2027-01-05" } } },
+    { account_id: "acc-2", platform: "youtube", name: "Fixture videos", last_day: null, withdrawn: null, automatic: [], audience: null },
+  ],
+};
+
+async function growth(page: Page, ctx: Parameters<typeof m37Gets>[0]) {
+  const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, conversions: REPORT, "conversions/choices": CHOICES, "conversions/learning": LEARNING, "next-steps": STEPS, "channel-growth": GROWTH, accounts: { items: [ACCOUNT], next_cursor: null, total: 1 }, "registries/discovery/entries": { items: [LOOK("d-1", {}), LOOK("d-2", { status: "PENDING_REVIEW", review: null, value: { ...LOOK("x", {}).value, words: "stock tips", found: false, position: null } })], next_cursor: null }, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } }, (c) =>
+    c.method === "POST" && c.path.startsWith("registries/") ? { status: 201, body: LOOK("new", { status: "PENDING_REVIEW", review: null }) } : undefined);
+  await page.goto("/analytics");
+  await expect(page.getByTestId("journey-results")).not.toContainText("Loading"); // what stands above has its height now
+  return log;
+}
+
+test("each piece says what it asks for; a piece that only informs asks for nothing", async ({ page }) => {
+  const log = await growth(page, CTX_EDITOR);
+  const box = page.getByTestId("next-steps");
+  await box.locator("summary").click();
+  const rows = box.getByTestId("next-step");
+  await expect(rows.nth(0)).toContainText("Nobody has written down yet what this piece asks for.");
+  await expect(rows.nth(0)).toContainText("Not measured"); // never shown as 0
+  await expect(rows.nth(1)).toContainText("Reported by the website: 12 clicks, 3 results");
+  await expect(rows.nth(1).getByTestId("next-step-approve")).toBeDisabled(); // an editor is no second person
+  await expect(rows.nth(1).getByTestId("next-step-review-note")).toBeVisible();
+  await expect(box.getByTestId("next-steps-group")).toContainText("3 pieces, 1 measured. Reported by the website: 12 clicks, 3 results");
+  await rows.nth(0).getByTestId("next-step-edit").click();
+  await expect(rows.nth(0).getByTestId("next-step-words")).toHaveCount(0);
+  await rows.nth(0).getByTestId("next-step-need").fill("to know the three rules");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `next steps at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await box.screenshot({ path: `${SHOTS}/next-steps-${width}.png` });
+  }
+  await usable(page, "next steps");
+  await rows.nth(0).getByTestId("next-step-save").click();
+  await expect(rows.nth(0).getByTestId("next-step-form")).toHaveCount(0);
+  expect(posts(log.calls, "registries/next_step/entries")[0].body).toMatchObject({ subject_key: "pr-1", action: "RECORD", value: { purpose: "none", need: "to know the three rules" } });
+  await rows.nth(0).getByTestId("next-step-edit").click();
+  await rows.nth(0).getByTestId("next-step-purpose").selectOption("resource");
+  await expect(rows.nth(0).getByTestId("next-step-where").locator("option")).toHaveText(["In the text"]); // WhatsApp has no description
+  await rows.nth(0).getByTestId("next-step-need").fill("a simple start");
+  await expect(rows.nth(0).getByTestId("next-step-save")).toBeDisabled();
+});
+
+test("where a channel was found is one look on one day, never a rank", async ({ page }) => {
+  const log = await growth(page, CTX_EDITOR);
+  const box = page.getByTestId("channel-found");
+  await box.locator("summary").click();
+  await expect(box).toContainText("so this is no rank of the channel and no promise");
+  await expect(box.getByTestId("channel-found-note").nth(0)).toContainText("Fixture channel · Channel directory · “budget tips” · en-IN · 2026-12-26");
+  await expect(box.getByTestId("channel-found-note").nth(0)).toContainText("at place 7 of the list this person saw");
+  await expect(box.getByTestId("channel-found-note").nth(1)).toContainText("Was not there");
+  await box.getByTestId("channel-found-place").fill("Search in WhatsApp");
+  await box.getByTestId("channel-found-words").fill("Savings");
+  await expect(box.getByTestId("channel-found-save")).toBeDisabled();
+  await box.getByTestId("channel-found-on").fill("2026-12-27");
+  await box.getByTestId("channel-found-found").selectOption("no");
+  await expect(box.getByTestId("channel-found-position")).toHaveCount(0);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `looks at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await box.screenshot({ path: `${SHOTS}/channel-found-${width}.png` });
+  }
+  await usable(page, "where a channel was found");
+  await box.getByTestId("channel-found-save").click();
+  await expect(box).toContainText("Stored. Another person confirms the note.");
+  expect(posts(log.calls, "registries/discovery/entries")[0].body).toMatchObject({ subject_key: "acc-1|search in whatsapp|savings|en-in", value: { account_id: "acc-1", place: "Search in WhatsApp", words: "Savings", locale: "en-IN", found: false, position: null, seen_on: "2026-12-27" } });
+});
+
+test("a result whose origin was found later: two people, beside the counted results and never in them", async ({ page }) => {
+  const word = (over: object) => ({ result_id: "u-1", entry_id: "o-1", status: "ACTIVE", job_id: "job-1", piece: "Course page (fixture)", basis: "The order names the code of this post.", author_id: "fx-somebody", created_at: T, ...over });
+  const ORIGINS = { brand_id: "fx-brand-1", pieces: [{ job_id: "job-1", platform: "whatsapp", title: "Course page (fixture)", went_out_at: "2026-01-01T00:00:00.000Z" }, { job_id: "job-2", platform: "whatsapp", title: "Newer than the result", went_out_at: "2027-06-01T00:00:00.000Z" }], words: [word({})], found_later: [{ job_id: "job-1", piece: "Course page (fixture)", results: 1 }] };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, conversions: REPORT, "conversions/choices": CHOICES, "conversions/learning": LEARNING, "result-origins": ORIGINS, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } }, (c) =>
+    c.method === "POST" && c.path.startsWith("registries/origin/") ? { status: 201, body: LOOK("new", { registry: "origin", status: "PENDING_REVIEW", review: null }) } : undefined);
+  await page.goto("/analytics");
+  const box = page.getByTestId("journey-unknown");
+  await box.locator("summary").click();
+  await expect(box.getByTestId("found-later")).toContainText("“Course page (fixture)” 1 result.");
+  await expect(box.getByTestId("found-later")).toContainText("not added to the counted results");
+  const rows = box.getByTestId("journey-unknown-row");
+  await expect(rows.nth(0)).toContainText("Found later: came from “Course page (fixture)”. fx-somebody says: The order names the code of this post.");
+  await expect(rows.nth(2).getByTestId("origin")).toHaveCount(0); // taken back: nothing to find out
+  await rows.nth(1).getByTestId("origin-edit").click();
+  await expect(rows.nth(1).getByTestId("origin-piece").locator("option")).toHaveCount(2); // a piece that went out after the result is not offered
+  await rows.nth(1).getByTestId("origin-piece").selectOption("job-1");
+  await expect(rows.nth(1).getByTestId("origin-save")).toBeDisabled(); // how it is known is missing
+  await rows.nth(1).getByTestId("origin-basis").fill("shop export, line 4, names the post");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `found later at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await box.screenshot({ path: `${SHOTS}/found-later-${width}.png` });
+  }
+  await usable(page, "found later");
+  await rows.nth(1).getByTestId("origin-save").click();
+  await expect(rows.nth(1).getByTestId("origin-done")).toContainText("It holds after another person approved it.");
+  await rows.nth(0).getByTestId("origin-revoke").click();
+  await expect.poll(() => posts(log.calls, "registries/origin/entries").map((x) => x.body)).toMatchObject([
+    { subject_key: "u-2", action: "RECORD", value: { job_id: "job-1", basis: "shop export, line 4, names the post" } },
+    { subject_key: "u-1", action: "REVOKE", value: {} },
+  ]);
+});
+
+test("how a channel develops: an unknown figure is never 0, a click is no follower, a tired audience holds", async ({ page }) => {
+  const log = await growth(page, CTX_EDITOR);
+  const box = page.getByTestId("channel-growth");
+  await box.locator("summary").click();
+  await expect(box).toHaveAttribute("open", "");
+  await expect(box.getByTestId("growth-last")).toContainText("1,225 on 2026-12-20. -15 since 2026-12-13. Why is not known from this figure.");
+  await expect(box.getByTestId("growth-unknown")).toContainText("Nobody has entered: reach, votes in polls. That is unknown, not 0.");
+  await expect(box.getByTestId("growth-channel").locator("option")).toHaveCount(1); // a channel without a figure is not offered
+  await box.getByTestId("growth-line").selectOption({ label: "People who left, per 7 days" });
+  await expect(box.getByTestId("growth-last")).toContainText("Not known on 2026-12-13: not shown for this channel.");
+  await expect(box.getByTestId("invitation")).toContainText("invites to Fixture channel");
+  await expect(box.getByTestId("invitation")).toContainText("Not measured");
+  await expect(box.getByTestId("invitations")).toContainText("A click is no follower.");
+  const first = box.getByTestId("audience-account").nth(0), second = box.getByTestId("audience-account").nth(1);
+  await expect(first.getByTestId("audience-state")).toContainText("Not tired, counts until 2027-01-05");
+  await expect(first.getByTestId("audience-automatic")).toContainText("held. Missing: the shortest gap and the quiet hours, the most posts on one day.");
+  await expect(second.getByTestId("audience-state")).toContainText("Nobody has said anything about this audience.");
+  await expect(second.getByTestId("audience-tired")).toHaveCount(0);
+  await second.getByTestId("audience-edit").click();
+  await second.getByTestId("audience-looked").fill("answers under the last ten videos");
+  await second.getByTestId("audience-on").fill("2026-12-26");
+  await second.getByTestId("audience-until").fill("2026-12-20");
+  await expect(second.getByTestId("audience-save")).toBeDisabled();
+  await second.getByTestId("audience-until").fill("2027-01-10");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `channels at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await box.screenshot({ path: `${SHOTS}/channel-growth-${width}.png` });
+  }
+  await usable(page, "how the channels develop");
+  await second.getByTestId("audience-save").click();
+  await expect(second.getByTestId("audience-form")).toHaveCount(0);
+  await first.getByTestId("audience-tired").click();
+  await expect.poll(() => posts(log.calls, "registries/audience/entries").length).toBe(2);
+  expect(posts(log.calls, "registries/audience/entries").map((x) => x.body)).toMatchObject([
+    { subject_key: "acc-2", action: "RECORD", value: { what_was_seen: "answers under the last ten videos", seen_on: "2026-12-26", until: "2027-01-10" } },
+    { subject_key: "acc-1", action: "REVOKE", value: {} },
+  ]);
+});
+
+test("an invitation to a channel names the channel and its page", async ({ page }) => {
+  const log = await growth(page, CTX_EDITOR);
+  const box = page.getByTestId("next-steps");
+  await box.locator("summary").click();
+  const row = box.getByTestId("next-step").nth(0);
+  await row.getByTestId("next-step-edit").click();
+  await expect(row.getByTestId("next-step-account")).toHaveCount(0);
+  await row.getByTestId("next-step-purpose").selectOption("follow");
+  for (const [k, x] of [["need", "a short tip every day"], ["step", "read a tip every morning"], ["words", "Follow our channel for a daily tip"]]) await row.getByTestId(`next-step-${k}`).fill(x);
+  await row.getByTestId("next-step-account").selectOption("acc-1");
+  await expect(row.getByTestId("next-step-save")).toBeDisabled(); // the page of the channel is missing
+  await row.getByTestId("next-step-destination").fill("https://whatsapp.com/channel/fixture");
+  await row.getByTestId("next-step-save").click();
+  await expect(row.getByTestId("next-step-form")).toHaveCount(0);
+  expect(posts(log.calls, "registries/next_step/entries")[0].body).toMatchObject({ subject_key: "pr-1", value: { purpose: "follow", account_id: "acc-1", destination: "https://whatsapp.com/channel/fixture" } });
+});
+
+test("reading another client: results, channels and next steps are shown for that client, and nothing there can be changed", async ({ page }) => {
+  const ORIGINS = { brand_id: "fx-brand-1", pieces: [{ job_id: JOB, platform: "whatsapp", title: "Course page (fixture)", went_out_at: "2026-01-01T00:00:00.000Z" }], words: [], found_later: [] };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, conversions: REPORT, "conversions/learning": LEARNING, "next-steps": STEPS, "channel-growth": GROWTH, "result-origins": ORIGINS, "registries/discovery/entries": { items: [LOOK("l-1", {})] }, accounts: { items: [ACCOUNT], total: 1, limit: 100, offset: 0 }, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } });
+  await page.goto("/analytics?tenant=fx-client-a&brand=fx-brand-1");
+  await expect(page.locator('[data-testid=journey-total][data-how="reported"]')).toContainText("12 clicks");
+  for (const id of ["next-steps", "channel-growth", "channel-found", "journey-unknown"]) await page.getByTestId(id).locator("> summary").click();
+  await expect(page.getByTestId("next-step").first()).toBeVisible();
+  await expect(page.getByTestId("audience")).toBeVisible();
+  await expect(page.getByTestId("channel-found-note")).toHaveCount(1);
+  await expect(page.getByTestId("journey-unknown-row").first()).toBeVisible();
+  await expect(page.getByTestId("journey-learning-finding")).toContainText("Stop loss basics");
+  // this account could write for its own client; here there is no form and no button that stores something
+  for (const id of ["journey-record", "journey-learning-propose", "origin-edit", "next-step-edit", "next-step-approve", "audience-edit", "audience-approve", "audience-tired", "channel-found-form", "channel-found-approve"])
+    await expect(page.getByTestId(id), id).toHaveCount(0);
+  for (const path of ["conversions", "conversions/learning", "next-steps", "channel-growth", "result-origins", "registries/discovery/entries"]) {
+    const calls = log.calls.filter((c) => c.path === path);
+    expect(calls.length, path).toBeGreaterThan(0);
+    for (const c of calls) expect([c.method, new URLSearchParams(c.search).get("tenant_id"), new URLSearchParams(c.search).get("brand_id")], path).toEqual(["GET", "fx-client-a", "fx-brand-1"]);
+  }
+  expect(log.calls.filter((c) => c.method !== "GET")).toEqual([]);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `client read at ${width}`).toBeLessThanOrEqual(1);
+  }
+});
+
+test("a read-only account is not offered what each piece asks for", async ({ page }) => {
+  await growth(page, CTX_VIEWER);
+  await expect(page.getByTestId("next-steps")).toHaveCount(0);
+  await expect(page.getByTestId("channel-found")).toHaveCount(0);
+  await expect(page.getByTestId("channel-growth")).toHaveCount(0);
 });

@@ -282,9 +282,24 @@ def test_quiet_hours_are_saved_checked_and_named_for_a_planned_time(http):
     assert (code, saved["quiet_from"], saved["quiet_to"]) == (200, "22:00", "07:00")
     assert "22:00 to 07:00 (Asia/Kolkata)" in notes("23:00") and "quiet" in notes("06:59") and "quiet" not in notes("07:00")
     assert "quiet" in notes("18:00", "UTC")  # 23:30 on the clock of the channel
-    for wrong in ({"quiet_from": "22:00"}, {"quiet_to": "07:00"}, {"quiet_from": "22:00", "quiet_to": "22:00"},
+    for wrong in ({"quiet_from": None}, {"quiet_to": None}, {"quiet_from": "07:00"}, {"quiet_from": "22:00", "quiet_to": "22:00"},
                   {"quiet_from": "9:00", "quiet_to": "10:00"}, {"quiet_from": "09:00", "quiet_to": "11:00"}):  # the last holds the slot 10:00
         assert put(**wrong)[0] == 422
     mine = next(i for i in http.get(f"{CAL}/config", headers=H, params={"brand_id": B}).json()["items"] if i["channel_id"] == CH)
     assert (mine["quiet_from"], mine["quiet_to"]) == ("22:00", "07:00")  # a refused change changes nothing
-    assert put()[1]["quiet_from"] is None and "quiet" not in notes("23:00")
+    assert put(quiet_from=None, quiet_to=None)[1]["quiet_from"] is None and "quiet" not in notes("23:00")
+
+
+def test_a_setting_that_is_not_sent_stays_as_it_is(http):
+    def put(**kw):
+        r = http.put(f"{CAL}/config/{CH}", headers=H, params={"brand_id": B}, json={"timezone": "Asia/Kolkata", "posts_per_week": 5, "slots": ["10:00"], **kw})
+        got = r.json()
+        return r.status_code, *(got.get(k) for k in ("min_gap_minutes", "quiet_from", "quiet_to"))
+
+    assert put(min_gap_minutes=25, quiet_from="22:00", quiet_to="07:00") == (200, 25, "22:00", "07:00")
+    assert put() == put(posts_per_week=2) == (200, 25, "22:00", "07:00")  # an older client that knows none of the three clears nothing
+    assert put(quiet_to="06:00") == (200, 25, "22:00", "06:00") and put(min_gap_minutes=0) == (200, 0, "22:00", "06:00")
+    assert put(slots=["23:00"])[0] == 422  # the kept quiet hours are checked with the new times
+    assert put(quiet_from=None, quiet_to=None) == (200, 0, None, None)
+    assert put(slots=["23:00"]) == (200, 0, None, None)
+    assert put(min_gap_minutes=None)[0] == 422  # a gap is a number; it cannot be emptied

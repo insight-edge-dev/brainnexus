@@ -391,7 +391,7 @@ class Library:
 
     def _jobs(self, conn: Connection, at: Place, where: str, params: dict[str, Any], limit: int) -> list[dict[str, Any]]:
         rows = conn.execute(text(
-            f"SELECT {JOB}, e.title, e.kind, e.brand_id, e.node_id, v.filename, v.byte_size FROM knowledge_feed_jobs j"
+            f"SELECT {JOB}, e.title, e.status = 'deleted' AS entry_deleted, e.kind, e.brand_id, e.node_id, v.filename, v.byte_size FROM knowledge_feed_jobs j"
             " JOIN knowledge_entries e USING (entry_id) JOIN knowledge_entry_versions v ON v.entry_id = j.entry_id AND v.version = j.version"
             f" WHERE j.tenant_id=:t AND j.level=:l AND {where} ORDER BY j.created_at DESC, j.job_id LIMIT :n"),
             {**params, "t": at.tenant, "l": at.level, "n": limit}).mappings()
@@ -399,7 +399,7 @@ class Library:
         for r in rows:
             d = row(r)
             d["what_to_do"] = remedy(d["error_code"])
-            d["can_retry"] = d["stage"] in ("failed", "stopped") and d["error_code"] != "SECRET_REFUSED"
+            d["can_retry"] = not d["entry_deleted"] and d["stage"] in ("failed", "stopped") and d["error_code"] != "SECRET_REFUSED"
             out.append(d)
         return out
 
@@ -567,7 +567,7 @@ class Library:
                 for b in brands if p.scope.brand_id is None else [x for x in brands if x == p.scope.brand_id]:
                     claim(conn, t, b)
                     for r in conn.execute(text(
-                            "SELECT e.execution_id, coalesce(e.objective ->> 'topic', e.objective ->> 'title', e.objective ->> 'goal') AS title,"
+                            f"SELECT e.execution_id, {withdrawals.piece_title('e')},"
                             " e.status, max(k.created_at) AS used_at, max(k.entry_version) AS version, bool_or(k.usage = 'cited') AS cited"
                             " FROM knowledge_references k JOIN brain_executions e ON e.execution_id = k.execution_id WHERE k.brand_id=:b"
                             " AND k.item_id = ANY(CAST(:i AS text[])) AND k.usage IN ('provided', 'cited') GROUP BY e.execution_id, e.objective,"

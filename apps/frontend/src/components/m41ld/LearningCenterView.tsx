@@ -49,11 +49,13 @@ import { ResourceGate } from "../ui/resource";
 import { LabelLine, LdHeader, LdStatus, NoBrandInScope, SyntheticMark, ToneBadge } from "./common";
 // Mission 41 lane H (RC4 QA501-Q07-05, QA501-Q09-02, T18): change control (held / recheck / lineage) and self-heal
 import { correctable } from "../../lib/owner-toggles";
-import { LearningMonitor } from "../m43/LearningMonitor";
+import { kindText, LearningMonitor } from "../m43/LearningMonitor";
 import { Experiments } from "../m45/Experiments";
 import { PeopleLearning } from "../m45/PeopleLearning";
 import { ChangeControlCell, HealthCheckCard } from "../m41lh/ChangeControl";
 
+const WEIGHT: Record<string, string> = { relevance: "fits the question", freshness: "how new", level_brand: "from the brand", level_client: "from the client", level_shared: "shared" };
+const sourceText = (s: string | null | undefined) => (!s ? "not reported" : s === "default" ? "Standard" : /:v(\d+)$/.test(s) ? `Version ${/:v(\d+)$/.exec(s)![1]}` : s);
 const PROPOSER = ROLE_REQUIREMENTS.learningProposer;
 const APPROVER = { anyOf: ["tenant_admin", "sandbox_approver", "platform_admin"], what: "Approving, activating, rolling back or rejecting a learning proposal" } as const;
 const SHARED = { anyOf: ["platform_admin"], what: "Shared (platform-wide) learning" } as const;
@@ -131,10 +133,10 @@ function Connected({ mode }: { mode: ApiMode }) {
                 return (
                   <>
                     <div className="grid grid-kpi section" data-testid="learning-flags">
-                      <KpiCard icon="refresh" label="Proposals" value={countText(l.proposals.length)} note={`scope ${l.scope_level}`} />
+                      <KpiCard icon="refresh" label="Proposals" value={countText(l.proposals.length)} note={shared ? "for all brands" : "for this brand"} />
                       <KpiCard icon="cpu" label="Fine-tuning" value={flagText(l.fine_tuning)} note="never automatic" testId="learning-fine-tuning" />
                       <KpiCard icon="shield" label="Cross-client learning" value={flagText(l.cross_client_learning)} testId="learning-cross-client" />
-                      <KpiCard icon="analytics" label="Active composer weights" value={l.active_weights_source ?? "not reported"} note={l.active_weights ? Object.entries(l.active_weights).map(([k, v]) => `${k} ${v}`).join(" · ") : "not reported"} testId="learning-active-weights" />
+                      <KpiCard icon="analytics" label="How knowledge is weighed" value={sourceText(l.active_weights_source)} note={l.active_weights ? Object.entries(l.active_weights).map(([k, v]) => `${WEIGHT[k] ?? k} ${v}`).join(" · ") : "not reported"} testId="learning-active-weights" />
                     </div>
                     {!shared && tenant && brand && !clientViewer ? <PeopleLearning key={`p|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} blocked={proposeBlock} onChanged={refresh} /> : null}
                     <ProposalsTable
@@ -189,8 +191,8 @@ function BenchmarkCard({ state }: { state: { status: string; data: LearningBench
         </p>
       ) : (
         <p className="small" style={{ margin: 0 }}>
-          <SyntheticMark synthetic={b.synthetic} /> Offline evaluation benchmark <code>{b.benchmark_id}</code> (checksum <code>{shortId(b.benchmark_sha256, 12)}</code>, {b.cases.length} test cases). Counts as evidence:{" "}
-          <strong data-testid="learning-benchmark-evidence">{b.counts_as_evidence ? "YES" : "NO"}</strong>. An evaluation result only decides whether a proposal may be approved; it never satisfies a gate.
+          <SyntheticMark synthetic={b.synthetic} /> Every proposal is measured with the same {b.cases.length} test cases. Counts as evidence:{" "}
+          <strong data-testid="learning-benchmark-evidence">{b.counts_as_evidence ? "YES" : "NO"}</strong>. The result only decides whether a proposal may be approved.
         </p>
       )}
     </section>
@@ -208,7 +210,7 @@ function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposal
       onChanged();
       if (action === "evaluate") return `Evaluated v${r.version}: ${evaluationPassed(r.evaluation) ? "every check passed" : "a check failed (it cannot be approved)"} · test data, not evidence.`;
       if (action === "rollback") return `Rolled back v${r.version}. ${r.restored ? `Version ${shortId(r.restored)} is active again.` : "There is no previous version: the standard settings apply."}`;
-      return `${humanize(r.kind)} v${r.version} is now ${humanize(r.status).toLowerCase()}.`;
+      return `${kindText(r.kind)}, version ${r.version}, is now ${humanize(r.status).toLowerCase()}.`;
     });
   return (
     <section className="card section" aria-labelledby="proposals-h">
@@ -242,7 +244,8 @@ function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposal
                   return (
                     <tr key={p.proposal_id} data-testid="learning-row" data-status={p.status} data-kind={p.kind}>
                       <td className="cell-title">
-                        {humanize(p.kind)} <code>{p.target_key}</code> v{p.version}
+                        {kindText(p.kind)}, version {p.version}
+                        {p.kind === "retrieval_weighting" || p.target_key === "strategy:topic_mix" ? null : <div className="cell-sub">For: {p.target_key}</div>}
                         <div className="cell-sub">{p.rationale}</div>
                         <div className="cell-sub">
                           by {p.proposed_by} · {formatUtc(p.proposed_at)}
@@ -396,7 +399,7 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
   const errors: string[] = [];
   const warnings: string[] = [];
   if (kind === "retrieval_weighting") errors.push(...weightErrors(w));
-  if (kind !== "retrieval_weighting" && !TARGET_RE.test(target)) errors.push("Target key: lowercase, e.g. strategy:topic_mix.");
+  if (kind !== "retrieval_weighting" && !TARGET_RE.test(target)) errors.push("Name of the strategy: lowercase, for example strategy:topic_mix.");
   if (kind === "strategy") {
     errors.push(...tm.errors);
     warnings.push(...tm.warnings);
@@ -439,7 +442,7 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
               ldKey("learning-create"),
             );
             onCreated();
-            return `Proposed ${humanize(r.kind).toLowerCase()} v${r.version} (${r.target_key}). Next: run the test evaluation.`;
+            return `Proposed: ${kindText(r.kind)}, version ${r.version}. Next: run the test evaluation.`;
           });
         }}
       >
@@ -456,7 +459,7 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
             }}
             data-testid="learning-kind"
           >
-            <option value="retrieval_weighting">Retrieval weighting (composer)</option>
+            <option value="retrieval_weighting">How knowledge is weighed</option>
             <option value="strategy">Content strategy</option>
           </select>
         </div>
@@ -471,14 +474,14 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
           </div>
         ) : (
           <div className="field">
-            <label htmlFor={`${id}-t`}>Target key</label>
+            <label htmlFor={`${id}-t`}>Name of the strategy</label>
             <input id={`${id}-t`} className="input" value={target} maxLength={100} onChange={(e) => setTarget(e.target.value)} data-testid="learning-target" />
           </div>
         )}
         {kind === "strategy" ? (
           <>
             <div className="field">
-              <label htmlFor={`${id}-mix`}>Topic mix (one topic_key: share per line; shares sum to 1)</label>
+              <label htmlFor={`${id}-mix`}>Share of each topic, one per line (together 1)</label>
               <textarea id={`${id}-mix`} className="textarea" value={mix} onChange={(e) => setMix(e.target.value)} placeholder={"starter_care: 0.4\nother: 0.6"} data-testid="learning-mix" />
             </div>
             <div className="field">
@@ -600,7 +603,7 @@ function FromMemory({ mode, tenant, brand, blocked, onCreated }: { mode: ApiMode
                     a.run(async () => {
                       const r = await learningApi.fromMemory({ tenant_id: tenant, brand_id: brand, memory_proposal_id: i.proposal_id }, ldKey("learning-memory"));
                       onCreated();
-                      return `Seeded strategy proposal v${r.version} (${r.target_key}).`;
+                      return `Proposed: ${kindText(r.kind)}, version ${r.version}.`;
                     })
                   }
                   data-testid="learning-memory-seed"
@@ -645,7 +648,7 @@ function FromExecution({ tenant, brand, blocked, onCreated }: { tenant: string; 
           a.run(async () => {
             const r = await learningApi.fromExecution({ tenant_id: tenant, brand_id: brand, ...body }, ldKey("learning-execution"));
             onCreated();
-            return `Strategy proposal v${r.version} (${r.target_key}) ${seedSourceText(r.payload) ?? "cites the report"}. One proposal per report: a repeat returns this same proposal.`;
+            return `Proposed: ${kindText(r.kind)}, version ${r.version}, ${seedSourceText(r.payload) ?? "cites the report"}. One proposal per report: a repeat returns this same proposal.`;
           });
         }}
       >
@@ -654,7 +657,7 @@ function FromExecution({ tenant, brand, blocked, onCreated }: { tenant: string; 
           <input id={`${id}-x`} className="input" value={executionId} maxLength={36} onChange={(e) => setExecutionId(e.target.value)} data-testid="learning-execution-id" />
         </div>
         <div className="field">
-          <label htmlFor={`${id}-mix`}>Topic mix (one topic_key: share per line; shares sum to 1)</label>
+          <label htmlFor={`${id}-mix`}>Share of each topic, one per line (together 1)</label>
           <textarea id={`${id}-mix`} className="textarea" value={mix} onChange={(e) => setMix(e.target.value)} placeholder={"squat_basics: 0.5\nother: 0.5"} data-testid="learning-execution-mix" />
         </div>
         <div className="field">
