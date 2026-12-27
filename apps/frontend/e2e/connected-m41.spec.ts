@@ -193,6 +193,8 @@ test.describe("Content Command Center (Mission 41 LA)", () => {
     await page.getByTestId("content-tab-script").click();
     await expect(page.getByTestId("content-script-text")).toHaveText("Fixture script: three budgeting rules.");
     await expect(page.getByTestId("content-script-caption")).toHaveText("Fixture caption");
+    await expect(page.getByTestId("content-script-link")).toContainText("no page is registered for it");
+    await expect(page.getByTestId("content-script-link").getByRole("link")).toHaveAttribute("href", "/policy");
     await page.getByTestId("content-tab-timeline").click();
     await expect(page.getByTestId("content-phase")).toHaveCount(4);
     await expect(page.locator("[data-testid=content-phase][data-phase=approval]")).toHaveAttribute("data-status", "WAITING");

@@ -19,6 +19,8 @@ export const ROLE_REQUIREMENTS = {
   platformPublisher: { anyOf: ["publisher"], what: "This change of a channel" },
   /** sandbox/platforms_router.py: work orders, cancel, imports. */
   platformEditor: { anyOf: ["publisher", "brand_editor"], what: "Preparing a delivery by hand or entering figures" },
+  /** sandbox/research_router.py WRITE_ROLES. */
+  researchEditor: { anyOf: ["publisher", "brand_editor"], what: "Entering figures or observed demand" },
   /** Mission 37 core/clients.py PLATFORM_ADMIN_ROLE (human, operator tenant, tenant-wide). */
   platformAdmin: { anyOf: ["platform_admin"], what: "Managing clients, limits and plans" },
   /** core/clients.py CLIENT_ADMIN_ROLE: client profile and brand changes (platform_admin also allowed). */
@@ -37,6 +39,8 @@ export const ROLE_REQUIREMENTS = {
   teamAdmin: { anyOf: ["tenant_admin", "platform_admin"], what: "Adding, changing or disabling a team member" },
   /** sandbox/calendar_router.py WRITE_ROLES. */
   calendarWriter: { anyOf: ["publisher", "brand_editor"], what: "Planning, moving or cancelling an entry" },
+  /** memory/learning_center.py PROPOSER_ROLES. */
+  learningProposer: { anyOf: ["tenant_admin", "brand_editor", "publisher", "sandbox_approver", "platform_admin"], what: "Creating a learning proposal" },
   /** media/rights_records.py decide (human approver, never the person who registered the asset). */
   mediaRights: { anyOf: ["sandbox_approver"], what: "Deciding media rights" },
 } as const;

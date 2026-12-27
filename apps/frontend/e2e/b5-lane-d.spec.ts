@@ -39,7 +39,7 @@ test.describe("research (W02/W03) offline", () => {
     }
     const sna = page.locator('[data-testid="research-held"][data-code="SOURCE_NOT_AUTHORIZED"]');
     await expect(sna).toHaveAttribute("data-route-to", "W04");
-    await expect(sna.getByTestId("research-route")).toContainText("W04");
+    await expect(sna.getByTestId("research-route")).toContainText("entered by hand");
     await expect(page.locator('[data-testid="research-held"][data-code="CONFLICTING_EVIDENCE"]')).toHaveAttribute("data-route-to", "");
     const coverage = page.getByTestId("w02-coverage");
     await expect(coverage.getByTestId("research-missing")).toHaveCount(2);
@@ -49,7 +49,7 @@ test.describe("research (W02/W03) offline", () => {
     }
     await expect(page.getByTestId("w02-records-table").getByTestId("research-missing")).toHaveCount(1);
     await expect(page.getByTestId("w03-queue").getByTestId("queue-dispatch")).toHaveText("Not dispatched");
-    await expect(page.getByTestId("w03-held-clarification")).toContainText("sig-sample-2");
+    await expect(page.getByTestId("w03-held-clarification")).toContainText("sample contested topic");
     await expect(page.getByTestId("synthetic-label").first()).toBeVisible();
     expect(calls).toEqual([]);
   });
@@ -61,11 +61,11 @@ test.describe("research (W02/W03) offline", () => {
     await expect(reg).toHaveAttribute("data-real-enabled", "false");
     await expect(reg.locator('[data-testid="research-connector"][data-admitted="true"]')).toHaveCount(2);
     const real = reg.locator('[data-testid="research-connector"][data-kind="real"]');
-    await expect(real).toHaveCount(7);
+    await expect(real).toHaveCount(12);
     for (const r of await real.all()) {
       await expect(r).toHaveAttribute("data-admitted", "false");
       await expect(r).toHaveAttribute("data-entitlement", "UNKNOWN_PENDING_OWNER");
-      await expect(r.getByTestId("connector-admitted")).toHaveText("Disabled");
+      await expect(r.getByTestId("connector-admitted")).toHaveText("Switched off");
     }
     await expect(reg.locator("button, input, select")).toHaveCount(0);
     await expect(page.locator("main").getByRole("button", { name: FORBIDDEN })).toHaveCount(0);
@@ -125,6 +125,8 @@ test.describe("analytics W16/W17 and usage/credit forms offline", () => {
   test("W16/W17 forms render, cannot submit offline, and show validation errors", async ({ page }) => {
     const calls = await noBackend(page);
     await page.goto("/analytics");
+    await page.getByText("Enter figures by hand").click();
+    await page.getByText("Enter visits and enquiries by hand").click();
     await expect(page.getByTestId("w16-form")).toBeVisible();
     await expect(page.getByTestId("w17-form")).toBeVisible();
     await expect(page.getByTestId("w16-submit")).toBeDisabled();

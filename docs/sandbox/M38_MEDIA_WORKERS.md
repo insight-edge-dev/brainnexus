@@ -165,7 +165,7 @@ cd apps/backend && PYTHONPATH=src BN_MEDIA_STORE_DIR="$BN_MEDIA_STORE_DIR" .venv
 # observe: GET /sandbox/v1/media/workers ; GET /sandbox/v1/media/jobs?brand_id=... ; worker GET :8092/status
 ```
 
-`./dev.sh up` starts no worker and stays `inprocess`, so nothing changes for the development stack.
+`./dev.sh up` stays `inprocess`; since Mission 45 it starts the core and media workers in this mode too (`BN_UP_WORKERS=0`: without).
 
 **Cloudinary store in queue mode (Mission 41 central, operator OP-12, opt-in, development).** `./dev.sh workers start`
 (and `BN_TEMPORAL_DISPATCH=queue ./dev.sh up`) give both workers the Cloudinary selection when

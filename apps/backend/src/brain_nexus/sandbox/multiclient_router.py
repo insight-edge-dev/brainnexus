@@ -271,12 +271,22 @@ class ClientList(BaseModel):
     offset: int
 
 
+class BrandProperty(BaseModel):
+    property_id: str
+    slug: str
+    risk_class: str
+    name: str
+    kind: str
+    status: str
+
+
 class BrandOut(_Out):
     brand_id: str
     name: str
     status: str
     settings: dict[str, Any]
     version: int
+    properties: list[BrandProperty] = Field(default_factory=list)  # Mission 45; empty in lists
 
 
 class EntitlementsOut(_Out):
@@ -392,6 +402,7 @@ class UsageOut(_Out):
     alerts: list[dict[str, Any]]
     prices: Literal["PENDING_OWNER"]
     real_spend_authorized: bool
+    limits_withheld: bool = False  # the limits of the whole client are not shown to a person with chosen brands
 
 
 class AccountOut(_Out):
@@ -501,6 +512,7 @@ class TeamMemberIn(_In):
     brand_id: str | None = Field(default=None, max_length=128)
     # Mission 39 lane H: optional social-account scope (null = every account the brand scope allows)
     account_ids: list[str] | None = Field(default=None, min_length=1, max_length=50)
+    choose_access: bool = False  # Mission 45: starts with no brand, until brands and properties are chosen
 
 
 class TeamMemberPatch(_In):
@@ -519,6 +531,10 @@ class TeamMember(BaseModel):
     # Mission 39 lane H: lifecycle invited -> active -> suspended -> removed ("disabled" from Mission 38)
     status: Literal["invited", "active", "suspended", "removed", "disabled"]
     account_ids: list[str] | None = None
+    # Mission 45: "selected" works from chosen brands and properties (GET …/team/{actor_id}/access)
+    access_mode: Literal["all", "selected"]
+    include_new_brands: bool
+    access_expires_at: str | None
     status_reason: str | None = None
     version: int
     created_at: str

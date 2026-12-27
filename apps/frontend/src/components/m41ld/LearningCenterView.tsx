@@ -40,7 +40,7 @@ import { memoryApi } from "../../lib/memory-client";
 import type { ApiMode } from "../../lib/mode";
 import type { Optional } from "../../lib/optional";
 import { countText, flagText } from "../../lib/reported";
-import { roleBlock } from "../../lib/roles";
+import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { FormErrors } from "../forms/shared";
 import { ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
@@ -50,9 +50,11 @@ import { LabelLine, LdHeader, LdStatus, LdTabs, NoBrandInScope, SyntheticMark, T
 // Mission 41 lane H (RC4 QA501-Q07-05, QA501-Q09-02, T18): change control (held / recheck / lineage) and self-heal
 import { correctable } from "../../lib/owner-toggles";
 import { LearningMonitor } from "../m43/LearningMonitor";
+import { Experiments } from "../m45/Experiments";
+import { PeopleLearning } from "../m45/PeopleLearning";
 import { ChangeControlCell, HealthCheckCard } from "../m41lh/ChangeControl";
 
-const PROPOSER = { anyOf: ["tenant_admin", "brand_editor", "publisher", "sandbox_approver", "platform_admin"], what: "Creating a learning proposal" } as const;
+const PROPOSER = ROLE_REQUIREMENTS.learningProposer;
 const APPROVER = { anyOf: ["tenant_admin", "sandbox_approver", "platform_admin"], what: "Approving, activating, rolling back or rejecting a learning proposal" } as const;
 const SHARED = { anyOf: ["platform_admin"], what: "Shared (platform-wide) learning" } as const;
 
@@ -135,12 +137,16 @@ function Connected({ mode }: { mode: ApiMode }) {
                       <KpiCard icon="shield" label="Cross-client learning" value={flagText(l.cross_client_learning)} testId="learning-cross-client" />
                       <KpiCard icon="analytics" label="Active composer weights" value={l.active_weights_source ?? "not reported"} note={l.active_weights ? Object.entries(l.active_weights).map(([k, v]) => `${k} ${v}`).join(" · ") : "not reported"} testId="learning-active-weights" />
                     </div>
+                    {!shared && tenant && brand && !clientViewer ? <PeopleLearning key={`p|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} blocked={proposeBlock} onChanged={refresh} /> : null}
                     <ProposalsTable
                       proposals={l.proposals}
                       scope={{ scope_level: level, tenant_id: shared ? null : tenant, brand_id: shared ? null : brand }}
                       blocked={approveBlock}
                       onChanged={refresh}
                     />
+                    {!shared && tenant && brand && !clientViewer ? (
+                      <Experiments key={`e|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} proposeBlock={proposeBlock} approveBlock={approveBlock} onChanged={refresh} />
+                    ) : null}
                     <HealthCheckCard scope={{ scope_level: level, tenant_id: shared ? null : tenant, brand_id: shared ? null : brand }} blocked={proposeBlock} onChanged={refresh} />
                     {!shared && tenant && brand && !clientViewer ? <LearningMonitor key={`m|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} proposals={l.proposals} proposeBlock={proposeBlock} approveBlock={approveBlock} /> : null}
                     <div className="grid grid-2 section" style={{ alignItems: "start" }}>

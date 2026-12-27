@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import secrets
 import uuid
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import prompt_release as pr
 from brain_nexus.agents.central_brain.intelligence.base import run_brain_task
@@ -14,14 +17,22 @@ from brain_nexus.agents.central_brain.model_tasks import TaskBinding
 from brain_nexus.agents.central_brain.prompt_assembly import TASK_INSTRUCTIONS
 from brain_nexus.tests.conftest import T1, T2
 from brain_nexus.tests.test_m44_script import FACTS, GOOD, Model
-from brain_nexus.tests.test_prompt_api import APPR, BW, CASES, H, H_APP, H_BOTH, PR, PUB, _body, _decide, _idem, client  # noqa: F401
+from brain_nexus.tests.test_prompt_api import PR, TABLE, _body, _decide, _idem
+
+BW = "brand-m45pr"  # its own brand: a release stays active, and test_prompt_api expects a brand without one
+_KEYS = {n: secrets.token_urlsafe(32) for n in ("pub", "app", "both", "maker")}
+_WHO = {"pub": ["publisher"], "app": ["sandbox_approver"], "both": ["publisher", "sandbox_approver"], "maker": ["publisher"]}
+# "maker" works for this one property: a model is reserved for exactly the property of the piece
+MINE = {_KEYS[n]: {"actor_id": f"actor-m45pr-{n}", "roles": roles, "tenant_id": T1, "brand_id": BW, **({"property_id": "prop-m45pr"} if n == "maker" else {})}
+        for n, roles in _WHO.items()}
+H, H_APP, H_BOTH, H_MAKER = ({"Authorization": f"Bearer {_KEYS[n]}"} for n in ("pub", "app", "both", "maker"))
 
 SAID = "Give each point one everyday example from the evidence."
 TARGET = {"target_role_id": "A15", "target_capability_id": "C021"}
 
 
 def release(c, said=SAID, **over) -> dict:
-    r = c.post(f"{PR}/optimizations", headers={**H_BOTH, **_idem()}, json=_body(**{**TARGET, **over}, changes=[{
+    r = c.post(f"{PR}/optimizations", headers={**H_BOTH, **_idem()}, json=_body(**{**TARGET, "brand_id": BW, **over}, changes=[{
         "section": "task_guidance", "operation": "add", "defect_id": "D1", "text": said, "rationale": "drafts stay abstract"}]))
     assert r.status_code == 202 and r.json()["status"] == "AWAITING_APPROVAL", r.text
     return r.json()
@@ -38,6 +49,38 @@ def call(c, brand=BW, tenant=T1, topic="Loss limits for forex beginners"):
     return res, [(x.role, x.trusted, x.parts[0].text) for x in m.asked[0].messages]
 
 
+@contextmanager
+def used_up(admin_engine, settings):
+    """The practice budget of the client is used up for this block."""
+    where = " WHERE tenant_id=:t AND provider_id='mock' AND synthetic"
+    with admin_engine.begin() as c:
+        c.execute(text("INSERT INTO spend_accounts (tenant_id, provider_id, synthetic, cap_microcredits) VALUES (:t, 'mock', true, :c)"
+                       " ON CONFLICT DO NOTHING"), {"t": T1, "c": settings.synthetic_cap_microcredits})
+        c.execute(text("UPDATE spend_accounts SET cap_microcredits = reserved_microcredits + consumed_microcredits" + where), {"t": T1})
+    try:
+        yield
+    finally:
+        with admin_engine.begin() as c:
+            c.execute(text("UPDATE spend_accounts SET cap_microcredits = :c" + where), {"t": T1, "c": settings.synthetic_cap_microcredits})
+
+
+@pytest.fixture(scope="module")
+def client(db, settings, admin_engine):
+    from brain_nexus.scenarios import inprocess
+
+    with admin_engine.begin() as c:
+        c.execute(text("INSERT INTO brands VALUES (:b, :t, 'Brand of the prompt release tests') ON CONFLICT DO NOTHING"), {"b": BW, "t": T1})
+    with inprocess.build_client(settings, db, {**TABLE, **MINE}) as c:
+        yield c
+
+
+def a_piece(client):
+    r = client.post("/sandbox/v1/production/runs", headers={**H_MAKER, **_idem()}, json={
+        "brand_id": BW, "property_id": "prop-m45pr", "pipeline": "whatsapp", "topic": "Risk management basics for forex beginners"})
+    assert r.status_code == 202, r.text
+    return {s["key"]: s for s in r.json()["stages"]}
+
+
 def test_every_target_is_an_owner_in_the_registry():
     from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
 
@@ -51,7 +94,7 @@ def test_a_text_that_goes_around_a_control_is_never_an_addition():
     assert not pr.refused(SAID)
 
 
-def test_the_next_call_uses_the_approved_version_and_a_rollback_ends_it(client):  # noqa: F811
+def test_the_next_call_uses_the_approved_version_and_a_rollback_ends_it(client):
     before, sent0 = call(client)
     assert before.record.prompt_version is None and SAID not in str(sent0)
     out = release(client)
@@ -74,7 +117,7 @@ def test_the_next_call_uses_the_approved_version_and_a_rollback_ends_it(client):
     assert after.record.prompt_version is None and sent == sent0
 
 
-def test_a_second_release_builds_on_the_first_and_a_rollback_returns_to_it(client):  # noqa: F811
+def test_a_second_release_builds_on_the_first_and_a_rollback_returns_to_it(client):
     one = release(client, "Say the unit of every figure.")
     _decide(client, one["approval_id"], H_APP)
     two = release(client, "Name the source of every figure.")
@@ -86,20 +129,18 @@ def test_a_second_release_builds_on_the_first_and_a_rollback_returns_to_it(clien
     assert res.record.prompt_version["version_id"] == one["version_id"] and "Name the source" not in str(sent)
 
 
-def test_the_outputs_of_a_piece_record_the_version(client, db, settings, tmp_path, monkeypatch):  # noqa: F811
+def test_the_outputs_of_a_piece_record_the_version(client, db, settings, admin_engine, tmp_path, monkeypatch):
     from brain_nexus.scenarios import inprocess
 
     monkeypatch.setenv("BN_PRODUCTION_RUNS_DIR", str(tmp_path / "runs"))
     monkeypatch.setenv("BN_MEDIA_STORE_DIR", str(tmp_path / "media"))
-    inprocess.seed_brand(settings, db, tenant_id=T1, brand_id=BW, property_id="prop-w21")
+    inprocess.seed_brand(settings, db, tenant_id=T1, brand_id=BW, property_id="prop-m45pr")
     out = release(client, target_role_id="A14", target_capability_id="C018")
     _decide(client, out["approval_id"], H_APP)
-    r = client.post("/sandbox/v1/production/runs", headers={**H_BOTH, **_idem()}, json={
-        "brand_id": BW, "property_id": "prop-w21", "pipeline": "whatsapp", "topic": "Risk management basics for forex beginners"})
-    assert r.status_code == 202, r.text
-    stages = {s["key"]: s for s in r.json()["stages"]}
-    said = stages["topic_selection"]["provenance"]["prompt_version"]
-    assert (said["version_id"], said["sent"]) == (out["version_id"], True)  # the mock model was asked with it
+    stages = a_piece(client)
+    why = stages["topic_selection"]["provenance"]
+    said = why["prompt_version"]
+    assert (said["version_id"], said["sent"]) == (out["version_id"], True), why["fallback_reason"]  # the mock model was asked with it
     child = stages["agent_delegation"]["evidence"]["execution_id"]
     with db.scoped(T1, BW) as conn:
         assert pr.uses(conn, BW, [out["version_id"]]) == {out["version_id"]: 2}
@@ -110,9 +151,22 @@ def test_the_outputs_of_a_piece_record_the_version(client, db, settings, tmp_pat
     assert next(x for x in lineage if x["execution_id"] == out["execution_id"])["used_by_runs"] == 2
 
 
-def test_reading_the_targets_needs_a_member_of_the_brand(client):  # noqa: F811
+def test_a_version_is_not_called_sent_when_no_model_was_asked(client, db, settings, admin_engine, tmp_path, monkeypatch):
+    from brain_nexus.scenarios import inprocess
+
+    monkeypatch.setenv("BN_PRODUCTION_RUNS_DIR", str(tmp_path / "runs"))
+    monkeypatch.setenv("BN_MEDIA_STORE_DIR", str(tmp_path / "media"))
+    inprocess.seed_brand(settings, db, tenant_id=T1, brand_id=BW, property_id="prop-m45pr")
+    out = release(client, target_role_id="A14", target_capability_id="C018")
+    _decide(client, out["approval_id"], H_APP)
+    with used_up(admin_engine, settings):
+        why = a_piece(client)["topic_selection"]["provenance"]
+    assert why["kind"] == "deterministic" and why["fallback_reason"] == "MOCK_RESERVATION_REFUSED: CAP_EXCEEDED"
+    assert why["prompt_version"]["sent"] is False
+
+
+def test_reading_the_targets_needs_a_member_of_the_brand(client):
     from brain_nexus.tests.test_prompt_api import H1
 
     assert client.get(f"{PR}/targets").status_code == 401
     assert client.get(f"{PR}/targets", headers=H1, params={"brand_id": BW}).status_code == 403
-    assert (APPR, PUB, CASES, pytest) is not None
