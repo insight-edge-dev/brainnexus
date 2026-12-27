@@ -21,6 +21,7 @@ import { formatInt, formatUtc, humanize } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { WATCHDOG_MEANS } from "../../lib/watchdog-words";
 import { SectionState } from "../ui/resource";
 import { whatsappApi, type WaReadiness } from "../../lib/whatsapp-client";
 import { ConnectedOnly } from "../m37/common";
@@ -405,7 +406,7 @@ function Infrastructure({ mode }: { mode: ApiMode }) {
         <SectionState state={d.state} retry={d.retry} what="Watchdog" contract="GET /sandbox/v1/watchdog/state" testId="ir-watchdog-state">
           {(x) => (
             <p className="small" data-testid="ir-watchdog">
-              Watchdog <StatusBadge value={x.status === "OK" ? "ok" : "degraded"} label={x.status} /> · {x.open_incidents ? x.open_incidents.length : NOT_REPORTED} open incident(s) · {x.active_freezes ? x.active_freezes.length : NOT_REPORTED} active freeze(s) · monitoring only. {x.reason}
+              Watchdog <StatusBadge value={x.status === "OK" ? "ok" : "degraded"} label={x.status} /> · {x.open_incidents ? x.open_incidents.length : NOT_REPORTED} open incident(s). {x.reason}{x.open_incidents?.length ? ` ${WATCHDOG_MEANS}` : ""}
             </p>
           )}
         </SectionState>
