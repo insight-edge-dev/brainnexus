@@ -60,7 +60,7 @@ export function Sparkline({ values }: { values: (number | null)[] }) {
 }
 
 /** Values over time with the period before as a dashed line. Hover, touch and arrow keys read a day; the table says the same. */
-export function TrendChart({ label, now, before, days, unit, empty, step = "Day" }: { label: string; now: (number | null)[]; before?: (number | null)[]; days: string[]; unit?: string; empty?: ReactNode; /** what one point stands for */ step?: "Hour" | "Day" | "Week" }) {
+export function TrendChart({ label, now, before, days, unit, empty, step = "Day" }: { label: string; now: (number | null)[]; before?: (number | null)[]; days: string[]; unit?: string; empty?: ReactNode; /** what one point stands for */ step?: "Hour" | "Day" | "Week" | "Part of the video" }) {
   const [at, setAt] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const measured = now.some((v) => v !== null);

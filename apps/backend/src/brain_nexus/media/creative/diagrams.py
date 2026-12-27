@@ -806,7 +806,8 @@ def _risk_budget(s: _Stage) -> None:
     else:
         cols, rows = (20, 5) if s.wide else (10, 10)
         gx, gy = 0.0, L * 1.5
-        said_px = s.fit(said, s.w * 0.74, 170 * u, 1)[1]  # the words take what they need, the hundred parts the rest
+        # the words take what they need, the hundred parts the rest; in a low box the parts come first
+        said_px = s.fit(said, s.w * 0.74, min(170 * u, H * 0.17) if s.wide else 170 * u, 1)[1]
         gw, gh = s.w, H - gy - max(L * 2.6, said_px * 1.25 + L * 1.75) - 16 * u
     g = 10 * u
     cw, ch = (gw - 2 * s.pad - g * (cols - 1)) / cols, (gh - g * (rows - 1)) / rows

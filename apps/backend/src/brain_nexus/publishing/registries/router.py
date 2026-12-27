@@ -25,7 +25,8 @@ from brain_nexus.publishing.registries.store import RegistryError, RegistryStore
 from brain_nexus.publishing.registries.uses import uses
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
-RegistryName = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric", "visit_rule", "made_public"]
+RegistryName = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric", "visit_rule", "made_public", "next_step",
+                       "discovery", "audience"]
 
 
 class RegistryEntryCreate(BaseModel):
@@ -33,7 +34,7 @@ class RegistryEntryCreate(BaseModel):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
     subject_key: str = Field(min_length=1, max_length=500)
     action: Literal["RECORD", "REVOKE"] = "RECORD"
-    value: dict[str, Any] = Field(default_factory=dict, max_length=8)
+    value: dict[str, Any] = Field(default_factory=dict, max_length=12)
     note: str | None = Field(default=None, min_length=3, max_length=1000)
 
 

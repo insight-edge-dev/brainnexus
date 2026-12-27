@@ -61,6 +61,7 @@ from brain_nexus.publishing.youtube import from_approved, quota
 from brain_nexus.publishing.youtube import package as yt_package
 from brain_nexus.publishing.youtube.connections import YouTubeError
 from brain_nexus.publishing.youtube.performance import PiecePerformance
+from brain_nexus.publishing.youtube.viewing import Viewing
 from brain_nexus.sandbox.release_routes import release_routes, zipped
 from brain_nexus.sandbox.service import SandboxError, SandboxService
 
@@ -486,6 +487,11 @@ class FigureDefinition(_M):
     counts: str
     window: str | None
     source_url: str
+    numerator: str | None = None
+    denominator: str | None = None
+    refresh: str | None = None
+    split_by: str | None = None
+    permission: str | None = None
 
 
 class PiecePerformanceView(_M):
@@ -501,6 +507,63 @@ class PiecePerformanceView(_M):
     next_person: NextPerson | None = Field(description="who has the next step; null: not shown to a client account")
     fetched: int | None = None
     definitions: dict[str, FigureDefinition] = Field(default_factory=dict, description="the figures whose meaning is recorded and approved")
+
+
+class TrafficSource(_M):
+    source: str
+    label: str
+    views: float | None
+    engaged_views: float | None = Field(description="the platform's own figure; never the same as views")
+    minutes: float | None
+    share: float | None = Field(description="part of the reported views of this video")
+    middle_share: float | None = Field(description="middle value of comparable videos; null: too few of them")
+
+
+class ViewingQuestion(_M):
+    source: str
+    more: bool
+    text: str
+
+
+class VideoTraffic(_M):
+    state: Literal["not_fetched", "not_reported", "reported"]
+    fetched_at: str | None
+    sources: list[TrafficSource]
+    compared_with: int
+    missing: int = Field(description="how many comparable videos are missing before a comparison is shown")
+    question: ViewingQuestion | None
+
+
+class RetentionPoint(_M):
+    at: float = Field(description="elapsed part of the video, 0 to 1")
+    watching: float | None = Field(description="audienceWatchRatio; above 1 when a part is watched again")
+    beside_others: float | None = Field(description="relativeRetentionPerformance beside videos of similar length on YouTube")
+
+
+class VideoRetention(_M):
+    state: Literal["not_fetched", "not_reported", "reported"]
+    fetched_at: str | None
+    points: list[RetentionPoint]
+
+
+class VideoViewing(_M):
+    account_id: str
+    job_id: str
+    title: str | None
+    format: str
+    synthetic: bool
+    days: int
+    period_start: str
+    period_end: str
+    over: bool
+    state_text: str | None
+    traffic: VideoTraffic
+    retention: VideoRetention
+
+
+class VideoViewingBody(_M):
+    job_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    days: int = 7
 
 
 class FormatDay(_M):
@@ -945,6 +1008,18 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
         p = svc.principal(authorization)
         _analyst(p)
         return call(PiecePerformance(S(request).youtube_analytics).fetch, p, account_id, body.days)
+
+    @yt.get("/accounts/{account_id}/analytics/viewing", response_model=VideoViewing)
+    def analytics_viewing(account_id: str, job_id: str, request: Request, days: int = 7, authorization: str | None = Header(default=None)):
+        """Where the viewers of one video came from and how far they watched, as far as the platform said it."""
+        p = svc.principal(authorization)
+        return call(Viewing(S(request).youtube_analytics).view, p, account_id, job_id, days)
+
+    @yt.post("/accounts/{account_id}/analytics/viewing", response_model=VideoViewing)
+    def analytics_viewing_fetch(account_id: str, body: VideoViewingBody, request: Request, authorization: str | None = Header(default=None)):
+        p = svc.principal(authorization)
+        _analyst(p)
+        return call(Viewing(S(request).youtube_analytics).fetch, p, account_id, body.job_id, body.days)
 
     @yt.get("/accounts/{account_id}/analytics/w16-observations", response_model=YouTubeObservationList)
     def analytics_w16(account_id: str, request: Request, authorization: str | None = Header(default=None)):

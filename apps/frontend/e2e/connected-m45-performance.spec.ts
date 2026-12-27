@@ -60,6 +60,45 @@ test("a figure says what it counts, or that nobody has approved a meaning yet", 
   await expect(meaning).toContainText("Nobody has recorded and approved yet what “Likes” counts.");
 });
 
+const VIEWING = {
+  account_id: "fx-acc-yt", job_id: "fx-job-1", title: "Fixture video 1", format: "short_video", synthetic: true, days: 7, period_start: "2026-12-01", period_end: "2026-12-07", over: true, state_text: null,
+  traffic: {
+    state: "reported", fetched_at: T, compared_with: 6, missing: 0,
+    question: { source: "YT_SEARCH", more: true, text: "This video got a larger part of its views from “YouTube search” than every one of the 6 comparable videos. Did its subject, title or cover differ, or its day? A planned comparison of one of them can show it." },
+    sources: [{ source: "SHORTS", label: "Swiping in Shorts", views: 700, engaged_views: null, minutes: 210, share: 0.58, middle_share: 0.9 }, { source: "YT_SEARCH", label: "YouTube search", views: 500, engaged_views: null, minutes: 190, share: 0.42, middle_share: 0.1 }],
+  },
+  retention: { state: "reported", fetched_at: T, points: [1.12, 0.9, 0.74, 0.61, 0.5, 0.44, 0.4, 0.37, 0.35, 0.33].map((watching, i) => ({ at: (i + 1) / 10, watching, beside_others: null })) },
+};
+const VIEWING_PATH = "youtube/accounts/fx-acc-yt/analytics/viewing";
+
+test("where viewers came from: a comparison asks, and an absent answer is not 0", async ({ page }) => {
+  let empty = false;
+  const none = { ...VIEWING, traffic: { state: "not_fetched", fetched_at: null, sources: [], compared_with: 0, missing: 5, question: null }, retention: { state: "not_reported", fetched_at: T, points: [] } };
+  const log = await open(page, VIEW, CTX_EDITOR, (c) => (c.path === VIEWING_PATH ? { body: empty ? none : VIEWING } : undefined));
+  const box = page.getByTestId("video-viewing");
+  await box.locator("summary").click();
+  await expect(box.getByTestId("viewing-video").locator("option")).toHaveCount(4);
+  await expect(box.getByTestId("viewing-traffic-row").nth(0)).toContainText("Swiping in Shorts");
+  await expect(box.getByTestId("viewing-traffic-row").nth(0)).toContainText("not reported"); // engaged views were not in the answer
+  await expect(box.getByTestId("viewing-compared")).toContainText("Beside the middle value of 6 videos of the same format.");
+  await expect(box.getByTestId("viewing-question")).toContainText("Did its subject, title or cover differ");
+  await expect(box.getByTestId("viewing-question").getByRole("link")).toHaveAttribute("href", "/learning");
+  await expect(box.getByTestId("viewing-end")).toContainText("At the end: 33 % of the views");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `viewers at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await box.screenshot({ path: `${SHOTS}/video-viewing-${width}.png` });
+  }
+  await usable(page, "where viewers came from");
+  empty = true;
+  await box.getByTestId("viewing-video").selectOption("fx-job-2");
+  await expect(box.getByTestId("viewing-traffic-none")).toHaveText("Nobody has fetched this yet.");
+  await expect(box.getByTestId("viewing-retention-none")).toContainText("That is unknown, not 0.");
+  await box.getByTestId("viewing-fetch").click();
+  await expect(box.getByTestId("viewing-action")).toContainText("gave no figures"); // asked, but nothing came: no success is claimed
+  expect(posts(log.calls, VIEWING_PATH)[0].body).toEqual({ job_id: "fx-job-2", days: 7 });
+});
+
 test("too few videos: no place, and it says how many are missing", async ({ page }) => {
   const x = piece(1, 40);
   await open(page, { ...VIEW, waiting: 0, differences: [], pieces: [{ ...x, context: [{ metric: "views", value: 40, of: 1, median: null, place: null, missing: 4 }] }] });

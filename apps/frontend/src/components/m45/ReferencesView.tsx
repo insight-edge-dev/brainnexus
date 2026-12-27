@@ -68,7 +68,7 @@ function Library({ brand, d, changed }: { brand: string; d: ReferencesOut; chang
     <>
       <LogoSection brand={brand} d={d} changed={changed} />
       <InUse d={d} />
-      {d.may_add ? <Add brand={brand} added={changed} /> : <Notice>Adding a reference needs the editor or publisher role of this client&apos;s team.</Notice>}
+      {d.may_add ? <Add brand={brand} mayUpload={d.may_upload} added={changed} /> : <Notice>Adding a reference needs the editor or publisher role of this client&apos;s team.</Notice>}
       <section className="card card-pad stack" aria-labelledby="ref-list-h" data-testid="references-list">
         <h2 id="ref-list-h">Library</h2>
         <FilterRow count={`${rows.length} of ${d.items.length}`} onReset={kind || verdict ? () => (setKind(""), setVerdict("")) : undefined}>
@@ -90,6 +90,12 @@ function Library({ brand, d, changed }: { brand: string; d: ReferencesOut; chang
   );
 }
 
+/** "density: low, as in 2 approved reference(s)" of the record, in words. */
+function followed(note: string): string {
+  const m = /^(\w+): (.+), as in (\d+) approved reference/.exec(note);
+  return m ? `${PARTS[m[1]] ?? words(m[1])}: ${words(m[2])}, from ${m[3]} reference${m[3] === "1" ? "" : "s"}` : note;
+}
+
 function InUse({ d }: { d: ReferencesOut }) {
   return (
     <section className="card card-pad stack" aria-labelledby="ref-use-h" data-testid="references-in-use">
@@ -103,7 +109,7 @@ function InUse({ d }: { d: ReferencesOut }) {
                 <>
                   {(g.guide.notes ?? []).map((n) => (
                     <span key={n} className="pill info" style={{ marginRight: "0.4rem", marginBottom: "0.3rem" }}>
-                      {n}
+                      {followed(n)}
                     </span>
                   ))}
                   {g.guide.primary ? <Swatch colours={[g.guide.primary, g.guide.accent].filter((c): c is string => !!c)} /> : null}
@@ -129,7 +135,7 @@ function Swatch({ colours }: { colours: string[] }) {
   );
 }
 
-function Add({ brand, added }: { brand: string; added: () => void }) {
+function Add({ brand, mayUpload, added }: { brand: string; mayUpload: boolean; added: () => void }) {
   const id = useId();
   const empty = { kind: "carousel" as ReferenceIn["kind"], title: "", rights: "own" as ReferenceIn["rights"], note: "", expires: "", primary: "", accent: "" };
   const [f, setF] = useState(empty);
@@ -190,7 +196,7 @@ function Add({ brand, added }: { brand: string; added: () => void }) {
         </div>
         <div className="field">
           <label htmlFor={`${id}-file`}>File (PNG, JPEG, WebP or MP4)</label>
-          <input key={round} id={`${id}-file`} className="input" type="file" accept="image/png,image/jpeg,image/webp,video/mp4" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <input key={round} id={`${id}-file`} className="input" type="file" accept="image/png,image/jpeg,image/webp,video/mp4" disabled={!mayUpload} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </div>
         <div className="field">
           <label htmlFor={`${id}-rights`}>Right to use it</label>
@@ -229,6 +235,7 @@ function Add({ brand, added }: { brand: string; added: () => void }) {
         </button>
         {why ? <span className="small muted">{why}</span> : null}
       </div>
+      {mayUpload ? null : <p className="small muted" data-testid="reference-no-upload">Storing a file needs the editor or publisher role of this client&apos;s team; an administrator gives it under People &amp; Access. Colours can be added without a file.</p>}
       {error ? <Notice tone="bad">Not stored: {error}</Notice> : null}
       {done ? <Notice tone="ok">{done}</Notice> : null}
     </form>
