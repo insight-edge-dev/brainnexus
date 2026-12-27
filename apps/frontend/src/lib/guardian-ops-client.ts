@@ -1,7 +1,7 @@
 /** Mission 45: what is measured, what ends soon, what waits and what warns (/sandbox/v1/guardian). No keys, no content of a client. */
 import type {
   BackupHealth, BalanceIn, BalanceStatement, BalanceStatementList, EndingList, EndItem, EndReportIn, GuardianAlertDetail, GuardianAlertList, GuardianConnectionList, GuardianLink, GuardianLinkList, GuardianOverview, GuardianPass,
-  LinkCheckIn, PriorityIn, PriorityOut, ProviderErrorList, ProviderHealth, QueueView, Receiver, ReceiverChangeIn, ReceiverDelivery, ReceiverIn, ReceiverList, Renewal, RenewalChangeIn, RenewalDetail,
+  LinkCheckIn, PriorityIn, PriorityOut, ProviderErrorList, ProviderHealth, QueueView, Receiver, ReceiverChangeIn, ReceiverDelivery, ReceiverIn, ReceiverList, RefusedRequestList, Renewal, RenewalChangeIn, RenewalDetail,
   RenewalIn, RenewalList, RenewalProofIn, RenewalRetireIn,
 } from "../contracts/generated";
 import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
@@ -39,6 +39,7 @@ export const guardianApi = {
   links: () => sandboxGet<GuardianLinkList>("guardian/links"),
   checkLink: (b: LinkCheckIn) => send<GuardianLink>("links/check", b),
   connections: () => sandboxGet<GuardianConnectionList>("guardian/connections"),
+  refused: () => sandboxGet<RefusedRequestList>("guardian/refused-requests"),
   endings: () => sandboxGet<EndingList>("guardian/endings"),
   reportEnding: (id: string, b: EndReportIn) => send<EndItem>(`endings/${seg(id)}/report`, b),
   confirmEnding: (i: Pick<EndItem, "item_id" | "tenant_id">) => send<EndItem>(`endings/${seg(i.item_id)}/confirm`, { tenant_id: i.tenant_id }),

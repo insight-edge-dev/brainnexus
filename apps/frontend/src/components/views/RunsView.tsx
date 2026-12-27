@@ -138,6 +138,9 @@ function EvidenceRun({ r }: { r: B6FRunResult }) {
       stepsFallback={<p className="muted">Step outcomes, findings and holds are listed above.</p>}
     >
       <div className="stack">
+        {EVIDENCE_WORKFLOWS.find((w) => w.id === r.workflow)?.recorded && (
+          <p className="small" data-testid="evidence-basis">{r.from_records ? "Based on what the system had recorded." : "Based on observations somebody typed."}</p>
+        )}
         <div className="chip-row">
           {(["acceptance_evidence", "applied", "published"] as const).map((k) => (
             <span key={k} className="pill" data-testid="evidence-effect" data-flag={k} data-value={r[k] === undefined ? "UNKNOWN" : String(r[k])}>
@@ -196,6 +199,7 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
   const [result, setResult] = useState<B6FRunResult | null>(null);
   const meta = EVIDENCE_WORKFLOWS.find((w) => w.id === wf);
   const parsed = parseRunInput(wf, input);
+  const recorded = meta?.recorded === true && input.trim() === "";
   const errors: string[] = [];
   if (!brandId) errors.push("Choose a brand first");
   if (note) {
@@ -210,7 +214,7 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
     setError(null);
     setResult(null);
     try {
-      setResult(await runsApi.startEvidenceRun(wf, { ...parsed.value, brand_id: brandId, note: note.trim() || null }, newKey()));
+      setResult(await runsApi.startEvidenceRun(wf, { ...parsed.value, ...(recorded ? { from_records: true } : {}), brand_id: brandId, note: note.trim() || null }, newKey()));
       onDone();
     } catch (e) {
       setError(errText(e));
@@ -225,7 +229,9 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
         <div>
           <h2>Start a {wf} run</h2>
           <p>
-            {meta?.title}. Input is caller data (manual or synthetic), validated by the backend. Requires the publisher or brand_editor role; one Idempotency-Key per click.
+            {meta?.recorded
+              ? "Looks at what the system has recorded for this brand: alerts, incidents, stops, work on hold, connections, links, the pieces of this month and what people decided. What is not recorded counts as not known."
+              : `${meta?.title}. Input is caller data (manual or synthetic), validated by the backend. Requires the publisher or brand_editor role; one Idempotency-Key per click.`}
           </p>
         </div>
       </div>
@@ -234,7 +240,7 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
         <div className="form-grid">
           <div className="field span-2">
             <label htmlFor={`${id}-input`}>
-              Input (JSON object{meta?.required.length ? `; required: ${meta.required.join(", ")}` : "; optional"})
+              {meta?.recorded ? "For technicians: typed observations instead; then nothing recorded is used" : "Input"} (JSON object{meta?.required.length ? `; required: ${meta.required.join(", ")}` : "; optional"})
             </label>
             <textarea id={`${id}-input`} className="input" rows={4} value={input} disabled={dis} onChange={(e) => setInput(e.target.value)} data-testid="evidence-input" placeholder="{}" />
           </div>

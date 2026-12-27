@@ -24,10 +24,10 @@ function piece(n: number, views: number | null, over: Record<string, unknown> = 
 }
 const EMPTY = { state: "not_fetched", state_text: "The days are over. Nobody has fetched the figures yet.", context: [], fetched_at: null, age: null };
 const DIFFERENCE = {
-  key: "k", format: "short_video", trait: "time", trait_label: "Time of publication", metric: "views", group: "published in the evening", others: "published in the morning", median_group: 1200, median_others: 700, pieces_group: 8, pieces_others: 9, jobs: [],
+  key: "k", format: "short_video", trait: "time", trait_label: "Time of publication", metric: "views", group: "published in the evening", others: "published in the morning", median_group: 1200, median_others: 700, pieces_group: 8, pieces_others: 9, jobs: [], confidence: "weak", confidence_text: "It is one of 4 looks at these videos, so chance may have made it. More videos will show.",
   question: "Does it matter that a video is published in the evening, or did these videos differ in something else from the ones that are published in the morning?",
 };
-const VIEW = { account_id: "fx-acc-yt", days: 7, enough: 5, timezone: "Asia/Kolkata", timezone_set: true, synthetic: true, waiting: 1, fetched: null, pieces: [piece(1, 1200), piece(2, 700), piece(3, null, {}, null), piece(4, null, EMPTY)], differences: [DIFFERENCE] };
+const VIEW = { account_id: "fx-acc-yt", days: 7, enough: 5, timezone: "Asia/Kolkata", timezone_set: true, synthetic: true, waiting: 1, fetched: null, next_person: { actor_id: "fx-editor", name: "Fixture Editor", text: "plans a comparison, or leaves it." }, pieces: [piece(1, 1200), piece(2, 700), piece(3, null, {}, null), piece(4, null, EMPTY)], differences: [DIFFERENCE] };
 
 async function open(page: Page, view: unknown, ctx: unknown = CTX_EDITOR, handler?: (c: Call) => { body: unknown; status?: number } | undefined) {
   const log = await installM37(page, { ...m39Gets(ctx), [PATH]: view }, handler);
@@ -73,6 +73,8 @@ test("a difference is a question with its numbers, and nothing here changes anyt
   const d = page.getByTestId("piece-perf-difference");
   await expect(d).toContainText("Middle value 1,200 for 8 videos published in the evening; 700 for 9 videos published in the morning.");
   await expect(d).toContainText("Does it matter that");
+  await expect(d.getByTestId("piece-perf-confidence")).toContainText("Not sure. It is one of 4 looks");
+  await expect(page.getByTestId("piece-perf-next")).toHaveText("Next: Fixture Editor plans a comparison, or leaves it.");
   await expect(d.getByRole("button")).toHaveCount(0);
   await expect(page.getByTestId("piece-performance")).toContainText("A difference is seen, not explained");
   await expect(page.getByTestId("piece-performance").getByRole("link", { name: "Learning Center" })).toHaveAttribute("href", "/learning");

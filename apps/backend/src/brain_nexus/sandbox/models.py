@@ -501,6 +501,8 @@ class ChannelConfigUpdate(RequestModel):
     posts_per_week: int = Field(ge=0, le=21)
     slots: list[str] = Field(min_length=1, max_length=6)
     min_gap_minutes: int = Field(default=60, ge=0, le=1440)
+    quiet_from: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="on the clock of the channel; nothing is posted from here")
+    quiet_to: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="until here; may be on the next day")
 
 
 class ChannelConfigItem(ResponseModel):
@@ -511,6 +513,8 @@ class ChannelConfigItem(ResponseModel):
     posts_per_week: int
     slots: list[str]
     min_gap_minutes: int
+    quiet_from: str | None
+    quiet_to: str | None
     source: Literal["configured", "sandbox_default"]
     updated_by: str | None
 

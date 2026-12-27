@@ -1,5 +1,5 @@
 """``/sandbox/v1/search-figures`` and ``/sandbox/v1/client-studio/selections`` (Mission 45, T07 and UI 11): figures of Google about own
-sites and keywords, and selections exported from the Client Studio.
+sites and keywords, and what a client would like to have: chosen here, taken out as a file and read in again.
 
 Every POST needs an ``Idempotency-Key`` and a person of the client's own team. As shipped nothing here asks Google: a request is
 refused and names what is missing. A selection becomes a draft and switches nothing on.
@@ -18,7 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from brain_nexus.connectors.search_sources import MAX_FILE
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.search_figures import SearchFigures
-from brain_nexus.core.studio_receipts import MAX_CHARS, StudioReceipts
+from brain_nexus.core.selection_files import MONEY, SelectionChoice
+from brain_nexus.core.studio_receipts import StudioReceipts
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.passport_router import call, posted
 from brain_nexus.sandbox.service import SandboxError
@@ -158,58 +159,125 @@ class SearchAskIn(_In):
     language: str = Field(default="en", min_length=2, max_length=10)
 
 
-class SelectionWish(_Out):
-    property: str
-    platform: str
-    tier: str
-    volume: str
-    summary: str
-    deliverables: list[str]
+class SelectionPiece(_Out):
+    brand: str
+    channel: str
+    format: str
+    pieces_per_month: int
 
 
-class SelectionDraft(_Out):
-    wishes: list[SelectionWish]
-    properties: int
-    channels: int
-    monthly_inr: int
-    first_month_inr: int
-    pricing_version: str
-    live: Literal[False]
-    paid: Literal[False]
-    publish: Literal[False]
-    budget_inr: Literal[0]
+class SelectionCostLine(_Out):
+    kind: Literal["plan", "extra", "credits"]
+    ref: str | None
+    text: str
+    count: int
+    unit_paisa: int | None
+    amount_paisa: int | None = Field(description="null: not decided, never zero")
+
+
+class SelectionCosts(_Out):
+    """Calculated here from the stored prices, for one month or one year, before tax."""
+
+    currency: Literal["INR"]
+    before_tax: Literal[True]
+    period: Literal["month", "year"]
+    total_paisa: int | None = Field(description="null: cannot be calculated, see missing")
+    lines: list[SelectionCostLine]
+    missing: list[str]
+    example: bool = Field(description="true: at least one price is an example and not a price of the owner")
+    needed_microcredits: int | None
+    included_microcredits: int | None
+    plan_terms_version: int | None
+    credit_price_version: int | None
+
+
+class SelectionCostsNow(_Out):
+    total_paisa: int | None
+    missing: list[str]
 
 
 class ClientSelection(_Out):
-    receipt_id: str
-    reference: str
-    receipt_sha256: str
-    draft: SelectionDraft
-    issued_at: str
+    selection_id: str
+    title: str
+    checksum: str
+    made_at: str
     state: Literal["draft", "accepted", "rejected"]
     imported_by: str
     imported_at: str
     reviewed_by: str | None
     reviewed_at: str | None
     review_note: str | None
+    wishes: list[SelectionPiece]
+    brands: int | None
+    costs: SelectionCosts | None = Field(description="as calculated when the file was read in; null: a draft of an earlier version")
+    difference: list[str] = Field(description="what was different from the file, in plain words")
+    costs_now: SelectionCostsNow | None = Field(description="with the prices of this moment, while it is a draft")
+    accept_blocked: str | None
     review_blocked: str | None
+
+
+class SelectionPlanExtra(_Out):
+    extra: str
+    name: str
+    price_paisa: int | None
+
+
+class SelectionPlan(_Out):
+    plan: str
+    name: str
+    priced: bool = Field(description="false: no terms that a second person approved")
+    example: bool
+    price_month_paisa: int | None
+    price_year_paisa: int | None
+    most_brands: int | None
+    most_channels: int | None
+    formats: list[str]
+    extras: list[SelectionPlanExtra]
+
+
+class SelectionOwnBrand(_Out):
+    brand: str
+    name: str
+
+
+class SelectionFormat(_Out):
+    format: str
+    label: str
+    channel: str
+    channel_label: str
+    microcredits: int | None = Field(description="what one piece uses; null: no approved price of a credit")
+
+
+class SelectionOffer(_Out):
+    plans: list[SelectionPlan]
+    brands: list[SelectionOwnBrand]
+    formats: list[SelectionFormat]
+    most_pieces: int
+    most_extras: int
 
 
 class ClientSelectionView(_Out):
     items: list[ClientSelection]
-    ready: bool
-    can_import: bool
+    can_change: bool
     why_not: str | None
+    offer: SelectionOffer
+
+
+class ClientSelectionFile(_Out):
+    filename: str
+    text: str
+    costs: SelectionCosts
 
 
 class ClientSelectionIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")  # the text is kept exactly as it was read
-    text: str = Field(min_length=2, max_length=MAX_CHARS)
+    model_config = ConfigDict(extra="forbid")  # the text is read exactly as it was sent
+    text: str = Field(max_length=1_000_000, description="the whole file; a file of more than 100 kilobytes is refused")
 
 
 class ClientSelectionDecisionIn(_In):
     accept: bool
     note: str = Field(min_length=5, max_length=1000)
+    seen_total_paisa: int | None = Field(default=None, ge=0, le=MONEY, description="the costs of today on the page; needed to accept")
 
 
 def build_search_router(svc: Any, ways: Any = None) -> APIRouter:
@@ -266,14 +334,20 @@ def build_search_router(svc: Any, ways: Any = None) -> APIRouter:
 
     @r.post(W, response_model=ClientSelectionView)
     def client_selection_add(body: ClientSelectionIn, request: Request, authorization: str | None = Header(default=None)):
-        """Read a selection of the Client Studio as a draft. It creates no brand, account, budget or permission."""
+        """Read a selection file as a draft. Its costs are calculated again; it buys and switches on nothing."""
         p = who(authorization)
         return posted(svc, p, request, body, ClientSelectionView, lambda: studio.add(p, body.text))
 
-    @r.post(W + "/{receipt_id}/decision", response_model=ClientSelectionView)
-    def client_selection_decide(receipt_id: str, body: ClientSelectionDecisionIn, request: Request, authorization: str | None = Header(default=None)):
+    @r.post(W + "/file", response_model=ClientSelectionFile)
+    def client_selection_file(body: SelectionChoice, request: Request, authorization: str | None = Header(default=None)):
+        """Calculate a choice and give it as a file. Nothing is stored or bought."""
         p = who(authorization)
-        return posted(svc, p, request, body, ClientSelectionView, lambda: studio.decide(p, receipt_id, body.accept, body.note))
+        return posted(svc, p, request, body, ClientSelectionFile, lambda: studio.export(p, body))
+
+    @r.post(W + "/{selection_id}/decision", response_model=ClientSelectionView)
+    def client_selection_decide(selection_id: str, body: ClientSelectionDecisionIn, request: Request, authorization: str | None = Header(default=None)):
+        p = who(authorization)
+        return posted(svc, p, request, body, ClientSelectionView, lambda: studio.decide(p, selection_id, body.accept, body.note, body.seen_total_paisa))
 
     return r
 

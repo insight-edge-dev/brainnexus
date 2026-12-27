@@ -101,12 +101,17 @@ class DecisionCards:
         current = piece is None or piece["approval_id"] == str(aid)
         doing = {"label": piece["status_label"], "detail": piece["status_reason"]} if piece else None
         with self.db.scoped(tid, p.scope.brand_id) as conn:
+            added = conn.execute(text(
+                "SELECT actor, reason, detail FROM piece_control_events WHERE tenant_id=:t AND content_id=:c AND event='evidence_added'"
+                " ORDER BY event_id DESC LIMIT 20"), {"t": tid, "c": cid}).mappings().all() if piece and current else []
             earlier = self._earlier(conn, tid, p, row, [v["approval_id"] for v in piece["versions"] if v["approval_id"]] if piece
                                     else [], called)
         if piece is not None and not current:
             n = next((v["version"] for v in piece["versions"] if v["approval_id"] == str(aid)), None)
             piece = self.center.get(p, cid, tenant_id=tid if is_platform_admin(p) else None, version=n) if n else None
         points = self._piece_points(piece, unfinished) if piece else self._other_points(item, channel)
+        if added:
+            points.append(self._added(added, called, f"/content/{cid}"))
         points += self._rules(row, st, now)
         expired = row["expires_at"] is not None and row["expires_at"] <= now
         open_ = row["decision"] == "PENDING" and not expired and current
@@ -134,7 +139,8 @@ class DecisionCards:
             "owner": {"assignment": given, "people": [{"actor_id": x["actor_id"], "name": x["name"]} for x in able]},
             "deadline": {"assigned": given["due_at"] if given else None, "planned_for": planned,
                          "expires_at": format_utc(row["expires_at"]) if row["expires_at"] else None},
-            "signatures": {"needed": st.requirement.min_signers, "have": len(st.signers), "missing": st.missing},
+            "signatures": {"needed": st.requirement.min_signers, "have": len(st.signers), "missing": [
+                m.replace("a financial_reviewer sign-off", "the signature of a financial reviewer") for m in st.missing]},
             "earlier": earlier, "now": doing,
             "nothing_happened": "Looking at this page decides nothing and sends nothing."}
 
@@ -228,6 +234,13 @@ class DecisionCards:
             out.append(_point("made", "Production", "bad", it["selected_status_reason"], link))
         return out
 
+    @classmethod
+    def _added(cls, rows: list[Any], called: dict[str, str], link: str) -> dict[str, Any]:
+        """What a person laid beside the piece. The system has not checked it: the reviewer reads it."""
+        said = [f"{x['detail'].get('source')}{': ' + x['reason'] if x['reason'] else ''} (from {cls._name(called, x['actor'])})" for x in rows]
+        more = f" and {len(said) - 3} more" if len(said) > 3 else ""
+        return _point("added", "Evidence a person added", "warn", f"Not checked by the system, read it: {'; '.join(said[:3])}{more}.", link)
+
     @staticmethod
     def _other_points(item: dict[str, Any], channel: str | None) -> list[dict[str, Any]]:
         if channel:
@@ -250,7 +263,8 @@ class DecisionCards:
         if st.requirement.regulated_content:
             out.append(_point("regulated", "Regulated topic", "warn", "Financial content: a person with the financial review role"
                               " signs as well." if st.requirement.financial_required else "Financial content: read the figures,"
-                              " the notice and every promise yourself."))
+                              " the notice and every promise yourself. For a publication a person with the financial review role"
+                              " signs as well."))
         return out
 
     @staticmethod
@@ -275,13 +289,15 @@ class DecisionCards:
             out.append({"key": key, "label": label, "effect": effect, "undo": undo, "allowed": why is None, "reason": why})
 
         add("approve", "Approve in the rehearsal", "This exact version counts as approved for planning. It is not an approval for"
-            " publication: nothing can go out with it." + needs, "A change of the content or a takeover makes it invalid.", refusal or elsewhere)
+            " publication: nothing can go out with it." + needs, "A change of the content or a takeover makes it invalid.", refusal or elsewhere or (
+                "It was signed for publication and waits for a financial reviewer." if st.for_publication else None))
         if it is not None:
             ms = it["media_status"]
             barred = refusal or ("Sign in with an account of your own for this." if not getattr(p, "user_id", None) else None) or (
                 (ms["reason"] if ms["code"] else None) if ms else "No finished file is recorded.")
+            fin = " It counts when a financial reviewer has signed too." if AD.needs_financial(st) and AD.FINANCIAL_ROLE not in p.roles else ""
             add("approve_for_publication", "Approve for publication", "A person may then plan a post with exactly these words and"
-                " files. Nothing is posted by the approval: live publishing is off and needs its own release." + needs,
+                " files. Nothing is posted by the approval: live publishing is off and needs its own release." + needs + fin,
                 "A change makes it invalid; a post that is out cannot be taken back by it.", barred)
             add("request_revision", "Ask for a new version", "This version is refused with your words, and the team makes a new"
                 " one. A new version costs again what this one cost.", "Not reversible; the refused version stays readable.", refusal)
