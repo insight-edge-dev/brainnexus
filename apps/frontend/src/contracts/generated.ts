@@ -996,6 +996,8 @@ export interface B6FStepSummary {
   "capability_id": string;
   /** what the server read from the records and found good (W31 and W32 from_records) */
   "checks"?: string[];
+  /** W33 from_records: every engine that was compared, and why it is not put forward */
+  "compared"?: string[];
   "findings"?: string[];
   "holds"?: string[];
   "status": string;
@@ -1617,6 +1619,141 @@ export interface BriefRequest {
 export interface BriefReviewRequest {
   "decision": "reviewed" | "rejected";
   "note"?: string;
+}
+
+export interface Broadcast {
+  /** this person may say that it is prepared, or give it back */
+  "can_decide": boolean;
+  "changed_at": string;
+  "changed_by": string;
+  "checks": BroadcastCheck[];
+  /** it was called prepared and nothing is missing now */
+  "holds": boolean;
+  "language": string;
+  "last_step": "content" | "check" | "prepared" | "back" | "withdrawn";
+  "minutes": number;
+  "moderator": string;
+  "note": string | null;
+  "notice": string | null;
+  "place": string;
+  "plan_id": string;
+  "problems": string[];
+  /** never published */
+  "purpose": string;
+  "replacement": BroadcastSpare | null;
+  "revision": number;
+  "rules": string;
+  "segments": BroadcastPartOut[];
+  "sha256": string;
+  "starts_at": string;
+  "state": "draft" | "prepared" | "withdrawn";
+  "title": string;
+  /** why this person cannot say now that it is prepared */
+  "why_not_prepared": string | null;
+}
+
+export interface BroadcastChangeIn {
+  "brand_id": string;
+  "language"?: "en" | "hi";
+  "moderator": string;
+  /** said at the beginning */
+  "notice"?: string | null;
+  "place": string;
+  "purpose": string;
+  /** an approved video that is shown when the broadcast fails */
+  "replacement"?: string | null;
+  "revision": number;
+  /** what the moderator answers, removes and passes on */
+  "rules": string;
+  "segments": BroadcastPart[];
+  "starts_at": UtcTimestamp;
+  "title": string;
+}
+
+export interface BroadcastCheck {
+  "at": string | null;
+  "by": string | null;
+  "done": boolean;
+  "key": string;
+  "label": string;
+  "note": string | null;
+}
+
+export interface BroadcastCheckIn {
+  "brand_id": string;
+  "done": boolean;
+  "key": string;
+  /** what was looked at and what was seen; needed when it is done */
+  "note"?: string | null;
+  "revision": number;
+}
+
+export interface BroadcastDecisionIn {
+  "brand_id": string;
+  "note": string;
+  /** false: it is given back with a reason */
+  "prepared": boolean;
+  "revision": number;
+  /** the content that was read */
+  "sha256": string;
+}
+
+export interface BroadcastIn {
+  "brand_id": string;
+  "language"?: "en" | "hi";
+  "moderator": string;
+  /** said at the beginning */
+  "notice"?: string | null;
+  "place": string;
+  "purpose": string;
+  /** an approved video that is shown when the broadcast fails */
+  "replacement"?: string | null;
+  /** what the moderator answers, removes and passes on */
+  "rules": string;
+  "segments": BroadcastPart[];
+  "starts_at": UtcTimestamp;
+  "title": string;
+}
+
+export interface BroadcastPart {
+  /** what the speaker reads or keeps to */
+  "card": string;
+  "minutes": number;
+  /** where the figures of this part come from */
+  "source"?: string | null;
+  "speaker": string;
+  "title": string;
+}
+
+export interface BroadcastPartOut {
+  "card": string;
+  "from_minute": number;
+  "minutes": number;
+  "source": string | null;
+  "speaker": string;
+  "title": string;
+}
+
+export interface BroadcastRecording {
+  "blocked": string | null;
+  "content_id": string;
+  "seconds": number | null;
+  "title": string;
+}
+
+export interface BroadcastSpare {
+  "content_id": string;
+  "title": string;
+}
+
+export interface BroadcastsView {
+  "brand_id": string;
+  "can_change": boolean;
+  "can_check": boolean;
+  "plans": Broadcast[];
+  /** approved videos of the brand, newest first */
+  "recordings": BroadcastRecording[];
+  "why_not": string | null;
 }
 
 export interface BudgetAllow {
@@ -5891,6 +6028,8 @@ export interface EngineChange {
   /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
   "setting": "narration" | "speech_model" | "pictures" | "broll";
+  /** only for the change that is in force */
+  "since"?: SinceChange | null;
   "taken_back"?: TakenBack | null;
   "to_value": string;
   "why": string;
@@ -5900,6 +6039,12 @@ export interface EngineCheck {
   "check": "engine" | "right" | "account" | "price" | "money" | "words";
   "detail": string;
   "ok": boolean;
+}
+
+export interface EngineComparison {
+  "comparison_id": string;
+  "state": "ready" | "not_open" | "fewer_approved" | "not_cheaper" | "not_measured" | "not_enough_runs" | "nothing_to_compare" | "tried_and_worse" | "worse_since_the_change";
+  "text": string;
 }
 
 export interface EngineLine {
@@ -5939,8 +6084,11 @@ export interface EngineOption {
   /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
   "setting": "narration" | "speech_model" | "pictures" | "broll";
-  "state": "ready" | "not_open" | "fewer_approved";
+  "state": "ready" | "not_open" | "fewer_approved" | "tried_and_worse";
   "to_value": string;
+  "usual_after_ms": number | null;
+  /** the usual time from the order to the file */
+  "usual_before_ms": number | null;
 }
 
 export interface EngineReport {
@@ -6101,6 +6249,27 @@ export interface EvalReportSummary {
   "requested_by": string;
   "status": string;
   "synthetic": boolean;
+}
+
+export interface EventKeepingIn {
+  /** null: without end */
+  "days": number | null;
+  "person_name": string;
+  "reason": string;
+  "version": number;
+}
+
+export interface EventKeepingView {
+  /** the duration that counts now; null: without end */
+  "days": number | null;
+  "events": number;
+  "history": KeepingRecord[];
+  "last_at": string | null;
+  "last_text": string | null;
+  /** recorded, but it does not count yet */
+  "next": KeepingNext | null;
+  "oldest_at": string | null;
+  "version": number;
 }
 
 export interface EventRefusal {
@@ -8173,6 +8342,20 @@ export interface K01Envelope {
   "task_id": string;
   "tenant_id": string;
   "trace_id": string;
+}
+
+export interface KeepingNext {
+  "days": number | null;
+  "from_at": string;
+}
+
+export interface KeepingRecord {
+  "days": number | null;
+  "effective_from": string;
+  "person_name": string;
+  "reason": string;
+  "recorded_at": string;
+  "recorded_by": string;
 }
 
 export interface KeptPart {
@@ -10586,6 +10769,7 @@ export interface MonitoringRunCreate {
   "actions"?: CockpitActionIn[];
   "brand_id"?: string | null;
   "candidates"?: OptimizationCandidate[];
+  "compared"?: EngineComparison[];
   "decision_actions"?: string[];
   /** Mission 45: the server reads everything below from the stored records of the brand; send none of it then */
   "from_records"?: boolean;
@@ -18284,6 +18468,14 @@ export interface SignupState {
   "reason": string | null;
   "request_id": string;
   "state": "waiting" | "approved" | "refused";
+}
+
+export interface SinceChange {
+  "approved_before_pct": number | null;
+  "approved_pct": number | null;
+  "reviewed": number;
+  "reviewed_before": number;
+  "state": "not_enough_runs" | "as_good" | "fewer_approved";
 }
 
 export interface SlideLayout {

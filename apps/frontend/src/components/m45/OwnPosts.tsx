@@ -13,6 +13,7 @@ import { ActionStatus, ConnectedOnly, RoleNote, ScopeBar, useAction, useWorkspac
 import { SectionGate } from "../m41/common";
 import { NoBrandInScope } from "../m41ld/common";
 import { EmptyState, PageHeader } from "../ui/primitives";
+import { Broadcasts } from "./Broadcasts";
 import { Version, type Act } from "./NativePanel";
 
 const DAY = 86_400_000;
@@ -26,7 +27,7 @@ const PLATFORM: Record<string, string> = { youtube: "YouTube", whatsapp: "WhatsA
 export function OwnPostsView({ mode }: { mode: ApiMode }) {
   return (
     <>
-      <PageHeader eyebrow="Content" title="Weekly overview and questions" subtitle="Posts that join several pieces or ask your audience. Each has its own check and its own approval. Nothing is posted from here." />
+      <PageHeader eyebrow="Content" title="Weekly overview and questions" subtitle="Posts that join several pieces or ask your audience, and the preparation of a live broadcast. Nothing is posted or started from here." />
       {mode === "connected-sandbox" ? <Posts mode={mode} /> : <ConnectedOnly what="This page" />}
     </>
   );
@@ -95,6 +96,7 @@ function Posts({ mode }: { mode: ApiMode }) {
           )}
         </SectionGate>
       )}
+      {settled && brandId ? <Broadcasts mode={mode} brandId={brandId} tenant={tenantParam} /> : null}
     </div>
   );
 }

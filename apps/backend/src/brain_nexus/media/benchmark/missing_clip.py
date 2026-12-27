@@ -12,7 +12,7 @@ the engine needs to compose the film again.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -286,8 +286,17 @@ def order(db: Any, settings: Any, principal: Any, o: Offer, *, most: int, gatewa
 
 def media_of(o: Offer, clip: str) -> dict[str, Any]:
     """The film's own files and the new clip, as ``POST /creative/lab/productions`` takes them."""
+    return as_media((*o.inputs, ("presenter", o.unit_id, clip)))
+
+
+def stored_media(made: Mapping[str, Any]) -> dict[str, Any]:
+    """The files a finished film was made from, in the same form."""
+    return as_media((i["role"], i.get("unit_id"), i["asset_sha256"]) for i in made.get("provider_inputs") or [])
+
+
+def as_media(files: Iterable[tuple[str, str | None, str]]) -> dict[str, Any]:
     out: dict[str, Any] = {}
-    for role, unit, sha in (*o.inputs, ("presenter", o.unit_id, clip)):
+    for role, unit, sha in files:
         if unit is None:
             out["artwork_sha256"] = sha
         else:
@@ -296,4 +305,4 @@ def media_of(o: Offer, clip: str) -> dict[str, Any]:
 
 
 __all__ = ["ClipRefused", "MOST_EVER", "MOST_USUAL", "Offer", "film_of", "lines", "media_of", "offer", "order", "prices_in_force",
-           "share_of", "why_not"]
+           "share_of", "stored_media", "why_not"]

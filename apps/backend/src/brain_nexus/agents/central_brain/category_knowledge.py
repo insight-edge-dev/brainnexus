@@ -29,7 +29,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import brand_voice, role_context
+from brain_nexus.agents.central_brain import brand_voice, breaking_subject, role_context
 from brain_nexus.agents.central_brain.contracts import ContextItem, ContextStatus, Trust
 from brain_nexus.core.clients import ClientError, row
 from brain_nexus.core.taxonomy import LABEL, brand_principal, uuid_or_422
@@ -53,7 +53,7 @@ def with_category_knowledge(ctx: Any) -> Any:
     """``ctx`` with the claim-support category items appended to ``topic_knowledge`` (existing items first; equal
     normalized text is not added twice; relevance floor as in B7-F). Unchanged without category knowledge."""
     ck = _ck(ctx)
-    if not ck:
+    if not ck or breaking_subject.nothing_known(ctx):
         return ctx
     pts = []
     for it in ck.get("items", []):
@@ -125,10 +125,11 @@ def candidates(ctx: Any) -> dict[str, dict[str, Any]]:
         iid = str(k.get("item_id") or "")
         if not iid or iid in out or iid.startswith(("mem:", "kn:")):
             continue
-        out[iid] = {"level": "brand", "item_id": iid, "title": k.get("title"), "node_id": None, "node_path": None,
-                    "source_label": k.get("source_ref"), "source_kind": "memory_items",
+        news = iid.startswith("signal:")  # the approved statement of an observation (``breaking_subject``)
+        out[iid] = {"level": "brand", "item_id": iid.split(":")[1] if news else iid, "title": k.get("title"), "node_id": None, "node_path": None,
+                    "source_label": k.get("source_ref"), "source_kind": "research_signal" if news else "memory_items",
                     "permission_basis": "brand_owned", "freshness": None,
-                    "synthetic": True,  # not carried on the context item: labelled synthetic (never claimed real)
+                    "synthetic": not news,  # not carried on the context item: labelled synthetic; practice news never comes here
                     "claim_support": True, "score": None, "distance": None, "query_sha256": None}
     return out
 
