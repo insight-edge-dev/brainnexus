@@ -18,10 +18,11 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from brain_nexus.core import content_index, work_alerts, work_control
+from brain_nexus.core import content_index, work_alerts, work_basis, work_control
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, claim, is_client_person, is_platform_admin, operator_tenant
 from brain_nexus.core.contracts import format_utc
+from brain_nexus.core.guardian.destinations import Destinations
 from brain_nexus.core.work_people import names, open_for
 
 LEVELS = ("agency", "client", "brand", "property", "platform", "automation", "piece")
@@ -179,6 +180,7 @@ class WorkMap:
         order = ("brand", "property", "platform", "automation")
         deepest = max((i for i, k in enumerate(order) if given[k]), default=-1)
         below = order[deepest + 1] if deepest + 1 < len(order) else "piece"
+        links = self._approved_links(tid, given["brand"]) if deepest <= 0 and not is_client(p) else None
         with self.db.scoped(tid, given["brand"]) as conn:
             if is_platform_admin(p):
                 claim(conn, tid, given["brand"], platform=True)
@@ -196,13 +198,21 @@ class WorkMap:
                 " AND status NOT IN ('disabled', 'archived') GROUP BY platform"), {"t": tid, "b": given["brand"]})}
             plan = self._plan(conn, tid, given["brand"]) if deepest <= 0 else None
             money = self._money(conn, tid, given["brand"]) if deepest <= 0 and self._sees_costs(p) else None
+            basis = None if links is None else work_basis.of(conn, tid, given["brand"], links, admin=is_platform_admin(p))
         if is_platform_admin(p):
             ClientStore(self.db, self.settings)._audit_platform_read(p, "platform.map.viewed", {"client": tid, "level": below})
         elif is_client(p) and stop is not None:
             stop = {**stop, "message": "Work is paused at the moment."}
         orbit = self._orbit({k: c for k, (_, c) in platforms.items()}, accounts, total) if deepest <= 1 else []
         return {**self._out(path, kids, total, below, stop, complete, orbit, troubles, admin=is_platform_admin(p)), "plan": plan,
-                "money": money}
+                "money": money, "basis": basis}
+
+    def _approved_links(self, tid: str, brand: str | None) -> list[tuple[str, str]]:
+        with self.db.scoped(tid, brand) as conn:
+            brands = [brand] if brand else [r[0] for r in conn.execute(text(
+                "SELECT brand_id FROM brands WHERE tenant_id=:t AND status='active' ORDER BY brand_id"), {"t": tid})]
+        links = Destinations(self.db)
+        return [(b, u) for b in brands if b != NONE for u in links.approved(tid, b)]
 
     @staticmethod
     def _ended(conn: Connection, tid: str) -> dict[str, Any] | None:
@@ -425,7 +435,7 @@ class WorkMap:
                 "stop": {"message": stop["message"], "level": stop["level"]} if stop else None,
                 "counts": {k: total[k] for k in KEYS}, "last_news": format_utc(total["last"]) if total["last"] else None,
                 "read_at": format_utc(datetime.now(timezone.utc)), "complete": complete, "below": below, "children": kids,
-                "platforms": orbit, "plan": None, "money": None, "piece": None}
+                "platforms": orbit, "plan": None, "money": None, "basis": None, "piece": None}
 
 
 __all__ = ["KEYS", "NONE", "STATES", "WorkMap", "advise", "state_of"]

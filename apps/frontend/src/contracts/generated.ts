@@ -872,6 +872,7 @@ export interface B6FRunResult {
   "execution_id": string;
   "failure_code"?: string | null;
   "failure_message"?: string | null;
+  "from_records"?: boolean;
   "gates_pending"?: string[];
   "holds"?: string[];
   "payload"?: string | null;
@@ -1885,6 +1886,8 @@ export interface ChannelConfigItem {
   "min_gap_minutes": number;
   "platform": string;
   "posts_per_week": number;
+  "quiet_from": string | null;
+  "quiet_to": string | null;
   "slots": string[];
   "source": "configured" | "sandbox_default";
   "timezone": string;
@@ -1899,6 +1902,10 @@ export interface ChannelConfigList {
 export interface ChannelConfigUpdate {
   "min_gap_minutes"?: number;
   "posts_per_week": number;
+  /** on the clock of the channel; nothing is posted from here */
+  "quiet_from"?: string | null;
+  /** until here; may be on the next day */
+  "quiet_to"?: string | null;
   "slots": string[];
   "timezone": string;
 }
@@ -1926,6 +1933,26 @@ export interface ChannelNow {
   "made": number;
   "platform": "youtube" | "instagram" | "x" | "whatsapp" | "telegram" | "google";
   "stuck": number;
+}
+
+export interface ChannelProfileOut {
+  "account_id": string;
+  "actions": ProfileActions;
+  "brand_id": string;
+  /** the account that is really connected; null: none */
+  "connected_as": ProfileConnected | null;
+  "current": ProfileVersion | null;
+  "earlier": ProfileVersion[];
+  "handle": string;
+  /** null: nothing to compare */
+  "identity_fits": boolean | null;
+  "name": string;
+  "pages": ProfilePage[];
+  "people": ProfilePick[];
+  "platform": string;
+  "proposed": ProfileVersion | null;
+  /** of the newest text, whatever was decided about it; 0: there is none */
+  "version": number;
 }
 
 export interface Characteristic {
@@ -2621,6 +2648,7 @@ export interface CommandOverviewOut {
   "channels": ChannelNow[];
   "clients": number;
   "days": number;
+  "deciding": Deciding;
   "decisions": WaitingDecision[];
   "decisions_total": number;
   "from": string;
@@ -3077,6 +3105,7 @@ export interface ContentItemDetail {
   "language"?: string | null;
   "links": ContentLinks;
   "live_publishing": "OFF";
+  "may_decide"?: boolean;
   "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
   "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
@@ -3153,6 +3182,7 @@ export interface ContentItemSummary {
   "format_label": string | null;
   "holds": number;
   "language"?: string | null;
+  "may_decide"?: boolean;
   "media_kind"?: "video" | "image" | "audio" | null;
   "media_status"?: MediaStatus | null;
   "origin": "automation" | "retry" | "manual" | "regeneration" | "manual_edit";
@@ -3714,25 +3744,29 @@ export interface ConversionAck {
   "counted": boolean;
   "duplicate": boolean;
   "event_id": string;
-  "kind": "click" | "conversion" | "reversal";
+  "kind": "click" | "qualified" | "conversion" | "reversal";
+  "origin": "known" | "unknown";
   "practice": boolean;
 }
 
 export interface ConversionEventBody {
   "brand_id"?: string | null;
+  /** a qualified visit names the definition in force */
+  "definition"?: string | null;
   "evidence_ref": string;
-  "journey": string;
-  "kind": "click" | "conversion" | "reversal";
+  /** empty: a result of which nobody knows the piece */
+  "journey"?: string | null;
+  "kind": "click" | "qualified" | "conversion" | "reversal";
   "occurred_at": UtcTimestamp;
   "reverses"?: string | null;
-  "visit": string;
+  "visit"?: string | null;
 }
 
 export interface ConversionEventRow {
   "event_id": string;
   "evidence_ref": string | null;
   "journey": string;
-  "kind": "click" | "conversion" | "reversal";
+  "kind": "click" | "qualified" | "conversion" | "reversal";
   "occurred_at": string;
   "practice": boolean;
   "recorded_via": "callback" | "person";
@@ -3757,12 +3791,14 @@ export interface ConversionJourney {
   "piece": string;
   "platform": string;
   "practice": boolean;
+  "qualified": QualifiedVisits[];
   "source": string | null;
   "stopped": string | null;
 }
 
 export interface ConversionReport {
   "brand_id": string;
+  "definitions": VisitDefinition[];
   "end": string;
   "events": ConversionEventRow[];
   "forecast": null;
@@ -3771,6 +3807,7 @@ export interface ConversionReport {
   "sources": ConversionSource[];
   "start": string;
   "totals": ConversionFigures[];
+  "unknown": UnknownResults;
 }
 
 export interface ConversionSource {
@@ -4686,6 +4723,15 @@ export interface DataUseIn {
   "use_id": string;
 }
 
+export interface Deciding {
+  /** the caller's account may decide; never about a piece they made themselves */
+  "may_decide": boolean;
+  /** people of the client's team with one of these roles; null: not told here */
+  "people": number | null;
+  /** the roles that may decide */
+  "roles": string[];
+}
+
 export interface DecisionAdvice {
   "because": string[];
   "headline": string;
@@ -5428,6 +5474,15 @@ export interface EvidenceEntryOut {
   "value": number | null;
 }
 
+export interface EvidenceIn {
+  "fence": number;
+  /** what it shows */
+  "note"?: string | null;
+  /** what it is and who says it */
+  "source": string;
+  "url"?: string | null;
+}
+
 export interface EvidenceMethodOut {
   "description": string;
   "method": string;
@@ -5892,6 +5947,9 @@ export interface FigureDefinition {
 }
 
 export interface FigureDifference {
+  /** weak: found among many looks, so chance may have made it; never a cause */
+  "confidence": "firm" | "weak";
+  "confidence_text": string;
   "format": string;
   "group": string;
   "jobs": string[];
@@ -5905,6 +5963,21 @@ export interface FigureDifference {
   "question": string;
   "trait": "time" | "day" | "length" | "language";
   "trait_label": string;
+}
+
+export interface FinancialReviewIn {
+  "expected_content_version": number;
+  "reason": string;
+}
+
+export interface FinancialReviewOut {
+  "approval_id": string;
+  "content_version": number;
+  "decision": "PENDING";
+  "previous_decision": "GO";
+  /** signatures for a publication still count; those of a rehearsal ended */
+  "signatures_kept": boolean;
+  "synthetic": true;
 }
 
 export interface FireList {
@@ -6405,6 +6478,7 @@ export interface GuardianLink {
   "last_check": LinkCheck | null;
   "may_be_published": boolean;
   "reason": string | null;
+  "search": LinkSearch | null;
   "state": "healthy" | "unhealthy" | "not_checked";
   "tenant_id": string;
   "url": string;
@@ -8370,6 +8444,13 @@ export interface LinkCheckIn {
   "url": string;
 }
 
+export interface LinkSearch {
+  "points": string[];
+  "read_at": string;
+  "robots_read": boolean;
+  "state": "ok" | "warning" | "unknown";
+}
+
 export interface LocalizeBody {
   "brand_id"?: string | null;
   "glossary"?: GlossaryTerm[];
@@ -8517,6 +8598,17 @@ export interface MapAlerts {
   "items": MapAlert[];
   "serious": number;
   "total": number;
+}
+
+export interface MapBasis {
+  /** how old the oldest or newest record behind it is; null: there is none */
+  "at": string | null;
+  "key": "search" | "relations" | "links" | "channels" | "rules";
+  "label": string;
+  "link": string | null;
+  /** unknown: not recorded, not checked lately or only a stand-in */
+  "state": "good" | "attention" | "unknown";
+  "text": string;
 }
 
 export interface MapCounts {
@@ -9204,6 +9296,8 @@ export interface MonitoringRunCreate {
   "brand_id"?: string | null;
   "candidates"?: OptimizationCandidate[];
   "decision_actions"?: string[];
+  /** Mission 45: the server reads everything below from the stored records of the brand; send none of it then */
+  "from_records"?: boolean;
   "metrics"?: CockpitMetric[];
   "note"?: string | null;
   "records"?: OpsRecord[];
@@ -9349,6 +9443,13 @@ export interface NewAssetRequest {
 export interface NewPageRequest {
   "cluster_key": string;
   "title": string;
+}
+
+export interface NextPerson {
+  /** null: nobody is named for the channel, or the person is no longer active */
+  "actor_id": string | null;
+  "name": string | null;
+  "text": string;
 }
 
 export interface NextPlan {
@@ -10091,6 +10192,7 @@ export interface PersonConsent {
 
 export interface PieceActions {
   "edit": Allowed;
+  "evidence": Allowed;
   "hand_back": Allowed;
   "reassign": Allowed;
   "take": Allowed;
@@ -10124,6 +10226,8 @@ export interface PieceControlOut {
   "reason": string | null;
   "since": string | null;
   "tenant_id": string;
+  /** orders without a known outcome; until they are settled the piece can only be stopped */
+  "unclear": UnclearOrders | null;
   "version": number;
   "words": PieceWords | null;
 }
@@ -10133,7 +10237,7 @@ export interface PieceEvent {
   "actor_name": string;
   "at": string;
   "detail": Record<string, unknown>;
-  "event": "taken" | "edited" | "reassigned" | "handed_back";
+  "event": "taken" | "edited" | "reassigned" | "evidence_added" | "handed_back";
   "fence": number;
   "reason": string | null;
   "to_actor": string | null;
@@ -10174,6 +10278,8 @@ export interface PiecePerformanceView {
   "differences": FigureDifference[];
   "enough": number;
   "fetched"?: number | null;
+  /** who has the next step; null: not shown to a client account */
+  "next_person": NextPerson | null;
   "pieces": PiecePerformanceItem[];
   "synthetic": boolean;
   "timezone": string;
@@ -11766,8 +11872,60 @@ export interface ProductionStatusCount {
   "status": string;
 }
 
+export interface ProfileActions {
+  "decide": ProfileAllowed;
+  "write": ProfileAllowed;
+}
+
+export interface ProfileAllowed {
+  "allowed": boolean;
+  "reason": string | null;
+}
+
 export interface ProfileBrand {
   "brand_id": string;
+  "name": string;
+}
+
+export interface ProfileConnected {
+  "identity": string;
+  "title": string | null;
+}
+
+export interface ProfileDecisionIn {
+  "approve": boolean;
+  "note"?: string | null;
+  "version": number;
+}
+
+export interface ProfileIn {
+  "description": string;
+  /** the newest version the person saw; 0: there is none */
+  "expected_version": number;
+  /** pages the brand has approved */
+  "links"?: string[];
+  "looks_after": string;
+  /** the name or number of the account at the platform */
+  "platform_identity"?: string | null;
+  "recovery_owner": string;
+  "recovery_second": string;
+}
+
+export interface ProfilePage {
+  "state": string;
+  "url": string;
+}
+
+export interface ProfilePerson {
+  /** false: has left the team or may not work for this brand any more */
+  "active": boolean;
+  "actor_id": string;
+  "name": string;
+  "part": "looks_after" | "recovery_owner" | "recovery_second";
+}
+
+export interface ProfilePick {
+  "actor_id": string;
   "name": string;
 }
 
@@ -11776,6 +11934,21 @@ export interface ProfileStatus {
   "profile": CodecProfile;
   "reason": string;
   "selected_default": boolean;
+}
+
+export interface ProfileVersion {
+  "decided_at": string | null;
+  "decided_by_name": string | null;
+  "decision_note": string | null;
+  "description": string;
+  "links": string[];
+  "people": ProfilePerson[];
+  "platform_identity": string | null;
+  "state": "proposed" | "approved" | "refused" | "replaced";
+  "version": number;
+  "written_at": string;
+  "written_by": string;
+  "written_by_name": string;
 }
 
 export interface ProfilesReport {
@@ -12192,6 +12365,7 @@ export interface PropertyList {
 
 export interface PropertyMay {
   "activate": boolean;
+  "confirm_switches": boolean;
   "decide_destination": boolean;
   "edit": boolean;
   "propose_destination": boolean;
@@ -12225,6 +12399,7 @@ export interface PropertyOut {
   "routes": PropertyRoute[];
   "slug": string;
   "status": "draft" | "requested" | "active" | "paused" | "archived";
+  "switch_request": SwitchRequest | null;
   "switches": Record<string, boolean>;
   "updated_at": string;
   "updated_by": string | null;
@@ -12443,6 +12618,7 @@ export interface ProviderErrorList {
 }
 
 export interface ProviderHealth {
+  "models": ServedModel[];
   "runway": ProviderRunway[];
 }
 
@@ -12827,6 +13003,12 @@ export interface PurposeRouteOut {
   "status": "OWNER_VERIFIED" | "PENDING_OWNER" | "NOT_CONFIGURED";
   "verified_at": string | null;
   "warnings": string[];
+}
+
+export interface QualifiedVisits {
+  "definition": string;
+  "how": "reported" | "by_hand" | "practice";
+  "visits": number;
 }
 
 export interface QualityCheck {
@@ -13322,6 +13504,29 @@ export interface ReferencesOut {
   "vocabulary": Record<string, string[]>;
 }
 
+export interface RefusedRequest {
+  "actor_id": string;
+  /** empty: the request named no client that exists */
+  "aimed_client": string;
+  "code": string;
+  "first_at": string;
+  "last_at": string;
+  "most_in_a_quarter": number;
+  /** the client this person belongs to */
+  "person_tenant": string;
+  "refused": number;
+  /** the pattern of the address, without any id */
+  "route": string;
+  /** outside: data of others; power: a right this person does not have */
+  "sort": "outside" | "power";
+}
+
+export interface RefusedRequestList {
+  "hours": number;
+  "items": RefusedRequest[];
+  "warn_from": number;
+}
+
 export interface RegistryEntryCreate {
   "action"?: "RECORD" | "REVOKE";
   "brand_id"?: string | null;
@@ -13345,7 +13550,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;
@@ -14819,6 +15024,17 @@ export interface SeoDiagnosticsRunCreate {
   "variant"?: "cannibalization" | "sitemap" | "structured_data" | "page_experience" | "image_seo" | "video_seo" | "content_freshness" | "followup_metric_definitions" | null;
 }
 
+export interface ServedModel {
+  "at": string;
+  "ordered": string;
+  "provider_id": string;
+  "request_id": string;
+  /** null: the answer names no model */
+  "served": string | null;
+  "state": "ok" | "warning" | "critical" | "unknown";
+  "tenant_id": string;
+}
+
 export interface ServerRequest {
   "at": string;
   "billable"?: boolean;
@@ -15032,6 +15248,8 @@ export interface SignoffRequirement {
   "missing": string[];
   "policy": string;
   "policy_source": string;
+  /** who else has to sign before it can be approved for publication or released */
+  "publication_missing": string[];
   "regulated_content": boolean;
   "run_min_approvers": number | null;
   "satisfied": boolean;
@@ -16759,6 +16977,19 @@ export interface SweepOut {
   "synthetic"?: boolean;
 }
 
+export interface SwitchDecisionIn {
+  "decision": "confirm" | "return";
+  "expected_version": number;
+  "reason": string;
+}
+
+export interface SwitchRequest {
+  "asked_at": string;
+  "asked_by": string;
+  "functions": ("research" | "content" | "publishing" | "analytics" | "seo" | "website" | "cta")[];
+  "reason": string;
+}
+
 export interface SwitchesIn {
   "expected_version": number;
   "reason": string;
@@ -17434,6 +17665,14 @@ export interface TypeCount {
   "share": number;
 }
 
+export interface UnclearOrders {
+  "count": number;
+  /** null: not shown to the people of a client */
+  "providers": string[] | null;
+  "since": string;
+  "text": string;
+}
+
 export interface Unfinished {
   "can_continue": boolean;
   "can_end": boolean;
@@ -17464,6 +17703,23 @@ export interface UniversePart {
   "tenant_id": string;
   "test_fixture": boolean;
   "waiting": number;
+}
+
+export interface UnknownResult {
+  "evidence_ref": string | null;
+  "occurred_at": string;
+  "recorded_via": "callback" | "person";
+  "reported_as": string | null;
+  "result_id": string;
+  "source": string;
+  "taken_back": boolean;
+}
+
+export interface UnknownResults {
+  "by_hand": number;
+  "items": UnknownResult[];
+  "reported": number;
+  "taken_back": number;
 }
 
 export interface UploadedAssetResponse {
@@ -17792,6 +18048,14 @@ export interface VideoRef {
   "visible_on_page"?: boolean | null;
 }
 
+export interface VisitDefinition {
+  "definition": string;
+  "in_force": boolean;
+  "label": string;
+  "meaning": string;
+  "recorded_at": string;
+}
+
 export interface VoiceChoice {
   "client_may_choose": Record<string, boolean>;
   "consent": PersonConsent;
@@ -17831,6 +18095,8 @@ export interface WaitingDecision {
   "client_name": string | null;
   "content_id": string;
   "level": "high" | "normal";
+  /** it waits for an approval and the caller may give it */
+  "may_decide": boolean;
   "since": string | null;
   "status": string;
   "tenant_id": string;
@@ -18191,6 +18457,8 @@ export interface WorkMapOut {
   "advice": MapAdvice;
   /** open alerts and unfinished incidents of this place; null: not shown to a client account */
   "alerts": MapAlerts | null;
+  /** what the work of this client or brand stands on; null: not shown here */
+  "basis": MapBasis[] | null;
   "below": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece" | null;
   "children": MapNode[];
   /** false: the list of a client is still being built */
