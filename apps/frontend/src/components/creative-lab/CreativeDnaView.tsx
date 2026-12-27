@@ -51,7 +51,7 @@ export function CreativeDnaView({ mode }: { mode: ApiMode }) {
             <LaneNotice />
             <BrandSelect id={`${id}-brand`} brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
             {!brand || !lib.state.data?.some ? (
-              <EmptyState title="No brand in scope">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
+              <EmptyState title="No brand to show">Your account has no brand here. Choose the brand of a client in its workspace.</EmptyState>
             ) : (
               <Library brand={brand} lib={lib.state.data.d} onAnalyzed={lib.refresh} />
             )}

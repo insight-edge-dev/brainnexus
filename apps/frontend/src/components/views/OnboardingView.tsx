@@ -159,7 +159,7 @@ function OnboardingForm({ brandId, offline, actorId, onDone }: { brandId: string
   const [result, setResult] = useState<OnboardingResult | null>(null);
 
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   if (mode === "new_brand_proposal") {
     const e = lenErr("Proposed brand name", name, 2, 120);
     if (e) errors.push(e);

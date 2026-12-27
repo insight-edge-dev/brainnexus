@@ -136,11 +136,33 @@ def status_of(env, who, run, **q):
     return call(env, who, f"content/items/pr-{run}", **q).json()["media_status"]
 
 
-def decision(env, who, run, code=200, publication=False):
+def real_words(engine, run):
+    """The practice run gets words of its own, as a run leaves them that a real provider wrote."""
+    from brain_nexus.tests.m45_content_support import words
+
+    with engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text(
+            "UPDATE brain_executions SET result = jsonb_set(jsonb_set(result, '{state,script}', CAST(:s AS jsonb)), '{stages}',"
+            " (SELECT jsonb_agg(CASE WHEN s->>'key' = 'script_generation' THEN s || '{\"provenance\": {\"kind\": \"real\"}}' ELSE s END"
+            " ORDER BY n) FROM jsonb_array_elements(result->'stages') WITH ORDINALITY x(s, n))) WHERE execution_id = :r"),
+            {"s": json.dumps(words("Position size in three steps")), "r": run})
+
+
+def clear_rights(env, who, brand, shas):
+    """A person who did not make the files decides about their rights, over the same route as the page."""
+    for sha in shas:
+        call(env, who, f"media/assets/{sha}/rights", 200, "post", {
+            "brand_id": brand, "decision": "CLEARED", "uses": ["whatsapp"], "evidence_ref": "vault:rights/m44s", "licensor": "the client",
+            "reason": "own picture"})
+
+
+def decision(env, who, run, code=200, publication=False, confirm=()):
     d = call(env, "boss", f"content/items/pr-{run}").json()
     ap = d["approval"]
     return call(env, who, f"approvals/{ap['approval_id']}/decision", code, "post",
-                {"decision": "approve", "asset_hash": ap["asset_hash"], "for_publication": publication}).json(), ap["approval_id"]
+                {"decision": "approve", "asset_hash": ap["asset_hash"], "for_publication": publication,
+                 "confirmed_checks": list(confirm)}).json(), ap["approval_id"]
 
 
 def test_a_mock_production_is_a_test_fixture_everywhere(env, runs):
@@ -266,7 +288,17 @@ def test_a_real_piece_needs_a_person_with_their_own_account_and_then_is_approved
     s = status_of(env, "real", runs["real"])
     assert (s["origin"], s["release"], s["code"], s["reason"]) == ("REAL_AI_GENERATED", "NOT_APPROVED", None, ms.WAITING)
     assert decision(env, "token", runs["real"], 403, True)[0]["error_code"] == "PERSONAL_ACCOUNT_REQUIRED"
-    got, aid = decision(env, "person", runs["real"], 200, True)
+    # its words are still the sample of a practice run and nobody decided about the rights of its files
+    got, _ = decision(env, "person", runs["real"], 409, True)
+    assert (got["error_code"], got["details"]["checks"]) == ("PASSPORT_CHECKS_FAILED", ["words", "rules"])
+    real_words(admin_engine, runs["real"])
+    got, _ = decision(env, "person", runs["real"], 409, True)
+    assert (got["error_code"], got["details"]["checks"]) == ("PASSPORT_CHECKS_FAILED", ["rules"])
+    clear_rights(env, "person", REAL, shas)
+    left = [k["key"] for k in call(env, "boss", f"content/items/pr-{runs['real']}/passport").json()["checks"] if k["state"] != "pass"]
+    if left:  # an open point is confirmed by name
+        assert decision(env, "person", runs["real"], 409, True)[0]["error_code"] == "PASSPORT_CHECKS_OPEN"
+    got, aid = decision(env, "person", runs["real"], 200, True, confirm=left)
     assert (got["decision"], got["approver_kind"]) == ("GO", ms.PUBLICATION_KIND)
     s = status_of(env, "real", runs["real"])
     assert (s["release"], s["approved_by"], s["rehearsed"]) == ("APPROVED_FOR_PUBLICATION", "m44s-person", False)
@@ -351,3 +383,40 @@ def test_another_client_sees_nothing_of_it(env, runs, db):
     assert not call(env, "other", "content/items", limit=100, release="APPROVED_FOR_PUBLICATION").json()["items"]
     with db.scoped(T2, OTHER) as conn:  # even a direct question about the other client's file knows nothing
         assert ms.of(conn, T1, REAL, runs["shas"])[runs["shas"][0]]["origin"] == "UNKNOWN"
+
+
+# the reading of 2026-12-26, kept as the measure for the quicker one: it opened every large result once per approval
+FORMER = r"""
+SELECT m.sha #>> '{}' AS sha, e.execution_id, e.result->'state'->'draft_wording' AS draft, ap.decision, ap.approver_kind,
+       ap.approver_human, ap.approver_id, ap.asset_sha256 = e.result->'state'->>'payload_sha256' AS same_words,
+       (ap.expires_at IS NULL OR ap.expires_at > now()) AS live,
+       (SELECT max(s.created_at) FROM approval_signoffs s WHERE s.tenant_id = ap.tenant_id
+          AND s.approval_id = ap.approval_id AND s.decision = 'approve' AND s.content_version = ap.content_version) AS at,
+       (SELECT max(a.created_at) FROM media_assets a WHERE a.tenant_id = e.tenant_id AND a.brand_id = e.brand_id
+          AND a.sha256 = m.sha #>> '{}') AS stored
+  FROM brain_executions e
+  CROSS JOIN LATERAL (SELECT jsonb_path_query(e.result, '$.stages[*].media[*].asset_sha256') AS sha
+                      UNION SELECT jsonb_path_query(e.result, '$.state.package.files[*].sha256')) m
+  LEFT JOIN approvals ap ON ap.tenant_id = e.tenant_id AND ap.brand_id = e.brand_id
+                        AND ap.approval_id::text = e.result->'state'->>'approval_id'
+ WHERE e.tenant_id = :t AND e.brand_id = :b AND e.objective->>'kind' = 'production_run_b9c' AND m.sha #>> '{}' = ANY(:s)
+   AND (CAST(:r AS text) IS NULL OR e.execution_id::text = :r)
+ ORDER BY e.created_at DESC
+"""
+
+
+def test_the_quicker_reading_finds_exactly_what_the_former_one_found(env, runs, db):
+    seen = 0
+    for tenant, brand, run in ((T1, FIX, "fix"), (T1, REAL, "real"), (T1, DRAFT, "draft"), (T2, OTHER, "other")):
+        with db.scoped(tenant, brand) as c:
+            assert c.execute(text("SHOW jit")).scalar_one() == "off"  # compiling a query cost seconds, the reading itself 0.06 s
+            for only in (None, runs[run], runs["other" if run != "other" else "fix"]):
+                args = {"t": tenant, "b": brand, "s": [*runs["shas"], *files_of(c, runs[run]), "0" * 64], "r": only}
+                new, old = ([dict(r) for r in c.execute(text(q), args).mappings()] for q in (ms._RUNS, FORMER))
+                key = lambda r: (str(r["execution_id"]), r["sha"])  # noqa: E731
+                assert sorted(new, key=key) == sorted(old, key=key)
+                assert [r["execution_id"] for r in new] == [r["execution_id"] for r in old]  # newest first
+                seen += len(new)
+        with db.scoped(T2 if tenant == T1 else T1, brand) as c:  # nobody else reads it
+            assert c.execute(text(ms._RUNS), {**args, "r": None}).all() == []
+    assert seen >= 8

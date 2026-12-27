@@ -63,7 +63,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           <ScopeBar scope={scope} testId="niches-scope" />
           {!tenant || !brand ? (
             <NoBrandInScope loading={scope.client.state.status === "loading"} testId="niches-no-brand">
-              This principal holds no membership with a brand. A client administrator adds brands in the workspace.
+              Your account belongs to no brand yet. An administrator of the client adds brands in the workspace.
             </NoBrandInScope>
           ) : (
             <ResourceGate resources={[tax, niches]} header={null} loadingLabel="Loading the brand's niches…" rows={2}>

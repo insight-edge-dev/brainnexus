@@ -15,6 +15,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
+import { useModal } from "../../lib/use-modal";
 
 export function ConnectedOnly({ what }: { what: string }) {
   return (
@@ -121,13 +122,7 @@ export function ReasonDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState("");
   const short = reason.trim().length < minLength;
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    return () => {
-      if (d?.open) d.close();
-    };
-  }, []);
+  useModal(ref);
   return (
     <dialog
       ref={ref}

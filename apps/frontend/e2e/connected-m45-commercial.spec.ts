@@ -3,6 +3,7 @@
  * backend. Every amount is an invented example. Each page is also checked at six sizes of screen.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import type { ClientsData, CostReport, CostSum, InvoiceList, InvoiceOut, MyPlan, OrderOut, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { portalMe } from "./fixtures/m41-backend";
@@ -21,13 +22,14 @@ async function sizes(page: Page, name: string) {
     expect(wide, `${name}: the page scrolls sideways at ${width}`).toBeLessThanOrEqual(1);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${width}.png`, fullPage: true });
   }
+  await usable(page, name);
 }
 
 const cost = (over: Partial<OrderOut["cost"]> = {}): OrderOut["cost"] => ({ class: "measured", currency: "USD", example: false, fx_rate: "70", fx_ref: "fx", inr_micropaisa: 210_000_000, micro: 30_000, rate_ref: null, ...over });
 const order = (id: string, over: Partial<OrderOut> = {}): OrderOut => ({
   attempt: 1, brand_id: "fx-brand-a", brand_name: "Fixture brand", checked: "PASS", client_name: "Fixture client", content_id: "pr-1", content_title: "Fixture piece", cost: cost(), created_at: T,
   day: "2026-12-26", decision: "GO", delivered: true, department: "content_production", execution_id: "e1", format: "static", input_units: 10, model_id: "fixture-model", operation: "text", output_units: 5,
-  part: "script", platform: "instagram", provider_credits: null, provider_id: "openai", account: null, request_id: id, role_id: "A-1", role_name: "Script writer", seconds: 2, state: "SUCCEEDED", synthetic: false,
+  part: "script", asset_sha256: null, platform: "instagram", provider_credits: null, provider_id: "openai", account: null, request_id: id, role_id: "A-1", role_name: "Script writer", seconds: 2, state: "SUCCEEDED", synthetic: false,
   tenant_id: CLIENT, tries: 1, workflow_id: "W", workflow_name: "Fixture workflow", ...over,
 });
 const SUM: CostSum = {
@@ -46,6 +48,7 @@ const ORDERS: OrderOut[] = [
 
 test("supplier costs: what is not known is never zero, and only an order that was not sent can be cancelled", async ({ page }) => {
   const log = await installM37(page, m37Gets(CTX_ADMIN), (c) => {
+    if (c.path === `${P}/costs` && c.search.includes("group=file")) return { body: { ...COSTS, group: "file", groups: [{ ...SUM, value: "ab12cd34".repeat(8), name: "Fixture piece", client_name: "Fixture client" }] } };
     if (c.path === `${P}/costs`) return { body: c.search.includes("value=") ? { ...COSTS, orders: ORDERS, order_count: 3 } : COSTS };
     if (c.path.endsWith("/orders/r-waiting/cancel")) return posts(log.calls, c.path).length === 1 ? err(409, "ORDER_STARTED", "The order went out; its amount stays reserved.") : { body: { state: "CANCELLED" } };
     return undefined;
@@ -73,6 +76,8 @@ test("supplier costs: what is not known is never zero, and only an order that wa
   await expect(page.getByTestId("order-dialog")).toBeHidden();
   await expect(page.getByText("The order was cancelled and its amount is free again.")).toBeVisible();
   expect(posts(log.calls, `${P}/clients/${CLIENT}/orders/r-waiting/cancel`)[0].body).toEqual({ reason: "the server stopped" });
+  await page.getByTestId("cost-group").selectOption("file");
+  await expect(page.getByTestId("cost-table-row")).toContainText("File ab12cd34 · Fixture piece · Fixture client");
   await sizes(page, "costs");
 });
 
@@ -209,6 +214,11 @@ test("applications and clients' data: a person confirms, and a hold is named", a
   expect(log.calls.filter((c) => c.method === "POST")).toHaveLength(0);
   await page.getByTestId("signup-dialog-cancel").click();
   await sizes(page, "applications");
+  await page.unrouteAll();
+  const made: SignupQueue = { ...queue, items: [], invitation: { client_id: "example-works", invitation_id: "i1", email: "person@example.com", token: null, expires_at: T } };
+  await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/applications`]: made, [`${P}/client-data`]: data });
+  await page.reload();
+  await expect(page.getByTestId("signup-next").getByRole("link")).toHaveAttribute("href", "/platform/taxonomy/authorizations"); // what a new client still needs is named
   await page.goto("/platform/commercial/data");
   await expect(page.getByTestId("hold")).toContainText("a dispute is open");
   await expect(page.getByTestId("deletion-decide")).toBeVisible();
@@ -256,4 +266,48 @@ test("before a start: what the piece holds, what is free, and what is not part o
   await page.goto("/plan");
   await expect(page.getByTestId("credits-of-the-whole")).toBeVisible();
   await expect(page.getByTestId("credits-free")).toHaveCount(0);
+});
+
+test("spending and limits: the real orders are shown from their own records, and zero only when these say zero", async ({ page }) => {
+  const sum = (over: Partial<CostSum>): CostSum => ({ ...SUM, classes: {}, examples: false, failed_orders: 0, unclear_orders: 0, ...over });
+  const none = { orders: 0, usd_micro: 0, inr_micropaisa: 0, without_inr: 0 };
+  const two = { measured: { ...none, orders: 1, usd_micro: 30_000, without_inr: 1 }, estimated: { ...none, orders: 1, usd_micro: 1_200_000, without_inr: 1 } };
+  const spent: CostReport = { ...COSTS, totals: sum({ orders: 2, real_orders: 2, classes: two, total_usd_micro: 1_230_000 }), groups: [{ ...sum({ orders: 2, real_orders: 2, classes: two, total_usd_micro: 1_230_000 }), value: "openai", name: null, client_name: null }] };
+  let now: CostReport | null = spent;
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), "portal/me": portalMe("admin") }, (c) => (c.path === `${P}/costs` ? (now ? { body: now } : err(409, "CONFLICT", "The records are being written.")) : undefined));
+  const at = async (path: string, kpi: string) => {
+    await page.goto(path);
+    return page.getByTestId(`${kpi}-value`);
+  };
+  for (const [path, kpi] of [["/spend", "kpi-real-spend"], ["/budget", "budget-real-spend"]]) {
+    now = spent;
+    await expect(await at(path, kpi)).toHaveText("$1.23");
+    await expect(page.getByTestId(kpi)).toContainText("2 real orders");
+    await expect(page.getByTestId(kpi)).toContainText("1 of them estimated");
+    await expect(page.getByTestId("stored-spend-table-row")).toContainText("$1.20");
+    await expect(page.locator("main")).not.toContainText(/zero spend|No real spending is recorded/i);
+    await sizes(page, `stored${path.replace("/", "-")}`);
+    // one order without an amount: the sum is a lower limit
+    now = { ...spent, totals: sum({ orders: 3, real_orders: 3, classes: { ...two, unknown: { ...none, orders: 1, without_inr: 1 } }, total_usd_micro: null }) };
+    await expect(await at(path, kpi)).toHaveText("at least $1.23");
+    // not readable is not zero
+    now = null;
+    await expect(await at(path, kpi)).toHaveText("Could not be read");
+    await expect(page.getByTestId("stored-spend-error")).toContainText("does not mean that nothing was spent");
+    now = { ...COSTS, totals: sum({ orders: 0, real_orders: 0, total_usd_micro: null }), groups: [] };
+    await expect(await at(path, kpi)).toHaveAttribute("data-state", "ZERO");
+    await expect(page.getByTestId("stored-spend-table-empty")).toBeVisible();
+  }
+  expect(log.calls.filter((c) => c.method !== "GET")).toHaveLength(0);
+});
+
+test("spending: a client's person never asks for supplier costs and sees none", async ({ page }) => {
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), "portal/me": portalMe("editor"), [`${P}/costs`]: COSTS });
+  for (const path of ["/spend", "/budget", "/usage", "/credits"]) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByTestId("stored-spend")).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText("$");
+  }
+  expect(log.calls.filter((c) => c.path.startsWith(P))).toHaveLength(0);
 });

@@ -9,6 +9,7 @@ import { platformApi } from "../../lib/multiclient-client";
 import { portalKind, portalNav } from "../../lib/portal";
 import { Icon, type IconName } from "../ui/Icon";
 import { useShellStatus } from "./ShellStatus";
+import { useModal } from "../../lib/use-modal";
 
 type Hit = { key: string; label: string; sub: string; href: string; icon: IconName };
 const WAIT_MS = 250;
@@ -28,7 +29,7 @@ export function QuickFind() {
   }, []);
   return (
     <>
-      <button type="button" className="find-button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label="Search pages, brands and content" data-testid="find-open">
+      <button type="button" className="find-button" onClick={() => setOpen(true)} aria-haspopup="dialog" data-testid="find-open">
         <Icon name="search" size={16} /> <span>Search pages, brands and content</span> <kbd aria-hidden="true">Ctrl K</kbd>
       </button>
       {open ? <FindDialog onClose={() => setOpen(false)} /> : null}
@@ -47,11 +48,7 @@ function FindDialog({ onClose }: { onClose: () => void }) {
   const kind = portalKind(me), view = viewOf(me);
   const admin = me?.platform_role === "platform_admin";
 
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    return () => d?.close();
-  }, []);
+  useModal(ref);
 
   const pages = useMemo<Hit[]>(() => {
     const nav = portalNav(kind);

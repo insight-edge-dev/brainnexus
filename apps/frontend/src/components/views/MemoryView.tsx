@@ -115,7 +115,7 @@ function Search({ brand, offline }: { brand: string; offline: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [res, setRes] = useState<Optional<MemoryList<MemorySearchItem>> | null>(offline ? ok(MOCK_MEMORY_SEARCH) : null);
   const query: MemorySearchQuery = { q, k: Number(k), domain, verified_only: verifiedOnly };
-  const errors = brand ? searchErrors(query) : ["No brand in scope"];
+  const errors = brand ? searchErrors(query) : ["Choose a brand first"];
   async function run() {
     setBusy(true);
     setError(null);
@@ -278,8 +278,8 @@ export function MemoryView({ mode }: { mode: ApiMode }) {
                 </div>
                 <div className="card-body">
                   {items.length === 0 ? (
-                    <EmptyState icon="brand" title="No brand in scope" testId="memory-empty">
-                      The principal has no brand in scope, so no memory can be read.
+                    <EmptyState icon="brand" title="No brand to show" testId="memory-empty">
+                      Your account belongs to no brand, so no memory can be read.
                     </EmptyState>
                   ) : (
                     <Table

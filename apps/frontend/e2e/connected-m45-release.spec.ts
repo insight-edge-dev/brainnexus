@@ -3,6 +3,7 @@
  * tested in apps/backend (test_m45_releases.py).
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { CTX_ADMIN, err, installM37, m37Gets, posts, type Handler } from "./fixtures/m37-backend";
 
 const T = "2026-12-26T09:00:00.000Z";
@@ -80,4 +81,5 @@ test("on trial: what was seen is recorded with its place, and taking it back is 
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `at ${width}`).toBeLessThanOrEqual(1);
   }
+  await usable(page, "release");
 });

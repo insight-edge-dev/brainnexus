@@ -82,7 +82,7 @@ function Wallet({ w }: { w: CreditWalletOut }) {
       <div className="card-body stack">
         {!w.wallet_exists ? (
           <p className="muted" data-testid="w30-no-wallet">
-            No synthetic wallet exists for this brand (a founder opens one with a synthetic test grant through a W30 run).
+            No synthetic wallet exists for this brand (a founder opens one with test credits in the form below).
           </p>
         ) : (
           <dl className="kv" data-testid="w30-balances">
@@ -140,7 +140,7 @@ function LedgerHistory({ l }: { l: CreditLedgerOut }) {
         <div className="card-head">
           <div>
             <h2>Ledger history</h2>
-            <p>Append-only synthetic entries (grant, reserve, settle, release), oldest first.</p>
+            <p>Every movement, oldest first: given, set aside, used, given back. Nothing is changed afterwards.</p>
           </div>
         </div>
         {l.items.length === 0 ? (
@@ -150,7 +150,7 @@ function LedgerHistory({ l }: { l: CreditLedgerOut }) {
         ) : (
           <div className="table-wrap">
             <table>
-              <caption>Synthetic ledger entries (µcr = synthetic microcredits, not money)</caption>
+              <caption>Movements of test credits (µcr = a millionth of a credit, not money)</caption>
               <thead>
                 <tr>
                   <th scope="col">Recorded</th>
@@ -284,14 +284,14 @@ function PriceBook({ b }: { b: CreditPriceBookOut }) {
       ) : (
         <div className="table-wrap">
           <table>
-            <caption>Price-book entries (synthetic credits; not commercial)</caption>
+            <caption>Price list in test credits (no real prices)</caption>
             <thead>
               <tr>
                 <th scope="col">Unit</th>
                 <th scope="col" className="num">Version</th>
                 <th scope="col">Rate status</th>
                 <th scope="col" className="num">Rate</th>
-                {internal && <th scope="col" className="num">Supplier cost (internal, synthetic)</th>}
+                {internal && <th scope="col" className="num">Cost of the supplier (internal, for tests)</th>}
                 {internal && <th scope="col">Gross spread (not net profit)</th>}
                 <th scope="col">Pricing review</th>
                 <th scope="col">Effective from</th>
@@ -378,7 +378,7 @@ function Section<T>({ s, onRetry, children }: { s: SandboxState<T>; onRetry: () 
     if (isForbidden(s.error)) {
       return (
         <Notice tone="warn">
-          This part of the credit ledger needs an internal team role; your principal cannot read it ({s.error.error_code}).
+          This part of the credit ledger needs an internal team role; your account cannot read it ({s.error.error_code}).
         </Notice>
       );
     }
@@ -420,7 +420,7 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
     return (
       <>
         <Header />
-        <EmptyState icon="inbox" title="No brand in scope">The credit ledger is per brand; your account may see none.</EmptyState>
+        <EmptyState icon="inbox" title="No brand to show">The credit ledger is per brand; your account may see none.</EmptyState>
       </>
     );
   }
@@ -432,9 +432,9 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
       <Header onRefresh={offline ? undefined : refresh} />
       <div className="stack">
         {offline ? null : <RealFigures what="credits" />}
-        {offline && <OfflineSampleNotice what="wallet, ledger entries, reservations, price-book entries and W30 runs" />}
+        {offline && <OfflineSampleNotice what="wallet, ledger entries, reservations, price-book entries and runs" />}
         <Notice tone="info">
-          Test credits are not money. What was used stands under <Link href="/usage">Usage Metering</Link>; the ₹0 real spend cap is on{" "}
+          Test credits are not money. What was used stands under <Link href="/usage">Usage Metering</Link>; what was really spent is on{" "}
           <Link href="/spend">Spend &amp; Usage</Link>.
         </Notice>
         <BrandSelect id="w30-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
@@ -447,7 +447,7 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
           {(d) =>
             d.items.length === 0 ? (
               <EmptyState icon="activity" title="No credit ledger runs yet" testId="w30-empty">
-                A W30 run is submitted through the sandbox API and ends pending an independent pricing review; this page only displays it.
+                A run ends with an independent review of the price. The runs of this brand stand here.
               </EmptyState>
             ) : (
               <>

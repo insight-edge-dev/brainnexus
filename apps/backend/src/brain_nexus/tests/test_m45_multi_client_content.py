@@ -37,7 +37,7 @@ FACTS = {
           ("Greasing a tin", "Grease the baking tin before the batter is mixed."),
           ("Oven middle", "Put the baking tin in the middle of the oven."))),
 }
-FOR = {FX: "beginners", BK: "families", HW: "students", HB: "retirees"}
+FOR = {FX: "beginners", BK: "families", HW: "students", HB: "older readers"}  # the words brand_voice.AUDIENCES puts into a piece
 
 
 @pytest.fixture(scope="module")

@@ -59,7 +59,7 @@ function Connected({ mode }: { mode: ApiMode }) {
           <section className="card" aria-label="Scope">
             <ScopeBar scope={scope} testId="auto-scope" />
           </section>
-          {scope.brandId ? <List mode={mode} scope={scope} brandId={scope.brandId} /> : <EmptyState title="No brand in scope" testId="auto-no-brand" />}
+          {scope.brandId ? <List mode={mode} scope={scope} brandId={scope.brandId} /> : <EmptyState title="No brand to show" testId="auto-no-brand" />}
         </>
       )}
     </ResourceGate>

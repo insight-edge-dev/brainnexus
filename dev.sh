@@ -252,7 +252,8 @@ cmd_setup() { # [backend|frontend|all]
 
 # Mission 45: after an update the installed packages may be older than the code. Names what is missing before anything starts.
 backend_packages() {
-  local out; out="$("$(py)" -I -c '
+  local p out; p="$(py)" || exit 1  # no Python: say so, never "everything fits"
+  out="$("$p" -I -c '
 import sys, tomllib
 from importlib.metadata import PackageNotFoundError, version
 bad = []
@@ -264,7 +265,7 @@ for d in tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"]:
         have = "missing"
     if want and have != want.strip():
         bad.append(name + " (" + have + ")")
-print(", ".join(bad))' "$BACKEND/pyproject.toml" | tr -d '\r')"
+print(", ".join(bad))' "$BACKEND/pyproject.toml" | tr -d '\r')" || die "the installed Python packages could not be checked"
   [ -z "$out" ] || die "Python packages do not fit this version: $out. Run ./dev.sh setup backend"
 }
 
@@ -1070,10 +1071,20 @@ cmd_selftest() {
     [ -z "$out" ] && ok "interactive commands get Windows paths (settings file, media, runs)" || bad "untranslated paths reach an interactive command: $out"
   fi
   # Mission 45: packages older than the code are named; `up` checks them before it migrates and starts the workers in every mode
-  mkdir -p "$t/be"; printf '[project]\ndependencies = ["psycopg[binary]==0.0.1", "bn-not-there==1.0", "loose>=1"]\n' >"$t/be/pyproject.toml"
-  out="$( ( BACKEND="$t/be"; py() { local b="$ROOT/apps/backend/.venv"; [ -x "$b/Scripts/python.exe" ] && echo "$b/Scripts/python.exe" || echo "$b/bin/python"; }; backend_packages ) 2>&1 || true)"
-  case "$out" in *"psycopg[binary] ("*"bn-not-there (missing)"*"setup backend"*) ok "packages that do not fit the code are named" ;; *) bad "packages that do not fit were not named: $out" ;; esac
-  ( backend_packages ) >/dev/null 2>&1 && ok "the installed packages fit the code" || bad "the installed packages do not fit the code: ./dev.sh setup backend"
+  # Tried with a package that really is installed, on the Python of the backend or, where none is set up (CI), on any other.
+  local bp="" have; have="$(py 2>/dev/null)" || have=""
+  for n in "$have" python3 python; do [ -n "$n" ] && "$n" -I -c 'import tomllib' >/dev/null 2>&1 && { bp="$n"; break; }; done
+  cm="$([ -z "$bp" ] || "$bp" -I -c 'from importlib.metadata import distributions as d; print(*next((x.metadata["Name"], x.version) for x in d() if x.metadata["Name"]))' | tr -d '\r' || true)"
+  if [ -z "$cm" ]; then bad "no Python 3.11+ with an installed package: the package check could not be tried"; else
+    mkdir -p "$t/be"; printf '[project]\ndependencies = ["%s[extra]==0.0.0.1", "bn-not-there==1.0", "loose>=1"]\n' "${cm% *}" >"$t/be/pyproject.toml"
+    out="$( ( BACKEND="$t/be"; py() { echo "$bp"; }; backend_packages ) 2>&1 || true)"
+    case "$out" in *"${cm% *}[extra] (${cm#* })"*"bn-not-there (missing)"*"setup backend"*) ok "packages that do not fit the code are named" ;; *) bad "packages that do not fit were not named: $out" ;; esac
+    printf '[project]\ndependencies = ["%s==%s"]\n' "${cm% *}" "${cm#* }" >"$t/be/pyproject.toml"
+    ( BACKEND="$t/be"; py() { echo "$bp"; }; backend_packages ) >/dev/null 2>&1 && ok "a package that fits is accepted" || bad "a package that fits was refused"
+  fi
+  ( BACKEND="$t/none"; backend_packages ) >/dev/null 2>&1 && bad "a backend that is not installed counts as fitting" || ok "a backend that is not installed is refused"
+  if [ -n "$have" ]; then ( backend_packages ) >/dev/null 2>&1 && ok "the installed packages fit the code" || bad "the installed packages do not fit the code: ./dev.sh setup backend"
+  else printf '  --   %s\n' "the backend is not installed here: its own packages were not compared"; fi
   out="$(declare -f cmd_up | tr '\n' ' ')"
   case "$out" in *backend_packages*"sandbox_db migrate"*"cmd_workers start all"*cmd_backend*) ok "up: packages, migration, workers, then the server" ;; *) bad "up does not start in the right order" ;; esac
   # a backup goes back only with the name of the database and a real backup; both refusals come before anything is touched
