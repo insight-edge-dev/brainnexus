@@ -487,6 +487,28 @@ export function groupReferences(refs: readonly KnowledgeReference[]): { level: K
   return KNOWLEDGE_LEVELS.map((level) => ({ level, refs: refs.filter((r) => r.level === level) })).filter((g) => g.refs.length > 0);
 }
 
+export interface UsedKnowledge extends KnowledgeReference {
+  /** What it was used for, each once, and in how many steps. */
+  purposes: string[];
+  steps: number;
+}
+
+/** One line for each entry and kind of use: several steps of one piece use the same entry again. */
+export function joinUses(refs: readonly KnowledgeReference[]): UsedKnowledge[] {
+  const out = new Map<string, UsedKnowledge>();
+  const steps = new Map<string, Set<string>>();
+  for (const r of refs) {
+    const key = `${r.item_ref}|${r.usage}|${r.claim_support}`;
+    const x = out.get(key) ?? { ...r, purposes: [], steps: 0 };
+    const seen = (steps.get(key) ?? new Set<string>()).add(r.step_id);
+    if (!x.purposes.includes(r.purpose)) x.purposes.push(r.purpose);
+    x.steps = seen.size;
+    steps.set(key, seen);
+    out.set(key, x);
+  }
+  return [...out.values()];
+}
+
 /** A reference's display title: the backend withholds shared titles (another client may be the origin) and brand titles for client viewers. */
 export function referenceTitle(r: Pick<KnowledgeReference, "title" | "level" | "node_path" | "source_label" | "item_ref">): string {
   if (r.title) return r.title;

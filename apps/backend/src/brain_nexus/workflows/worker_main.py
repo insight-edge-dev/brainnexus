@@ -132,7 +132,9 @@ DB_ANY = DB_ADMIN + ("BN_PROTO_APP_PASSWORD", "BN_PG_HOST", "BN_PG_PORT", "BN_DB
                      "BN_DB_APP_ROLE", "PGHOST", "PGDATABASE")
 # The audit HMAC key signs the audit chain; only processes that write audit (API, core worker) hold it.
 AUDIT_KEY = ("BN_PROTO_AUDIT_HMAC_KEY",)
-DEV_ONLY = ("BN_PROTO_DEV_TOKENS", "BN_TEST_PG_DISPOSABLE", "BN_COMPOSE_ENV_FILE", "BN_SANDBOX_RESET_CONFIRMED")
+DEV_ONLY = ("BN_PROTO_DEV_TOKENS", "BN_TEST_PG_DISPOSABLE", "BN_COMPOSE_ENV_FILE", "BN_SANDBOX_RESET_CONFIRMED",
+            "BN_SANDBOX_TOKEN", "BN_SANDBOX_APPROVER_TOKEN", "BN_SANDBOX_DEMO_TOKEN", "BN_SANDBOX_API_TOKEN",
+            "BN_SANDBOX_API_PRINCIPALS")
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1", "0.0.0.0"})
 DEPLOYED = frozenset({"staging", "production"})
 # Worker -> Temporal frontend mutual TLS (T13 "service identity"): all three files or none; production requires them.

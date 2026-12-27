@@ -177,7 +177,7 @@ def _facts(conn: Any, tenant: str, brand: str, registry: str, subject: str, valu
         if destinations.unregistered(conn, tenant, brand, [value["destination"]]):
             raise RegistryError(409, destinations.NOT_REGISTERED, "the page of this source is not registered and approved")
         if bind and not conversions.bind_account(conn, tenant, brand, value["provider"], value["provider_account"]):
-            raise RegistryError(409, "SOURCE_BELONGS_ELSEWHERE", "this account of the provider belongs to another brand")
+            raise RegistryError(409, "ACCOUNT_OF_ANOTHER_BRAND", "another brand already uses this account of the provider")
 
 
 def _author_role(p: Principal) -> str:

@@ -13,7 +13,8 @@ const RELEASE = {
   manifest_sha256: null, created_by: "fx-other", created_at: T, started_at: null, ended_at: null, decisions: [], events: [{ event: "recorded", detail: {}, actor: "fx-other", at: T }],
   missing: [{ code: "T19", text: "the check on the test server is not passed for this build" }, { code: "NOT_A_SERVER", text: "a trial runs only on a server, not on this computer" }],
 };
-const ORIGIN = { state: "NO_MANIFEST", text: "this installation was started without a release manifest", manifest: null, signed_at: null, key_id: null };
+const ORIGIN = { state: "NO_MANIFEST", text: "this installation was started without a release manifest", manifest: null, signed_at: null, key_id: null, release: "5.0.2-RC4", one_number: null as boolean | null,
+  numbers: [{ part: "server", release: "5.0.2-RC4", text: "the program that answers this page" }, { part: "specification", release: null, text: "the frozen specification: not compared, this installation has no valid manifest" }, { part: "open_work", release: null, text: "the list of open work: not compared, this installation has no valid manifest" }] as { part: string; release: string | null; text: string }[] };
 
 async function open(page: Page, item: Record<string, unknown> | null, handler?: Handler) {
   const log = await installM37(page, { ...m37Gets(CTX_ADMIN), "platform/release": ORIGIN, "platform/releases": { me: "fx-admin", items: item ? [item] : [] } }, handler);
@@ -21,6 +22,24 @@ async function open(page: Page, item: Record<string, unknown> | null, handler?: 
   await expect(page.getByTestId("guardian-releases")).toBeVisible();
   return log;
 }
+
+test("one release number: a part that was not compared says so; pages of another release are named", async ({ page }) => {
+  await open(page, null);
+  const card = page.getByTestId("release-numbers");
+  await expect(card).toHaveAttribute("data-one", "null");
+  await expect(card).toContainText("Not everything compared");
+  await expect(page.getByTestId("release-number-open_work")).toHaveText("the list of open work: not compared, this installation has no valid manifest");
+  const all = ORIGIN.numbers.map((n) => ({ ...n, release: "5.0.2-RC4" }));
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await installM37(page, { ...m37Gets(CTX_ADMIN), "platform/release": { ...ORIGIN, one_number: true, numbers: all }, "platform/releases": { me: "fx-admin", items: [] } });
+  await page.reload();
+  await expect(card).toContainText("The same everywhere");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await installM37(page, { ...m37Gets(CTX_ADMIN), "platform/release": { ...ORIGIN, release: "9.9.9", one_number: true, numbers: all }, "platform/releases": { me: "fx-admin", items: [] } });
+  await page.reload();
+  await expect(card).toHaveAttribute("data-one", "false");
+  await expect(card).toContainText("The pages belong to another release than the server");
+});
 
 test("without a release the page says what must happen first; three different people are required", async ({ page }) => {
   const log = await open(page, null, (c) => (c.path === "platform/releases" && c.method === "POST" ? { status: 201, body: RELEASE } : undefined));

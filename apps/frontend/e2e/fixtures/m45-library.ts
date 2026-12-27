@@ -78,10 +78,12 @@ export function libraryBackend(kind: "editor" | "admin" | "viewer" | "reader", c
       if (!writes) return err(403, "CLIENT_ADMIN_REQUIRED", "only an administrator of the client");
       const text = b.text ?? (b.content_base64 ? Buffer.from(b.content_base64, "base64").toString("utf8") : "");
       if (text.includes("api_key")) return err(422, "SECRET_REFUSED", "the text looks like it contains a password or key; nothing was stored");
-      const same = entries.find((e) => e.text[0] === text && text);
-      if (same) return { status: 202, body: { entry: show(same), job: same.jobs[0], already_there: true } };
+      const twins = entries.filter((e) => e.text[0] === text && text);
+      const same = twins.find((e) => e.brand_id === null || e.brand_id === (b.brand_id ?? null)); // one for all brands holds for each of them
+      const also_in = twins.map((e) => ({ entry_id: String(show(e).entry_id), title: String(show(e).title), brand_id: e.brand_id ?? null, category: null }));
+      if (same) return { status: 202, body: { entry: show(same), job: same.jobs[0], already_there: true, also_in: [] } };
       const e = add(b.title || text.slice(0, 40) || b.url, text, who, { kind: b.url ? "address" : b.text ? "text" : "file", source_url: b.url ?? null, brand_id: b.brand_id ?? null, tags: b.tags ?? [], trust: b.trust ?? "normal", agents: b.agents ?? [] });
-      return { status: 202, body: { entry: show(e), job: e.jobs[0], already_there: false } };
+      return { status: 202, body: { entry: show(e), job: e.jobs[0], already_there: false, also_in } };
     }
     if (c.path === "clients/fx-client-a/brands/fx-brand-a/knowledge-grants" && c.method === "POST") {
       shut.delete("fx-brand-a");

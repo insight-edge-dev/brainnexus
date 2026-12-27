@@ -17,7 +17,7 @@ from brain_nexus.agents.central_brain.service import CentralBrain
 from brain_nexus.memory import revocation
 from brain_nexus.memory.feed_work import FeedWorker
 from brain_nexus.memory.find import find_knowledge
-from brain_nexus.memory.library import Place
+from brain_nexus.memory.library import Place, same_address
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests import m41ld_support as S
 from brain_nexus.tests import m45_files as F
@@ -131,6 +131,59 @@ def test_the_same_file_twice_is_one_entry_and_one_click_twice_is_one_job(c, baki
     other = _feed(c, LA, f"{A}:admin1", {**body, "brand_id": TWO})  # another place is another entry
     assert other["already_there"] is False and other["entry"]["entry_id"] != first["entry"]["entry_id"]
     work()
+
+
+def test_related_brands_share_one_reference_and_keep_their_own_words_apart(c, baking, db, settings, work):
+    """TR02-05: the same general reference is stored once and read by both brands; what is confidential stays with its brand."""
+    word = uuid.uuid4().hex[:8]
+    general = f"Rye dough of the kind KORNWEG{word} rests for two hours before baking."
+    shared = _feed(c, P, "padmin1", {"text": general, "title": f"Resting {word}", "permission_basis": "licensed", "node_id": baking})
+    work()
+    again = c.post(LA, headers=W.h(f"{ONE}:editor"), json={"text": general, "title": "My copy", "brand_id": ONE})
+    assert again.status_code == 409 and again.json()["error_code"] == "ALREADY_SHARED" and "Rye baking" in again.json()["message"], again.text
+    other = c.post(LB, headers=W.h(f"{OTHER}:editor"), json={"text": general, "title": "My copy", "brand_id": OTHER})
+    assert other.status_code == 409 and other.json()["error_code"] == "ALREADY_SHARED"
+    # a brand without this category does not read the shared entry, so its own copy is taken, and nobody hears of the other
+    own = _feed(c, LA, f"{A}:admin1", {"text": general, "title": "For two", "brand_id": TWO})
+    assert own["already_there"] is False and own["also_in"] == []
+    # and what each brand keeps for itself is found by nobody else
+    for brand, url, who, secret in ((ONE, LA, f"{ONE}:editor", f"ALPHA{word}"), (OTHER, LB, f"{OTHER}:editor", f"OMEGA{word}")):
+        _feed(c, url, who, {"text": f"Our margin for KORNWEG{word} is {secret}.", "title": f"Margin {secret}", "brand_id": brand})
+    work()
+    got = {b: _find(db, settings, f"KORNWEG{word} rye dough rests margin", brand=b, tenant=t, k=20)["items"] for b, t in ((ONE, A), (OTHER, B))}
+    for b, mine, theirs in ((ONE, "ALPHA", "OMEGA"), (OTHER, "OMEGA", "ALPHA")):
+        assert {i["entry_id"] for i in got[b] if general in i["content"]} == {shared["entry"]["entry_id"]}
+        assert mine + word in str(got[b]) and theirs + word not in str(got[b])
+
+
+def test_one_entry_for_all_brands_is_not_stored_again_for_one_of_them(c, baking, db, settings, work):
+    word = uuid.uuid4().hex[:8]
+    body = {"text": f"We answer letters {word} within two days.", "title": f"Letters {word}"}
+    wide = _feed(c, LA, f"{A}:admin1", body)
+    work()
+    # without the permission of the client the brand cannot read it: the brand keeps its own, and the administrator is told of both
+    own = _feed(c, LA, f"{A}:admin1", {**body, "brand_id": TWO})
+    assert own["already_there"] is False and [x["entry_id"] for x in own["also_in"]] == [wide["entry"]["entry_id"]]
+    grant = _grant(c, ONE)
+    try:
+        same = _feed(c, LA, f"{ONE}:editor", {**body, "brand_id": ONE})
+        assert same["already_there"] is True and same["entry"]["entry_id"] == wide["entry"]["entry_id"]
+        # a member of one brand never hears that another brand has the same
+        secret = {"text": f"Oven plan {word} of brand two.", "title": "Oven plan"}
+        _feed(c, LA, f"{A}:admin1", {**secret, "brand_id": TWO})
+        assert _feed(c, LA, f"{ONE}:editor", {**secret, "brand_id": ONE})["also_in"] == []
+    finally:
+        _ok(c.post(f"{C}/{A}/brands/{ONE}/knowledge-grants/{grant}/revoke", headers=W.h(f"{A}:admin1"), json={"reason": "end of the test"}))
+    work()
+
+
+@pytest.mark.parametrize("a,b,same", [
+    ("https://Example.org/bread/?utm_source=x&b=2&a=1", "http://example.org/bread?a=1&b=2", True),
+    ("https://example.org/bread?id=1", "https://example.org/bread?id=2", False),
+    ("https://example.org/Bread", "https://example.org/bread", False),  # a path may tell them apart
+])
+def test_two_spellings_of_one_address(a, b, same):
+    assert (same_address(a) == same_address(b)) is same
 
 
 def test_what_cannot_be_read_says_why_and_what_to_do_and_can_be_tried_again(c, work):
@@ -373,11 +426,14 @@ def test_deleting_shows_the_consequence_takes_the_text_out_and_stops_the_pieces(
                                                                  channel_id=f"{ONE}-whatsapp-1"), f"idem-{uuid.uuid4()}", f"corr-{uuid.uuid4()}")
     assert v["status"] == "AWAITING_APPROVAL", v["failure"]
     e = _ok(c.get(f"{LA}/{eid}", headers=W.h(f"{A}:admin1")))
-    assert [u["execution_id"] for u in e["used_by"]] == [v["execution_id"]]
+    assert [u["execution_id"] for u in e["used_by"]] == [v["execution_id"]] and e["used_by"][0]["title"] == OBJ.removeprefix("Topic: ").split("\n")[0][:200]
+    job = lambda: next(j for j in _ok(c.get(f"{LA}/jobs", headers=W.h(f"{A}:admin1")))["jobs"] if j["entry_id"] == eid)  # noqa: E731
+    assert job()["stage"] == "ready" and job()["entry_deleted"] is False
     cons = _ok(c.get(f"{LA}/{eid}/consequence", headers=W.h(f"{A}:admin1")))
     assert (cons["pieces"], cons["versions"]) == (1, 1) and "wait until another person" in cons["text"]
     _err(c.post(f"{LA}/{eid}/delete", headers=W.h(f"{TWO}:editor"), json={"reason": "not mine"}), 404, "NOT_FOUND")
     out = _ok(c.post(f"{LA}/{eid}/delete", headers=W.h(f"{A}:admin1"), json={"reason": "the author asked for it"}))
+    assert job()["entry_deleted"] is True  # the list of what was handed over says it too
     assert out["held"] >= 2 and revocation.approval_block_db(db, A, ONE, v["approval_id"]) == "DERIVED_FROM_REVOKED"
     assert "LINDENHOF" not in str(_find(db, settings, "LINDENHOF sourdough")["items"])
     with db.scoped(A) as conn:

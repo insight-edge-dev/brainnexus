@@ -45,6 +45,17 @@
       "title": "Signal Id",
       "type": "string"
     },
+    "source_refs": {
+      "default": [],
+      "items": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "title": "Source Refs",
+      "type": "array"
+    },
     "status": {
       "const": "PROPOSED",
       "default": "PROPOSED",

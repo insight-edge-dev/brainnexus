@@ -9,8 +9,10 @@ const roles = (d: Deciding) => d.roles.map(roleText).join(" or ");
 export const waitingLabel = (d: Deciding) => (d.may_decide ? "to decide" : "wait for an approver");
 
 /** Who can, for somebody whose account may not. `team`: whose people they are ("your team", "the client's team"). */
-export function whoDecides(d: Deciding, team: string): string {
-  const base = `Your account cannot decide these. A person with the role ${roles(d)} can.`;
+export const whoDecides = (d: Deciding, team: string): string => `Your account cannot decide these. ${whoCan(d, team)}`;
+
+export function whoCan(d: Deciding, team: string): string {
+  const base = `A person with the role ${roles(d)} can.`;
   if (d.people === null) return base;
   if (d.people === 0) return `${base} Nobody in ${team} has it yet; an administrator of the client gives it under People & Access.`;
   return `${base} ${d.people === 1 ? "One person" : `${d.people} people`} in ${team} ${d.people === 1 ? "has" : "have"} it.`;

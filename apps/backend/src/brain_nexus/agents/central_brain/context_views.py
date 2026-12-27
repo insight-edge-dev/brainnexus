@@ -7,12 +7,14 @@ Titles are read under the reader's own rights; an entry of the shared level show
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import role_needs
 from brain_nexus.core.clients import ClientError, operator_tenant, row
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.taxonomy import uuid_or_422
 from brain_nexus.memory import revocation
 
@@ -20,9 +22,9 @@ NOW = {"in_use": "Still approved and in use", "withdrawn": "Withdrawn since then
        "unknown": "Not found any more"}
 
 
-def _stored(db: Any, settings: Any, tenant: str, brand: str) -> dict[str, int | bool]:
+def stored(db: Any, settings: Any, tenant: str, brand: str) -> dict[str, int | bool]:
     from brain_nexus.agents.central_brain import role_context
-    from brain_nexus.memory import active_learning
+    from brain_nexus.memory import active_learning, brand_planning
     from brain_nexus.memory.category_knowledge import authorized_roots, authorized_set, brand_selected_nodes, children_map, lineage, node_index, subtree
 
     one = {"t": tenant, "b": brand}
@@ -43,7 +45,7 @@ def _stored(db: Any, settings: Any, tenant: str, brand: str) -> dict[str, int | 
                        " + (SELECT count(*) FROM memory_chunks c WHERE c.brand_id = :b AND c.trust = 'trusted' AND (c.expires_at IS NULL OR c.expires_at > now()))"),
             "market": n("SELECT (SELECT count(*) FROM competitors WHERE brand_id = :b AND status IN ('active', 'monitoring')) + (SELECT count(*) FROM trend_signals"
                         " WHERE brand_id = :b AND status = 'active' AND (expires_at IS NULL OR expires_at > now()))"),
-            "rules": n("SELECT count(*) FROM policy_versions WHERE brand_id = :b"), "voice": role_context._voice(conn, tenant, brand) is not None}
+            "rules": n("SELECT count(*) FROM policy_versions WHERE brand_id = :b"), "plans": len(brand_planning.approved(db, tenant, brand)), "voice": role_context._voice(conn, tenant, brand) is not None}
     with db.scoped(operator_tenant()) as conn:
         out["category"] = int(conn.execute(text(f"SELECT count(*) FROM shared_knowledge_items WHERE tenant_id = :t AND review_state = 'approved' AND {live} AND"
                                                 " node_id = ANY(CAST(:n AS uuid[]))"), {"t": operator_tenant(), "n": sorted(nodes)}).scalar_one()) if nodes else 0
@@ -53,7 +55,7 @@ def _stored(db: Any, settings: Any, tenant: str, brand: str) -> dict[str, int | 
 
 
 def roles(db: Any, settings: Any, registry: Any, tenant: str, brand: str) -> dict[str, Any]:
-    have = _stored(db, settings, tenant, brand)
+    have = stored(db, settings, tenant, brand)
     with db.scoped(tenant, brand) as conn:
         last = {r["role_id"]: row(r) for r in conn.execute(text(
             "SELECT role_id, max(created_at) AS last_at, count(*) AS times, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(body -> 'entries') e"
@@ -71,7 +73,7 @@ def roles(db: Any, settings: Any, registry: Any, tenant: str, brand: str) -> dic
 
 def _now(conn: Any, tenant: str, brand: str, bodies: list[dict[str, Any]]) -> dict[str, tuple[str, str | None]]:
     """``item_id -> (state, title)`` for the entries of the client and the brand."""
-    ids: dict[str, set[str]] = {"client": set(), "chunk": set(), "item": set()}
+    ids: dict[str, set[str]] = {"client": set(), "chunk": set(), "item": set(), "learning": set()}
     for b in bodies:
         for e in b["entries"]:
             if e["level"] == "client":
@@ -79,7 +81,7 @@ def _now(conn: Any, tenant: str, brand: str, bodies: list[dict[str, Any]]) -> di
             if e["level"] == "brand":
                 ids["chunk"].add(e["item_id"])
         for o in b["own"]:
-            ids["chunk" if o.startswith("mem:") else "item"].add(o.removeprefix("mem:"))
+            ids["chunk" if o.startswith("mem:") else "learning" if o.startswith("learning:") else "item"].add(o.removeprefix("mem:"))
     out: dict[str, tuple[str, str | None]] = {}
     for kind, q in {
         "client": "SELECT i.item_id::text, i.title, CASE WHEN i.status = 'revoked' THEN 'withdrawn' WHEN i.status <> 'active' THEN 'replaced' WHEN i.expires_at <="
@@ -89,11 +91,19 @@ def _now(conn: Any, tenant: str, brand: str, bodies: list[dict[str, Any]]) -> di
                  " WHERE c.chunk_id::text = ANY(:i)",
         "item": "SELECT m.item_id::text, m.title, CASE WHEN NOT (" + revocation.item_not_tombstoned("m") + ") OR m.status <> 'active' THEN 'withdrawn' WHEN"
                 " EXISTS (SELECT 1 FROM memory_items n WHERE n.supersedes = m.item_id) THEN 'replaced' WHEN m.expires_at <= now() THEN 'expired' ELSE 'in_use' END"
-                " FROM memory_items m WHERE m.item_id::text = ANY(:i)"}.items():
+                " FROM memory_items m WHERE m.item_id::text = ANY(:i)",
+        "learning": "SELECT 'learning:brand:' || p.proposal_id || '\\:v' || p.version, 'Approved learning, version ' || p.version, CASE p.status WHEN 'ACTIVE' THEN 'in_use'"
+                    " WHEN 'SUPERSEDED' THEN 'replaced' ELSE 'withdrawn' END FROM learning_proposals p WHERE 'learning:brand:' || p.proposal_id || '\\:v' ||"
+                    " p.version = ANY(:i)"}.items():
         if ids[kind]:
             out.update({r[0]: (r[2], r[1]) for r in conn.execute(text(q), {"i": sorted(ids[kind])})})
     gone = revocation.withdrawn_items(conn, brand)
     return {k: ("withdrawn" if k in gone else s, t) for k, (s, t) in out.items()}
+
+
+def _wire_time(value: str | None) -> str | None:
+    """A stored passport keeps its first text (it is covered by its checksum); what is sent has the form of every other time."""
+    return format_utc(datetime.fromisoformat(value)) if value else None
 
 
 def passports(db: Any, registry: Any, tenant: str, brand: str, execution_id: str) -> dict[str, Any]:
@@ -118,20 +128,22 @@ def passports(db: Any, registry: Any, tenant: str, brand: str, execution_id: str
     def entry(e: dict[str, Any]) -> dict[str, Any]:
         s, title = state.get(e["item_id"], ("unknown", None))
         return {**{k: e.get(k) for k in ("ref", "level", "version", "freshness", "age_days", "trust", "why", "expires_at", "approved", "synthetic", "use", "node_path")},
-                "title": title, "now": s, "now_text": NOW[s]}
+                "expires_at": _wire_time(e.get("expires_at")), "title": title, "now": s, "now_text": NOW[s]}
 
     items = []
     for x in rows:
         b, a = x["body"], registry.agents.get(x["role_id"])
-        own = [state.get(o.removeprefix("mem:"), ("unknown", None)) for o in b["own"]]
+        learned = {g["ref"] for g in b["learning"]}  # it has its own line: not a second time among the brand's memory
+        own = [state.get(o.removeprefix("mem:"), ("unknown", None)) for o in b["own"] if o not in learned]
         items.append({"context_id": str(x["context_id"]), "task": b["task"], "role_id": x["role_id"], "role_name": a.name if a else x["role_id"],
-                      "read_at": b["fetched_at"], "recorded_at": x["created_at"], "sha256": x["body_sha256"],
+                      "read_at": _wire_time(b["fetched_at"]), "recorded_at": x["created_at"], "sha256": x["body_sha256"],
                       "entries": [entry(e) for e in b["entries"]],
                       "own": [{"title": t, "now": s, "now_text": NOW[s]} for s, t in own],
                       "missing": [role_needs.SOURCES[m] for m in b["missing"]], "market": [{**m} for m in b["market"]],
                       "voice_version": (b.get("voice") or {}).get("version"), "rules_version": (b.get("rules") or {}).get("version"),
                       "learning": [{"ref": g["ref"], "version": g.get("version"), "synthetic": g["synthetic"]} for g in b["learning"]],
                       "results": [{"topic": g["topic"], "metrics": g["metrics"]} for g in b["results"]],
+                      "plans": b.get("plans") or [],  # a passport from before the calendar has none
                       "instruction": b["prompt"].get("template"), "instruction_version": b["prompt"].get("release"), "prompt_sha256": b["prompt"].get("prompt_sha256"),
                       "answered_by": b["prompt"].get("answered_by"), "workflow": b["workflow"], "search": b.get("search"),
                       "allowed_by": {"grants": len(b["access"]["grants"]), "niches": b["access"]["niches"]}})

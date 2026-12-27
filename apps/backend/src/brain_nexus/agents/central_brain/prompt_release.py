@@ -7,6 +7,9 @@ lookup as on the page decides (``resolve_active``: the newest approved release, 
 approved digest), at every call, so an approval and a rollback count from the next call on. The text is screened once more
 here: a release with an instruction that goes around a control is not used, whatever its approval says.
 
+Two things hold a version back (Mission 45): a trial gives it to the stated share of the pieces only (``prompt_trials``), and a
+version that was not tested with the model of now is not used with it (``prompt_models``).
+
 Every output records the version (``ModelTaskRecord.prompt_version``, provenance of the production stages).
 """
 
@@ -17,6 +20,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import prompt_models, prompt_trials
 from brain_nexus.agents.central_brain.skills_prompt import (
     CIRCUMVENTION,
     EDITABLE_SECTIONS,
@@ -55,6 +59,7 @@ class ActivePrompt:
     sha256: str
     additions: str  # the trusted text that is sent after the rules
     execution_id: str
+    trial_id: str | None = None  # this piece belongs to the group of a trial that gets the new version
 
 
 def tasks_of(role_id: str, capability_id: str) -> list[str]:
@@ -83,21 +88,25 @@ class PromptReleases:
     def __init__(self, db: Any, registry: Any):
         self.db, self.registry = db, registry
 
-    def active(self, tenant: str, brand: str | None, role_id: str, capability_id: str) -> ActivePrompt | None:
-        now, releases = self._find(tenant, brand, role_id, capability_id)
+    def active(self, tenant: str, brand: str | None, role_id: str, capability_id: str, *, run_id: str | None = None,
+               task_kind: str | None = None) -> ActivePrompt | None:
+        """``run_id``: the call belongs to this run, so a trial may give it the new version. ``task_kind``: for its model."""
+        now, releases = self._find(tenant, brand, role_id, capability_id, run_id, task_kind)
         if now is None:
             return None
         said = additions(registered_prompt(self.registry.snapshot, role_id, capability_id), now)
         if not said or refused(said):
             return None
         run = next(r["execution_id"] for r in releases if r.get("version_id") == now.version_id)
-        return ActivePrompt(now.version_id, now.prompt_sha256, f"{HEAD.format(v=now.version_id)}\n\n{said}", run)
+        trial = next((r["on_trial"] for r in releases if r["execution_id"] == run and r.get("on_trial")), None)
+        return ActivePrompt(now.version_id, now.prompt_sha256, f"{HEAD.format(v=now.version_id)}\n\n{said}", run, trial)
 
     def version(self, tenant: str, brand: str | None, role_id: str, capability_id: str) -> RegisteredPrompt | None:
         """The approved version itself, for whoever wants to build on it; None: the registry baseline."""
         return self._find(tenant, brand, role_id, capability_id)[0]
 
-    def _find(self, tenant: str, brand: str | None, role_id: str, capability_id: str) -> tuple[RegisteredPrompt | None, list[dict[str, Any]]]:
+    def _find(self, tenant: str, brand: str | None, role_id: str, capability_id: str, run_id: str | None = None,
+              task_kind: str | None = None) -> tuple[RegisteredPrompt | None, list[dict[str, Any]]]:
         from brain_nexus.agents.central_brain.prompt_pipeline import ROLLBACK_ACTION, releases_from_rows, resolve_active
 
         if not brand:
@@ -109,17 +118,42 @@ class PromptReleases:
                 " AND e.spec_workflow_id = 'W21' AND e.objective -> 'prompt_optimization' ->> 'target_role_id' = :r AND"
                 " e.objective -> 'prompt_optimization' ->> 'target_capability_id' = :c AND NOT EXISTS (SELECT 1 FROM"
                 " brain_execution_events x WHERE x.execution_id = e.execution_id AND x.kind = 'policy' AND"
-                " x.payload ->> 'action' = :act) ORDER BY e.created_at DESC LIMIT 5"),
+                " x.payload ->> 'action' = :act) ORDER BY e.created_at DESC LIMIT 20"),
                 {"t": tenant, "b": brand, "r": role_id, "c": capability_id, "act": ROLLBACK_ACTION}).mappings()]
-        if not rows:
-            return None, []
-        releases = releases_from_rows(rows, {str(r["approval_id"]): "GO" for r in rows}, {}, role_id, capability_id)
-        baseline = registered_prompt(self.registry.snapshot, role_id, capability_id)
-        now = resolve_active(baseline, releases)
+            if not rows:
+                return None, []
+            releases = releases_from_rows(rows, {str(r["approval_id"]): "GO" for r in rows}, {}, role_id, capability_id)
+            trials = prompt_trials.states(conn, [r["execution_id"] for r in releases])
+            releases = [{**r, "trial": (trials.get(r["execution_id"]) or {}).get("state")} for r in releases]
+            baseline = registered_prompt(self.registry.snapshot, role_id, capability_id)
+            piece = prompt_trials.piece_of(conn, run_id) if run_id else None
+            if piece:
+                releases = self._on_trial(conn, tenant, brand, releases, trials, piece, baseline, task_kind)
+            now = resolve_active(baseline, releases)
+            if task_kind and now.source == "release":
+                mine = next(r["execution_id"] for r in releases if r.get("version_id") == now.version_id)
+                if not prompt_models.fits(conn, tenant, brand, mine, task_kind):
+                    return None, releases  # the model changed since its test: the fixed rules answer alone until it is tested again
         return (now if now.source == "release" else None), releases
 
-    def for_task(self, tenant: str, brand: str | None, task_kind: str, role_id: str, capability_id: str) -> ActivePrompt | None:
-        return self.active(tenant, brand, *TARGET_OF.get(task_kind, (role_id, capability_id)))
+    @staticmethod
+    def _on_trial(conn: Any, tenant: str, brand: str, releases: list[dict[str, Any]], trials: dict[str, dict[str, Any]], piece: str,
+                  baseline: RegisteredPrompt, task_kind: str | None) -> list[dict[str, Any]]:
+        """The releases as this one piece sees them: a running trial counts for it when the piece is in the group of the new version."""
+        from brain_nexus.agents.central_brain.prompt_pipeline import resolve_active
+
+        n = next((n for n, r in enumerate(releases) if r["state"] == "APPROVED" and r["trial"] in (None, "accepted", "running")), None)
+        if n is None or releases[n]["trial"] != "running":
+            return releases  # no trial, or a newer version is used for all
+        r, t = releases[n], trials[releases[n]["execution_id"]]
+        if task_kind and not prompt_models.fits(conn, tenant, brand, r["execution_id"], task_kind):
+            return releases  # not tested with this model: nothing is tried with it and nothing is recorded
+        versions = {"new": r["version_id"], "before": resolve_active(baseline, releases).version_id}
+        got = prompt_trials.assign(conn, tenant, brand, t, piece, versions, prompt_models.configured(tenant, brand, task_kind) if task_kind else None)
+        return [{**x, "trial": None, "on_trial": t["trial_id"]} if x is r and got == "new" else x for x in releases]
+
+    def for_task(self, tenant: str, brand: str | None, task_kind: str, role_id: str, capability_id: str, run_id: str | None = None) -> ActivePrompt | None:
+        return self.active(tenant, brand, *TARGET_OF.get(task_kind, (role_id, capability_id)), run_id=run_id, task_kind=task_kind)
 
 
 def of_gateway(gateway: Any, registry: Any) -> PromptReleases | None:
