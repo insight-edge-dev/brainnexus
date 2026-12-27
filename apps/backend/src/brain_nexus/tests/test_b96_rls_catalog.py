@@ -88,6 +88,9 @@ POLICY_EXCEPTIONS = {
     # Mission 45 (0065): which tables a deletion of a client erases or keeps, and why (names of tables, no client data). Everyone
     # reads it; nobody has a grant to write it: only migrations do.
     ("privacy_rules", "privacy_rules_read"): ("SELECT", "{public}", "true"),
+    # Mission 45 (0119): how long events are kept is one rule for the installation. Owner-role only SELECT used solely inside the SECURITY
+    # DEFINER function event_keeping_clear, which returns counts for the caller's own client, never the row.
+    ("event_keeping", "event_keeping_rule"): ("SELECT", "{" + OWNER_ROLE + "}", "app.event_keeping"),
     ("development_shutdowns", "development_shutdowns_installation"): ("SELECT", "{" + OWNER_ROLE + "}",
                                                                       "app.development_total"),
     # Mission 45 (0068): a stop of the whole installation concerns every client, so everyone may read that it exists. The

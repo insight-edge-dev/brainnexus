@@ -41,6 +41,7 @@ const ENDED = {
 };
 const WAITS = { tenant_id: "fx-client-a", brand_id: "fx-brand-a", job_id: "fx-job-2", platform: "whatsapp", why: "APPROVAL_EXPIRED", since: T };
 const RECEIVER = { receiver_id: "00000000-0000-4000-8000-0000000000e1", kind: "telegram", name: "Fixture duty phone", secret_name: "BN_ALERT_SENDER", target_name: "BN_ALERT_CHAT", min_severity: "critical", enabled: false, version: 1, updated_by: "fx-admin", updated_at: T, last_delivery: null };
+const KEPT = (o: object = {}) => ({ version: 0, days: null, next: null, events: 1234, oldest_at: T, last_text: "No duration is recorded: the events are kept without end.", last_at: T, history: [], ...o });
 const answer = (state: string, value: number | null, text: string) => ({ state, value, text });
 
 const GETS: Record<string, unknown> = {
@@ -57,6 +58,7 @@ const GETS: Record<string, unknown> = {
   "guardian/endings": { items: [ENDED], waiting: [WAITS], sweep: { ...PASS(), at: null, running: false } },
   "guardian/queue": { items: [QUEUED], running: 0, waiting: 1, limits: { places: 4, kept_for_urgent: 1 } },
   "guardian/backups": { away: { key: null, destination: null, sending: false, copies: [], problem: null }, backup_at: null, backup_where: null, failed_at: null, restore_at: null, restore_problems: [], answers: { backup_age: answer("unknown", null, "No backup found."), restore_check: answer("unknown", null, "Never checked."), restore_time: answer("unknown", null, "Not measured."), backup_away: answer("unknown", null, "Not known.") } },
+  "guardian/event-keeping": KEPT(),
   "studio/catalogue": CATALOGUE,
   "guardian/receivers": { delivery_enabled: false, items: [RECEIVER] },
 };
@@ -99,6 +101,36 @@ test("a value nobody could read says not known, a measured zero says zero", asyn
   await expect(memory.getByTestId("state")).toHaveText("Not known");
   await expect(page.locator('[data-measure="waiting"]')).toContainText("0 runs");
   await expect(page.locator('[data-measure="disk_used"]').getByTestId("state")).toHaveText("Look at it");
+});
+
+test("how long events are kept: nothing recorded is without end, a duration is typed by a person and counts later", async ({ page }) => {
+  const rec = { days: 400, effective_from: "2027-01-04T09:00:00.000Z", person_name: "Fixture Owner", reason: "Fixture reason", recorded_by: "fx-admin", recorded_at: T };
+  let stored: object = KEPT();
+  const log = await open(page, "/platform/guardian/capacity", CTX_ADMIN, {}, (x) => {
+    if (x.path !== "guardian/event-keeping") return undefined;
+    if (x.method === "POST") stored = KEPT({ version: 1, next: { days: 400, from_at: rec.effective_from }, history: [rec] });
+    return { status: x.method === "POST" ? 201 : 200, body: stored };
+  });
+  await expect(page.getByTestId("keeping-now")).toHaveText("Kept without end");
+  await expect(page.getByTestId("keeping")).toContainText("1,234 events");
+  await page.getByTestId("keeping-change").click();
+  const send = page.getByTestId("keeping-dialog-submit");
+  await page.getByTestId("keeping-dialog-reason").fill("Fixture reason");
+  await page.getByTestId("keeping-person").fill("Fixture Owner");
+  await expect(send).toBeDisabled(); // nothing is chosen for the person
+  await page.getByTestId("keeping-forever").check();
+  await expect(send).toBeDisabled(); // that is so already
+  await page.getByTestId("keeping-limited").check();
+  await expect(page.getByTestId("keeping-days")).toHaveValue("");
+  await page.getByTestId("keeping-days").fill("5");
+  await expect(send).toBeDisabled();
+  await page.getByTestId("keeping-days").fill("400");
+  await send.click();
+  await expect(page.getByTestId("keeping-next")).toContainText("400 days");
+  await expect(page.getByTestId("keeping-now")).toHaveText("Kept without end"); // it does not count yet
+  expect(posts(log.calls, "guardian/event-keeping").map((x) => x.body)).toEqual([{ version: 0, days: 400, person_name: "Fixture Owner", reason: "Fixture reason" }]);
+  await page.reload();
+  await expect(page.getByTestId("keeping-next")).toBeVisible();
 });
 
 test("the three servers: measured values, a worker that is gone, and a server that sends nothing is not known", async ({ page }) => {
