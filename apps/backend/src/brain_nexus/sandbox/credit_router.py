@@ -1,4 +1,7 @@
-"""/sandbox/v1/credits: W30 NEXUS credit ledger and pricing engine (PROTOTYPE, sandbox; SYNTHETIC TEST CREDITS ONLY).
+"""/sandbox/v1/credits: W30 NEXUS credit ledger and pricing engine.
+
+A client with credits of its own (Mission 45): runs write its wallet at the approved price, and the reading addresses below show that wallet
+and the holds of the brand (``wallet_of`` client). Every other client: SYNTHETIC TEST CREDITS ONLY, as described here.
 
 ``POST /runs`` runs W30 through the Central Brain (A01 V4C15 -> A45 V4C16 -> A45 V4C17 -> A44 V4C18) and ends PENDING
 a named independent human (pricing review) in Approvals; the requester cannot approve it. It needs the founder,
@@ -20,11 +23,15 @@ from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import credit_client as cc
 from brain_nexus.agents.central_brain import credit_ledger as cl
 from brain_nexus.agents.central_brain.contracts import CreditLedgerParams
 from brain_nexus.agents.central_brain.skills_credit import CREDIT_DEFINITION
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope, is_client_owner, is_reader
+from brain_nexus.core.clients import ClientError
+from brain_nexus.core.commercial import subscriptions
+from brain_nexus.core.commercial.common import WORK_UNITS
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, CLIENT_ROLES, SandboxError, SandboxService
@@ -54,6 +61,7 @@ def run_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, 
             "price_errors": list(pb.get("errors") or []), "ledger_results": list(res.get("ledger_results") or []),
             "held": list(w.get("held") or []) + list(st.get("held") or []), "review_decision": rv.get("decision"),
             "findings": list(rv.get("findings") or []),
+            "wallet_of": res.get("wallet_of") or ("client" if pb.get("in_force") else "test"),
             "reconciliation_state": (res.get("reconciliation_after") or {}).get("state") or rv.get("reconciliation_state"),
             "created_at": view.get("created_at"), "activated": False, "billed": False, "synthetic": True}
 
@@ -81,6 +89,14 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
                 raise SandboxError(404, "NOT_FOUND", "brand not found")
         return b
+
+    def of_client(tenant: str) -> bool:
+        """The client has credits of its own (the same question as ``credit_client.snapshot`` asks)."""
+        with svc.db.scoped(tenant) as conn:
+            try:
+                return subscriptions.allowed(conn, tenant) is not None or cl.get_wallet(conn, tenant, None) is not None
+            except ClientError:  # suspended or ended
+                return True
 
     @r.post("/runs", status_code=202, response_model=m.CreditRunResult)
     def create(body: m.CreditRunCreate, request: Request, authorization: str | None = Header(default=None)):
@@ -126,6 +142,11 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
     def wallet(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = internal(authorization)
         b = brand_of(p, brand_id)
+        if (s := cc.snapshot(svc.db, p.scope.tenant_id, b, [])) is not None:
+            return {"brand_id": b, "wallet_of": "client", "wallet_exists": s["wallet"] is not None, **(s["wallet"] or {}),
+                    "open_reservations": len(s["open"]), "stop": s["stop"], "price_version": s["price_version"],
+                    "work": [{"unit": u, "name": WORK_UNITS[u], "microcredits": n} for u, n in s["charges"].items()],
+                    "open_holds": [{k: v for k, v in o.items() if k != "key"} for o in s["open"]], "synthetic": True}
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             w = cl.get_wallet(conn, p.scope.tenant_id, b)
             n = conn.execute(text("SELECT count(*) FROM credit_reservations WHERE tenant_id=:t AND brand_id=:b"
@@ -142,9 +163,11 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
         b = brand_of(p, brand_id)
         from brain_nexus.agents.central_brain.credit_pipeline import reservation_fact
 
-        with svc.db.scoped(p.scope.tenant_id, b) as conn:
-            es = cl.entries(conn, p.scope.tenant_id, b, limit=max(1, min(limit, 1000)))
-            rs = cl.reservations(conn, p.scope.tenant_id, b)
+        n = max(1, min(limit, 1000))
+        client = of_client(p.scope.tenant_id)
+        with svc.db.scoped(p.scope.tenant_id, None if client else b) as conn:
+            es = cl.entries(conn, p.scope.tenant_id, None, used_by=b, limit=n) if client else cl.entries(conn, p.scope.tenant_id, b, limit=n)
+            rs = cl.reservations(conn, p.scope.tenant_id, None, used_by=b) if client else cl.reservations(conn, p.scope.tenant_id, b)
         items = [{"transaction_id": str(e["transaction_id"]), "kind": e["kind"],
                   "reservation_id": str(e["reservation_id"]) if e["reservation_id"] else None,
                   "idempotency_key": e["idempotency_key"], **{d: int(e[d]) for d in cl.DELTAS},
@@ -157,8 +180,9 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
     def reconciliation(brand_id: str | None = None, authorization: str | None = Header(default=None)):
         p = internal(authorization)
         b = brand_of(p, brand_id)
-        with svc.db.scoped(p.scope.tenant_id, b) as conn:
-            rec = cl.reconciliation(conn, p.scope.tenant_id, b)
+        client = of_client(p.scope.tenant_id)
+        with svc.db.scoped(p.scope.tenant_id, None if client else b) as conn:
+            rec = cl.reconciliation(conn, p.scope.tenant_id, None if client else b)
         return {"brand_id": b, "state": rec["state"], "entry_count": rec["entry_count"], "sums": rec["sums"],
                 "discrepancies": rec["discrepancies"], "auto_fixed": False, "synthetic": True}
 

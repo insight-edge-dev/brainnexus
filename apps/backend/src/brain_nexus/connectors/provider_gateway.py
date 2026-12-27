@@ -49,6 +49,7 @@ from brain_nexus.infra.db import Database
 
 # Batch 5 lane A: hardened execute path (typed provider contract).
 from brain_nexus.connectors import gateway_policy as gp
+from brain_nexus.connectors import lost_orders as lo
 from brain_nexus.connectors import speech_credits as sc
 from brain_nexus.connectors import staging_usage as su
 from brain_nexus.connectors import usage_cost_b8a as _b8a_cost  # Batch 8 lane A  # Batch 6 lane A: staging-evaluation usage accounting
@@ -699,6 +700,19 @@ class ProviderGateway:
                       "s": r["synthetic"]})
         return "SETTLED"
 
+    def _release_uncertain(self, conn: Connection, rid: uuid.UUID) -> bool:
+        """UNCERTAIN -> RELEASED: it is certain now that nothing was charged. False when the reservation is not UNCERTAIN."""
+        r = self._lock_reservation(conn, rid)
+        if r["state"] != "UNCERTAIN":
+            return False
+        conn.execute(text("UPDATE spend_reservations SET state='RELEASED' WHERE reservation_id=:r"), {"r": rid})
+        conn.execute(text("INSERT INTO spend_ledger (tenant_id, reservation_id, kind, amount_microcredits, synthetic)"
+                          " VALUES (:t, :r, 'reconcile', 0, :s)"), {"t": r["tenant_id"], "r": rid, "s": r["synthetic"]})
+        conn.execute(text("UPDATE spend_accounts SET reserved_microcredits = reserved_microcredits - :a"
+                          " WHERE tenant_id=:t AND provider_id=:p AND synthetic=:s"),
+                     {"a": r["amount_microcredits"], "t": r["tenant_id"], "p": r["provider_id"], "s": r["synthetic"]})
+        return True
+
     @staticmethod
     def _mark_uncertain(conn: Connection, rid: uuid.UUID) -> None:
         conn.execute(text("UPDATE spend_reservations SET state='UNCERTAIN' WHERE reservation_id=:r"
@@ -1010,8 +1024,8 @@ class ProviderGateway:
     def _duplicate(self, conn: Connection, p: Principal, request: ProviderRequest, prior: dict) -> GatewayOutcome:
         state = prior["state"]
         detail = {"request_id": str(prior["request_id"]), "prior_state": state}
-        if state == "SUCCEEDED":
-            stored = self._stored_response(conn, request.idempotency_key)
+        stored = self._stored_response(conn, request.idempotency_key) if state in ("SUCCEEDED", "RECONCILED") else None
+        if state == "SUCCEEDED" or stored is not None:  # RECONCILED with an answer: it came after the order had been given up
             self._audit_req(conn, p, request, "provider.duplicate", EventStatus.accepted, detail)
             return GatewayOutcome(Decision.ALLOW, "DUPLICATE_SUCCEEDED", prior["reservation_id"], duplicate=True,
                                   response=stored, request_id=prior["request_id"])
@@ -1069,7 +1083,7 @@ class ProviderGateway:
                         attempts += 1
                         self._pr_update(conn, req_id, state="SENT", attempts=attempts)
                         self._audit_req(conn, p, request, "provider.attempt_started", EventStatus.accepted,
-                                        {"request_id": str(req_id), "attempt": attempts})
+                                        {"request_id": str(req_id), "attempt": attempts, "answer_by_s": round(remaining, 1)})
             if stop is None and remaining <= 0:
                 stop = ("DEADLINE_EXCEEDED", last.kind if last else ErrorKind.CONNECT_TIMEOUT, "total deadline reached")
             if stop is not None:
@@ -1112,7 +1126,8 @@ class ProviderGateway:
             if uncertain:
                 return self._finish_uncertain(p, scope, request, req_id, rid, attempts, err)
             with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
-                self._pr_update(conn, req_id, error_kind=err.kind.value, **self._provider_said(err))
+                if (lo.lock(conn, req_id) or {}).get("state") == "SENT":  # else it was given up meanwhile; the end below says so
+                    self._pr_update(conn, req_id, error_kind=err.kind.value, **self._provider_said(err))
                 self._audit_req(conn, p, request, "provider.attempt_failed", EventStatus.rejected,
                                 {"request_id": str(req_id), "attempt": attempts, "error_kind": err.kind.value,
                                  "retryable": err.retryable, "message": err.message})
@@ -1203,6 +1218,11 @@ class ProviderGateway:
                             sent_before: bool, error: ProviderError | None = None) -> GatewayOutcome:
         """Every attempt failed without a possible charge (or nothing was sent): release, record, refuse."""
         with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
+            now = lo.lock(conn, req_id)
+            if now is not None and now["state"] in ("UNCERTAIN", "RECONCILED"):  # given up while this program was only slow
+                lo.late_refusal(self, conn, now, own, reason)
+                return GatewayOutcome(Decision.DENY, reason, rid, request_id=req_id,
+                                      error=error or ProviderError(kind, f"{reason}: {gp.safe_text(message)}"))
             self._pr_update(conn, req_id, state="FAILED_NOT_CHARGED", error_kind=kind.value, charge_status="NONE",
                             attempts=attempts, **self._provider_said(error))
             released = self._release(conn, rid) if own else False
@@ -1222,6 +1242,9 @@ class ProviderGateway:
         """The provider may have charged: stop, never retry, keep the amount reserved, require reconciliation."""
         charge = err.charge if err.charge is not ChargeStatus.NONE else ChargeStatus.UNKNOWN
         with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
+            if (lo.lock(conn, req_id) or {}).get("state") == "RECONCILED":  # a person settled it while this program was only slow
+                return GatewayOutcome(Decision.HOLD, "UNCERTAIN", rid, request_id=req_id, error=ProviderError(
+                    err.kind, err.message, charge=charge, provider_request_ref=err.provider_request_ref))
             self._pr_update(conn, req_id, state="UNCERTAIN", error_kind=err.kind.value, charge_status=charge.value,
                             attempts=attempts, provider_request_ref=err.provider_request_ref, **self._provider_said(err))
             self._mark_uncertain(conn, rid)
@@ -1246,7 +1269,15 @@ class ProviderGateway:
         resp = resp.model_copy(update={"usage": usage, "latency_ms": resp.latency_ms if resp.latency_ms is not None
                                        else latency_ms})
         with self.db.scoped(scope.tenant_id, scope.brand_id) as conn:
-            if own:
+            now = lo.lock(conn, req_id)
+            late = None
+            if now is not None and now["state"] in ("UNCERTAIN", "RECONCILED"):  # given up while this program was only slow
+                late = lo.late_success(self, conn, now, own, cost, status, attempts=attempts, provider_request_ref=resp.provider_request_ref,
+                                       input_units=usage.input_units, output_units=usage.output_units, credits_used=sc.used(resp))
+                if late not in ("SETTLED", "DECIDED"):
+                    return GatewayOutcome(Decision.HOLD, "UNCERTAIN", rid, request_id=req_id, error=ProviderError(
+                        ErrorKind.BUDGET_EXCEEDED, "the late answer waits for a person", charge=ChargeStatus.CONFIRMED))
+            elif own:
                 settled = self._settle_cost(conn, rid, cost)
                 if settled != "SETTLED":
                     # actual cost does not fit the cap: keep everything reserved for human reconciliation
@@ -1265,18 +1296,19 @@ class ProviderGateway:
                     return GatewayOutcome(Decision.HOLD, "UNCERTAIN", rid, request_id=req_id,
                                           error=ProviderError(ErrorKind.BUDGET_EXCEEDED, "actual cost exceeds the cap",
                                                               charge=ChargeStatus.CONFIRMED))
-            self._pr_update(conn, req_id, state="SUCCEEDED", charge_status="CONFIRMED" if not resp.synthetic else "NONE",
-                            attempts=attempts, provider_request_ref=resp.provider_request_ref,
-                            input_units=usage.input_units, output_units=usage.output_units, cost_microcredits=cost,
-                            credits_used=sc.used(resp))
-            # Batch 6 lane A: provider-reported tokens + cost vs. the reserved estimate (variance)
-            self._staging(conn, p, scope, request, "SETTLED", req_id, rid, charge_status="CONFIRMED",
-                          input_units=usage.input_units, output_units=usage.output_units, cost_microcredits=cost,
-                          cost_status=status, variance_microcredits=cost - estimate)
+            if late is None:
+                self._pr_update(conn, req_id, state="SUCCEEDED", charge_status="CONFIRMED" if not resp.synthetic else "NONE",
+                                attempts=attempts, provider_request_ref=resp.provider_request_ref,
+                                input_units=usage.input_units, output_units=usage.output_units, cost_microcredits=cost,
+                                credits_used=sc.used(resp))
+                # Batch 6 lane A: provider-reported tokens + cost vs. the reserved estimate (variance)
+                self._staging(conn, p, scope, request, "SETTLED", req_id, rid, charge_status="CONFIRMED",
+                              input_units=usage.input_units, output_units=usage.output_units, cost_microcredits=cost,
+                              cost_status=status, variance_microcredits=cost - estimate)
             self._audit_req(conn, p, request, "provider.succeeded", EventStatus.accepted,
                             {"request_id": str(req_id), "reservation_id": str(rid), "attempts": attempts,
                              "cost_microcredits": cost, "cost_status": status, "estimate_microcredits": estimate,
-                             "synthetic": resp.synthetic, "served_model": resp.served_model,
+                             "synthetic": resp.synthetic, "served_model": resp.served_model, **({"late": late} if late else {}),
                              "response": self._response_summary(resp)})
         self._note_model(scope, request, resp, req_id)
         return GatewayOutcome(Decision.ALLOW, "SUCCEEDED", rid, response=resp, request_id=req_id)
@@ -1318,10 +1350,9 @@ class ProviderGateway:
                 return deny("EVIDENCE_REQUIRED", "a non-secret evidence reference is required", conn)
             if actual_cost_microcredits is not None and actual_cost_microcredits < 0:
                 return deny("INVALID_COST", "actual cost cannot be negative", conn)
-            row = conn.execute(
-                text("SELECT request_id, state, reservation_id, provider_id, correlation_id, operation"
-                     " FROM provider_requests WHERE tenant_id=:t AND idempotency_key=:k FOR UPDATE"),
-                {"t": s.tenant_id, "k": key}).mappings().first()
+            found = conn.execute(text("SELECT request_id FROM provider_requests WHERE tenant_id=:t AND idempotency_key=:k"),
+                                 {"t": s.tenant_id, "k": key}).scalar()
+            row = lo.lock(conn, found) if found is not None else None  # the reservation first, as every other writer
             if row is None:
                 return deny("NOT_FOUND", "no provider request with this key", conn)
             if row["state"] != "UNCERTAIN":
@@ -1334,18 +1365,8 @@ class ProviderGateway:
                 return deny(SELF_APPROVAL, "the requester cannot reconcile its own request (R16-02)", conn)
             rid = row["reservation_id"]
             if actual_cost_microcredits is None:
-                r = self._lock_reservation(conn, rid)
-                if r["state"] != "UNCERTAIN":
+                if not self._release_uncertain(conn, rid):
                     return deny("RESERVATION_STATE", "reservation is not UNCERTAIN", conn)
-                conn.execute(text("UPDATE spend_reservations SET state='RELEASED' WHERE reservation_id=:r"),
-                             {"r": rid})
-                conn.execute(text("INSERT INTO spend_ledger (tenant_id, reservation_id, kind, amount_microcredits,"
-                                  " synthetic) VALUES (:t, :r, 'reconcile', 0, :s)"),
-                             {"t": s.tenant_id, "r": rid, "s": r["synthetic"]})
-                conn.execute(text("UPDATE spend_accounts SET reserved_microcredits = reserved_microcredits - :a"
-                                  " WHERE tenant_id=:t AND provider_id=:p AND synthetic=:s"),
-                             {"a": r["amount_microcredits"], "t": s.tenant_id, "p": r["provider_id"],
-                              "s": r["synthetic"]})
                 charge, cost = "NONE", 0
             else:
                 st = self._settle_cost(conn, rid, actual_cost_microcredits, kind="reconcile", expect_state="UNCERTAIN")

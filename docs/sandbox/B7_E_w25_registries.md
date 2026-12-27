@@ -7,11 +7,9 @@ gate evidence is produced. Every W25 output is a sealed record with `synthetic: 
 ## W25 launch gate & production readiness
 Sources: RC3 `TEAM_REQUIREMENTS_TREE_RC3.json` `workflows[W25]` (steps, owners, outputs, gates, exceptions) and
 `roleMappings` (A44 C042, A46 O46, A47 O47, A37 C050, A41 O41, A01 O01, A45 C045 for W25). V5.0.1
-`executionV501.json` T19 ("Human authorization is T50, native receipt and certification T51"), T47 ("Staging gate
-ONLY; production release approval belongs to T50"), T50 (dependency T47; "Named authorized human gives exact
-pre-canary GO or HOLD after T47") and T51 (dependency T50; "After T50 GO, sole approved publication gateway performs
-one authorized canary"). `MASTER_PRD_V501.md`: "T19 staging readiness → T47 independent staging → T50 authorized human
-GO → T51 independently observed single canary; T48 later". RC4 `RC4_GATE_STATUS.json`: production HOLD.
+`executionV501.json` T19 (staging readiness), T47 (independent staging gate, no release approval), T50 (named
+person gives GO or HOLD after T47) and T51 (one authorized canary through the publication gateway, after T50).
+`MASTER_PRD_V501.md` has the same order, T48 later. RC4 `RC4_GATE_STATUS.json`: production HOLD.
 
 | Step | Pair (W25 variant) | Output | Status in the sandbox | Facts used |
 |---|---|---|---|---|

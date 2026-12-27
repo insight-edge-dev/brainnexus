@@ -15,6 +15,7 @@ import { CONTENT_STATUSES, contentApi, type ContentStatus } from "../../lib/cont
 import { CONTENT_VIEWS, EMPTY_VIEW, filtersOf, hasMore, isFiltered, viewQuery, type ContentView } from "../../lib/content-view";
 import { humanize } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
+import { useLive } from "../../lib/use-live";
 import { pollMs, usePoll } from "../../lib/use-poll";
 import { ORIGIN_OPTIONS, RELEASE_OPTIONS } from "../../lib/media-status";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -113,6 +114,8 @@ function ConnectedCenter({ mode, initial }: { mode: ApiMode; initial: ContentVie
   usePoll(list.poll, pollMs(admin), !!list.state.data && !quick);
   usePoll(board.poll, pollMs(admin), !!board.state.data && !quick);
   usePoll(overview.poll, pollMs(admin), !!overview.state.data && !quick);
+  const pollAll = useCallback(() => (list.poll(), board.poll(), overview.poll()), [list.poll, board.poll, overview.poll]);
+  useLive(pollAll, ["runs", "content", "approvals", "publications"], !admin && !!overview.state.data && !quick);
 
   // Filter options stay available while a filter narrows the result (facets are unioned per client scope).
   const data = list.state.data;

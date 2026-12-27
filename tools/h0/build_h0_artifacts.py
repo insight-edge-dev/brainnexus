@@ -31,6 +31,11 @@ CAP_PLATFORM_MAP = {  # capability/ticket category -> platform key
 PENDING = "PENDING_L00_H0_ASSIGNMENT"
 
 
+def state_code(v):
+    """A state code of the registry as it is. A sentence is not repeated here: this repository is public."""
+    return v if v is None or re.fullmatch(r"[A-Z0-9_]+", v) else "STATED_IN_REFERENCE"
+
+
 def platform_disposition(p):
     """Proposed (unsigned) disposition. Disabled != removed: isolation proof stays required."""
     if p is None:
@@ -141,8 +146,8 @@ def main():
                         " ".join(leaf_by_task.get(x["id"], [])), inh, " ".join(i["uiCriteria"]),
                         x["command"], "HELD_NOT_YET_DISCOVERED (registry command is the generic reference verifier, not task evidence)",
                         "HELD_NO_PRIVATE_REPO_YET", PENDING, reviewer, "PENDING_ESTIMATE",
-                        x.get("evidenceStage") or "", re.sub(r"\s+", " ", x["deliverable"])[:400],
-                        re.sub(r"\s+", " ", x["acceptance"])[:400],
+                        x.get("evidenceStage") or "", f"private reference: executionTasks[{x['id']}].deliverable",
+                        f"private reference: executionTasks[{x['id']}].acceptance",
                         "PENDING (no implementation yet; must be defined before IMPLEMENTED)",
                         "NOT_STARTED", ""])
 
@@ -173,39 +178,37 @@ def main():
         deferred = a.get("phase_hint") == "POST_LAUNCH_ONLY"
         reqs.append({"id": a["id"], "group": "inherited.acceptances." + a["kind"], "source_file": src_appl,
                      "source_location": f"acceptances[{i}]", "priority": a["priority"],
-                     "definition_sha256": a.get("definition_sha256"), "phase_hint": a.get("phase_hint"),
+                     "phase_hint": a.get("phase_hint"),
                      "mandatory_or_deferred": "DEFERRED_POST_LAUNCH" if deferred else "MANDATORY_PRE_CANARY_OR_OBSERVATION",
                      "canary_core_gate": a.get("canary_core_gate"), "related_tasks": a.get("candidate_tasks", []),
                      "capability": cap_id, "workflows": sorted(cap_of_role_map.get(cap_id, [])),
                      "platform": plat, "proposed_applicability": platform_disposition(plat),
-                     "official_evidence_state": a.get("actual_evidence")})
+                     "official_evidence_state": state_code(a.get("actual_evidence"))})
     for i, r in enumerate(appl["roles"]):
         reqs.append({"id": r["id"], "group": "inherited.roles", "source_file": src_appl,
                      "source_location": f"roles[{i}]", "description": r["name"],
                      "mandatory_or_deferred": "MANDATORY_PRE_CANARY_OR_OBSERVATION",
                      "related_tasks": [x["id"] for x in tasks if x["owner"] == r["id"]],
                      "proposed_applicability": "REVIEW_REQUIRED_ROLE_ACTIVATION_PER_SCOPE",
-                     "official_evidence_state": r.get("actual_evidence")})
+                     "official_evidence_state": state_code(r.get("actual_evidence"))})
     for sec in ("growth", "delivery"):
         for i, g in enumerate(appl[sec]):
             plat = g.get("required_feature") if sec == "growth" else g.get("required_platform")
             reqs.append({"id": g["id"], "group": "inherited." + sec, "source_file": src_appl,
                          "source_location": f"{sec}[{i}]", "priority": g["priority"],
-                         "definition_sha256": g.get("definition_sha256"), "phase_hint": g.get("phase_hint"),
+                         "phase_hint": g.get("phase_hint"),
                          "mandatory_or_deferred": "DEFERRED_POST_LAUNCH" if g.get("phase_hint") == "POST_LAUNCH_ONLY" else "MANDATORY_PRE_CANARY_OR_OBSERVATION",
                          "owner_role": g.get("owner_role_id"), "related_tasks": g.get("candidate_tasks", []),
                          "platform": plat, "proposed_applicability": platform_disposition(plat),
-                         "official_evidence_state": g.get("actual_evidence")})
+                         "official_evidence_state": state_code(g.get("actual_evidence"))})
     for i, lf in enumerate(leaves):
         reqs.append({"id": lf["id"], "group": "team_query_leaf." + lf["queryId"], "source_file": src_tree,
-                     "source_location": f"leaves[{i}]", "description": lf["expected"],
-                     "key": lf["key"], "acceptance_procedure": lf["acceptanceProcedure"],
+                     "source_location": f"leaves[{i}]", "key": lf["key"],
                      "mandatory_or_deferred": "SEE_PHASE_REQUIREMENTS", "related_tasks": [lf["taskId"]],
                      "owner_role": lf["roleOwner"], "accountable_lane": lf["accountableLane"],
                      "implementing_lane": lf["implementingLane"], "verifier_lane": lf["independentVerifierLane"],
-                     "required_evidence": lf["evidenceRequired"],
                      "proposed_applicability": "APPLICABLE_PASS_OR_APPROVED_ISOLATION",
-                     "official_evidence_state": lf.get("productionState")})
+                     "official_evidence_state": state_code(lf.get("productionState"))})
     for r in reqs:
         r.update({"related_tickets": sorted({k["id"] for k in tickets if set(r.get("related_tasks", [])) & set(k["dependency"])
                                               and (r.get("capability") in (None, k["capabilityId"]))})[:50],
@@ -216,7 +219,9 @@ def main():
     assert len(ids) == len(set(ids)) == 627, (len(ids), len(set(ids)))
     (out / "REQUIREMENTS_TRACEABILITY.json").write_text(json.dumps(
         {"source": TREE_REL, "source_sha256": tree_sha, "count": len(reqs),
-         "note": "IDs copied verbatim from official registries. Status/owner/reviewer are PENDING; proposed_applicability is an UNSIGNED proposal.",
+         "note": "IDs, groups, links and state codes of the official registries; their wording is not repeated here, "
+                 "source_file and source_location say where it stands in the private reference. Status/owner/reviewer are "
+                 "PENDING; proposed_applicability is an UNSIGNED proposal.",
          "requirements": reqs}, indent=1), encoding="utf-8")
 
     summ = Counter((r["group"].split(".")[0] + "." + r["group"].split(".")[1] if r["group"].startswith("inherited") else "team_query_leaf",

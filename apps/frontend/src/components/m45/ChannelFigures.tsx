@@ -85,7 +85,7 @@ export function ChannelFigures({ mode, brandId }: { mode: ApiMode; brandId: stri
         {missing.length ? <RoleNote reason={block} testId="channel-figures-role-note" /> : null}
         <ActionStatus a={act} testId="channel-figures-action" />
         <p className="small muted" style={{ margin: 0 }}>
-          WhatsApp gives its figures only to people: enter them under <Link href="/platforms">Platforms &amp; Channels</Link>. Each video beside comparable ones stands under <Link href="/workspace?tab=analytics">figures of a channel</Link>.
+          WhatsApp gives its figures only to people: enter them under “Enter figures by hand” on this page. Each video beside comparable ones stands under <Link href="/workspace?tab=analytics">figures of a channel</Link>.
         </p>
       </div>
     </section>

@@ -40,7 +40,8 @@ import {
   type Verdict,
 } from "../../lib/creative-lab-client";
 import { NOT_REPORTED, countText, reported } from "../../lib/reported";
-import { formatUtc, shortId } from "../../lib/format";
+import { formatUtc, humanize, shortId } from "../../lib/format";
+import { reasonText } from "../../lib/plain-text";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
 import { OwnRecordsOnly } from "../ClientReadGate";
@@ -93,7 +94,7 @@ export function CreativeQcView({ mode, initialReport = null }: { mode: ApiMode; 
       </>
     );
   return (
-    <ResourceGate resources={[brands, formats, list]} header={header} loadingLabel="Loading QC reports…" rows={2}>
+    <ResourceGate resources={[brands, formats, list]} header={header} loadingLabel="Loading the checks…" rows={2}>
       {() => (
         <>
           {header}
@@ -131,7 +132,7 @@ export function CreativeQcView({ mode, initialReport = null }: { mode: ApiMode; 
                 <div className="stack">
                   {detail.state.status === "error" && detail.state.error ? (
                     <Notice tone={detail.state.error.status === 403 ? "warn" : "bad"}>
-                      QC report could not be loaded: {detail.state.error.message} (<code>{detail.state.error.error_code}</code>).
+                      This check could not be loaded: {detail.state.error.message}
                     </Notice>
                   ) : !detail.state.data ? (
                     <p className="muted" role="status">
@@ -169,41 +170,26 @@ export function CreativeQcView({ mode, initialReport = null }: { mode: ApiMode; 
 
 function ReportList({ items, current, onSelect }: { items: CreativeLabQcList["items"]; current: string | null; onSelect: (id: string) => void }) {
   return (
-    <Card title="QC reports" sub="Newest first, for the brand in scope (append-only; every repair attempt is its own report)." testId="creative-qc-list">
+    <Card title="Checks" sub="Newest first, for the chosen brand. Every repair has a check of its own; none is ever changed." testId="creative-qc-list">
       {items.length === 0 ? (
-        <p className="muted small">No QC report matches.</p>
+        <p className="muted small">No check with this choice.</p>
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Report</th>
-                <th>Verdict</th>
-                <th className="num">Score</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((r) => (
-                <tr key={r.report_id} aria-selected={r.report_id === current} style={r.report_id === current ? { background: "var(--primary-soft)" } : undefined}>
-                  <td>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => onSelect(r.report_id)} data-testid="creative-qc-pick" style={{ padding: 0 }}>
-                      <span className="cell-title" style={{ textAlign: "left" }}>
-                        <code>{r.report_id}</code>
-                        <span className="cell-sub">
-                          {formatUtc(r.created_at)} · {r.repair_kind ? `repair ${r.repair_kind}${r.strategy ? ` (${r.strategy})` : ""}` : "production"}
-                        </span>
-                      </span>
-                    </button>
-                  </td>
-                  <td>
-                    <VerdictBadge verdict={r.verdict} />
-                  </td>
-                  <td className="num">{r.synthetic === false ? scoreText(r.score) : <span className="small muted">test fixture</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="list small">
+          {items.map((r) => (
+            <li key={r.report_id} className="list-row" style={r.report_id === current ? { background: "var(--primary-soft)" } : undefined}>
+              <button type="button" className="btn btn-ghost btn-sm grow" aria-current={r.report_id === current ? "true" : undefined} onClick={() => onSelect(r.report_id)} data-testid="creative-qc-pick" title={r.report_id} style={{ padding: 0, justifyContent: "flex-start", textAlign: "left", whiteSpace: "normal" }}>
+                <span>
+                  {formatUtc(r.created_at)}
+                  <span className="cell-sub">{r.repair_kind ? `after a repair: ${humanize(r.repair_kind).toLowerCase()}${r.strategy ? ` (${humanize(r.strategy).toLowerCase()})` : ""}` : "first check"}</span>
+                </span>
+              </button>
+              <span style={{ textAlign: "right" }}>
+                <VerdictBadge verdict={r.verdict} />
+                <span className="cell-sub">{r.synthetic === false ? scoreText(r.score) : "test fixture"}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
     </Card>
   );
@@ -228,16 +214,17 @@ function ReportDetail({
   const v = verdictView(qc.verdict);
   const origin = originView(qc, out.production);
   const rep = repairEntry(out.repair ?? null);
+  const made = out.history.find((h) => h.report_id === qc.report_id)?.created_at;
   return (
     <>
       <section className="card" data-testid="creative-qc-report" data-verdict={qc.verdict}>
         <div className="card-head">
           <div>
             <h2>
-              <code>{qc.report_id}</code> {origin.synthetic ? <SyntheticLabel /> : null}
+              {made ? `Check of ${formatUtc(made)}` : "Quality check"} {origin.synthetic ? <SyntheticLabel /> : null}
             </h2>
             <p>
-              {qc.format_key} · brief <a href={`/creative/briefs?brief=${qc.brief_id}`}>{qc.brief_id}</a> · attempt {qc.attempt} · rubric {reported(qc.rubric_version)}
+              <span title={qc.report_id}>{humanize(qc.format_key)}</span> · <a href={`/creative/briefs?brief=${qc.brief_id}`}>Open its brief</a> · {qc.attempt ? `after repair ${qc.attempt}` : "first check"}
             </p>
           </div>
           <VerdictBadge verdict={qc.verdict} testId="creative-qc-verdict" />
@@ -256,58 +243,42 @@ function ReportDetail({
                 {origin.synthetic ? null : ` (pass at ${reported(qc.pass_score)})`}
               </span>
             </Field>
-            <Field label="Human acceptance">
+            <Field label="Accepted by a person">
               <span className="badge badge-warn" data-testid="creative-qc-acceptance">
-                {qc.human_acceptance ?? NOT_REPORTED}
+                {humanize(qc.human_acceptance ?? NOT_REPORTED)}
               </span>{" "}
-              <span className="muted small">{reported(qc.commercial_acceptance)}</span>
+              <span className="muted small">a person decides this separately</span>
             </Field>
-            <Field label="Publish">
-              <span className="badge badge-hold">{out.publish ?? NOT_REPORTED}</span> <span className="muted small">approval effect {reported(out.approval_effect)}</span>
+            <Field label="Publishing">
+              <span className="badge badge-hold">{humanize(out.publish ?? NOT_REPORTED)}</span> <span className="muted small">this check approves nothing</span>
             </Field>
-            <Field label="Output origin">
+            <Field label="Made by">
               <span data-testid="creative-qc-origin" data-synthetic={String(origin.synthetic)}>
                 {origin.text}
               </span>
             </Field>
-            <Field label="Integrity">
-              {reported(out.integrity)} <span className="muted small">(report digest re-verified on read)</span>
+            <Field label="Stored record">
+              {out.integrity === "VERIFIED" ? "unchanged since it was written" : humanize(reported(out.integrity))}
             </Field>
             <Field label="Reasons">
-              <TextList items={qc.reasons} />
+              <TextList items={qc.reasons.map(reasonText)} />
             </Field>
           </dl>
           {qc.mandatory_holds.length > 0 ? (
             <div data-testid="creative-qc-holds">
-              <h3 style={{ fontSize: "0.9rem", margin: "0 0 0.4rem" }}>Mandatory overrides (held regardless of the score)</h3>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Gate</th>
-                      <th>Check</th>
-                      <th>Reason</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {qc.mandatory_holds.map((h, i) => (
-                      <tr key={`${h.check_id ?? i}`}>
-                        <td>
-                          <span className="badge badge-bad">{h.category ?? NOT_REPORTED}</span>
-                        </td>
-                        <td>
-                          <code>{h.check_id ?? NOT_REPORTED}</code>
-                        </td>
-                        <td>{h.reason ?? NOT_REPORTED}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <h3 style={{ fontSize: "0.9rem", margin: "0 0 0.4rem" }}>What holds it, whatever the score</h3>
+              <ul className="list small">
+                {qc.mandatory_holds.map((h, i) => (
+                  <li key={`${h.check_id ?? i}`} className="list-row" title={h.check_id ?? undefined}>
+                    <span className="badge badge-bad">{humanize(h.category ?? NOT_REPORTED)}</span>
+                    <span className="grow" style={{ overflowWrap: "anywhere" }}>{h.reason ? reasonText(h.reason) : NOT_REPORTED}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : (
             <p className="small muted" data-testid="creative-qc-holds-none">
-              No mandatory override: financial accuracy, rights, compliance and authorization checks did not fail.
+              Nothing that must pass has failed: figures, rights, rules and permissions.
             </p>
           )}
           {repaired ? <RepairResult r={repaired} /> : null}
@@ -359,13 +330,13 @@ function RepairPanel({ brand, out, limits, onRepaired }: { brand: string; out: C
     <div className="stack" data-testid="creative-qc-repair" style={{ gap: "0.5rem" }}>
       <div className="row">
         <button type="button" className="btn btn-primary btn-sm" disabled={!offered || busy} onClick={run} data-testid="creative-qc-repair-run">
-          <Icon name="refresh" size={14} /> {busy ? "Repairing…" : "Run bounded repair"}
+          <Icon name="refresh" size={14} /> {busy ? "Repairing…" : "Repair"}
         </button>
         <span className="small muted">
           {offered
-            ? `Component-first: only the failing layer, audio or captions are re-rendered when possible. Per item at most ${limits?.max_attempts ?? NOT_REPORTED} attempts and ${limits?.budget_units ?? NOT_REPORTED} render units, reserved before each attempt; HELD when quality stays unacceptable.`
+            ? `Only the failing layer, sound or captions are made again when that is possible. At most ${limits?.max_attempts ?? NOT_REPORTED} times and ${limits?.budget_units ?? NOT_REPORTED} units of work for one piece; after that a person decides.`
             : out.qc.verdict === "REPAIR_REQUIRED"
-              ? "A newer report exists for this brief: only the latest report is repaired."
+              ? "There is a newer check of this piece: only the newest one can be repaired."
               : "Only a check that asks for a repair can be repaired. What is held waits for a person, and a passed check still needs the approval of another person."}
         </span>
       </div>
@@ -387,13 +358,13 @@ function OutputPanel({ brand, out }: { brand: string; out: CreativeLabQcOut }) {
     <Card
       title={
         <>
-          Rendered output {assets.some((a) => a.synthetic) ? <MediaBadge of={{ synthetic: true }} /> : null}
+          The piece {assets.some((a) => a.synthetic) ? <MediaBadge of={{ synthetic: true }} /> : null}
         </>
       }
-      sub="Stored outputs of this production, loaded through the authorized preview route. Each is labelled with its origin; none is publishable yet."
+      sub="Its stored files. Each says how it was made; none can be published yet."
       testId="creative-qc-output"
     >
-      {assets.length === 0 ? <p className="muted small">The production reports no stored output.</p> : null}
+      {assets.length === 0 ? <p className="muted small">No file is stored for it.</p> : null}
       {video ? (
         <div className="stack" data-testid="creative-qc-video" style={{ gap: "0.75rem" }}>
           <div className="grid grid-2" style={{ alignItems: "start" }}>
@@ -406,8 +377,8 @@ function OutputPanel({ brand, out }: { brand: string; out: CreativeLabQcOut }) {
                 {video.frame} @ {reported(video.fps)} fps · {reported(video.aspect)}
               </Field>
               <Field label="Duration">{msText(video.durationMs)}</Field>
-              <Field label="Technical validation">
-                <span className={`badge ${video.validation === "PASS" ? "badge-ok" : video.validation === "FAIL" ? "badge-bad" : "badge-neutral"}`}>{video.validation}</span>
+              <Field label="File check">
+                <span className={`badge ${video.validation === "PASS" ? "badge-ok" : video.validation === "FAIL" ? "badge-bad" : "badge-neutral"}`}>{humanize(video.validation)}</span>
                 {video.violations.length ? <TextList items={video.violations} /> : null}
               </Field>
               <Field label="Captions">
@@ -436,7 +407,7 @@ function OutputPanel({ brand, out }: { brand: string; out: CreativeLabQcOut }) {
           ) : null}
           {video.scenes.length ? (
             <div>
-              <h3 style={{ fontSize: "0.9rem", margin: "0 0 0.4rem" }}>Scene timeline (composed key frames)</h3>
+              <h3 style={{ fontSize: "0.9rem", margin: "0 0 0.4rem" }}>Scenes</h3>
               <div className="media-grid" style={{ padding: 0 }}>
                 {video.scenes.map((s) => {
                   const a = assetFor(assets, s.keyframeSha, "scene_keyframe");
@@ -448,7 +419,7 @@ function OutputPanel({ brand, out }: { brand: string; out: CreativeLabQcOut }) {
                       maxHeight={200}
                       caption={
                         <span className="small">
-                          {s.sceneId} · {reported(s.role)} · {reported(s.layout)}
+                          {humanize(reported(s.role))} · {humanize(reported(s.layout)).toLowerCase()}
                           {s.presenter ? " · presenter" : ""} · {msText(s.startMs)} + {msText(s.durationMs)}
                         </span>
                       }
@@ -541,7 +512,7 @@ function OutputPanel({ brand, out }: { brand: string; out: CreativeLabQcOut }) {
         <div style={{ maxWidth: 420 }} data-testid="creative-qc-thumbnail">
           {(() => {
             const a = assetFor(assets, thumb.asset_sha256 as string, "thumbnail");
-            return a ? <AssetMedia brand={brand} asset={{ ...a, kind: a.kind === "file" ? "image" : a.kind }} caption={<span className="small">YouTube thumbnail from the lead unit</span>} /> : null;
+            return a ? <AssetMedia brand={brand} asset={{ ...a, kind: a.kind === "file" ? "image" : a.kind }} caption={<span className="small">Cover picture for YouTube</span>} /> : null;
           })()}
         </div>
       ) : null}
@@ -578,7 +549,7 @@ function OutputPanel({ brand, out }: { brand: string; out: CreativeLabQcOut }) {
         <Field label="Rights">
           {rights ? (
             <>
-              publishable {String(rights.publishable ?? NOT_REPORTED)} · {reported(rights.records as number | undefined)} provenance records ·{" "}
+              {rights.publishable === true ? "cleared for publishing" : rights.publishable === false ? "not cleared for publishing" : NOT_REPORTED} · {reported(rights.records as number | undefined)} files with a record of their origin ·{" "}
               {Array.isArray(rights.not_cleared) ? `${rights.not_cleared.length} not cleared` : `not cleared ${NOT_REPORTED}`}
             </>
           ) : (
@@ -594,7 +565,7 @@ function RubricPanel({ out }: { out: CreativeLabQcOut }) {
   const qc = out.qc;
   const fixture = originView(qc, out.production).synthetic;
   return (
-    <Card title="Rubric breakdown" sub="Weighted criteria (operator OP-16). Severity-weighted deterministic checks per criterion; the AI evaluation carries weight 0." testId="creative-qc-rubric">
+    <Card title="Points" sub="What is judged and how much it counts. The opinion of an AI service counts nothing." testId="creative-qc-rubric">
       <div className="table-wrap">
         <table>
           <thead>
@@ -632,7 +603,7 @@ function RubricPanel({ out }: { out: CreativeLabQcOut }) {
                 {fixture ? "—" : qc.score}
               </td>
               <td colSpan={3} className="small muted">
-                {fixture ? "Test fixture: these points judge the layout only, so there is no total." : `Pass at ${reported(qc.pass_score)} with no failing major check.`} Rights, compliance and authorization are gates, not weighted.
+                {fixture ? "Test fixture: these points judge the layout only, so there is no total." : `Pass at ${reported(qc.pass_score)} with no failing major check.`} Rights, rules and permissions have to pass; they give no points.
               </td>
             </tr>
           </tbody>
@@ -646,7 +617,7 @@ function ChecksPanel({ out }: { out: CreativeLabQcOut }) {
   const checks = orderedChecks(out.qc.checks);
   const failing = checks.filter((c) => !c.passed).length;
   return (
-    <Card title={`Checks (${failing} failing of ${checks.length})`} sub="Deterministic checks on the stored render, failing first. Repairable ones drive the bounded component repair." testId="creative-qc-checks">
+    <Card title={`Checks (${failing} failing of ${checks.length})`} sub="Fixed checks of the stored files, the failing ones first." testId="creative-qc-checks">
       <div className="table-wrap">
         <table>
           <thead>
@@ -676,7 +647,7 @@ function ChecksPanel({ out }: { out: CreativeLabQcOut }) {
                   {c.passed ? <span className="badge badge-ok">pass</span> : <span className="badge badge-bad">fail</span>}
                   {!c.passed && c.repairable ? <span className="badge badge-info" style={{ marginLeft: 4 }}>repairable</span> : null}
                 </td>
-                <td className="small">{c.detail}</td>
+                <td className="small">{reasonText(c.detail)}</td>
               </tr>
             ))}
           </tbody>
@@ -728,7 +699,7 @@ function AdvisoryPanel({ out }: { out: CreativeLabQcOut }) {
 
 function HistoryPanel({ out, rep, onSelect }: { out: CreativeLabQcOut; rep: ReturnType<typeof repairEntry>; onSelect: (id: string) => void }) {
   return (
-    <Card title="Repair history" sub="Every report of this brief, oldest first. Attempts and limit holds are append-only rows." testId="creative-qc-history">
+    <Card title="Repair history" sub="Every check of this piece, oldest first. None is ever changed." testId="creative-qc-history">
       {rep ? (
         <div className="notice info" data-testid="creative-qc-repair-entry">
           <Icon name="refresh" size={16} />
@@ -745,7 +716,7 @@ function HistoryPanel({ out, rep, onSelect }: { out: CreativeLabQcOut; rep: Retu
             ) : null}
             {rep.kind === "attempt" ? (
               <>
-                : attempt {reported(rep.attempt)}, strategy {reported(rep.strategy)}, cost {reported(rep.costUnits)} units, reserved {budgetText(rep.reservedUnits, rep.budgetUnits)}.
+                : attempt {reported(rep.attempt)}, {humanize(reported(rep.strategy)).toLowerCase()}, cost {reported(rep.costUnits)} units, reserved {budgetText(rep.reservedUnits, rep.budgetUnits)}.
                 <ul style={{ margin: "0.3rem 0 0", paddingLeft: "1.1rem" }}>
                   {rep.actions.map((a, i) => (
                     <li key={i} className="small">
@@ -780,7 +751,7 @@ function HistoryPanel({ out, rep, onSelect }: { out: CreativeLabQcOut; rep: Retu
                   </button>
                   <span className="cell-sub">{formatUtc(h.created_at)}</span>
                 </td>
-                <td className="small">{h.repair_kind ? `repair ${h.repair_kind}${h.strategy ? ` · ${h.strategy}` : ""}` : "production"}</td>
+                <td className="small">{h.repair_kind ? `${humanize(h.repair_kind)}${h.strategy ? ` · ${humanize(h.strategy).toLowerCase()}` : ""}` : "First check"}</td>
                 <td>
                   <VerdictBadge verdict={h.verdict} />
                 </td>

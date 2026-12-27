@@ -153,6 +153,33 @@ def test_a_taken_step_names_its_worker_and_the_same_take_up_is_written_once(c, d
     assert not k06 or any(r["fields"]["worker_id"] for r in k06)
 
 
+def test_a_worker_that_loses_a_step_is_recorded_when_the_next_one_takes_it(c, db, settings, w):
+    cid = w.clients[0]
+    b = f"{cid}-one"
+    one, two = CentralBrain(db, settings), CentralBrain(db, settings)
+    one.worker_id, two.worker_id = "worker-one", "worker-two"
+    _, view = one.submit(w.p(f"{b}:editor"), ObjectiveRequest(
+        objective="Create a short text about our opening days", brand_id=b, platform="whatsapp",
+        channel_id=f"{b}-whatsapp-1"), f"idem-{uuid.uuid4()}", "corr-m45")
+    eid = view["execution_id"]
+
+    def leases():
+        with db.scoped(cid, b) as conn:
+            return conn.execute(text("SELECT payload FROM brain_execution_events WHERE execution_id = CAST(:e AS uuid) AND"
+                                     " kind = 'step_leased' AND step_id = 's9' ORDER BY seq"), {"e": eid}).scalars().all()
+
+    one.lease_step(eid, cid, b, "s9", 1)
+    two.lease_step(eid, cid, b, "s9", 1)  # no slot was free for the first: nobody lost anything
+    assert ["lost" in x for x in leases()] == [False, False]
+    one.lease_step(eid, cid, b, "s9", 2)  # the second attempt of Temporal: the first never ended
+    last = leases()[-1]
+    assert last["worker_id"] == "worker-one" and last["lost"] | {"taken_at": 0, "noticed_at": 0} == {
+        "attempt": 1, "worker_id": "worker-two", "began": False, "taken_at": 0, "noticed_at": 0}
+    one.store.record(cid, b, eid, "step", {"attempt": 2, "status": "COMPLETED"}, step_id="s9")
+    two.lease_step(eid, cid, b, "s9", 1)
+    assert "lost" not in leases()[-1]  # it ended with a result
+
+
 def test_the_leased_state_is_before_running():
     run, step = {"status": "RUNNING"}, {"depends_on": [], "disposition": "EXECUTE"}
     assert rp._state(run, None, False, step, True) == "leased"

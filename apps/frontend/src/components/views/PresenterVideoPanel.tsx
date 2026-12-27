@@ -83,7 +83,7 @@ function Readiness({ r }: { r: PresenterReadiness }) {
   return (
     <div className="stack" data-testid="presenter-readiness">
       <span className="small">
-        Real execution {r.real_execution_enabled ? "enabled" : "OFF"} · HeyGen decision {r.heygen_registry_decision ?? "unknown"} · rate{" "}
+        Real execution {r.real_execution_enabled ? "enabled" : "OFF"} {r.heygen_registry_decision ? ` · HeyGen decision ${r.heygen_registry_decision}` : ""} · rate{" "}
         {r.heygen_rate_configured ? "configured" : "PENDING_OWNER"} · renderer {r.renderer_available ? "available" : "unavailable"} · consent registry {r.consent_registry}
       </span>
       {r.consents.length === 0 ? (

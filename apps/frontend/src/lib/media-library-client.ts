@@ -135,3 +135,25 @@ export const LIBRARY_ERROR_TEXT: Record<string, string> = {
   CONFIRMATION_MISMATCH: "The typed characters do not match the hash of the file.",
   CLIENT_READ_ONLY: "Only the client's own team changes its media library.",
 };
+
+/** A stored file's technical name as a person would say it. The page shows the stored name beside the details. */
+export function storedName(label: string | null | undefined): string {
+  const t = (label ?? "").trim();
+  if (!t) return "File without a name";
+  if (/^capability run\b/i.test(t)) return "Record of a working step";
+  if (/^PROVIDER-GENERATED audio\b/.test(t)) return "Voice made by an AI service";
+  if (/^SYNTHETIC voiceover placeholder\b/.test(t)) return "Narration placeholder (a tone, no voice)";
+  const s = t
+    .replace(/\b(?:bf|prod)-[0-9a-f]{8,}\b[\w-]*\s*/g, "")
+    .replace(/\s*\((?:SYNTHETIC|PROPOSED|composed scene|includes AI-generated media)[^)]*\)/g, "")
+    .replace(/^SYNTHETIC\s+/, "")
+    .replace(/\bs(\d{2})-[a-z_]+ (?:shot [a-z]|key frame) at (\d+) ms/, (_, n: string, ms: string) => `scene ${Number(n)}, picture at ${(Number(ms) / 1000).toFixed(1)} s`)
+    .replace(/\bu(\d{2})_(\d+)x(\d+)\b/, (_, n: string, w: string, h: string) => `${Number(n)} (${w}:${h})`)
+    .replace(/\s*\bproposed(?:\.[a-z0-9_]+)+/g, "")
+    .replace(/_/g, " ")
+    .trim();
+  return s ? s[0].toUpperCase() + s.slice(1) : "File without a name";
+}
+
+const RIGHTS: Record<string, string> = { SYNTHETIC: "test data", UNKNOWN: "rights not decided", CLEARED: "rights cleared" };
+export const rightsWord = (s: string | null | undefined): string => RIGHTS[s ?? "UNKNOWN"] ?? `rights: ${humanize(s).toLowerCase()}`;
