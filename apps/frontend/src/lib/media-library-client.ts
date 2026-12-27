@@ -35,6 +35,7 @@ export interface LibraryFilters {
   held?: string;
   origin?: string;
   release?: string;
+  unnamed?: string;
   q?: string;
   sort?: string;
   limit: number;
@@ -62,6 +63,7 @@ export const mediaLibraryApi = {
   runUploads: (brand: string) => change<LibraryUploadRun>(`${BASE}/uploads/run`, { brand_id: brand }),
   registerFound: (brand: string) => change<LibraryRegistered>(`${BASE}/register-found`, { brand_id: brand }),
   reusable: (brand: string, sha: string) => change<LibraryAssetDetail>(`${asset(sha)}/reusable`, { brand_id: brand }),
+  madeFor: (brand: string, sha: string, property: string | null) => change<LibraryAssetDetail>(`${asset(sha)}/made-for`, { brand_id: brand, property_id: property }),
   retryUpload: (brand: string, sha: string) => change<LibraryAssetDetail>(`${asset(sha)}/retry-upload`, { brand_id: brand }),
   hold: (brand: string, sha: string, action: "PLACE" | "RELEASE", reason: string) => change<LibraryAssetDetail>(`${asset(sha)}/hold`, { brand_id: brand, action, reason }),
   purge: (body: LibraryPurgeIn, sha: string) => change<LibraryAssetDetail>(`${asset(sha)}/purge`, body),
@@ -125,6 +127,11 @@ export function tierText(a: Pick<LibraryAsset, "tier" | "final_deliverable" | "u
   return a.final_deliverable ? "Local (finished file)" : "Local (working file)";
 }
 
+/** For which page or channel a file was made; a file nobody has named says so. */
+export const placeText = (m: LibraryAsset["made_for"]): string => (!m ? "Page or channel not named" : m.property_id ? (m.property_name ?? m.property_id) : "The whole brand");
+const BASIS = { work: "named by the work that made it", only_property: "the only one of this brand", made_from: "named by the files it was made from", person: "named by" } as const;
+export const basisText = (m: NonNullable<LibraryAsset["made_for"]>): string => (m.basis === "person" ? `${BASIS.person} ${m.named_by}` : BASIS[m.basis]);
+
 export const LIBRARY_ERROR_TEXT: Record<string, string> = {
   ASSET_IN_USE: "Current content uses this file. Cancel or replace that content first.",
   LEGAL_HOLD: "This file is under a legal hold. Release the hold first.",
@@ -135,3 +142,25 @@ export const LIBRARY_ERROR_TEXT: Record<string, string> = {
   CONFIRMATION_MISMATCH: "The typed characters do not match the hash of the file.",
   CLIENT_READ_ONLY: "Only the client's own team changes its media library.",
 };
+
+/** A stored file's technical name as a person would say it. The page shows the stored name beside the details. */
+export function storedName(label: string | null | undefined): string {
+  const t = (label ?? "").trim();
+  if (!t) return "File without a name";
+  if (/^capability run\b/i.test(t)) return "Record of a working step";
+  if (/^PROVIDER-GENERATED audio\b/.test(t)) return "Voice made by an AI service";
+  if (/^SYNTHETIC voiceover placeholder\b/.test(t)) return "Narration placeholder (a tone, no voice)";
+  const s = t
+    .replace(/\b(?:bf|prod)-[0-9a-f]{8,}\b[\w-]*\s*/g, "")
+    .replace(/\s*\((?:SYNTHETIC|PROPOSED|composed scene|includes AI-generated media)[^)]*\)/g, "")
+    .replace(/^SYNTHETIC\s+/, "")
+    .replace(/\bs(\d{2})-[a-z_]+ (?:shot [a-z]|key frame) at (\d+) ms/, (_, n: string, ms: string) => `scene ${Number(n)}, picture at ${(Number(ms) / 1000).toFixed(1)} s`)
+    .replace(/\bu(\d{2})_(\d+)x(\d+)\b/, (_, n: string, w: string, h: string) => `${Number(n)} (${w}:${h})`)
+    .replace(/\s*\bproposed(?:\.[a-z0-9_]+)+/g, "")
+    .replace(/_/g, " ")
+    .trim();
+  return s ? s[0].toUpperCase() + s.slice(1) : "File without a name";
+}
+
+const RIGHTS: Record<string, string> = { SYNTHETIC: "test data", UNKNOWN: "rights not decided", CLEARED: "rights cleared" };
+export const rightsWord = (s: string | null | undefined): string => RIGHTS[s ?? "UNKNOWN"] ?? `rights: ${humanize(s).toLowerCase()}`;

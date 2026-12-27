@@ -631,11 +631,11 @@ export function parseEntries(text: string): ParsedEntries {
 export const WEIGHT_KEYS = ["relevance", "freshness", "level_brand", "level_client", "level_shared"] as const;
 export type WeightKey = (typeof WEIGHT_KEYS)[number];
 export const WEIGHT_TEXT: Record<WeightKey, string> = {
-  relevance: "Relevance (semantic match)",
-  freshness: "Freshness",
-  level_brand: "Brand memory boost",
-  level_client: "Private client intelligence boost",
-  level_shared: "Shared knowledge boost",
+  relevance: "Fits the question",
+  freshness: "How new it is",
+  level_brand: "Extra for knowledge of the brand",
+  level_client: "Extra for knowledge of the client",
+  level_shared: "Extra for shared knowledge",
 };
 export const TEMPLATE_FIELDS = ["topic", "audience", "platform", "niche"] as const;
 export const TARGET_RE = /^[a-z][a-z0-9_.:-]{1,99}$/;
@@ -649,7 +649,7 @@ export function weightErrors(w: Partial<Record<WeightKey, number | null>>): stri
     if (typeof v !== "number" || !Number.isFinite(v)) e.push(`${WEIGHT_TEXT[k]}: a number between 0 and 1 is required.`);
     else if (v < 0 || v > 1) e.push(`${WEIGHT_TEXT[k]}: must be between 0 and 1.`);
   }
-  if (typeof w.relevance === "number" && w.relevance <= 0) e.push("Relevance must be greater than 0.");
+  if (typeof w.relevance === "number" && w.relevance <= 0) e.push("\"Fits the question\" must be greater than 0.");
   return e;
 }
 

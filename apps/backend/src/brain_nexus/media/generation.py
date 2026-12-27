@@ -565,7 +565,7 @@ def generate(gw: Any, principal: Any, store: Any, plan: Plan, *, brief_id: str, 
         if it.asset_sha256:
             link(db, t, b, it, **origin)
             mj.register_outputs(db, store, t, b, [it.asset_sha256], actor_id=principal.actor_id, actor_human=True,
-                                roles={it.asset_sha256: ASSET_ROLE[n.role]})
+                                roles={it.asset_sha256: ASSET_ROLE[n.role]}, run=execution_id)
         # a charge nobody can confirm, or a required part that is missing: no more money goes into this piece
         if it.status == "UNCERTAIN" or (n.required and it.status in ("FAILED", "NOT_SENT")):
             stopped = f"{n.need_id} {it.status}"
@@ -678,7 +678,7 @@ def _clip(gw: Any, principal: Any, store: Any, plan: Plan, n: AssetNeed, it: Ite
         if speech.asset_sha256:
             link(gw.db, t, b, speech, **origin)
             mj.register_outputs(gw.db, store, t, b, [speech.asset_sha256], actor_id=principal.actor_id, actor_human=True,
-                                roles={speech.asset_sha256: ASSET_ROLE["narration"]})
+                                roles={speech.asset_sha256: ASSET_ROLE["narration"]}, run=origin.get("execution_id"))
         if speech.status != "READY" or not speech.duration_ms:
             it.status = "UNCERTAIN" if speech.status == "UNCERTAIN" else "FAILED"
             it.reason = "SPEECH_LENGTH_UNKNOWN: the finished speech is stored, but its length could not be measured" \

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.agents.central_brain.youtube_profiles import ProposedYouTubeCreativeProfile
 from brain_nexus.media.presenter_models import PresenterJob  # home lane B
@@ -87,8 +87,19 @@ class TaskPrepareResponse(_Out):
     synthetic: Literal[True]
 
 
+class MadeFor(_Out):
+    """For which page or channel a file was made, and for whom (Mission 45). No property: for the whole brand, said by a person."""
+    property_id: str | None
+    property_name: str | None
+    audience: str | None
+    basis: Literal["work", "only_property", "made_from", "person"]
+    named_by: str
+    named_at: str
+
+
 class UploadedAssetResponse(StoredAsset):
     rights: RightsDecision
+    made_for: MadeFor | None = Field(description="null: nobody has named the page or channel yet")
 
 
 class AssetListResponse(_Out):

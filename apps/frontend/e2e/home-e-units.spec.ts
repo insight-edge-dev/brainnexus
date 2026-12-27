@@ -1,7 +1,7 @@
 /** Node-only unit tests for the home lane E helpers (no browser page is opened). */
 import { expect, test } from "@playwright/test";
 import { NOT_REPORTED, countText, flagText, isReported, reported } from "../src/lib/reported";
-import { formatInrMinor } from "../src/lib/format";
+import { formatInrMinor, workTitle } from "../src/lib/format";
 import { providerChecks } from "../src/components/views/ProviderReadinessCards";
 import { compareSafety } from "../src/components/SafetyBackendCheck";
 import { countsFrom } from "../src/components/ui/StageProgress";
@@ -81,4 +81,13 @@ test.describe("stage counts", () => {
     expect(countsFrom({ counts: { PASS: 1 } })).toEqual({ PASS: 1 });
     expect(countsFrom({ counts: {}, status_counts: [], stages: [] })).toBeNull();
   });
+});
+
+test("the title of a task is its subject, without the order to the Brain and without codes", () => {
+  expect(workTitle("Topic: Feed the starter Create educational whatsapp content explaining Feed the starter.")).toBe("Feed the starter");
+  expect(workTitle("Topic: Cooling a loaf\n\nRun the standard content pipeline for youtube: Cooling a loaf.")).toBe("Cooling a loaf");
+  expect(workTitle("Monitor and verify live signals for brand demo-a-brand (manual_observation)")).toBe("What was noticed is checked");
+  expect(workTitle("Prepare the decision cockpit report for brand demo-a-brand (manual_start)")).toBe("Prepare the decision cockpit report");
+  expect(workTitle("Bread for brand new bakers (part 2)")).toBe("Bread for brand new bakers (part 2)");
+  expect(workTitle("  ")).toBe("Subject not recorded");
 });

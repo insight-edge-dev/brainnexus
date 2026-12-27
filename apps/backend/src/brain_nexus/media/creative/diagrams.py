@@ -808,6 +808,8 @@ def _risk_budget(s: _Stage) -> None:
         gx, gy = 0.0, L * 1.5
         # the words take what they need, the hundred parts the rest; in a low box all words stand in one row
         said_px = s.fit(said, s.w * (0.38 if s.wide else 0.74), min(170 * u, H * 0.17) if s.wide else 170 * u, 1)[1]
+        while s.wide and said_px > LABEL_MIN * u and s.w - 2 * s.pad - text_width(said, said_px) - 36 * u < text_width(part, LABEL_MIN * u):
+            said_px = max(LABEL_MIN * u, said_px * 0.95)  # the sum beside it stays readable on a phone
         gw, gh = s.w, H - gy - (said_px * 1.25 + 40 * u if s.wide else max(L * 2.6, said_px * 1.25 + L * 1.75) + 16 * u)
     g = 10 * u
     cw, ch = (gw - 2 * s.pad - g * (cols - 1)) / cols, (gh - g * (rows - 1)) / rows
@@ -848,7 +850,7 @@ def _risk_budget(s: _Stage) -> None:
                   _fade(0.71, 0.75, _circ(x0 + 70 * u, ya, 11 * u, s.acc)))
     elif s.wide:
         yn, x0 = H - said_px * 0.62, s.pad + text_width(said, said_px) + 36 * u
-        px = s.fit(part, s.w - s.pad - x0, L * 1.1, 1)[1]
+        px = max(s.fit(part, s.w - s.pad - x0, L * 1.1, 1)[1], LABEL_MIN * u if text_width(part, LABEL_MIN * u) <= s.w - s.pad - x0 else 0)
         s.add(_path(f"M{_n(mx)} {_n(gy + gh + 10 * u)} V{_n(yn - max(px, said_px * 0.6) * 0.62)}", s.acc, 7 * u, at=(0.65, 0.73)),
               _up(0.70, 0.80, s.label(s.pad, yn, said, s.w * 0.4, said_px, s.acc_ink, "start", weight=800)),
               _up(0.84, 0.93, s.label(s.w - s.pad, yn, part, s.w - s.pad - x0, px, s.ink, "end")))
@@ -881,8 +883,9 @@ def _leverage(s: _Stage) -> None:
     H = s.h - keep
     d = 20 * u
     # upper (or left) part: two blocks whose front areas stand in the true ratio
-    alone = s.thumb or s.h < 0.8 * s.w  # a low picture says one thing: how much larger the position is
-    aw, ah = s.w, H * (1.0 if alone else 0.56)
+    beside = not s.thumb and halves(s.kind, s.w, s.h, s.u)  # a wide place: the blocks left, the small move right
+    alone = s.thumb or (s.h < 0.8 * s.w and not beside)  # a low picture says one thing: how much larger the position is
+    aw, ah = s.w * (0.48 if beside else 1.0), H * (1.0 if alone or beside else 0.56)
     foot = L * 1.55
     side = min((ah - foot - d), (aw - 80 * u) / (1 + 1 / math.sqrt(times)) * 0.92) if not s.wide else ah - foot - d
     sw = side
@@ -922,7 +925,8 @@ def _leverage(s: _Stage) -> None:
             s.ends += [f"± {_num(small)}", f"± {_num(large)}"]
         return
     # lower part: the same small move, both ways, on each of them
-    bx, by, bw, bh = (s.pad, ah + 20 * u, s.w - 2 * s.pad, H - ah - 20 * u)
+    bx, by, bw, bh = (s.w * 0.55, H * 0.04, s.w * 0.45 - s.pad, H * 0.92) if beside else (
+        s.pad, ah + 20 * u, s.w - 2 * s.pad, H - ah - 20 * u)
     s.add(_up(0.50, 0.58, s.label(bx, by + L * 0.75, s.word("move", m=_num(move)), bw, L * 1.18, s.ink, "start")))
     y = by + L * 1.75
     rh = (by + bh - y) / 2
@@ -1609,6 +1613,11 @@ def fits(w: float, h: float, unit_px: float) -> bool:
     return h >= max(160, 0.3 * w, 300 * unit_px) and w >= max(200, 480 * unit_px)
 
 
+def halves(kind: str, w: float, h: float, unit_px: float) -> bool:
+    """Whether a wide, low box has room for both halves of this diagram side by side: then it is told in full."""
+    return kind == "leverage" and w > 1.9 * h and h >= 500 * unit_px
+
+
 def render(kind: str, palette: Palette, w: int, h: int, *, unit_px: float, dark: bool, params: dict[str, Any] | None = None,
            language: str = "en") -> ChartRender:
     """Diagram ``kind`` in a box of ``w`` x ``h`` px on a ``dark`` or light surface (the field stays transparent).
@@ -1630,4 +1639,4 @@ def render(kind: str, palette: Palette, w: int, h: int, *, unit_px: float, dark:
     return ChartRender(svg=s.done(), kind=f"diagram:{kind}", series=[kind], end_labels=list(dict.fromkeys(s.ends)))
 
 
-__all__ = ["Diagram", "DiagramError", "KINDS", "fits", "is_trading", "params_for", "pick", "ranked", "render", "text_width"]
+__all__ = ["Diagram", "DiagramError", "KINDS", "fits", "halves", "is_trading", "params_for", "pick", "ranked", "render", "text_width"]

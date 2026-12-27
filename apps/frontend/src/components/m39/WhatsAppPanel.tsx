@@ -74,23 +74,29 @@ function Readiness({ r }: { r: WaReadiness }) {
       <dd data-testid="wa-default-path">{r.default_path === "MANUAL_ADMIN_WORK_ORDER" ? "Order for a person" : (r.default_path ?? NOT_REPORTED)}</dd>
       <dt>Experimental engines</dt>
       <dd data-testid="wa-exp-allowed" data-allowed={String(r.experimental_allowed === true)}>
-        {r.experimental_allowed === true ? "allowed here (test accounts only)" : r.experimental_allowed === false ? "hard-disabled" : NOT_REPORTED} · <code>{r.experimental_reason ?? NOT_REPORTED}</code>
+        {r.experimental_allowed === true ? "allowed here (test accounts only)" : r.experimental_allowed === false ? "hard-disabled" : NOT_REPORTED}
+        {r.experimental_reason ? <> · <code>{r.experimental_reason}</code></> : null}
       </dd>
+      {/* the parts of the installation: the server gives them to a platform administrator only (Mission 45) */}
+      {creds ? <>
       <dt>Gateway flag · transport</dt>
       <dd data-testid="wa-transport">
         {flagText(r.gateway_flag)} · {r.transport ?? NOT_REPORTED}
         {r.transport === "mock" ? <span className="badge badge-warn"> SIMULATED</span> : null}
       </dd>
       <dt>Gateway secret</dt>
-      <dd data-testid="wa-credentials">{creds ? creds.map(([k, v]) => `${k}: ${v}`).join(" · ") || "none" : NOT_REPORTED}</dd>
+      <dd data-testid="wa-credentials">{creds.map(([k, v]) => `${k}: ${v}`).join(" · ") || "none"}</dd>
       <dt>Engine sends</dt>
       <dd data-testid="wa-real-sends">{r.engine_real_sends ?? NOT_REPORTED}</dd>
+      </> : null}
       <dt>Live publishing</dt>
       <dd>{r.live_publishing_enabled === true ? <span className="badge badge-bad">ON (unexpected)</span> : <span className="badge badge-hold">OFF</span>}</dd>
+      {r.platform_terms ? <>
       <dt>Platform terms</dt>
       <dd className="small" data-testid="wa-terms">
-        {r.platform_terms ?? NOT_REPORTED}
+        {r.platform_terms}
       </dd>
+      </> : null}
     </dl>
   );
 }

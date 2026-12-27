@@ -1,0 +1,80 @@
+/**
+ * Mission 45 (TR13-06): the look back 7 and 30 days after a publication. Fixture backend: these tests show what the page says and
+ * sends; what may be written is decided and tested in the backend.
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
+import { baseFixtures } from "./fixtures/connected-backend";
+import { CTX_EDITOR, CTX_VIEWER, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
+
+const T = "2026-12-10T09:00:00.000Z";
+const JOB = "11111111-2222-4333-8444-555555555555";
+const NOTHING = { views: null, likes: null };
+const figures = (views: number | null, before: number | null, pieces: number) => ({
+  published_at: T, period_start: "2026-12-10", period_end: "2026-12-16", state: "measured", metrics: { ...NOTHING, views }, baseline: { pieces, metrics: { ...NOTHING, views: before } }, results: [],
+});
+const base = {
+  ...figures(140, 100, 1), job_id: JOB, account_id: "yt-1", platform: "youtube", video_id: "vid00000001", format: "short_video", title: "Three budgeting rules (fixture)", synthetic: true, days: 7, due_on: "2026-12-17",
+  step: "to_write", state_text: "The figures of these days are stored.", limits: ["This was a practice publication. Nobody outside saw it, so no figure says anything about real people.", "The figures show what happened, not why."],
+  version: 0, review: null, earlier: [],
+};
+const later = { ...base, ...figures(null, null, 0), days: 30, due_on: "2027-01-09", period_end: "2027-01-08", state: "running", step: "not_yet", state_text: "These days are not over yet." };
+const VIEW = {
+  brand_id: "fx-brand-1", days: [7, 30], items: [later, base], practice: true, waiting: 1, may_write: true, why_not: null, people: [{ actor_id: "fx-asha", name: "Asha" }],
+  next_steps: [{ key: "go_on", label: "Go on as planned" }, { key: "compare", label: "Plan a comparison" }],
+};
+const REVIEW = {
+  version: 1, figures: figures(140, 100, 1), limits: base.limits, finding: "It was watched longer than the one before it.", next_step: "compare", next_label: "Plan a comparison", next_text: "Compare two openings.",
+  person: "fx-asha", person_name: "Asha", do_by: "2026-12-30", written_by: "fx-editor", written_by_name: "Editor", written_at: T,
+};
+
+async function open(page: Page, ctx: Parameters<typeof m37Gets>[0], view: unknown, handler?: (c: Call) => { body: unknown; status?: number } | undefined) {
+  const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true }, "analytics/look-back": view }, handler);
+  await page.goto("/analytics");
+  return log;
+}
+
+test("without a publication the page says so and shows no figure", async ({ page }) => {
+  await open(page, CTX_EDITOR, { ...VIEW, items: [], waiting: 0, practice: false });
+  await expect(page.getByTestId("look-back-empty")).toContainText("No publication of this brand is confirmed yet");
+  await expect(page.getByTestId("look-back-item")).toHaveCount(0);
+});
+
+test("the figures stand beside the starting figures with their limits, and a person writes what follows", async ({ page }) => {
+  let view: unknown = VIEW;
+  const log = await open(page, CTX_EDITOR, VIEW, (c) => {
+    if (c.path !== "analytics/look-back") return undefined;
+    if (c.method === "GET") return { body: view };
+    view = { ...VIEW, waiting: 0, items: [later, { ...base, step: "written", version: 1, review: REVIEW }] };
+    return { status: 201, body: view };
+  });
+  const items = page.getByTestId("look-back-item");
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText("due on 2027-01-09");
+  const due = items.nth(1);
+  await expect(due.getByRole("row", { name: /Views/ })).toContainText("140");
+  await expect(due.getByRole("row", { name: /Views/ })).toContainText("100");
+  await expect(due).toContainText("practice, not real");
+  await expect(due.getByTestId("look-back-limits")).toContainText("not why");
+  await due.getByTestId("look-back-open").click();
+  await expect(due.getByTestId("look-back-save")).toBeDisabled();
+  await due.getByLabel("What was found").fill("It was watched longer than the one before it.");
+  await due.getByLabel("What comes next").selectOption("compare");
+  await due.getByLabel("In your own words").fill("Compare two openings.");
+  await due.getByLabel("Who does it").selectOption("fx-asha");
+  await due.getByLabel("Until when").fill("2026-12-30");
+  await due.getByTestId("look-back-save").click();
+  await expect(due.getByTestId("look-back-review")).toContainText("Plan a comparison. Compare two openings. (Asha, until 2026-12-30)");
+  expect(posts(log.calls, "analytics/look-back")[0].body).toMatchObject({ brand_id: "fx-brand-1", job_id: JOB, days: 7, expected_version: 0, next_step: "compare", person: "fx-asha", do_by: "2026-12-30" });
+});
+
+test("a client account does not see it, and the page fits a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, CTX_EDITOR, VIEW);
+  await expect(page.getByTestId("look-back-item")).toHaveCount(2);
+  await usable(page, "look back");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await open(page, CTX_VIEWER, VIEW);
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(page.getByTestId("look-back")).toHaveCount(0);
+});
