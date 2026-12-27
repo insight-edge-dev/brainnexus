@@ -218,7 +218,7 @@ def funnel_records(rt: StepRuntime, inp: FunnelInput) -> HandlerResult:
                 observed_at=w.end_at, definition_version=1, record_id=f"funnel:{per}:{origin}:{tag}", segment=f"{origin}/{tag}/{ev}",
                 evidence_ref=";".join(refs)[:200] or "no events recorded for this stage"))
     native = tuple({"observation_id": o.observation_id, "platform": o.platform, "metric": o.metric, "value": o.value,
-                    "source": o.source, "kept_separate": True} for o in inp.native_observations)
+                    "source": o.source, "region": o.region, "kept_separate": True} for o in inp.native_observations)
     res = seal(FunnelRecords, {"funnels": tuple(funnels), "facts": tuple(facts), "native_context": native,
                                "separation": "native observations are listed as context only and never merged "
                                              "into first-party funnel counts", "prior_sha256": inp.events.sha256})

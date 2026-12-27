@@ -268,7 +268,7 @@ def _insert_approval(brain: CentralBrain, row: dict[str, Any], psha: str, subjec
 def compact_facts(facts: list[dict[str, Any]], usable: set[str]) -> list[dict[str, Any]]:
     keys = ("fact_id", "version", "platform", "channel_id", "metric", "value", "unit", "status", "missing_reason",
             "measure_class", "evidence_class", "synthetic", "window_start_at", "window_end_at", "window_days",
-            "definition_version", "evidence_ref", "segment")
+            "definition_version", "evidence_ref", "segment", "region")
     return [{**{k: f.get(k) for k in keys}, "usable": f["fact_id"] in usable} for f in facts]
 
 

@@ -342,7 +342,7 @@ The template is `infra/deploy/backup/backup.example.sh`, run by `brain-nexus-bac
      `brain_nexus_backup_last_success_timestamp_seconds`; an alert fires after 26 h.
    - **Weekly:** sample restore with `restore_verify.py`.
    - **Monthly:** full isolated restore into a new host, timed against RTO 2 h. Record a W27 restore receipt.
-   - **After any real restore:** run `deploy_db.py post-restore --confirm-restored`.
+   - **After any real restore:** run `deploy_db.py post-restore --confirm-restored` before the workers start; it also holds what may have gone out since the backup.
 7. **Retention: owner decision (D-6).** Suggested starting point (INFERRED): 7 daily, 4 weekly, 6 monthly; 14 days of WAL.
 
 ### 8.3 Monitoring and alerting (P11 self-host first)

@@ -216,7 +216,7 @@ live test procedure: `docs/sandbox/WHATSAPP_GATEWAY.md`.
 
 | Variable | S | Meaning |
 |---|---|---|
-| `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING` | | Must be unset or false in **every** environment: a truthy value stops startup (`config.settings.refuse_external_tracing`). Tracing would send prompts/state to an external service and serialize through `orjson` (PYSEC-2026-4403..4406). The deploy compose pins them to `false`. |
+| `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING_V2`, `LANGCHAIN_TRACING` | | Must be unset or false in **every** environment: a truthy value stops startup (`config.settings.refuse_external_tracing`). Tracing would send prompts/state to an external service. The deploy compose pins them to `false`. |
 | `LANGSMITH_API_KEY`, `LANGCHAIN_API_KEY` | S | Must not be present at all (startup refuses; the name is reported, never the value). |
 
 ### Deployment templates (staging and production; FM-7)

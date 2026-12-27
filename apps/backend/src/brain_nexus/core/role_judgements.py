@@ -14,6 +14,9 @@ administrator records that, with the person's name and the place where their own
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from sqlalchemy import Connection, text
@@ -60,8 +63,31 @@ def view(db: Database, p: Principal, tenant: str | None = None, brand: str | Non
             "verdicts": [{"key": k, "label": v} for k, v in VERDICTS.items()]}
 
 
+_STEP: ContextVar[dict[str, frozenset[str]] | None] = ContextVar("role_judgements_of_this_step", default=None)
+
+
+@contextmanager
+def one_step() -> Iterator[None]:
+    """One step of a run asks once and hands the answer on: its record and its model then speak of the same judgements. The next step
+    asks again, because a judgement may have been recorded in another program meanwhile."""
+    token = _STEP.set({})
+    try:
+        yield
+    finally:
+        _STEP.reset(token)
+
+
 def withheld(db: Database) -> frozenset[str]:
     """Roles whose examples a person did not agree with, in their present wording: no model reads them until they are written anew."""
+    step = _STEP.get()
+    if step is None:
+        return _withheld(db)
+    if "withheld" not in step:
+        step["withheld"] = _withheld(db)
+    return step["withheld"]
+
+
+def _withheld(db: Database) -> frozenset[str]:
     with db.scoped(operator_tenant()) as conn:
         rows = conn.execute(text("SELECT DISTINCT ON (role_id) role_id, example_sha256, good_is_right AND bad_is_wrong AS agreed FROM role_judgements WHERE"
                                  " tenant_id = :t ORDER BY role_id, seq DESC"), {"t": operator_tenant()}).mappings()
@@ -102,4 +128,4 @@ def record(db: Database, settings: Settings, p: Principal, role_id: str, *, exam
         raise ClientError(409, "VERSION_CONFLICT", "someone recorded a judgement since you opened this page") from e
 
 
-__all__ = ["VERDICTS", "record", "view", "withheld"]
+__all__ = ["VERDICTS", "one_step", "record", "view", "withheld"]

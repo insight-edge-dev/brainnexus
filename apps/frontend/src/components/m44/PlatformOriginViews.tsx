@@ -27,7 +27,7 @@ export function PlatformStrategiesView({ mode }: { mode: ApiMode }) {
         return (
           <>
             {header}
-            <PrioritiesCard mode={mode} />
+            <div className="mb-2"><PrioritiesCard mode={mode} /></div>
             <section className="card card-pad stack" aria-label="Strategies of all brands">
               {items.length === 0 ? <EmptyState icon="users" title="No client has a brand yet." /> : (
                 <div className="table-wrap">
