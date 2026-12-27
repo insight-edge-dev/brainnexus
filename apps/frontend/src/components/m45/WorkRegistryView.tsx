@@ -2,12 +2,12 @@
 
 /** /intelligence/work (Mission 45): every workflow, agent, ability and tool with what it depends on and whether it really works. */
 import { useCallback, useState, type ReactNode } from "react";
-import type { WorkAbility, WorkAgent, WorkFlow, WorkRegistry, WorkTool } from "../../contracts/generated";
+import type { RoleExampleList, WorkAbility, WorkAgent, WorkFlow, WorkRegistry, WorkTool } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
-import { STATE_TONE, names, pick, workRegistry, type Kind, type Part } from "../../lib/work-registry";
-import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
+import { STATE_TONE, names, pick, roleExamples, workRegistry, type Kind, type Part } from "../../lib/work-registry";
+import { ActionError, ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
 import { LdHeader, NoBrandInScope, ToneBadge } from "../m41ld/common";
 import { DataTable, Drawer, FilterRow, FilterSelect, type Column } from "../ui/kit";
 import { EmptyState, KpiCard } from "../ui/primitives";
@@ -15,6 +15,7 @@ import { ResourceGate } from "../ui/resource";
 import { Segments } from "../ui/surface";
 import { EngineResults } from "./EngineResults";
 import { ResourceUse } from "./ResourceUse";
+import { RoleExamples, RolesJudged } from "./RoleExamples";
 
 function Header() {
   return (
@@ -67,6 +68,9 @@ function Registry({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
   const load = useCallback(() => workRegistry(brand, tenant), [brand, tenant]);
   const res = useSandbox<WorkRegistry>(mode, load);
   const [kind, setKind] = useState<Kind>("workflows");
+  const agents = kind === "agents"; // the examples are read when somebody looks at the agents
+  const loadExamples = useCallback(() => (agents ? roleExamples(brand, tenant) : Promise.resolve(null)), [agents, brand, tenant]);
+  const examples = useSandbox<RoleExampleList | null>(mode, loadExamples);
   const [search, setSearch] = useState("");
   const [only, setOnly] = useState("");
   const [open, setOpen] = useState<Part | null>(null);
@@ -148,7 +152,9 @@ function Registry({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
                     )}
             </section>
             {kind === "tools" ? <Refused d={d} /> : null}
-            {open ? <Details x={open} d={d} onClose={() => setOpen(null)} /> : null}
+            {agents && examples.state.data ? <RolesJudged d={examples.state.data} /> : null}
+            {agents && examples.state.error ? <ActionError error={examples.state.error} testId="role-examples-error" /> : null}
+            {open ? <Details x={open} d={d} examples={agents ? examples.state.data ?? null : null} onChanged={examples.refresh} onClose={() => setOpen(null)} /> : null}
           </div>
         );
       }}
@@ -178,7 +184,7 @@ function Refused({ d }: { d: WorkRegistry }) {
   );
 }
 
-function Details({ x, d, onClose }: { x: Part; d: WorkRegistry; onClose: () => void }) {
+function Details({ x, d, examples, onChanged, onClose }: { x: Part; d: WorkRegistry; examples: RoleExampleList | null; onChanged: () => void; onClose: () => void }) {
   const line = (term: string, value: ReactNode) => (
     <>
       <dt>{term}</dt>
@@ -239,6 +245,7 @@ function Details({ x, d, onClose }: { x: Part; d: WorkRegistry; onClose: () => v
           {line("Used for this brand", used(x))}
           {line("Reference", <code>{x.id}</code>)}
         </dl>
+        {"waits_for" in x && examples ? <RoleExamples d={examples} roleId={x.id} brand={d.brand_id} onDone={onChanged} /> : null}
       </div>
     </Drawer>
   );

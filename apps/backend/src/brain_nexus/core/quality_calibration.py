@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import row
 from brain_nexus.core.content_items import FORMAT_LABELS, FORMAT_PLATFORM, LANGUAGES, ContentError
+from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.piece_store import TEAM, PieceStore
 
 SCALE = (1, 5)
@@ -118,12 +119,13 @@ class Calibration(PieceStore):
 
         out: dict[str, dict[str, Any]] = {}
         for r in conn.execute(text(
-                CP._RUN.replace("objective, result", "objective, result, actor_id") + " AND brand_id = :b AND NOT (objective ? 'test') AND"
+                CP._RUN.replace("objective, result", "objective, result, actor_id, created_at") + " AND brand_id = :b AND NOT (objective ? 'test') AND"
                 " result->'state'->>'approval_id' IS NOT NULL ORDER BY created_at DESC LIMIT 100"), {"t": tid, "b": brand}).mappings():
             cid = CP.content_id_of(conn, tid, dict(r))
             if cid not in out:
                 fmt = str((r["objective"] or {}).get("pipeline") or "piece")
-                out[cid] = {"content_id": cid, "content_type": fmt, "platform": FORMAT_PLATFORM.get(fmt, "unknown"), "by": r["actor_id"], **CP.judged(dict(r))}
+                out[cid] = {"content_id": cid, "content_type": fmt, "platform": FORMAT_PLATFORM.get(fmt, "unknown"), "by": r["actor_id"], "made_at": format_utc(r["created_at"]),
+                            **CP.judged(dict(r))}
         return [x for x in out.values() if x["files"] or x["text"]]
 
     def _view(self, conn: Connection, p: Principal, tid: str, brand: str) -> dict[str, Any]:
@@ -163,7 +165,8 @@ class Calibration(PieceStore):
         return {"brand_id": brand, "types": [{"content_type": t, "label": FORMAT_LABELS.get(t, t), "platform": FORMAT_PLATFORM.get(t, "unknown"),
                                               "rubric": rubrics[t], "proposal": proposed(t)} for t in types],
                 "to_rate": to_rate[:50], "results": results[:50], "examples": [{**e, "title": name.get(e["content_id"]) or "A piece"} for e in examples],
-                "limits": limits, "pieces": [{"content_id": x["content_id"], "title": x["title"] or "Untitled", "content_type": x["content_type"]} for x in pieces],
+                "limits": limits, "pieces": [{"content_id": x["content_id"], "title": x["title"] or "Untitled", "content_type": x["content_type"],
+                                                 "made_at": x["made_at"]} for x in pieces],
                 "languages": [{"key": k, "label": v} for k, v in LANGUAGES.items()],
                 "can_rate": why is None, "why_not_rate": why, "can_manage": manage is None, "why_not_manage": manage}
 

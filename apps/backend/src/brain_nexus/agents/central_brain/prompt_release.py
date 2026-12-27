@@ -20,7 +20,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import prompt_models, prompt_trials
+from brain_nexus.agents.central_brain import prompt_models, prompt_trials, role_examples
 from brain_nexus.agents.central_brain.skills_prompt import (
     CIRCUMVENTION,
     EDITABLE_SECTIONS,
@@ -61,6 +61,13 @@ class ActivePrompt:
     additions: str  # the trusted text that is sent after the rules
     execution_id: str
     trial_id: str | None = None  # this piece belongs to the group of a trial that gets the new version
+
+
+@dataclass(frozen=True)
+class ShownExamples:
+    role_id: str
+    sha256: str
+    text: str
 
 
 def tasks_of(role_id: str, capability_id: str) -> list[str]:
@@ -156,6 +163,15 @@ class PromptReleases:
 
     def for_task(self, tenant: str, brand: str | None, task_kind: str, role_id: str, capability_id: str, run_id: str | None = None) -> ActivePrompt | None:
         return self.active(tenant, brand, *TARGET_OF.get(task_kind, (role_id, capability_id)), run_id=run_id, task_kind=task_kind)
+
+
+    def examples(self, task_kind: str, role_id: str) -> ShownExamples | None:
+        """The good and the bad example of the role a task belongs to (TR08-04). None: a person said that one of them is not right."""
+        from brain_nexus.core.role_judgements import withheld
+
+        role = TARGET_OF.get(task_kind, (role_id, ""))[0]
+        said = role_examples.for_model(role)
+        return None if said is None or refused(said) or role in withheld(self.db) else ShownExamples(role, role_examples.digest(role), said)
 
 
 def of_gateway(gateway: Any, registry: Any) -> PromptReleases | None:
