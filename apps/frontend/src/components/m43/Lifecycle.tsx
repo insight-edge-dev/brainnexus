@@ -98,7 +98,7 @@ export function LifecycleStrip({
                 {l.stopped_label && shown.key === l.current ? <span className="badge badge-warn" data-testid="lifecycle-stopped">{l.stopped_label}</span> : null}
                 {shown.state === "not_started" ? null : (
                   <span className="small muted">
-                    {shown.started_at ? `started ${formatUtc(shown.started_at)}` : "start time not reported"}
+                    {shown.started_at ? `started ${formatUtc(shown.started_at)}` : shown.state === "cancelled" ? "never started" : "start time not reported"}
                     {shown.finished_at && shown.finished_at !== shown.started_at ? ` · finished ${formatUtc(shown.finished_at)}` : ""}
                   </span>
                 )}

@@ -184,6 +184,10 @@ def test_a_page_that_takes_the_place_is_approved_itself_and_never_exchanged(http
 
 def test_the_link_of_a_text_leads_to_a_page_of_its_language_and_platform(http, admin_engine, db):  # noqa: F811
     page = f"https://shop.example/{uuid.uuid4().hex}"
+    with db.scoped(T1, B2) as conn:
+        others = [x["url"] for x in D.active(conn, T1, B2).values()]
+    for left in others:  # pages another test file registered for this brand in the same database
+        entry(http, "destination", left, action="REVOKE", brand="2")
     entry(http, "destination", page, {"regulated": False, "languages": ["hi"], "platforms": ["whatsapp"]}, brand="2")
     with db.scoped(T1, B2) as conn:
         def choose(platform, language):

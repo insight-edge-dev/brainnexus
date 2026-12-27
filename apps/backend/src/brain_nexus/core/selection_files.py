@@ -126,7 +126,7 @@ def read(raw: str) -> tuple[Content, str]:
     if not isinstance(doc, dict):
         raise unreadable
     if doc.get("format") != FORMAT:
-        raise ContentError(422, "FILE_WRONG_FORMAT", "This is not a selection file of Brain Nexus.")
+        raise ContentError(422, "FILE_WRONG_FORMAT", "This is not a selection file of this application.")
     if type(doc.get("version")) is not int or doc["version"] != VERSION:
         raise ContentError(422, "FILE_WRONG_VERSION", f"This file has another version than {VERSION}, the one that can be read here.")
     if set(doc) != {"format", "version", "content", "checksum"} or not isinstance(doc["content"], dict):

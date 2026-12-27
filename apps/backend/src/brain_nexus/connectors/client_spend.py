@@ -43,7 +43,7 @@ TEXTS: dict[str, tuple[str, str]] = {
     "CLIENT_SPENDING_OFF": ("real AI content for clients is switched off on this installation", OWNER),
     "CLIENT_SPENDING_NOT_HERE": ("real AI content is not released for this environment", OWNER),
     "AGENT_OR_CI_SESSION": ("the program was started by an AI or test session, which may never spend money",
-                            "a person who starts Brain Nexus from their own terminal"),
+                            "a person who starts the program from their own terminal"),
     "HUMAN_OPERATOR_REQUIRED": ("only a person can start paid work", "a signed-in person"),
     "PAID_START_NOT_ALLOWED": ("your role does not include starting paid work",
                                "the client's administrator, who gives the role editor or publisher"),

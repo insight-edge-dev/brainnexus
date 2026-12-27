@@ -119,7 +119,8 @@ def public(_host, _port):
     return ["93.184.216.34"]
 
 
-PAGE = (200, {}, b'<html><head><meta name="viewport" content="width=device-width"></head></html>')
+NOTICE = "Made up for tests: this page belongs to a made up shop."
+PAGE = (200, {}, b'<html><head><meta name="viewport" content="width=device-width"></head><body><p>' + NOTICE.encode() + b"</p></body></html>")
 
 
 def look(answers, resolver=public, monkeypatch=None):

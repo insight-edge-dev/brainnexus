@@ -19,7 +19,7 @@ import type {
   ToggleRequested,
   ToggleScope,
 } from "../contracts/generated";
-import { humanize } from "./format";
+import { formatUtc, humanize } from "./format";
 import { NOT_REPORTED } from "./reported";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 
@@ -184,10 +184,10 @@ export function holdReasons(p: Pick<LearningProposalOut, "hold">): { code: strin
 export function recheckText(p: Pick<LearningProposalOut, "recheck" | "status">): string {
   const rc = p.recheck;
   if (rc && typeof rc.verifier === "string") {
-    const at = typeof rc.rechecked_at === "string" ? ` at ${rc.rechecked_at}` : "";
-    return `independent recheck by ${rc.verifier}${at}`;
+    const at = typeof rc.rechecked_at === "string" ? `, ${formatUtc(rc.rechecked_at)}` : "";
+    return `checked again by ${rc.verifier}${at}`;
   }
-  return p.status === "HELD" ? "held: no recheck" : "no independent recheck yet";
+  return p.status === "HELD" ? "held: not checked again" : "not checked again by another person yet";
 }
 
 /**
@@ -195,11 +195,11 @@ export function recheckText(p: Pick<LearningProposalOut, "recheck" | "status">):
  * replay that wrote any); a digest that moved while the replay wrote nothing was another session's change.
  */
 export function replayText(cc: Pick<LearningChangeControl, "replayed" | "replay_wrote_live_state" | "live_state_unchanged" | "concurrent_change"> | null | undefined): string {
-  if (!cc?.replayed) return "not replayed";
+  if (!cc?.replayed) return "not tried yet";
   const wrote = cc.replay_wrote_live_state;
-  const own = wrote === false ? "wrote no live state" : wrote === true ? "WROTE LIVE STATE" : cc.live_state_unchanged === true ? "live state unchanged" : NOT_REPORTED;
-  const other = cc.concurrent_change === true ? " · another session changed the live state meanwhile (not this replay; the recheck and promotion check again)" : "";
-  return `test replay · ${own}${other}`;
+  const own = wrote === false ? "changed nothing in use" : wrote === true ? "CHANGED THE SETTINGS IN USE" : cc.live_state_unchanged === true ? "settings in use as before" : NOT_REPORTED;
+  const other = cc.concurrent_change === true ? " · somebody else changed the settings in use meanwhile (not this try; both are checked again before it is used)" : "";
+  return `tried on the test cases · ${own}${other}`;
 }
 
 /** The self-heal isolation line: never a live patch; this check's own writes; another session's changes are named. */

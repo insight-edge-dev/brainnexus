@@ -3,6 +3,9 @@
 Three kinds stand in the same order: a **step** of the approved strategy, a **goal** of a property, and a **launch** that still has open
 points. Each one names who answers for it, until when and by which number it is judged. What is missing is said and stands at the top,
 never filled in. The list decides nothing: a stop and a conflict are only shown, with where they were seen.
+
+The administrator of the platform also sees every **trial** of an instruction that the system holds (TR06-04): it waits for a person
+to end it or let it go on. A client's own list and its notices never name it.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core import work_control
 from brain_nexus.core.authz import CLIENT_ROLES, Principal
 from brain_nexus.core.clients import ClientError, ClientStore, require_platform_admin, row, target_tenant
+from brain_nexus.core.content_passport import brand_claim
 from brain_nexus.core.content_strategy import NEAR, crowded, in_force, steps_of
 from brain_nexus.core.plan_records import in_decided_order, named, with_questions
 from brain_nexus.core.properties import PropertyStore, launch_ref
@@ -74,14 +78,35 @@ class PriorityList:
 
     @staticmethod
     def ordered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        # what nobody answers for or has no date comes first: it cannot be late and would otherwise never be seen
-        items.sort(key=lambda x: (not x["gaps"], x["due"] or "", x["rank"], x.get("client_name", ""), x["title"]))
+        # a held trial comes first; then what nobody answers for or has no date: it cannot be late and would otherwise never be seen
+        items.sort(key=lambda x: (x["kind"] != "trial", not x["gaps"], x["due"] or "", x["rank"], x.get("client_name", ""), x["title"]))
         return in_decided_order(items)
+
+    def _held_trials(self, conn: Connection, tenant: str) -> list[dict[str, Any]]:
+        """The trials the system holds, by brand. Each is read under the brand it belongs to."""
+        from brain_nexus.agents.central_brain import prompt_release as pr
+
+        out = []
+        for b in conn.execute(text("SELECT tenant_id, brand_id, name FROM brands WHERE tenant_id = :t ORDER BY name"), {"t": tenant}).mappings().all():
+            with brand_claim(conn, b["brand_id"]):
+                rows = conn.execute(text(
+                    "SELECT t.trial_id::text AS trial_id, t.role_id, t.capability_id, v.created_at FROM prompt_trials t JOIN LATERAL (SELECT kind, created_at FROM prompt_trial_events e WHERE"
+                    " e.trial_id = t.trial_id ORDER BY e.created_at DESC LIMIT 1) v ON v.kind = 'held' WHERE t.tenant_id = :t AND t.brand_id = :b ORDER BY v.created_at"),
+                    {"t": tenant, "b": b["brand_id"]}).mappings().all()
+            for r in rows:
+                used = ", ".join(pr.TITLES[k] for k in pr.tasks_of(r["role_id"], r["capability_id"])) or "an instruction"
+                out.append({"kind": "trial", "ref": f"trial:{r['trial_id']}", "waits_for": [], "question_id": None, "behind": None, "tenant_id": b["tenant_id"], "brand_id": b["brand_id"], "brand_name": b["name"], "property_id": None, "rank": 0,
+                            "title": f"A new version on trial is held: {used}", "owner": None, "owner_name": None, "due": None, "metric": "decision", "target": None,
+                            "unit": None, "state": "open", "strategy_version": None, "approved_by": None, "conflicts": [],
+                            "goal": f"Held by the system since {r['created_at'].astimezone(timezone.utc).date().isoformat()}: its pieces were approved as written less often."
+                                    " New pieces work with the version before.",
+                            "gaps": ["A person has to decide: stop the trial, or let it go on with a reason."]})
+        return out
 
     def _answer(self, items: list[dict[str, Any]], without: int, today: date) -> dict[str, Any]:
         items = [{k: v for k, v in x.items() if k not in ("after", "done")} for x in named(self.ordered(items))]
         return {"as_of": today.isoformat(), "items": items[:MOST], "more": max(0, len(items) - MOST), "brands_without_steps": without,
-                "incomplete": sum(1 for x in items if x["gaps"])}
+                "incomplete": sum(1 for x in items if x["gaps"] and x["kind"] != "trial")}
 
     def platform(self, p: Principal) -> dict[str, Any]:
         """Every client's brands in one order, for the administrator of the platform."""
@@ -92,6 +117,7 @@ class PriorityList:
                 continue
             with self.db.scoped(c["tenant_id"]) as conn:
                 got, n = self._client(conn, p, c["tenant_id"], None, today)
+                got += self._held_trials(conn, c["tenant_id"])
             out += [{**x, "client_name": c["display_name"] or c["name"]} for x in got]
             without += n
         return self._answer(out, without, today)

@@ -75,7 +75,7 @@ test.describe("what a client's people do not read", () => {
   test("the menu of a client is a short, fixed list", () => {
     const nav = portalNav("client");
     expect(nav.filter((g) => !g.folded).flatMap((g) => g.items).length).toBeLessThanOrEqual(20);
-    expect(nav.flatMap((g) => g.items).length).toBeLessThanOrEqual(63); // with the pages behind tabs (63: overviews and questions; Training Center and feedback; own plan and data; references and ratings; sources, guides and competitors; corrections, quality, search figures, selections; what steers a piece, how the work runs); what is read as a menu is the next line
+    expect(nav.flatMap((g) => g.items).length).toBeLessThanOrEqual(64); // with the pages behind tabs (64: overviews and questions; playlists; Training Center and feedback; own plan and data; references and ratings; sources, guides and competitors; corrections, quality, search figures, selections; what steers a piece, how the work runs); what is read as a menu is the next line
     expect(joinMenu(nav).flatMap((g) => g.items).length).toBeLessThanOrEqual(26);
   });
 });

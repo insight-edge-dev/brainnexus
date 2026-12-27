@@ -17,7 +17,7 @@ from brain_nexus.core import access_refusals
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant, require_platform_admin
 from brain_nexus.core.guardian import alerts as AL
-from brain_nexus.core.guardian import backups, connections, destinations
+from brain_nexus.core.guardian import backups, connections, destinations, unusual
 from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.guardian.checks import Checks, fresh_s
 from brain_nexus.core.guardian.incidents import Incidents
@@ -219,6 +219,28 @@ class LinkSearch(BaseModel):
     read_at: WireTime
 
 
+class LinkHold(BaseModel):
+    code: str
+    text: str
+
+
+class LinkNotice(BaseModel):
+    words: str = Field(description="the notice a person registered for this page")
+    found: Literal["visible", "hidden", "missing", "unknown"] = Field(description="unknown: nobody looked for these words in the last 24 hours")
+
+
+class LinkContent(BaseModel):
+    """What stands on the page. ``holds`` stop a real release; ``unknown`` says what the reading cannot see."""
+
+    state: Literal["ok", "open", "hold", "unknown", "not_asked"]
+    holds: list[LinkHold]
+    found: list[str]
+    unknown: list[str]
+    notice: LinkNotice | None
+    sha256: str | None = Field(description="the digest of the page as it was read")
+    read_at: WireTime | None
+
+
 class GuardianLink(BaseModel):
     url: str
     tenant_id: str
@@ -227,6 +249,7 @@ class GuardianLink(BaseModel):
     may_be_published: bool
     reason: str | None
     search: LinkSearch | None
+    content: LinkContent
     last_check: LinkCheck | None
 
 
@@ -643,7 +666,7 @@ class GuardianReads:
             n[a["severity"]] += 1
         with self.db.scoped(operator_tenant()) as conn:
             m = ME.latest(conn, operator_tenant(), fresh_s=fresh_s())
-        return {"checks": self.checks.last_pass(), "measurements": [x for x in m if x["measure"] not in ("check", "check_pass", "endings_pass")],
+        return {"checks": self.checks.last_pass(), "measurements": [x for x in m if x["measure"] not in ("check", "check_pass", "endings_pass") and not x["measure"].startswith(unusual.PREFIX)],
                 "open_alerts": n}
 
     def links(self, p: Principal, tenant_id: str | None) -> dict[str, Any]:
@@ -685,6 +708,39 @@ class GuardianReads:
         b = backups.read()
         return {**{k: b[k] for k in ("backup_at", "backup_where", "failed_at", "restore_at", "restore_problems")},
                 "answers": backups.judge(b, datetime.now().astimezone())}
+
+
+# ---- how long events are kept ------------------------------------------------------------------------------------------
+class KeepingRecord(BaseModel):
+    days: int | None
+    effective_from: WireTime
+    person_name: str
+    reason: str
+    recorded_by: str
+    recorded_at: WireTime
+
+
+class KeepingNext(BaseModel):
+    days: int | None
+    from_at: WireTime
+
+
+class EventKeepingView(BaseModel):
+    version: int
+    days: int | None = Field(description="the duration that counts now; null: without end")
+    next: KeepingNext | None = Field(description="recorded, but it does not count yet")
+    events: int
+    oldest_at: WireTime | None
+    last_text: str | None
+    last_at: WireTime | None
+    history: list[KeepingRecord]
+
+
+class EventKeepingIn(_In):
+    version: int = Field(ge=0)
+    days: int | None = Field(ge=90, le=3650, description="null: without end")
+    person_name: str = Field(min_length=3, max_length=120)
+    reason: str = Field(min_length=5, max_length=500)
 
 
 # ---- approvals and rights that ended ----------------------------------------------------------------------------------
@@ -852,6 +908,18 @@ def build_guardian_ops_router(svc: Any, checks: Checks | None = None) -> APIRout
     @r.get("/backups", response_model=BackupHealth)
     def guardian_backups(authorization: Auth = None) -> dict[str, Any]:
         return _call(rd.backups, svc.principal(authorization))
+
+    # ---- how long events are kept ----
+    @r.get("/event-keeping", response_model=EventKeepingView)
+    def guardian_event_keeping(authorization: Auth = None) -> dict[str, Any]:
+        def go(p: Principal) -> dict[str, Any]:
+            require_platform_admin(p)
+            return ch.keeping.read()
+        return _call(go, svc.principal(authorization))
+
+    @r.post("/event-keeping", response_model=EventKeepingView, status_code=201)
+    def guardian_event_keeping_record(body: EventKeepingIn, authorization: Auth = None) -> dict[str, Any]:
+        return _call(lambda p: ch.keeping.record(p, **body.model_dump()), svc.principal(authorization))
 
     # ---- queue ----
     @r.get("/queue", response_model=QueueView)

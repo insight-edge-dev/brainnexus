@@ -160,6 +160,16 @@ function Results({ r, brandId, onDone }: { r: ConversionReport; brandId: string;
                     </span>
                   );
                 })}
+                {j.helped.map((h) => (
+                  <span key={h.how} className="small" data-testid="journey-helped">
+                    {HOW[h.how].title}: helped with {count(h.results, "result")} that {h.results === 1 ? "counts" : "count"} for another piece.
+                  </span>
+                ))}
+                {j.helped_by.map((h) => (
+                  <span key={`${h.how}-${h.journey}`} className="small muted" data-testid="journey-helped-by">
+                    {HOW[h.how].title}: before {count(h.results, "result")}, the visit also came through “{h.name}”. {h.results === 1 ? "It is" : "They are"} counted once, here.
+                  </span>
+                ))}
                 {j.paths.map((p) => <Path key={p.how} p={p} />)}
                 {j.stopped ? <span className="small">Not counting now: {j.stopped}.</span> : <span className="small muted">Counts until {j.expires_on}.</span>}
               </div>
