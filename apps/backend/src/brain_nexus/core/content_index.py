@@ -114,7 +114,7 @@ def _row(it: dict[str, Any]) -> dict[str, Any]:
             **{k: _dt(it[k]) for k in ("created_at", "updated_at", "scheduled_at")}}
 
 
-def _pending(conn: Connection, tid: str) -> bool:
+def pending(conn: Connection, tid: str) -> bool:
     return bool(conn.execute(text("SELECT EXISTS (SELECT 1 FROM content_index_dirty WHERE tenant_id = :t)"),
                              {"t": tid}).scalar())
 
@@ -122,7 +122,7 @@ def _pending(conn: Connection, tid: str) -> bool:
 def refresh(center: ContentCenter, tid: str) -> bool:
     """Bring one client's index up to date. True: complete; False: a backlog is left for the next read."""
     with center.db.scoped(tid) as conn:
-        if not _pending(conn, tid):
+        if not pending(conn, tid):
             return True
     for _ in range(MAX_BATCHES):
         with _REFRESHING, center.db.scoped(tid) as conn:
@@ -148,7 +148,7 @@ def refresh(center: ContentCenter, tid: str) -> bool:
             conn.execute(text("DELETE FROM content_index_dirty WHERE tenant_id = :t AND seq = ANY(:s)"),
                          {"t": tid, "s": [s for c in changed for s in c.seqs]})
     with center.db.scoped(tid) as conn:
-        return not _pending(conn, tid)
+        return not pending(conn, tid)
 
 
 _SCOPE = ("tenant_id = :t AND (CAST(:b AS text) IS NULL OR brand_id = :b)"
@@ -228,4 +228,4 @@ def by_phase(conn: Connection, tid: str, *, brand: str | None, prop: str | None,
     return n, [(r[0], r[1], r[2]) for r in rows]
 
 
-__all__ = ["BATCH", "MAX_BATCHES", "archived_count", "by_phase", "choices", "counts", "origins", "refresh", "scheduled_between", "search"]
+__all__ = ["BATCH", "MAX_BATCHES", "archived_count", "by_phase", "choices", "counts", "origins", "pending", "refresh", "scheduled_between", "search"]

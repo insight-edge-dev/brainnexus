@@ -35,7 +35,7 @@ from brain_nexus.publishing.conversions import ConversionError, Conversions
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 MAX_BODY = 4096
-Kind = Literal["click", "conversion", "reversal"]
+Kind = Literal["click", "qualified", "conversion", "reversal"]
 How = Literal["reported", "by_hand", "practice"]
 
 
@@ -51,6 +51,41 @@ class ConversionFigures(_M):
     last_at: str | None
 
 
+class QualifiedVisits(_M):
+    """Visits counted under one definition. Two definitions are never added."""
+
+    how: How
+    definition: str
+    visits: int
+
+
+class VisitDefinition(_M):
+    definition: str
+    label: str
+    meaning: str
+    recorded_at: str
+    in_force: bool
+
+
+class UnknownResult(_M):
+    result_id: str
+    recorded_via: Literal["callback", "person"]
+    source: str
+    reported_as: str | None
+    occurred_at: str
+    evidence_ref: str | None
+    taken_back: bool
+
+
+class UnknownResults(_M):
+    """Results whose piece nobody knows. They are in no other figure."""
+
+    reported: int
+    by_hand: int
+    taken_back: int
+    items: list[UnknownResult]
+
+
 class ConversionJourney(_M):
     journey: str
     name: str
@@ -62,6 +97,7 @@ class ConversionJourney(_M):
     expires_on: str
     practice: bool
     stopped: str | None
+    qualified: list[QualifiedVisits]
     figures: list[ConversionFigures]
 
 
@@ -91,6 +127,8 @@ class ConversionReport(_M):
     end: str
     journeys: list[ConversionJourney]
     sources: list[ConversionSource]
+    definitions: list[VisitDefinition]
+    unknown: UnknownResults
     events: list[ConversionEventRow]
     totals: list[ConversionFigures]
     forecast: None
@@ -119,12 +157,13 @@ class JourneyChoices(_M):
 
 class ConversionEventBody(_M):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
-    journey: str = Field(min_length=3, max_length=60)
-    visit: str = Field(min_length=8, max_length=64)
+    journey: str | None = Field(default=None, min_length=3, max_length=60, description="empty: a result of which nobody knows the piece")
+    visit: str | None = Field(default=None, min_length=8, max_length=64)
     kind: Kind
     occurred_at: datetime
     evidence_ref: str = Field(min_length=3, max_length=300)
     reverses: str | None = Field(default=None, min_length=1, max_length=200)
+    definition: str | None = Field(default=None, min_length=1, max_length=64, description="a qualified visit names the definition in force")
 
 
 class ConversionAck(_M):
@@ -133,6 +172,7 @@ class ConversionAck(_M):
     counted: bool
     duplicate: bool
     practice: bool
+    origin: Literal["known", "unknown"]
 
 
 class ResultProposal(_M):
