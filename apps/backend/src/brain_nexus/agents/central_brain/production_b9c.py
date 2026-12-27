@@ -1413,7 +1413,7 @@ def _knowledge(svc: Any, p: Any, brand: str, topic: str = "", language: str | No
     for r in rows[:8]:
         content = str(r.get("content") or "").strip()
         if content:
-            out.append({"item_id": str(r.get("item_id")), "text": content[:600],
+            out.append({"item_id": str(r.get("item_id")), "text": content[:600], "title": str(r.get("title") or "")[:120],
                         "source_ref": str(r.get("source_ref") or "")[:500]})
     return out
 
@@ -1887,8 +1887,7 @@ class _Ctx:
             self._end_real(rec, h.reason)
             raise
         rec.evidence["script"], rec.reason = s, "script written before"
-        return {"kind": "real", "provider_id": "openai", "model_id": s.get("model_id"), "synthetic": False,
-                "ai_generated": True, "note": "written in an earlier pass of this run; not ordered again"}
+        return {**production_script.written_by(s), "note": "written in an earlier pass of this run; not ordered again"}
 
     # 7 ------------------------------------------------------------------------------------------------------------
     @_needs("full")

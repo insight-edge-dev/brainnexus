@@ -66,7 +66,7 @@ function Budget({ desk }: { desk: Desk }) {
 }
 
 const RATES: Record<string, string> = { OWNER_VERIFIED_INDEPENDENT_PENDING: "checked by the owner, a second person has not checked them yet" };
-const PART: Record<string, string> = { narration: "Speech", presenter: "Presenter", broll: "Clips and pictures", b_roll: "Clips and pictures", motion: "Moving graphics", text: "Text", image: "Pictures", picture: "Pictures", artwork: "Pictures", compose: "Assembly" };
+const PART: Record<string, string> = { script: "Script", narration: "Speech", presenter: "Presenter", broll: "Clips and pictures", b_roll: "Clips and pictures", motion: "Moving graphics", text: "Text", image: "Pictures", picture: "Pictures", artwork: "Pictures", compose: "Assembly" };
 const ACCOUNT: Record<string, string> = { LISTED: "in the account", NOT_LISTED: "not in the account", NEEDS_ACCESS: "the account needs access", NOT_READ: "account not read" };
 
 export function EnginesSection({ desk }: { desk: Desk }) {

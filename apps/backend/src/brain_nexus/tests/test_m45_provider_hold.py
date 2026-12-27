@@ -44,11 +44,14 @@ def test_a_simulated_and_a_finished_run_have_no_hold():
     assert ph.read(row(down, mode="mock")) is None and ph.read(row(down, status="AWAITING_APPROVAL")) is None
 
 
-def test_the_script_can_be_the_missing_part_and_has_no_second_engine():
+def test_the_script_can_be_the_missing_part_and_our_own_rules_are_the_second_writer():
     s6 = {"status": "HELD", "evidence": {"provider_id": "openai", "model_task": {"attempts": [{"detail": "server_error: 503"}]}}}
     got = ph.read(row(s6=s6))
     assert got["held"] == [{"part": "script", "unit_id": None, "provider_id": "openai", "because": "unavailable"}]
-    assert got["kept"] == [] and ph._others(got) == []
+    assert got["kept"] == [] and [e.key for e in ph._others(got)] == ["own_script"]
+    r = row(s6=s6)
+    r["objective"] |= {"text_only": True}  # words only: no settings of its own, and nothing to pay without the model
+    assert ph._others(ph.read(r)) == [] and ph.piece(r)["text_only"] is True
 
 
 def test_the_new_piece_is_the_same_one_and_another_engine_drops_the_old_choice():
