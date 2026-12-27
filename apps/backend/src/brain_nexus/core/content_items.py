@@ -47,7 +47,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0084_channel_settings"
+SCHEMA_REVISION = "0089_second_person"
 
 
 def run_root(key: str) -> str:
@@ -857,9 +857,11 @@ class ContentCenter:
             brand = brand_id or scope_brand
             with self.db.scoped(tid) as conn:
                 facets["clients"][tid], brands = self._names(conn, tid, brand, strict=strict)
+                complete = not content_index.pending(conn, tid)
             if brand is None or brand in brands:
-                with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
-                    complete = content_index.refresh(self, tid)
+                if not complete:
+                    with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
+                        complete = content_index.refresh(self, tid)
                 yield tid, brand, prop, brands, complete
 
     def _live(self, p: Principal, found: list[tuple[datetime, str, str, str | None]]) -> dict[tuple[str, str], dict[str, Any]]:
