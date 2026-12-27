@@ -720,7 +720,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         """Consent/readiness state for the Studio panel. Reads local config only: no provider call, no key read."""
         from datetime import date as _date
 
-        from brain_nexus.media.render.presenter_video import _consents
+        from brain_nexus.media.render.presenter_video import _consents, consents_for
 
         if brand_id is None and is_platform_admin(who := svc.principal(authorization)):
             p, b = who, ""  # the platform's readiness page asks for the installation, not for a brand
@@ -734,6 +734,8 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             reg = "LOADED" if (REPO_ROOT / ".local" / "heygen_avatars.json").is_file() else "ABSENT"
         except (ValueError, OSError):
             cons, reg = {}, "INVALID"
+        if b:
+            cons = consents_for(svc.db, p.scope.tenant_id, b, "heygen")  # what stands for this brand, withdrawals counted
         gw = _gateway(True)
         today = _date.today()
         from brain_nexus.media.render.presenter_video import cost_bound
@@ -779,15 +781,12 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         read-only; the backend never fetches it), each avatar with its consent state for this brand and use.
         ``mock``: the labelled synthetic mock catalog. No provider call, no key read."""
         from brain_nexus.media import presenter_catalog as pc
-        from brain_nexus.media.render.presenter_video import _consents
+        from brain_nexus.media.render.presenter_video import consents_for
 
         p, b = scope(authorization, brand_id)
         if source == "mock":
             return presenter_words(p, pc.mock_catalog(use=use))
-        try:
-            cons = _consents()
-        except (ValueError, OSError):
-            cons = {}  # an invalid consent registry = no consent (fail closed)
+        cons = consents_for(svc.db, p.scope.tenant_id, b, "heygen")  # an invalid registry = no consent; a withdrawn one is none
         try:
             cache = pc.load_cache()
         except pc.CatalogError as e:
@@ -854,7 +853,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             reader_for=lambda pid: readers[pid][0] if pid in readers else None,
             ingest=lambda job, got: pv.reconcile_ingest(ctx, job["provider_id"],
                                                         ingest_readers.get(job["provider_id"]))(job, got),
-            consent_check=vjobs.consent_checker(pv.load_consents_safe("heygen", None)), actor_id=p.actor_id)
+            consent_check=vjobs.consent_checker(pv.consents_for(svc.db, p.scope.tenant_id, b, "heygen")), actor_id=p.actor_id)
         return presenter_words(p, {**out, "provider_reads": "ENABLED" if readers else "DISABLED"})
 
     @r.get("/video/presenter/jobs/{job_id}", response_model=PM.PresenterJobDetail)

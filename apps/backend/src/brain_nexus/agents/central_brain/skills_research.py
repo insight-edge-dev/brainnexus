@@ -45,10 +45,11 @@ from typing import Any, Literal
 
 from brain_nexus.agents.central_brain.research_history import covers, region_key, with_history
 from brain_nexus.agents.central_brain.contracts import ResultStatus
+from brain_nexus.agents.central_brain.opportunity_engines import Decision, Gate, Observed, decide, of_stream, rules_gate
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
 from brain_nexus.agents.central_brain.skills_analytics import ScopeRef, parse_ts, seal, sha
-from brain_nexus.agents.central_brain.trade_calls import is_trade_call
+from brain_nexus.agents.central_brain.trade_calls import is_trade_call, only_a_place
 from brain_nexus.config import provisional_defaults as provisional
 from brain_nexus.connectors.source_connectors import FetchRequest, SourceConnectorGateway
 from brain_nexus.core.redaction import secret_kinds
@@ -670,7 +671,7 @@ def candidate_signals(rt: StepRuntime, inp: SignalsInput) -> HandlerResult:
         elif r.status == "REPORTING_ONLY":
             status = "REJECTED"
             reasons.append("Telegram restricted data is reporting-only: never a trend trigger")
-        elif is_trade_call(x["topic"], x["claim"], *(e.get("evidence_ref") for e in x.get("evidence") or ())):
+        elif is_trade_call(x["topic"], x["claim"], *(r for e in x.get("evidence") or () if (r := e.get("evidence_ref")) and not only_a_place(r))):
             status = "REJECTED"
             reasons.append(TRADE_CALL)
         elif sid in in_run or sid in seen:
@@ -819,6 +820,7 @@ def audience_context(rt: StepRuntime, inp: AudienceInput) -> HandlerResult:
 class OpportunityInput(SkillModel):
     scope: ScopeRef
     as_of: str
+    regulated: bool = False
     candidates: CandidateSignals
     verification: Verification
     audience: AudienceContext
@@ -863,25 +865,54 @@ class Opportunity(SkillModel):
     stream: Stream | None = None  # None only on records made before Mission 45
     stream_reason: str | None = None
     source_refs: tuple[dict[str, str], ...] = ()  # every place the announcement came through
+    # Mission 45 (TR01-02): what it says about itself; None only on records made before
+    engine: str | None = None
+    confidence: float | None = None
+    score_profile: str | None = None
+    decision: Decision | None = None
+    gates: tuple[Gate, ...] = ()
 
 
 class Opportunities(SkillModel):
     opportunities: tuple[Opportunity, ...]
+    observed: tuple[Observed, ...] = ()  # seen, but a check failed: only watched
     not_scored: tuple[dict[str, str], ...]
     prior_sha256: str
     sha256: str
 
 
 URGENCY_W = {"high": 1.0, "medium": 0.6, "low": 0.3}
+PROFILE = "observed-demand-v1"  # the name of the weights below; other weights get another name
+
+
+def gates_of(d: Dossier, c: Candidate, as_of: str, regulated: bool) -> tuple[Gate, ...]:
+    """The checks of one observation. Each stands for itself; no score makes up for one that failed."""
+    said, against = len(d.supporting_sources), len(d.contradicting)
+    promise = bool(RANK_CLAIM.search(d.claim) or RANK_CLAIM.search(d.topic))
+    return (
+        Gate(name="evidence", outcome="passed" if d.status == "VERIFIED" else "failed", why=(
+            f"{said} places say so." if d.status == "VERIFIED" else f"{against} places say otherwise." if against
+            else f"Only {said} place says so. {VERIFIED_MIN_SOURCES} are needed.")),
+        Gate(name="current", outcome="passed" if c.expires_at > as_of else "failed",
+             why="It still holds." if c.expires_at > as_of else "It ran out. Look again."),
+        Gate(name="wording", outcome="failed" if promise else "passed",
+             why="It promises a rank or a result that nobody can prove." if promise else "No call to trade and no promise."),
+        Gate(name="rights", outcome="passed", why="Every place it came from may be used."),
+        rules_gate(regulated or c.risk == "high"))
 
 
 def score_opportunities(rt: StepRuntime, inp: OpportunityInput) -> HandlerResult:
     rt.use_tool("opportunity scorecard")
     rt.use_tool("expiry registry")
     cand = {c.signal_id: c for c in inp.candidates.candidates}
-    opps, skipped = [], []
+    opps, skipped, observed = [], [], []
     for d in inp.verification.dossiers:
         c = cand[d.signal_id]
+        stream, basis = traffic_stream(c.kind, c.observed_at, c.expires_at)
+        engine, gates = of_stream(stream) or "emerging", gates_of(d, c, inp.as_of, inp.regulated)
+        decision = decide(gates, later=c.kind == "scheduled_release")
+        if decision == "observe":
+            observed.append(Observed(topic=d.topic, engine=engine, confidence=d.confidence, gates=gates, synthetic=d.synthetic))
         if d.status != "VERIFIED":
             skipped.append({"signal_id": d.signal_id, "reason": f"{d.status}: {d.next_action}"})
             continue
@@ -902,12 +933,11 @@ def score_opportunities(rt: StepRuntime, inp: OpportunityInput) -> HandlerResult
         places = sorted({r["source_id"] for r in d.source_refs})
         if len(d.source_refs) > 1:
             rationale += (f"the same announcement came in {len(d.source_refs)} times through {', '.join(places)}: one subject, counted once",)
-        stream, basis = traffic_stream(c.kind, c.observed_at, c.expires_at)
-        opps.append(Opportunity(stream=stream, stream_reason=basis, opportunity_id=f"opp-{sha([d.dossier_id, c.expires_at])[:12]}", signal_id=d.signal_id,
+        opps.append(Opportunity(engine=engine, confidence=d.confidence, score_profile=PROFILE, decision=decision, gates=gates, stream=stream, stream_reason=basis, opportunity_id=f"opp-{sha([d.dossier_id, c.expires_at])[:12]}", signal_id=d.signal_id,
                                 dossier_id=d.dossier_id, topic=d.topic, rationale=rationale, score=score, risk=c.risk,
                                 urgency=c.urgency, expires_at=c.expires_at, synthetic=d.synthetic, source_refs=d.source_refs))
     res = seal(Opportunities, {"opportunities": tuple(sorted(opps, key=lambda o: (-o.score, o.opportunity_id))),
-                               "not_scored": tuple(skipped), "prior_sha256": inp.audience.sha256})
+                               "observed": tuple(observed), "not_scored": tuple(skipped), "prior_sha256": inp.audience.sha256})
     return HandlerResult(ResultStatus.COMPLETED, res, (), 0.9)
 
 

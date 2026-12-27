@@ -171,7 +171,8 @@ def test_a_season_from_figures_needs_twelve_months_and_a_person(api, eng, later)
     _wire(api.get(URL, headers=X.h("ann"), params={"brand_id": X.B}).json())  # what the page may show
     ask = lambda: api.get(f"{URL}/seasons", headers=X.h("ann"), params={"brand_id": X.B, "subject": subject}).json()["items"][0]  # noqa: E731
     assert (ask()["state"], ask()["waiting"]) == ("not_known", True)  # figures alone never decide
-    assert api.post(f"{URL}/entries/{e['entry_id']}/decision", headers=X.h("ann"), json={"brand_id": X.B, "decision": "approved", "note": "fits our summers"}).status_code == 200
+    says = lambda who: api.post(f"{URL}/entries/{e['entry_id']}/decision", headers=X.h(who), json={"brand_id": X.B, "decision": "approved", "note": "fits our summers"})  # noqa: E731
+    assert (e["own"], says("ann").json()["error_code"], says("ben").status_code) == (True, "SECOND_PERSON", 200)  # whoever asked for it does not approve it
     assert (ask()["state"], ask()["basis"]) == ("seasonal", "figures")
     shown = api.get(f"{URL}/seasons", headers=X.h("view"), params={"brand_id": X.B, "subject": subject})
     assert shown.status_code == 200 and shown.json()["items"][0]["confirmed_by"] is None  # a client sees the answer, not our people

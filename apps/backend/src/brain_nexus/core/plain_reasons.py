@@ -12,6 +12,7 @@ CLEAR = {  # what the code of a stage means, and what a person does
     "CALENDAR_CONFLICT": ("The time is taken, or the topic is already planned on this channel.", "choose another time or topic, then ask for a new version"),
     "ILLEGAL_TRANSITION": ("The plan of this piece was not approved when the work on it began.", "approve the plan, then ask for a new version"),
 }
+NEARLY_PLANNED = "TOPIC_NEARLY_PLANNED"
 _LEAD = re.compile(r"^(?:HTTP \d{3} (?:\(expected \([\d, ]*\)\) )?)?([A-Z][A-Z0-9_]{3,60}): (.*)$", re.S)
 _CHECKS = re.compile(r"^(copy|cover) checks failing: (.*)$", re.S)
 
@@ -22,6 +23,8 @@ def clear(reason: str, action: str | None) -> tuple[str, str | None]:
     code, said = (m[1], m[2]) if m else ("", reason)
     if code in CLEAR:
         return CLEAR[code]
+    if code == NEARLY_PLANNED:  # it names the other piece
+        return said, "use the piece that is planned already, or say what this one is for and make a new version"
     nxt = "find the cause, then ask for a new version" if action and "regenerate" in action else action
     claims = len(re.findall(r"\bclaim \S+ unsupported", said))
     if claims:
@@ -44,4 +47,4 @@ def plain(status: str, reason: str, action: str | None) -> tuple[str, str | None
     return said, "look at what stopped it and decide how it goes on" if nxt == "a human resolves the hold" else nxt
 
 
-__all__ = ["CLEAR", "clear", "plain"]
+__all__ = ["CLEAR", "NEARLY_PLANNED", "clear", "plain"]

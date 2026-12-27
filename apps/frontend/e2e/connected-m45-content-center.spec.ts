@@ -159,6 +159,26 @@ for (const [w, hgt] of [[1920, 1080], [1440, 900], [1366, 768], [1024, 768], [76
   });
 }
 
+test("a piece about nearly the same subject goes on only when a person says what it is for", async ({ page }) => {
+  const why = 'Nearly the same subject is already planned on this channel: "Risk basics". Nothing was written yet.';
+  const held = detail({ status: "held", selected_reason_text: why, actions: acts({ regenerate: yes, needs_purpose: true }) });
+  const log = await installM37(page, m41Gets("editor"), (c) => {
+    if (c.method === "GET" && c.path === `content/items/${CID}`) return { body: held };
+    if (c.path !== `content/items/${CID}/regenerate`) return undefined;
+    return { body: { action: "regenerate", approval_decision: null, content_id: CID, item: held, new_version: 2, outcome: "REGENERATED", production_run_id: "1f8b7c1e-1111-4222-8333-444455556666" } };
+  });
+  await serveMedia(page);
+  await page.goto(`/content/${CID}`);
+  await expect(page.getByTestId("content-needs-purpose")).toContainText("say what it is for");
+  await expect(page.getByTestId("real-look")).toHaveCount(0); // nothing is bought before that
+  await page.getByTestId("content-action-regenerate-button").click();
+  const go = page.getByTestId("content-regenerate-dialog").getByRole("button", { name: "Start the new version" });
+  await expect(go).toBeDisabled();
+  await page.getByTestId("content-regenerate-purpose").fill("For people who start next week");
+  await go.click();
+  await expect.poll(() => posts(log.calls, `content/items/${CID}/regenerate`).map((c) => (c.body as { other_purpose?: string }).other_purpose)).toEqual(["For people who start next week"]);
+});
+
 test("the next version is free by default; a real one shows its highest cost and needs a confirmation", async ({ page }) => {
   let version = 1;
   const now = () => detail({ version, status: version === 1 ? "revision_required" : "generating", actions: acts({ expected_version: version, regenerate: version === 1 ? yes : no("Regeneration is offered when a version needs revision, failed or is held.") }) });
