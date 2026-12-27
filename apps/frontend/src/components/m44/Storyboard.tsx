@@ -24,7 +24,7 @@ export function StoryboardPanel({ mode, contentId, tenant, version, video, secon
           <Board b={d.storyboard} onSeek={video ? onSeek : null} now={second === null ? null : sceneAt(d.storyboard.scenes, second)} />
         ) : video ? (
           <p className="small muted" style={{ margin: 0 }} data-testid="storyboard-none">
-            This piece was made before storyboards were kept.
+            No storyboard is kept with this piece. A practice run has none, and neither have pieces from before storyboards were kept.
           </p>
         ) : null
       }

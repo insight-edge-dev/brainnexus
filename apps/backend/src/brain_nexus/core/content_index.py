@@ -114,7 +114,7 @@ def _row(it: dict[str, Any]) -> dict[str, Any]:
             **{k: _dt(it[k]) for k in ("created_at", "updated_at", "scheduled_at")}}
 
 
-def _pending(conn: Connection, tid: str) -> bool:
+def pending(conn: Connection, tid: str) -> bool:
     return bool(conn.execute(text("SELECT EXISTS (SELECT 1 FROM content_index_dirty WHERE tenant_id = :t)"),
                              {"t": tid}).scalar())
 
@@ -122,7 +122,7 @@ def _pending(conn: Connection, tid: str) -> bool:
 def refresh(center: ContentCenter, tid: str) -> bool:
     """Bring one client's index up to date. True: complete; False: a backlog is left for the next read."""
     with center.db.scoped(tid) as conn:
-        if not _pending(conn, tid):
+        if not pending(conn, tid):
             return True
     for _ in range(MAX_BATCHES):
         with _REFRESHING, center.db.scoped(tid) as conn:
@@ -148,7 +148,7 @@ def refresh(center: ContentCenter, tid: str) -> bool:
             conn.execute(text("DELETE FROM content_index_dirty WHERE tenant_id = :t AND seq = ANY(:s)"),
                          {"t": tid, "s": [s for c in changed for s in c.seqs]})
     with center.db.scoped(tid) as conn:
-        return not _pending(conn, tid)
+        return not pending(conn, tid)
 
 
 _SCOPE = ("tenant_id = :t AND (CAST(:b AS text) IS NULL OR brand_id = :b)"
@@ -191,19 +191,25 @@ def scheduled_between(conn: Connection, tid: str, start: datetime, end: datetime
 
 
 def search(conn: Connection, tid: str, *, brand: str | None, prop: str | None, filters: dict[str, Any],
-           status: Iterable[str], top: int) -> tuple[list[tuple[datetime, str]], dict[str, int], list[Any]]:
-    """The newest ``top`` matches as (updated_at, content_id), the matches per status before the status filter, and the
-    distinct (brand, platform, format, destination, automation, language, providers) combinations of the scope before any filter."""
+           status: Iterable[str], top: int) -> tuple[list[tuple[datetime, str]], dict[str, int], int, list[Any]]:
+    """The newest ``top`` matches as (updated_at, content_id), the matches per status before the status filter, how many
+    matches are archived (whether or not archived ones are listed), and the distinct (brand, platform, format, destination,
+    automation, language, providers) combinations of the scope before any filter."""
     args = {"t": tid, "b": brand, "prop": prop, **filters}
     narrow = _FILTER + _ARCHIVED + _PHASE
-    per_status = dict(conn.execute(text(f"SELECT status, count(*) FROM content_index WHERE {_SCOPE}{narrow}"
-                                        " GROUP BY status"), args).all())
+    per_status: dict[str, int] = {}
+    put_away = 0
+    for away, state, n in conn.execute(text(f"SELECT archived, status, count(*) FROM content_index WHERE {_SCOPE}{_FILTER}{_PHASE}"
+                                            " GROUP BY archived, status"), args):
+        put_away += n if away else 0
+        if away == filters["archived"]:
+            per_status[state] = n
     st = list(status)
-    page = conn.execute(text(
+    page = [] if not any(not st or state in st for state in per_status) else conn.execute(text(
         f"SELECT updated_at, content_id FROM content_index WHERE {_SCOPE}{narrow}"
         + (" AND status = ANY(:st)" if st else "") + " ORDER BY updated_at DESC, content_id DESC LIMIT :top"),
         {**args, "top": top, **({"st": st} if st else {})}).all()
-    return [(u, c) for u, c in page], per_status, choices(conn, tid, brand=brand, prop=prop)
+    return [(u, c) for u, c in page], per_status, put_away, choices(conn, tid, brand=brand, prop=prop)
 
 
 def choices(conn: Connection, tid: str, *, brand: str | None, prop: str | None) -> list[Any]:
@@ -228,4 +234,4 @@ def by_phase(conn: Connection, tid: str, *, brand: str | None, prop: str | None,
     return n, [(r[0], r[1], r[2]) for r in rows]
 
 
-__all__ = ["BATCH", "MAX_BATCHES", "archived_count", "by_phase", "choices", "counts", "origins", "refresh", "scheduled_between", "search"]
+__all__ = ["BATCH", "MAX_BATCHES", "archived_count", "by_phase", "choices", "counts", "origins", "pending", "refresh", "scheduled_between", "search"]

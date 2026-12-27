@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
-import type { ClientsData, CostReport, CostSum, InvoiceList, InvoiceOut, MyPlan, OrderOut, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
+import type { BrandLimitList, ClientsData, CostReport, CostSum, GrowthReport, InvoiceList, InvoiceOut, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { portalMe } from "./fixtures/m41-backend";
 import { MOCK_USAGE_CONTROLS } from "../src/mock/usage";
@@ -38,7 +38,7 @@ const SUM: CostSum = {
   examples: true, failed_orders: 0, orders: 2, real_orders: 2, total_inr_micropaisa: null, total_usd_micro: null, unclear_orders: 1,
 };
 const COSTS: CostReport = {
-  adjustments: [], start: "2026-11-28", end: "2026-12-27", group: "provider", group_count: 1, order_count: null, orders: null, totals: SUM,
+  adjustments: [], beside_the_price: [{ provider_id: "openai", currency: "USD", invoices: 2, tax_micro: 1_800_000, fee_micro: null, without_tax: 1, without_fee: 2 }], start: "2026-11-28", end: "2026-12-27", group: "provider", group_count: 1, order_count: null, orders: null, totals: SUM,
   groups: [{ ...SUM, value: "openai", name: null, client_name: null }], pieces: { delivered: 1, with_real_orders: 1, inr_micropaisa_per_delivered: null },
 };
 const ORDERS: OrderOut[] = [
@@ -59,6 +59,8 @@ test("supplier costs: what is not known is never zero, and only an order that wa
   await expect(page.getByTestId("cost-unknown")).toContainText("1");
   await expect(page.getByTestId("cost-table-row")).toContainText("₹2.10");
   await expect(page.getByTestId("cost-total")).not.toContainText("₹0");
+  await expect(page.getByTestId("cost-beside-table-row")).toContainText("$1.80");
+  await expect(page.getByTestId("cost-beside-table-row")).toContainText("not named"); // a missing fee is not zero
   await page.getByTestId("cost-open").click();
   await expect(page.getByTestId("cost-order-table-row")).toHaveCount(3);
   await expect(page.getByTestId("cost-order-table-row").filter({ hasText: "account main-account" })).toHaveCount(1);
@@ -82,16 +84,45 @@ test("supplier costs: what is not known is never zero, and only an order that wa
   await sizes(page, "costs");
 });
 
+test("operation and growth are two reports: each shows its own figures only", async ({ page }) => {
+  const none: CostSum = { ...SUM, orders: 0, real_orders: 0, classes: {}, examples: false, unclear_orders: 0 };
+  const three: CostSum = { ...SUM, orders: 3, real_orders: 3, total_inr_micropaisa: 210_000_000, classes: {} };
+  const operation: OperationReport = {
+    start: "2026-11-28", end: "2026-12-27", costs: three, without_a_purpose: { ...none, orders: 1, real_orders: 1 }, beside_the_price: [],
+    clients: [{ tenant_id: CLIENT, client_name: "Fixture client", costs: three, pieces: 2, pieces_delivered: 1, credits_used_microcredits: 12 * M }],
+    shared_costs: [{ cost_id: "c1", name: "Server", category: "compute", purpose: null, currency: "INR", amount_micro: 5 * M, tax_micro: null, fee_micro: null, period_start: "2026-12-01", period_end: "2026-12-31", example: true }],
+  };
+  const growth: GrowthReport = {
+    start: "2026-11-28", end: "2026-12-27", costs: none, departments: [], shared_costs: [], active_clients: 3, new_clients: 2, running_subscriptions: 1, subscription_events: { started: 1 },
+    applications: { waiting: 1, approved: 0, refused: 2 },
+  };
+  await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/costs`]: COSTS, [`${P}/reports/operation`]: operation, [`${P}/reports/growth`]: growth });
+  await page.goto("/platform/commercial/costs");
+  await page.getByTestId("costs-tab-operation").click();
+  await expect(page.getByTestId("operation-total")).toContainText("₹2.10");
+  await expect(page.getByTestId("operation-unassigned")).toContainText("no piece and no agent");
+  await expect(page.getByTestId("operation-client-table-row")).toContainText("1 of 2");
+  await expect(page.getByTestId("report-shared-table-row")).toContainText("Nobody decided yet what it is for");
+  await expect(page.getByTestId("report-shared-table-row")).toContainText("not named");
+  await sizes(page, "report-operation");
+  await page.getByTestId("costs-tab-growth").click();
+  await expect(page.getByTestId("report-operation")).toHaveCount(0);
+  await expect(page.getByTestId("growth-total")).toContainText("No real orders");
+  await expect(page.getByTestId("growth-applications")).toContainText("2 refused, 1 waiting");
+  await expect(page.getByTestId("growth-events-row")).toContainText("Subscription started");
+  await sizes(page, "report-growth");
+});
+
 test("a supplier's bill: the difference waits for a named person", async ({ page }) => {
   const now: SupplierInvoices = {
     new_lines: null, ignored_lines: null, waiting: [],
-    invoices: [{ provider_id: "openai", invoice_id: "INV-1", revision: 1, currency: "USD", example: true, period_start: "2026-10-31T18:30:00.000Z", period_end: "2026-11-30T18:30:00.000Z", case_id: "case-1",
-      lines: [{ line_id: "1", meter: "requests", quantity: null, amount: "-0.50", revision: 1, replaced: false }] }],
+    invoices: [{ provider_id: "openai", invoice_id: "INV-1", revision: 1, currency: "USD", example: true, period_start: "2026-10-31T18:30:00.000Z", period_end: "2026-11-30T18:30:00.000Z", case_id: "case-1", price_micro: -500_000, tax_micro: 90_000, fee_micro: null,
+      lines: [{ line_id: "1", meter: "requests", quantity: null, amount: "-0.50", revision: 1, replaced: false, charge: "PRICE" }, { line_id: "2", meter: "sales_tax", quantity: null, amount: "0.09", revision: 1, replaced: false, charge: "TAX" }] }],
     cases: [{ case_id: "case-1", provider_id: "openai", invoice_id: "INV-1", currency: "USD", kind: "DIFFERENCE", invoiced_micro: 5 * M, measured_micro: 3 * M, estimated_micro: 1 * M, booked_micro: 0, unknown_orders: 0,
       difference_micro: 1 * M, opened_at: T, opened_by: "fx-admin", decisions: [], latest: true, open: true }],
   };
   const log = await installM37(page, m37Gets(CTX_ADMIN), (c) =>
-    c.path === `${P}/supplier-invoices` ? { body: now } : c.path === `${P}/billing-cases/case-1` ? { status: 201, body: { ...now, cases: [{ ...now.cases[0], open: false }] } } : undefined,
+    c.path === `${P}/supplier-invoices` ? { status: c.method === "POST" ? 201 : 200, body: now } : c.path === `${P}/billing-cases/case-1` ? { status: 201, body: { ...now, cases: [{ ...now.cases[0], open: false }] } } : undefined,
   );
   await page.goto("/platform/commercial/supplier-bills");
   await expect(page.getByTestId("case-table-row")).toContainText("Differs by");
@@ -105,6 +136,57 @@ test("a supplier's bill: the difference waits for a named person", async ({ page
   await expect(page.getByTestId("case-table-empty")).toBeVisible();
   expect(posts(log.calls, `${P}/billing-cases/case-1`)[0].body).toMatchObject({ person_name: "Example Person", reason: "the invoice is right" });
   await sizes(page, "supplier-bills");
+  await expect(page.getByTestId("bill-table-row")).toContainText("(tax)");
+  await expect(page.getByTestId("bill-apart")).toContainText("Payment fees not named");
+  await page.getByTestId("bill-correct").click();
+  await expect(page.getByTestId("bill-dialog-lines")).toHaveValue("requests; -0.50\nsales_tax; 0.09; tax");
+  await page.getByTestId("bill-dialog-lines").fill("Images; 2.50\nSales tax; 0.45; tax\nCard fee; ; fee");
+  await page.getByTestId("bill-dialog-submit").click();
+  await expect(page.getByTestId("bill-dialog")).toBeHidden();
+  expect((posts(log.calls, `${P}/supplier-invoices`)[0].body as { lines: unknown[] }).lines).toEqual([
+    { line_id: "1", meter: "images", quantity: null, amount: "2.50", charge: "PRICE" }, { line_id: "2", meter: "sales_tax", quantity: null, amount: "0.45", charge: "TAX" },
+    { line_id: "3", meter: "card_fee", quantity: null, amount: null, charge: "PAYMENT_FEE" },
+  ]);
+});
+
+const priceVersion = (version: number, state: PriceVersion["second"]["state"], own = false): PriceVersion => ({
+  version, status: "EXAMPLE", currency: "INR", credit_price_micropaisa: 900 * M, credit_basis_micropaisa: null, spread_micropaisa: null, charges: { static: version * M }, effective_from: T, rolls_back_to: null,
+  person_name: "Example Person", reason: "an example", recorded_by: "fx-other", recorded_at: T, in_force: false,
+  second: { kind: "CREDIT_PRICE", ref: String(version), state, own, person_name: state === "refused" ? "Second Person" : null, reason: state === "refused" ? "too low" : null, decided_by: null, decided_at: null },
+});
+
+test("a new price waits for a second person: the author has no button, another one approves it by name", async ({ page }) => {
+  let approved = false;
+  const now = (): PriceVersions => ({
+    in_force: approved ? 4 : 1, pipelines: { static: "Picture" }, spread_note: "",
+    items: [priceVersion(5, "waiting", true), { ...priceVersion(4, approved ? "approved" : "waiting"), in_force: approved }, priceVersion(3, "refused"), { ...priceVersion(1, "not_needed"), in_force: !approved }],
+  });
+  const plans: PlansWithTerms = { items: [], pipelines: { static: "Picture" } };
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/plans`]: plans }, (c) => {
+    if (c.path === `${P}/prices`) return { body: now() };
+    if (c.path !== `${P}/second-person`) return undefined;
+    approved = true;
+    return { status: 201, body: priceVersion(4, "approved").second };
+  });
+  await page.goto("/platform/commercial/prices");
+  const line = (v: string) => page.locator(`[data-testid="price-table-row"][data-key="${v}"]`);
+  await expect(line("1")).toContainText("In use");
+  await expect(line("1").getByTestId("second-waiting")).toHaveCount(0); // an entry from before keeps its state
+  await expect(line("3")).toContainText("Refused, does not count");
+  await expect(line("5")).toContainText("Another administrator has to approve it");
+  await expect(line("5").getByTestId("second-approve")).toHaveCount(0);
+  await expect(line("4")).toContainText("Does not count yet");
+  await sizes(page, "second-person");
+  await line("4").getByTestId("second-approve").click();
+  await page.getByTestId("second-dialog-submit").click();
+  await expect(page.getByTestId("second-dialog-person_name-wrong")).toBeVisible(); // nobody named
+  expect(posts(log.calls, `${P}/second-person`)).toHaveLength(0);
+  await page.getByTestId("second-dialog-person_name").fill("Second Person");
+  await page.getByTestId("second-dialog-reason").fill("compared with the plan");
+  await page.getByTestId("second-dialog-submit").click();
+  await expect(line("4")).toContainText("In use");
+  await expect(line("1")).not.toContainText("In use");
+  expect(posts(log.calls, `${P}/second-person`)[0].body).toEqual({ kind: "CREDIT_PRICE", ref: "4", outcome: "APPROVED", person_name: "Second Person", reason: "compared with the plan" });
 });
 
 const SUB: SubscriptionOut = {
@@ -113,6 +195,11 @@ const SUB: SubscriptionOut = {
   price_version: 1, simulated: true, state: "active", subscription_id: "s1", terms_status: "EXAMPLE", unused_credits: "end", version: 2, works: true,
 };
 const wallet = (free: number): WalletOut => ({ exists: true, available_microcredits: free * M, held_microcredits: 6 * M, used_microcredits: 0, used_this_period_microcredits: 0, balanced: true, ending: [], entries: [], holds: [] });
+const LIMITS: BrandLimitList = {
+  may_change: true,
+  items: [{ brand_id: "fx-brand-a", brand_name: "Fixture brand", month_microcredits: 20 * M, used_microcredits: 6 * M, left_microcredits: 14 * M, version: 1, reason: "so agreed", changed_by: "fx-admin", changed_at: T },
+    { brand_id: "fx-brand-b", brand_name: "Second brand", month_microcredits: null, used_microcredits: 0, left_microcredits: null, version: 0, reason: null, changed_by: null, changed_at: null }],
+};
 const PAPER: InvoiceOut = {
   invoice_id: "i1", kind: "INVOICE", corrects: null, status: "ISSUED", number: "SIM-2026-0001", period_start: T, period_end: LATER, currency: "INR", price_version: 1, lines: [{ text: "Example plan", quantity: 1, unit_paisa: 70_000, amount_paisa: 70_000 }],
   net_paisa: 70_000, tax_rate_percent: null, tax_note: null, tax_paisa: null, total_paisa: null, amount_due_paisa: 70_000, credited_paisa: 0, due_on: null, payment: "open", simulated: true, created_at: T, issued_at: T, events: [],
@@ -120,7 +207,7 @@ const PAPER: InvoiceOut = {
 
 test("credits given by hand: a repeat after a lost answer carries the same key, and the page shows the stored balance", async ({ page }) => {
   let tries = 0;
-  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/clients/${CLIENT}/subscription`]: { subscription: SUB, history: [] }, [`${P}/clients/${CLIENT}/credits`]: wallet(54), [`${P}/clients/${CLIENT}/invoices`]: { items: [] } satisfies InvoiceList }, (c) =>
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/clients/${CLIENT}/subscription`]: { subscription: SUB, history: [] }, [`${P}/clients/${CLIENT}/credits`]: wallet(54), [`${P}/clients/${CLIENT}/brand-limits`]: LIMITS, [`${P}/clients/${CLIENT}/invoices`]: { items: [] } satisfies InvoiceList }, (c) =>
     c.path.endsWith("/credits/give") ? (++tries === 1 ? err(503, "UNAVAILABLE", "Not reachable at the moment.") : { body: wallet(64) }) : undefined,
   );
   await page.goto(`/platform/commercial/clients/${CLIENT}`);
@@ -144,13 +231,37 @@ test("credits given by hand: a repeat after a lost answer carries the same key, 
   await sizes(page, "client-account");
 });
 
+test("a limit of credits for one brand: what is left is shown, empty takes it away, and another person's change is not overwritten", async ({ page }) => {
+  let tries = 0;
+  const path = `${P}/clients/${CLIENT}/brand-limits/fx-brand-a`;
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/clients/${CLIENT}/subscription`]: { subscription: SUB, history: [] }, [`${P}/clients/${CLIENT}/credits`]: wallet(54), [`${P}/clients/${CLIENT}/brand-limits`]: LIMITS, [`${P}/clients/${CLIENT}/invoices`]: { items: [] } satisfies InvoiceList }, (c) =>
+    c.path !== path || c.method !== "PUT" ? undefined : ++tries === 1 ? err(409, "VERSION_CONFLICT", "Somebody changed this limit.") : { body: { ...LIMITS, items: [{ ...LIMITS.items[0], month_microcredits: null, left_microcredits: null, version: 2 }, LIMITS.items[1]] } },
+  );
+  await page.goto(`/platform/commercial/clients/${CLIENT}`);
+  const first = page.getByTestId("brand-limit-table-row").first();
+  await expect(first).toContainText("14");
+  await expect(page.getByTestId("brand-limit-table-row").nth(1)).toContainText("No limit of its own");
+  await first.getByTestId("brand-limit-edit").click();
+  await page.getByTestId("brand-limit-dialog-credits").fill("-1");
+  await page.getByTestId("brand-limit-dialog-reason").fill("no limit any more");
+  await page.getByTestId("brand-limit-dialog-submit").click();
+  await expect(page.getByTestId("brand-limit-dialog-credits-wrong")).toBeVisible();
+  await page.getByTestId("brand-limit-dialog-credits").fill("");
+  await page.getByTestId("brand-limit-dialog-submit").click();
+  await expect(page.getByTestId("brand-limit-dialog-error")).toBeVisible();
+  await expect(first).toContainText("14");
+  await page.getByTestId("brand-limit-dialog-submit").click();
+  await expect(first).toContainText("No limit of its own");
+  expect(log.calls.filter((c) => c.path === path && c.method === "PUT")[0].body).toEqual({ month_microcredits: null, reason: "no limit any more", expected_version: 1 });
+});
+
 const PLAN: MyPlan = {
   subscription: SUB, history: [], limits: [{ limit: "max_brands", text: "brands", allowed: 2, in_use: 1 }], credits: wallet(54), sees_documents: true, own_brands_only: false, monthly_credit_limit_microcredits: null,
   credit_price: { version: 1, currency: "INR", micropaisa: 900 * M, status: "EXAMPLE" }, payments_on: false,
 };
 
 test("a client's own plan: an example price says so, a stopped plan says so, and a viewer sees no document", async ({ page }) => {
-  await installM37(page, { ...m37Gets(CTX_EDITOR), "my-plan": { ...PLAN, subscription: { ...SUB, state: "suspended", works: false } }, "my-plan/invoices": { items: [PAPER] } satisfies InvoiceList });
+  await installM37(page, { ...m37Gets(CTX_EDITOR), "my-plan": { ...PLAN, subscription: { ...SUB, state: "suspended", works: false } }, "my-plan/brand-limits": LIMITS, "my-plan/invoices": { items: [PAPER] } satisfies InvoiceList });
   await page.goto("/plan");
   await expect(page.getByTestId("plan-stopped")).toContainText("No new work can start");
   await expect(page.getByTestId("my-credits")).toContainText("only an example");
@@ -158,8 +269,10 @@ test("a client's own plan: an example price says so, a stopped plan says so, and
   await expect(page.getByTestId("my-documents")).toContainText("SIM-2026-0001");
   await sizes(page, "my-plan");
   await page.unrouteAll();
-  const log = await installM37(page, { ...m37Gets(CTX_VIEWER), "my-plan": { ...PLAN, sees_documents: false, own_brands_only: true, credit_price: null, subscription: { ...SUB, price_paisa: null } } });
+  const log = await installM37(page, { ...m37Gets(CTX_VIEWER), "my-plan": { ...PLAN, sees_documents: false, own_brands_only: true, credit_price: null, subscription: { ...SUB, price_paisa: null } }, "my-plan/brand-limits": { may_change: false, items: [LIMITS.items[0]] } satisfies BrandLimitList });
   await page.goto("/plan");
+  await expect(page.getByTestId("brand-limit-table-row")).toHaveCount(1);
+  await expect(page.getByTestId("brand-limit-edit")).toHaveCount(0);
   await expect(page.getByTestId("my-credits")).toBeVisible();
   await expect(page.getByTestId("own-brands-only")).toContainText("only the pieces of the brands you work for");
   await expect(page.getByTestId("my-documents")).toHaveCount(0);

@@ -32,9 +32,9 @@ DOWN = re.compile(r"\b(CIRCUIT_OPEN|RETRIES_EXHAUSTED|DEADLINE_EXCEEDED|CONCURRE
 PART = {"artwork": "picture", "narration": "voice", "presenter": "presenter clip", "b_roll": "background scene",
         "motion": "motion graphic", "script": "script"}
 # setting of the studio that names another engine for a part; a part that is missing here has no second engine
-SETTING = {"narration": "narration"}
+SETTING = {"narration": "narration", "artwork": "pictures", "b_roll": "broll"}
 CHECK = {"VOICE_CONSENT_MISSING": "right", "CLIENT_PRICES_NOT_CONFIRMED": "price", "CLIENT_PRICES_CHANGED": "price"}
-CHECKS = {"engine": "the Super Admin has opened this engine for the client", "right": "a recorded right covers the voice for this brand",
+CHECKS = {"engine": "the Super Admin has opened this engine for the client", "right": "a recorded right covers the voice for this brand, or the part needs none",
           "account": "the provider's account allows commercial use", "price": "the price is confirmed",
           "money": "the client's own money for this provider is approved"}
 ACCOUNT = re.compile(r"^(ACCOUNT_|PLAN_|PAID_PLAN_|WALLET_|BALANCE_)")

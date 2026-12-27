@@ -71,6 +71,15 @@ def test_a_private_video_is_not_published_yet():
     assert status == "publishing" and "cannot see it" in reason and "public" in action
 
 
+def test_a_private_video_that_two_people_say_is_public_is_published():
+    real = job("PUBLISHED", **{**REAL, "receipt": {"privacy_status": "private"}})
+    assert PG.of(real, PG.HUMAN, rel("CLOSED", "PUBLISHED"), NOW, None, True)["key"] == "MADE_PUBLIC"
+    assert PG.of(real, PG.HUMAN, rel("CLOSED", "PUBLISHED"), NOW, "WITHDRAWN", True)["key"] == "WITHDRAWN"  # what was seen gone stays gone
+    assert PG.of({**real, "synthetic": True}, PG.HUMAN, None, NOW, None, True)["key"] == "TEST_ONLY"
+    status, reason, action = derive(Facts(**GO, progress="MADE_PUBLIC", publications=(("PUBLISHED", False, True),)))
+    assert status == "published" and "Another person confirmed" in reason and action is None
+
+
 def test_a_failed_post_leaves_the_approval_and_says_so():
     status, reason, _ = derive(Facts(**GO, progress="FAILED", publications=(("FAILED_TERMINAL", True, False),)))
     assert status == "approved" and "not published" in reason
