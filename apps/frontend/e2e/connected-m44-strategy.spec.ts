@@ -71,7 +71,7 @@ test("strategy: the version in force says who approved it and what follows it; a
   expect(log.calls.find((c) => c.path.endsWith("/decision"))?.body).toMatchObject({ approve: false, note: "The tone is missing a rule" });
 });
 
-const STEP = (over: Record<string, unknown> = {}) => ({ tenant_id: "fx-client-a", brand_id: "fx-brand-a", rank: 1, title: "Film the first loaf", goal: PLAN.goals[0], owner: "fx-editor", owner_name: "Fixture Editor", due: "2026-12-28", metric: "views", target: 100, state: "this_week", strategy_version: 2, approved_by: "fx-approver", conflicts: [], ...over });
+const STEP = (over: Record<string, unknown> = {}) => ({ ref: `step:${String(over.title ?? "Film the first loaf")}`, after: [], waits_for: [], done: null, can_mark: true, question_id: null, behind: null, tenant_id: "fx-client-a", brand_id: "fx-brand-a", rank: 1, title: "Film the first loaf", goal: PLAN.goals[0], owner: "fx-editor", owner_name: "Fixture Editor", due: "2026-12-28", metric: "views", target: 100, state: "this_week", strategy_version: 2, approved_by: "fx-approver", conflicts: [], ...over });
 
 const ENTRY = (over: Record<string, unknown> = {}) => ({ ...STEP(), kind: "step", client_name: "Client A", brand_name: "Brand A", property_id: null, unit: null, gaps: [], ...over });
 

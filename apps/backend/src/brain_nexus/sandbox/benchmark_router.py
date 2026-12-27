@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.service_names import told, told_all
 from brain_nexus.media import media_status
 from brain_nexus.media.media_status import MediaStatus
 from brain_nexus.media.benchmark import LABEL
@@ -238,7 +239,13 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
         from brain_nexus.media.benchmark.definition import definition
 
         svc.principal(authorization)
-        return definition().model_dump(mode="json")
+        d = definition().model_dump(mode="json")
+        for s in d["samples"]:  # a client's people read what a sample is for, not who would make it
+            s["live_provider"] = s["live_provider"] if told(s["live_provider"] or "") == (s["live_provider"] or "") else None
+        for x in d["deliverables"]:
+            for s in x["steps"]:
+                s["note"] = told(s["note"])
+        return d
 
     @r.get("/plan", response_model=BenchmarkPlanOut)
     def plan(stage: Literal["smoke", "full", "first"] = Query(default="smoke", description="first = smoke (old name)"),
@@ -272,7 +279,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
             cmd = (f"./dev.sh benchmark run --stage {name} --mode live --tenant <tenant> --brand <brand> --operator-id "
                    "<operator actor id> --confirm-spend --max-microcredits <N> --avatar-id <consented avatar> "
                    "--narration-voice-id <English voice> --hindi-voice-id <Hindi voice>")
-        return {"label": LABEL, "mode": mode, "brand_id": b, "live_command": cmd, "synthetic": True, **res}
+        return told_all({"label": LABEL, "mode": mode, "brand_id": b, "live_command": cmd, "synthetic": True, **res})
 
     @r.post("/runs", status_code=202, response_model=BenchmarkRunOut)
     def start(body: BenchmarkRunCreate, request: Request, authorization: str | None = Header(default=None)):

@@ -163,6 +163,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     def _sandbox_error(status: int, code: str, message: str, cid: str, retryable: bool = False,
                        details: dict | None = None) -> JSONResponse:
+        from brain_nexus.core.access_refusals import ASKER
+        from brain_nexus.core.service_names import refusal
+
+        asker = ASKER.get()  # Mission 45: a client reads what a service does, not who runs it
+        person = asker.person if asker is not None else None
+        message, details = refusal(person.scope.tenant_id if person is not None else None, message, details)
         return JSONResponse(status_code=status, content={
             "error_code": code, "message": message, "correlation_id": cid,
             "retryable": retryable, "details": details,

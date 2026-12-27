@@ -1,6 +1,7 @@
 """The properties of a brand: set up as drafts, checked, activated by a second person (Mission 45, task T16; sandbox).
 
-A brand has one or more properties, each branded or generic (a page of its own without the brand's name). A property holds
+A brand has one or more properties, each branded, generic (a page of its own without the brand's name) or adjacent (a page about a subject
+next to the one of the brand; it names that subject and says openly who runs it). A property holds
 who it is, its languages and regions, where it may send people (``property_destinations``), through which exact account it may
 go out (``property_routes``), its goals, who approves, whose rights the material rests on, and a switch per function.
 
@@ -114,12 +115,13 @@ class PropertyStore:
         if p.scope.brand_id not in (None, brand) or p.scope.property_id not in (None, property_id):
             raise ClientError(404, "PROPERTY_NOT_FOUND", "property not found")
 
-    def _row(self, conn: Connection, p: Principal, tid: str, pid: str, *, lock: bool = False) -> dict[str, Any]:
+    def _row(self, conn: Connection, p: Principal | None, tid: str, pid: str, *, lock: bool = False) -> dict[str, Any]:
         r = conn.execute(text(f"SELECT {COLS} FROM properties WHERE tenant_id=:t AND property_id=:p"
                               + (" FOR UPDATE" if lock else "")), {"t": tid, "p": pid}).mappings().first()
         if r is None:
             raise ClientError(404, "PROPERTY_NOT_FOUND", "property not found")
-        self._may_see(p, r["brand_id"], pid)
+        if p is not None:  # a pass of the system reads for nobody
+            self._may_see(p, r["brand_id"], pid)
         return dict(r)
 
     def list(self, p: Principal, tenant_id: str | None, brand_id: str | None = None) -> list[dict[str, Any]]:
@@ -277,7 +279,7 @@ class PropertyStore:
         if late := sorted({g["due_on"] for g in goals if g.get("due_on") and g["due_on"] < today} - known):
             raise ClientError(422, "GOAL_DATE_OVER", "the date of a goal must be today or later", {"dates": late})
 
-    def record(self, conn: Connection, p: Principal, tid: str, pid: str) -> dict[str, Any]:
+    def record(self, conn: Connection, p: Principal | None, tid: str, pid: str) -> dict[str, Any]:
         return self._row(conn, p, tid, pid)
 
     def missing(self, conn: Connection, tid: str, r: dict[str, Any]) -> list[dict[str, Any]]:
@@ -593,7 +595,9 @@ class PropertyStore:
             item("identity", "Who it is", r["name"] and idn.get("description") and idn.get("audience"),
                  "Describe the property and who it is for."),
             *([item("disclosure", "Who runs it", idn.get("disclosure"),
-                    "A generic property says openly who runs it. Write that sentence.")] if r["kind"] == "generic" else []),
+                    f"{'A generic property' if r['kind'] == 'generic' else 'A page about a neighbouring subject'} says openly who runs it. Write that sentence.")]
+              if r["kind"] != "branded" else []),
+            *([item("subject", "Its own subject", idn.get("niche"), "Name the subject next to the one of the brand.")] if r["kind"] == "adjacent" else []),
             item("languages", "Languages and regions", r["languages"] and r["regions"], "Choose at least one language and one region."),
             item("goals", "Goals", r["goals"] and not goals, " ".join(goals) or "Set at least one goal with a number."),
             item("approvers", "Approvers", r["approvers"] and not lost,

@@ -22,13 +22,16 @@ removes this module's Cloudinary rows at the end, as the lane B modules do). Moc
 from __future__ import annotations
 
 import hashlib
+import io
+import itertools
 import json
 import re
 import secrets
 import shutil
 import time
 import uuid
-from dataclasses import dataclass, field
+import zipfile
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -36,12 +39,14 @@ import pytest
 from sqlalchemy import text
 
 from brain_nexus.connectors import activation_b91 as act
+from brain_nexus.core.service_names import NAMES
 from brain_nexus.media import cloudinary_store as cs
 from brain_nexus.media import rights_records
 from brain_nexus.media.store import LocalAssetStore
 from brain_nexus.sandbox.media_router import STORE_ENV
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests import m41ld_support as S
+from brain_nexus.tests.m45_content_support import asset as content_asset
 from brain_nexus.tests.cloudinary_fake import CLOUD, ENV, KEY, SECRET, FakeCloudinary
 from brain_nexus.tests.test_m38_e2e_three_clients import _activate
 from brain_nexus.tests.test_m41_lb_0041_migration import drop_cloudinary_rows
@@ -600,6 +605,99 @@ def test_api_refusals_changed_nothing_of_the_owner(c, world):
     brief = next(b for b in _ok(c.get(f"{IH}/briefs", headers=ed, params={"brand_id": f"{A}-one"}))
                  if b["brief_id"] == a["brief"])
     assert brief["status"] == "generated"
+
+
+# ---- which services stand behind the platform is not told to a client (Mission 45) -----------------------------------
+# Where a client's own answer may hold such a name, and why. The key is the route; the second part is where in the answer.
+_SENT_BACK = "the key of a choice: the page words it itself and sends it back as it is"
+SERVICE_NAMED: dict[str, tuple[str, str]] = {
+    "/sandbox/v1/automations/catalog": (r"\.providers\[\]|\.nodes\[\]\.config_schema\.properties\.(engine|provider)\.enum\[\]", _SENT_BACK),
+    "/sandbox/v1/owner-toggles": (r"\.scopes\[\]\.scope\.scope_key", _SENT_BACK),
+    "/sandbox/v1/studio/engines": (r"\.items\[\]\.(key|provider_id)", _SENT_BACK),
+    "/sandbox/v1/studio/preferences": (r"\.settings\[\]\.(value|inherited)", _SENT_BACK)}
+SERVICE_ROWS = (("openai", "image"), ("elevenlabs", "speech"), ("heygen", "video"))
+
+
+def _named_in(v: Any, at: str = "") -> list[tuple[str, str]]:
+    """(place, value) of everything in an answer that names a service. A place says the keys; positions in a list do not matter."""
+    if isinstance(v, dict):
+        return [y for k, x in v.items() for y in ([(f"{at}.{k}", k)] if NAMES.search(str(k)) else []) + _named_in(x, f"{at}.{k}")]
+    if isinstance(v, list):
+        return [y for x in v for y in _named_in(x, f"{at}[]")]
+    return [(at, v[:160])] if isinstance(v, str) and NAMES.search(v) else []
+
+
+@pytest.fixture
+def signed_in(c, world, admin_engine):
+    """Client A's people as signed-in people, with work of the real services on record: orders, a clip and a picture."""
+    svc, b1, made = c.app.state.sandbox, f"{A}-one", []
+    with admin_engine.begin() as conn:
+        for p, op in SERVICE_ROWS:
+            made.append(uuid.uuid4())
+            conn.execute(text("INSERT INTO provider_requests (request_id, tenant_id, brand_id, provider_id, operation, model_id, idempotency_key, correlation_id, state,"
+                              " charge_status, attempts, synthetic) VALUES (:r, :t, :b, :p, :o, :m, :k, :c, 'SUCCEEDED', 'NONE', 1, false)"),
+                         {"r": made[-1], "t": A, "b": b1, "p": p, "o": op, "m": f"{p}-model", "k": f"names-{p}", "c": f"prod-{world[A]['run'][:8]}"})
+        clip = uuid.uuid4()
+        conn.execute(text("INSERT INTO video_jobs (job_id, tenant_id, brand_id, provider_id, idempotency_key, attempt, state, task_id, correlation_id, spec_sha256,"
+                          " script_sha256, script_chars, avatar_id, voice_id, settings, bound_seconds, synthetic, created_by, failure_code, hold_reason) VALUES"
+                          " (:j, :t, :b, 'heygen', 'names-clip-1', 1, 'FAILED', 'clip', 'names', :h, :h, 9, 'look', 'voice', '{}', 5, false, 'names',"
+                          " 'PROVIDER_FAILED', 'HeyGen refused the clip')"), {"j": clip, "t": A, "b": b1, "h": "a" * 64})
+    sha = content_asset(admin_engine, mime="image/png", brand=b1, tenant=A)
+    mp = pytest.MonkeyPatch()
+    known = svc.authn.authenticate
+    mp.setattr(svc.authn, "authenticate", lambda a: replace(known(a), session_id="names"))
+    yield {"clip": str(clip), "sha": sha}
+    mp.undo()
+    with admin_engine.begin() as conn:
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text("DELETE FROM provider_requests WHERE request_id = ANY(:r)"), {"r": made})
+        conn.execute(text("DELETE FROM video_jobs WHERE job_id = :j"), {"j": clip})
+        for t in ("media_rights_decisions", "media_asset_scopes", "media_assets"):
+            conn.execute(text(f"DELETE FROM {t} WHERE asset_id IN (SELECT asset_id FROM media_assets WHERE sha256 = :s)"), {"s": sha})
+
+
+def test_a_clients_answers_and_downloads_name_no_service_behind_them(c, world, signed_in):
+    """Every reading route and every download, asked by the client's administrator and an editor who are signed in."""
+    a, b1 = world[A], f"{A}-one"
+    ids = {"tenant_id": [A], "brand_id": [b1], "account_id": [a["account"]], "content_id": [a["cid"]], "job_id": [signed_in["clip"]], "run_id": [a["run"], a["arun"], a["krun"]],
+           "sha": [signed_in["sha"], a["sha"], a["csha"]], "execution_id": [a["eid"]], "source_id": [a["ks"], a["fsrc"], a["msrc"]], "automation_id": [a["aid"]], "version": [a["aver"]],
+           "schedule_id": [a["sid"]], "property_id": [f"{b1}-main"], "actor_id": [f"{b1}-editor"], "item_id": [a["item"], a["cid"]], "competitor_id": [a["comp"]], "platform": ["youtube", "whatsapp"],
+           "brief_id": [a["brief"]], "collection_id": [a["col"]], "proposal_id": [a["pid"]], "kind": ["production", "automation"], "provider_id": [p for p, _ in SERVICE_ROWS], "node_id": [a["niche"]]}
+    answered, wrong = set(), {}
+
+    def look(route: str, r: Any) -> None:
+        kind = r.headers.get("content-type", "")
+        if r.status_code == 200:
+            answered.add(route)
+        if "json" in kind:
+            found = _named_in(r.json())
+        elif "zip" in kind:
+            z = zipfile.ZipFile(io.BytesIO(r.content))
+            found = [(n, hit[0].decode()) for n in z.namelist() if not n.startswith("files/") and (hit := re.search(rb"(?i).{0,60}(heygen|elevenlabs|openai|cloudinary|hyperframes).{0,60}", z.read(n)))]
+        else:
+            found = [("text", x[:160]) for x in (r.text.splitlines() if kind.startswith("text/") else []) if NAMES.search(x)]
+        where, _why = SERVICE_NAMED.get(route, ("$^", ""))
+        for at, value in found:
+            if not re.fullmatch(where, at):
+                wrong.setdefault((route, at), (r.status_code, value))
+
+    for route, ops in sorted(c.app.openapi()["paths"].items()):
+        if "get" not in ops or not route.startswith("/sandbox/v1/") or route.endswith(("/stream", "/live")):
+            continue
+        names = re.findall(r"\{(\w+)\}", route)
+        for values in itertools.product(*(ids.get(n, []) for n in names)):
+            for who in (f"{A}:admin1", f"{b1}:editor"):
+                q = {"brand_id": b1, "what": "properties", "month": date.today().strftime("%Y-%m")}
+                look(route, c.get(route.format(**dict(zip(names, values, strict=True))), headers=h(who), params=q))
+    for what in ("content", "figures"):
+        look("export", c.get(f"{CL}/{A}/export", headers=h(f"{A}:admin1"), params={"what": what, "month": date.today().strftime("%Y-%m")}))
+    taken = c.post("/sandbox/v1/my-data/export", headers=h(f"{A}:admin1", idem=True), json={"with_files": False})
+    look("/sandbox/v1/my-data/export", taken)
+    said = "\n".join(f"{k[0]} | {k[1]} | {v}" for k, v in sorted(wrong.items()))
+    assert not wrong, f"{len(answered)} routes answered; taking the data along: {taken.status_code} {taken.text[:200] if taken.status_code != 200 else str()}\n{said}"
+    assert taken.status_code == 200, taken.text[:300]
+    assert {"/sandbox/v1/content/items/{content_id}", "/sandbox/v1/creative/video/presenter/jobs/{job_id}", "/sandbox/v1/creative/assets/{sha}/lifecycle", "/sandbox/v1/media/library/assets/{sha}",
+            "/sandbox/v1/clients/{tenant_id}/export", "export", "/sandbox/v1/my-data/export"} <= answered, sorted(answered)
 
 
 # ---- database layer (application role, FORCE RLS) --------------------------------------------------------------------

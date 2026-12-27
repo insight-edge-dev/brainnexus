@@ -44,6 +44,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
 from brain_nexus.core.content_items import STATUSES, ContentCenter
 from brain_nexus.core.content_requests import ContentRequests
+from brain_nexus.core.service_names import ServiceId
 from brain_nexus.media.client_spending import ClientSpending
 from brain_nexus.media.media_status import NAME_PREFIX, MediaStatus, file_name
 from brain_nexus.media.media_status import Origin as MediaOrigin
@@ -556,8 +557,8 @@ class ContentProvider(_Out):
     stage_index: int
     stage: str
     kind: Literal["real", "simulated", "computed"]
-    provider_id: str | None
-    model_id: str | None
+    provider_id: ServiceId | None
+    model_id: ServiceId | None
     origin: str | None
 
 

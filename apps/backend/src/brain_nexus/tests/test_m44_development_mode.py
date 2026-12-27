@@ -510,7 +510,10 @@ def test_the_dashboards_show_it_and_can_stop_it(db, settings, admin_engine, read
     v = c.get(g, headers=h(mine)).json()
     assert v["mode"] == "development" and v["total_spent_microcredits"] == ONE and v["total_limit_microcredits"] == 40_000_000
     a = c.get(s, headers=h(admin))
-    assert a.status_code == 200 and a.json()["providers"] == v["providers"]
+    ours, theirs = a.json()["providers"], v["providers"]
+    assert a.status_code == 200 and [{**p, "provider_id": ""} for p in ours] == [{**p, "provider_id": ""} for p in theirs]
+    assert {(o["provider_id"], t["provider_id"]) for o, t in zip(ours, theirs, strict=True)} == {
+        ("openai", "text and picture service"), ("elevenlabs", "voice service"), ("heygen", "presenter service")}  # a client reads what each does
     assert c.get(s, headers=h(mine)).status_code in (403, 404)
     r = c.post(f"{g}/stop", headers=h(mine), json={"reason": "enough for today"})
     assert r.status_code == 200 and r.json()["stopped"]["code"] == "STOPPED_BY_PERSON" and not r.json()["ready"]
