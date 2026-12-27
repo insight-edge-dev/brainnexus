@@ -1330,6 +1330,7 @@ export function ActionsCard({ d, tenant, onDone, onVersion }: { d: ContentItemDe
             void a.run(async () => {
               const about = forPublication && passport ? { passport_sha256: passport.passport_sha256, confirmed_checks: confirmed } : {};
               const r = await contentApi.approve(d.content_id, tenant, { ...decision, note: note.trim() || null, for_publication: forPublication, ...about }, key);
+              if (r.approval_decision === "PENDING") return finish(`Your signature is recorded; the approval is not complete yet. ${forPublication ? "Another person still has to sign for the publication. The approvals page names who is missing." : "Another independent person has to sign as well."}`);
               return finish(`${forPublication ? "Approved for publication" : "Approved in the rehearsal"} (${r.approval_decision ?? r.outcome}). ${r.item.required_action ?? ""}`.trim());
             })
           }
