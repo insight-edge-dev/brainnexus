@@ -6,9 +6,9 @@
  */
 import Link from "next/link";
 import { useCallback, useState } from "react";
-import type { ConversionReport } from "../../contracts/generated";
+import type { ConversionReport, ResultFinding, ResultGroup, ResultLearningView } from "../../contracts/generated";
 import { HOW, conversionsApi, newVisit, openVisits, period } from "../../lib/conversions-client";
-import { formatUtc } from "../../lib/format";
+import { formatUtc, humanize } from "../../lib/format";
 import { intentKey } from "../../lib/multiclient-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -24,6 +24,7 @@ export function JourneyResults({ brandId }: { brandId: string }) {
   const [days, setDays] = useState(30);
   const load = useCallback(() => conversionsApi.report(brandId, period(days).start, period(days).end), [brandId, days]);
   const { state, refresh } = useSandbox<ConversionReport>("connected-sandbox", load);
+  const roles = useActorRoles("connected-sandbox");
   const r = state.data;
   return (
     <section className="card" data-testid="journey-results" aria-labelledby="journey-results-h">
@@ -45,7 +46,59 @@ export function JourneyResults({ brandId }: { brandId: string }) {
         {state.error ? <ActionError error={state.error} testId="journey-error" /> : null}
         {!r && !state.error ? <p className="small muted" role="status">Loading the results…</p> : null}
         {r ? <Results r={r} brandId={brandId} onDone={refresh} /> : null}
+        {r && roles && !roles.includes("client_viewer") ? <Suggestions key={JSON.stringify(r.totals)} brandId={brandId} /> : null}
       </div>
+    </section>
+  );
+}
+
+/** What the figures suggest for the next pieces, by a fixed rule. A person proposes, another one approves in the Learning Center. */
+function Suggestions({ brandId }: { brandId: string }) {
+  const load = useCallback(() => conversionsApi.suggestions(brandId), [brandId]);
+  const { state, refresh } = useSandbox<ResultLearningView>("connected-sandbox", load);
+  const block = roleBlock(useActorRoles("connected-sandbox"), ROLE_REQUIREMENTS.learningProposer);
+  const act = useAction();
+  const v = state.data;
+  const propose = (g: ResultGroup, f: ResultFinding) =>
+    act
+      .run(async () => {
+        const got = await conversionsApi.suggest({ brand_id: brandId, job_id: f.job_id, how: g.how }, intentKey("result-learning"));
+        return `The proposal is stored: ${humanize(got.status).toLowerCase()}. Nothing changes before another person approves it.`;
+      })
+      .then((ok) => {
+        if (ok) refresh();
+      });
+  return (
+    <section className="stack" aria-labelledby="journey-learning-h" data-testid="journey-learning">
+      <h3 id="journey-learning-h" style={{ margin: 0 }}>What the results suggest</h3>
+      {state.error ? <ActionError error={state.error} testId="journey-learning-load" /> : null}
+      {!v && !state.error ? <p className="small muted" role="status">Loading what the results suggest…</p> : null}
+      {v ? <p className="small muted" style={{ margin: 0 }}>{v.rule} All visits counted so far are used, not only those of the period above.</p> : null}
+      {v && !v.groups.length ? <p className="small muted" style={{ margin: 0 }} data-testid="journey-learning-empty">No visit was counted yet, so nothing is suggested.</p> : null}
+      {v?.groups.map((g) => (
+        <div key={`${g.platform}-${g.how}`} className="stack" style={{ gap: 6, overflowWrap: "anywhere" }} data-testid="journey-learning-group" data-state={g.state} data-how={g.how}>
+          <strong className="small">{platformLabel(g.platform)} · {HOW[g.how].title}</strong>
+          <span className="small">{g.text}</span>
+          {g.findings.map((f) => (
+            <div key={f.job_id} className="stack" style={{ gap: 6 }} data-testid="journey-learning-finding">
+              <span className="small"><strong>{f.topic}</strong>: {f.text}</span>
+              {f.proposal ? (
+                <span className="small" data-testid="journey-learning-status">
+                  Proposal: {humanize(f.proposal.status).toLowerCase()}. <Link href="/learning">Open the Learning Center</Link>
+                </span>
+              ) : (
+                <div className="btn-row">
+                  <button type="button" className="btn btn-sm" disabled={!!block || act.busy} onClick={() => void propose(g, f)} data-testid="journey-learning-propose">
+                    Propose more topics like this
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
+      {v?.groups.some((g) => g.findings.some((f) => !f.proposal)) ? <RoleNote reason={block} testId="journey-learning-role" /> : null}
+      <ActionStatus a={act} testId="journey-learning" />
     </section>
   );
 }

@@ -27,7 +27,7 @@ const cost = (over: Partial<OrderOut["cost"]> = {}): OrderOut["cost"] => ({ clas
 const order = (id: string, over: Partial<OrderOut> = {}): OrderOut => ({
   attempt: 1, brand_id: "fx-brand-a", brand_name: "Fixture brand", checked: "PASS", client_name: "Fixture client", content_id: "pr-1", content_title: "Fixture piece", cost: cost(), created_at: T,
   day: "2026-12-26", decision: "GO", delivered: true, department: "content_production", execution_id: "e1", format: "static", input_units: 10, model_id: "fixture-model", operation: "text", output_units: 5,
-  part: "script", platform: "instagram", provider_credits: null, provider_id: "openai", request_id: id, role_id: "A-1", role_name: "Script writer", seconds: 2, state: "SUCCEEDED", synthetic: false,
+  part: "script", platform: "instagram", provider_credits: null, provider_id: "openai", account: null, request_id: id, role_id: "A-1", role_name: "Script writer", seconds: 2, state: "SUCCEEDED", synthetic: false,
   tenant_id: CLIENT, tries: 1, workflow_id: "W", workflow_name: "Fixture workflow", ...over,
 });
 const SUM: CostSum = {
@@ -39,7 +39,7 @@ const COSTS: CostReport = {
   groups: [{ ...SUM, value: "openai", name: null, client_name: null }], pieces: { delivered: 1, with_real_orders: 1, inr_micropaisa_per_delivered: null },
 };
 const ORDERS: OrderOut[] = [
-  order("r-done"),
+  order("r-done", { account: "main-account" }),
   order("r-waiting", { state: "PENDING", content_title: "Waiting piece", cost: cost({ class: "unknown", micro: null, inr_micropaisa: null, fx_rate: null, fx_ref: null }) }),
   order("r-lost", { state: "UNCERTAIN", content_title: "Lost piece", cost: cost({ class: "unknown", micro: null, inr_micropaisa: null, fx_rate: null, fx_ref: null }) }),
 ];
@@ -57,6 +57,8 @@ test("supplier costs: what is not known is never zero, and only an order that wa
   await expect(page.getByTestId("cost-total")).not.toContainText("₹0");
   await page.getByTestId("cost-open").click();
   await expect(page.getByTestId("cost-order-table-row")).toHaveCount(3);
+  await expect(page.getByTestId("cost-order-table-row").filter({ hasText: "account main-account" })).toHaveCount(1);
+  await expect(page.getByTestId("cost-order-table-row").filter({ hasText: "paid account unknown" })).toHaveCount(2);
   await expect(page.getByTestId("order-cancel")).toHaveCount(1); // the order that may have gone out has no such button
   await expect(page.getByTestId("cost-order-table-row").filter({ hasText: "Lost piece" })).toContainText("stays reserved");
   await page.getByTestId("order-cancel").click();
@@ -137,7 +139,7 @@ test("credits given by hand: a repeat after a lost answer carries the same key, 
 });
 
 const PLAN: MyPlan = {
-  subscription: SUB, history: [], limits: [{ limit: "max_brands", text: "brands", allowed: 2, in_use: 1 }], credits: wallet(54), sees_documents: true, monthly_credit_limit_microcredits: null,
+  subscription: SUB, history: [], limits: [{ limit: "max_brands", text: "brands", allowed: 2, in_use: 1 }], credits: wallet(54), sees_documents: true, own_brands_only: false, monthly_credit_limit_microcredits: null,
   credit_price: { version: 1, currency: "INR", micropaisa: 900 * M, status: "EXAMPLE" }, payments_on: false,
 };
 
@@ -150,9 +152,10 @@ test("a client's own plan: an example price says so, a stopped plan says so, and
   await expect(page.getByTestId("my-documents")).toContainText("SIM-2026-0001");
   await sizes(page, "my-plan");
   await page.unrouteAll();
-  const log = await installM37(page, { ...m37Gets(CTX_VIEWER), "my-plan": { ...PLAN, sees_documents: false, credit_price: null, subscription: { ...SUB, price_paisa: null } } });
+  const log = await installM37(page, { ...m37Gets(CTX_VIEWER), "my-plan": { ...PLAN, sees_documents: false, own_brands_only: true, credit_price: null, subscription: { ...SUB, price_paisa: null } } });
   await page.goto("/plan");
   await expect(page.getByTestId("my-credits")).toBeVisible();
+  await expect(page.getByTestId("own-brands-only")).toContainText("only the pieces of the brands you work for");
   await expect(page.getByTestId("my-documents")).toHaveCount(0);
   expect(log.calls.filter((c) => c.path === "my-plan/invoices")).toHaveLength(0);
 });
@@ -236,7 +239,7 @@ test("words of the brand: a word is added once, kept with the version of the bra
 });
 
 test("before a start: what the piece holds, what is free, and what is not part of the plan", async ({ page }) => {
-  const plan = (free: number) => ({ ...PLAN, subscription: { ...SUB, works: true, state: "active", pipelines: ["static", "whatsapp"], charges: { static: 6 * M, whatsapp: 3 * M } }, credits: { ...PLAN.credits, exists: true, available_microcredits: free } });
+  const plan = (free: number | null) => ({ ...PLAN, subscription: { ...SUB, works: true, state: "active", pipelines: ["static", "whatsapp"], charges: { static: 6 * M, whatsapp: 3 * M } }, credits: { ...PLAN.credits, exists: true, available_microcredits: free } });
   await installM37(page, { ...m37Gets(CTX_EDITOR), "portal/me": portalMe("editor"), "my-plan": plan(5 * M) });
   await page.goto("/production");
   await expect(page.getByTestId("piece-credits")).toContainText("holds 3 credits");
@@ -245,4 +248,12 @@ test("before a start: what the piece holds, what is free, and what is not part o
   await expect(page.getByTestId("piece-credits")).toContainText("Not enough credits");
   await page.getByTestId("production-pipeline").selectOption("carousel");
   await expect(page.getByTestId("piece-credits")).toContainText("not part of your plan");
+  // a person of chosen brands is not told how much the whole organization has
+  await page.unrouteAll();
+  await installM37(page, { ...m37Gets(CTX_EDITOR), "portal/me": portalMe("editor"), "my-plan": { ...plan(null), own_brands_only: true, sees_documents: false } });
+  await page.goto("/production");
+  await expect(page.getByTestId("piece-credits")).toContainText("the start checks whether enough are free");
+  await page.goto("/plan");
+  await expect(page.getByTestId("credits-of-the-whole")).toBeVisible();
+  await expect(page.getByTestId("credits-free")).toHaveCount(0);
 });

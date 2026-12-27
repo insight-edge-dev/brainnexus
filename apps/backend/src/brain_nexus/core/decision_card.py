@@ -23,7 +23,8 @@ from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.work_people import NEEDED, names, open_for, people
 
 STATES = ("bad", "unknown", "warn", "ok")  # the first that is true of a point decides
-NOT_REPORTED = "not reported"
+
+_ON_PIECE = "Approve it on the page of the piece, where its checks stand."
 
 
 def _point(key: str, label: str, state: str, detail: str, link: str | None = None) -> dict[str, Any]:
@@ -93,6 +94,9 @@ class DecisionCards:
                 {"t": tid, "a": str(aid)}).scalar()
             able = [x for x in people(conn, tid, row["brand_id"], NEEDED["approval"]) if f"actor:{x['actor_id']}" not in banned]
         cid = (item.get("about") or {}).get("content_id")
+        channel = f"/content/{cid}?tab=platforms" if cid and str(row["subject_ref"] or "").startswith("native:") else None
+        if channel:  # a version for one channel has an approval of its own; the piece it comes from is another request
+            cid = None
         piece = self.center.get(p, cid, tenant_id=tid if is_platform_admin(p) else None) if cid else None
         current = piece is None or piece["approval_id"] == str(aid)
         doing = {"label": piece["status_label"], "detail": piece["status_reason"]} if piece else None
@@ -102,7 +106,7 @@ class DecisionCards:
         if piece is not None and not current:
             n = next((v["version"] for v in piece["versions"] if v["approval_id"] == str(aid)), None)
             piece = self.center.get(p, cid, tenant_id=tid if is_platform_admin(p) else None, version=n) if n else None
-        points = self._piece_points(piece, unfinished) if piece else self._other_points(item, row)
+        points = self._piece_points(piece, unfinished) if piece else self._other_points(item, channel)
         points += self._rules(row, st, now)
         expired = row["expires_at"] is not None and row["expires_at"] <= now
         open_ = row["decision"] == "PENDING" and not expired and current
@@ -124,7 +128,7 @@ class DecisionCards:
                          "changed_since": format_utc(row["invalidated_at"]) if row["invalidated_at"] else None},
             "evidence": points, "worst": worst(points),
             "recommendation": recommend(open_=open_, wait=wait, points=points, piece=piece is not None),
-            "options": self._options(piece, st, refusal, p) if row["decision"] == "PENDING" else [],
+            "options": self._options(piece, st, refusal, p, _ON_PIECE if channel else None) if row["decision"] == "PENDING" else [],
             "effect": self._effect(piece, planned), "uncertainty": self._uncertainty(piece, points),
             "risk": self._risk(row, st, points),
             "owner": {"assignment": given, "people": [{"actor_id": x["actor_id"], "name": x["name"]} for x in able]},
@@ -225,7 +229,10 @@ class DecisionCards:
         return out
 
     @staticmethod
-    def _other_points(item: dict[str, Any], row: dict[str, Any]) -> list[dict[str, Any]]:
+    def _other_points(item: dict[str, Any], channel: str | None) -> list[dict[str, Any]]:
+        if channel:
+            return [_point("words", "What is decided", "unknown", "A version for one channel. Its text and its checks are on the page of the"
+                           " piece; look at them there.", channel)]
         words = (item.get("about") or {}).get("words")
         return [_point("words", "What is decided", "ok" if words else "unknown", "The text is shown on this page." if words else
                        "Only its name and fingerprint are recorded here. Open how it was made to see what it is.")]
@@ -259,7 +266,7 @@ class DecisionCards:
         return wait[0] if wait else None
 
     @staticmethod
-    def _options(it: dict[str, Any] | None, st: AD.State, refusal: str | None, p: Principal) -> list[dict[str, Any]]:
+    def _options(it: dict[str, Any] | None, st: AD.State, refusal: str | None, p: Principal, elsewhere: str | None = None) -> list[dict[str, Any]]:
         more = st.requirement.min_signers - len(st.signers)
         needs = f" {more} independent people have to sign; yours is one of them." if more > 1 else ""
         out = []
@@ -268,7 +275,7 @@ class DecisionCards:
             out.append({"key": key, "label": label, "effect": effect, "undo": undo, "allowed": why is None, "reason": why})
 
         add("approve", "Approve in the rehearsal", "This exact version counts as approved for planning. It is not an approval for"
-            " publication: nothing can go out with it." + needs, "A change of the content or a takeover makes it invalid.", refusal)
+            " publication: nothing can go out with it." + needs, "A change of the content or a takeover makes it invalid.", refusal or elsewhere)
         if it is not None:
             ms = it["media_status"]
             barred = refusal or ("Sign in with an account of your own for this." if not getattr(p, "user_id", None) else None) or (

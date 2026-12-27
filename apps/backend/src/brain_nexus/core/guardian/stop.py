@@ -28,6 +28,7 @@ def publish_refusal(conn: Connection, tenant: str, brand: str, platform: str, id
 SENTENCE: dict[str, Any] = {
     RAN_OUT: "a subscription, key or address this work depends on ran out; its renewal is not recorded",
     EN.RIGHTS: "the right to a file in this post ended",
+    EN.UNREADABLE: "the record of where a file in this post comes from cannot be read",
     DE.UNHEALTHY: "a link in this post does not work", DE.UNCHECKED: "a link in this post was not checked in the last 24 hours"}
 
 __all__ = ["SENTENCE", "publish_refusal"]

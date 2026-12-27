@@ -39,6 +39,7 @@ from brain_nexus.core.contracts import PublishMode, PublishRequest, Route, forma
 from brain_nexus.media import media_status, output_class
 from brain_nexus.memory import revocation
 from brain_nexus.publishing import destinations
+from brain_nexus.publishing.day_limit import DAY_FULL
 from brain_nexus.publishing.engine.service import PublishingEngine, _sha
 from brain_nexus.publishing.release_platforms import ReleaseError, ReleasePath, WhatsAppPath, YouTubePath
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
@@ -339,7 +340,8 @@ class ManualRelease:
                 dp, req = self._request(p, job, r["release_id"])
                 out = self.engine.gate.open_manual_release(conn, dp, req, r["release_id"])
                 if out.decision.value != "ALLOW":
-                    raise ReleaseError(409, out.reason, "the publish gate refuses this publication")
+                    raise ReleaseError(409, out.reason, "the day limit of this format on the channel is reached; it can go on another day"
+                                       if out.reason == DAY_FULL else "the publish gate refuses this publication")
                 self._move(conn, r["release_id"], "PLACED", placed_by=p.actor_id, placer_key=key)
                 job = self.engine._set(conn, job, p.actor_id, "RECONCILE_REQUIRED", "MANUAL_WORK_ORDER_ISSUED",
                                        "manual_work_order_opened", attempts=1, gate_key=req.idempotency_key,

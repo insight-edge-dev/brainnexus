@@ -46,11 +46,17 @@ def _token(key: str, **spec) -> None:
 for _n in ("one", "two", "three"):
     _token(_n, actor_id=f"m45g-{_n}", roles=["platform_admin"], tenant_id=OP, human=True)
 _token("bot", actor_id="m45g-bot", roles=["platform_admin"], tenant_id=OP)
-for _c in (A, B):
-    _token(f"{_c}:admin", actor_id=f"{_c}-admin", roles=["tenant_admin"], tenant_id=_c, human=True)
-    _token(f"{_c}:author", actor_id=f"{_c}-author", roles=["brand_editor", "publisher"], tenant_id=_c, brand_id=f"{_c}-one", human=True)
-    _token(f"{_c}:approver", actor_id=f"{_c}-approver", roles=["sandbox_approver"], tenant_id=_c, brand_id=f"{_c}-one", human=True)
-    _token(f"{_c}:viewer", actor_id=f"{_c}-viewer", roles=["client_viewer"], tenant_id=_c, brand_id=f"{_c}-one", human=True)
+
+
+def people(*clients: str) -> None:
+    for n in clients:
+        _token(f"{n}:admin", actor_id=f"{n}-admin", roles=["tenant_admin"], tenant_id=n, human=True)
+        _token(f"{n}:author", actor_id=f"{n}-author", roles=["brand_editor", "publisher"], tenant_id=n, brand_id=f"{n}-one", human=True)
+        _token(f"{n}:approver", actor_id=f"{n}-approver", roles=["sandbox_approver"], tenant_id=n, brand_id=f"{n}-one", human=True)
+        _token(f"{n}:viewer", actor_id=f"{n}-viewer", roles=["client_viewer"], tenant_id=n, brand_id=f"{n}-one", human=True)
+
+
+people(A, B)
 G = "/sandbox/v1/guardian"
 
 
@@ -83,9 +89,13 @@ def no(r, status: int, code: str):
 
 @pytest.fixture(scope="module")
 def world(c):
-    """Two clients with an active automation each."""
+    return two_clients(c, A, B)
+
+
+def two_clients(c, *ids: str) -> dict[str, dict]:
+    """Clients with an active automation each. Every test file has its own: they may run one after the other in one database."""
     out = {}
-    for cid in (A, B):
+    for cid in ids:
         cr = ok(c.post("/sandbox/v1/platform/clients", headers=H("one"), json={
             "tenant_id": cid, "display_name": f"M45 {cid} (synthetic)", "brands": [{"brand_id": f"{cid}-one", "name": "One"}]}), 201)
         ok(c.post(f"/sandbox/v1/platform/clients/{cid}/status", headers=H("one"),
@@ -313,48 +323,54 @@ def way(c, provider: str) -> dict:
     return next(x for x in ok(c.get(f"{G}/providers", headers=H("one")))["runway"] if x["provider_id"] == provider)
 
 
+PAY, ERR = "m45gpay", "m45gerr"  # providers only these tests order from
+
+
 def state(c, who="one", **kw):
     return c.post(f"{G}/balances", headers=H(who), json={
-        "provider_id": "heygen", "unit": "usd_micro", "amount": 100_000_000, "as_of": datetime.now(timezone.utc).isoformat(),
+        "provider_id": PAY, "unit": "usd_micro", "amount": 100_000_000, "as_of": datetime.now(timezone.utc).isoformat(),
         "person_name": "Owner Sample", "proof": "page of the account, read today", **kw})
 
 
 def test_the_runway_counts_the_orders_of_every_client(c, world, db, admin_engine, orders):
     assert (way(c, "heygen")["state"], way(c, "heygen")["days_left"]) == ("unknown", None)
-    order(admin_engine, A, "heygen", cost=3_000_000, ago_h=24 * 7 - 1)
-    order(admin_engine, B, "heygen", cost=4_000_000, ago_h=30)
-    order(admin_engine, B, "heygen", cost=999_000_000, ago_h=1, synthetic=True)  # a test order costs nothing
+    # a provider of its own: the orders of every client count, also those other test files left behind
+    order(admin_engine, A, PAY, cost=3_000_000, ago_h=24 * 7 - 1)
+    order(admin_engine, B, PAY, cost=4_000_000, ago_h=30)
+    order(admin_engine, B, PAY, cost=999_000_000, ago_h=1, synthetic=True)  # a test order costs nothing
     no(state(c, f"{A}:admin"), 403, "PLATFORM_ADMIN_REQUIRED")
     no(state(c, "bot"), 403, "PLATFORM_ADMIN_REQUIRED")
     no(state(c, unit="credits"), 422, "VALIDATION_FAILED")
     ok(state(c), 201)
-    x = way(c, "heygen")
+    x = way(c, PAY)
     assert (x["state"], x["days_left"], x["used_since"], x["source"]) == ("ok", 99.4, 0, "person")  # 7 dollars in 167 hours
     ok(state(c, amount=2_500_000), 201)
-    assert (way(c, "heygen")["state"], way(c, "heygen")["level"]) == ("critical", "3d")
-    assert [(a["severity"], a["level"]) for a in open_alerts(db, OP, "runway") if a["subject_id"] == "heygen"] == [("critical", "3d")]
+    assert (way(c, PAY)["state"], way(c, PAY)["level"]) == ("critical", "3d")
+    assert [(a["severity"], a["level"]) for a in open_alerts(db, OP, "runway") if a["subject_id"] == PAY] == [("critical", "3d")]
     ok(state(c, amount=0), 201)
-    assert way(c, "heygen")["level"] == "used_up"
+    assert way(c, PAY)["level"] == "used_up"
     ok(state(c, amount=100_000_000), 201)
-    assert not [a for a in open_alerts(db, OP, "runway") if a["subject_id"] == "heygen"]
-    assert len(ok(c.get(f"{G}/balances/heygen", headers=H("two")))["items"]) == 4
+    assert not [a for a in open_alerts(db, OP, "runway") if a["subject_id"] == PAY]
+    assert len(ok(c.get(f"{G}/balances/{PAY}", headers=H("two")))["items"]) == 4
 
 
 def test_the_errors_by_class_and_what_was_done(c, world, db, settings, admin_engine, orders):
-    order(admin_engine, A, "openai", ago_h=5)
-    order(admin_engine, A, "openai", state="FAILED_NOT_CHARGED", kind="quota_exhausted", code="insufficient_quota", status=429, ago_h=2)
-    order(admin_engine, B, "openai", state="UNCERTAIN", kind="read_timeout", ago_h=1)
+    order(admin_engine, A, ERR, ago_h=5)
+    order(admin_engine, A, ERR, state="FAILED_NOT_CHARGED", kind="quota_exhausted", code="insufficient_quota", status=429, ago_h=2)
+    order(admin_engine, B, ERR, state="UNCERTAIN", kind="read_timeout", ago_h=1)
     PE = ProviderErrors(db, settings)
     PE.check()
-    assert {(a["kind"], a["severity"]) for a in open_alerts(db, OP, "provider_error")} == {("provider_error.quota", "critical")}
+    mine = [a for a in open_alerts(db, OP, "provider_error") if a["subject_id"] == ERR]
+    assert {(a["kind"], a["severity"]) for a in mine} == {("provider_error.quota", "critical")}
     every = ok(c.get(f"{G}/provider-errors", headers=H("one")))
-    assert {(x["error_class"], x["count"]) for x in every["counts"]} == {("quota", 1), ("transient", 1)}
+    assert {(x["error_class"], x["count"]) for x in every["counts"] if x["provider_id"] == ERR} == {("quota", 1), ("transient", 1)}
     mine = ok(c.get(f"{G}/provider-errors", headers=H(f"{A}:admin")))
-    assert [(x["tenant_id"], x["error_class"]) for x in mine["items"]] == [(A, "quota")] and "Nothing was charged" in mine["items"][0]["what_happened"]
+    mine = [x for x in mine["items"] if x["provider_id"] == ERR]
+    assert [(x["tenant_id"], x["error_class"]) for x in mine] == [(A, "quota")] and "Nothing was charged" in mine[0]["what_happened"]
     assert [x["needs_settling"] for x in ok(c.get(f"{G}/provider-errors", headers=H(f"{B}:admin")))["items"]] == [True]
-    order(admin_engine, B, "openai", ago_h=0)  # it works again
+    order(admin_engine, B, ERR, ago_h=0)  # it works again
     PE.check()
-    assert not open_alerts(db, OP, "provider_error")
+    assert not [a for a in open_alerts(db, OP, "provider_error") if a["subject_id"] == ERR]
 
 
 # ---- the queue (T09) -------------------------------------------------------------------------------------------------

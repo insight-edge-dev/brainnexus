@@ -18,7 +18,7 @@ import hashlib
 import json
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -37,6 +37,8 @@ from brain_nexus.agents.central_brain.prompt_pipeline import (
 )
 from brain_nexus.agents.central_brain.skills_prompt import W21_GATES, registered_prompt
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope, for_client
+from brain_nexus.core.clients import ClientError, is_platform_admin
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
@@ -88,6 +90,7 @@ def _version(v: Any) -> dict[str, Any]:
 
 def build_prompt_router(svc: SandboxService) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1/prompts")
+    reads = [Depends(client_scope)]  # Mission 45: an administrator of the platform reads one client's brand (GET only, recorded)
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
@@ -121,7 +124,7 @@ def build_prompt_router(svc: SandboxService) -> APIRouter:
             return {str(a): d for a, d in conn.execute(
                 text("SELECT approval_id, decision FROM approvals WHERE approval_id = ANY(:ids)"), {"ids": ids}).all()}
 
-    @r.get("/targets", response_model=m.PromptTargetList)
+    @r.get("/targets", response_model=m.PromptTargetList, dependencies=reads)
     def targets(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """The instructions a model call follows, with the version this brand uses now."""
         p = svc.principal(authorization)
@@ -135,7 +138,7 @@ def build_prompt_router(svc: SandboxService) -> APIRouter:
                         "active_version_id": now.version_id if now else None})
         return {"items": out, "synthetic": True}
 
-    @r.get("/registry", response_model=m.PromptRegistryOut)
+    @r.get("/registry", response_model=m.PromptRegistryOut, dependencies=reads)
     def get_registry(role_id: str, capability_id: str, brand_id: str | None = None,
                      authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
@@ -159,7 +162,7 @@ def build_prompt_router(svc: SandboxService) -> APIRouter:
                 "implemented": target["implemented"],
                 "used_for": [prompt_release.TITLES[k] for k in prompt_release.tasks_of(role_id, capability_id)], "gates": list(W21_GATES), "note": NOTE, "synthetic": True}
 
-    @r.get("/optimizations", response_model=m.PromptOptimizationList)
+    @r.get("/optimizations", response_model=m.PromptOptimizationList, dependencies=reads)
     def list_optimizations(brand_id: str | None = None, limit: int = 50,
                            authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
@@ -207,9 +210,15 @@ def build_prompt_router(svc: SandboxService) -> APIRouter:
 
     @r.post("/releases/{execution_id}/rollback", response_model=m.PromptRollbackResult)
     def rollback(execution_id: str, body: m.PromptRollbackCreate, request: Request, brand_id: str | None = None,
-                 authorization: str | None = Header(default=None)):
+                 tenant_id: str | None = None, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
-        if not (p.roles & ROLLBACK_ROLES):
+        admin = is_platform_admin(p) and bool(tenant_id)
+        if tenant_id and brand_id:  # Mission 45: an administrator of the platform names the client
+            try:
+                p = for_client(svc.db, p, tenant_id, brand_id)
+            except ClientError as e:
+                raise SandboxError(e.status, e.code, e.message) from None
+        if not (admin or p.roles & ROLLBACK_ROLES):
             raise SandboxError(403, "FORBIDDEN", "rollback needs the publisher, brand_editor or sandbox_approver role")
         b = brand_of(p, brand_id)
         key = idem_key(request)

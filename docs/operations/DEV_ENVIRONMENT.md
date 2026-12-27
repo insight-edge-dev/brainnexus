@@ -20,6 +20,12 @@ client: no secret). The JSON values are not shell-quoted, so **never `source` th
 - Connected integration tests (`./dev.sh test integration`) previously needed the backend started with these values
   exported by hand; now: `./dev.sh idp up && ./dev.sh stop && ./dev.sh up`.
 
+## 1a. After an update of the code
+`./dev.sh up` refuses to start when the installed Python packages are older than the code and names them: `./dev.sh setup backend`
+installs them from the lockfile (the frontend is not touched). `./dev.sh sandbox restore TS --confirm bn_sandbox_dev` puts a backup
+back after `./dev.sh stop`; the present database keeps all its rows as `bn_sandbox_dev_kept_<time>`, the state file is kept next to it,
+and `./dev.sh sandbox-db put-back bn_sandbox_dev_kept_<time>` turns it around. Nothing is dropped.
+
 ## 2. Local Temporal workers
 ```bash
 ./dev.sh workers check [core|media|all]     # role/environment guard (worker_main check), no network
@@ -28,7 +34,8 @@ client: no secret). The JSON values are not shell-quoted, so **never `source` th
 ./dev.sh workers stop  [core|media|all]     # also stopped by ./dev.sh stop
 BN_TEMPORAL_DISPATCH=queue ./dev.sh up      # opt-in distributed mode: workers start before the backend
 ```
-- Default `./dev.sh up` is unchanged (`inprocess`: no worker process). `BN_TEMPORAL_DISPATCH` may also come from the
+- Since Mission 45 `./dev.sh up` starts both workers in the default `inprocess` mode too: schedules, the checks of the Guardian and
+  imports of knowledge run in the core worker. `BN_UP_WORKERS=0` leaves them out. `BN_TEMPORAL_DISPATCH` may also come from the
   root `.env`; `./dev.sh backend` in `queue` mode warns when the workers are not ready (requests would get 503).
 - Each worker runs with a **clean environment** (`env -i` + an allowlist): never the root `.env`
   (`BN_CONFIG_FILES=0`), never a provider/publish credential. core gets the sandbox app role + audit key from

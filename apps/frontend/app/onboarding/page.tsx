@@ -1,8 +1,8 @@
-import { OnboardingView } from "../../src/components/views/OnboardingView";
+import { LaunchPage } from "../../src/components/m45/LaunchPage";
 import { getApiMode } from "../../src/lib/mode";
 
 export const dynamic = "force-dynamic";
 
 export default function OnboardingPage() {
-  return <OnboardingView mode={getApiMode()} />;
+  return <LaunchPage mode={getApiMode()} />;
 }

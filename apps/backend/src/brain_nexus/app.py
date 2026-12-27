@@ -246,6 +246,14 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.trust_router import build_trust_router  # Mission 45
 
     app.include_router(build_trust_router(sandbox))  # /sandbox/v1/claims, /sandbox/v1/withdrawals
+    from brain_nexus.sandbox.intelligence_use_router import build_intelligence_use_router
+    from brain_nexus.sandbox.work_registry_router import build_work_registry_router
+
+    from brain_nexus.sandbox.experiments_router import build_experiments_router
+
+    app.include_router(build_experiments_router(sandbox))  # /sandbox/v1/learning/experiments
+    app.include_router(build_intelligence_use_router(sandbox))  # agents/knowledge, executions/*/contexts, learning/insights, prompts/drafts
+    app.include_router(build_work_registry_router(sandbox))  # work-registry: workflows, agents, abilities, tools
     # ---- Mission 41 Lane C (operator-approved beyond RC4): /sandbox/v1/creative/lab ----
     from brain_nexus.sandbox.creative_lab_router import build_creative_lab_router
 
@@ -272,6 +280,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.incident_ack_router import build_incident_ack_router  # Mission 45
 
     app.include_router(build_incident_ack_router(sandbox))  # /sandbox/v1/platform/incidents
+    from brain_nexus.sandbox.passport_router import build_passport_router
+
+    app.include_router(build_passport_router(sandbox))  # /sandbox/v1/content/items/{id}/passport|related|native, corrections, /quality
+    from brain_nexus.sandbox.search_router import build_search_router
+
+    app.include_router(build_search_router(sandbox))  # /sandbox/v1/search-figures, /client-studio/selections
     from brain_nexus.sandbox.work_control_router import build_work_control_router  # Mission 45
     app.include_router(build_work_control_router(sandbox))  # /sandbox/v1/work/stops
     from brain_nexus.sandbox.piece_control_router import build_piece_control_router
@@ -334,6 +348,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.multiclient_router import build_multiclient_routers  # Mission 37 (PROPOSED)
     for _r in build_multiclient_routers(sandbox):  # /sandbox/v1/{platform,clients,accounts,automations}
         app.include_router(_r)
+    from brain_nexus.sandbox.properties_router import build_properties_router  # Mission 45: T16, T17, T42
+    app.include_router(build_properties_router(sandbox))  # …/clients/{id}/launch, properties, team access, export
     from brain_nexus.sandbox.automation_router import build_automation_router  # Mission 38 lane A (PROPOSED)
     app.include_router(build_automation_router(sandbox))  # scheduler state/fires/trigger/reconcile, run detail
     from brain_nexus.sandbox.executions_router import build_executions_router  # Mission 43 (operator-approved)

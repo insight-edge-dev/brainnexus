@@ -30,7 +30,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, row
-from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
 from brain_nexus.core.taxonomy import uuid_or_422
 from brain_nexus.memory import learning_center as LC
 from brain_nexus.memory.category_knowledge import LEVELS, check_weights, score
@@ -254,7 +254,7 @@ class LearningGuard:
                 raise ClientError(422, "CANARY_UNSUPPORTED", "only a retrieval weighting is served by a canary")
             if cur["status"] != "APPROVED":
                 raise ClientError(409, "APPROVAL_REQUIRED", "only an APPROVED proposal can run as a canary")
-            if is_self_decision(cur["proposed_by"], p.actor_id):
+            if is_same_person(conn, tenant, p, cur["proposed_by"]):
                 raise ClientError(403, SELF_APPROVAL, "the proposer cannot start the canary of its own proposal")
             _, ref = self._baseline(conn, tenant, brand, cur["kind"], cur["target_key"])
             last = conn.execute(text("SELECT verdict, baseline_ref FROM learning_shadow_runs WHERE proposal_id=:p"

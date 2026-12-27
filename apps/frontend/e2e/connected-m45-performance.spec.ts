@@ -5,6 +5,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { CTX_EDITOR, CTX_VIEWER, installM37, posts, type Call } from "./fixtures/m37-backend";
 import { m39Gets } from "./fixtures/m39-backend";
+import { lastWeeks, weekOf } from "../src/components/m45/WeeklyCourse";
 
 const T = "2026-12-20T09:00:00.000Z";
 const PATH = "youtube/accounts/fx-acc-yt/analytics/pieces";
@@ -48,6 +49,16 @@ test("places, absent figures and missing figures are told apart", async ({ page 
   await expect(rows(page).nth(0)).not.toContainText(/\b0\b/); // absent is not zero
 });
 
+test("a figure says what it counts, or that nobody has approved a meaning yet", async ({ page }) => {
+  const views = { label: "Views", unit: "count", counts: "how often somebody started the video", window: "days of the platform", source_url: "https://support.google.com/youtube/answer/1" };
+  await open(page, { ...VIEW, definitions: { views } });
+  const meaning = page.getByTestId("piece-perf-meaning");
+  await expect(meaning).toContainText("Views (count): how often somebody started the video. Days: days of the platform.");
+  await expect(meaning.getByRole("link")).toHaveAttribute("href", views.source_url);
+  await page.getByTestId("piece-perf-metric").selectOption("likes");
+  await expect(meaning).toContainText("Nobody has recorded and approved yet what “Likes” counts.");
+});
+
 test("too few videos: no place, and it says how many are missing", async ({ page }) => {
   const x = piece(1, 40);
   await open(page, { ...VIEW, waiting: 0, differences: [], pieces: [{ ...x, context: [{ metric: "views", value: 40, of: 1, median: null, place: null, missing: 4 }] }] });
@@ -88,4 +99,77 @@ test("a client reads the figures and is told why they cannot fetch", async ({ pa
   await open(page, VIEW, CTX_VIEWER);
   await expect(page.getByTestId("piece-perf-fetch")).toBeDisabled();
   await expect(page.getByTestId("piece-perf-role-note")).toContainText("You have: Read-only.");
+});
+
+const ANALYTICS = { "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } };
+const channelOf = (id: string, title: string, status = "connected") => ({
+  access_expires_at: null, account_id: id, brand_id: "fx-brand-1", channel_title: title, connected_at: T, connected_by: "fx", connection_id: id, granted_scopes: [], last_health_code: null, last_refresh_at: null, live_enabled: false,
+  mode: "sandbox", revoked_at: null, revoked_reason: null, scopes_sufficient: true, status, synthetic: true, updated_at: T, youtube_channel_id: `UC${id}`,
+});
+const compared = (id: string, current: boolean) => ({
+  account_id: id, current, previous: current, synthetic: true, current_figures: current ? { state: "current", fetched_at: T } : null, previous_figures: current ? { state: "current", fetched_at: T } : null,
+  metrics: [{ metric: "views", current: current ? 1200 : null, previous: current ? 1000 : null, delta: current ? 200 : null, delta_pct: current ? 20 : null }, { metric: "likes", current: null, previous: null, delta: null, delta_pct: null }],
+});
+
+test("analytics starts with what the channels report; the forms stand behind the results", async ({ page }) => {
+  let stored = false;
+  const log = await installM37(page, { ...m39Gets(CTX_EDITOR), ...ANALYTICS, brands: { items: [{ brand_id: "fx-brand-1", name: "Fixture brand", synthetic: true }], synthetic: true }, "youtube/connections": { items: [channelOf("fx-one", "Garden films"), channelOf("fx-two", "Kitchen films"), channelOf("fx-three", "Old films", "revoked")] } }, (c) => {
+    if (c.method === "POST" && c.path === "youtube/accounts/fx-two/analytics/ingest") {
+      stored = true;
+      return { status: 201, body: {} };
+    }
+    if (c.path === "youtube/accounts/fx-three/analytics/compare") return { status: 503, body: { error_code: "X", message: "not now", retryable: true, correlation_id: "c", synthetic: true } };
+    const m = /^youtube\/accounts\/(.+)\/analytics\/compare$/.exec(c.path);
+    return m ? { body: compared(m[1], m[1] === "fx-one" || stored) } : undefined;
+  });
+  await page.goto("/analytics");
+  const card = page.getByTestId("channel-figures"), row = page.getByTestId("channel-figures-table-row");
+  await expect(row).toHaveCount(3);
+  await expect(row.nth(0)).toContainText("1,200");
+  await expect(row.nth(0)).toContainText("+200 (+20.0%)");
+  await expect(row.nth(0)).toContainText("not reported"); // likes
+  await expect(row.nth(1)).toContainText("Nobody has fetched these days yet");
+  await expect(row.nth(1)).not.toContainText(/\b0\b/);
+  await expect(row.nth(2)).toContainText("Could not be read");
+  await expect(page.getByTestId("w16-form")).toBeHidden();
+  await page.getByTestId("figures-7").click();
+  await expect(card).toHaveAttribute("data-days", "7");
+  await card.getByTestId("channel-figures-fetch").click();
+  await expect(card.getByTestId("channel-figures-action-done")).toContainText("The figures of 1 channel are stored.");
+  await expect(row.nth(1)).toContainText("1,200");
+  await expect(card.getByTestId("channel-figures-fetch")).toHaveCount(0);
+  const sent = posts(log.calls, "youtube/accounts/fx-two/analytics/ingest").map((c) => c.body as { start: string; end: string });
+  expect(sent).toHaveLength(2);
+  for (const s of sent) expect((Date.parse(s.end) - Date.parse(s.start)) / 86_400_000).toBe(6);
+  for (const width of [1920, 1366, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/analytics-${width}.png`, fullPage: true });
+  }
+});
+
+test("weeks: a missing week is a gap and is fetched by a person; practice does not count beside real figures", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-27T10:00:00Z")); // a Sunday: this week is not over
+  const snap = (start: string, end: string, views: number | null, over: Record<string, unknown> = {}) => ({
+    snapshot_id: `${start}-${String(over.synthetic ?? true)}`, account_id: "fx-acc-yt", level: "channel", video_id: null, source: "analytics_api", period_start: start, period_end: end, revision: 1, metrics: { views }, availability: {}, synthetic: true,
+    content_sha256: "a".repeat(64), job_id: null, approval_id: null, title: null, fetched_at: T, state: "current", superseded: false, ...over,
+  });
+  const items = [snap("2026-12-14", "2026-12-20", 900), snap("2026-12-07", "2026-12-13", 700, { superseded: true }), snap("2026-12-14", "2026-12-19", 5)];
+  expect(lastWeeks("2026-12-27", 2)).toEqual(["2026-12-07", "2026-12-14"]);
+  expect(lastWeeks("2026-12-28", 1)).toEqual(["2026-12-21"]);
+  expect(weekOf(items as never, "2026-12-14")?.metrics).toEqual({ views: 900 });
+  expect(weekOf(items as never, "2026-12-07")).toBeNull(); // replaced, and no newer answer in the list
+  expect(weekOf([...items, snap("2026-11-02", "2026-11-08", 3, { synthetic: false })] as never, "2026-12-14")).toBeNull();
+  const log = await open(page, VIEW, CTX_EDITOR, (c) =>
+    c.path === "youtube/accounts/fx-acc-yt/analytics/snapshots" ? { body: { items } } : c.method === "POST" && c.path.endsWith("/analytics/ingest") ? { status: 201, body: {} } : undefined);
+  const card = page.getByTestId("weekly-course");
+  await expect(card.getByTestId("trend")).toBeVisible();
+  await expect(card.getByTestId("weekly-gaps")).toHaveText("11 of 12 weeks have no stored figures. They stay empty and are not counted as zero.");
+  await card.getByTestId("weekly-metric").selectOption("likes");
+  await expect(card.getByTestId("trend-empty")).toContainText("YouTube did not report this figure");
+  await card.getByTestId("weekly-fetch").click();
+  await expect(card.getByTestId("weekly-action-done")).toContainText("11 weeks are stored.");
+  const sent = posts(log.calls, "youtube/accounts/fx-acc-yt/analytics/ingest").map((c) => c.body);
+  expect(sent).toHaveLength(11);
+  expect(sent[10]).toMatchObject({ start: "2026-12-07", end: "2026-12-13" });
 });

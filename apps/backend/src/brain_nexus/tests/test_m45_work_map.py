@@ -148,6 +148,38 @@ def test_a_stop_is_seen_on_every_level(c, piece):
     assert see(c, "admin", brand_id=BA)["stop"] is None
 
 
+def test_looking_is_recorded_but_does_not_push_out_what_was_done(c, admin_engine):
+    see(c, "padmin")
+    with admin_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM audit_log WHERE event->'envelope'->>'event_type'='platform.map.viewed'")).scalar()
+    recent = ok(c.get("/sandbox/v1/platform/overview", headers=H("padmin")))["recent_audit"]
+    assert recent and not [e for e in recent if e["event_type"].endswith(("viewed", "listed"))]
+
+
+def test_a_suspended_client_takes_no_part_and_is_never_in_order(c):
+    at = f"/sandbox/v1/clients/{T2}"
+
+    def to(status):
+        ok(c.post(f"/sandbox/v1/platform/clients/{T2}/status", headers=H("padmin"), json={
+            "status": status, "reason": "agreed with the client", "expected_version": ok(c.get(at, headers=H("padmin")))["version"]}))
+
+    before = see(c, "padmin")
+    assert child(before, T2)["standing"] is None
+    to("suspended")
+    try:
+        top = see(c, "padmin")
+        last = [x["standing"] is not None for x in top["children"]]
+        assert last == sorted(last)  # they stand at the end
+        assert child(top, T2)["standing"] == "suspended" and child(top, T2)["state"] == "stopped"
+        assert top["state"] == before["state"]  # what was agreed is no trouble of the other clients
+        own = see(c, "padmin", tenant_id=T2)
+        assert own["state"] == "stopped" and own["stop"]["level"] == "suspended" and not own["advice"]["may_go_on"]
+        assert "suspended" in own["advice"]["headline"]
+    finally:
+        to("active")
+    assert child(see(c, "padmin"), T2)["standing"] is None
+
+
 def test_an_open_alert_is_seen_on_its_place_and_above_until_the_trouble_is_gone(c, db, piece):
     f = AL.Finding("work_check", "m45w.fault", "m45w:fault", "critical", "Orders of this brand fail", "Three orders failed.",
                    "Look at the provider.", "/platform/guardian/providers", brand_id=BA)

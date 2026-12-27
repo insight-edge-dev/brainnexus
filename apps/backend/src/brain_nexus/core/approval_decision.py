@@ -178,11 +178,15 @@ def requirement(conn: Connection, row: dict[str, Any], *, regulated_slugs: froze
         if run_min is not None:
             n = max(n, min(run_min, 3))
     regulated = (row.get("risk_class") == "regulated" or str(row.get("level") or "").startswith("L4"))
-    if not regulated and row.get("property_id"):
-        pr = conn.execute(text("SELECT slug, risk_class FROM properties WHERE property_id=:p"),
+    own_rule = False
+    if row.get("property_id"):
+        pr = conn.execute(text("SELECT slug, risk_class, carried_over FROM properties WHERE property_id=:p"),
                           {"p": row["property_id"]}).first()
-        regulated = pr is not None and (pr[1] == "REGULATED" or pr[0] in regulated_slugs)
+        regulated = regulated or (pr is not None and (pr[1] == "REGULATED" or pr[0] in regulated_slugs))
+        own_rule = pr is not None and pr[1] == "REGULATED" and not pr[2]
     financial = regulated and (policy == "dual_independent" or client_regulated)
+    if own_rule:  # Mission 45: regulated topics of a property set up in the product need two people, one of them qualified
+        n, financial = max(n, 2), True
     return Requirement(policy=policy, policy_source=src, min_signers=n, financial_required=financial,
                        human_required=policy == "dual_independent" or financial or n > 1,
                        regulated_content=regulated, client_regulated=client_regulated, run_min_approvers=run_min)
@@ -329,16 +333,15 @@ def _publication_allowed(conn: Connection, p: Principal, row: dict[str, Any]) ->
     """Mission 44: an approval for publication is a person's own act on real, finished, approved material. A test fixture, a
     development test, draft wording and media of unknown origin are refused here and again by the publish gate; without
     ``for_publication`` a decision is a rehearsal."""
+    from brain_nexus.core.content_passport import brand_claim
     from brain_nexus.media import media_status
 
     if not p.human or is_workload(p) or not getattr(p, "user_id", None):
         raise DecisionRefused(NOT_PERSONAL, "an approval for publication needs a person signed in with an account of their own")
     # the files belong to the approval's brand; the caller has checked that this person may decide there, and a person of the
     # whole client works without a brand in the transaction, where row security shows no file at all
-    before = conn.execute(text("SELECT coalesce(current_setting('app.brand_id', true), '')")).scalar()
-    conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": row.get("brand_id") or ""})
-    why = media_status.problem(conn, row["tenant_id"], row.get("brand_id"), row["approval_id"])
-    conn.execute(text("SELECT set_config('app.brand_id', :b, true)"), {"b": before})
+    with brand_claim(conn, row.get("brand_id")):
+        why = media_status.problem(conn, row["tenant_id"], row.get("brand_id"), row["approval_id"])
     if why is not None:
         raise DecisionRefused((409, why[0]), why[1])
 
@@ -346,9 +349,14 @@ def _publication_allowed(conn: Connection, p: Principal, row: dict[str, Any]) ->
 def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *, asset_hash: str,
            content_version: int | None = None, note: str | None = None,
            regulated_slugs: frozenset[str] = frozenset(), now: datetime | None = None,
-           for_publication: bool = False) -> Outcome:
+           for_publication: bool = False, passport_sha256: str | None = None, confirmed_checks: list[str] | None = None) -> Outcome:
     """Record one sign-off and (if satisfied) the approval's final decision. The caller holds ``FOR UPDATE`` on the
-    approval row and has already applied the scope, revocation, takeover and legacy self-decision checks."""
+    approval row and has already applied the scope, revocation, takeover and legacy self-decision checks.
+
+    Mission 45: a signature under a finished piece is about its passport (``content_passport``). ``passport_sha256``: the
+    passport the person looked at; ``confirmed_checks``: the open checks they confirm for a publication."""
+    from brain_nexus.core import content_passport
+
     now = now or _now()
     tid, aid = row["tenant_id"], str(row["approval_id"])
     if row.get("expires_at") is not None and row["expires_at"] <= now:
@@ -377,6 +385,8 @@ def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *
                                          " whatever the session, role or actor id)")
     if for_publication and decision != "reject":
         _publication_allowed(conn, p, row)
+    live = content_passport.before_decision(conn, row, for_publication=for_publication, expected=passport_sha256,
+                                            confirmed=confirmed_checks or [], regulated=regulated_slugs) if decision != "reject" else None
     fin_have = any(s["capacity"] == "financial" for s in st.signers)
     if FINANCIAL_ROLE in p.roles and (req.financial_required and not fin_have or CONTENT_ROLE not in p.roles):
         capacity = "financial"
@@ -397,6 +407,8 @@ def decide(conn: Connection, p: Principal, row: dict[str, Any], decision: str, *
          "sid": (getattr(p, "session_id", None) or None), "h": p.human, "r": sorted(p.roles), "c": capacity,
          "d": decision, "sha": asset_hash, "v": version, "pol": req.policy, "n": (note or None) and note[:1000],
          "now": now, "exp": expires})
+    if live is not None:
+        content_passport.seal(conn, row, live, p.actor_id, confirmed_checks or [])
     if decision == "reject":
         final = "REJECTED"
         st = state(conn, row, at=now, run=run, _req=req)
@@ -444,7 +456,10 @@ def publish_authorization(conn: Connection, row: dict[str, Any] | None, asset_ha
     st = state(conn, row, at=max(times) if times else now, regulated_slugs=regulated_slugs, run=run)
     if not st.satisfied:
         return "INDEPENDENT_APPROVAL_INCOMPLETE"
-    return None
+    from brain_nexus.core import content_passport
+
+    # Mission 45: exactly the approved passport, and no correction open on this property
+    return content_passport.stopped(conn, row, regulated_slugs)
 
 
 def load(conn: Connection, approval_id: Any, *, lock: bool = False) -> dict[str, Any] | None:
@@ -464,6 +479,29 @@ def load(conn: Connection, approval_id: Any, *, lock: bool = False) -> dict[str,
 REVISER_ROLES = frozenset({"brand_editor", "publisher", "tenant_admin"})
 
 
+def _signed(conn: Connection, row: dict[str, Any]) -> int:
+    return conn.execute(text("SELECT count(*) FROM approval_signoffs WHERE tenant_id=:t AND approval_id=:a AND content_version=:v"),
+                        {"t": row["tenant_id"], "a": uuid.UUID(str(row["approval_id"])), "v": int(row.get("content_version") or 1)}
+                        ).scalar_one()
+
+
+def _reopen(conn: Connection, row: dict[str, Any], asset_hash: str | None, reason: str) -> None:
+    conn.execute(text(
+        "UPDATE approvals SET asset_sha256=:h, content_version=content_version+1, decision='PENDING',"
+        " approver_id=NULL, approver_role=NULL, approver_human=false, approver_kind=NULL, decision_note=NULL,"
+        " invalidated_at=now(), invalidated_reason=:r WHERE approval_id=:a"),
+        {"h": asset_hash, "r": reason[:500], "a": uuid.UUID(str(row["approval_id"]))})
+
+
+def void(conn: Connection, row: dict[str, Any], reason: str) -> bool:
+    """Mission 45: end every signature under a piece whose passport changed or that has a mistake. The approval keeps its id and
+    is open again; ``False``: there was nothing to end. Only ever removes authority; the caller holds the row ``FOR UPDATE``."""
+    if row["decision"] not in ("GO", "PENDING") or row["decision"] == "PENDING" and not _signed(conn, row):
+        return False
+    _reopen(conn, row, row.get("asset_sha256"), reason)
+    return True
+
+
 def revise_content(conn: Connection, p: Principal, row: dict[str, Any], *, new_hash: str, expected_version: int,
                    reason: str) -> dict[str, Any]:
     """Record a content change. Void every earlier sign-off (they stay bound to the old hash/version) and send a
@@ -478,14 +516,8 @@ def revise_content(conn: Connection, p: Principal, row: dict[str, Any], *, new_h
                               {"content_version": version})
     if new_hash == row.get("asset_sha256"):
         raise DecisionRefused((409, "CONTENT_UNCHANGED"), "the revised content has the same hash")
-    voided = conn.execute(text("SELECT count(*) FROM approval_signoffs WHERE tenant_id=:t AND approval_id=:a AND"
-                               " content_version=:v"), {"t": row["tenant_id"], "a": uuid.UUID(str(row["approval_id"])),
-                                                       "v": version}).scalar_one()
-    conn.execute(text(
-        "UPDATE approvals SET asset_sha256=:h, content_version=content_version+1, decision='PENDING',"
-        " approver_id=NULL, approver_role=NULL, approver_human=false, approver_kind=NULL, decision_note=NULL,"
-        " invalidated_at=now(), invalidated_reason=:r WHERE approval_id=:a"),
-        {"h": new_hash, "r": f"CONTENT_CHANGED: {reason}"[:500], "a": uuid.UUID(str(row["approval_id"]))})
+    voided = _signed(conn, row)
+    _reopen(conn, row, new_hash, f"CONTENT_CHANGED: {reason}")
     return {"approval_id": str(row["approval_id"]), "content_version": version + 1, "asset_hash": new_hash,
             "decision": "PENDING", "previous_decision": row["decision"], "voided_signoffs": int(voided),
             "previous_content_version": version}
@@ -493,4 +525,4 @@ def revise_content(conn: Connection, p: Principal, row: dict[str, Any], *, new_h
 
 __all__ = ["DecisionRefused", "Outcome", "Requirement", "State", "check_signer", "decide", "effective_policy",
            "forbidden_keys", "human_key", "is_workload", "load", "publish_authorization", "requirement",
-           "revise_content", "signoff_ttl", "state", "POLICY_SIGNERS", "FINANCIAL_ROLE", "CONTENT_ROLE"]
+           "revise_content", "signoff_ttl", "state", "void", "POLICY_SIGNERS", "FINANCIAL_ROLE", "CONTENT_ROLE"]
