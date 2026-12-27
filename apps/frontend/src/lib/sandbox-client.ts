@@ -128,6 +128,8 @@ export class SandboxApiError extends Error {
     readonly errorCode: string,
     readonly correlationId: string | null,
     readonly retryable: boolean,
+    /** The whole answer of the server, for a refusal that offers a choice. */
+    readonly answer: unknown = null,
   ) {
     super(message);
     this.name = "SandboxApiError";
@@ -330,7 +332,7 @@ export const sandboxApi = {
   spend: () => sandboxGet<SpendResponse>("spend"),
   workflows: () => sandboxGet<WorkflowExecutionList>("workflows/executions?limit=100"),
   agents: () => sandboxGet<AgentList>("agents?limit=100"),
-  audit: () => sandboxGet<AuditResponse>("audit?limit=100"),
+  audit: () => sandboxGet<AuditResponse>("audit?limit=100&newest_first=true"),
   receipts: () => sandboxGet<ReceiptList>("receipts?limit=100"),
   calendar: () => sandboxGet<CalendarList>("calendar?limit=100"),
   contentRequests: () => sandboxGet<ContentRequestList>("content-requests?limit=100"),

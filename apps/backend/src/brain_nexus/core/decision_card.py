@@ -134,7 +134,8 @@ class DecisionCards:
             "owner": {"assignment": given, "people": [{"actor_id": x["actor_id"], "name": x["name"]} for x in able]},
             "deadline": {"assigned": given["due_at"] if given else None, "planned_for": planned,
                          "expires_at": format_utc(row["expires_at"]) if row["expires_at"] else None},
-            "signatures": {"needed": st.requirement.min_signers, "have": len(st.signers), "missing": st.missing},
+            "signatures": {"needed": st.requirement.min_signers, "have": len(st.signers), "missing": [
+                m.replace("a financial_reviewer sign-off", "the signature of a financial reviewer") for m in st.missing]},
             "earlier": earlier, "now": doing,
             "nothing_happened": "Looking at this page decides nothing and sends nothing."}
 
@@ -250,7 +251,8 @@ class DecisionCards:
         if st.requirement.regulated_content:
             out.append(_point("regulated", "Regulated topic", "warn", "Financial content: a person with the financial review role"
                               " signs as well." if st.requirement.financial_required else "Financial content: read the figures,"
-                              " the notice and every promise yourself."))
+                              " the notice and every promise yourself. For a publication a person with the financial review role"
+                              " signs as well."))
         return out
 
     @staticmethod
@@ -275,13 +277,15 @@ class DecisionCards:
             out.append({"key": key, "label": label, "effect": effect, "undo": undo, "allowed": why is None, "reason": why})
 
         add("approve", "Approve in the rehearsal", "This exact version counts as approved for planning. It is not an approval for"
-            " publication: nothing can go out with it." + needs, "A change of the content or a takeover makes it invalid.", refusal or elsewhere)
+            " publication: nothing can go out with it." + needs, "A change of the content or a takeover makes it invalid.", refusal or elsewhere or (
+                "It was signed for publication and waits for a financial reviewer." if st.for_publication else None))
         if it is not None:
             ms = it["media_status"]
             barred = refusal or ("Sign in with an account of your own for this." if not getattr(p, "user_id", None) else None) or (
                 (ms["reason"] if ms["code"] else None) if ms else "No finished file is recorded.")
+            fin = " It counts when a financial reviewer has signed too." if AD.needs_financial(st) and AD.FINANCIAL_ROLE not in p.roles else ""
             add("approve_for_publication", "Approve for publication", "A person may then plan a post with exactly these words and"
-                " files. Nothing is posted by the approval: live publishing is off and needs its own release." + needs,
+                " files. Nothing is posted by the approval: live publishing is off and needs its own release." + needs + fin,
                 "A change makes it invalid; a post that is out cannot be taken back by it.", barred)
             add("request_revision", "Ask for a new version", "This version is refused with your words, and the team makes a new"
                 " one. A new version costs again what this one cost.", "Not reversible; the refused version stays readable.", refusal)
