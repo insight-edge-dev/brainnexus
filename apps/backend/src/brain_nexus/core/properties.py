@@ -1,6 +1,7 @@
 """The properties of a brand: set up as drafts, checked, activated by a second person (Mission 45, task T16; sandbox).
 
-A brand has one or more properties, each branded or generic (a page of its own without the brand's name). A property holds
+A brand has one or more properties, each branded, generic (a page of its own without the brand's name) or adjacent (a page about a subject
+next to the one of the brand; it names that subject and says openly who runs it). A property holds
 who it is, its languages and regions, where it may send people (``property_destinations``), through which exact account it may
 go out (``property_routes``), its goals, who approves, whose rights the material rests on, and a switch per function.
 
@@ -593,7 +594,9 @@ class PropertyStore:
             item("identity", "Who it is", r["name"] and idn.get("description") and idn.get("audience"),
                  "Describe the property and who it is for."),
             *([item("disclosure", "Who runs it", idn.get("disclosure"),
-                    "A generic property says openly who runs it. Write that sentence.")] if r["kind"] == "generic" else []),
+                    f"{'A generic property' if r['kind'] == 'generic' else 'A page about a neighbouring subject'} says openly who runs it. Write that sentence.")]
+              if r["kind"] != "branded" else []),
+            *([item("subject", "Its own subject", idn.get("niche"), "Name the subject next to the one of the brand.")] if r["kind"] == "adjacent" else []),
             item("languages", "Languages and regions", r["languages"] and r["regions"], "Choose at least one language and one region."),
             item("goals", "Goals", r["goals"] and not goals, " ".join(goals) or "Set at least one goal with a number."),
             item("approvers", "Approvers", r["approvers"] and not lost,

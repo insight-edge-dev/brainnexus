@@ -10404,6 +10404,33 @@
             ],
             "title": "Property Id"
           },
+          "property_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "branded",
+                  "generic",
+                  "adjacent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Kind"
+          },
+          "property_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Name"
+          },
           "publication_planned_for": {
             "anyOf": [
               {
@@ -10825,6 +10852,47 @@
           "minutes"
         ],
         "title": "CalendarNeighbour",
+        "type": "object"
+      },
+      "CalendarPage": {
+        "additionalProperties": false,
+        "description": "A page or channel of the brand (its property) that something can be planned for.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "branded",
+              "generic",
+              "adjacent"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "property_id": {
+            "title": "Property Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "requested",
+              "active",
+              "paused"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property_id",
+          "name",
+          "kind",
+          "status"
+        ],
+        "title": "CalendarPage",
         "type": "object"
       },
       "CalendarPlanCreate": {
@@ -12906,6 +12974,13 @@
               "$ref": "#/components/schemas/ChannelConfigItem"
             },
             "title": "Items",
+            "type": "array"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarPage"
+            },
+            "title": "Pages",
             "type": "array"
           },
           "synthetic": {
@@ -50837,7 +50912,8 @@
           "kind": {
             "enum": [
               "branded",
-              "generic"
+              "generic",
+              "adjacent"
             ],
             "title": "Kind",
             "type": "string"
@@ -55723,6 +55799,15 @@
       "LibraryPlace": {
         "additionalProperties": false,
         "properties": {
+          "kind": {
+            "enum": [
+              "branded",
+              "generic",
+              "adjacent"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -55734,7 +55819,8 @@
         },
         "required": [
           "property_id",
-          "name"
+          "name",
+          "kind"
         ],
         "title": "LibraryPlace",
         "type": "object"
@@ -58435,6 +58521,22 @@
               }
             ],
             "title": "Property Id"
+          },
+          "property_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "branded",
+                  "generic",
+                  "adjacent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Kind"
           },
           "property_name": {
             "anyOf": [
@@ -85401,7 +85503,8 @@
               {
                 "enum": [
                   "branded",
-                  "generic"
+                  "generic",
+                  "adjacent"
                 ],
                 "type": "string"
               },
@@ -85575,7 +85678,8 @@
           "kind": {
             "enum": [
               "branded",
-              "generic"
+              "generic",
+              "adjacent"
             ],
             "title": "Kind",
             "type": "string"
@@ -85886,7 +85990,8 @@
           "kind": {
             "enum": [
               "branded",
-              "generic"
+              "generic",
+              "adjacent"
             ],
             "title": "Kind",
             "type": "string"
@@ -86125,7 +86230,8 @@
               {
                 "enum": [
                   "branded",
-                  "generic"
+                  "generic",
+                  "adjacent"
                 ],
                 "type": "string"
               },

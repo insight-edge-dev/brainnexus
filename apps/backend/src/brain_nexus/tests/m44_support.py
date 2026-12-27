@@ -150,6 +150,8 @@ def drop_m44_rows(engine) -> None:
                 c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))
+        if c.execute(text("SELECT to_regclass('member_access_grants')")).scalar() is not None:  # 0067; 0104 refuses to go back while there is one
+            c.execute(text("UPDATE properties SET kind = 'generic' WHERE kind = 'adjacent'"))
         for t in ("media_asset_scopes", "channel_profiles", "channel_format_settings", "work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
                   *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", *PLANS, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
