@@ -14,6 +14,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.core.approval_decision import DECIDER_ROLES
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, claim, is_platform_admin, operator_tenant, row, target_tenant
 
@@ -40,6 +41,17 @@ def people(conn: Connection, tenant: str, brand: str | None, roles: frozenset[st
         " AND (CAST(:b AS text) IS NULL OR coalesce(team.brand_id, acc.brand_id) IS NULL OR"
         " coalesce(team.brand_id, acc.brand_id)=:b) ORDER BY 2, 1"),
         {"t": tenant, "b": brand, "r": sorted(roles)}).mappings()]
+
+
+def deciding(db: Any, p: Principal, tenant: str | None, brand: str | None, *, may: bool) -> dict[str, Any]:
+    """For a page that shows approvals: whether this account may decide, which roles can, and how many of the team have one
+    (not told to a client's reader, nor for several clients at once)."""
+    n = None
+    if tenant and not is_client(p):
+        with db.scoped(tenant) as conn:
+            claim(conn, tenant, platform=is_platform_admin(p))
+            n = len(people(conn, tenant, brand, DECIDER_ROLES))
+    return {"may_decide": may, "roles": sorted(DECIDER_ROLES, reverse=True), "people": n}
 
 
 def person(conn: Connection, tenant: str, brand: str | None, roles: frozenset[str], actor_id: str) -> dict[str, Any]:

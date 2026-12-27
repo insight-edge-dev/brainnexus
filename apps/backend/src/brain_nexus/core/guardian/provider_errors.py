@@ -25,7 +25,7 @@ HARD_LIMIT = frozenset({"billing_hard_limit_reached", "project_spend_limit_excee
 KINDS = {"authentication": "sign_in", "rate_limited": "rate", "concurrency_limit": "rate", "connect_timeout": "transient",
          "read_timeout": "transient", "server_error": "transient", "circuit_open": "transient", "invalid_request": "order",
          "content_policy": "order", "unsupported": "order", "response_invalid": "order", "budget_exceeded": "own_stop",
-         "provider_disabled": "own_stop", "not_authorized": "own_stop", "cancelled": "own_stop"}
+         "answer_lost": "own_stop", "provider_disabled": "own_stop", "not_authorized": "own_stop", "cancelled": "own_stop"}
 CLASSES = ("billing", "quota", "hard_limit", "sign_in", "rate", "transient", "order", "own_stop", "unknown")
 LASTING = ("billing", "quota", "hard_limit", "sign_in")  # nothing but a person ends these
 TITLE = {"billing": "{p} refuses orders because of a payment", "quota": "The credit of {p} is used up",
@@ -58,7 +58,7 @@ def what_happened(state: str, attempts: int) -> str:
     return {"SUCCEEDED": f"It was tried again and worked{again}.",
             "FAILED_NOT_CHARGED": f"It stopped{again}. Nothing was charged and the reserved amount was given back."
             if attempts else "It was not sent. Nothing was charged.",
-            "UNCERTAIN": "It stopped without another try, because the provider may have charged it. The amount stays reserved until"
+            "UNCERTAIN": "Its answer did not arrive or was not clear. It was not sent again, because the provider may have charged it. The amount stays reserved until"
                          " a person settles it.",
             "RECONCILED": "A person settled it with the provider's bill."}.get(state, "It is still open.")
 

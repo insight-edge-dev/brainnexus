@@ -40,7 +40,7 @@ DIGEST_SQL = """
 SELECT c.relname, (xpath('/row/n/text()', x))[1]::text::int, (xpath('/row/d/text()', x))[1]::text
 FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace,
 LATERAL query_to_xml(format(
-  'SELECT count(*) AS n, coalesce(md5(string_agg(r::text, %L ORDER BY r::text)), %L) AS d FROM %I.%I r',
+  'SELECT count(*) AS n, coalesce(md5(string_agg(r::text, %L ORDER BY r::text COLLATE "C")), %L) AS d FROM %I.%I r',
   '|', 'empty', ns.nspname, c.relname), false, true, '') AS x
 WHERE ns.nspname = 'public' AND c.relkind = 'r'
 ORDER BY 1
@@ -169,6 +169,7 @@ def cmd_require(_a) -> int:
 def cmd_status(a) -> int:
     s = _settings()
     with _conn(s) as c, c.cursor() as cur:
+        cur.execute("SET TIME ZONE 'UTC'; SET DateStyle = 'ISO, MDY'; SET IntervalStyle = 'postgres'")  # as in the restored copy
         cur.execute(DIGEST_SQL)
         tables = {name: {"rows": n, "digest": d} for name, n, d in cur.fetchall()}
         cur.execute("SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname=%s", (s.db.name,))
@@ -336,6 +337,7 @@ def main() -> int:
     im.add_argument("--tenant", required=True)
     im.set_defaults(fn=cmd_import_state)
     a = p.parse_args()
+    sys.stdout.reconfigure(errors="backslashreplace")  # a name the console cannot show must not end the command
     return a.fn(a)
 
 

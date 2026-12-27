@@ -325,6 +325,75 @@ def is_decider(p: Principal) -> bool:
     return bool(p.roles & DECIDER_ROLES) and not is_client(p) and not is_workload(p)
 
 
+def _forbidden_all(conn: Connection, tenant: str, rows: list[dict[str, Any]]) -> dict[str, set[str]]:
+    """``forbidden_keys`` for many approvals of one client, reading each source once: a page asks for all of its approvals,
+    and the stored results of the runs are large."""
+    ids: dict[str, set[str]] = {str(r["approval_id"]): {r["author_id"]} if r.get("author_id") else set() for r in rows}
+    asked: dict[uuid.UUID, list[str]] = {}
+    for r in rows:
+        subject = r.get("subject_ref") or ""
+        if subject.startswith("brain:"):
+            try:
+                asked.setdefault(uuid.UUID(subject.split(":", 2)[1]), []).append(str(r["approval_id"]))
+            except ValueError:
+                pass
+    for e, actor in conn.execute(text("SELECT execution_id, actor_id FROM brain_executions WHERE execution_id = ANY(:e)"),
+                                 {"e": list(asked)}):
+        for a in asked[e]:
+            ids[a] |= {actor} if actor else set()
+    q = {"t": tenant, "a": list(ids)}
+    for a, actor in conn.execute(text(
+            "SELECT detail->'result'->'waiting_for'->>'approval_id', created_by FROM automation_runs WHERE tenant_id=:t"
+            " AND detail->'result'->'waiting_for'->>'approval_id' = ANY(:a)"), q):
+        ids[a] |= {actor} if actor else set()
+    piece: dict[str, str] = {}  # production run -> its approval
+    for e, actor, kind, makers, a in conn.execute(text(
+            "WITH x AS MATERIALIZED (SELECT execution_id, actor_id, objective->>'kind' AS kind,"
+            " objective->'manual_edit'->'makers' AS makers, result->'state'->>'approval_id' AS a FROM brain_executions"
+            " WHERE tenant_id=:t AND (objective->>'kind'='production_run_b9c' OR objective ? 'manual_edit' OR execution_id IN"
+            " (SELECT production_run_id FROM piece_takeovers WHERE tenant_id=:t))) SELECT * FROM x WHERE a = ANY(:a)"), q):
+        piece[str(e)] = a
+        ids[a] |= {actor} if actor and kind == "production_run_b9c" else set()
+        ids[a] |= {str(x) for x in (json.loads(makers) if isinstance(makers, str) else makers) or []}
+    for a, e, actor, to in conn.execute(text(
+            "SELECT DISTINCT p.approval_id::text, p.production_run_id::text, e.actor, e.to_actor FROM piece_takeovers p JOIN"
+            " piece_control_events e ON e.tenant_id = p.tenant_id AND e.content_id = p.content_id WHERE p.tenant_id=:t AND"
+            " e.event IN ('taken', 'edited', 'reassigned')"), {"t": tenant}):
+        for k in {a, piece.get(e)} & ids.keys():
+            ids[k] |= {x for x in (actor, to) if x}
+    users = dict(conn.execute(text(
+        "SELECT DISTINCT ON (actor_id) actor_id, user_id FROM tenant_memberships WHERE tenant_id=:t AND actor_id = ANY(:i)"
+        " ORDER BY actor_id, created_at"), {"t": tenant, "i": sorted(set().union(*ids.values()))}).tuples().all()) if ids else {}
+    return {a: {f"actor:{x}" for x in who} | {f"user:{users[x]}" for x in who if users.get(x)} for a, who in ids.items()}
+
+
+def why_not_all(conn: Connection, p: Principal, tenant: str, rows: list[dict[str, Any]]) -> dict[str, str | None]:
+    """Why this account cannot decide about each of these open approvals, or None: the checks of ``decide`` about the
+    person, before they try (Mission 45). ROLE: the account may decide nothing. OWN_WORK: they made or asked for it.
+    TAKEN_OVER: a person works on the piece. SIGNED: they signed this version and another person is needed.
+    The decision itself stays with ``decide``."""
+    if not is_decider(p):
+        return {str(r["approval_id"]): "ROLE" for r in rows}
+    if not rows:
+        return {}
+    held = {a for a in conn.execute(text(
+        "SELECT coalesce(e.result->'state'->>'approval_id', '') FROM piece_takeovers p JOIN brain_executions e ON"
+        " e.execution_id = p.production_run_id WHERE p.tenant_id=:t AND p.active UNION SELECT approval_id::text FROM"
+        " piece_takeovers WHERE tenant_id=:t AND active AND approval_id IS NOT NULL"), {"t": tenant}).scalars()}
+    me = human_key(conn, tenant, p.actor_id, getattr(p, "user_id", None))
+    signed = {(str(a), int(v)) for a, v in conn.execute(text(
+        "SELECT approval_id, content_version FROM approval_signoffs WHERE tenant_id=:t AND human_key=:m AND expires_at > :n AND"
+        " approval_id = ANY(:a)"), {"t": tenant, "m": me, "n": _now(), "a": [uuid.UUID(str(r["approval_id"])) for r in rows]})}
+    banned = _forbidden_all(conn, tenant, rows)
+    out: dict[str, str | None] = {}
+    for r in rows:
+        a = str(r["approval_id"])
+        out[a] = ("TAKEN_OVER" if a in held else
+                  "OWN_WORK" if is_self_decision(r.get("author_id"), p.actor_id) or {me, f"actor:{p.actor_id}"} & banned[a] else
+                  "SIGNED" if (a, int(r.get("content_version") or 1)) in signed else None)
+    return out
+
+
 def check_signer(p: Principal, *, human_required: bool, roles: frozenset[str] = DECIDER_ROLES) -> None:
     """Shared rule for every human approval: never a client, never a workload, the right role, human if required."""
     if is_client(p):
