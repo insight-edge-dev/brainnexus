@@ -872,6 +872,7 @@ export interface B6FRunResult {
   "execution_id": string;
   "failure_code"?: string | null;
   "failure_message"?: string | null;
+  "from_records"?: boolean;
   "gates_pending"?: string[];
   "holds"?: string[];
   "payload"?: string | null;
@@ -9197,6 +9198,8 @@ export interface MonitoringRunCreate {
   "brand_id"?: string | null;
   "candidates"?: OptimizationCandidate[];
   "decision_actions"?: string[];
+  /** Mission 45: the server reads everything below from the stored records of the brand; send none of it then */
+  "from_records"?: boolean;
   "metrics"?: CockpitMetric[];
   "note"?: string | null;
   "records"?: OpsRecord[];

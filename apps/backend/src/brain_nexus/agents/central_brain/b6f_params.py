@@ -403,6 +403,8 @@ class W32Input(_Row):
 
 
 class W33Input(_Row):
+    from_records: bool = Field(default=False, description="Mission 45: the server reads everything below from the stored records"
+                                                          " of the brand; send none of it then")
     viewer: Literal["client", "team"] = "team"
     metrics: _many(CockpitMetric, 100) = ()  # type: ignore[valid-type]
     actions: _many(CockpitActionIn, 50) = ()  # type: ignore[valid-type]

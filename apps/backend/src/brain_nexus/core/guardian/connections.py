@@ -59,7 +59,8 @@ def check(db: Any, tenant: str) -> int:
         found = [AL.Finding(SOURCE, f"connection.{x['platform']}", f"connection:{x['account_id']}", x["state"],
                             f"{x['name']} on {x['platform'].capitalize()}: the connection needs a person"
                             if x["state"] == "critical" else f"{x['name']}: the last renewal of the connection failed",
-                            x["text"] + " Other accounts go on.", "Connect the account again on the page of accounts.",
+                            x["text"] + " Other accounts go on.", "Connect the account again on the page of accounts."
+                            if x["state"] == "critical" else "Nothing yet. Connect the account again if this does not end by itself.",
                             "/platform/guardian/connections", "account", x["account_id"], x["brand_id"])
                  for x in read(conn, tenant) if x["state"] in ("warning", "critical")]
         AL.settle(conn, tenant, SOURCE, found, how="the account is connected again")

@@ -1,0 +1,58 @@
+/**
+ * Mission 45: every page about one brand asks a Super Admin for the client in one place, remembers the choice from page to
+ * page and in the address, and names client and brand in every request. Hermetic fixture backend (project
+ * "connected-fixtures"): synthetic, never backend evidence (that is test_m45_client_pages.py).
+ */
+import { expect, test } from "@playwright/test";
+import { CLIENT_READ_PAGES } from "../src/lib/client-read";
+import { client, installM37, summary, type Call } from "./fixtures/m37-backend";
+import { m41Gets } from "./fixtures/m41-backend";
+
+const EMPTY = { items: [], next_cursor: null, synthetic: true };
+const BRAND = { tenant_id: "fx-client-a", name: "Fixture Brand", voice_summary: null, memory_item_count: 0, synthetic: true };
+const gets = () => ({
+  ...m41Gets("admin"),
+  brands: { ...EMPTY, items: [{ ...BRAND, brand_id: "fx-brand-b" }] },
+  channels: EMPTY,
+  "platform/clients": { items: [{ ...summary(1), tenant_id: "fx-client-a", display_name: "Fixture Client A" }], total: 1, limit: 100, offset: 0 },
+  "clients/platform-operator": { ...client(), tenant_id: "platform-operator", name: "platform-operator", display_name: "Fixture Operator", brands: [] },
+});
+/** What the shell and the chooser ask on every page; everything else is about the page itself. */
+const SHELL = /^(context|portal|notifications|platform|clients|system|providers|budget-policy|agents|spend|approvals|audit|receipts|workflows|brain\/registry|ai)(\/|$)/;
+const own = (calls: Call[]) => calls.filter((c) => !SHELL.test(c.path));
+
+test("before a client is chosen these pages ask for one and send no request about a brand", async ({ page }) => {
+  test.setTimeout(240_000);
+  const log = await installM37(page, gets());
+  for (const path of CLIENT_READ_PAGES) {
+    const from = log.calls.length;
+    await page.goto(path);
+    await expect(page.getByTestId("client-read-choose"), path).toContainText("Choose a client above");
+    await expect(page.locator("main select"), path).toHaveCount(2); // one client chooser, one brand chooser
+    expect(own(log.calls.slice(from)).map((c) => c.path), path).toEqual([]);
+  }
+});
+
+test("one choice holds on every page, in the address and in every request, and nothing there can be sent", async ({ page }) => {
+  test.setTimeout(240_000);
+  const log = await installM37(page, gets());
+  await page.goto(CLIENT_READ_PAGES[0]);
+  await page.getByTestId("client-read-bar-tenant").selectOption("fx-client-a");
+  await page.getByTestId("client-read-bar-brand").selectOption("fx-brand-b");
+  await expect(page.getByTestId("client-read")).toHaveAttribute("data-brand", "fx-brand-b");
+  for (const path of CLIENT_READ_PAGES) {
+    const from = log.calls.length;
+    await page.goto(path); // the plain address of the menu
+    await expect(page.getByTestId("client-read"), path).toHaveAttribute("data-brand", "fx-brand-b");
+    await expect(page, path).toHaveURL(/[?&]tenant=fx-client-a&brand=fx-brand-b/);
+    await expect(page.getByTestId("client-read"), path).toHaveCount(1);
+    await expect(page.locator("main h1"), path).toHaveCount(1);
+    await expect.poll(() => own(log.calls.slice(from)).length, { message: path }).toBeGreaterThan(0);
+    await page.waitForLoadState("networkidle");
+    for (const c of own(log.calls.slice(from))) {
+      const q = new URLSearchParams(c.search);
+      expect([path, c.method, c.path, q.get("tenant_id"), q.get("brand_id")]).toEqual([path, "GET", c.path, "fx-client-a", "fx-brand-b"]);
+    }
+    await expect(page.locator("main form button[type=submit]:enabled"), path).toHaveCount(0);
+  }
+});

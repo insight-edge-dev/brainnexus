@@ -15,7 +15,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import Connection, text
 
@@ -24,6 +24,7 @@ from brain_nexus.agents.central_brain.context import ContextScopeError
 from brain_nexus.agents.central_brain.contracts import PortfolioParams, ResearchInput
 from brain_nexus.agents.central_brain.intent import FINANCE_TERMS, PROMOTION_PATTERNS, SIGNAL_PATTERNS
 from brain_nexus.agents.central_brain.store import IdempotencyConflict
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.authz import Principal
 from brain_nexus.media import media_status
@@ -64,7 +65,7 @@ def summarize(view: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_calendar_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/calendar")
+    r = APIRouter(prefix="/sandbox/v1/calendar", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")

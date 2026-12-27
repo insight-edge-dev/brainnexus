@@ -39,19 +39,14 @@ test.describe("a Super Admin reads a client's pages", () => {
       // the principal and the platform lists are the administrator's own
       for (const c of log.calls.filter((x) => x.path === "context" || x.path.startsWith("platform/"))) expect(q(c).get("tenant_id")).toBeNull();
       await expect(page.locator("main form button[type=submit]:enabled")).toHaveCount(0);
-      await s.getByTestId("client-read-change").click();
-      await expect(page).toHaveURL(new RegExp(`${path}$`));
-      await expect(page.getByTestId("client-read")).toHaveCount(0);
     });
   }
 
   test("the selection on /media opens that brand", async ({ page }) => {
     await installM37(page, adminGets(), (c) => (c.path.startsWith("creative/") && !q(c).get("brand_id") ? err(422, "BRAND_REQUIRED", "x") : undefined));
     await page.goto("/media");
-    const s = page.getByTestId("scope-required");
-    await s.getByTestId("scope-required-bar-tenant").selectOption("fx-client-a");
-    await s.getByTestId("scope-required-bar-brand").selectOption("fx-brand-b");
-    await s.getByTestId("scope-required-read").click();
+    await page.getByTestId("client-read-bar-tenant").selectOption("fx-client-a");
+    await page.getByTestId("client-read-bar-brand").selectOption("fx-brand-b");
     await expect(page).toHaveURL(/\/media\?tenant=fx-client-a&brand=fx-brand-b$/);
     await expect(page.getByTestId("client-read")).toHaveAttribute("data-brand", "fx-brand-b");
   });
@@ -63,7 +58,7 @@ test.describe("a Super Admin reads a client's pages", () => {
     await expect(page.getByTestId("connection-error")).toHaveCount(0);
   });
 
-  test("the address is used on these four pages only, and a malformed one is ignored", () => {
+  test("the address is used on the pages about one brand only, and a malformed one is ignored", () => {
     const at = (s: string) => new URLSearchParams(s);
     expect(clientReadOf("/media", at(READ))).toEqual({ tenant_id: "fx-client-a", brand_id: "fx-brand-a" });
     expect(clientReadOf("/content", at(READ))).toBeNull();

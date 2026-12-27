@@ -272,7 +272,7 @@ export const CONTENT_ERROR_TEXT: Record<string, string> = {
   NO_APPROVAL_REQUEST: "This version has no approval request yet: the run has not reached the approval stage.",
   ALREADY_REGENERATED: "A newer version was already started from this one.",
   NOT_REGENERABLE: "Regeneration is offered only when a version needs revision, failed or is held.",
-  SCOPE_DENIED: "Outside this principal's scope: only the client's own team acts on its content.",
+  SCOPE_DENIED: "Only the client's own team can do this with its content.",
   PACKAGE_TOO_LARGE: "The files of this version are too large for one archive. Download them one by one.",
   NOT_STORED: "The asset is recorded on the run, but its bytes are not stored any more.",
   CALENDAR_RELEASE_FAILED: "The previous version's calendar entry could not be released, so no new version was started.",

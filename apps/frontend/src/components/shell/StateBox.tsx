@@ -31,7 +31,7 @@ export function StateBox() {
           <li>Services <strong>{summarizeHealth(mode, health).label.toLowerCase()}</strong></li>
           {team ? (
             <li data-testid="state-incidents">
-              {w?.status === "OK" ? <>Incidents <strong>{incidents ? `${incidents} open` : "none open"}</strong>{stops ? <>, stops in force <strong>{stops}</strong></> : null}</> : <>Incidents <strong>not known</strong>: the watchdog gives no current state</>} · <Link href="/health">Look</Link>
+              {w?.status === "OK" ? <>Incidents <strong>{incidents ? `${incidents} open` : "none open"}</strong>{stops ? <>, stops in force <strong>{stops}</strong></> : null}</> : <>Incidents <strong>not known</strong>: the watchdog gives no current state</>} · <Link href="/health">System health</Link>
             </li>
           ) : null}
           <li>Automatic publishing <strong>{SAFETY.live_publishing.toLowerCase()}</strong></li>

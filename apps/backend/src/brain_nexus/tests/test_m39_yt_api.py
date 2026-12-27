@@ -454,6 +454,32 @@ def test_expired_access_token_is_refreshed(env, admin_engine):
     assert c.post(f"/sandbox/v1/publishing/jobs/{job2['job_id']}/execute", headers=H).json()["state"] == "PUBLISHED"
 
 
+def test_too_many_requests_waits_and_other_channels_go_on(env, admin_engine, monkeypatch):
+    """T043: the platform answers 429 to one channel. Its job waits, nothing is sent again before that, another channel publishes."""
+    c, mock = env["client"], env["mock"]
+    slow, other = _account(admin_engine, "m39yt-429"), _account(admin_engine, "m39yt-429-other")
+    for a in (slow, other):
+        assert _connect(c, mock, a)[1].status_code == 200
+    job = _submit(c, slow, sha=env["assets"].add(os.urandom(1000))).json()
+    before, real, asked = mock.inserted, mock._upload_init, []
+
+    def busy(*a):
+        asked.append(1)
+        return mock._err(429, "rateLimitExceeded")
+
+    monkeypatch.setattr(mock, "_upload_init", busy)
+    r = c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/execute", headers=H).json()
+    assert (r["state"], r["last_code"], r["attempts"]) == ("FAILED_RETRYABLE", "RATE_LIMITED", 1), r
+    assert datetime.fromisoformat(r["next_attempt_at"].replace("Z", "+00:00")) > datetime.now(timezone.utc)
+    n = len(asked)
+    early = c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/execute", headers=H)
+    assert early.json()["error_code"] == "RETRY_NOT_DUE" and len(asked) == n and mock.inserted == before  # the pause is kept
+    monkeypatch.setattr(mock, "_upload_init", real)
+    free = _submit(c, other, sha=env["assets"].add(os.urandom(1000))).json()
+    assert c.post(f"/sandbox/v1/publishing/jobs/{free['job_id']}/execute", headers=H).json()["state"] == "PUBLISHED"
+    assert mock.inserted == before + 1
+
+
 def test_revoked_or_invalid_grant_makes_the_account_unhealthy_and_blocks_publishing(env, admin_engine):
     c, mock = env["client"], env["mock"]
     aid = _account(admin_engine, "m39yt-revoke")
@@ -483,6 +509,27 @@ def test_revoked_or_invalid_grant_makes_the_account_unhealthy_and_blocks_publish
     assert r2["state"] == "HELD" and r2["last_code"] == "ACCOUNT_NEEDS_REAUTH"
     h2 = c.get(f"/sandbox/v1/youtube/accounts/{aid2}/health", headers=H).json()
     assert h2["connection"]["status"] == "needs_reauth" and h2["readiness"] == "UNHEALTHY"
+
+
+def test_a_renewal_that_fails_for_now_is_recorded_and_named_and_the_connection_stays(env, admin_engine, db, monkeypatch):
+    from brain_nexus.core.guardian import connections as GC
+    from brain_nexus.publishing.youtube.google_api import GoogleApi, GoogleApiError
+
+    c, mock = env["client"], env["mock"]
+    aid = _account(admin_engine, "m39yt-away")
+    assert _connect(c, mock, aid)[1].status_code == 200
+    with admin_engine.begin() as a:
+        a.execute(text("UPDATE youtube_connections SET access_expires_at=now() - interval '1 minute' WHERE account_id=:a"), {"a": aid})
+
+    def away(self, _token):
+        raise GoogleApiError("TEMPORARY_UNAVAILABLE", 503, "away")
+
+    monkeypatch.setattr(GoogleApi, "refresh", away)
+    job = _submit(c, aid, sha=env["assets"].add(os.urandom(900))).json()
+    assert c.post(f"/sandbox/v1/publishing/jobs/{job['job_id']}/execute", headers=H).json()["state"] != "PUBLISHED"
+    with db.scoped(T1) as conn:
+        seen = next(x for x in GC.read(conn, T1) if x["account_id"] == aid)
+    assert (seen["state"], seen["posts_wait"], seen["code"]) == ("warning", False, "REFRESH_TEMPORARY_UNAVAILABLE")
 
 
 def test_takeover_blocks_automated_publishing(env, admin_engine):
