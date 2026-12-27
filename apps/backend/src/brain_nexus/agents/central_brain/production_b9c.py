@@ -1013,16 +1013,19 @@ class ProductionCoordinator:
         return self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
 
     def _orders_as(self, p: Any, row: dict[str, Any], req: dict[str, Any]) -> Any:
-        """A worker orders the words of a real run in the name of the person who started it, as it does the media."""
+        """Who orders the words. A worker does it for a real run in the name of the person who started it, as it does the
+        media. Everybody orders within the piece: a sign-in for the whole brand or client is narrowed to the brand and the
+        property of the piece, because the gateway wants the exact scope. Another brand or property stays as it is and is
+        refused there."""
         from brain_nexus.core.approval_decision import is_workload
         from brain_nexus.media import generation as gen
 
         if req.get("ai_mode") != "real" or not is_workload(p):
-            return p
+            return _within(p, row)
         try:
             return gen.starter_of_run(self.svc.db, self.svc.settings, row["tenant_id"], row["brand_id"], str(row["execution_id"]))
         except gen.GenerationRefused:
-            return p  # the gate refuses a workload: the run says so
+            return _within(p, row)  # the gate refuses a workload: the run says so
 
     def _run_stages(self, row: dict[str, Any], res: dict[str, Any], stages: list[_Stage], st: dict[str, Any], ai: StageAI,
                     ctx: "_Ctx", reuse_hold: str | None, waits: dict[str, tuple[str, ...]]) -> dict[str, Any] | None:
@@ -1368,6 +1371,15 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
                     "real_gate_refusals": [r.get("code") for r in ai.get("real_gate_refusals") or []]},
         "synthetic": simulated(row),
     }
+
+
+def _within(p: Any, row: dict[str, Any]) -> Any:
+    """The principal narrowed to the piece. It only fills what the sign-in leaves open and never moves it anywhere else."""
+    from dataclasses import replace
+
+    s, want = p.scope, _scope(p, row)
+    inside = s.tenant_id == want.tenant_id and s.brand_id in (None, want.brand_id) and s.property_id in (None, want.property_id)
+    return replace(p, scope=want) if inside else p
 
 
 def _scope(p: Any, row: dict[str, Any]) -> Any:
@@ -1904,12 +1916,13 @@ class _Ctx:
             cap, rep = reports[-1]
         else:  # e.g. W10: no claims step is wired; run the same deterministic pipeline on the generated copy
             from brain_nexus.agents.central_brain.claims_b8b import run_claims_pipeline
+            from brain_nexus.agents.central_brain.production_script import stated
 
             ev = [{"item_id": k["item_id"], "text": k["text"], "source_ref": k.get("source_ref", ""),
                    "origin": "human", "approval": "APPROVED", "store": k.get("store", "memory_items")} for k in self._kn_full()]
             cap, origin = "production-stage-9", "production stage (no claims step in this workflow)"
             rep = run_claims_pipeline(SimpleNamespace(binding=None, handle=None, step=None),
-                                      {"text": self._payload()[:20_000] or "(empty)", "evidence": ev},
+                                      {"text": stated(self.st.get("script"), self._payload())[:20_000] or "(empty)", "evidence": ev},
                                       role_id="A16", capability_id="C038").model_dump(mode="json")
         verdicts: dict[str, int] = {}
         for c in rep.get("claims", []):
@@ -2430,11 +2443,12 @@ def _presenter_gate(ctx: Any, out: dict[str, Any]) -> dict[str, Any] | None:
     validated_chunks, claims_source) and returns the gate (with its chunks) when READY, else None (status REFUSED)."""
     from brain_nexus.agents.central_brain.claims_b8b import run_claims_pipeline
     from brain_nexus.agents.central_brain.compliance import claim_ledger
+    from brain_nexus.agents.central_brain.production_script import stated
     from brain_nexus.media.presenter_script import presenter_script_gate
     from brain_nexus.scenarios import claims_adapter
 
     shorts = ctx.spec.key == "shorts"
-    script = ctx._payload()
+    script = stated(ctx.st.get("script"), ctx._payload())  # a presenter does not read out the added web address
     # the run's own claims report (what stage 9 shows the approver) counts only if it covers every material
     # sentence of exactly this script; otherwise the deterministic pipeline is re-run on the script itself
     run_rep = next((r for r in reversed([(s.get("output") or {}).get("claims_pipeline")

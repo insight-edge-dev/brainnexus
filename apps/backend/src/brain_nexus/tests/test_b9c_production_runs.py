@@ -44,9 +44,12 @@ def env(db, settings, admin_engine, tmp_path_factory):
     other = secrets.token_urlsafe(32)
     pr.table[other] = {"actor_id": "b9c-other-brand", "roles": ["publisher", "brand_editor"], "tenant_id": T1,
                        "brand_id": "brand-b9c-other", "property_id": None}
+    whole = secrets.token_urlsafe(32)
+    pr.table[whole] = {"actor_id": "b9c-whole-brand", "roles": ["publisher", "brand_editor"], "tenant_id": T1, "brand_id": B,
+                       "property_id": None}
     inprocess.seed_brand(settings, db, tenant_id=T1, brand_id=B, property_id=P)
     with inprocess.build_client(settings, db, pr.table) as c:
-        yield {"c": c, "pr": pr, "other": other}
+        yield {"c": c, "pr": pr, "other": other, "whole": whole}
     mp.undo()
 
 
@@ -109,6 +112,32 @@ def runs(env):
 
 def _st(view: dict) -> dict[int, dict]:
     return {s["index"]: s for s in view["stages"]}
+
+
+def test_a_sign_in_for_the_whole_brand_makes_a_piece_of_one_property(env):
+    """Mission 45: the gateway wants the exact scope; the orders are narrowed to the piece's property."""
+    r = env["c"].post("/sandbox/v1/production/runs", headers=_h(env["whole"], "b9c-whole-brand"), json={
+        "brand_id": B, "property_id": P, "pipeline": "whatsapp", "planned_date": (date.today() + timedelta(days=190)).isoformat()})
+    assert r.status_code == 202, r.text
+    v = r.json()
+    assert "SCOPE_MISMATCH" not in r.text and v["run_status"] == "AWAITING_APPROVAL", [
+        (s["key"], s["status"], s["reason"]) for s in v["stages"] if s["status"] not in ("PASS", "NOT_APPLICABLE")]
+    assert all(_st(v)[i]["status"] == "PASS" for i in (2, 3, 4, 8, 10, 11))
+
+
+def test_orders_are_never_moved_to_another_scope():
+    from brain_nexus.agents.central_brain.production_b9c import _within
+    from brain_nexus.core.authz import Principal
+    from brain_nexus.core.contracts import Scope
+
+    row = {"tenant_id": T1, "brand_id": B, "property_id": P}
+    who = lambda t, b, p: Principal(actor_id="a", roles=frozenset({"publisher"}), scope=Scope(tenant_id=t, brand_id=b, property_id=p))  # noqa: E731
+    for given in ((T1, B, None), (T1, None, None), (T1, B, P)):
+        s = _within(who(*given), row).scope
+        assert (s.tenant_id, s.brand_id, s.property_id) == (T1, B, P)
+    for foreign in (("another-client", B, P), ("another-client", None, None), (T1, "another-brand", None), (T1, B, "another-property")):
+        p = who(*foreign)
+        assert _within(p, row) is p
 
 
 @pytest.mark.parametrize("key", PIPES)

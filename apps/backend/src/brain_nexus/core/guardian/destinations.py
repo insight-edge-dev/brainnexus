@@ -27,7 +27,7 @@ from brain_nexus.connectors.egress import (ConnectorEgressPolicy, EgressFetcher,
 from brain_nexus.core.clients import row
 from brain_nexus.core.guardian import SYSTEM
 from brain_nexus.core.guardian import alerts as AL
-from brain_nexus.publishing.registries.store import RegistryStore
+from brain_nexus.publishing.destinations import active, norm
 
 SOURCE, CONNECTOR = "destination", "destination_check"
 ENABLED_ENV = "BN_DESTINATION_CHECKS_ENABLED"
@@ -111,19 +111,12 @@ def links_in(value: Any) -> list[str]:
     return list(dict.fromkeys(u.rstrip(".,;:!?)]}»…") for u in _URL.findall(raw)))
 
 
-def _same(url: str) -> str:
-    """How an address is compared: scheme and host without upper case, no trailing slash, no fragment."""
-    try:
-        u = urlsplit(url)
-        return f"{u.scheme.lower()}://{(u.netloc or '').lower()}{u.path.rstrip('/')}" + (f"?{u.query}" if u.query else "")
-    except ValueError:
-        return url
-
-
 def last_checks(conn: Connection, tenant: str, brand: str) -> dict[str, dict[str, Any]]:
-    """The newest check of every address of the brand, by the form in which addresses are compared."""
-    return {_same(r["url"]): dict(r) for r in conn.execute(text(
-        "SELECT DISTINCT ON (url) * FROM guardian_destination_checks WHERE tenant_id=:t AND brand_id=:b ORDER BY url, seq DESC"),
+    """The newest check of every page of the brand. One page has one spelling (``publishing.destinations.norm``): the tracking tags
+    of a measured link do not make it another page."""
+    return {norm(r["url"]): dict(r) for r in conn.execute(text(
+        "SELECT * FROM (SELECT DISTINCT ON (url) * FROM guardian_destination_checks WHERE tenant_id=:t AND brand_id=:b"
+        " ORDER BY url, seq DESC) newest ORDER BY seq"),
         {"t": tenant, "b": brand}).mappings()}
 
 
@@ -133,7 +126,7 @@ def refusal(conn: Connection, tenant: str, brand: str, links: list[str], now: da
     at, known = now or datetime.now(timezone.utc), last_checks(conn, tenant, brand)
     why = None
     for u in links:
-        c = known.get(_same(u))
+        c = known.get(norm(u))
         if c is not None and c["result"] == "unhealthy":
             return UNHEALTHY
         if c is None or c["result"] != "healthy" or at - c["checked_at"] > MAX_AGE:
@@ -163,10 +156,11 @@ def content_of(conn: Connection, tenant: str, idempotency_key: str, asset_sha256
 class Destinations:
     def __init__(self, db: Any, *, transport: Any = None, resolver: Any = None):
         self.db, self.transport, self.resolver = db, transport, resolver
-        self.registry = RegistryStore(db)
 
     def approved(self, tenant: str, brand: str) -> list[str]:
-        return [e["subject_key"] for e in self.registry.history(tenant, brand, "destination", limit=500) if e["status"] == "ACTIVE"]
+        """The pages a post may lead to, also those approved for one property only: what may be linked is checked."""
+        with self.db.scoped(tenant, brand) as conn:
+            return [x["url"] for x in active(conn, tenant, brand).values()]
 
     def check_one(self, tenant: str, brand: str, url: str, actor: str = SYSTEM) -> dict[str, Any]:
         """The caller has made sure that ``url`` is approved. No transaction is open while the address is asked."""
@@ -208,15 +202,15 @@ class Destinations:
             last = last_checks(conn, tenant, brand)
         if enabled():
             for u in urls:
-                c = last.get(_same(u))
+                c = last.get(norm(u))
                 if asked < limit and len(u) <= 500 and (c is None or c["result"] == "not_checked" or at - c["checked_at"] >= EVERY):
                     self.check_one(tenant, brand, u)
                     asked += 1
         with self.db.scoped(tenant, brand) as conn:
             last = last_checks(conn, tenant, brand)
-            found = [f for u in urls if (c := last.get(_same(u))) is not None for f in self.findings(tenant, brand, u, c, at)]
+            found = [f for u in urls if (c := last.get(norm(u))) is not None for f in self.findings(tenant, brand, u, c, at)]
             keep = [f"destination:{brand}:{u}"[:290] + s for u in urls for s in ("", ":cert")
-                    if (c := last.get(_same(u))) is None or c["result"] == "not_checked"]
+                    if (c := last.get(norm(u))) is None or c["result"] == "not_checked"]
             others = [r[0] for r in conn.execute(text("SELECT fingerprint FROM guardian_alerts WHERE tenant_id=:t AND source=:s AND"
                                                       " state='open' AND brand_id IS DISTINCT FROM :b"),
                                                  {"t": tenant, "s": SOURCE, "b": brand})]
@@ -229,7 +223,7 @@ class Destinations:
             last = last_checks(conn, tenant, brand)
         out = []
         for u in self.approved(tenant, brand):
-            c = last.get(_same(u))
+            c = last.get(norm(u))
             old = c is not None and at - c["checked_at"] > MAX_AGE
             state = "not_checked" if c is None or old else c["result"]
             out.append({"url": u, "brand_id": brand, "state": state, "may_be_published": state == "healthy",
