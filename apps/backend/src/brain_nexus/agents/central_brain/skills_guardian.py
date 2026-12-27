@@ -2,7 +2,8 @@
 Lifecycle" (Batch 5 lane E).
 
 Deterministic code only. Every observation is caller data (manual or explicitly synthetic) or a read-only local
-fact (the independent watchdog's state file, the backup directory's checksums, the brand's synthetic W30 wallet).
+fact (the independent watchdog's state file, the backup directory's checksums, the client's credits or, for a client without any,
+the brand's test credits of W30).
 Nothing is probed over a network, retried, restored, recharged, switched, acknowledged or reset by these steps:
 they produce evidence records and proposals for an independent named human. Unknown stays UNKNOWN, never green.
 Thresholds come from ``config.provisional_defaults`` (PROVISIONAL).
@@ -179,11 +180,21 @@ class BillingObs(SkillModel):
     source: str
 
 
+class ClientCredits(SkillModel):
+    """The client's own credits (``credit_client.health``). No amount: a person of one brand reads this too."""
+
+    status: Literal["GREEN", "LOW", "NO_CREDITS", "STOPPED", "UNBALANCED"]
+    why: str
+    days_left: float | None = None
+    more_at: str | None = None
+
+
 class BillingInput(SkillModel):
     scope: ScopeRef
     as_of: str
     billing: tuple[BillingObs, ...]
     wallet: dict[str, Any] | None = None
+    client_credits: ClientCredits | None = None
     errors: ErrorEvidence
 
 
@@ -204,6 +215,7 @@ class BillingEvidence(SkillModel):
     alerts: int
     all_green: bool
     synthetic_wallet: dict[str, Any] | None
+    client_credits: ClientCredits | None = None
     recharges_executed: Literal[0] = 0
     prior_sha256: str
     sha256: str
@@ -252,9 +264,12 @@ def billing_health(rt: StepRuntime, inp: BillingInput) -> HandlerResult:
         rows.append(BillingRow(provider_id=p, status="QUOTA_EXHAUSTED", balance_microcredits=None, runway_days=None,
                                payment="UNKNOWN", recharge="NOT_REQUESTED", source="provider_error",
                                alerts=("quota exhausted (W27 s1) and no balance observation: unknown, not green",)))
+    credits = inp.client_credits
+    short = credits is not None and credits.status != GREEN
     out = seal(BillingEvidence, {
         "rows": tuple(rows), "isolated_providers": tuple(r.provider_id for r in rows if r.payment == "FAILED_ISOLATED"),
-        "alerts": sum(len(r.alerts) for r in rows), "all_green": bool(rows) and all(r.status == GREEN for r in rows),
+        "alerts": sum(len(r.alerts) for r in rows) + short,
+        "all_green": bool(rows) and all(r.status == GREEN for r in rows) and not short, "client_credits": credits,
         "synthetic_wallet": ({**inp.wallet, "note": "synthetic test credits (W30), never a provider balance"}
                              if inp.wallet else None),
         "prior_sha256": inp.errors.sha256})

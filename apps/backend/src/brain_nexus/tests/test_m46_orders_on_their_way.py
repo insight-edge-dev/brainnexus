@@ -48,3 +48,46 @@ def test_an_ended_order_beside_it_still_gets_its_price(rate):
     conn = Conn()
     orders.lock_prices(conn, order("SENT"), order("SUCCEEDED"))
     assert conn.written == ["RATE"]
+
+
+@pytest.fixture
+def exchange(rate, monkeypatch):
+    asked = []
+    monkeypatch.setattr(orders.um, "select_fx", lambda rates, currency, at: asked.append(at) or {"fx_id": "f", "rate": "80", "synthetic": True})
+    return asked
+
+
+def test_an_order_that_has_not_gone_out_gets_no_exchange_rate_yet(exchange):
+    """Its day is not known: a lock of today would stay when it goes out tomorrow."""
+    conn, o = Conn(), {**order("PENDING"), "started_at": None}
+    orders.lock_prices(conn, o)
+    assert conn.written == [] and exchange == []
+    orders.lock_prices(conn, {**o, "state": "SENT", "started_at": datetime(2026, 12, 28, 9, tzinfo=UTC)})
+    assert conn.written == ["FX"] and exchange[0].startswith("2026-12-28T09")  # the day it went out, not the day it was made
+
+
+def test_an_old_order_without_a_time_of_sending_keeps_the_day_it_was_made(exchange):
+    conn = Conn()
+    orders.lock_prices(conn, {**order("SUCCEEDED"), "started_at": None})
+    assert conn.written == ["FX", "RATE"] and exchange[0].startswith("2026-12-27")
+
+
+def test_an_unclear_order_is_priced_by_rate_only_when_a_person_has_settled_it(exchange):
+    """Priced before, the part that was known then would stay the final cost for good."""
+    conn, o = Conn(), {**order("UNCERTAIN"), "input_units": 5}
+    orders.lock_prices(conn, o)
+    assert conn.written == ["FX"]
+    orders.lock_prices(conn, {**o, "state": "RECONCILED", "charge_status": "CHARGED"})
+    assert "RATE" in conn.written
+
+
+@pytest.mark.parametrize("state", ["PENDING", "SENT"])
+def test_the_gateway_writes_no_usage_line_before_the_end(state):
+    class One(Conn):
+        def execute(self, sql, params):
+            super().execute(sql, params)
+            row = order(state)
+            return type("R", (), {"mappings": lambda self: self, "first": lambda self: row})()
+
+    conn = One()
+    assert orders.write(conn, uuid.uuid4()) == 0 and conn.written == []

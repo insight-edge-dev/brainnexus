@@ -96,6 +96,7 @@ def usage_summary(view: dict[str, Any], decision: str | None = None) -> dict[str
             "incomplete_lines": len(c["incomplete_line_ids"]) if "incomplete_line_ids" in c else None,
             "unknown_lines": len(pr["unknown_line_ids"]) if "unknown_line_ids" in pr else None,
             "total_inr": d.get("total_inr"), "known_total_inr": d.get("known_total_inr"),
+            "client_credits_used_microcredits": sum(u["microcredits"] for u in used) if (used := res.get("client_credits_used")) else None,
             "cost_dna_reconciled": (d.get("decision") == "RECONCILED") if d else None,
             "allocation_decision": al.get("decision"), "allocation_balanced": al.get("balanced"),
             "shares": [{"brand_id": s["brand_id"], "share_inr": s["share_inr"], "weight": s["weight"]}

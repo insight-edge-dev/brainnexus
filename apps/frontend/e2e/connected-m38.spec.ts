@@ -541,7 +541,7 @@ test.describe("client workspace (Mission 38 tabs)", () => {
     await page.locator('[data-account="fx-acc-wa"]').getByTestId("acc-suspend").click();
     await page.getByTestId("acc-transition-dialog-reason").fill("pausing this channel");
     await page.getByTestId("acc-transition-dialog-submit").click();
-    await expect(page.getByTestId("acc-status-done")).toContainText(/disabled/i);
+    await expect(page.getByTestId("acc-status-done")).toContainText("Account fx-acc-wa is now: suspended.");
     expect(posts(log.calls, "accounts/fx-acc-wa/status")[0].body).toEqual({ status: "disabled", reason: "pausing this channel", expected_version: 1 });
   });
 

@@ -272,6 +272,7 @@ class StudioChanges(_In):
     narration: str | None = Field(default=None, max_length=40)
     presenter: str | None = Field(default=None, max_length=40)
     presenter_audio: str | None = Field(default=None, max_length=40)
+    pictures: str | None = Field(default=None, max_length=40)
     broll: str | None = Field(default=None, max_length=40)
     motion: str | None = Field(default=None, max_length=40)
     quality: str | None = Field(default=None, max_length=40)
@@ -639,9 +640,11 @@ def to_override(d: dict[str, str]) -> pp.PipelineOverride:
         raise ClientError(422, "SELECTION_INVALID", "a setting has a value that does not exist") from None
 
 
-SETTING = {"artwork": None, "narration": "narration", "presenter": "presenter_engine", "b_roll": "broll", "motion": "motion"}
+SETTING = {"artwork": "pictures", "narration": "narration", "presenter": "presenter_engine", "b_roll": "broll", "motion": "motion"}
+SECOND = "The second engine, for when the usual one is away. It needs the Pro plan of ElevenLabs or a higher one, a confirmed price and a route."
 ENGINE_NOTE = {
-    "openai_image": "Makes the pictures. There is no other picture provider.",
+    "openai_image": "Makes the pictures.",
+    "elevenlabs_image": SECOND, "elevenlabs_clip": SECOND,
     "elevenlabs": "Commercial use needs a paid ElevenLabs plan (read from the account) and a recorded right to the voice.",
     "heygen": "HeyGen's own speech. It uses a voice that the avatar's recorded right names.",
     "avatar_6": "The premium presenter. Not every avatar supports it.", "avatar_3": "The cheaper presenter. Fewer avatars support it.",

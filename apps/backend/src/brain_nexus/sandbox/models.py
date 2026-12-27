@@ -164,8 +164,25 @@ class ContentRequestOut(ResponseModel):
     synthetic: Literal[True] = True
 
 
+class ContentRequestLine(ResponseModel):
+    """One order in the list of the studio. Its draft, steps and checks are read with the order itself."""
+    request_id: str
+    status: str
+    brand_id: str
+    property_id: str | None
+    platform: str
+    channel_id: str
+    subject: str
+    format: str
+    engine: Literal["sandbox_workflow", "central_brain"]
+    approval_id: str | None
+    created_at: UtcTimestamp
+    synthetic: Literal[True] = True
+
+
 class ContentRequestList(Page):
-    items: list[ContentRequestOut]
+    items: list[ContentRequestLine]
+    total: int  # of the orders this account may see
     synthetic: Literal[True] = True
 
 
@@ -517,9 +534,10 @@ class ChannelConfigUpdate(RequestModel):
     timezone: str = Field(min_length=1, max_length=64)
     posts_per_week: int = Field(ge=0, le=21)
     slots: list[str] = Field(min_length=1, max_length=6)
-    min_gap_minutes: int = Field(default=60, ge=0, le=1440)
-    quiet_from: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="on the clock of the channel; nothing is posted from here")
-    quiet_to: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="until here; may be on the next day")
+    min_gap_minutes: int = Field(default=60, ge=0, le=1440, description="left out: the stored gap stays; 60 for a channel without one")
+    quiet_from: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$",
+                                   description="on the clock of the channel; nothing is posted from here. Left out: stays as it is; null: no quiet hours")
+    quiet_to: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="until here; may be on the next day. Left out: stays as it is; null: no quiet hours")
 
 
 class ChannelConfigItem(ResponseModel):
@@ -2386,6 +2404,7 @@ class UsageRunResult(ResponseModel):
     unknown_lines: int | None = None
     total_inr: str | None = None
     known_total_inr: str | None = None
+    client_credits_used_microcredits: int | None = Field(default=None, description="credits of the client this brand used in the window; null: none recorded")
     cost_dna_reconciled: bool | None = None
     allocation_decision: str | None = None
     allocation_balanced: bool | None = None

@@ -8,3 +8,8 @@
 .week-grid td { padding: 0.6rem 4px; vertical-align: top; }
 .week-grid td .btn { display: block; width: 100%; padding: 6px 8px; margin-bottom: 4px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .week-grid td .badge { white-space: normal; margin-top: 2px; }
+
+/* The parts below the calendar: one line each on a phone (PhoneFold). */
+.phone-fold > summary[hidden] { display: none; }
+.phone-fold > summary { padding: 0.8rem 0.9rem; border: 1px solid var(--border); border-radius: var(--round-sm); cursor: pointer; font-weight: 600; }
+.phone-fold[open] > summary:not([hidden]) { margin-bottom: 0.6rem; }

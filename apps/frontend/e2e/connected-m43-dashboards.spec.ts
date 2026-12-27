@@ -68,7 +68,8 @@ test.describe("a Super Admin reads a client's pages", () => {
     expect(clientReadHref("/media", scope)).toBe("/media?tenant=a&brand=b");
     expect(withClient("creative/assets?limit=5", scope)).toBe("creative/assets?limit=5&tenant_id=a&brand_id=b");
     expect(withClient("creative/assets?brand_id=other", scope)).toBe("creative/assets?brand_id=b&tenant_id=a");
-    for (const p of ["context", "platform/clients", "mediation/x"]) expect(withClient(p, scope)).toBe(p);
+    for (const p of ["conversions?start=2026-12-01", "next-steps", "channel-growth", "result-origins"]) expect(withClient(p, scope)).toContain("tenant_id=a&brand_id=b");
+    for (const p of ["context", "platform/clients", "mediation/x", "next-steps-of-others", "webhooks/conversions"]) expect(withClient(p, scope)).toBe(p);
     expect(withClient("creative/assets", null)).toBe("creative/assets");
   });
 });
@@ -79,11 +80,11 @@ const SHA2 = "b".repeat(64);
 const asset = (over: Record<string, unknown> = {}) => ({
   asset_id: `fx-asset-${String(over.sha256 ?? SHA).slice(0, 4)}`, asset_role: "final_video", brand_id: "fx-brand-a", byte_size: 2_621_440, created_at: T, duration_ms: 6000, expired_by_date: false,
   expires_at: "2027-01-20T10:00:00.000Z", final_deliverable: true, height: 1920, in_use: false, in_use_reason: null, kind: "document", label: "Fixture final file", license_status: "OWNED", mime_type: "text/plain",
-  on_hold: false, registered_by: "fx-editor", retention_days: 30, rights_status: "CLEARED", sha256: SHA, source: "GENERATED", state: "ACTIVE", synthetic: true, tier: "WORKING", upload: null, width: 1080, content: null, ...over,
+  on_hold: false, registered_by: "fx-editor", retention_days: 30, rights_status: "CLEARED", sha256: SHA, source: "GENERATED", state: "ACTIVE", synthetic: true, tier: "WORKING", upload: null, width: 1080, content: null, made_for: null, ...over,
 });
 const detail = (over: Record<string, unknown> = {}) => ({
   ...asset(), history: [{ event_id: "fx-ev-1", event: "REGISTERED", from_state: null, to_state: "ACTIVE", actor_id: "fx-editor", reason: null, created_at: T }], holds: [], made_from: [], made_from_unregistered: [], made_into: [],
-  provenance: {}, rights: { expires_at: null, reasons: [], status: "CLEARED", uses: ["organic_social"] }, storage_object: null, used_by: [],
+  provenance: {}, rights: { expires_at: null, reasons: [], status: "CLEARED", uses: ["organic_social"] }, storage_object: null, used_by: [], properties: [{ property_id: "fx-p1", name: "Fixture page" }, { property_id: "fx-p2", name: "Fixture channel" }],
   versions: [{ asset_role: "final_video", created_at: T, current: true, production_run_id: "fx-run", sha256: SHA, version: 2 }, { asset_role: "final_video", created_at: T, current: false, production_run_id: "fx-run", sha256: SHA2, version: 1 }], ...over,
 });
 const upload = (over: Record<string, unknown> = {}) => ({
@@ -91,7 +92,7 @@ const upload = (over: Record<string, unknown> = {}) => ({
 });
 const size = (files: number, bytes: number | null) => ({ files, bytes });
 const libraryGets = () => {
-  const row = { brand_id: "fx-brand-a", brand_name: "Fixture Brand A", by_kind: [{ kind: "video", files: 2, bytes: null }], by_state: [], managed: size(1, 1024), managed_usage: null, on_hold: 1, total: size(3, null), uploads_failed: 1, uploads_open: 0, working: size(2, null) };
+  const row = { brand_id: "fx-brand-a", brand_name: "Fixture Brand A", by_kind: [{ kind: "video", files: 2, bytes: null }], by_state: [], managed: size(1, 1024), managed_usage: null, on_hold: 1, unnamed: 2, total: size(3, null), uploads_failed: 1, uploads_open: 0, working: size(2, null) };
   return {
     "media/library": { items: [asset(), asset({ sha256: SHA2, label: "carousel u04_1x1 1080x1080", asset_role: "slide", content: { content_id: "pr-fx", title: "Fixture topic", production_run_id: "fx-run" }, on_hold: true, in_use: true, in_use_reason: "approved content", tier: "MANAGED" })], total: 2, limit: 24, offset: 0 },
     "media/library/usage": { brands: [row], managed: size(1, 1024), tenant_id: "fx-client-a", total: size(3, null), working: size(2, null) },
@@ -145,6 +146,34 @@ test.describe("media library", () => {
     await noOutage(page);
     // a member's requests never name a client: the backend pins it
     expect(log.calls.filter((c) => c.path.startsWith("media/library") && q(c).has("tenant_id"))).toEqual([]);
+  });
+
+  test("a file says for which page or channel and for whom it was made; a person names an unnamed one", async ({ page }) => {
+    let made: Record<string, unknown> | null = null;
+    const handler: Handler = (c) => {
+      if (c.path === `media/library/assets/${SHA}` && c.method === "GET") return { body: detail({ made_for: made }) };
+      if (c.path !== `media/library/assets/${SHA}/made-for`) return undefined;
+      made = { property_id: "fx-p2", property_name: "Fixture channel", audience: "People with their first job", basis: "person", named_by: "fx-editor", named_at: T };
+      return { body: detail({ made_for: made }) };
+    };
+    const log = await installM37(page, { ...m37Gets(), ...libraryGets() }, handler);
+    await page.goto("/media/library");
+    await expect(page.locator(`[data-sha="${SHA}"]`)).toContainText("Page or channel not named");
+    await page.getByTestId("library-filter-unnamed").check();
+    await expect.poll(() => q(log.calls.filter((c) => c.path === "media/library").at(-1)!).get("unnamed")).toBe("true");
+    await page.getByTestId("library-open").first().click();
+    await expect(page.getByTestId("library-detail-place")).toContainText("Page or channel not named");
+    await expect(page.getByTestId("library-place-save")).toBeDisabled();
+    await page.getByLabel("For which page or channel is it?").selectOption("Fixture channel");
+    await page.getByTestId("library-place-save").click();
+    await expect(page.getByTestId("library-detail-place")).toContainText("Fixture channel (named by fx-editor)");
+    await expect(page.getByTestId("library-detail-audience")).toContainText("People with their first job");
+    expect(posts(log.calls, `media/library/assets/${SHA}/made-for`)[0].body).toEqual({ brand_id: "fx-brand-a", property_id: "fx-p2" });
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+      if (process.env.BN_E2E_SHOTS) await page.screenshot({ path: `${process.env.BN_E2E_SHOTS}/library-file-${width}.png`, fullPage: true });
+    }
   });
 
   test("versions, legal hold and delete use the backend; a refusal is shown with its reason", async ({ page }) => {
@@ -252,6 +281,30 @@ test.describe("content requests", () => {
     await expect(row.getByTestId("request-accept")).toHaveCount(0);
     expect(posts(log.calls, "content/requests/fx-req-1/accept").map((c) => c.body)).toEqual([{ automation_id: "fx-auto-1" }]);
     expect(log.calls.filter((c) => c.path === "automations").map((c) => [q(c).get("brand_id"), q(c).get("status")])).toContainEqual(["fx-brand-a", "active"]);
+  });
+
+  test("the answer to an acceptance is lost on its way: the page finds the started piece by itself", async ({ page }) => {
+    let asked = 0;
+    let rows = [request({ language: "en", format: "static" })];
+    await installM37(page, m41Gets("editor"), (c) => {
+      if (c.path === "content/requests") return { body: listOf(rows) };
+      if (c.path === "content/requests/fx-req-1/accept") {
+        asked += 1;
+        return { status: 503, body: { error_code: "BACKEND_UNAVAILABLE", message: "The service behind this page does not answer.", correlation_id: "fx-corr", retryable: true, details: null } };
+      }
+      return undefined;
+    });
+    await page.goto("/content/requests");
+    await page.getByTestId("request-accept").click();
+    await page.getByTestId("confirm-submit").click();
+    await expect(page.getByTestId("request-unanswered")).toContainText("it goes on");
+    await expect(page.getByTestId("request-action-done")).toHaveCount(0); // nothing is called accepted that is not stored
+    // still being made inside the request: the row names the piece already
+    rows = [request({ language: "en", format: "static", starting: true, can_accept: false, content_id: CID, content_status: "generating", content_status_label: "Generating" })];
+    await expect(page.getByRole("link", { name: "Open the content" })).toHaveAttribute("href", `/content/${CID}`, { timeout: 15_000 });
+    await expect(page.getByTestId("request-starting")).toContainText("goes on without this page");
+    await expect(page.getByTestId("request-accept")).toHaveCount(0);
+    expect(asked).toBe(1);
   });
 
   test("a request made for real: the highest cost is shown, and only exactly that amount is confirmed", async ({ page }) => {

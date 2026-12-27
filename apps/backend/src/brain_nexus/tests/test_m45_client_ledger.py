@@ -38,7 +38,7 @@ def api(db, settings, world):  # noqa: F811
     person = lambda actor, roles, t: {"actor_id": actor, "roles": roles, "tenant_id": t, "brand_id": f"{t}-one", "human": True}  # noqa: E731
     with inprocess.build_client(settings, db, {TOK["f"]: person("m45l-founder", ["founder", "brand_editor", "sandbox_approver"], A),
                                                TOK["g"]: person("m45l-second", ["sandbox_approver"], A),
-                                               TOK["k"]: person("m45l-other", ["founder"], B)}) as c:
+                                               TOK["k"]: person("m45l-other", ["founder", "brand_editor"], B)}) as c:
         yield c
 
 

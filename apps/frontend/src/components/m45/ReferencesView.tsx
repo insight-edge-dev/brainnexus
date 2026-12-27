@@ -10,9 +10,11 @@ import { assetPreviewUrl } from "../../lib/creative-client";
 import { formatUtc } from "../../lib/format";
 import { MAX_UPLOAD_BYTES, mediaToolsApi } from "../../lib/media-tools";
 import type { ApiMode } from "../../lib/mode";
+import type { Deciding } from "../../contracts/generated";
 import { FORMATS, KINDS, PARTS, RIGHTS, missing, originWord, referencesApi, words, type ReferenceIn, type ReferenceOut, type ReferencesOut } from "../../lib/references-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
+import { whoCan } from "../../lib/who-decides";
 import { LabHeader, OfflineLab, useBrands } from "../creative-lab/shared";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { SectionGate } from "../m41/common";
@@ -68,7 +70,7 @@ function Library({ brand, d, changed }: { brand: string; d: ReferencesOut; chang
     <>
       <LogoSection brand={brand} d={d} changed={changed} />
       <InUse d={d} />
-      {d.may_add ? <Add brand={brand} mayUpload={d.may_upload} added={changed} /> : <Notice>Adding a reference needs the editor or publisher role of this client&apos;s team.</Notice>}
+      {d.may_add ? <Add brand={brand} mayUpload={d.may_upload} storing={d.storing} added={changed} /> : <Notice>Adding a reference needs the editor or publisher role of this client&apos;s team.</Notice>}
       <section className="card card-pad stack" aria-labelledby="ref-list-h" data-testid="references-list">
         <h2 id="ref-list-h">Library</h2>
         <FilterRow count={`${rows.length} of ${d.items.length}`} onReset={kind || verdict ? () => (setKind(""), setVerdict("")) : undefined}>
@@ -135,7 +137,7 @@ function Swatch({ colours }: { colours: string[] }) {
   );
 }
 
-function Add({ brand, mayUpload, added }: { brand: string; mayUpload: boolean; added: () => void }) {
+function Add({ brand, mayUpload, storing, added }: { brand: string; mayUpload: boolean; storing: Deciding; added: () => void }) {
   const id = useId();
   const empty = { kind: "carousel" as ReferenceIn["kind"], title: "", rights: "own" as ReferenceIn["rights"], note: "", expires: "", primary: "", accent: "" };
   const [f, setF] = useState(empty);
@@ -235,7 +237,7 @@ function Add({ brand, mayUpload, added }: { brand: string; mayUpload: boolean; a
         </button>
         {why ? <span className="small muted">{why}</span> : null}
       </div>
-      {mayUpload ? null : <p className="small muted" data-testid="reference-no-upload">Storing a file needs the editor or publisher role of this client&apos;s team; an administrator gives it under People &amp; Access. Colours can be added without a file.</p>}
+      {mayUpload ? null : <p className="small muted" data-testid="reference-no-upload">Your account cannot store a file. {whoCan(storing, "the team")} Colours can be added without a file.</p>}
       {error ? <Notice tone="bad">Not stored: {error}</Notice> : null}
       {done ? <Notice tone="ok">{done}</Notice> : null}
     </form>

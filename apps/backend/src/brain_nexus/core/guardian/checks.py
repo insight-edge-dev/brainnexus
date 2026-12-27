@@ -26,6 +26,7 @@ from brain_nexus.core.guardian.destinations import Destinations
 from brain_nexus.core.guardian.endings import Endings
 from brain_nexus.core.guardian.inventory import Inventory
 from brain_nexus.core.guardian.open_orders import OpenOrders
+from brain_nexus.core.guardian.plans import Plans
 from brain_nexus.core.guardian.provider_errors import ProviderErrors
 from brain_nexus.core.guardian.receivers import Receivers
 from brain_nexus.core.guardian.runway import Runway
@@ -36,7 +37,7 @@ SOURCE = "check"
 LOG = logging.getLogger("brain_nexus.guardian")
 NAMES = {"renewals": "Renewals", "links": "Links", "connections": "Connections", "access_keys": "Dates of access keys", "refused_requests": "Refused requests", "missed_runs": "Automations that did not run",
          "waiting_runs": "Runs that wait too long", "knowledge_feed": "Imports of knowledge", "planted_orders": "Hidden orders in sources", "runway": "Balances of the providers", "provider_errors": "Errors of the providers", "open_orders": "Orders without a known outcome",
-         "served_models": "Models the providers used",
+         "served_models": "Models the providers used", "provider_plans": "Plans of the providers",
          "backups": "Backups", "capacity": "Server and workers", "orchestration": "Hand-overs and double posts", "reminders": "Reminders", "receivers": "Sending of alerts"}
 
 
@@ -77,6 +78,7 @@ class Checks:
         self.endings = Endings(db, settings)
         self.refusals = Refusals(db, settings)
         self.models = ServedModels(db, settings)
+        self.plans = Plans(db, settings)
         self.start_run = parts.get("start_run")
 
     def _one(self, name: str, tenant: str, fn: Callable[[], Any], failed: list[str]) -> Any:
@@ -126,6 +128,7 @@ class Checks:
         self._one("open_orders", op, self.orders.check, failed)  # first: what it gives up belongs to the errors as well
         self._one("provider_errors", op, lambda: self.errors.check(at), failed)
         self._one("served_models", op, self.models.check, failed)
+        self._one("provider_plans", op, self.plans.check, failed)
         self._one("backups", op, lambda: backups.check(self.db, at), failed)
         self._one("refused_requests", op, lambda: self.refusals.check(at), failed)
         self._one("capacity", op, lambda: self.capacity.check(at), failed)

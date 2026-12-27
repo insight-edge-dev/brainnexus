@@ -225,9 +225,9 @@ function Providers({ mode }: { mode: ApiMode }) {
               <dt>Real execution</dt>
               <dd>{p.real_execution_enabled ? "enabled" : "disabled"}</dd>
               <dt>Registry decision</dt>
-              <dd>{reported(p.heygen_registry_decision)}</dd>
+              <dd>{reported(p.service_decision)}</dd>
               <dt>Rate configured</dt>
-              <dd>{p.heygen_rate_configured ? "yes" : "no"}</dd>
+              <dd>{p.rate_configured ? "yes" : "no"}</dd>
               <dt>Consent registry</dt>
               <dd>
                 {humanize(p.consent_registry)} · {p.consents.length} consent(s)

@@ -27,9 +27,11 @@ from sqlalchemy import text
 
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import AnswerTimestamp, utc_now_ms
+from brain_nexus.core.work_people import deciding
 from brain_nexus.media.creative import logo as LG
 from brain_nexus.media.creative import references as R
 from brain_nexus.media.rights import Provenance
+from brain_nexus.sandbox.models import Deciding
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor", "tenant_admin"})
 DECIDE_ROLES = frozenset({"tenant_admin", "sandbox_approver"})
@@ -130,6 +132,7 @@ class ReferencesOut(BaseModel):
     analyzer: str
     may_add: bool
     may_upload: bool = Field(description="false: this person may add a reference, but storing a file needs the editor or publisher role")
+    storing: Deciding = Field(description="who may store the file of a reference")
     may_decide: bool
     note: str = ("A reference guides new pieces only after a person approved it. Its characteristics are used, never its picture or its text. "
                  "This is stored knowledge: no model is trained.")
@@ -138,8 +141,9 @@ class ReferencesOut(BaseModel):
 
 def build_creative_references_router(svc: Any) -> APIRouter:
     from brain_nexus.core.clients import BRAND_REQUIRED
-    from brain_nexus.media import artifacts, media_jobs
+    from brain_nexus.media import artifacts, asset_scope, media_jobs
     from brain_nexus.media.inspect import inspect_bytes
+    from brain_nexus.media.lifecycle import MediaAssetRegistry
     from brain_nexus.media.store import AssetCorrupted, AssetNotFound, MediaStoreError
     from brain_nexus.sandbox.media_router import WRITE_ROLES as MEDIA_WRITE_ROLES
     from brain_nexus.sandbox.multiclient_router import STANDARD_ERRORS
@@ -210,7 +214,8 @@ def build_creative_references_router(svc: Any) -> APIRouter:
         rows, used, today = refs.rows(t, b, archived=archived), refs.used_by(t, b), utc_now_ms().date()
         return {"items": [out(x, used) for x in rows], "guides": [{"format_kind": k, "guide": R.guide(rows, k, today)} for k in ("static", "carousel", "thumbnail", "video")],
                 "vocabulary": {k: list(v) for k, v in R.VOCAB.items()}, "analyzer": R.ANALYZER,
-                "may_add": bool(p.roles & WRITE_ROLES), "may_upload": bool(p.roles & MEDIA_WRITE_ROLES), "may_decide": p.human and bool(p.roles & DECIDE_ROLES)}
+                "may_add": bool(p.roles & WRITE_ROLES), "may_upload": (may := bool(p.roles & MEDIA_WRITE_ROLES)),
+                "storing": deciding(svc.db, p, t, b, may=may, roles=MEDIA_WRITE_ROLES), "may_decide": p.human and bool(p.roles & DECIDE_ROLES)}
 
     @r.post("", status_code=201, response_model=ReferenceOut)
     def add(body: ReferenceIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -264,6 +269,9 @@ def build_creative_references_router(svc: Any) -> APIRouter:
                 raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", "no place to store files is set up")
             rec = st.put(t, b, png, Provenance(source="manual_upload", recorded_by=p.actor_id), label="brand logo")
             media_jobs.register_outputs(svc.db, st, t, b, [rec.sha256], actor_id=p.actor_id, actor_human=True, roles={rec.sha256: "logo"})
+            own = MediaAssetRegistry(svc.db).get(t, b, rec.sha256)
+            with svc.db.scoped(t, b) as conn:  # the logo is the brand's, on every page and channel
+                asset_scope.name(conn, t, b, own["asset_id"], None, by=p.actor_id)  # type: ignore[index]
         except (MediaStoreError, ValueError) as e:
             raise SandboxError(503, "MEDIA_STORE_NOT_CONFIGURED", "the logo could not be stored") from e
         row = call(refs.add, t, b, kind="logo", variant=variant, title={"any": "Logo", "on_dark": "Logo for dark pages", "on_light": "Logo for light pages"}[variant],

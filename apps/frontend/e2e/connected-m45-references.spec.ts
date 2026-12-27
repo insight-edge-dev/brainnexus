@@ -20,7 +20,7 @@ const reference = (over: Record<string, unknown> = {}) => ({
   archived: false, guides: false, guides_not_because: "nobody has decided about it yet", used_in_briefs: 0, created_by: "fx-editor", created_at: "2026-12-26T09:00:00.000Z", history: [], ...over,
 });
 const library = (items: unknown[], over: Record<string, unknown> = {}) => ({
-  items, vocabulary: VOCABULARY, analyzer: "fixture", may_add: true, may_upload: true, may_decide: true, note: "This is stored knowledge: no model is trained.",
+  items, vocabulary: VOCABULARY, analyzer: "fixture", may_add: true, may_upload: true, storing: { may_decide: true, roles: ["publisher", "brand_editor"], people: 1 }, may_decide: true, note: "This is stored knowledge: no model is trained.",
   guides: ["static", "carousel", "thumbnail", "video"].map((format_kind) => ({ format_kind, guide: null })), ...over,
 });
 
@@ -137,6 +137,17 @@ test("a logo that cannot be used is refused with the reason of the backend", asy
   await expect(box).toContainText("Not stored: ");
   await expect(box).toContainText("export it with the letters as shapes");
   await expect(page.getByTestId("logo-item")).toHaveCount(0);
+});
+
+test("an administrator who may not store files reads who can, and may still add colours", async ({ page }) => {
+  await open(page, library([], { may_upload: false, storing: { may_decide: false, roles: ["publisher", "brand_editor"], people: 2 } }));
+  const form = page.getByTestId("reference-add");
+  await expect(form.getByLabel("File (PNG, JPEG, WebP or MP4)")).toBeDisabled();
+  await expect(page.getByTestId("reference-no-upload")).toHaveText("Your account cannot store a file. A person with the role Publisher or Editor can. 2 people in the team have it. Colours can be added without a file.");
+  await form.getByLabel("What it is").selectOption("palette");
+  await form.getByLabel("Name").fill("House colours");
+  await form.getByLabel("Main colour (else measured)").fill("#17385B");
+  await expect(page.getByTestId("reference-add-send")).toBeEnabled();
 });
 
 test("who may neither add nor decide only reads", async ({ page }) => {

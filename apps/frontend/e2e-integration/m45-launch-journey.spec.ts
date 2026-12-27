@@ -65,6 +65,7 @@ for (const width of [1440, 390])
     await first.getByTestId("dest-label").fill("Shop");
     await first.getByTestId("dest-add").click();
     await expect(first.getByTestId("dest-row")).toHaveAttribute("data-state", "proposed");
+    await expect(first.getByTestId("dest-row")).toContainText("proposed by Ada Sample");
     await expect(first.getByTestId("dest-approve")).toHaveCount(0); // nobody approves their own address
     await seen(first, "addresses");
 
@@ -74,6 +75,8 @@ for (const width of [1440, 390])
     await first.getByTestId("goal-metric").fill("approved posts");
     await first.getByTestId("goal-target").fill("12");
     await first.getByTestId("goal-unit").fill("posts");
+    await first.getByTestId("goal-owner").selectOption({ label: "Ada Sample" });
+    await first.getByTestId("goal-due").fill("2099-03-31");
     await first.getByTestId("rights-basis").selectOption("owned");
     await seen(first, "goals");
     await next();
@@ -99,6 +102,9 @@ for (const width of [1440, 390])
     await at("start");
     await expect(first.getByTestId("panel-start")).toContainText("Cannot decide for this brand at the moment: Cleo Sample. Give access to the brand under People and access");
     await expect(first.getByTestId("move-request")).toBeDisabled();
+    const button = await first.getByTestId("dry-open").getByRole("button", { name: "Open step: Approvers" }).boundingBox();
+    expect(button?.height, "the button stays on one line").toBeLessThan(50);
+    expect(await first.getByTestId("dry-functions").evaluate((x) => x.scrollWidth - x.clientWidth), "nothing of the rehearsal is cut").toBeLessThanOrEqual(0);
     await seen(first, "approver-without-access");
     await first.getByTestId("person").filter({ hasText: "Cleo Sample" }).getByTestId("person-access").click();
     await first.getByTestId("access-form").getByLabel("Harbour Bakery", { exact: true }).check();
@@ -115,6 +121,7 @@ for (const width of [1440, 390])
     await first.getByTestId("move-dialog-reason").fill("everything is answered");
     await first.getByTestId("move-dialog-submit").click();
     await expect(first.getByTestId("waiting")).toContainText("Another administrator has to activate it");
+    await expect(first.getByTestId("waiting")).toContainText("Asked by Ada Sample");
     await expect(first.getByTestId("move-activate")).toHaveCount(0);
     await seen(first, "asked");
 
