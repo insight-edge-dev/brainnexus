@@ -74,7 +74,7 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         if value:
             raise RegistryError(422, "VALIDATION_FAILED", "a revocation carries no value")
         return {}
-    allowed = {"consent": {"basis", "purpose", "pages"}, "destination": {"regulated", "purpose", "languages", "platforms", "replacement"}, "link_rule": {"links_allowed"},
+    allowed = {"consent": {"basis", "purpose", "pages"}, "destination": {"regulated", "purpose", "languages", "platforms", "replacement", "notice", "forms"}, "link_rule": {"links_allowed"},
                "callback_source": {"provider", "provider_account", "destination", "key_ref"},
                "journey": {"name", "job_id", "destination", "source", "consent", "expires_on"},
                "metric": {"label", "unit", "counts", "window", "source_url", "numerator", "denominator", "refresh", "split_by", "permission"},
