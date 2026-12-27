@@ -15,7 +15,7 @@ import { humanize, relativeTime } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
-import { LEVELS_WORD, LEVEL_WORD, STATE_TONE, STATE_WORD, decisionHref, localText, placeAt, placeFrom, placeQuery, workApi, type Place, type WorkState } from "../../lib/work-client";
+import { LEVELS_WORD, LEVEL_WORD, STATE_TONE, STATE_WORD, decisionHref, localText, placeAt, placeFrom, placeOf, placeQuery, workApi, type Place, type WorkState } from "../../lib/work-client";
 import { SectionGate } from "../m41/common";
 import { useShellStatus } from "../shell/ShellStatus";
 import { incidentHref } from "./IncidentsView";
@@ -45,7 +45,8 @@ export function WorkMap({ mode }: { mode: ApiMode }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/platform";
   const text = query?.toString() ?? "";
-  const place = useMemo(() => placeFrom(new URLSearchParams(text)), [text]);
+  const admin = useShellStatus().portal.data?.platform_role === "platform_admin";
+  const place = useMemo(() => placeOf(placeFrom(new URLSearchParams(text)), admin), [text, admin]);
   const load = useCallback(() => workApi.map(place), [place]);
   const map = useSandbox<WorkMapOut>(mode, load);
   usePoll(map.poll, 20_000, mode === "connected-sandbox");
@@ -102,6 +103,7 @@ function Level({ d, old, lost, place, go }: { d: WorkMapOut; old: boolean; lost:
       {d.platforms.length ? <Orbit nodes={d.platforms} centre={here.label} state={d.state} old={lost} current={place.platform} onOpen={(n) => go(placeAt(d.path.filter((s) => s.level !== "platform"), n))} /> : null}
       {d.piece ? <Piece d={d} admin={admin} /> : <Children d={d} old={lost} go={go} />}
       {d.plan?.length ? <Plan rows={d.plan} /> : null}
+      {d.basis?.length ? <Basis rows={d.basis} old={lost} /> : null}
       {d.money ? <Money m={d.money} /> : null}
     </div>
   );
@@ -282,6 +284,30 @@ function Plan({ rows }: { rows: NonNullable<WorkMapOut["plan"]> }) {
         </table>
       </div>
       <p className="small muted" style={{ margin: 0 }}>Accepted: approved by a person, with or without a date, or published. With a date is not published.</p>
+    </div>
+  );
+}
+
+const BASIS = { good: ["badge-ok", "Good"], attention: ["badge-warn", "Needs a person"], unknown: ["badge-neutral", "Not known"] } as const;
+
+/** What the work stands on. It has its own state: a missing figure stops nothing, and nothing unknown looks good. */
+function Basis({ rows, old }: { rows: NonNullable<WorkMapOut["basis"]>; old: boolean }) {
+  return (
+    <div className="stack" style={{ gap: "0.4rem" }} data-testid="map-basis">
+      <h3 style={{ margin: 0 }}>What this work stands on</h3>
+      <ul className="list">
+        {rows.map((r) => (
+          <li key={r.key} className="list-row" data-testid="map-basis-row" data-key={r.key} data-state={old ? "old" : r.state} style={{ flexWrap: "wrap" }}>
+            <span className={`badge ${old ? "badge-neutral" : BASIS[r.state][0]}`}>{old ? "Not current" : BASIS[r.state][1]}</span>
+            <span className="grow" style={{ minWidth: 200 }}>
+              <span className="list-title">{r.label}</span>
+              <span className="list-sub" style={{ whiteSpace: "normal", display: "block" }}>{r.text}</span>
+            </span>
+            <span className="small muted nowrap">{r.at ? localText(r.at) : "no date"}</span>
+            {r.link ? <Link className="btn btn-sm" href={r.link} aria-label={`Open: ${r.label}`}>Open</Link> : null}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

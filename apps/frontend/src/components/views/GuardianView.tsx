@@ -13,7 +13,7 @@ import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { BrandList } from "../../contracts/generated";
-import { GUARDIAN_PREFIX, OBSERVATION_FIELDS, guardianApi, parseObservations, type GuardianRunList, type GuardianRunResult, type GuardianWorkflow } from "../../lib/guardian-client";
+import { OBSERVATION_FIELDS, guardianApi, parseObservations, type GuardianRunList, type GuardianRunResult, type GuardianWorkflow } from "../../lib/guardian-client";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize } from "../../lib/format";
@@ -168,7 +168,7 @@ function CheckForm({ wf, brandId, offline, actorId, onDone }: { wf: GuardianWork
     <section className="card" data-testid="guardian-form" data-workflow={wf}>
       <div className="card-head">
         <div>
-          <h2>Run a {wf} check</h2>
+          <h2>Check now</h2>
           <p>
             Looks at what the system has recorded for this brand: {wf === "W27" ? "errors of the AI services, open incidents, the watchdog and the backups" : "what ends when, the approved links, the connected accounts, waiting work and automations that did not start"}. The result waits for a second person, or is stopped. {COPY[wf].nothing}.
           </p>
@@ -192,7 +192,7 @@ function CheckForm({ wf, brandId, offline, actorId, onDone }: { wf: GuardianWork
         {!offline && <FormErrors errors={errors} testId="guardian-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="guardian-submit">
-            <Icon name="activity" size={14} /> {busy ? "Running check…" : `Run ${wf} check`}
+            <Icon name="activity" size={14} /> {busy ? "Running check…" : "Check now"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
@@ -211,19 +211,19 @@ export function GuardianView({ mode, workflow }: { mode: ApiMode; workflow: Guar
   const load = useCallback(() => (brand ? guardianApi.runs(workflow, brand) : Promise.resolve(EMPTY)), [brand, workflow]);
   const runs = useConsoleResource<GuardianRunList>(mode, load, workflow === "W27" ? MOCK_CONTINUITY_RUNS : MOCK_LIFECYCLE_RUNS);
   return (
-    <ResourceGate resources={[brands, runs]} header={<Header wf={workflow} />} loadingLabel={`Loading ${GUARDIAN_PREFIX[workflow]} runs…`} rows={3}>
+    <ResourceGate resources={[brands, runs]} header={<Header wf={workflow} />} loadingLabel="Loading the checks…" rows={3}>
       {() => {
         const items = runs.state.data?.items ?? [];
         return (
           <>
             <Header wf={workflow} onRefresh={offline ? undefined : runs.refresh} />
             <div className="stack" data-testid="guardian-console" data-workflow={workflow}>
-              {offline && <OfflineSampleNotice what={`${workflow} Guardian runs`} />}
+              {offline && <OfflineSampleNotice what="checks" />}
               <BrandSelect id={`${workflow}-brand`} brands={brands.state.data?.items ?? []} value={brand} onChange={setChosen} />
               <OwnRecordsOnly><CheckForm wf={workflow} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
               {items.length === 0 ? (
-                <EmptyState icon="shield" title={`No ${workflow} runs yet`} testId="guardian-empty">
-                  Run a check above. What was never recorded counts as not known, never as good.
+                <EmptyState icon="shield" title="Nothing was checked yet" testId="guardian-empty">
+                  What was never recorded counts as not known, never as good.
                 </EmptyState>
               ) : (
                 items.map((r) => <GuardianRun key={r.execution_id} wf={workflow} r={r} />)

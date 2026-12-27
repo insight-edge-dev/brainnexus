@@ -16,7 +16,7 @@ const PART: Record<WorkEvent["part"], string> = { alert: "Alert", incident: "Inc
 const EVENT: Record<string, string> = {
   "alert.opened": "New alert", "alert.notified": "Notice sent", "alert.raised": "Alert is more serious now", "alert.lowered": "Alert is less serious now", "alert.seen": "A person has seen the alert", "alert.resolved": "The trouble is gone",
   "incident.opened": "Incident opened", "incident.work_stopped": "Work stopped because of the incident", "incident.note": "Note", "incident.repaired": "Repair reported; it is not checked yet", "incident.repair_refused": "The repair did not hold", "incident.work_released": "Work may go on", "incident.closed": "Repair checked, incident closed",
-  "stop.stopped": "Work stopped", "stop.resumed": "Work may go on", "piece.taken": "A person took over the piece", "piece.edited": "The words were changed", "piece.reassigned": "Passed on to another person", "piece.handed_back": "Handed back",
+  "stop.stopped": "Work stopped", "stop.resumed": "Work may go on", "piece.taken": "A person took over the piece", "piece.edited": "The words were changed", "piece.reassigned": "Passed on to another person", "piece.evidence_added": "Evidence added", "piece.handed_back": "Handed back",
   "given.given": "Given to a person", "given.done": "Done", "given.returned": "Given back",
 };
 const LEVEL: Record<string, string> = { global: "All clients", tenant: "The whole client", brand: "One brand", platform: "One platform", provider: "One provider" };

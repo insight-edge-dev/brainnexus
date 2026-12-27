@@ -53,7 +53,7 @@ const catalog: PresenterCatalog = {
 test("selectionProblem: an avatar without matching consent is shown as blocked", () => {
   expect(selectionProblem(catalog, "look_abc", "voice_xyz")).toBeNull();
   expect(selectionProblem(catalog, "look_other", "voice_xyz")).toBe("Blocked: AVATAR_CONSENT_MISSING: no consent");
-  expect(selectionProblem(catalog, "look_abc", "voice_other")).toContain("VOICE_NOT_APPROVED");
+  expect(selectionProblem(catalog, "look_abc", "voice_other")).toContain("does not cover this voice");
   expect(selectionProblem(catalog, "", "")).toContain("Choose an avatar");
   expect(selectionProblem(null, "look_abc", "voice_xyz")).toContain("not loaded");
   expect(selectionProblem({ ...catalog, state: "UNAVAILABLE", avatars: [], note: "no cached catalog" }, "look_abc", "voice_xyz")).toContain("UNAVAILABLE");

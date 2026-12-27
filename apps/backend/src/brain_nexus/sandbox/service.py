@@ -26,7 +26,7 @@ from brain_nexus.core import approval_subjects
 from brain_nexus.core.access_scope import ASKED, READING, whole_client
 from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
 from brain_nexus.core.build_info import running_build
-from brain_nexus.core.clients import BRAND_REQUIRED
+from brain_nexus.core.clients import BRAND_REQUIRED, is_client_person
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
 from brain_nexus.infra.db import Database
@@ -85,6 +85,13 @@ class SandboxError(Exception):
         self.message = message
         self.retryable = retryable
         self.details = details
+
+
+def platform_only(p: Principal, why: str) -> Principal:
+    """Mission 45: what the installation itself is made of is not for the people of a client (their own data stays theirs)."""
+    if is_client_person(p):
+        raise SandboxError(403, "PLATFORM_ONLY", why)
+    return p
 
 
 class _DecisionRefusedAudited(Exception):
@@ -251,6 +258,9 @@ class SandboxService:
                 p = self.authn.authenticate(authorization)
             except AuthError as e:
                 raise SandboxError(401, e.code.value, e.message) from e
+        from brain_nexus.core.access_refusals import note_person
+
+        note_person(p)  # Mission 45 (O46): a refusal further down is counted for this person
         reading = None
         if session or p.rostered:  # Mission 38 lane E: the client team roster can only narrow an OIDC session
             from brain_nexus.core.clients import ClientError
@@ -1003,7 +1013,11 @@ class SandboxService:
 
     def brain_list(self, p: Principal) -> list[dict[str, Any]]:
         rows = self.brain.store.list(p.scope.tenant_id, p.scope.brand_id)
-        return [self.brain.view(r, include_events=False) for r in rows]
+        out = [self.brain.view(r, include_events=False) for r in rows]
+        for v in out:  # what a run keeps to be resumed is its own business: large, and no page reads it
+            if isinstance(v["result"], dict):
+                v["result"] = {k: x for k, x in v["result"].items() if k != "state"}
+        return out
 
     def brain_get(self, p: Principal, execution_id: str) -> dict[str, Any]:
         row = self.brain.store.get(p.scope.tenant_id, p.scope.brand_id, execution_id)

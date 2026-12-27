@@ -16,6 +16,7 @@ import { useSandbox } from "../../../lib/use-sandbox";
 import { ActionError } from "../../m37/common";
 import { LoadingState } from "../../ui/primitives";
 import { AskDialog, Card, CommercialPage, DataTable, Example, PERSON, REASON, SwitchedOff, type Ask, type Values } from "./kit";
+import { SecondPerson } from "./SecondPerson";
 
 const STATUS: Ask = { name: "status", label: "These figures are", kind: "select", options: [["EXAMPLE", "Only an example"], ["OWNER_SET", "Decided by the owner"]] };
 const credits = (name: string, label: string, optional = false): Ask => ({ name, label, kind: "number", optional, check: (v) => (unitsOf(v, 6) !== null && !v.trim().startsWith("-") ? null : "Write a number of credits.") });
@@ -43,7 +44,7 @@ export function PricesView({ mode }: { mode: ApiMode }) {
             <Card
               title="Price of a credit"
               testId="prices"
-              note={now ? `Version ${now.version} counts now. A credit is a unit of this application, not of a provider.` : "Nobody has entered a price yet. Without one no subscription can start."}
+              note={now ? `Version ${now.version} counts now. A new one counts after a second person approved it. A credit is a unit of this application, not of a provider.` : "Nobody has entered a price yet. Without one no subscription can start."}
               actions={
                 <button type="button" className="btn btn-primary" data-testid="price-add" onClick={() => setAsking("new")}>
                   Enter a new price
@@ -61,6 +62,7 @@ export function PricesView({ mode }: { mode: ApiMode }) {
                     <span key="v">
                       <strong>{p.version}</strong> {p.in_force ? <span className="badge badge-ok">In use</span> : null} <Example on={p.status === "EXAMPLE"} />
                       {p.rolls_back_to ? <div className="cell-sub">as version {p.rolls_back_to}</div> : null}
+                      <SecondPerson s={p.second} what={`version ${p.version} of the price`} onDone={async () => put(await commercialApi.prices())} />
                     </span>,
                     rupees(p.credit_price_micropaisa),
                     <span key="b">
@@ -176,6 +178,12 @@ function Terms({ mode, pipelines }: { mode: ApiMode; pipelines: Record<string, s
               <span key="n">
                 <strong>{x.name}</strong> {x.active ? null : <span className="badge badge-neutral">Switched off</span>} <Example on={x.terms?.status === "EXAMPLE"} />
                 <div className="cell-sub">{x.terms ? `terms version ${x.terms.version}, ${x.terms.person_name}, ${dayOf(x.terms.recorded_at)}` : "no terms yet"}</div>
+                {x.history.filter((h) => h.second.state === "waiting").map((h) => (
+                  <div key={h.version} className="cell-sub">
+                    New version {h.version} from {h.person_name}: {rupeesOfPaisa(h.terms.price_month_paisa)} and {creditsText(h.terms.credits_month_microcredits)} a month
+                    <SecondPerson s={h.second} what={`version ${h.version} of the terms of ${x.name}`} onDone={async () => setNewest(await commercialApi.plans())} />
+                  </div>
+                ))}
               </span>,
               t ? (
                 <span key="p">
@@ -320,7 +328,7 @@ function TermsDialog({ plan, pipelines, onClose, onSaved }: { plan: PlanWithTerm
             status: v.status as "EXAMPLE",
             person_name: v.person_name.trim(),
             reason: v.reason.trim(),
-            expected_version: plan.terms?.version ?? 0,
+            expected_version: plan.history[0]?.version ?? 0,
           }),
         );
       }}

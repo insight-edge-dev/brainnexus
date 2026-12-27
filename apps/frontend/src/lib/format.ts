@@ -87,6 +87,9 @@ export function humanize(s: string | null | undefined): string {
     .replace(/^\w/, (c) => c.toUpperCase());
 }
 
+/** What still has to be read or decided about a text ("Text pending compliance review"), without the word for our test system. */
+export const reviewWord = (code: string): string => humanize(code.replace(/^SANDBOX_/, ""));
+
 export function platformLabel(p: string): string {
   const map: Record<string, string> = {
     whatsapp: "WhatsApp",

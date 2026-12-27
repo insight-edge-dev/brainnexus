@@ -78,7 +78,9 @@ test("registries: validation mirrors store.validate; bodies carry only the regis
   expect(registryDraftErrors({ ...REG, note: "ab" }).join()).toContain("Note");
   expect(registryBody(REG, "b1")).toEqual({ subject_key: "list-1", action: "RECORD", value: { basis: "contract", purpose: "service updates" }, brand_id: "b1", note: null });
   expect(registryBody({ ...REG, action: "REVOKE" }, "").value).toEqual({});
-  expect(registryBody({ ...REG, registry: "destination", subject: "https://e.org", regulated: true }, "b").value).toEqual({ regulated: true });
+  // a page may say what it is for; without that only the tick is sent
+  expect(registryBody({ ...REG, registry: "destination", subject: "https://e.org", regulated: true }, "b").value).toEqual({ regulated: true, purpose: "service updates" });
+  expect(registryBody({ ...REG, registry: "destination", subject: "https://e.org", regulated: true, purpose: " " }, "b").value).toEqual({ regulated: true });
   expect(registryBody({ ...REG, registry: "link_rule", subject: "whatsapp", linksAllowed: true }, "b").value).toEqual({ links_allowed: true });
   const e: RegistryEntryView = { entry_id: "e1", registry: "consent", subject_key: "s", action: "RECORD", value: {}, author_id: "alice", author_role: "brand_editor", synthetic: false, entry_sha256: "0".repeat(64), created_at: "2026-12-20T00:00:00.000Z", status: "PENDING_REVIEW" };
   expect(reviewBlock(e, "bob")).toBeNull();
@@ -91,7 +93,7 @@ test("registries: validation mirrors store.validate; bodies carry only the regis
 test("usage evidence: rate card / FX / invoice validation mirrors the request models and router refusals", () => {
   const rate: RateDraft = { rateCardId: "rc-1", providerId: "mock-llm", meter: "input_tokens", unit: "token", version: "1", rate: "0.5", currency: "USD", effectiveFrom: "2026-12-01T00:00:00.000Z", source: "SYNTHETIC", sourceRef: "fixture", synthetic: true };
   expect(rateErrors(rate)).toEqual([]);
-  expect(rateErrors({ ...rate, synthetic: false }).join()).toContain("SYNTHETIC_REQUIRED");
+  expect(rateErrors({ ...rate, synthetic: false }).join()).toContain("marked as test data");
   expect(rateErrors({ ...rate, version: "0" }).join()).toContain("Version");
   expect(rateErrors({ ...rate, currency: "usd" }).join()).toContain("Currency");
   expect(rateErrors({ ...rate, effectiveFrom: "2026-12-01" }).join()).toContain("UTC timestamp");
@@ -152,7 +154,7 @@ test("offline /usage: rate-card, FX and invoice forms validate and stay disabled
   await fx.getByTestId("w29-fx-form-rate").fill("83.1");
   await expect(fx.getByTestId("w29-fx-form-errors")).toHaveCount(0);
   await fx.getByTestId("w29-fx-form-synthetic").uncheck();
-  await expect(fx.getByTestId("w29-fx-form-errors")).toContainText("SYNTHETIC_REQUIRED");
+  await expect(fx.getByTestId("w29-fx-form-errors")).toContainText("marked as test data");
   expect(calls).toEqual([]);
 });
 
@@ -217,7 +219,7 @@ test("production: recovery reasons mirror production_b9c.recover; stage origin r
   expect(recoveryBlock(run, "sample-actor", true)).toContain("Offline");
   expect(recoveryBlock(run, "sample-actor", false)).toContain("can be repaired");
   const failed = { ...run, status: "FAILED", activity: { ...run.activity, recovery_endpoint: "POST /sandbox/v1/production/runs/x/recovery" } };
-  expect(recoveryBlock(failed, "someone-else", false)).toContain("NOT_RUN_REQUESTER");
+  expect(recoveryBlock(failed, "someone-else", false)).toContain("can ask for recovery");
   expect(recoveryBlock(failed, "sample-actor", false)).toBeNull();
   expect(recoveryBlock({ ...failed, activity: { ...failed.activity, recovery_endpoint: null } }, "sample-actor", false)).toContain("NO_RECOVERY_SUBJECT");
   expect(provenanceOrigin({ provenance: { kind: "real", origin: "model", answer_source: "knowledge", ai_generated: true } })).toEqual({ origin: "model", answer_source: "knowledge", ai_generated: true });

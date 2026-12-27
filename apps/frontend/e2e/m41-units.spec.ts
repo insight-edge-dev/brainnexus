@@ -101,7 +101,7 @@ test("route guard (UX only): platform pages outside Super Admin, team pages outs
     for (const kind of ["client", null] as const) expect(routeBlock(kind, p), p).toBeNull();
   }
   expect(routeBlock("client", "/platform")).toContain("Super Admin portal");
-  expect(routeBlock("client", "/platform/clients/fx-client-a")).toContain("403");
+  expect(routeBlock("client", "/platform/clients/fx-client-a")).toContain("Super Admin portal");
   for (const p of ["/platforms", "/content", `/content/${CID}`, "/approvals", "/studio", "/admin", "/"]) expect(routeBlock("client", p), p).toBeNull();
   for (const p of ["/workspace/watch", "/factory", "/handoffs"]) expect(routeBlock("client", p), p).toBeNull(); // the queue, the limits and the tasks of the own organization
   expect(routeBlock("client_viewer", "/platform/plans")).toContain("Super Admin portal");

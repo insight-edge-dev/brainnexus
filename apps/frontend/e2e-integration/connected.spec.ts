@@ -455,7 +455,7 @@ test("think tank: a session with only a guaranteed-results option is held and cr
   const held = page.locator("[data-testid=think-tank-session][data-status=HELD]").first();
   await expect(held).toBeVisible({ timeout: 15_000 });
   await expect(held.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
-  await expect(held.getByTestId("execution-step").first()).toContainText("A03 / O03");
+  await expect(held.getByTestId("execution-step").first()).toContainText("Step 1");
 });
 
 // ---- W19 decision cockpit (Batch 2, Lane D) -------------------------------------------------------------
@@ -950,9 +950,9 @@ for (const path of ["/platform", "/platform/clients", "/platform/plans"]) {
     await page.waitForLoadState("networkidle");
     await expect(page.locator("main h1").first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("connection-error")).toHaveCount(0);
-    const denied = page.getByTestId("access-denied");
-    await expect(denied).toBeVisible();
-    await expect(denied).toContainText("PLATFORM_ADMIN_REQUIRED");
+    const refused = await page.request.get("/api/sandbox/platform/clients");
+    expect([refused.status(), (await refused.json()).error_code]).toEqual([403, "PLATFORM_ADMIN_REQUIRED"]);
+    await expect(page.getByTestId("portal-guard")).toHaveAttribute("data-mode", "block");
     expect(external).toEqual([]);
   });
 }

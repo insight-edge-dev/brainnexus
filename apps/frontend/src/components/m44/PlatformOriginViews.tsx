@@ -77,7 +77,7 @@ export function ReleaseView({ mode }: { mode: ApiMode }) {
         return (
           <>
             {header}
-            <section className="card card-pad stack" data-testid="release" data-state={r.state}>
+            <section className="card card-pad stack mb-2" data-testid="release" data-state={r.state}>
               <p style={{ margin: 0 }}><ToneBadge tone={r.state === "VALID" ? "ok" : r.state === "UNSIGNED" || r.state === "NO_MANIFEST" ? "warn" : "bad"}>{SAID[r.state]}</ToneBadge> {r.text}.</p>
               {rows.length ? <dl className="kv">{rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl> : null}
               <p className="small muted" style={{ margin: 0 }}>A signature shows who vouches for this build. It approves no release: that stays a decision of named people.</p>

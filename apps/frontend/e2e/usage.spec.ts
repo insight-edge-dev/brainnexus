@@ -35,7 +35,7 @@ for (const path of ["/usage", "/credits"] as const) {
       const banner = page.getByRole("region", { name: "Safety status" });
       await expect(banner).toContainText("Production HOLD");
       await expect(banner).toContainText("Paid usage OFF");
-      await expect(banner).toContainText(/Spend cap ₹0/);
+      await expect(banner).not.toContainText(/₹|\$|USD/);
       await expect(page.locator("h1")).toHaveCount(1);
       await expect(page.getByTestId("offline-sample-notice")).toBeVisible();
       await expect(page.getByTestId("synthetic-label").first()).toBeVisible();

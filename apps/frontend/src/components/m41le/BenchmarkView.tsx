@@ -53,6 +53,7 @@ import { NOT_REPORTED } from "../../lib/reported";
 import { formatUtc, shortId } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
+import { providerName } from "../../lib/studio-client";
 import { BrandSelect, errText, newKey } from "../forms/shared";
 import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
@@ -163,7 +164,7 @@ function PlanCard({ plan }: { plan: BenchmarkPlanOut }) {
                   <th scope="row">{r.item}</th>
                   <td>{STEP_WORDS[r.step] ?? r.step}</td>
                   <td>
-                    <code>{r.providerId}</code>
+                    {providerName(r.providerId)}
                   </td>
                   <td>
                     <span className={`badge ${r.label === "PENDING_OWNER" ? "badge-warn" : r.label === "ESTIMATED" ? "badge-info" : "badge-neutral"}`}>{r.label}</span>
@@ -617,7 +618,7 @@ function RunDetail({ run, def, ev }: { run: BenchmarkRunOut; def: BenchmarkDefin
                     <th scope="row">{s.sampleId}</th>
                     <td>{s.op}</td>
                     <td>
-                      <code>{s.providerId}</code>
+                      {providerName(s.providerId)}
                     </td>
                     <td>
                       {s.status}

@@ -9,14 +9,14 @@ import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 
 export type EvidenceWorkflow = "W13" | "W15" | "W25" | "W31" | "W32" | "W33" | "W34";
 
-export const EVIDENCE_WORKFLOWS: { id: EvidenceWorkflow; prefix: string; title: string; required: string[]; /** the pages that do this with stored records; nothing is typed in here then */ pages?: { href: string; label: string }[] }[] = [
+export const EVIDENCE_WORKFLOWS: { id: EvidenceWorkflow; prefix: string; title: string; required: string[]; /** the server can read everything this run needs from what is recorded */ recorded?: boolean; /** the pages that do this with stored records; nothing is typed in here then */ pages?: { href: string; label: string }[] }[] = [
   { id: "W13", prefix: "seo-diagnostics", title: "Organic SEO diagnostics (analysis only; website scope HOLD)", required: [] },
   { id: "W15", prefix: "journeys", title: "Audience journey & CTA (preparation only)", required: ["asset_intent", "target_platform"] },
   // FM-6: W25 (Batch 7 lane E, /sandbox/v1/launch-readiness) was in the contract but not offered here.
   { id: "W25", prefix: "launch-readiness", title: "Launch gate preparation (go/no-go request only; canary BLOCKED; T47/T50/T51 stay with humans)", required: ["launch_lanes"] },
   { id: "W31", prefix: "subscriptions", title: "Subscription & entitlements (calculation with test values; the owner has to decide the real ones)", required: [], pages: [{ href: "/platform/commercial", label: "Clients and credits" }, { href: "/platform/commercial/prices", label: "Prices and plans" }] },
   { id: "W32", prefix: "tenancy", title: "Multi-tenant self-service (isolation and privacy evidence)", required: ["niche_config"], pages: [{ href: "/platform/commercial/applications", label: "Applications" }, { href: "/platform/commercial/data", label: "Clients' data" }] },
-  { id: "W33", prefix: "monitoring", title: "Multiverse monitoring (cockpit, views, optimization proposals)", required: [] },
+  { id: "W33", prefix: "monitoring", title: "Multiverse monitoring (cockpit, views, optimization proposals)", required: [], recorded: true },
   { id: "W34", prefix: "certification", title: "Final engineering certification (checklists; gates PENDING)", required: [] },
 ];
 
@@ -29,7 +29,8 @@ function prefixOf(wf: EvidenceWorkflow): string {
 }
 
 export const runsApi = {
-  brainExecutions: () => sandboxGet<BrainExecutionList>("brain/executions?limit=50"),
+  /** Without a client: the own organization, or the client the address names. */
+  brainExecutions: (client?: { tenant_id: string; brand_id: string }) => sandboxGet<BrainExecutionList>(`brain/executions?${new URLSearchParams({ limit: "50", ...client })}`),
   brainExecution: (id: string) => {
     if (!SAFE_ID.test(id)) return Promise.reject(new SandboxApiError("Invalid identifier.", 400, "VALIDATION_FAILED", null, false));
     return sandboxGet<BrainExecutionOut>(`brain/executions/${id}`);

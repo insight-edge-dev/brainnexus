@@ -2,7 +2,7 @@
 
 /** Balances of the providers, their errors, backups and the receivers of alerts (Mission 45, T20, T21, T24). For the Super Admin. */
 import { useCallback, useId, useState } from "react";
-import type { BackupHealth, BalanceStatementList, ProviderErrorList, ProviderHealth, ProviderRunway, Receiver, ReceiverIn, ReceiverList } from "../../contracts/generated";
+import type { BackupHealth, BalanceStatementList, ProviderErrorList, ProviderHealth, ProviderRunway, Receiver, ReceiverIn, ReceiverList, ServedModel } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import { amountFrom, balanceText, guardianApi, valueText } from "../../lib/guardian-ops-client";
 import type { ApiMode } from "../../lib/mode";
@@ -54,9 +54,25 @@ export function ProviderHealthView({ mode }: { mode: ApiMode }) {
           </Card>
         )}
       </SectionGate>
+      {r.state.data ? <Models rows={r.state.data.models} /> : null}
       <Errors mode={mode} />
       {stating ? <BalanceForm key={stating.provider_id} x={stating} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setStating(null))} onSend={(amount, name, at, proof) => void act.run(async () => { await guardianApi.balance({ provider_id: stating.provider_id, unit: stating.unit, amount, as_of: at, person_name: name, proof }); setStating(null); r.refresh(); return `Recorded for ${pname(stating.provider_id)}.`; })} /> : null}
     </GuardianFrame>
+  );
+}
+
+const FIT: Record<string, string> = { ok: "As ordered", critical: "Another model", unknown: "Not named" };
+
+/** Which model each provider says it used, beside the one we ordered (T27). */
+function Models({ rows }: { rows: ServedModel[] }) {
+  return (
+    <Card id="models" title="Models in the answers" sub="The newest answer for each model. A dated version of the ordered model fits. Pictures, voices and films come without a name.">
+      {rows.length ? <ul className="list">{rows.map((x) => (
+        <li key={`${x.provider_id}-${x.ordered}`} className="list-row" data-testid="served-model" data-state={x.state}>
+          <StateBadge state={x.state} label={FIT[x.state]} />
+          <div className="grow"><div className="list-title">{pname(x.provider_id)} · ordered {x.ordered}</div><div className="list-sub" style={{ whiteSpace: "normal" }}>{x.served ? `The answer names ${x.served}` : "The answer names no model"} ({formatUtc(x.at)}).{x.state === "critical" ? " Test the model again before you rely on it. The emergency switch stops this provider." : ""}</div></div>
+        </li>))}</ul> : <EmptyState icon="check" title="No order yet since this is recorded" />}
+    </Card>
   );
 }
 
@@ -135,7 +151,7 @@ export function BackupsView({ mode }: { mode: ApiMode }) {
             </ul>
             <p className="small muted">{d.backup_at ? `Newest backup: ${formatUtc(d.backup_at)}, ${d.backup_where}.` : "No backup found."}{d.failed_at ? ` Last failed attempt: ${formatUtc(d.failed_at)}.` : ""}{d.restore_at ? ` Last restore check: ${formatUtc(d.restore_at)}.` : ""}</p>
             {d.restore_problems.length ? <Notice tone="bad">{d.restore_problems.join(" · ")}</Notice> : null}
-            <details className="small"><summary>How to make a backup and check it</summary><pre style={{ whiteSpace: "pre-wrap", margin: "6px 0 0" }}>./dev.sh sandbox backup{"\n"}./dev.sh sandbox restore-check</pre><p>The check restores the newest backup into a database of its own, compares it and removes that database again.</p></details>
+            <details className="small"><summary>How to make a backup and check it</summary><pre style={{ whiteSpace: "pre-wrap", margin: "6px 0 0" }}>./dev.sh sandbox backup{"\n"}./dev.sh sandbox restore-check</pre><p>The check restores the newest backup into a database of its own, checks its tables, walls between clients and audit trail, and removes that database again.</p></details>
           </Card>
         )}
       </SectionGate>
@@ -162,7 +178,7 @@ export function ReceiversView({ mode }: { mode: ApiMode }) {
                   <div className="grow" style={{ minWidth: 200 }}><div className="list-title">{r.name} · {r.kind === "telegram" ? "Telegram" : "Webhook"}</div><div className="list-sub" style={{ whiteSpace: "normal" }}>{r.min_severity === "critical" ? "Only what needs action now" : "Every warning"} · setting {r.secret_name}{r.last_delivery ? ` · last: ${r.last_delivery.result === "delivered" ? "delivered" : `not delivered (${r.last_delivery.code})`}${r.last_delivery.at ? `, ${formatUtc(r.last_delivery.at)}` : ""}${r.last_delivery.stand_in ? ", test network" : ""}` : " · nothing sent yet"}</div></div>
                   <button type="button" className="btn btn-sm" disabled={act.busy} onClick={() => void act.run(async () => { const x = await guardianApi.testReceiver(r.receiver_id); l.refresh(); if (x.result === "delivered") return `The test message arrived (${x.receipt}).`; throw new Error(x.code === "DELIVERY_OFF" ? "Not sent: sending is switched off on this server." : `Not delivered: ${x.code}.`); })}>Send a test</button>
                   <button type="button" className="btn btn-sm" disabled={act.busy} data-testid="receiver-switch" onClick={() => void change(r, !r.enabled)}>{r.enabled ? "Switch off" : "Switch on"}</button>
-                </li>))}</ul> : <EmptyState icon="bell" title="No receiver yet">Alerts are shown only in this application.</EmptyState>}
+                </li>))}</ul> : <EmptyState icon="alert" title="No receiver yet">Alerts are shown only in this application.</EmptyState>}
             </Card>
           </div>
         )}

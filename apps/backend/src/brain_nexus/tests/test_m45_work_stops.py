@@ -274,7 +274,7 @@ def test_the_database_keeps_the_rules(c, db, admin_engine):
     ok(end(c, s["pause_id"]))
 
 
-def test_migration_down_and_up(c, settings, admin_engine):
+def test_migration_down_and_up(c, settings, admin_engine, downgradable):
     ok(end(c, ok(stop(c), 201)["pause_id"]))
     with pytest.raises(Exception, match="WORK_CONTROL_RECORDS_PRESENT"):
         _alembic("downgrade", "0068_work_control-1")

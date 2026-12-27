@@ -27,7 +27,7 @@ const ENTRIES = [
   entry("fx-d", { planned_date: "2027-02-12", scheduled_at_utc: "2027-02-12T09:00:00.000Z", status: "APPROVED", publication_progress: progress("PUBLISHED_BY_HAND", "Published by hand") }),
   entry("fx-e", { planned_date: "2027-02-20", scheduled_at_utc: "2027-02-20T09:00:00.000Z", status: "CANCELLED" }),
 ];
-const channel = (id: string, platform: string) => ({ channel_id: id, platform, label: `Fixture ${platform}`, posts_per_week: 3, timezone: "UTC", slots: ["09:00"], min_gap_minutes: 60, source: "configured", updated_by: "x" });
+const channel = (id: string, platform: string) => ({ channel_id: id, platform, label: `Fixture ${platform}`, posts_per_week: 3, timezone: "UTC", slots: ["09:00"], min_gap_minutes: 60, quiet_from: null, quiet_to: null, source: "configured", updated_by: "x" });
 const pub = (id: string, over: Record<string, unknown>) => ({ job_id: id, brand_id: "fx-brand-1", platform: "whatsapp", account_id: "fx-acc", format: "text", content: { text: `Update ${id.slice(0, 4)}` }, state: "PENDING", not_before: `${DAY}T10:00:00.000Z`, updated_at: T, created_at: T, version: 1, synthetic: true, progress: progress("PLANNED", "Planned"), ...over });
 const JOBS = [pub(JOB, {}), pub("22222222-2222-4333-8444-555555555555", { state: "PUBLISHED", progress: progress("TEST_ONLY", "Test run, not published") })];
 
@@ -115,6 +115,32 @@ test("a clash is named, a new time is checked first, and a refusal of the backen
   await page.getByTestId("move-save").click();
   await expect(form).toHaveCount(0);
   expect(posts(log.calls, "calendar/entries/fx-a/reschedule").map((c) => c.body)).toEqual(Array(2).fill({ planned_date: "2027-02-11", slot_local: "09:45", timezone: "UTC", expected_version: 3 }));
+});
+
+test("quiet hours: saved with the posting times of the channel, shown, and a refusal of the backend stays in the form", async ({ page }) => {
+  let quiet: Record<string, unknown> = {};
+  const log = await calendar(page, `?day=${DAY}`, CTX_EDITOR, (c) => {
+    if (c.path === "calendar/config" && c.method === "GET") return { body: { items: [{ ...channel("fx-wa", "whatsapp"), ...quiet }], synthetic: true } };
+    if (c.path !== "calendar/config/fx-wa") return undefined;
+    const b = c.body as Record<string, unknown>;
+    if (b.quiet_from === "08:00") return { status: 422, body: { error_code: "SLOT_IN_QUIET_HOURS", message: "the posting time 09:00 is in the quiet hours", retryable: false, correlation_id: "c", synthetic: true } };
+    quiet = { quiet_from: b.quiet_from, quiet_to: b.quiet_to };
+    return { body: { ...channel("fx-wa", "whatsapp"), ...quiet } };
+  });
+  const table = page.getByTestId("calendar-config");
+  await expect(table).toContainText("none");
+  await table.getByRole("button", { name: "Edit" }).click();
+  await page.getByTestId("config-quiet-from").fill("08:00");
+  await page.getByTestId("config-quiet-to").fill("10:00");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("the posting time 09:00 is in the quiet hours")).toBeVisible();
+  await expect(table).toContainText("none"); // nothing was stored
+  await page.getByTestId("config-quiet-from").fill("22:00");
+  await page.getByTestId("config-quiet-to").fill("07:00");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(table).toContainText("22:00–07:00");
+  await expect(page.getByTestId("config-quiet-from")).toHaveCount(0);
+  expect(log.calls.filter((c) => c.path === "calendar/config/fx-wa").at(-1)?.body).toMatchObject({ quiet_from: "22:00", quiet_to: "07:00", min_gap_minutes: 60 });
 });
 
 test("publications: one whose approval ended says what a person has to do and leads to the piece", async ({ page }) => {
@@ -232,4 +258,23 @@ test("a piece that needs a person again stands under what needs attention, never
   const at = (key: string) => standOf({ status: "APPROVED", last_error: null, publication_progress: { key, label: key, text: key } });
   expect(["APPROVE_AGAIN", "PLAN_AGAIN", "UNKNOWN", "CORRECTING"].map(at)).toEqual(["problem", "problem", "problem", "problem"]);
   expect([at("WITHDRAWN"), at("CORRECTED"), at("PLANNED"), at("WAITING_FOR_RELEASE")]).toEqual(["cancelled", "out", "scheduled", "scheduled"]);
+});
+
+test("a piece planned outside the season of its subject says so; a subject nobody confirmed is not known", async ({ page }) => {
+  const of: Record<string, Record<string, unknown>> = {
+    "Topic fx-a": { state: "seasonal", from_day: "11-01", to_day: "01-06", in_season: true, text: "Seasonal, 1 November to 6 January. In season now.", basis: "person" },
+    "Topic fx-b": { state: "all_year", text: "Wanted all year.", basis: "figures" },
+  };
+  const log = await calendar(page, `?day=${DAY}&view=list`, CTX_EDITOR, (c) =>
+    c.path === "planning/seasons"
+      ? { body: { brand_id: "fx-brand-1", items: new URLSearchParams(c.search).getAll("subject").map((subject) => ({ subject, state: "not_known", from_day: null, to_day: null, in_season: null, text: "Not known.", source: null, basis: null, confirmed_at: null, waiting: false, ...of[subject] })) } }
+      : undefined);
+  const row = (id: string) => page.getByTestId("calendar-list").getByRole("listitem").filter({ hasText: `Topic ${id}` });
+  await expect(row("fx-a").getByTestId("season")).toHaveText("Season 1 Nov to 6 Jan Planned outside the season");
+  await expect(row("fx-b").getByTestId("season")).toHaveText("All year");
+  await expect(row("fx-c").getByTestId("season")).toHaveText("Season not known");
+  expect(new URLSearchParams(log.calls.filter((c) => c.path === "planning/seasons").at(-1)!.search).get("brand_id")).toBe("fx-brand-1");
+  await row("fx-b").getByTestId("calendar-entry").click();
+  await expect(page.getByTestId("calendar-detail").getByTestId("season")).toContainText("Wanted all year. Confirmed by a person, from recorded figures.");
+  await usable(page, "calendar with seasons");
 });

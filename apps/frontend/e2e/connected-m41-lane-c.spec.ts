@@ -363,7 +363,7 @@ test("connected /creative/briefs: a stored brief shows every section; planning a
       financial: ["no return promise"],
       prohibited_imagery: ["currency"],
     },
-    disclaimers: [{ kind: "finance", text: "Illustrative only.", placement: "footer", status: "PENDING" }],
+    disclaimers: [{ kind: "finance", text: "Illustrative only.", placement: "footer", status: "SANDBOX_TEXT_PENDING_OWNER_COMPLIANCE_REVIEW" }],
     calculation: { calc_id: "calc-0000000000000001", kind: "inflation_erosion", inputs: { amount: 100000, inflation_pct: 6, years: 20 }, figures: [{ text: "₹31,180", label: "buying power after 20 years" }], assumptions: ["6% a year"], method: "closed form", disclosure: "Illustrative.", disclosure_status: "PENDING", verified: true, market_data: false },
     units: [{ unit_id: "u01", index: 0, role: "hook", layout_family: "editorial_split", composition: "left_text", headline: "Your savings shrink quietly", body: "Inflation lowers what money buys.", points: [], chart: false, presenter: false }],
     claims: [{ claim_id: "c1", statement: "Inflation lowers what money buys", kind: "education", support: ["knowledge:sandbox_playbook:inflation"], status: "NEEDS_HUMAN_REVIEW" }],
@@ -409,7 +409,12 @@ test("connected /creative/briefs: a stored brief shows every section; planning a
   for (const s of ["audience", "messaging", "evidence", "visual", "restrictions", "claims", "calculation", "units"]) await expect(page.getByTestId(`creative-brief-${s}`)).toBeVisible();
   await expect(page.getByTestId("creative-brief-restrictions")).toContainText("1:1 1080×1080: safe top 64");
   await expect(page.getByTestId("creative-brief-calculation")).toContainText("₹31,180");
-  await expect(page.getByTestId("creative-brief-messaging")).toContainText("SANDBOX_TEXT_PENDING_COMPLIANCE_REVIEW");
+  await expect(page.getByTestId("creative-brief-messaging")).toContainText("Text pending compliance review");
+  await expect(page.getByTestId("creative-brief-claims")).toContainText("Text pending owner compliance review");
+  for (const width of [360, 390, 415, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width} px`).toBeLessThanOrEqual(0);
+  }
   await expect(page.getByTestId("creative-formats-refused")).toContainText("PLATFORM_DISABLED");
   // the batch planner posts once, with the user's choices only
   const form = page.getByTestId("creative-batch-form");

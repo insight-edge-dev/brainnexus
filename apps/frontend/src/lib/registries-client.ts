@@ -14,14 +14,19 @@ export const REGISTRIES: { id: RegistryName; title: string; subject: string; hin
   { id: "link_rule", title: "Platform link rule", subject: "Platform id (lowercase, e.g. whatsapp)", hint: "Whether a post on that platform may have a link. Without the tick, real pieces get none, and a post with a link is stopped there until another person approves a new rule." },
   { id: "callback_source", title: "Reporting source", subject: "Name (small letters, digits, hyphens)", hint: "A website or shop that reports clicks and results. The server keeps its key; here only the name of the key is recorded." },
   { id: "journey", title: "Journey", subject: "Name (small letters, digits, hyphens)", hint: "Joins a published piece, the page it links to and the consent to measure. Its results show on the Analytics page." },
+  { id: "visit_rule", title: "Qualified visit", subject: "Definition", hint: "What a website counts as a qualified visit. Its report names the entry it counted under. A new definition starts a new count; figures of two definitions are never added." },
   { id: "metric", title: "Meaning of a figure", subject: "Figure", hint: "What a figure of the platform counts, from the platform's own description. It is shown beside the figure." },
 ];
 
 const seg = (s: string) => encodeURIComponent(s);
 
 export const registriesApi = {
-  entries: (registry: RegistryName, brandId: string) =>
-    sandboxGet<RegistryEntryList>(`registries/${registry}/entries?${new URLSearchParams({ brand_id: brandId, limit: "100" })}`),
+  /** `tenant`: the client a platform administrator reads; the server decides and records it. */
+  entries: (registry: RegistryName, brandId: string, tenant: string | null = null) =>
+    sandboxGet<RegistryEntryList>(`registries/${registry}/entries?${new URLSearchParams({ brand_id: brandId, limit: "100", ...(tenant ? { tenant_id: tenant } : {}) })}`),
+  /** What is recorded about one subject, the newest first. */
+  of: (registry: RegistryName, brandId: string, subject: string) =>
+    sandboxGet<RegistryEntryList>(`registries/${registry}/entries?${new URLSearchParams({ brand_id: brandId, subject_key: subject, limit: "20" })}`),
   create: (registry: RegistryName, body: RegistryEntryCreate, key: string) => sandboxPost<RegistryEntryView>(`registries/${registry}/entries`, body, key),
   review: (registry: RegistryName, entryId: string, body: RegistryReviewCreate, key: string) =>
     sandboxPost<RegistryEntryView>(`registries/${registry}/entries/${seg(entryId)}/review`, body, key),
@@ -56,6 +61,9 @@ export const EMPTY_REGISTRY_DRAFT: Omit<RegistryDraft, "registry"> = {
   action: "RECORD", subject: "", basis: "", purpose: "", regulated: false, linksAllowed: false, note: "",
   provider: "own-website", providerAccount: "", destination: "", keyRef: "BN_CALLBACK_KEY_", title: "", jobId: "", source: "", consent: "", expiresOn: "", counts: "", countWindow: "", sourceUrl: "",
 };
+
+/** Registries with one fixed subject: nobody has to type it. */
+export const FIXED_SUBJECT: Partial<Record<RegistryName, string>> = { visit_rule: "qualified-visit" };
 
 const PLATFORM = /^[a-z][a-z0-9_]{0,39}$/; // store.py PLATFORM_RE
 const NAME = /^[a-z0-9][a-z0-9-]{2,59}$/; // store.py NAME_RE
@@ -96,6 +104,10 @@ export function registryDraftErrors(d: RegistryDraft): string[] {
     if (d.countWindow.trim() && (d.countWindow.trim().length < 3 || d.countWindow.trim().length > 100)) e.push("Which days: 3-100 characters (or leave it empty).");
     if (!httpsUrl(d.sourceUrl.trim())) e.push("Source: the https address where the platform describes the figure.");
   }
+  if (d.action === "RECORD" && d.registry === "visit_rule") {
+    if (d.title.trim().length < 2 || d.title.trim().length > 60) e.push("Short name: 2-60 characters.");
+    if (d.counts.trim().length < 10 || d.counts.trim().length > 300) e.push("What has to happen: 10-300 characters.");
+  }
   if (d.action === "RECORD" && d.registry === "consent") {
     for (const [k, v] of [["Basis", d.basis], ["Purpose", d.purpose]] as const) {
       const n = v.trim().length;
@@ -114,6 +126,7 @@ export function registryBody(d: RegistryDraft, brandId: string): RegistryEntryCr
     else if (d.registry === "destination") value = { regulated: d.regulated, ...(d.purpose.trim() ? { purpose: d.purpose.trim() } : {}) };
     else if (d.registry === "callback_source") value = { provider: d.provider.trim(), provider_account: d.providerAccount.trim(), destination: d.destination, key_ref: d.keyRef.trim() };
     else if (d.registry === "journey") value = { name: d.title.trim(), job_id: d.jobId, destination: d.destination, source: d.source || null, consent: d.consent, expires_on: d.expiresOn };
+    else if (d.registry === "visit_rule") value = { label: d.title.trim(), meaning: d.counts.trim() };
     else if (d.registry === "metric") value = { label: d.title.trim(), counts: d.counts.trim(), window: d.countWindow.trim() || null, source_url: d.sourceUrl.trim() };
     else value = { links_allowed: d.linksAllowed };
   }

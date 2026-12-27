@@ -1,7 +1,7 @@
 /** Mission 45: stops, one piece in the hands of a person, decisions, who has what, and where all work is (/sandbox/v1/work). */
 import type {
-  AgencyFigures, AgentFactoryResult, AnswerIn, AssignIn, AssignmentList, AssignmentView, BrandPlaces, DecisionCard, EditIn, GuardianIncident, GuardianIncidentDetail, GuardianIncidentList, HandBackIn, HoldList, IncidentIn, IncidentRepairIn, MapNode, MeasuredReviewIn, PassOnIn,
-  PieceControlOut, PlacesEndIn, StopEnded, StopIn, StopPreview, TakeIn, WorkTimelineOut, WorkMapOut, WorkStop, WorkStopList,
+  AgencyFigures, AgentFactoryResult, AnswerIn, AssignIn, AssignmentList, AssignmentView, BrandPlaces, ChannelProfileOut, DecisionCard, EditIn, EvidenceIn, GuardianIncident, GuardianIncidentDetail, GuardianIncidentList, HandBackIn, HoldList, IncidentIn, IncidentRepairIn, MapNode, MeasuredReviewIn, PassOnIn,
+  PieceControlOut, PlacesEndIn, ProfileDecisionIn, ProfileIn, StopEnded, StopIn, StopPreview, TakeIn, WorkTimelineOut, WorkMapOut, WorkStop, WorkStopList,
 } from "../contracts/generated";
 import { intentKey, qs, registerErrorText, seg } from "./multiclient-client";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
@@ -30,6 +30,10 @@ registerErrorText({
   INCIDENT_CLOSED: "A closed incident does not change.",
   CONTENT_VERSION_CONFLICT: "The piece changed after you opened this page. Look at it again before you decide.",
   APPROVAL_REVOKED: "This request was withdrawn. The current version has its own request.",
+  OUTCOME_UNCLEAR: "Nobody knows yet what became of an order for this piece. It can be stopped, or go on when that is settled.",
+  LINK_NOT_APPROVED: "Only pages the brand has approved can be linked.",
+  DECISION_OPEN: "The version before still waits for a decision. Reload the page to see it.",
+  TWO_PEOPLE_NEEDED: "Name two different people who can get the channel back.",
 });
 
 const key = () => intentKey("work");
@@ -49,7 +53,11 @@ export const workApi = {
   take: (id: string, b: TakeIn) => sandboxPost<PieceControlOut>(`work/pieces/${seg(id)}/take`, b, key()),
   edit: (id: string, b: EditIn) => sandboxPost<PieceControlOut>(`work/pieces/${seg(id)}/edit`, b, key()),
   passOn: (id: string, b: PassOnIn) => sandboxPost<PieceControlOut>(`work/pieces/${seg(id)}/reassign`, b, key()),
+  addEvidence: (id: string, b: EvidenceIn) => sandboxPost<PieceControlOut>(`work/pieces/${seg(id)}/evidence`, b, key()),
   handBack: (id: string, b: HandBackIn) => sandboxPost<PieceControlOut>(`work/pieces/${seg(id)}/hand-back`, b, key()),
+  channelProfile: (account: string) => sandboxGet<ChannelProfileOut>(`accounts/${seg(account)}/profile`),
+  writeProfile: (account: string, b: ProfileIn) => sandboxPost<ChannelProfileOut>(`accounts/${seg(account)}/profile`, b, key()),
+  decideProfile: (account: string, b: ProfileDecisionIn) => sandboxPost<ChannelProfileOut>(`accounts/${seg(account)}/profile/decision`, b, key()),
   decision: (id: string, tenant: string | null) => sandboxGet<DecisionCard>(`work/decisions/${seg(id)}${at(tenant)}`),
   map: (p: Place) => sandboxGet<WorkMapOut>(`work/map${qs(Object.fromEntries(PLACES.map((k) => [PARAM[k], p[k]])))}`),
   holds: (tenant: string | null, brand?: string) => sandboxGet<HoldList>(`work/holds${qs({ tenant_id: tenant, brand_id: brand })}`),
@@ -91,15 +99,19 @@ export function placeQuery(p: Place): string {
   return qs(Object.fromEntries(PLACES.map((k) => [k, p[k]])));
 }
 export function placeFrom(q: { get: (k: string) => string | null }): Place {
-  return Object.fromEntries(PLACES.map((k) => [k, q.get(k)] as const).filter(([, v]) => v)) as Place;
+  const out = Object.fromEntries(PLACES.map((k) => [k, q.get(k)] as const).filter(([, v]) => v)) as Place;
+  const tenant = q.get("tenant"); // the pages about one brand name the client this way (lib/client-read.ts)
+  return tenant && !out.client ? { ...out, client: tenant } : out;
 }
+/** For the platform team a place begins with the client. An address that names a brand alone (from another page) says nothing. */
+export const placeOf = (p: Place, admin: boolean): Place => (admin && !p.client ? {} : p);
 
 /** "2 h", "3 days": how long something waits. */
 export const waitText = (hours: number): string => (hours < 1 ? "less than an hour" : hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} days`);
 /** A value of a date-time field as the moment it means here, or null while it is empty. */
 export const momentOf = (local: string): string | null => (local && !Number.isNaN(new Date(local).getTime()) ? new Date(local).toISOString() : null);
 /** A day and time field shows local time. */
-export const localText = (iso: string | null): string => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
+export const localText = (iso: string | null): string => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "");
 
 /** The page of one request for a decision; a platform administrator's link names the client. */
 export const decisionHref = (approvalId: string, tenant: string | null): string => `/approvals/${encodeURIComponent(approvalId)}${qs({ client: tenant })}`;

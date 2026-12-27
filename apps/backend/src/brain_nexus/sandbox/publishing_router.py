@@ -62,7 +62,7 @@ from brain_nexus.publishing.youtube import package as yt_package
 from brain_nexus.publishing.youtube.connections import YouTubeError
 from brain_nexus.publishing.youtube.performance import PiecePerformance
 from brain_nexus.sandbox.release_routes import release_routes, zipped
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import SandboxError, SandboxService, platform_only
 
 
 class _M(BaseModel):
@@ -469,6 +469,14 @@ class FigureDifference(_M):
     pieces_others: int
     jobs: list[str]
     question: str
+    confidence: Literal["firm", "weak"] = Field(description="weak: found among many looks, so chance may have made it; never a cause")
+    confidence_text: str
+
+
+class NextPerson(_M):
+    actor_id: str | None = Field(description="null: nobody is named for the channel, or the person is no longer active")
+    name: str | None
+    text: str
 
 
 class FigureDefinition(_M):
@@ -490,6 +498,7 @@ class PiecePerformanceView(_M):
     waiting: int = Field(description="videos whose days are over and whose figures nobody has fetched")
     pieces: list[PiecePerformanceItem]
     differences: list[FigureDifference]
+    next_person: NextPerson | None = Field(description="who has the next step; null: not shown to a client account")
     fetched: int | None = None
     definitions: dict[str, FigureDefinition] = Field(default_factory=dict, description="the figures whose meaning is recorded and approved")
 
@@ -818,7 +827,7 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     # ---- youtube ---------------------------------------------------------------------------------------------
     @yt.get("/readiness", response_model=YouTubeReadinessView)
     def readiness(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        svc.principal(authorization)
+        platform_only(svc.principal(authorization), "the Google project of the platform is managed by the platform team")
         s = S(request)
         return s.config.readiness() | {"transport": s.youtube.transport.name}
 

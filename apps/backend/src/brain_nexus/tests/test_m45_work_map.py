@@ -4,6 +4,7 @@ above, and the advice follows from the worst state."""
 
 from __future__ import annotations
 
+import re
 import secrets
 import uuid
 from datetime import date, timedelta
@@ -16,6 +17,7 @@ from brain_nexus.core.work_holds import clear
 from brain_nexus.core.work_map import KEYS, STATES, advise, state_of
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, T2
+from brain_nexus.tests.wire import wire_errors
 
 OP = "platform-operator"
 BA, PA, BB, PB, BC, PC = "brand-m45w-a", "prop-m45w-a", "brand-m45w-b", "prop-m45w-b", "brand-m45w-c", "prop-m45w-c"
@@ -96,6 +98,18 @@ def test_the_path_goes_from_all_clients_to_one_piece(c, piece):
     assert one["piece"]["steps"] and one["piece"]["approval_id"] and one["piece"]["requests"] is not None
     assert one["state"] == "decision" and one["advice"]["may_go_on"]
     assert {"part": "Started by", "who": "Asha"} in one["piece"]["people"]
+
+
+# what the page leaves unchecked, because it never shows it as it stands (``STEP_OUTPUT`` in lib/sandbox-client.ts)
+UNREAD = re.compile(r"\.steps\[\d+\]\.output\b|\.result\.(counts|invariants|ai|waiting_for)\b|\.audience\.by_signal\b"
+                    r"|\.result\.stages\[\d+\]\.(evidence|provenance|media)\b")
+
+
+def test_the_list_of_runs_can_be_read_when_it_holds_a_made_piece(c, piece):
+    got = ok(c.get("/sandbox/v1/brain/executions?limit=50", headers=H("author")))
+    run = next(x for x in got["items"] if x["execution_id"] == piece.removeprefix("pr-"))
+    assert run["result"]["stages"] and "state" not in run["result"]  # what it keeps to be resumed is not for a page
+    assert [e for e in wire_errors(got) if not UNREAD.search(e.split(":")[0])] == []
 
 
 def test_a_client_sees_its_own_part_only(c, piece):
@@ -250,6 +264,7 @@ def test_the_reason_of_a_hold_is_in_words_for_people():
             assert code not in why and "HTTP" not in why and "raw" not in why and nxt, (lead, why)
     assert clear("claim c1 unsupported; claim c2 unsupported", None)[0].startswith("2 statements")
     assert clear("copy checks failing: ['too_long', 'no_source']", None)[0] == "The check of the words found: too long, no source."
+    assert clear("expectation failed: raw words", "regenerate")[0].startswith("The run checked its own result")
     # an unknown reason is not hidden, and an unknown action is not replaced
     assert clear("the opening is too long", "ask the author") == ("The opening is too long", "ask the author")
     assert clear("HTTP 500 SOMETHING_NEW: the disk is full", None) == ("The disk is full", None)

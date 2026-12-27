@@ -17,11 +17,10 @@ from fastapi import APIRouter, Header
 
 from brain_nexus.connectors.provider_gateway import ProviderGateway
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.clients import is_client_person
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.connectors.elevenlabs_readiness import local_readiness
 from brain_nexus.sandbox.models import ElevenLabsReadiness, ProviderHealthList
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import SandboxService, platform_only
 
 
 def build_providers_router(svc: SandboxService,
@@ -34,10 +33,8 @@ def build_providers_router(svc: SandboxService,
         return svc.brain.gateway  # the gateway the Central Brain really uses
 
     def _internal(authorization: str | None) -> Principal:
-        p = svc.principal(authorization)  # a client principal is refused here
-        if is_client_person(p):
-            raise SandboxError(403, "PLATFORM_ONLY", "the AI services of the platform are managed by the platform team")
-        return p
+        # a client principal is refused by principal()
+        return platform_only(svc.principal(authorization), "the AI services of the platform are managed by the platform team")
 
     @r.get("", response_model=ProviderHealthList)
     def providers(authorization: str | None = Header(default=None)) -> dict[str, Any]:

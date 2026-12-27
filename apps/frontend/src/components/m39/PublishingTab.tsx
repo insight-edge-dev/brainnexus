@@ -13,6 +13,7 @@ import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import { ERROR_TEXT } from "../../lib/multiclient-client";
+import { MadePublic } from "./MadePublic";
 import { ManualRelease } from "./ManualRelease";
 import { WhatsAppPackage } from "./WhatsAppPackage";
 import { WhatsAppReceipt } from "./WhatsAppReceipt";
@@ -306,6 +307,7 @@ function JobDetail({ mode, scope, jobId, onChanged }: { mode: ApiMode; scope: Wo
                     <ManualRelease platform="youtube" jobId={j.job_id} version={j.version} roles={scope.roles} onDone={refresh} />
                   </>
                 ) : null}
+                {j.progress && (j.progress.key === "UPLOADED_PRIVATE" || j.progress.key === "MADE_PUBLIC") ? <MadePublic jobId={j.job_id} brandId={j.brand_id} roles={scope.roles} onDone={refresh} /> : null}
                 {j.platform === "whatsapp" && j.synthetic && j.state === "RECONCILE_REQUIRED" ? (
                   <WhatsAppReceipt jobId={j.job_id} assetSha256={j.asset_sha256} roles={scope.roles} onDone={refresh} />
                 ) : null}
@@ -391,7 +393,7 @@ function ResolveDialog({ busy, onCancel, onConfirm }: { busy: boolean; onCancel:
         onConfirm(published === "yes" ? { published: true, platform_ref: ref.trim(), reason } : { published: false, reason });
       }}
     >
-      <p className="small">Check the channel yourself first. &quot;Published&quot; still needs the platform to confirm the reference (PLATFORM_REF_NOT_CONFIRMED otherwise); &quot;not published&quot; allows a new attempt.</p>
+      <p className="small">Check the channel yourself first. &quot;Published&quot; still needs the platform to confirm the reference; &quot;not published&quot; allows a new attempt.</p>
       <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="field-label">Outcome on the platform</legend>
         <label className="check-row">
