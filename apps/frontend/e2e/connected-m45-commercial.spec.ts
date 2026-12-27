@@ -27,7 +27,7 @@ const cost = (over: Partial<OrderOut["cost"]> = {}): OrderOut["cost"] => ({ clas
 const order = (id: string, over: Partial<OrderOut> = {}): OrderOut => ({
   attempt: 1, brand_id: "fx-brand-a", brand_name: "Fixture brand", checked: "PASS", client_name: "Fixture client", content_id: "pr-1", content_title: "Fixture piece", cost: cost(), created_at: T,
   day: "2026-12-26", decision: "GO", delivered: true, department: "content_production", execution_id: "e1", format: "static", input_units: 10, model_id: "fixture-model", operation: "text", output_units: 5,
-  part: "script", platform: "instagram", provider_credits: null, provider_id: "openai", account: null, request_id: id, role_id: "A-1", role_name: "Script writer", seconds: 2, state: "SUCCEEDED", synthetic: false,
+  part: "script", asset_sha256: null, platform: "instagram", provider_credits: null, provider_id: "openai", account: null, request_id: id, role_id: "A-1", role_name: "Script writer", seconds: 2, state: "SUCCEEDED", synthetic: false,
   tenant_id: CLIENT, tries: 1, workflow_id: "W", workflow_name: "Fixture workflow", ...over,
 });
 const SUM: CostSum = {
@@ -46,6 +46,7 @@ const ORDERS: OrderOut[] = [
 
 test("supplier costs: what is not known is never zero, and only an order that was not sent can be cancelled", async ({ page }) => {
   const log = await installM37(page, m37Gets(CTX_ADMIN), (c) => {
+    if (c.path === `${P}/costs` && c.search.includes("group=file")) return { body: { ...COSTS, group: "file", groups: [{ ...SUM, value: "ab12cd34".repeat(8), name: "Fixture piece", client_name: "Fixture client" }] } };
     if (c.path === `${P}/costs`) return { body: c.search.includes("value=") ? { ...COSTS, orders: ORDERS, order_count: 3 } : COSTS };
     if (c.path.endsWith("/orders/r-waiting/cancel")) return posts(log.calls, c.path).length === 1 ? err(409, "ORDER_STARTED", "The order went out; its amount stays reserved.") : { body: { state: "CANCELLED" } };
     return undefined;
@@ -73,6 +74,8 @@ test("supplier costs: what is not known is never zero, and only an order that wa
   await expect(page.getByTestId("order-dialog")).toBeHidden();
   await expect(page.getByText("The order was cancelled and its amount is free again.")).toBeVisible();
   expect(posts(log.calls, `${P}/clients/${CLIENT}/orders/r-waiting/cancel`)[0].body).toEqual({ reason: "the server stopped" });
+  await page.getByTestId("cost-group").selectOption("file");
+  await expect(page.getByTestId("cost-table-row")).toContainText("File ab12cd34 · Fixture piece · Fixture client");
   await sizes(page, "costs");
 });
 
@@ -209,6 +212,11 @@ test("applications and clients' data: a person confirms, and a hold is named", a
   expect(log.calls.filter((c) => c.method === "POST")).toHaveLength(0);
   await page.getByTestId("signup-dialog-cancel").click();
   await sizes(page, "applications");
+  await page.unrouteAll();
+  const made: SignupQueue = { ...queue, items: [], invitation: { client_id: "example-works", invitation_id: "i1", email: "person@example.com", token: null, expires_at: T } };
+  await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/applications`]: made, [`${P}/client-data`]: data });
+  await page.reload();
+  await expect(page.getByTestId("signup-next").getByRole("link")).toHaveAttribute("href", "/platform/taxonomy/authorizations"); // what a new client still needs is named
   await page.goto("/platform/commercial/data");
   await expect(page.getByTestId("hold")).toContainText("a dispute is open");
   await expect(page.getByTestId("deletion-decide")).toBeVisible();

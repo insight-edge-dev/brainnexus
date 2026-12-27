@@ -25376,7 +25376,8 @@
               "operation",
               "model",
               "day",
-              "part"
+              "part",
+              "file"
             ],
             "title": "Group",
             "type": "string"
@@ -62428,6 +62429,18 @@
             "description": "the paid account that was used, as a person named it; null: not named",
             "title": "Account"
           },
+          "asset_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the stored file this order made; null: none, or not known",
+            "title": "Asset Sha256"
+          },
           "attempt": {
             "anyOf": [
               {
@@ -62735,6 +62748,7 @@
           "attempt",
           "tries",
           "part",
+          "asset_sha256",
           "role_id",
           "role_name",
           "department",
@@ -188699,7 +188713,8 @@
                 "operation",
                 "model",
                 "day",
-                "part"
+                "part",
+                "file"
               ],
               "title": "Group",
               "type": "string"

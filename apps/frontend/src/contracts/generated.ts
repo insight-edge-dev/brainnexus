@@ -3877,7 +3877,7 @@ export interface CostOut {
 export interface CostReport {
   "adjustments": AdjustmentOut[];
   "end": string;
-  "group": "provider" | "client" | "brand" | "platform" | "role" | "department" | "workflow" | "format" | "piece" | "attempt" | "operation" | "model" | "day" | "part";
+  "group": "provider" | "client" | "brand" | "platform" | "role" | "department" | "workflow" | "format" | "piece" | "attempt" | "operation" | "model" | "day" | "part" | "file";
   "group_count": number;
   "groups": CostGroup[];
   "order_count": number | null;
@@ -9645,6 +9645,8 @@ export interface OrderEnded {
 export interface OrderOut {
   /** the paid account that was used, as a person named it; null: not named */
   "account": string | null;
+  /** the stored file this order made; null: none, or not known */
+  "asset_sha256": string | null;
   "attempt": number | null;
   "brand_id": string | null;
   "brand_name": string | null;
