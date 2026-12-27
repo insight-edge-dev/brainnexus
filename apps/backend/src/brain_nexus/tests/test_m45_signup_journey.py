@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import text
 
 from brain_nexus.scenarios import inprocess
+from brain_nexus.tests.m41lg_support import authorize_category
 
 OP, CID = "platform-operator", "example-journey-works"
 BRAND, M = f"{CID}-main", 1_000_000
@@ -106,6 +107,17 @@ def test_an_applicant_launches_step_by_step_and_nothing_starts_before_two_people
     ok(c.post(f"{MY}/platform/clients/{CID}/status", headers=H("padmin"), json={"status": "active", "reason": "launch is complete", "expected_version": now["version"]}))
     no(begin("How a home budget works"), 409, "PROPERTY_NOT_ACTIVE")
     assert ok(step("activate", "boss"))["status"] == "active"
+
+    # the subject of the client: the page of the brand names it as open until the operator allows one and the client chooses it
+    def subject() -> str:
+        return next(i for i in ok(c.get(f"{MY}/clients/{CID}/brands/{BRAND}/basics", headers=H("admin")))["items"] if i["key"] == "niche")["state"]
+
+    assert subject() == "open"
+    authorize_category(c, H("padmin"), CID, ("finance", "personal-finance", "budgeting"))
+    niches = f"{MY}/clients/{CID}/brands/{BRAND}/niches"
+    node = ok(c.get(f"{MY}/clients/{CID}/taxonomy", headers=H("admin")))["authorizations"][0]["node_id"]
+    ok(c.put(niches, headers=H("admin"), json={"node_ids": [node], "primary_node_id": node}))
+    assert subject() == "set"
 
     # the operator starts the trial; the first piece uses the credits of the trial and waits for a person
     ok(c.post(f"{X}/clients/{CID}/subscription", headers=H("padmin"), json={

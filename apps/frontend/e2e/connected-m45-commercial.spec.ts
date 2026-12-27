@@ -209,6 +209,11 @@ test("applications and clients' data: a person confirms, and a hold is named", a
   expect(log.calls.filter((c) => c.method === "POST")).toHaveLength(0);
   await page.getByTestId("signup-dialog-cancel").click();
   await sizes(page, "applications");
+  await page.unrouteAll();
+  const made: SignupQueue = { ...queue, items: [], invitation: { client_id: "example-works", invitation_id: "i1", email: "person@example.com", token: null, expires_at: T } };
+  await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/applications`]: made, [`${P}/client-data`]: data });
+  await page.reload();
+  await expect(page.getByTestId("signup-next").getByRole("link")).toHaveAttribute("href", "/platform/taxonomy/authorizations"); // what a new client still needs is named
   await page.goto("/platform/commercial/data");
   await expect(page.getByTestId("hold")).toContainText("a dispute is open");
   await expect(page.getByTestId("deletion-decide")).toBeVisible();
