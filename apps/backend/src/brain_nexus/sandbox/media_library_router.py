@@ -18,7 +18,7 @@ from sqlalchemy import text
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (BRAND_REQUIRED, CLIENT_REQUIRED, ClientStore, is_platform_admin, operator_tenant)
 from brain_nexus.media import deliverables
-from brain_nexus.media.api_models import LifecycleEvent, MediaStorageObject, MediaStorageUsage
+from brain_nexus.media.api_models import LifecycleEvent, MadeFor, MediaStorageObject, MediaStorageUsage
 from brain_nexus.media.library import MediaLibrary, store_health
 from brain_nexus.media.lifecycle import LifecycleError
 from brain_nexus.media.media_status import MediaStatus
@@ -94,6 +94,7 @@ class LibraryAsset(_Out):
     in_use_reason: str | None
     upload: LibraryUpload | None
     media_status: MediaStatus | None = None  # Mission 44: origin and release
+    made_for: MadeFor | None = None  # Mission 45: the page or channel and its people; null = nobody has named it yet
     content: LibraryContent | None  # the content the file was made for, when a run records it
 
 
@@ -147,7 +148,13 @@ class LibraryMadeBy(_Out):
     id: str
 
 
+class LibraryPlace(_Out):
+    property_id: str
+    name: str
+
+
 class LibraryAssetDetail(LibraryAsset):
+    properties: list[LibraryPlace] = Field(description="the pages and channels of the brand it can be named for")
     made_by: LibraryMadeBy | None = None  # the execution that made it; absent for a client viewer's draft test
     provenance: dict[str, Any]
     storage_object: MediaStorageObject | None
@@ -183,6 +190,7 @@ class LibraryBrandUsage(_Out):
     by_kind: list[LibraryKindSize]
     by_state: list[LibraryStateSize]
     on_hold: int
+    unnamed: int = Field(description="files without a page or channel")
     uploads_open: int
     uploads_failed: int
     managed_usage: MediaStorageUsage | None
@@ -288,6 +296,10 @@ class LibraryHoldIn(LibraryBrandIn):
     reason: str = Field(min_length=3, max_length=500)
 
 
+class LibraryMadeForIn(LibraryBrandIn):
+    property_id: str | None = Field(max_length=128, description="null: the file is for the whole brand")
+
+
 class LibraryPurgeIn(LibraryBrandIn):
     confirm: str = Field(min_length=12, max_length=64, description="The first 12 or more characters of the file's hash")
     reason: str = Field(min_length=3, max_length=500)
@@ -386,11 +398,11 @@ def build_media_library_router(svc: Any) -> APIRouter:
     def assets(tenant_id: str | None = None, brand_id: str | None = None, kind: Kind | None = None,
                state: State | None = None, tier: Tier | None = None, final: bool | None = None,
                origin: MediaOrigin | None = None, release: MediaRelease | None = None,
-               held: bool | None = None, q: str | None = Query(default=None, max_length=200),
+               held: bool | None = None, property_id: str | None = Query(default=None, max_length=128), unnamed: bool | None = None, q: str | None = Query(default=None, max_length=200),
                sort: Literal["newest", "finished", "largest", "expiring"] = "newest", limit: int = Query(default=24, ge=1, le=100),
                offset: int = Query(default=0, ge=0), authorization: str | None = Header(default=None)) -> dict[str, Any]:
         _, tid, b = one(authorization, tenant_id, brand_id, "assets")
-        return call(lib.list, tid, b, kind=kind, state=state, tier=tier, final=final, held=held, origin=origin, release=release, q=q or None, sort=sort,
+        return call(lib.list, tid, b, kind=kind, state=state, tier=tier, final=final, held=held, origin=origin, release=release, q=q or None, sort=sort, property_id=property_id, unnamed=unnamed,
                     limit=limit, offset=offset)
 
     @r.get("/usage", response_model=LibraryUsage)
@@ -457,6 +469,16 @@ def build_media_library_router(svc: Any) -> APIRouter:
         """Keep a working file as a reusable asset in the managed store (a person's decision)."""
         p, tid, b = writer(authorization, tenant_id, body.brand_id, WRITE_ROLES, NEED_WRITE)
         call(deliverables.mark_reusable, svc.db, store(), tid, b, sha, actor_id=p.actor_id, actor_human=p.human)
+        return call(lib.detail, tid, b, sha)
+
+    @r.post("/assets/{sha}/made-for", response_model=LibraryAssetDetail)
+    def made_for(body: LibraryMadeForIn, sha: str = Sha, tenant_id: str | None = None,
+                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """A person says for which page or channel a file is, or that it is for the whole brand. The earlier answer stays on record."""
+        p, tid, b = writer(authorization, tenant_id, body.brand_id, WRITE_ROLES | {"tenant_admin"}, "naming a file needs the publisher, brand_editor or tenant_admin role")
+        if p.scope.property_id not in (None, body.property_id):
+            raise SandboxError(403, "SCOPE_DENIED", "property is outside the authenticated scope")
+        call(lib.name, tid, b, sha, body.property_id, actor_id=p.actor_id, actor_human=p.human)
         return call(lib.detail, tid, b, sha)
 
     @r.post("/assets/{sha}/retry-upload", response_model=LibraryAssetDetail)

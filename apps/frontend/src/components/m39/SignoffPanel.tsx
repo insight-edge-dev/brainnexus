@@ -78,7 +78,7 @@ function Body({ v, roles, revision, onRevised }: { v: SignoffView; roles: string
           <strong data-testid="signoffs-progress" data-satisfied={r?.satisfied === true ? "true" : r?.satisfied === false ? "false" : "unknown"}>
             {prog ? prog.text : NOT_REPORTED}
           </strong>{" "}
-          independent approver(s){r?.human_required ? " · humans only" : ""}{" "}
+          independent approvers{r?.human_required ? " · humans only" : ""}{" "}
           {r?.satisfied === true ? <span className="badge badge-ok">complete</span> : r?.satisfied === false ? <span className="badge badge-warn">not complete yet</span> : null}
         </dd>
         <dt>Financial review</dt>

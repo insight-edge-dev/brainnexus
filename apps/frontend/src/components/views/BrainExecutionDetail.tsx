@@ -10,6 +10,7 @@ import { useCallback } from "react";
 import type { BrainExecutionOut } from "../../contracts/generated";
 import { heldReasons, readActivity, readOutcomes, readPlan, runsApi, type AiActivity } from "../../lib/runs-client";
 import { humanize } from "../../lib/format";
+import { useClientAudience } from "../../lib/use-audience";
 import { useSandbox } from "../../lib/use-sandbox";
 import { decisionHref } from "../../lib/work-client";
 import { ConnectionError } from "../ConnectionError";
@@ -51,6 +52,7 @@ function AiActivityPanel({ a, status, named, approvalId }: { a: AiActivity; stat
 }
 
 export function BrainExecutionBody({ e, approvalDecision }: { e: BrainExecutionOut; approvalDecision?: string | null }) {
+  const client = useClientAudience();
   const plan = readPlan(e.plan);
   const outcomes = readOutcomes(e.steps);
   const held = heldReasons(e);
@@ -89,7 +91,7 @@ export function BrainExecutionBody({ e, approvalDecision }: { e: BrainExecutionO
                 {steps.map((p, n) => {
                   const o = outcomes.get(p.step_id);
                   return (
-                    <tr key={p.step_id} data-testid="brain-plan-step" data-disposition={p.disposition ?? "UNKNOWN"} data-outcome={o?.status ?? "NOT_RUN"} title={[p.role_id, p.capability_id].filter(Boolean).join(" / ")}>
+                    <tr key={p.step_id} data-testid="brain-plan-step" data-disposition={p.disposition ?? "UNKNOWN"} data-outcome={o?.status ?? "NOT_RUN"} title={client ? undefined : [p.role_id, p.capability_id].filter(Boolean).join(" / ")}>
                       <th scope="row">
                         {n + 1}. {p.action ?? "A step without a name"}
                       </th>
@@ -144,13 +146,13 @@ export function BrainExecutionBody({ e, approvalDecision }: { e: BrainExecutionO
           )}
         </p>
       )}
-      <details className="support small">
+      {client ? null : <details className="support small">
         <summary>Details for support</summary>
         <p>
           Run: <code>{e.execution_id}</code> · Queue: <code>{e.temporal_workflow_id}</code>
           {e.spec_workflow_id ? <> · Workflow: <code>{e.spec_workflow_id}</code></> : null}
         </p>
-      </details>
+      </details>}
     </div>
   );
 }

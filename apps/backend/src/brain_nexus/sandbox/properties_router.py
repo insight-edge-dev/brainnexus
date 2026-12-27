@@ -243,11 +243,17 @@ class PropertyList(BaseModel):
     total: int
 
 
+class NamedPerson(BaseModel):
+    actor_id: str
+    name: str
+
+
 class PropertyOut(PropertyRow):
     destinations: list[DestinationOut]
     routes: list[PropertyRoute]
     history: list[PropertyEvent]
     switch_request: SwitchRequest | None
+    people: list[NamedPerson] = Field(default=[], description="the people this answer mentions; somebody outside the team is missing")
     may: PropertyMay
 
 
@@ -286,7 +292,6 @@ class PropertyDryRun(BaseModel):
     routes: list[DryRunRoute]
     client_active: bool
     changed_anything: Literal[False]
-    open_points: list[str] = Field(default_factory=list)  # told, does not stop the activation
 
 
 class BrandPoint(BaseModel):
