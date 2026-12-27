@@ -3,7 +3,7 @@
 | Route (under ``/sandbox/v1/clients/{tenant_id}``) | Who |
 |---|---|
 | ``GET  /launch``, ``/properties``, ``/properties/{id}``, ``/properties/{id}/dry-run`` | everybody of the client, for the brands and properties open to them |
-| ``POST /brands/{brand_id}/properties``, ``PATCH /properties/{id}``, ``PUT …/switches``, ``PUT …/routes``, ``POST …/routes/{id}/evidence``, ``POST …/status`` | a human administrator of the client or of the platform; activation and evidence: another one than the person who asked |
+| ``POST /brands/{brand_id}/properties``, ``PATCH /properties/{id}``, ``PUT …/switches``, ``POST …/switches/decision``, ``PUT …/routes``, ``POST …/routes/{id}/evidence``, ``POST …/status`` | a human administrator of the client or of the platform; activation, switching on again and evidence: another one than the person who asked |
 | ``POST /properties/{id}/destinations``, ``POST …/destinations/{id}/decision`` | proposed by an administrator, editor or publisher; decided by another person |
 | ``GET/PUT /team/{actor_id}/access``, ``POST …/access/{grant_id}/withdraw`` | an administrator, never for themselves (reading: also the person) |
 | ``GET  /brands/{brand_id}/basics`` | everybody of the client, for the brands open to them |
@@ -96,6 +96,12 @@ class SwitchesIn(_In):
     reason: str = Reason
 
 
+class SwitchDecisionIn(_In):
+    expected_version: int = Field(ge=0)
+    decision: Literal["confirm", "return"]
+    reason: str = Reason
+
+
 class PropertyStep(_In):
     expected_version: int = Field(ge=0)
     step: Literal["request", "activate", "return", "pause", "archive"]
@@ -175,8 +181,16 @@ class PropertyMay(BaseModel):
     edit: bool
     request: bool
     activate: bool
+    confirm_switches: bool
     propose_destination: bool
     decide_destination: bool
+
+
+class SwitchRequest(BaseModel):
+    functions: list[Function]
+    reason: str
+    asked_by: str
+    asked_at: str
 
 
 class PropertyRow(BaseModel):
@@ -223,6 +237,7 @@ class PropertyOut(PropertyRow):
     destinations: list[DestinationOut]
     routes: list[PropertyRoute]
     history: list[PropertyEvent]
+    switch_request: SwitchRequest | None
     may: PropertyMay
 
 
@@ -401,6 +416,11 @@ def build_properties_router(svc: Any) -> APIRouter:
     @r.put("/properties/{property_id}/switches", response_model=PropertyOut)
     def set_switches(tenant_id: str, property_id: str, body: SwitchesIn, authorization: str | None = Header(default=None)):
         return call(props.switch, svc.principal(authorization), tenant_id, property_id, body.model_dump())
+
+    @r.post("/properties/{property_id}/switches/decision", response_model=PropertyOut)
+    def decide_switches(tenant_id: str, property_id: str, body: SwitchDecisionIn, authorization: str | None = Header(default=None)):
+        """Another administrator confirms or returns the request to switch functions of an active property on."""
+        return call(props.decide_switches, svc.principal(authorization), tenant_id, property_id, body.model_dump())
 
     @r.get("/properties/{property_id}/dry-run", response_model=PropertyDryRun)
     def dry_run(tenant_id: str, property_id: str, authorization: str | None = Header(default=None)):

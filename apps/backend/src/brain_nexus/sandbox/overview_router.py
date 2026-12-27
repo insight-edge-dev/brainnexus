@@ -81,6 +81,15 @@ class WaitingDecision(_Out):
     level: Literal["high", "normal"]
     since: str | None
     test_fixture: bool
+    may_decide: bool = Field(description="it waits for an approval and the caller may give it")
+
+
+class Deciding(_Out):
+    """Who may decide about the pieces that wait for an approval."""
+
+    may_decide: bool = Field(description="the caller's account may decide; never about a piece they made themselves")
+    roles: list[str] = Field(description="the roles that may decide")
+    people: int | None = Field(description="people of the client's team with one of these roles; null: not told here")
 
 
 class CommandOverviewOut(_Out):
@@ -99,6 +108,7 @@ class CommandOverviewOut(_Out):
     brands_total: int
     decisions: list[WaitingDecision]
     decisions_total: int
+    deciding: Deciding
     truncated: bool
     clients: int
 
