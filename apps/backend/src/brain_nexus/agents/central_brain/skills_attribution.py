@@ -1,8 +1,8 @@
 """Sandbox implementations for W17 "First-party attribution and conversion reporting".
 
-Trigger: authorized click, journey event, qualified visit or verified outcome. The website scope is PENDING an
-owner decision, so every first-party event is manually recorded evidence or explicitly synthetic (never tracked,
-fetched or inferred), and it carries no personal identity. Five steps in the spec's order:
+Trigger: a permitted click or journey event, a qualified visit, or an outcome that was confirmed. The website scope is
+PENDING an owner decision, so every first-party event is manually recorded evidence or explicitly synthetic (never
+tracked, fetched or inferred), and it carries no personal identity. Five steps in the spec's order:
 
 | Step | Role | Capability | Output (spec wording) |
 |---|---|---|---|

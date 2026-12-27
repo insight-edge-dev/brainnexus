@@ -112,7 +112,7 @@ one migrate python scripts/deploy_db.py provision
 if one migrate >/dev/null 2>&1; then fail "migrate ran without a backup"; fi
 step "migrate refused without a backup"
 dc exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$1" -Fc' _ "brain_nexus_$ENVN" >"$tmp/premigrate/brain_nexus_$ENVN.dump"
-(cd "$tmp/premigrate" && sha256sum ./*.dump | sed 's# \*\?\./#  #' >SHA256SUMS)
+(cd "$tmp/premigrate" && sha256sum ./*.dump | sed 's# [ *]\./#  #' >SHA256SUMS)
 one migrate; one migrate python scripts/deploy_db.py status | tee "$tmp/status.json"
 grep -q '"up_to_date": true' "$tmp/status.json" || fail "schema is not at head"
 

@@ -24,25 +24,25 @@ export function providerChecks(list: ProviderHealthList, providerId: string): { 
   if (!item) {
     return {
       item: null,
-      checks: [{ id: "registered", label: "Registered in the provider gateway", pass: false, detail: "not reported" }],
+      checks: [{ id: "registered", label: "Known to this installation", pass: false, detail: "not reported" }],
       ready: false,
     };
   }
   const ops = item.supported_operations ?? [];
   const checks: ReadinessCheck[] = [
-    { id: "registered", label: "Registered in the provider gateway", pass: true, detail: `decision ${humanize(item.decision)}` },
-    { id: "real-kind", label: "Real service (not simulated)", pass: item.kind === "real", detail: `kind ${item.kind}` },
-    { id: "credential", label: "Credential reference configured", pass: item.configured === true, detail: item.configured ? "reference present (value never shown)" : "no reference" },
-    { id: "enabled", label: "Adapter enabled", pass: item.enabled === true, detail: item.enabled ? "enabled" : "disabled" },
-    { id: "operations", label: "Operations wired", pass: ops.length > 0, detail: ops.length ? ops.join(", ") : "none wired" },
+    { id: "registered", label: "Known to this installation", pass: true, detail: `decision ${humanize(item.decision)}` },
+    { id: "real-kind", label: "Real service (not simulated)", pass: item.kind === "real", detail: item.kind === "real" ? "real" : "simulated" },
+    { id: "credential", label: "Key is set", pass: item.configured === true, detail: item.configured ? "set (never shown)" : "not set" },
+    { id: "enabled", label: "Switched on", pass: item.enabled === true, detail: item.enabled ? "on" : "off" },
+    { id: "operations", label: "What it can be asked for", pass: ops.length > 0, detail: ops.length ? ops.map((o) => humanize(o).toLowerCase()).join(", ") : "nothing" },
     {
       id: "cap",
-      label: "Approved spend cap above 0",
+      label: "Approved spending limit above zero",
       pass: typeof item.approved_cap_microcredits === "number" && item.approved_cap_microcredits > 0,
       detail: typeof item.approved_cap_microcredits === "number" ? usdText(item.approved_cap_microcredits) : "not reported",
     },
-    { id: "real-execution", label: "Real execution enabled (gateway-wide)", pass: list.real_execution === "ENABLED", detail: list.real_execution ?? "not reported" },
-    { id: "circuit", label: "Circuit closed", pass: item.circuit_state === "CLOSED", detail: item.circuit_state ? humanize(item.circuit_state) : "not reported" },
+    { id: "real-execution", label: "Real orders are switched on for the installation", pass: list.real_execution === "ENABLED", detail: list.real_execution ? (list.real_execution === "ENABLED" ? "on" : "off") : "not reported" },
+    { id: "circuit", label: "Not stopped after faults", pass: item.circuit_state === "CLOSED", detail: item.circuit_state ? (item.circuit_state === "CLOSED" ? "works" : "stopped for now") : "not reported" },
   ];
   return { item, checks, ready: checks.every((c) => c.pass) };
 }
@@ -60,7 +60,7 @@ function Card({ list, id, name, purpose }: { list: ProviderHealthList; id: strin
       <div className="card-head">
         <div>
           <h2>{name} readiness</h2>
-          <p>{purpose} · as reported by the gateway</p>
+          <p>{purpose} · as the server reports it</p>
         </div>
         <span className={`pill ${ready ? "ok" : "warn"}`} data-testid={`readiness-${id}-verdict`}>
           <Icon name={ready ? "check" : "lock"} size={13} /> {ready ? "Reported ready" : item ? `Not ready (${blockers.length} blocker${blockers.length === 1 ? "" : "s"})` : "Not registered"}

@@ -17,7 +17,7 @@
   - `duplicate_purpose_threshold`: 0.6
   - `website_publishing_enabled`: **false**
   - `website_scope`: **PENDING_OWNER_DECISION**
-- Gates: "Unique purpose distinct from existing content", "No duplicated low-value mass pages; claims evidenced"
+- Gates: the page has its own purpose beside the existing ones; no thin copies in bulk, and claims have evidence
 - Not-run checks: `crawlability_and_indexability` (C068) — NOT_RUN (requires live site)
 
 ## 2. SEO Diagnostics (W13)

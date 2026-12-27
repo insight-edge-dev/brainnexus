@@ -193,10 +193,10 @@ export interface MockEvidenceDefinitions {
 }
 
 const EVIDENCE_GATES = [
-  "No restriction bypass or assumed AI ingestion.",
-  "Must not claim manual observation as live API, exact full-market data or access unavailable.",
-  "Manual gap cannot silently map to zero; no transformations of restricted data.",
-  "Restricted raw data excluded from AI index.",
+  "Restrictions are respected, and nobody presumes that AI may read the data.",
+  "What a person noted is not presented as live or complete market data.",
+  "A gap is shown as a gap, never as zero; restricted data stays as it is.",
+  "Restricted raw data does not enter the AI index.",
 ];
 const EVIDENCE_NOTE =
   "Offline copy of the sandbox definitions and methods: planning configuration, not statements of any platform's current features, terms or metric definitions; verify them before any real use.";

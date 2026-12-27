@@ -8,6 +8,7 @@ automation run, its production run and the content item, and the isolation of cl
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import uuid
 from datetime import date, timedelta
@@ -45,9 +46,22 @@ DEFINITION = {"nodes": [{"id": n, "type": t, "position": {"x": 10.0 * i, "y": 0.
 def get(c, who: str, path: str, code: int = 200, **params) -> dict:
     r = c.get(f"/sandbox/v1/executions{path}", headers={"Authorization": f"Bearer {TOK[who]}"}, params=params)
     assert r.status_code == code, (path, r.status_code, r.text[:600])
+    if code == 200:
+        assert not (bad := wrong_times(r.json())), (path, bad[:5])
     if code == 200 and path.endswith("/graph"):
         sound(r.json())
     return r.json()
+
+
+def wrong_times(x, at: str = "$") -> list[str]:
+    """The rule of the page (``contracts/validate.ts``): one form for every time, else it shows nothing of the answer."""
+    if isinstance(x, list):
+        return [b for i, v in enumerate(x) for b in wrong_times(v, f"{at}[{i}]")]
+    if not isinstance(x, dict):
+        return []
+    here = [f"{at}.{k}={v}" for k, v in x.items() if re.search(r"(_at|_until)$", k) and v is not None
+            and not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", str(v))]
+    return here + [b for k, v in x.items() for b in wrong_times(v, f"{at}.{k}")]
 
 
 def sound(g: dict) -> None:
@@ -198,6 +212,16 @@ def test_the_state_words_of_the_history_are_those_of_the_graph(env, runs):
         assert get(env, "a_all", f"/{r['kind']}/{r['id']}/graph")["state"] == r["state"], r
 
 
+def test_the_cockpit_does_not_count_a_piece_that_waits_for_a_decision_as_running(env, runs):
+    r = env.get("/sandbox/v1/cockpit/snapshot", headers={"Authorization": f"Bearer {TOK['a']}"})
+    assert r.status_code == 200, r.text[:600]
+    m = next(x for x in r.json()["measures"] if x["measure_id"] == "executions_by_workflow_status")
+    count = {}
+    for x in m["breakdown"]:
+        count[x["status"]] = count.get(x["status"], 0) + x["count"]
+    assert "RUNNING" not in count and count["AWAITING_APPROVAL"] >= 2, count  # the two productions of this brand wait
+
+
 def test_another_client_or_brand_gets_not_found(env, runs):
     for who in ("b", "b_viewer", "a2"):
         for kind, i in (("production", runs["a"]), ("automation", runs["linked"]), ("automation", runs["held"])):
@@ -346,3 +370,22 @@ def test_an_approval_has_the_title_of_its_content_and_working_steps_can_be_hidde
     assert {i["group"] for i in hidden["items"]} <= {"content", "draft"}
     assert hidden["counts"]["working_steps"] == sum(1 for i in page["items"] if i["group"] == "working_step")
     assert not any((i["about"] or {}).get("content_id") == title_of for i in api(env, "b", "approvals", limit=100)["items"])
+
+
+def test_the_run_of_an_edited_piece_opens_with_times_stored_in_the_older_form(env, runs, admin_engine):
+    """What an edit wrote before the correction: the last stages end at a time with an offset and six digits."""
+    old, rid = "2026-12-27T00:49:15.371263+00:00", uuid.uuid4()
+    with admin_engine.begin() as conn:
+        res = conn.execute(text("SELECT result FROM brain_executions WHERE execution_id=:e"), {"e": runs["a"]}).scalar_one()
+        for s in res["stages"]:
+            if s["index"] >= 16:
+                s.update(status="HELD", reason="PIECE_EDITED: a person edited this piece; version 2 replaces it", finished_at=old)
+        res.update(run_status="REJECTED", waiting_for=None)
+        conn.execute(text(
+            "INSERT INTO brain_executions SELECT (jsonb_populate_record(e, jsonb_build_object('execution_id', CAST(:n AS text),"
+            " 'idempotency_key', CAST(:n AS text), 'approval_id', NULL, 'status', 'HELD', 'result', CAST(:r AS jsonb)))).*"
+            " FROM brain_executions e WHERE execution_id=:e"), {"n": str(rid), "e": runs["a"], "r": json.dumps(res)})
+    g = get(env, "a", f"/production/{rid}/graph")
+    assert g["state"] == "cancelled" and by(g)["approval"]["finished_at"] == "2026-12-27T00:49:15.371Z"
+    for node in ("approval", "scheduling"):
+        assert get(env, "a", f"/production/{rid}/nodes/{node}")["finished_at"] == "2026-12-27T00:49:15.371Z"
