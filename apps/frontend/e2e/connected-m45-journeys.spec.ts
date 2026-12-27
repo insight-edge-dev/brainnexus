@@ -17,8 +17,8 @@ const REPORT = {
   brand_id: "fx-brand-1", start: "2026-11-28", end: "2026-12-27", forecast: null, forecast_note: "No forecast is made. An estimate would be shown apart and never added here.",
   totals: [total("reported", 12, 3, 1), total("by_hand", 2, 1), total("practice", 5, 0)],
   journeys: [
-    { journey: "course", name: "Course page", platform: "whatsapp", job_id: JOB, piece: "Three budgeting rules (fixture)", destination: PAGE, source: "shop-site", expires_on: "2027-01-31", practice: false, stopped: null, paths: [{ how: "reported", visits: 9, pages: [{ page: "https://shop.example/lesson", visits: 9 }], moves: [{ came_from: PAGE, page: "https://shop.example/lesson", visits: 8 }], rare: 2 }], qualified: [{ how: "reported", definition: "def-2", visits: 4 }, { how: "reported", definition: "def-1", visits: 1 }], figures: [{ ...total("reported", 12, 3, 1), last_at: T }] },
-    { journey: "old", name: "Old page", platform: "youtube", job_id: JOB, piece: "Fixture short", destination: PAGE, source: null, expires_on: "2026-12-01", practice: true, stopped: "the journey has ended", paths: [], qualified: [], figures: [] },
+    { journey: "course", name: "Course page", platform: "whatsapp", job_id: JOB, piece: "Three budgeting rules (fixture)", destination: PAGE, source: "shop-site", expires_on: "2027-01-31", practice: false, stopped: null, paths: [{ how: "reported", visits: 9, pages: [{ page: "https://shop.example/lesson", visits: 9 }], moves: [{ came_from: PAGE, page: "https://shop.example/lesson", visits: 8 }], rare: 2 }], helped: [{ how: "reported", results: 1 }], helped_by: [{ how: "reported", journey: "old", name: "Old page", results: 2 }], qualified: [{ how: "reported", definition: "def-2", visits: 4 }, { how: "reported", definition: "def-1", visits: 1 }], figures: [{ ...total("reported", 12, 3, 1), last_at: T }] },
+    { journey: "old", name: "Old page", platform: "youtube", job_id: JOB, piece: "Fixture short", destination: PAGE, source: null, expires_on: "2026-12-01", practice: true, stopped: "the journey has ended", paths: [], helped: [], helped_by: [], qualified: [], figures: [] },
   ],
   sources: [{ source: "shop-site", provider: "own-website", provider_account: "shop.example", destination: PAGE, key_ref: "BN_CALLBACK_KEY_SHOP", key_present: false }],
   definitions: [
@@ -63,6 +63,9 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
   await expect(page.locator('[data-testid=journey-total][data-how="by_hand"]')).toContainText("2 clicks · 1 result"); // the results of unknown origin are not in it
   await expect(rows.nth(0).getByTestId("journey-qualified").nth(0)).toContainText("Reported by the website: 4 qualified visits (Read the page)");
   await expect(rows.nth(0).getByTestId("journey-qualified").nth(1)).toContainText("1 qualified visit (Opened the page, definition recorded 1 Dec 2026"); // never one sum
+  await expect(rows.nth(0).getByTestId("journey-helped")).toHaveText("Reported by the website: helped with 1 result that counts for another piece.");
+  await expect(rows.nth(0).getByTestId("journey-helped-by")).toHaveText("Reported by the website: before 2 results, the visit also came through “Old page”. They are counted once, here.");
+  await expect(rows.nth(1).getByTestId("journey-helped")).toHaveCount(0);
   await expect(page.getByTestId("journey-definition")).toContainText("“Read the page”: Open for one minute.");
   const lost = page.getByTestId("journey-unknown");
   await expect(lost.locator("summary")).toContainText("Origin unknown: 2 results · 1 taken back");

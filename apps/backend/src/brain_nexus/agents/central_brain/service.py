@@ -60,6 +60,7 @@ from brain_nexus.core import brand_places, engine_change, property_gate, resourc
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, Scope
 from brain_nexus.core.policy import PolicyStore
+from brain_nexus.core import role_changes
 from brain_nexus.infra.db import Database
 from brain_nexus.memory.brand_memory import BrandMemory
 from brain_nexus.prompt_registry.snapshot import pinned_snapshot
@@ -157,6 +158,7 @@ class CentralBrain:
         status = ExecutionStatus(row["status"])
         if status is not ExecutionStatus.RECEIVED:  # activity retry after a crash: return the stored outcome
             return self._prepared(row)
+        role_changes.apply(self.db, self.registry)  # Mission 45: a retired role gets no new work
         req = ObjectiveRequest.model_validate(row["objective"])
         p = Principal(actor_id=row["actor_id"], roles=frozenset({"requester"}),
                       scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"]))

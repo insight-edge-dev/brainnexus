@@ -218,6 +218,12 @@ def forbidden_keys(conn: Connection, row: dict[str, Any], run: dict[str, Any] | 
     ids |= {str(a) for a in conn.execute(text(
         "SELECT actor_id FROM brain_executions WHERE tenant_id=:t AND objective->>'kind'='production_run_b9c'"
         " AND result->'state'->>'approval_id'=:a"), {"t": tid, "a": str(row["approval_id"])}).scalars() if a}
+    if subject.startswith("native:") and row.get("brand_id"):  # everybody who wrote a revision of this version
+        from brain_nexus.core.content_passport import brand_claim
+
+        with brand_claim(conn, row["brand_id"]):
+            ids |= {str(a) for a in conn.execute(text("SELECT created_by FROM native_versions WHERE tenant_id = :t AND native_id::text = :n"),
+                                                 {"t": tid, "n": subject.split(":")[1]}).scalars()}
     from brain_nexus.core import piece_control  # Mission 45: whoever held or edited the piece never decides about it
 
     ids |= piece_control.makers(conn, tid, str(row["approval_id"]))

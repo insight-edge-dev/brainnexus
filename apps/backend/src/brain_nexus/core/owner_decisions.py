@@ -5,6 +5,10 @@ their ids in ``refs``. A named human platform administrator records a decision w
 audited. **A recorded decision has no effect of its own:** it activates no provider, spends nothing, approves no content and
 passes no gate; whoever carries it out still uses the guarded way for it. The development test is listed but cannot be
 decided here: the owner types it in a terminal.
+
+``inherited_decisions.json`` (Mission 45, V4C30) lists every decision taken over from the earlier parts of the specification by its
+number only: the repository is public, the text stands in the private specification. A person is named and a decision recorded in the
+same register. Nobody is named in advance: without a row it says so. ``fixed``: the specification itself settled it.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from brain_nexus.core.taxonomy import audit_event
 from brain_nexus.infra.db import Database
 
 FILE = Path(__file__).with_name("owner_decisions.json")
+INHERITED = Path(__file__).with_name("inherited_decisions.json")
 WORDING = ("title", "question", "recommendation", "effect", "where", "refs")
 OUTCOMES = ("recommendation", "other", "later")
 COLS = "decision_id, item_id, item_sha256, outcome, note, person_name, decided_by, replaces, decided_at"
@@ -41,8 +46,17 @@ def register() -> dict[str, Any]:
     return d
 
 
+@cache
+def inherited() -> dict[str, dict[str, Any]]:
+    """By number, in the order of the specification."""
+    d = json.loads(INHERITED.read_text(encoding="utf-8"))
+    return {i["id"]: {"item_id": i["id"], "set": i["set"], "fixed": i["fixed"], "role": d["role"], "title": i["id"], "refs": ["V4C30", "T49"],
+                      "recordable": not i["fixed"], "item_sha256": hashlib.sha256(json.dumps(i, sort_keys=True).encode()).hexdigest()}
+            for i in d["items"]}
+
+
 def item(item_id: str) -> dict[str, Any]:
-    for i in register()["items"]:
+    for i in (*register()["items"], *inherited().values()):
         if i["item_id"] == item_id:
             return i
     raise ClientError(404, "NOT_FOUND", "this decision is not on the list")
@@ -75,12 +89,33 @@ class OwnerDecisions:
         done = sum(1 for i in ours if i["decision"] and i["decision"]["outcome"] != "later")
         return {"groups": register()["groups"], "items": items, "open": len(ours) - done, "decided": done}
 
+    @staticmethod
+    def _taken_over(i: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+        """Who answers for it and since when: "later" names a person and decides nothing yet."""
+        v = OwnerDecisions._view(i, rows)
+        d = v["decision"]
+        decided = d is not None and d["outcome"] != "later"
+        return {**{k: v[k] for k in ("item_id", "set", "role", "item_sha256", "decision", "earlier", "recordable")},
+                "state": "fixed" if i["fixed"] else "decided" if decided else "open",
+                "owner_name": d["person_name"] if d else None, "named_at": d["decided_at"] if d else None,
+                "decided_at": d["decided_at"] if d and decided else None}
+
+    def list_inherited(self, p: Principal) -> dict[str, Any]:
+        require_platform_admin(p)
+        with self.db.scoped(operator_tenant()) as conn:
+            claim(conn, operator_tenant(), platform=True)
+            rows = self._rows(conn)
+        items = [self._taken_over(i, rows) for i in inherited().values()]
+        return {"items": items, "total": len(items), "open": sum(i["state"] == "open" for i in items),
+                "not_named": sum(i["state"] == "open" and i["owner_name"] is None for i in items)}
+
     def record(self, p: Principal, item_id: str, *, outcome: str, note: str, person_name: str, item_sha256: str,
                replaces: str | None) -> dict[str, Any]:
         require_platform_admin(p)
         i = item(item_id)
         if not i["recordable"]:
-            raise ClientError(409, "DECIDED_ELSEWHERE", "this decision is typed in a terminal and cannot be given here")
+            raise ClientError(409, "DECIDED_ELSEWHERE", "the specification settled this one" if i.get("fixed") else
+                              "this decision is typed in a terminal and cannot be given here")
         if i["item_sha256"] != item_sha256:
             raise ClientError(409, "WORDING_CHANGED", "the text of this question changed; read it again before deciding")
         note, person_name = " ".join(note.split()), " ".join(person_name.split())
@@ -104,9 +139,10 @@ class OwnerDecisions:
                             event_type="owner_decision.recorded", ref=new,
                             detail={"item_id": item_id, "item_sha256": item_sha256, "outcome": outcome,
                                     "refs": i["refs"], "replaces": replaces, "effect": "NONE"})
-                return self._view(i, self._rows(conn, item_id))
+                rows = self._rows(conn, item_id)
+                return self._taken_over(i, rows) if item_id in inherited() else self._view(i, rows)
         except IntegrityError as e:  # two people in the same moment: the unique index lets one through
             raise ClientError(409, "VERSION_CONFLICT", "someone recorded a decision since you opened this page") from e
 
 
-__all__ = ["OUTCOMES", "OwnerDecisions", "item", "register"]
+__all__ = ["OUTCOMES", "OwnerDecisions", "inherited", "item", "register"]

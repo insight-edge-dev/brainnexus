@@ -110,6 +110,18 @@ class JourneyPath(_M):
     rare: int = Field(description="pages that too few visits opened to be listed")
 
 
+class Helped(_M):
+    how: How
+    results: int = Field(description="results that count for another piece and came through this one before")
+
+
+class HelpedBy(_M):
+    how: How
+    journey: str
+    name: str
+    results: int
+
+
 class ConversionJourney(_M):
     journey: str
     name: str
@@ -122,6 +134,8 @@ class ConversionJourney(_M):
     practice: bool
     stopped: str | None
     paths: list[JourneyPath]
+    helped: list[Helped]
+    helped_by: list[HelpedBy] = Field(description="other pieces that visits of this one's results came through before; never added to a figure")
     qualified: list[QualifiedVisits]
     figures: list[ConversionFigures]
 
