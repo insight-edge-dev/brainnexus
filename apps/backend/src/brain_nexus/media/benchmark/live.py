@@ -44,8 +44,8 @@ ROLE_OF = {"L1": "text", "L2": "narration", "L3": "presenter"}
 
 @dataclass
 class SampleInputs:
-    """Owner-chosen ids for a live run (never invented): HeyGen avatar + voice, ElevenLabs voice. Consent registries
-    default to the git-ignored owner files; tests inject them."""
+    """Owner-chosen ids for a live run (never invented): HeyGen avatar + voice, ElevenLabs voice. Consents are
+    handed over (``studio_library.in_force``); without them none stands."""
 
     avatar_id: str | None = None
     presenter_voice_id: str | None = None
@@ -114,7 +114,7 @@ def prepare_samples(*, tenant_id: str, brand_id: str, correlation_id: str, gatew
                     vo.NarrationTask(task_id=_task_id(sid), script=s.text, language=inputs.language,
                                      voice_id=inputs.narration_voice_id, use="short_narration"),
                     tenant_id=tenant_id, brand_id=brand_id, correlation_id=correlation_id,
-                    consents=inputs.voice_consents if inputs.voice_consents is not None else vo.load_consents_safe(),
+                    consents=inputs.voice_consents or {},
                     as_of=inputs.as_of, run_id=gateway_run_id)
                 if len(tasks) != 1:
                     out[sid] = PreparedSample(sid, prov, None, "HELD", "SEGMENTED: the sample must be one request")
@@ -148,10 +148,8 @@ def prepare_samples(*, tenant_id: str, brand_id: str, correlation_id: str, gatew
 
             task = vt.AvatarVideoTask(task_id=_task_id(sid), script=s.text, avatar_id=avatar, voice_id=voice,
                                       aspect_ratio="9:16", use="short_presenter", language=inputs.language)
-            consents = inputs.avatar_consents if inputs.avatar_consents is not None else \
-                pv.load_consents_safe(prov, None)
             p = vt.prepare_avatar_video(task, tenant_id=tenant_id, brand_id=brand_id, correlation_id=correlation_id,
-                                        provider_id=prov, consents=consents, billing_increment_s=pv._increment(),
+                                        provider_id=prov, consents=inputs.avatar_consents or {}, billing_increment_s=pv._increment(),
                                         as_of=inputs.as_of, run_id=gateway_run_id)
             out[sid] = PreparedSample(sid, prov, p.request, p.status, p.reason, p.spec_sha256,
                                       {"bound_s": (p.request.max_output_units if p.request is not None else None),

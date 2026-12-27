@@ -30,6 +30,7 @@ from brain_nexus.agents.central_brain.intent import sanitize
 from brain_nexus.agents.central_brain.skills_analytics import chain_ok
 from brain_nexus.config import commercial_pending as cp
 from brain_nexus.core import engine_change
+from brain_nexus.core.service_names import plain
 
 if TYPE_CHECKING:
     from brain_nexus.agents.central_brain.service import CentralBrain
@@ -328,7 +329,8 @@ def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: di
             return {"scope": scope, "viewer": d.get("viewer", "team"), "records": d.get("records", []),
                     "decision_actions": d.get("decision_actions", []), "prior_sha256": prev}
         if idx == 3:
-            return {"scope": scope, "candidates": d.get("candidates", []), "prior_sha256": prev}
+            return {"scope": scope, "candidates": d.get("candidates", []), "compared": d.get("compared", []),
+                    "prior_sha256": prev}
     if wf == "W34":
         if idx == 1:
             return {"scope": scope, "known_ids": _val(ctx, "registry_ids", {}).get("ids", []),
@@ -404,6 +406,7 @@ def finalize_b6f(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
     # Mission 45: figures the server read itself may propose a cheaper engine; the text a person approves says so
     change = None if holds or p0 else engine_change.proposed((((row.get("objective") or {}).get("b6f") or {}).get("w33") or {}), outs) \
         if wf == "W33" else None
+    lines += [plain(r["text"]) for o in outs for r in o["rows"] if "comparison_id" in r]  # W33: who decides reads what was compared
     if change:
         lines.append(change["text"])
     lines.append(f"Approve to accept this evidence; nothing {'else ' if change else ''}is applied, billed, deployed, released or published."
