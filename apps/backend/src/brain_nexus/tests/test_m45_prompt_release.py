@@ -82,6 +82,7 @@ def a_piece(client):
 
 
 def test_every_target_is_an_owner_in_the_registry():
+    import brain_nexus.agents.central_brain.intelligence.claims_tasks  # noqa: F401  (adds its two tasks when it is loaded, as the application does)
     from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
 
     known = {k for k in TASK_INSTRUCTIONS}

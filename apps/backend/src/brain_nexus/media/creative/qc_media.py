@@ -367,6 +367,10 @@ def piece_checks(add: Add, brief: StructuredCreativeBrief, production: dict[str,
     if shown:
         add("V-EMPTY-PAGE", "visual_design", not blank, "blocker", "layout", "no page stands empty" if not blank else
             f"nothing stands on these pages: {blank}")
+    if shown and all(s.get("drawn") for _k, s in shown) and any("object" in s for _k, s in shown):  # a film without any photograph
+        bare = [k for k, s in shown if s["kind"] in ("type", "myth", "item", "list") and not s.get("object")]
+        add("V-BARE", "visual_design", not bare, "major", "layout", "every page of words stands beside the thing it speaks of" if not bare else
+            f"only words on a coloured field, nothing that shows what they speak of: {bare}")
     limit = STANDS_LONG_MS if brief.format_key == "longform_education" else STANDS_MS
     waits = {k: s["stands_ms"] for k, s in shown[:-1] if s.get("stands_ms") is not None}  # the closing card is there to be read
     late = {k: v for k, v in waits.items() if v > limit}
