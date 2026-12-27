@@ -837,6 +837,39 @@ class GuardianReads:
                 "answers": backups.judge(b, datetime.now().astimezone())}
 
 
+# ---- how long events are kept ------------------------------------------------------------------------------------------
+class KeepingRecord(BaseModel):
+    days: int | None
+    effective_from: WireTime
+    person_name: str
+    reason: str
+    recorded_by: str
+    recorded_at: WireTime
+
+
+class KeepingNext(BaseModel):
+    days: int | None
+    from_at: WireTime
+
+
+class EventKeepingView(BaseModel):
+    version: int
+    days: int | None = Field(description="the duration that counts now; null: without end")
+    next: KeepingNext | None = Field(description="recorded, but it does not count yet")
+    events: int
+    oldest_at: WireTime | None
+    last_text: str | None
+    last_at: WireTime | None
+    history: list[KeepingRecord]
+
+
+class EventKeepingIn(_In):
+    version: int = Field(ge=0)
+    days: int | None = Field(ge=90, le=3650, description="null: without end")
+    person_name: str = Field(min_length=3, max_length=120)
+    reason: str = Field(min_length=5, max_length=500)
+
+
 # ---- approvals and rights that ended ----------------------------------------------------------------------------------
 class EndItem(BaseModel):
     item_id: str
@@ -1020,6 +1053,18 @@ def build_guardian_ops_router(svc: Any, checks: Checks | None = None) -> APIRout
     @r.get("/backups", response_model=BackupHealth)
     def guardian_backups(authorization: Auth = None) -> dict[str, Any]:
         return _call(rd.backups, svc.principal(authorization))
+
+    # ---- how long events are kept ----
+    @r.get("/event-keeping", response_model=EventKeepingView)
+    def guardian_event_keeping(authorization: Auth = None) -> dict[str, Any]:
+        def go(p: Principal) -> dict[str, Any]:
+            require_platform_admin(p)
+            return ch.keeping.read()
+        return _call(go, svc.principal(authorization))
+
+    @r.post("/event-keeping", response_model=EventKeepingView, status_code=201)
+    def guardian_event_keeping_record(body: EventKeepingIn, authorization: Auth = None) -> dict[str, Any]:
+        return _call(lambda p: ch.keeping.record(p, **body.model_dump()), svc.principal(authorization))
 
     # ---- queue ----
     @r.get("/queue", response_model=QueueView)
