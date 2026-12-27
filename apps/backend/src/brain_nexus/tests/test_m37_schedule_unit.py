@@ -70,3 +70,50 @@ def test_missed_policies():
 def test_invalid_specs(kind, spec, tz):
     with pytest.raises(S.ScheduleError):
         S.validate_spec(kind, spec, tz)
+
+
+# ---- Mission 45: the page after a missed time ----------------------------------------------------------------------
+def _daily(next_run_at, policy="skip"):
+    return {"kind": "daily", "spec": {"times": ["09:00"]}, "timezone": "UTC", "missed_policy": policy, "next_run_at": next_run_at}
+
+
+def test_after_a_missed_time_the_next_one_comes_from_the_schedule_and_the_miss_is_said():
+    now, due_at = datetime(2027, 1, 3, 12, tzinfo=UTC), datetime(2027, 1, 1, 9, tzinfo=UTC)
+    got = S.next_start(_daily(due_at), None, now)
+    assert got["next_run_at"] == datetime(2027, 1, 4, 9, tzinfo=UTC)
+    assert got["missed"]["at"] == datetime(2027, 1, 3, 9, tzinfo=UTC) and got["missed"]["recorded"] is False
+    assert "not made up" in got["missed"]["why"]
+    once = S.next_start(_daily(due_at, "run_once"), None, now)["missed"]
+    assert "made up once" in once["why"] and "not made up" not in once["why"]
+
+
+def test_a_start_that_can_still_come_or_did_come_is_not_called_missed():
+    at = datetime(2027, 1, 3, 9, tzinfo=UTC)
+    assert S.next_start(_daily(at), None, at + timedelta(minutes=10)) == {"next_run_at": at, "missed": None}
+    ran = {"slot": at, "outcome": "executed", "reason": None}
+    ahead = at + timedelta(days=1)
+    assert S.next_start(_daily(ahead), ran, at + timedelta(hours=1)) == {"next_run_at": ahead, "missed": None}
+    # a start of the same time is recorded, the stored next time was only not moved yet
+    assert S.next_start(_daily(at), ran, at + timedelta(hours=1)) == {"next_run_at": ahead, "missed": None}
+
+
+def test_a_start_that_came_too_late_is_said_with_its_record():
+    at = datetime(2027, 1, 3, 9, tzinfo=UTC)
+    late = {"slot": at, "outcome": "skipped", "reason": "MISSED_SLOT"}
+    got = S.next_start(_daily(at + timedelta(days=1)), late, at + timedelta(hours=3))["missed"]
+    assert got["at"] == at and got["recorded"] is True and "too late" not in got["why"] and "15 minutes late" in got["why"]
+    # skipped for another named reason: that is no missed time
+    assert S.next_start(_daily(at + timedelta(days=1)), {**late, "reason": "AUTOMATION_PAUSED"}, at)["missed"] is None
+
+
+def test_a_fast_schedule_that_was_off_for_months_is_answered_quickly():
+    s = {"kind": "sandbox_interval", "spec": {"every_seconds": 30}, "timezone": "UTC", "missed_policy": "skip",
+         "next_run_at": datetime(2026, 1, 1, tzinfo=UTC)}
+    got = S.next_start(s, None, datetime(2027, 1, 1, tzinfo=UTC))
+    assert got["missed"]["at"] == datetime(2026, 12, 31, 23, 45, tzinfo=UTC)
+
+
+def test_the_clock_never_shows_a_past_time_as_next():
+    now = datetime(2027, 1, 3, 12, tzinfo=UTC)
+    assert S.still_ahead(["2027-01-01T09:00:00.000Z", "2027-01-04T09:00:00.000Z"], now) == ["2027-01-04T09:00:00.000Z"]
+    assert S.still_ahead(None, now) is None

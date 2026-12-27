@@ -1,11 +1,13 @@
 "use client";
 
 /**
- * Mission 45 (C099, C098): posts that are no version of one piece. The overview joins the published pieces of a week with their links;
- * the question asks the audience which topics they want. Both have a check and an approval of their own, and a person posts them.
+ * Mission 45 (C099, C098, C096): posts that are no version of one piece. The overview joins the published pieces of a week with their
+ * links; the update of a day tells its approved news word for word; the question asks the audience which topics they want. Each has a
+ * check and an approval of its own, and a person posts it.
  */
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
-import type { OwnPost, OwnPostsView as View, PollIn, PublicPiece } from "../../contracts/generated";
+import type { OfferedNews, OfferedPage, OwnPost, OwnPostsView as View, PollIn, PublicPiece } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { postsApi } from "../../lib/passport-client";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -13,6 +15,7 @@ import { ActionStatus, ConnectedOnly, RoleNote, ScopeBar, useAction, useWorkspac
 import { SectionGate } from "../m41/common";
 import { NoBrandInScope } from "../m41ld/common";
 import { EmptyState, PageHeader } from "../ui/primitives";
+import { Broadcasts } from "./Broadcasts";
 import { Version, type Act } from "./NativePanel";
 
 const DAY = 86_400_000;
@@ -26,7 +29,7 @@ const PLATFORM: Record<string, string> = { youtube: "YouTube", whatsapp: "WhatsA
 export function OwnPostsView({ mode }: { mode: ApiMode }) {
   return (
     <>
-      <PageHeader eyebrow="Content" title="Weekly overview and questions" subtitle="Posts that join several pieces or ask your audience. Each has its own check and its own approval. Nothing is posted from here." />
+      <PageHeader eyebrow="Content" title="Overviews, news and questions" subtitle="Posts that join several pieces or news items, or ask your audience, and the preparation of a live broadcast. Nothing is posted or started from here." />
       {mode === "connected-sandbox" ? <Posts mode={mode} /> : <ConnectedOnly what="This page" />}
     </>
   );
@@ -38,7 +41,7 @@ function Posts({ mode }: { mode: ApiMode }) {
   const load = useCallback(() => (settled && brandId ? postsApi.view(brandId, tenantParam) : new Promise<View>(() => {})), [settled, brandId, tenantParam]);
   const s = useSandbox<View>(mode, load);
   const a = useAction();
-  const [form, setForm] = useState<"" | "overview" | "question">("");
+  const [form, setForm] = useState<"" | "overview" | "digest" | "question">("");
   const act: Act = (fn, done, after) =>
     void a
       .run(async () => {
@@ -68,6 +71,9 @@ function Posts({ mode }: { mode: ApiMode }) {
                       <button type="button" className="btn" aria-expanded={form === "overview"} onClick={() => setForm(form === "overview" ? "" : "overview")} data-testid="own-new-overview">
                         Overview of a week
                       </button>
+                      <button type="button" className="btn" aria-expanded={form === "digest"} onClick={() => setForm(form === "digest" ? "" : "digest")} data-testid="own-new-digest">
+                        News of a day
+                      </button>
                       <button type="button" className="btn" aria-expanded={form === "question"} onClick={() => setForm(form === "question" ? "" : "question")} data-testid="own-new-question">
                         Question to the audience
                       </button>
@@ -77,6 +83,8 @@ function Posts({ mode }: { mode: ApiMode }) {
                     <div className="card-body">
                       {form === "overview" ? (
                         <OverviewForm d={d} busy={a.busy} onCancel={() => setForm("")} onSave={(b) => act(() => postsApi.overview({ brand_id: d.brand_id, ...b }), "Made. Read it, then ask for approval.", () => setForm(""))} />
+                      ) : form === "digest" ? (
+                        <DigestForm d={d} busy={a.busy} onCancel={() => setForm("")} onSave={(b) => act(() => postsApi.digest({ brand_id: d.brand_id, ...b }), "Made. Read it, then ask for approval.", () => setForm(""))} />
                       ) : (
                         <QuestionForm d={d} busy={a.busy} onCancel={() => setForm("")} onSave={(b, platform) => act(() => postsApi.question({ brand_id: d.brand_id, platform, ...b }), "Saved. Read it, then ask for approval.", () => setForm(""))} />
                       )}
@@ -95,6 +103,7 @@ function Posts({ mode }: { mode: ApiMode }) {
           )}
         </SectionGate>
       )}
+      {settled && brandId ? <Broadcasts mode={mode} brandId={brandId} tenant={tenantParam} /> : null}
     </div>
   );
 }
@@ -116,6 +125,8 @@ function Post({ v, d, a, act }: { v: OwnPost; d: View; a: ReturnType<typeof useA
         form: (close) =>
           v.week ? (
             <OverviewForm d={d} have={v} busy={a.busy} onCancel={close} onSave={({ picks, intro, closing, pages }) => act(() => postsApi.changeOverview(v.native_id, { ...at, picks, intro, closing, pages }), saved, close)} />
+          ) : v.day ? (
+            <DigestForm d={d} have={v} busy={a.busy} onCancel={close} onSave={({ picks, intro, closing, pages }) => act(() => postsApi.changeDigest(v.native_id, { ...at, picks, intro, closing, pages }), saved, close)} />
           ) : (
             <QuestionForm d={d} have={v} busy={a.busy} onCancel={close} onSave={(b) => act(() => postsApi.changeQuestion(v.native_id, { ...at, ...b }), saved, close)} />
           ),
@@ -137,6 +148,22 @@ function Post({ v, d, a, act }: { v: OwnPost; d: View; a: ReturnType<typeof useA
             ))}
           </ul>
         </div>
+      ) : v.day ? (
+        <div className="small" data-testid="own-news">
+          <span className="muted">News of {shown(v.day)}. A person posts it by hand while all of it is true:</span>
+          <ul style={{ margin: "0.25rem 0 0" }}>
+            {v.news.map((n) => (
+              <li key={newsKey(n)} style={{ overflowWrap: "anywhere" }}>
+                {n.topic} <span className="muted">· true until {moment(n.expires_at)} · seen at {n.seen_by.join(", ")}</span>
+              </li>
+            ))}
+            {v.pages.map((p) => (
+              <li key={p.url} style={{ overflowWrap: "anywhere" }}>
+                <a href={p.url} target="_blank" rel="noreferrer">{p.purpose}</a>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : (
         <p className="small muted" style={{ margin: 0 }} data-testid="own-question-notes">
           {v.poll_multiple ? "People may choose several answers. " : "People choose one answer. "}
@@ -145,6 +172,86 @@ function Post({ v, d, a, act }: { v: OwnPost; d: View; a: ReturnType<typeof useA
         </p>
       )}
     </Version>
+  );
+}
+
+const newsKey = (n: { run_id: string; signal_id: string }) => `${n.run_id}:${n.signal_id}`;
+const moment = (at: string) => `${new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC`;
+type NewsParts = { day: string; picks: { run_id: string; signal_id: string }[]; intro: string | null; closing: string | null; pages: string[] };
+
+function DigestForm({ d, have, busy, onSave, onCancel }: { d: View; have?: OwnPost; busy: boolean; onSave: (b: NewsParts) => void; onCancel: () => void }) {
+  const id = useId();
+  const [day, setDay] = useState(have?.day ?? d.today);
+  const mine = (have?.news ?? []).map(newsKey);
+  const own = (have?.news ?? []).filter((n) => !d.news.some((x) => newsKey(x) === newsKey(n)));
+  const free = (n: OfferedNews) => !n.why_not || mine.includes(newsKey(n)); // what this update tells itself may stay in it
+  const here = d.news.filter((n) => n.day === day);
+  const [off, setOff] = useState<string[]>(() => (have ? d.news.map(newsKey).filter((k) => !mine.includes(k)) : []));
+  const [intro, setIntro] = useState(have?.intro ?? "");
+  const [closing, setClosing] = useState(have?.closing ?? "");
+  const [led, setLed] = useState<string[]>(() => (have?.pages ?? []).map((p) => p.url));
+  const chosen = here.filter((n) => free(n) && !off.includes(newsKey(n)));
+  const offered = d.pages.filter((p) => !p.languages?.length || !chosen.length || p.languages.includes(chosen[0].language));
+  const pages = offered.map((p) => p.url).filter((u) => led.includes(u));
+  const missing = !here.some(free) ? "Without approved news there is nothing to tell." : !chosen.length ? "Choose at least one item." : new Set(chosen.map((n) => n.language)).size > 1 ? "Choose items in one language." : chosen.length > 10 ? "At most 10 items." : pages.length > d.most_pages ? `At most ${d.most_pages} useful pages.` : null;
+  return (
+    <form
+      className="stack"
+      data-testid="own-digest-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!missing) onSave({ day, picks: chosen.map((n) => ({ run_id: n.run_id, signal_id: n.signal_id })), intro: intro.trim() || null, closing: closing.trim() || null, pages });
+      }}
+    >
+      {have ? (
+        <p className="small" style={{ margin: 0 }}>News of {shown(day)}</p>
+      ) : (
+        <div className="field">
+          <label htmlFor={`${id}-d`}>Day</label>
+          <select id={`${id}-d`} className="select" value={day} onChange={(e) => setDay(e.target.value)} data-testid="own-day">
+            <option value={d.today}>Today, {shown(d.today)}</option>
+            <option value={plus(d.today, -1)}>Yesterday, {shown(plus(d.today, -1))}</option>
+          </select>
+        </div>
+      )}
+      <fieldset className="stack" style={{ border: 0, margin: 0, padding: 0 }}>
+        <legend className="small">Approved news of this day, told word for word</legend>
+        {own.length ? <p className="small" role="note">Not approved any more, so not in the next revision: {own.map((n) => n.topic).join(", ")}.</p> : null}
+        {here.length === 0 ? (
+          <p className="small muted" style={{ margin: 0 }} data-testid="own-no-news">
+            No news of this day is approved, so nothing is made. News is entered on the page <Link href="/research">Research</Link> and approved by a second person.
+          </p>
+        ) : null}
+        {here.map((n) => (
+          <label key={newsKey(n)} className="row small" style={{ gap: "0.5rem", alignItems: "flex-start", flexWrap: "nowrap" }} data-testid="own-news-item">
+            <input
+              type="checkbox"
+              checked={free(n) && !off.includes(newsKey(n))}
+              disabled={!free(n)}
+              onChange={(e) => setOff(e.target.checked ? off.filter((k) => k !== newsKey(n)) : [...off, newsKey(n)])}
+            />
+            <span style={{ overflowWrap: "anywhere" }}>
+              <strong>{n.topic}</strong>
+              {n.claim ? <span style={{ display: "block" }}>{n.claim}</span> : null}
+              <span className="muted" style={{ display: "block" }}>
+                Seen at {n.seen_by.join(", ")} · true until {moment(n.expires_at)}
+                {free(n) ? "" : ` · ${n.why_not}`}
+              </span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <div className="field">
+        <label htmlFor={`${id}-i`}>First words (optional)</label>
+        <textarea id={`${id}-i`} className="textarea" rows={2} maxLength={600} value={intro} onChange={(e) => setIntro(e.target.value)} />
+      </div>
+      <PageChoice offered={offered} led={led} setLed={setLed} />
+      <div className="field">
+        <label htmlFor={`${id}-c`}>Last words (optional)</label>
+        <textarea id={`${id}-c`} className="textarea" rows={2} maxLength={600} value={closing} onChange={(e) => setClosing(e.target.value)} />
+      </div>
+      <Buttons busy={busy} missing={missing} label={have ? "Save as a new revision" : "Make the update"} onCancel={onCancel} testId="own-digest-save" />
+    </form>
   );
 }
 
@@ -220,21 +327,7 @@ function OverviewForm({ d, have, busy, onSave, onCancel }: { d: View; have?: Own
           </div>
         ))}
       </fieldset>
-      <fieldset className="stack" style={{ border: 0, margin: 0, padding: 0, gap: "0.35rem" }}>
-        <legend className="small">Useful pages (optional)</legend>
-        {offered.length ? (
-          offered.map((p) => (
-            <label key={p.url} className="row small" style={{ gap: "0.5rem", alignItems: "flex-start", flexWrap: "nowrap" }} data-testid="own-page">
-              <input type="checkbox" checked={led.includes(p.url)} onChange={(e) => setLed(e.target.checked ? [...led, p.url] : led.filter((u) => u !== p.url))} />
-              <span style={{ overflowWrap: "anywhere" }}>
-                {p.purpose} <span className="muted">{p.url}</span>
-              </span>
-            </label>
-          ))
-        ) : (
-          <p className="small muted" style={{ margin: 0 }}>No approved page with a purpose is registered for this brand.</p>
-        )}
-      </fieldset>
+      <PageChoice offered={offered} led={led} setLed={setLed} />
       <div className="field">
         <label htmlFor={`${id}-c`}>Last words (optional)</label>
         <textarea id={`${id}-c`} className="textarea" rows={2} maxLength={600} value={closing} onChange={(e) => setClosing(e.target.value)} />
@@ -309,6 +402,26 @@ function QuestionForm({ d, have, busy, onSave, onCancel }: { d: View; have?: Own
       </p>
       <Buttons busy={busy} missing={missing} label={have ? "Save as a new revision" : "Save the question"} onCancel={onCancel} testId="own-question-save" />
     </form>
+  );
+}
+
+function PageChoice({ offered, led, setLed }: { offered: OfferedPage[]; led: string[]; setLed: (v: string[]) => void }) {
+  return (
+    <fieldset className="stack" style={{ border: 0, margin: 0, padding: 0, gap: "0.35rem" }}>
+      <legend className="small">Useful pages (optional)</legend>
+      {offered.length ? (
+        offered.map((p) => (
+          <label key={p.url} className="row small" style={{ gap: "0.5rem", alignItems: "flex-start", flexWrap: "nowrap" }} data-testid="own-page">
+            <input type="checkbox" checked={led.includes(p.url)} onChange={(e) => setLed(e.target.checked ? [...led, p.url] : led.filter((u) => u !== p.url))} />
+            <span style={{ overflowWrap: "anywhere" }}>
+              {p.purpose} <span className="muted">{p.url}</span>
+            </span>
+          </label>
+        ))
+      ) : (
+        <p className="small muted" style={{ margin: 0 }}>No approved page with a purpose is registered for this brand.</p>
+      )}
+    </fieldset>
   );
 }
 

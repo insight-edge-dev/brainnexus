@@ -153,3 +153,39 @@ def due(kind: str, spec: dict[str, Any], tz: str, *, last_run_at: datetime | Non
 
 
 ON_TIME = timedelta(minutes=15)
+
+
+# ---- Mission 45: what the page says after a missed time ------------------------------------------------------------
+def next_start(s: Any, last: Any | None, now: datetime) -> dict[str, Any]:
+    """``next_run_at`` and ``missed`` of one active schedule as they are true at ``now``; nothing is written.
+
+    The stored ``next_run_at`` moves only when a start is handled. If nothing ran at that time (computer or scheduler
+    off) it stays in the past, so the real next time is worked out from the schedule. ``last`` is the newest recorded
+    automatic start (``slot``, ``outcome``, ``reason``). ``missed`` is None or ``{at, recorded, why}``."""
+    kind, spec, tz, stored = s["kind"], s["spec"], s["timezone"], s["next_run_at"]
+    once, lost = s["missed_policy"] == "run_once", None
+    if stored is not None and stored < now - ON_TIME:
+        end = now - ON_TIME
+        for days in (2, 8, 32):  # the newest time that passed; a long pause of a fast schedule is not listed in full
+            got = slots_between(kind, spec, tz, max(stored - timedelta(seconds=1), end - timedelta(days=days)), end)
+            if got:
+                lost = got[-1]
+                break
+        stored = next_slot(kind, spec, tz, now)
+    if lost is not None and (last is None or last["slot"] < lost):
+        return {"next_run_at": stored, "missed": {"at": lost, "recorded": False, "why": (
+            "Nothing was started and there is no record of a try, so the scheduler or the computer was most likely off. "
+            + ("It is made up once, as soon as the scheduler works again." if once else
+               "It is not made up: this schedule leaves out a start that is more than 15 minutes late."))}}
+    if last is not None and last["outcome"] == "skipped" and last["reason"] == "MISSED_SLOT":
+        return {"next_run_at": stored, "missed": {"at": last["slot"], "recorded": True, "why": (
+            "The start came more than 15 minutes late and was left out. It is not made up: that was the rule of this"
+            " schedule at that time.")}}
+    return {"next_run_at": stored, "missed": None}
+
+
+def still_ahead(times: list[str] | None, now: datetime) -> list[str] | None:
+    """The clock's times without those that can no longer start on time."""
+    if times is None:
+        return None
+    return [t for t in times if datetime.fromisoformat(str(t).replace("Z", "+00:00")) >= now - ON_TIME]

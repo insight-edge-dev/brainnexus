@@ -3,7 +3,7 @@
  * what is really public, approved and allowed is proved by test_m45_own_posts and test_m45_language_guides.
  */
 import { expect, test, type Page } from "@playwright/test";
-import type { OwnPost, OwnPostsView } from "../src/contracts/generated";
+import type { Broadcast, BroadcastsView, OwnPost, OwnPostsView } from "../src/contracts/generated";
 import { usable } from "./fixtures/a11y";
 import { CTX_EDITOR, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { m41Gets } from "./fixtures/m41-backend";
@@ -16,7 +16,7 @@ const SHOTS = process.env.BN_E2E_SHOTS;
 
 const post = (o: Partial<OwnPost> = {}): OwnPost => ({
   approval: null, body: { title: null, description: null, text: "*This week*\n\n• *Set the limit first*\nWrite it down.\nhttps://example.test/1", tags: [], poll_question: null, poll_options: [] },
-  changed_after_approval: false, closing: null, content_id: NV, created_at: T, created_by: "fx-editor", fields: ["text"], files: {}, format: "roundup", intro: null, label: "WhatsApp weekly overview", language: "en", link: null,
+  changed_after_approval: false, closing: null, day: null, news: [], content_id: NV, created_at: T, created_by: "fx-editor", fields: ["text"], files: {}, format: "roundup", intro: null, label: "WhatsApp weekly overview", language: "en", link: null,
   checks: [{ key: "delivery", label: "Delivery", state: "open", reasons: ["Open the 1 link(s) once: does each show the right piece?"] }],
   pages: [],
   entries: [{ content_id: ONE, title: "Set the limit first", line: "Write it down.", link: "https://example.test/1", kind: "week", by_person: false }],
@@ -27,9 +27,21 @@ const view = (o: Partial<OwnPostsView> = {}): OwnPostsView => ({
   brand_id: "fx-brand-a", can_change: true, why_not: null, languages: [{ key: "en", label: "English" }, { key: "hi", label: "Hindi" }], posts: [],
   pieces: [piece(ONE, "Set the limit first", "2026-12-23"), piece(TWO, "Look every week", "2026-12-22", { blocked: "A correction is open for it." }), piece(OLD, "The basics", "2026-11-03")],
   poll_places: [{ platform: "whatsapp", label: "WhatsApp Channels", available: true, reason: null, several: true, rules: { question: 150, answer: 80, least: 2, most: 12 } }, { platform: "youtube", label: "YouTube", available: true, reason: null, several: false, rules: { question: 150, answer: 65, least: 2, most: 4 } }, { platform: "x", label: "X", available: false, reason: "Not here.", several: false, rules: null }],
-  pages: [{ url: "https://example.test/start", purpose: "First steps", languages: null }, { url: "https://example.test/hindi", purpose: "Hindi only", languages: ["hi"] }], most_pages: 3,
+  pages: [{ url: "https://example.test/start", purpose: "First steps", languages: null }, { url: "https://example.test/hindi", purpose: "Hindi only", languages: ["hi"] }], most_pages: 3, news: [], today: "2026-12-27",
   ...o,
 });
+const live = (o: Partial<BroadcastsView> = {}): BroadcastsView => ({
+  brand_id: "fx-brand-a", plans: [], can_change: true, can_check: true, why_not: null,
+  recordings: [{ content_id: ONE, title: "Set the limit first", seconds: 240, blocked: null }, { content_id: TWO, title: "Look every week", seconds: 200, blocked: "A correction is open for it." }], ...o,
+});
+const plan = (o: Partial<Broadcast> = {}): Broadcast => ({
+  plan_id: "00000000-0000-4000-8000-0000000000bb", revision: 1, sha256: H, state: "draft", holds: false, title: "Ask us about risk", purpose: "Questions of the month.", starts_at: "2027-01-15T12:30:00+00:00",
+  place: "Studio, first floor", language: "en", moderator: "Ravi", rules: "Answer questions about the topic. Remove insults.", notice: "For education only.", replacement: { content_id: ONE, title: "Set the limit first" },
+  segments: [{ title: "Welcome", minutes: 5, from_minute: 0, speaker: "Asha", card: "Say hello and what this is about.", source: null }, { title: "The habit", minutes: 10, from_minute: 5, speaker: "Asha", card: "The spread was 3 points.", source: "Report of the desk" }],
+  minutes: 15, problems: [], last_step: "content", note: null, changed_by: "fx-editor", changed_at: T, can_decide: false, why_not_prepared: "You wrote a part of it. Another person says that it is prepared.",
+  checks: [{ key: "sound", label: "A test recording with the microphones of the broadcast can be understood well", done: false, by: null, at: null, note: null }, { key: "network", label: "The connection was measured at the place, and there is a second way", done: true, by: "fx-editor", at: T, note: "Measured twice." }], ...o,
+});
+const NONE = { "content/posts/broadcasts": live() };
 
 async function sizes(page: Page, name: string) {
   for (const [width, height] of [[1920, 1080], [1366, 768], [1024, 768], [768, 1024], [390, 844], [1440, 900]]) {
@@ -42,7 +54,7 @@ async function sizes(page: Page, name: string) {
 
 test("the overview of a week joins what is public; a piece with a correction cannot be chosen", async ({ page }) => {
   let now = view();
-  const log = await installM37(page, m41Gets("editor", {}), (c) => {
+  const log = await installM37(page, m41Gets("editor", NONE), (c) => {
     if (c.path === "content/posts" && c.method === "GET") return { body: now };
     if (c.path === "content/posts/overview") return { body: (now = view({ posts: [post()] })) };
     if (c.path === `content/posts/${NV}/ask`) return { body: (now = view({ posts: [post({ approval: { approval_id: "fx-a", approver_id: null, asset_hash: H, content_version: 1, decision: "PENDING", for_publication: false, requested_by: "fx-editor" } })] })) };
@@ -76,10 +88,45 @@ test("the overview of a week joins what is public; a piece with a correction can
   expect(log.external).toEqual([]);
 });
 
+test("the news of a day is told word for word; a day without approved news makes nothing", async ({ page }) => {
+  const news = (n: number, topic: string, o = {}) => ({ run_id: `00000000-0000-4000-8000-00000000000${n}`, signal_id: `s:${n}`, topic, claim: `${topic}, as it was approved.`, seen_by: ["town-page", "local-paper"], observed_at: T, expires_at: "2027-01-01T18:00:00.000Z", day: "2026-12-27", language: "en", why_not: null, personal: false, ...o });
+  const all = [news(1, "A shared oven"), news(2, "The bread fair"), news(3, "The new mill", { why_not: "The update of 26 December 2026 told this already." })];
+  let now = view({ news: all });
+  const made = post({ format: "digest", label: "WhatsApp update of a day", week: null, entries: [], day: "2026-12-27", news: [all[0]], body: { title: null, description: null, text: "*News of 27 December 2026*\n\n• *A shared oven*\nA shared oven, as it was approved.\nSeen on 27 December 2026 at town-page, local-paper", tags: [], poll_question: null, poll_options: [] } });
+  const log = await installM37(page, m41Gets("editor", {}), (c) => {
+    if (c.path === "content/posts" && c.method === "GET") return { body: now };
+    if (c.path === "content/posts/digest") return posts(log.calls, c.path).length === 1 ? err(409, "NEWS_NOT_APPROVED", "Only approved news of this day belongs into the update.") : { body: (now = view({ news: [{ ...all[0], why_not: "The update of 27 December 2026 told this already." }, all[1]], posts: [made] })) };
+    if (c.path === `content/posts/digest/${NV}`) return { body: now };
+  });
+  await page.goto("/content/posts");
+  await page.getByTestId("own-new-digest").click();
+  await expect(page.getByRole("checkbox", { name: /The new mill/ })).toBeDisabled();
+  await expect(page.getByTestId("own-digest-form")).toContainText("told this already");
+  await page.getByTestId("own-day").selectOption("2026-12-26");
+  await expect(page.getByTestId("own-no-news")).toContainText("nothing is made");
+  await expect(page.getByTestId("own-digest-save")).toBeDisabled();
+  await page.getByTestId("own-day").selectOption("2026-12-27");
+  await page.getByRole("checkbox", { name: /The bread fair/ }).uncheck();
+  await sizes(page, "digest-form");
+  await page.getByTestId("own-digest-save").click();
+  await expect(page.getByTestId("own-posts")).toContainText("Only approved news of this day"); // refused: what was chosen stays
+  await expect(page.getByRole("checkbox", { name: /The bread fair/ })).not.toBeChecked();
+  await page.getByTestId("own-digest-save").click();
+  await expect(page.getByTestId("own-news")).toContainText("true until 1 Jan 2027, 18:00 UTC");
+  expect(posts(log.calls, "content/posts/digest")[1].body).toEqual({ brand_id: "fx-brand-a", day: "2026-12-27", intro: null, closing: null, pages: [], picks: [{ run_id: all[0].run_id, signal_id: "s:1" }] });
+  await sizes(page, "digest");
+  await page.getByTestId("native-edit-open").click(); // what it tells itself may stay in the next revision
+  await expect(page.getByRole("checkbox", { name: /A shared oven/ })).toBeChecked();
+  await page.getByRole("checkbox", { name: /The bread fair/ }).check();
+  await page.getByTestId("own-digest-save").click();
+  await expect.poll(() => posts(log.calls, `content/posts/digest/${NV}`).length).toBe(1);
+  expect(posts(log.calls, `content/posts/digest/${NV}`)[0].body).toMatchObject({ revision: 1, picks: [{ signal_id: "s:1" }, { signal_id: "s:2" }] });
+});
+
 test("a question that asks for something personal is refused in words, and nothing typed is lost", async ({ page }) => {
   let now = view({ pieces: [] });
   const q = post({ format: "poll", label: "WhatsApp poll", week: null, entries: [], purpose: "Topics of January.", poll_ends_on: "2027-01-05", fields: ["poll_question", "poll_options"], body: { title: null, description: null, text: null, tags: [], poll_question: "Which topic next?", poll_options: ["Size", "Spreads"] } });
-  const log = await installM37(page, m41Gets("editor", {}), (c) => {
+  const log = await installM37(page, m41Gets("editor", NONE), (c) => {
     if (c.path === "content/posts" && c.method === "GET") return { body: now };
     if (c.path === "content/posts/question")
       return posts(log.calls, c.path).length === 1 ? err(422, "DOES_NOT_FIT", "It asks for something personal (“your income”). Ask about topics, never about the person.") : { body: (now = view({ pieces: [], posts: [q] })) };
@@ -109,11 +156,77 @@ test("a question that asks for something personal is refused in words, and nothi
 });
 
 test("who may only read sees no button and the reason", async ({ page }) => {
-  await installM37(page, m41Gets("viewer", { "content/posts": view({ can_change: false, why_not: "Client viewer accounts are read-only.", posts: [post()] }) }));
+  await installM37(page, m41Gets("viewer", { "content/posts/broadcasts": live({ plans: [plan({ why_not_prepared: "Client viewer accounts are read-only." })], can_change: false, can_check: false, why_not: "Client viewer accounts are read-only." }), "content/posts": view({ can_change: false, why_not: "Client viewer accounts are read-only.", posts: [post()] }) }));
   await page.goto("/content/posts");
   await expect(page.getByTestId("own-why-not")).toContainText("read-only");
   await expect(page.getByTestId("own-new-overview")).toHaveCount(0);
   await expect(page.getByTestId("native-edit-open")).toHaveCount(0);
+  await expect(page.getByTestId("broadcast")).toContainText("Ask us about risk");
+  await expect(page.getByTestId("broadcasts").getByRole("button")).toHaveCount(0);
+});
+
+test("a live broadcast is prepared here and started by a person: order, checks, and a second person", async ({ page }) => {
+  let now = live();
+  const at = `content/posts/broadcasts/${plan().plan_id}`;
+  const log = await installM37(page, m41Gets("editor", { "content/posts": view({ pieces: [] }) }), (c) => {
+    if (c.path === "content/posts/broadcasts" && c.method === "GET") return { body: now };
+    if (c.path === "content/posts/broadcasts") return { body: (now = live({ plans: [plan({ problems: ["Choose a recording that can be shown when the broadcast fails."], replacement: null })] })) };
+    if (c.path === at) return { body: (now = live({ plans: [plan({ revision: 2 })] })) };
+    if (c.path === `${at}/check`) return { body: (now = live({ plans: [plan({ revision: 3, can_decide: true, why_not_prepared: null, checks: plan().checks.map((x) => ({ ...x, done: true, by: "fx-editor", at: T, note: "Heard it." })) })] })) };
+    if (c.path === `${at}/decision`)
+      return posts(log.calls, c.path).length === 1 ? err(409, "NOT_PREPARED", "Something is missing: The planned time is over.") : { body: (now = live({ plans: [plan({ revision: 4, state: "prepared", holds: true, last_step: "prepared", note: "Read all cards.", why_not_prepared: null })] })) };
+  });
+  await page.goto("/content/posts");
+  await expect(page.getByTestId("broadcast-empty")).toBeVisible();
+  await expect(page.getByTestId("broadcasts")).toContainText("cannot start a broadcast");
+  await page.getByTestId("broadcast-new").click();
+  await page.getByTestId("broadcast-title").fill("Ask us about risk");
+  await page.getByTestId("broadcast-purpose").fill("Questions of the month.");
+  await page.getByTestId("broadcast-start").fill("2027-01-15T18:00");
+  await page.getByTestId("broadcast-place").fill("Studio, first floor");
+  await expect(page.getByTestId("broadcast-save")).toBeDisabled();
+  await page.getByTestId("broadcast-add-part").click();
+  for (const [i, title, card] of [[1, "The habit", "Write the limit down."], [2, "Welcome", "Say hello."]] as const) {
+    const g = page.getByRole("group", { name: `Part ${i}` });
+    await g.getByLabel(`Part ${i}`, { exact: true }).fill(title);
+    await g.getByLabel("Speaker").fill("Asha");
+    await g.getByLabel("Cue card").fill(card);
+  }
+  await page.getByRole("button", { name: "Move part 2 up" }).click();
+  await page.getByTestId("broadcast-moderator").fill("Ravi");
+  await page.getByTestId("broadcast-rules").fill("Answer questions. Remove insults.");
+  await expect(page.getByTestId("broadcast-replacement").locator("option", { hasText: "Look every week" })).toBeDisabled();
+  await sizes(page, "broadcast-form");
+  await page.getByTestId("broadcast-save").click();
+  await expect(page.getByTestId("broadcast-problems")).toContainText("Choose a recording");
+  const sent = posts(log.calls, "content/posts/broadcasts")[0].body as { segments: { title: string }[]; replacement: string | null; starts_at: string };
+  expect(sent.segments.map((x) => x.title)).toEqual(["Welcome", "The habit"]);
+  expect([sent.replacement, sent.starts_at.endsWith("Z")]).toEqual([null, true]);
+  await page.getByTestId("broadcast-edit").click();
+  await page.getByTestId("broadcast-replacement").selectOption(ONE);
+  await page.getByTestId("broadcast-save").click();
+  await expect(page.getByTestId("broadcast-problems")).toHaveCount(0);
+  await expect(page.getByTestId("broadcast-prepared")).toBeDisabled();
+  await expect(page.getByTestId("broadcast-why-not")).toContainText("Another person");
+  await expect(page.getByTestId("broadcast-back")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Done: A test recording/ }).click();
+  await expect(page.getByTestId("broadcast-seen-save")).toBeDisabled();
+  await page.getByTestId("broadcast-seen").fill("Heard it on the phone, clear.");
+  await page.getByTestId("broadcast-seen-save").click();
+  await expect(page.getByTestId("broadcast")).toContainText("all done");
+  expect(posts(log.calls, `${at}/check`)[0].body).toEqual({ brand_id: "fx-brand-a", revision: 2, key: "sound", done: true, note: "Heard it on the phone, clear." });
+  await page.getByText("Order of the talk and cue cards").click();
+  await expect(page.getByTestId("broadcast-order")).toContainText("from 0:05, 10 min, Asha");
+  await sizes(page, "broadcast");
+  await page.getByTestId("broadcast-prepared").click();
+  await page.getByTestId("broadcast-dialog-reason").fill("Read all cards.");
+  await page.getByTestId("broadcast-dialog-submit").click();
+  await expect(page.getByTestId("broadcast-dialog")).toContainText("The planned time is over"); // refused: nothing is shown as prepared
+  await expect(page.getByTestId("broadcast")).toHaveAttribute("data-status", "In preparation");
+  await page.getByTestId("broadcast-dialog-submit").click();
+  await expect(page.getByTestId("broadcast")).toHaveAttribute("data-status", "Prepared");
+  await expect(page.getByTestId("broadcast-action-done")).toContainText("A person starts the broadcast");
+  expect(log.external).toEqual([]);
 });
 
 test("a language guide is kept with the version of the brand; one language and region has one guide", async ({ page }) => {
