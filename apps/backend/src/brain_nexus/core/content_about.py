@@ -48,8 +48,12 @@ def _agents(stages: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
     for s in stages:
         steps = (s.get("evidence") or {}).get("plan_steps") if isinstance(s.get("evidence"), dict) else None
         if isinstance(steps, list):
-            return [{"role_id": _s(x.get("role_id"), 80), "capability_id": _s(x.get("capability_id"), 80),
-                     "status": _s(x.get("status"), 40)} for x in steps if isinstance(x, dict)][:30]
+            from brain_nexus.agents.central_brain.service import default_registry
+
+            reg = default_registry()
+            who, what = {k: a.name for k, a in reg.agents.items()}, {k: c.name for k, c in reg.capabilities.items()}
+            return [{"role_id": _s(x.get("role_id"), 80), "role": who.get(x.get("role_id")), "capability_id": _s(x.get("capability_id"), 80),
+                     "capability": what.get(x.get("capability_id")), "status": _s(x.get("status"), 40)} for x in steps if isinstance(x, dict)][:30]
     return None
 
 

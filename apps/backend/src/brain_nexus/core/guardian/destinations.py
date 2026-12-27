@@ -16,6 +16,7 @@ import json
 import os
 import re
 import ssl
+import time
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
@@ -29,6 +30,7 @@ from brain_nexus.core.clients import row
 from brain_nexus.core.guardian import SYSTEM
 from brain_nexus.core.guardian import alerts as AL
 from brain_nexus.core.guardian import page_content as PC
+from brain_nexus.core.guardian import page_look as PL
 from brain_nexus.core.guardian import search_page as SP
 from brain_nexus.publishing.destinations import active, norm
 
@@ -36,6 +38,7 @@ SOURCE, CONNECTOR = "destination", "destination_check"
 ENABLED_ENV = "BN_DESTINATION_CHECKS_ENABLED"
 EVERY, MAX_AGE = timedelta(hours=6), timedelta(hours=24)
 CERTIFICATE_SOON = timedelta(days=14)
+STYLE_SECONDS = 30.0  # for all style sheets of a page together
 UNHEALTHY, UNCHECKED = "DESTINATION_UNHEALTHY", "DESTINATION_NOT_CHECKED"
 _URL = re.compile(r"https?://[^\s<>\"'\\]+", re.IGNORECASE)
 _PHONE = re.compile(rb"<meta[^>]+name\s*=\s*[\"']?viewport", re.IGNORECASE)
@@ -87,7 +90,8 @@ def look(url: str, *, transport: Any = None, resolver: Any = None, stopped: Call
     def fetcher(kind: str, keep: list[Any]) -> EgressFetcher:
         return EgressFetcher({CONNECTOR: ConnectorEgressPolicy(CONNECTOR, _hosts(url), content_types=frozenset({kind}), max_redirects=3)},
                              transport=transport or SocketTransport(cert), resolver=resolver,  # type: ignore[arg-type]
-                             enabled=enabled(), kill_switch=stopped or (lambda _c: False), recorder=keep.append)
+                             enabled=enabled(), kill_switch=stopped or (lambda _c: False), recorder=keep.append,
+                             record=lambda _key, _act: None)  # a second person approved this very address, so it needs no record of a connector
 
     try:
         got = fetcher("text/html", records).fetch(CONNECTOR, url)
@@ -111,15 +115,27 @@ def look(url: str, *, transport: Any = None, resolver: Any = None, stopped: Call
         out["certificate_ends_at"] = cert.ends_at if cert is not None else getattr(transport, "certificate_ends_at", None)
     if got is not None:
         out["search"] = _search(url, got, fetcher)
-        out["page"] = _page(got)
+        out["page"] = _page(got, fetcher)
     return out
 
 
-def _page(got: Any) -> PC.Page | str:
+def _page(got: Any, fetcher: Callable[[str, list[Any]], EgressFetcher]) -> PC.Page | str:
     """What stands on the page. Not readable is a result: the page is then not read."""
     at = f"https://{got.record.host}{got.record.path}"
+    until = time.monotonic() + STYLE_SECONDS
+
+    def style(address: str) -> str | None:
+        """A style sheet of the same website, through the same guard. Another website, no answer or no time left: not read."""
+        try:
+            r = fetcher("text/css", []).fetch(CONNECTOR, address) if time.monotonic() < until else None
+            return r.body.decode("utf-8-sig", "replace") if r is not None else None
+        except Exception:  # noqa: BLE001 - not readable: whether the notice is seen is then unknown
+            return None
+
     try:
-        return PC.read(at, got.body, charset=got.charset, sent_on=at if got.record.hops else None)
+        page = PC.read(at, got.body, charset=got.charset, sent_on=at if got.record.hops else None)
+        page.style = PC.style_of(page, style)
+        return page
     except Exception:  # noqa: BLE001 - e.g. a page that is no page
         return "UNREADABLE"
 
@@ -265,6 +281,7 @@ class Destinations:
         with self.db.scoped(tenant, brand) as conn:
             last = last_checks(conn, tenant, brand)
             search = SP.newest(conn, tenant, brand, urls, at, MAX_AGE)
+            looks = PL.looks(conn, tenant, brand, urls)
             pages, read, own = active(conn, tenant, brand), PC.newest(conn, tenant, brand, urls), PC.own_sites(conn, tenant, brand)
         out = []
         for u in urls:
@@ -272,7 +289,7 @@ class Destinations:
             old = c is not None and at - c["checked_at"] > MAX_AGE
             state = "not_checked" if c is None or old else c["result"]
             out.append({"url": u, "brand_id": brand, "state": state, "may_be_published": state == "healthy", "search": search.get(u),
-                        "content": PC.view(u, read.get(norm(u)), pages, at, own),
+                        "content": PC.view(u, read.get(norm(u)), pages, at, own, looks.get(norm(u))),
                         "reason": None if state == "healthy" else "The last check is too old." if old else
                         "It was never checked." if c is None else WHY.get(c["code"], c["code"]) if state == "unhealthy" else
                         "Checks are switched off." if c["code"] == "EGRESS_DISABLED" else f"The check did not run ({c['code']}).",

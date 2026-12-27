@@ -22,16 +22,18 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.content_items import ContentError
 from brain_nexus.core.piece_store import NATIVE_ID, PieceStore, approvals_of, uid
+from brain_nexus.publishing.platforms.formats import LIMIT
 
 MAX_ENTRIES, MAX_LOOKED_AT = 10, 80
 EARLIER = 4  # overviews of the last weeks that are compared for repetition
 LANGUAGES = {"en": "English", "hi": "Hindi"}
 WORDS = {"en": {"week": "This week: {}", "more": "Also worth a look", "pages": "Useful pages"}, "hi": {"week": "इस सप्ताह: {}", "more": "यह भी देखें", "pages": "उपयोगी पृष्ठ"}}
-# The length of a good question is a rule of this application (PROPOSED); the platform publishes no verified limit for channels.
+# The length of a good question is a rule of this application (PROPOSED). A verified limit of the platform that is lower counts instead.
 MAX_QUESTION, MAX_ANSWER, ANSWERS = 150, 80, (2, 12)
 MAX_PAGES, GOOD_FOR = 3, 7  # useful pages of an overview; days after its week in which it can still go out
 ASK = {"en": "Which of these would you like to hear more about?", "hi": "इनमें से किस विषय पर आप और जानना चाहेंगे?"}
-LOOK = "Look in WhatsApp whether this channel offers polls. The application cannot ask WhatsApp."
+LOOK = {"whatsapp": "Look in WhatsApp whether this channel offers polls. The application cannot ask WhatsApp.",
+        "youtube": "Look in YouTube whether this channel may create a post with a poll. Not every channel can, and the application cannot ask YouTube."}
 NO_ROOM = "A poll has no place for the notice and the line about AI of this piece. Approve it only when question and answers need neither."
 
 _MINE = (r"(?:full |real |legal )?name|phone|mobile|(?:phone|mobile|whatsapp|telephone|account|card) number|e-?mail|address|birthday|date of birth|age|password|"
@@ -61,36 +63,47 @@ def asks_personal(question: str, answers: list[str]) -> list[str]:
     return [f"It asks for something personal (“{hit.group(0)}”). Ask about topics, never about the person."] if hit else []
 
 
-def poll_problems(body: dict[str, Any]) -> list[str]:
+def rules_of(platform: str) -> dict[str, int]:
+    """The rules for a question on this platform: our own, and never more than its verified limits."""
+    def most(field: str, ours: int) -> int:
+        lim = LIMIT.get((platform, field))
+        return min(ours, lim.value) if lim and lim.value else ours
+    return {"question": MAX_QUESTION, "answer": most("poll_option", MAX_ANSWER), "least": ANSWERS[0], "most": most("poll_options", ANSWERS[1])}
+
+
+def poll_problems(body: dict[str, Any], platform: str = "whatsapp") -> list[str]:
+    r = rules_of(platform)
     q, answers = str(body.get("poll_question") or "").strip(), [str(x).strip() for x in body.get("poll_options") or []]
     out = []
     if not q:
         out.append("The question is missing.")
     elif not q.endswith("?"):
         out.append("End the question with a question mark.")
-    if len(q) > MAX_QUESTION or q.count("?") > 1:
-        out.append(f"Ask one short question of at most {MAX_QUESTION} characters.")
-    if not ANSWERS[0] <= len(answers) <= ANSWERS[1]:
-        out.append(f"Give {ANSWERS[0]} to {ANSWERS[1]} answers.")
+    if len(q) > r["question"] or q.count("?") > 1:
+        out.append(f"Ask one short question of at most {r['question']} characters.")
+    if not r["least"] <= len(answers) <= r["most"]:
+        out.append(f"Give {r['least']} to {r['most']} answers.")
+    if platform == "youtube" and body.get("poll_multiple"):
+        out.append("On YouTube people choose one answer. Take the choice of several answers out.")
     if len({x.casefold() for x in answers}) < len(answers) or not all(answers):
         out.append("Every answer must be different and not empty.")
-    if any(len(x) > MAX_ANSWER for x in answers):
-        out.append(f"An answer has at most {MAX_ANSWER} characters.")
+    if any(len(x) > r["answer"] for x in answers):
+        out.append(f"An answer has at most {r['answer']} characters.")
     if m := _PUSHES.search(q):
         out.append(f"The question already gives its answer (“{m.group(0)}”). Ask it so that every answer is equally welcome.")
     return out + asks_personal(q, answers)
 
 
-def draft(headings: list[str], language: str | None) -> tuple[str, list[str]]:
+def draft(headings: list[str], language: str | None, platform: str = "whatsapp") -> tuple[str, list[str]]:
     """The poll made from a piece: a fixed neutral question about what people want to hear next, and the points of the piece as answers."""
     answers: dict[str, str] = {}
     for h in headings:
         if h.strip():
             answers.setdefault(h.strip().casefold(), h.strip())
-    return ASK.get(language or "en", ASK["en"]), list(answers.values())[:ANSWERS[1]]
+    return ASK.get(language or "en", ASK["en"]), list(answers.values())[:rules_of(platform)["most"]]
 
 
-def _poll_checks(body: dict[str, Any]) -> list[dict[str, Any]]:
+def _poll_checks(body: dict[str, Any], platform: str) -> list[dict[str, Any]]:
     from brain_nexus.core.content_passport import check
 
     said = " ".join([str(body.get("poll_question") or ""), *(body.get("poll_options") or [])])
@@ -99,7 +112,7 @@ def _poll_checks(body: dict[str, Any]) -> list[dict[str, Any]]:
         look.append(f"“{m.group(0)}” can push people towards an answer.")
     if m := _SENSITIVE.search(said):
         look.append(f"It mentions “{m.group(0)}”. Make sure that nobody has to say anything personal.")
-    bad = poll_problems(body)
+    bad = poll_problems(body, platform)
     personal = asks_personal(str(body.get("poll_question") or ""), list(body.get("poll_options") or []))
     end = body.get("poll_ends_on")
     late = bool(end) and date.fromisoformat(end) < datetime.now(timezone.utc).date()
@@ -111,7 +124,7 @@ def _poll_checks(body: dict[str, Any]) -> list[dict[str, Any]]:
         check("platform", "fail", *(b for b in bad if b not in personal)) if len(bad) > len(personal) else check("platform", "pass", "It is one short question with different answers."),
         check("rules", "fail", *personal) if personal else check("rules", "pass", "It asks for nothing personal."),
         check("delivery", "fail", "The last day of the question is over.") if late else check(
-            "delivery", "open", LOOK)]
+            "delivery", "open", LOOK[platform])]
 
 
 # ---- the overview ----------------------------------------------------------------------------------------------------------
@@ -263,7 +276,7 @@ def live(conn: Connection, tenant: str, n: dict[str, Any]) -> Any:
     cid = f"nv-{n['native_id']}"
     dest = {"platform": f.platform, "format": f.key, "account_id": None, "channel_id": None}
     if f.key == "poll":
-        checks, links = _poll_checks(b), {}
+        checks, links = _poll_checks(b, f.platform), {}
         words = {k: b.get(k) for k in ("poll_question", "poll_options", "poll_multiple", "poll_ends_on", "purpose")}
         summary = str(b["poll_question"])
     else:
@@ -318,7 +331,7 @@ class OwnPosts(PieceStore):
             return self._view(conn, p, tid, brand)
 
     def _view(self, conn: Connection, p: Principal, tid: str, brand: str) -> dict[str, Any]:
-        from brain_nexus.core.native_versions import NativeVersions, latest
+        from brain_nexus.core.native_versions import FORMATS, NativeVersions, latest
         from brain_nexus.publishing.platforms.descriptors import DESCRIPTORS
 
         ids = conn.execute(text("SELECT native_id FROM native_versions WHERE tenant_id = :t AND brand_id = :b AND source_run_id IS NULL GROUP BY 1"
@@ -339,9 +352,9 @@ class OwnPosts(PieceStore):
                             "language": x["language"], "day": x["day"].isoformat(), "blocked": "A correction is open for it." if x["correction"] else None}
                            for x in sorted(found.values(), key=lambda x: x["day"], reverse=True)],
                 "pages": useful_pages(conn, tid, brand), "most_pages": MAX_PAGES,
-                "poll_places": [{"platform": d.platform, "label": d.label, "available": d.platform == "whatsapp",
-                                 "reason": None if d.platform == "whatsapp" else "Questions are made for WhatsApp channels only."} for d in DESCRIPTORS.values()],
-                "poll_rules": {"question": MAX_QUESTION, "answer": MAX_ANSWER, "least": ANSWERS[0], "most": ANSWERS[1]},
+                "poll_places": [{"platform": d.platform, "label": d.label, "available": (on := (d.platform, "poll") in FORMATS),
+                                 "reason": None if on else "Questions are not made for this platform.", "several": on and d.platform != "youtube",
+                                 "rules": rules_of(d.platform) if on else None} for d in DESCRIPTORS.values()],
                 "can_change": why is None, "why_not": why}
 
     # ---- the overview
@@ -391,39 +404,39 @@ class OwnPosts(PieceStore):
                                        " format = 'roundup' ORDER BY native_id, revision DESC"), {"t": tid, "b": brand}).mappings().all():
                 if not r["withdrawn"] and (r["body"]["week"], r["body"]["language"]) == (body["week"], body["language"]):
                     raise ContentError(409, "VERSION_EXISTS", "There is an overview of this week already. Change it below.")
-            self._store(conn, p, tid, brand, uuid.uuid4(), 1, "roundup", body)
+            self._store(conn, p, tid, brand, uuid.uuid4(), 1, "whatsapp", "roundup", body)
             return self._view(conn, p, tid, brand)
 
     # ---- the question
     @staticmethod
-    def _poll_body(d: dict[str, Any]) -> dict[str, Any]:
+    def _poll_body(d: dict[str, Any], platform: str) -> dict[str, Any]:
         body = {"poll_question": d["question"].strip(), "poll_options": [x.strip() for x in d["answers"]], "poll_multiple": bool(d["multiple"]),
                 "poll_ends_on": d["ends_on"], "purpose": d["purpose"].strip(), "language": d["language"], "files": {}, "link": None}
-        if bad := poll_problems(body):
+        if bad := poll_problems(body, platform):
             raise ContentError(422, "DOES_NOT_FIT", " ".join(bad))
         if d["ends_on"] and date.fromisoformat(d["ends_on"]) < datetime.now(timezone.utc).date():
             raise ContentError(422, "DAY_IS_OVER", "The last day is over already.")
         return body
 
-    def question(self, p: Principal, brand_id: str, d: dict[str, Any]) -> dict[str, Any]:
+    def question(self, p: Principal, brand_id: str, platform: str, d: dict[str, Any]) -> dict[str, Any]:
         self.require(p)
         tid, brand = self.brand(p, brand_id)
-        body = self._poll_body(d)
+        body = self._poll_body(d, platform)
         with self.db.scoped(tid, brand) as conn:
-            self._store(conn, p, tid, brand, uuid.uuid4(), 1, "poll", body)
+            self._store(conn, p, tid, brand, uuid.uuid4(), 1, platform, "poll", body)
             return self._view(conn, p, tid, brand)
 
     # ---- both
-    def _store(self, conn: Connection, p: Principal, tid: str, brand: str, native_id: uuid.UUID, revision: int, fmt: str, body: dict[str, Any],
+    def _store(self, conn: Connection, p: Principal, tid: str, brand: str, native_id: uuid.UUID, revision: int, platform: str, fmt: str, body: dict[str, Any],
                *, withdrawn: bool = False, note: str | None = None) -> None:
         from brain_nexus.core.content_passport import digest
         from brain_nexus.core.native_versions import profile
 
-        _, ref = profile(conn, tid, brand, None, "whatsapp", fmt)
+        _, ref = profile(conn, tid, brand, None, platform, fmt)
         conn.execute(text(
             "INSERT INTO native_versions (native_id, revision, tenant_id, brand_id, content_id, content_version, platform, format, body,"
-            " body_sha256, profile_ref, withdrawn, note, created_by) VALUES (:n, :r, :t, :b, :c, 1, 'whatsapp', :f, CAST(:bo AS jsonb), :bs, :ref,"
-            " :w, :no, :by)"), {"n": native_id, "r": revision, "t": tid, "b": brand, "c": f"nv-{native_id}", "f": fmt,
+            " body_sha256, profile_ref, withdrawn, note, created_by) VALUES (:n, :r, :t, :b, :c, 1, :pf, :f, CAST(:bo AS jsonb), :bs, :ref,"
+            " :w, :no, :by)"), {"n": native_id, "r": revision, "t": tid, "b": brand, "c": f"nv-{native_id}", "pf": platform, "f": fmt,
                                 "bo": json.dumps(body, ensure_ascii=False), "bs": digest(body), "ref": ref, "w": withdrawn, "no": note, "by": p.actor_id})
         self.audit(conn, p, tid, brand, "content.own_post", f"nv-{native_id}", {"format": fmt, "revision": revision, "withdrawn": withdrawn})
 
@@ -451,11 +464,11 @@ class OwnPosts(PieceStore):
             n = self._have(conn, tid, brand, native_id, revision)
             if (n["format"] == "poll") != (question is not None):
                 raise ContentError(422, "VALIDATION_FAILED", "This is another kind of post.")
-            body = self._poll_body(question) if question else self._week_body(conn, tid, brand, n["body"]["week"], **(overview or {}))
+            body = self._poll_body(question, n["platform"]) if question else self._week_body(conn, tid, brand, n["body"]["week"], **(overview or {}))
             if body == n["body"]:
                 raise ContentError(409, "NOTHING_CHANGED", "Nothing changed.")
             end_approvals(conn, tid, n, "CONTENT_CHANGED: a new revision of this post was written")
-            self._store(conn, p, tid, brand, n["native_id"], revision + 1, n["format"], body)
+            self._store(conn, p, tid, brand, n["native_id"], revision + 1, n["platform"], n["format"], body)
             return self._view(conn, p, tid, brand)
 
     def withdraw(self, p: Principal, brand_id: str, native_id: str, revision: int, note: str) -> dict[str, Any]:
@@ -466,7 +479,7 @@ class OwnPosts(PieceStore):
         with self.db.scoped(tid, brand) as conn:
             n = self._have(conn, tid, brand, native_id, revision)
             end_approvals(conn, tid, n, f"WITHDRAWN: {note}")
-            self._store(conn, p, tid, brand, n["native_id"], revision + 1, n["format"], n["body"], withdrawn=True, note=note.strip())
+            self._store(conn, p, tid, brand, n["native_id"], revision + 1, n["platform"], n["format"], n["body"], withdrawn=True, note=note.strip())
             return self._view(conn, p, tid, brand)
 
     def ask(self, p: Principal, brand_id: str, native_id: str, revision: int) -> dict[str, Any]:

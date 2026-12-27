@@ -12,6 +12,9 @@ Append-only evidence intake (deterministic code, audited, RLS-scoped; nothing is
   is updated or deleted.
 * ``POST /runs`` runs W29 through the Central Brain (five executable steps) and ends PENDING a named human;
   invoice discrepancies are recorded as OPEN escalations for the billing owner. ``GET`` lists everything.
+* ``GET /basis/stored-size`` (Mission 45): what each brand of the client stores now. A run with ``basis_from`` =
+  ``stored_size`` measures it again itself and shares the common cost by it. Only for a person of the whole client: the
+  figures of the other brands are not for a person of one brand.
 """
 
 from __future__ import annotations
@@ -28,11 +31,14 @@ from sqlalchemy import text
 from brain_nexus.agents.central_brain import usage_meter as um
 from brain_nexus.agents.central_brain.contracts import UsageMeteringParams
 from brain_nexus.agents.central_brain.skills_usage import BILLING_OWNER, W29_EXCEPTIONS, W29_GATES
+from brain_nexus.agents.central_brain.usage_pipeline import for_reader
 from brain_nexus.connectors.provider_gateway import MockProvider
 from brain_nexus.core import audit
+from brain_nexus.core.access_scope import READING
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import EventStatus
+from brain_nexus.media import stored_size
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -99,6 +105,7 @@ def usage_summary(view: dict[str, Any], decision: str | None = None) -> dict[str
             "client_credits_used_microcredits": sum(u["microcredits"] for u in used) if (used := res.get("client_credits_used")) else None,
             "cost_dna_reconciled": (d.get("decision") == "RECONCILED") if d else None,
             "allocation_decision": al.get("decision"), "allocation_balanced": al.get("balanced"),
+            "allocation_basis_from": al.get("basis_from"), "allocation_basis_measured_at": al.get("basis_measured_at"),
             "shares": [{"brand_id": s["brand_id"], "share_inr": s["share_inr"], "weight": s["weight"]}
                        for s in al.get("shares") or []],
             "others_redacted": al.get("others_redacted"), "escalations": esc, "problems": problems,
@@ -362,6 +369,15 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
         return JSONResponse(status_code=200 if dup is not None else 201, content=out)
 
     # ---- W29 runs ---------------------------------------------------------------------------------
+    def measured(p: Principal) -> dict[str, Any]:
+        if p.scope.brand_id is not None or READING.get() is not None:
+            raise SandboxError(403, "SCOPE_DENIED", "sharing by stored size needs a person of the whole client: it shows what every brand stores")
+        return stored_size.measure(svc.db, p.scope.tenant_id)
+
+    @r.get("/basis/stored-size", response_model=m.UsageStoredSizeOut)
+    def stored_size_basis(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return measured(svc.principal(authorization))
+
     @r.get("/runs", response_model=m.UsageRunList)
     def runs(brand_id: str | None = None, limit: int = 50,
              authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -371,7 +387,7 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
         dec = decisions(p.scope.tenant_id, b, [x["approval_id"] for x in rows if x.get("approval_id")])
         items = []
         for x in rows:
-            v = svc.brain.view(x, include_events=False)
+            v = for_reader(svc.brain.view(x, include_events=False), p)
             items.append(usage_summary(v, dec.get(v["approval_id"] or "")))
         return {"items": items, "next_cursor": None, "synthetic": True}
 
@@ -380,8 +396,12 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
         p = svc.principal(authorization)
         writer(p)
         b = brand_of(p, body.brand_id)
-        params = UsageMeteringParams(**body.model_dump(exclude={"brand_id"}), tenant_wide=p.scope.brand_id is None)
         key = key_of(request)
+        sizes = None
+        if body.basis_from == "stored_size":
+            if body.allocation_basis:
+                raise SandboxError(422, "VALIDATION_FAILED", "the server measures the stored size itself: send no weights with it")
+            sizes = measured(p)
         op = "usage_metering"
         h = hashlib.sha256(json.dumps({"op": op, "path": request.url.path, "body": body.model_dump(mode="json")},
                                       sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -389,6 +409,11 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
             prior = svc._check_idem(p, op, key, h)
             if prior is not None:
                 return JSONResponse(status_code=prior[0], content=prior[1])
+            basis = stored_size.weights(sizes) if sizes else body.model_dump()["allocation_basis"]
+            if len(basis) > stored_size.MOST:
+                raise SandboxError(422, "TOO_MANY_BRANDS", f"a cost can be shared between at most {stored_size.MOST} brands")
+            params = UsageMeteringParams(**body.model_dump(exclude={"brand_id", "allocation_basis"}), allocation_basis=basis,
+                                         basis_measured_at=sizes["measured_at"] if sizes else None, tenant_wide=p.scope.brand_id is None)
             _, view = svc._brain_call(svc.brain.submit_usage_metering, p, b, params, key, corr(request))
             result = usage_summary(view)
             svc._save_idem(p, op, key, h, 202, result)

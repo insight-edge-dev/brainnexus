@@ -17,6 +17,7 @@ import type {
   UsageRecordList,
   UsageControlsOut,
   UsageRunList,
+  UsageStoredSizeOut,
 } from "../contracts/generated";
 import { sandboxGet } from "./sandbox-client";
 
@@ -37,6 +38,8 @@ export const usageApi = {
   usageRecords: (brandId: string) => sandboxGet<UsageRecordList>(`usage/records?${brandQuery(brandId)}`),
   usageRateCards: () => sandboxGet<UsageRateCardList>("usage/rate-cards"),
   usageRuns: (brandId: string) => sandboxGet<UsageRunList>(`usage/runs?${brandQuery(brandId)}`),
+  /** Mission 45: what each brand of the client stores now; only for a person who works for the whole client. */
+  storedSizes: () => sandboxGet<UsageStoredSizeOut>("usage/basis/stored-size"),
   // W30 credit ledger (synthetic test credits only)
   creditWallet: (brandId: string) => sandboxGet<CreditWalletOut>(`credits/wallet?${brandQuery(brandId)}`),
   creditLedger: (brandId: string) => sandboxGet<CreditLedgerOut>(`credits/ledger?${brandQuery(brandId)}`),
@@ -151,6 +154,8 @@ export interface UsageRunDraft {
   traceTaskId: string;
   traceExecutionId: string;
   weights: Row[];
+  /** Mission 45: the server measures what each brand stores and shares the common cost by it; no typed weight is sent. */
+  storedSize?: boolean;
 }
 
 export function usageRunErrors(d: UsageRunDraft): string[] {
@@ -160,8 +165,9 @@ export function usageRunErrors(d: UsageRunDraft): string[] {
   out.push(...windowErrors("Period", d.start, d.end));
   if (d.traceTaskId.trim().length > 120) out.push("Trace task id: at most 120 characters");
   if (d.traceExecutionId.trim().length > 64) out.push("Trace execution id: at most 64 characters");
-  if (d.weights.length > 20) out.push("Allocation basis: at most 20 weights");
-  d.weights.forEach((r, i) => out.push(...new RowCheck(r, `Weight ${i + 1}`).len("brand_id", "brand id", 1, 64).pattern("weight", "weight", WEIGHT).errors));
+  const typed = d.storedSize ? [] : d.weights;
+  if (typed.length > 20) out.push("Allocation basis: at most 20 weights");
+  typed.forEach((r, i) => out.push(...new RowCheck(r, `Weight ${i + 1}`).len("brand_id", "brand id", 1, 64).pattern("weight", "weight", WEIGHT).errors));
   return out;
 }
 
@@ -173,7 +179,8 @@ export function usageRunBody(d: UsageRunDraft): UsageRunCreate {
     period_end: d.end.trim(),
     trace_task_id: d.traceTaskId.trim() || null,
     trace_execution_id: d.traceExecutionId.trim() || null,
-    allocation_basis: d.weights.map((r) => ({ brand_id: str(r, "brand_id"), weight: str(r, "weight") })),
+    ...(d.storedSize ? { basis_from: "stored_size" as const } : {}),
+    allocation_basis: (d.storedSize ? [] : d.weights).map((r) => ({ brand_id: str(r, "brand_id"), weight: str(r, "weight") })),
   };
 }
 

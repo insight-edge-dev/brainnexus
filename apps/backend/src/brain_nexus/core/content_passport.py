@@ -36,6 +36,7 @@ CHECKS = {"facts": "Facts", "words": "Words and quality", "picture": "Picture an
 ABSENT = hashlib.sha256(b"null").hexdigest()
 CHANGED = "PASSPORT_CHANGED"
 ENDED = "NEWS_RAN_OUT"
+LISTEN = "Listen to it from start to end: are names, figures and special terms said clearly and correctly? If not, ask for a new version."
 # these findings of the render only repeat what the rights decisions say today, and those are asked live
 RIGHTS_FINDINGS = ("R-MANIFEST", "R-ARTWORK")
 REPEATED = {"design_quality", "render_qa"}
@@ -143,7 +144,7 @@ class _Run:
     state: dict[str, Any]
     stages: dict[str, dict[str, Any]]
     script: dict[str, Any] | None
-    real_words: bool
+    real_words: bool  # written for this piece from approved knowledge, by the model or by our own rules
     design: dict[str, Any]
     files: list[dict[str, Any]]  # every file of the run: sha256, role, mime_type
 
@@ -164,7 +165,7 @@ def _read(row: dict[str, Any]) -> _Run:
             files.setdefault(str(sha), {"sha256": str(sha), "role": m.get("role"), "mime_type": m.get("mime_type")})
     script = state.get("script") if isinstance(state.get("script"), dict) else None
     said = (stages.get("script_generation") or {}).get("provenance") or {}
-    return _Run(row, state, stages, script, bool(script) and said.get("kind") == "real", design, list(files.values()))
+    return _Run(row, state, stages, script, bool(script) and said.get("kind") in ("real", "local"), design, list(files.values()))
 
 
 def _words(run: _Run, link_line: str | None) -> dict[str, Any]:
@@ -338,7 +339,8 @@ def _checks(conn: Connection, tenant: str, run: _Run, live: Live, w: dict[str, A
     else:
         out.append(check("words", limit["state"], *limit["reasons"]))
 
-    # picture and sound
+    # picture and sound. Level and timing are measured; whether a name or a figure is said right, only a person hears
+    speaks = part["voice"]["present"] or part["captions"]["present"]
     if not part["media"]["present"] and run.state.get("text_only") is True:
         out.append(check("picture", "pass", "This piece is text only."))
     elif not part["media"]["present"]:
@@ -346,7 +348,9 @@ def _checks(conn: Connection, tenant: str, run: _Run, live: Live, w: dict[str, A
     elif holds:
         out.append(check("picture", "fail", *(h.split(": ", 1)[-1] for h in holds)))
     elif "holds" not in run.design:
-        out.append(check("picture", "open", "No automatic picture check is recorded. Look at the piece yourself."))
+        out.append(check("picture", "open", "No automatic picture check is recorded. Look at the piece yourself.", *([LISTEN] if speaks else [])))
+    elif speaks:
+        out.append(check("picture", "open", LISTEN))
     else:
         out.append(check("picture", "pass", "The automatic picture and sound checks found nothing."))
 

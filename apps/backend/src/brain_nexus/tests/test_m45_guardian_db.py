@@ -354,6 +354,23 @@ def way(c, provider: str) -> dict:
     return next(x for x in ok(c.get(f"{G}/providers", headers=H("one")))["runway"] if x["provider_id"] == provider)
 
 
+def test_a_balance_the_provider_told_counts_wherever_it_was_kept(c, world, monkeypatch):
+    """The page named a reading of ElevenLabs and said beside it that nobody has stated the balance: a reading in the account file was not looked at."""
+    from types import SimpleNamespace
+
+    from brain_nexus.media import provider_accounts
+
+    def told() -> dict:
+        at = datetime.now(timezone.utc)
+        monkeypatch.setattr(provider_accounts, "load", lambda path=None: SimpleNamespace(
+            elevenlabs=SimpleNamespace(credits_used=4_000, credits_allowed=90_000), read_at=at))
+        return way(c, "elevenlabs")
+
+    now = told()
+    assert (now["source"], now["balance"], now["left"], now["unit"], now["person_name"]) == ("provider", 86_000, 86_000, "credits", None)
+    assert now["state"] != "unknown" and "Nobody has stated" not in now["reason"]
+
+
 PAY, ERR = "m45gpay", "m45gerr"  # providers only these tests order from
 
 

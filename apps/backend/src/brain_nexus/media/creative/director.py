@@ -105,6 +105,8 @@ def direction_for(brief: StructuredCreativeBrief) -> Direction | None:
         own = {"labels": _names(u, brief.units)} if kind in LISTS and _names(u, brief.units) else {}
         if kind == "checklist_ticks" and not own and not u.diagram:
             kind = ""  # ticks beside "First check" and "Second check" say nothing
+        if kind in used and kind in dia.OTHER_SIDE:
+            own = {**own, "side": dia.OTHER_SIDE[kind]}  # seen before in this piece: now what follows from it
         fits = cat.relevance(look, u.picture_idea, says) if u.picture_idea else None
         treatment = "presenter" if u.presenter else u.treatment if u.treatment in ("diagram", "place") else "diagram" if kind else "place"
         if treatment == "diagram" and not kind:

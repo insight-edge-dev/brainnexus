@@ -10,6 +10,7 @@ from sqlalchemy import text
 from brain_nexus.core import approval_decision as AD
 from brain_nexus.core.native_versions import FORMATS, Settings, adapt, wrong_words
 from brain_nexus.core.quality_calibration import summary
+from brain_nexus.publishing.platforms import hashtags
 from brain_nexus.tests import m45_content_support as S
 from brain_nexus.tests.conftest import T1
 
@@ -47,8 +48,44 @@ def test_the_words_follow_the_platform_and_the_brand():
     assert wrong_words("whatsapp", {"text": "a" * 9000}) == []  # no verified limit: none is invented
 
 
+@pytest.mark.parametrize("said", ["These hashtags bring more reach.", "#forex gets you views fast.", "Go viral with these hashtags!", "More followers thanks to #trading.",
+                                  "Use a hashtag: it boosts your visibility.", "हैशटैग से रीच बढ़ती है।"])
+def test_nobody_says_that_a_hashtag_brings_reach(said):
+    from brain_nexus.agents.central_brain.editorial_rules import BrandVoice, check_copy
+
+    for platform, field in (("youtube", "description"), ("whatsapp", "text")):
+        (why,) = wrong_words(platform, {field: f"Write the limit down. {said}", "title": "Limits"})
+        assert "brings reach" in why
+    assert "format.hashtag_promise" in {f.rule for f in check_copy(said, BrandVoice(), "youtube_short", title="Limits")}
+
+
+@pytest.mark.parametrize("said", ["Hashtags do not bring reach.", "Reach your goal step by step. #forex", "A plan gives you a clear view. #trading", "#trading and #risk",
+                                  "More views on the market follow tomorrow.", "#risk makes the audience think."])
+def test_other_sentences_with_a_hashtag_are_fine(said):
+    assert wrong_words("whatsapp", {"text": said}) == []
+
+
+def test_repeated_hashtags_are_cleaned_when_words_are_saved(c, admin_engine):
+    assert hashtags.once(["#Forex", "forex", " risk ", "#", "RISK", "plan"]) == ["Forex", "risk", "plan"]
+    assert hashtags.without_repeats("Plan first. #Forex #risk #forex\n#FOREX #plan") == "Plan first. #Forex #risk\n#plan"
+    assert hashtags.without_repeats("See https://a.example/#one and #one, #one.") == "See https://a.example/#one and #one,."
+    p = S.finished(admin_engine, "Weekly review", pipeline="shorts")
+    (n,) = native(c, p, body={"platform": "youtube", "format": "short"})["versions"]
+    (n,) = native(c, p, path=f"/{n['native_id']}/edit", body={"revision": 1, "body": {
+        "description": n["body"]["description"] + "\n\n#forex #Forex #viral #forex", "tags": ["forex", "#Forex", "risk"]}})["versions"]
+    assert n["body"]["description"].endswith("#forex #viral") and n["body"]["tags"] == ["forex", "risk"]
+    native(c, p, path=f"/{n['native_id']}/edit", body={"revision": 2, "body": {"description": "These hashtags bring more reach."}}, code=422, error="DOES_NOT_FIT")
+
+
 def native(c, p, who="maker", path="", body=None, **kw):
     return S.call(c, who, f"content/items/{p['id']}/native{path}", body, **kw)
+
+
+def test_a_version_that_speaks_is_listened_to_and_a_still_picture_is_not(c, admin_engine):
+    p = S.finished(admin_engine, "Weekly review", pipeline="shorts", voice=True)
+    for fmt, state in (("video", "open"), ("image", "pass"), ("text", "pass")):
+        n = next(v for v in native(c, p, body={"platform": "whatsapp", "format": fmt})["versions"] if v["format"] == fmt)
+        assert {k["key"]: k["state"] for k in n["checks"]}["picture"] == state, fmt
 
 
 def test_a_version_for_another_platform_has_its_own_words_approval_and_passport(c, db, admin_engine):

@@ -23,6 +23,7 @@ YT_INSERT = "https://developers.google.com/youtube/v3/docs/videos/insert"
 YT_SHORTS = "https://support.google.com/youtube/answer/10059070"
 YT_THUMB = "https://support.google.com/youtube/answer/72431"
 SHORT_S = 180
+YT_POSTS = "https://support.google.com/youtube/answer/7124474"
 WA_FAQ = "https://faq.whatsapp.com/"
 
 
@@ -38,8 +39,8 @@ class Limit(BaseModel):
     note: str = ""
 
 
-def _v(platform: str, f: str, value: int, unit: str, url: str, note: str = "") -> Limit:
-    return Limit(platform=platform, field=f, value=value, unit=unit, source_url=url, status="VERIFIED", note=note)
+def _v(platform: str, f: str, value: int, unit: str, url: str, note: str = "", accessed: str = ACCESSED) -> Limit:
+    return Limit(platform=platform, field=f, value=value, unit=unit, source_url=url, status="VERIFIED", note=note, accessed=accessed)
 
 
 def _p(platform: str, f: str, unit: str, note: str) -> Limit:
@@ -54,6 +55,8 @@ LIMITS: tuple[Limit, ...] = (
     _v("youtube", "tag", 100, "characters", YT_VIDEOS, "longer tags are silently dropped by the platform"),
     _v("youtube", "short_duration", 180, "seconds", YT_SHORTS, "Shorts up to 3 minutes"),
     _v("youtube", "file_size", 256 * 1024 ** 3, "bytes", YT_INSERT, "256 GiB"),
+    _v("youtube", "poll_options", 4, "options", YT_POSTS, "text poll in a post; a post with a poll carries no further text", "2026-12-28"),
+    _v("youtube", "poll_option", 65, "characters", YT_POSTS, "one answer of a text poll", "2026-12-28"),
     _p("whatsapp", "text", "characters", "no official WhatsApp Channels update length limit could be verified "
        "(official FAQ not retrievable); PENDING verification by the channel admin"),
     _p("whatsapp", "poll_options", "options", "official poll option limit for Channels not verified; PENDING"),

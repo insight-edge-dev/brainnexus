@@ -485,12 +485,13 @@ def test_deploy_db_post_restore_reconciles_tombstones_and_fails_closed_on_a_bad_
             def cursor(self):
                 return contextlib.nullcontext(_Cur())
 
-            def commit(self):
-                pass
+            def transaction(self):
+                return contextlib.nullcontext()
         yield _Conn()
 
     monkeypatch.setattr(mod.bootstrap, "_admin_conn", _admin)
     monkeypatch.setattr(mod.deploy_safety, "revoke_restored_sessions", lambda cur: {})
+    monkeypatch.setattr(mod.after_restore, "hold", lambda cur, again: {"status": "HELD"})  # test_m45_after_restore
     cid = ingest(mi, u("Post-restore fact: the dock opens at six.")).chunk_ids[0]
     mi.revoke(ED, BA, cid, "dock hours wrong")
     restore_before_revocation(admin_engine, chunk_ids=[cid])

@@ -37,6 +37,7 @@ from brain_nexus.agents.central_brain.contracts import (
     ObjectiveRequest,
     Trust,
 )
+from brain_nexus.core.access_scope import READING
 from brain_nexus.core.commercial import second, wallet
 
 if TYPE_CHECKING:
@@ -94,7 +95,28 @@ def request_fact(req: ObjectiveRequest) -> dict[str, Any]:
     return {"trigger": u.trigger, "period_start": u.period_start, "period_end": u.period_end,
             "trace_execution_id": u.trace_execution_id, "trace_task_id": u.trace_task_id,
             "trace_asset_sha256": u.trace_asset_sha256, "tenant_wide": u.tenant_wide,
-            "allocation_basis": [{"brand_id": w.brand_id, "weight": w.weight} for w in u.allocation_basis]}
+            "allocation_basis": [{"brand_id": w.brand_id, "weight": w.weight} for w in u.allocation_basis],
+            "basis_from": u.basis_from, "basis_measured_at": u.basis_measured_at}
+
+
+def for_reader(view: dict[str, Any], p: Any) -> dict[str, Any]:
+    """A W29 record as a person who does not see the whole client may read it: what the other brands weigh and carry is left
+    out (Mission 45)."""
+    brand = p.scope.brand_id or (view.get("brand_id") if READING.get() is not None else None)
+    if brand is None or view.get("spec_workflow_id") != "W29":
+        return view
+
+    def walk(v: Any) -> Any:
+        if isinstance(v, dict):
+            out = {k: walk(x) for k, x in v.items()}
+            if "others_redacted" in v and v.get("shares") != out.get("shares"):
+                out["others_redacted"] = True
+            return out
+        if isinstance(v, (list, tuple)):
+            return [walk(x) for x in v if not (isinstance(x, dict) and "weight" in x and x.get("brand_id") not in (None, brand))]
+        return v
+
+    return walk(view)
 
 
 def usage_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[ContextItem, ...]:
@@ -177,7 +199,8 @@ def w29_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
     if idx == 4:
         return {"scope": scope, "tenant_wide": bool(req.get("tenant_wide")),
                 "tenant_brands": list(_val(ctx, "tenant_brands", []) or []),
-                "basis": list(req.get("allocation_basis") or []), "capture": cap, "pricing": pr, "dna": dna}
+                "basis": list(req.get("allocation_basis") or []), "basis_from": req.get("basis_from") or "supplied",
+                "basis_measured_at": req.get("basis_measured_at"), "capture": cap, "pricing": pr, "dna": dna}
     if idx == 5:
         proposers = tuple(s.role_id for s in plan.steps if s.workflow_step_index in (1, 2, 3, 4))
         return {"scope": scope, "execution_id": execution_id, "reviewer_role": step.role_id,
@@ -219,6 +242,7 @@ def finalize_w29(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
              f"Cost DNA: total {d['total_inr']} INR (known {d['known_total_inr']} INR); reconciled to unique lines.",
              f"Shared allocation {al['decision']}: source {al['source_total_inr']} INR, shares sum "
              f"{al['shares_sum_inr']} INR.",
+             *([f"Shared by the stored size of each brand, measured {al['basis_measured_at']}."] if al.get("basis_from") == "stored_size" else []),
              f"Invoice reconciliation: {len(rec.get('duplicates_ignored') or [])} duplicate entr(y/ies) ignored, "
              f"{len(rec.get('superseded_retained') or [])} superseded entr(y/ies) retained, "
              f"{len(rv['escalations'])} discrepancy escalation(s) to the billing owner.",

@@ -242,6 +242,32 @@ def test_the_poll_of_a_piece_asks_for_a_wish_and_a_person_looks(c, db, admin_eng
         assert FA.refusal(conn, T1, S.A, a["approval"]["approval_id"], "0" * 64, [])[0] == "POSTED_BY_HAND"
 
 
+def test_a_question_for_the_youtube_community_keeps_its_limits_and_is_posted_by_hand(c, db, admin_engine):
+    from brain_nexus.publishing.platforms.formats import LIMIT
+    from brain_nexus.publishing.whatsapp import from_approved as FA
+
+    place = {x["platform"]: x for x in S.call(c, "maker", "content/posts", brand_id=S.A)["poll_places"]}
+    most, long = (LIMIT[("youtube", k)].value for k in ("poll_options", "poll_option"))
+    assert (place["youtube"]["rules"]["most"], place["youtube"]["rules"]["answer"], place["youtube"]["several"]) == (most, long, False)
+    assert place["whatsapp"]["rules"]["most"] == OP.ANSWERS[1] and [k for k, x in place.items() if x["available"]] == ["whatsapp", "youtube"]
+    assert all(x["reason"] and x["rules"] is None for x in place.values() if not x["available"])
+    for bad in ({"answers": [f"a{i}" for i in range(most + 1)]}, {"answers": ["One", "x" * (long + 1)]}, {"multiple": True}):
+        S.call(c, "maker", "content/posts/question", poll(platform="youtube", **bad), code=422, error="DOES_NOT_FIT")
+    S.call(c, "maker", "content/posts/question", poll(platform="x"), code=422)
+    post, = S.call(c, "maker", "content/posts/question", poll(platform="youtube"))["posts"]
+    assert (post["platform"], post["format"]) == ("youtube", "poll") and "may create a post" in " ".join(r for k in post["checks"] for r in k["reasons"])
+    S.call(c, "maker", f"content/posts/question/{post['native_id']}", poll(revision=1, answers=["One", "x" * (long + 1)]), code=422, error="DOES_NOT_FIT")
+    post, = S.call(c, "maker", f"content/posts/question/{post['native_id']}", poll(revision=1, answers=["One", "x" * long]))["posts"]
+    post, = ask(c, post)["posts"]
+    decide(c, "approver", post, code=409, error="PASSPORT_CHECKS_OPEN", confirm=["words"])  # nobody said yet that the channel may do it
+    assert decide(c, "approver", post)["decision"] == "GO"
+    with db.scoped(T1, S.A) as conn:
+        assert FA.refusal(conn, T1, S.A, post["approval"]["approval_id"], "0" * 64, [], "video")[0] == "POSTED_BY_HAND"
+    p = S.finished(admin_engine, "Plan a week")
+    n = next(v for v in S.call(c, "maker", f"content/items/{p['id']}/native", {"platform": "youtube", "format": "poll"})["versions"] if v["format"] == "poll")
+    assert len(n["body"]["poll_options"]) <= most and checks(n)["delivery"] == "open"
+
+
 def test_a_question_is_approved_by_another_person_and_posted_by_hand(c, db, admin_engine):
     S.call(c, "maker", "content/posts/question", poll(ends_on=(WEEK - timedelta(days=9)).isoformat()), code=422, error="DAY_IS_OVER")
     end = (NOW.date() + timedelta(days=5)).isoformat()

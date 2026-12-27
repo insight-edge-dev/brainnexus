@@ -41,6 +41,7 @@ class ProviderChoice(BaseModel):
     presenter: pp.Presenter | None = None
     presenter_audio: pp.PresenterAudio | None = None
     presenter_engine: pp.PresenterEngine | None = None
+    script: pp.Script | None = None
     pictures: pp.Pictures | None = None
     broll: pp.Broll | None = None
     motion: pp.Motion | None = None
@@ -141,6 +142,7 @@ class ProviderSelectionPreview(BaseModel):
     presenter: str
     presenter_audio: str
     presenter_engine: str
+    script: str
     pictures: str
     broll: str
     motion: str
@@ -165,6 +167,7 @@ class ProviderOptionsChoice(BaseModel):
     narration: str | None = Field(default=None, max_length=40)
     presenter: str | None = Field(default=None, max_length=40)
     presenter_engine: str | None = Field(default=None, max_length=40)
+    script: str | None = Field(default=None, max_length=40)
     pictures: str | None = Field(default=None, max_length=40)
     broll: str | None = Field(default=None, max_length=40)
     motion: str | None = Field(default=None, max_length=40)

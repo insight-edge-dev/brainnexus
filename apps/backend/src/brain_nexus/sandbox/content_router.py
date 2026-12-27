@@ -553,7 +553,9 @@ class ContentResearch(_Out):
 
 class ContentAgent(_Out):
     role_id: str | None
+    role: str | None = None
     capability_id: str | None
+    capability: str | None = None
     status: str | None
 
 

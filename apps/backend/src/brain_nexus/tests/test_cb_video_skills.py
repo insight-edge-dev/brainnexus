@@ -230,7 +230,7 @@ def test_metadata_candidate_binds_assets():
 def test_metadata_hashtags_relevant_only():
     s = _script().output
     r = v.youtube_metadata(_rt("C027"), v.MetadataInput(
-        title=TITLE, topic=TOPIC, keywords=KEYWORDS + ("crypto", "giveaway", "viral"), beats=s.beats, financial=True,
+        title=TITLE, topic=TOPIC, keywords=KEYWORDS + ("crypto", "giveaway", "viral", "forex", "Forex", "risk"), beats=s.beats, financial=True,
         format_limit_chars=5000, max_rounds=2, assets={k: "a" * 64 for k in v.ASSET_KEYS}))
     tags = r.output.hashtags
     assert 0 < len(tags) <= 3 and len(set(tags)) == len(tags)

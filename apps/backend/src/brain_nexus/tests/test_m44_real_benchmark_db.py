@@ -189,7 +189,7 @@ def test_a_blocked_piece_keeps_the_stage_open_and_only_it_is_made_again(owner, d
     assert v["status"] == "HELD" and v["failure"]["code"] == "PIECES_BLOCKED", (v["failure"], why(v))
     assert (d["D01"]["status"], d["D06"]["status"]) == ("BLOCKED", "PRODUCED"), why(v)
     gone = d["D01"]["missing_assets"]
-    assert d["D01"]["error_code"] == "REAL_ASSET_MISSING" and gone[0]["asset"] == "artwork" and gone[0]["provider_id"] == "openai"
+    assert d["D01"]["error_code"] == "REAL_ASSET_MISSING" and gone[0]["asset"] == "artwork" and gone[0]["provider_id"] == "text and picture service"  # a client reads what the service does
     assert d["D01"]["assets"] == [] and dev.status(db, settings, x.tn)["ready"] is True
     before, old = x.fake.calls, v
     v = x.bench()

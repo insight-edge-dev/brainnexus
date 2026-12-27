@@ -4,6 +4,7 @@ one at most; and the same film afterwards, with the presenter in one more scene.
 from __future__ import annotations
 
 import json
+import os
 import shlex
 from types import SimpleNamespace
 
@@ -16,8 +17,6 @@ from brain_nexus.media.creative import provider_media as PM
 from brain_nexus.tests.test_m41_le_benchmark_live_db import _no_network, rows, scope  # noqa: F401 - fixtures
 from brain_nexus.tests.test_m44_activate_benchmark import cmd, desk, dev_answers, internal  # noqa: F401 - fixtures
 from brain_nexus.tests.test_m44_real_benchmark_db import B, needs_renderer, owner  # noqa: F401 - fixtures
-
-LAB = "/sandbox/v1/creative/lab"
 
 
 def an_offer(**over) -> mc.Offer:
@@ -46,6 +45,18 @@ def test_what_the_person_reads_and_why_a_limit_refuses():
     assert there.reserved == 0 and mc.why_not(there, 1) is None and "Nothing is ordered" in mc.lines(there, 1)[-1]
 
 
+def test_a_clip_that_was_paid_for_is_found_by_every_later_version():
+    """The order is known by this key. Another key for the same words, face and voice would buy the clip a second time, so
+    a change of it is a decision about money and not a detail."""
+    from brain_nexus.media import video_tasks as vt
+
+    task = vt.AvatarVideoTask(task_id="bf-1-pres-u02", script="Keep every loss small.", avatar_id="look_1", voice_id="v_en", aspect_ratio="16:9",
+                              use="short_presenter", language="en", engine="presenter_premium", audio_sha256="a" * 64, audio_duration_ms=6_900,
+                              audio_provider="elevenlabs")
+    assert vt.billable_key("t1", "b1", mc.PROVIDER, task) == "media:video:1b38ff1843ab3d3fe1a920ea2dd43d979b3dc4f9"
+    assert vt.billable_key("t1", "b1", mc.PROVIDER, task.model_copy(update={"task_id": "another-film-u02"})) == "media:video:1b38ff1843ab3d3fe1a920ea2dd43d979b3dc4f9"
+
+
 def test_the_limit_as_a_person_types_it():
     import missing_clip as cli
 
@@ -70,6 +81,14 @@ def test_no_program_can_order_and_the_arguments_belong_together(desk, monkeypatc
     assert bench.main(line[:9]) == 2
     out = capsys.readouterr().out
     assert all(c in out for c in ("OPERATOR_ID_REQUIRED", "CONFIRM_SPEND_REQUIRED", "MAX_MICROCREDITS_REQUIRED"))
+    # composing again is a person's step too, and it takes no word about money
+    monkeypatch.setattr(bench, "human_guard", lambda *_a: "AGENT_OR_CI_SESSION")
+    again = [*line[:7], "--again", "--operator-id", "o"]
+    assert bench.main(again) == 2 and "AGENT_OR_CI_SESSION" in capsys.readouterr().out
+    monkeypatch.setattr(bench, "human_guard", lambda *_a: None)
+    for more in (["--confirm-spend"], ["--max-microcredits", "1"], ["--scene", "u02"]):
+        assert bench.main([*again, *more]) == 2 and "NOTHING_IS_ORDERED_HERE" in capsys.readouterr().out
+    assert bench.main([*line[:7], *line[9:]]) == 2 and "SCENE_REQUIRED" in capsys.readouterr().out
     for wrong in (("--missing-clip", "bf-1"), ("--scene", "u02"), ("--show",), ("--most-usd", "1")):
         with pytest.raises(SystemExit):
             desk(a, *wrong)
@@ -177,6 +196,23 @@ def test_one_clip_is_ordered_once_and_the_film_is_composed_again(owner, desk, db
     rc, said = run()  # the same line again, although the authorization has ended: the stored clip, no order
     assert rc in (0, 2) and x.fake.calls["heygen"] == before["heygen"] + 1, said
     assert said.get("refused", {}).get("codes") == ["CLIP_ALREADY_IN_THE_FILM"]
+
+    # a later version of the composer draws the same film again from the stored files alone: the clip is bought once
+    reports = lambda: rows(admin_engine, "SELECT report_id FROM creative_qc_reports WHERE tenant_id=:t AND brief_id=:f ORDER BY created_at",  # noqa: E731
+                           t=x.tn, f=film)
+    decided = lambda: rows(admin_engine, "SELECT (SELECT count(*) FROM approvals WHERE tenant_id=:t), (SELECT count(*) FROM provider_requests"  # noqa: E731
+                                         " WHERE tenant_id=:t), (SELECT count(*) FROM publication_jobs WHERE tenant_id=:t)", t=x.tn)
+    old, was = reports(), decided()
+    monkeypatch.setenv("BN_PROVIDER_REAL_ENABLED", "1")  # whatever the terminal says
+    capsys.readouterr()
+    at = line.index("--operator-id")
+    assert bench.main([*line[:line.index("--scene")], "--again", *line[at:at + 2], "--allow-persistent-sandbox"]) == 0
+    said = {e["event"]: e for e in map(json.loads, (s for s in capsys.readouterr().out.splitlines() if s.startswith("{")))}
+    assert said["film"]["presenter_share"] == pytest.approx(share, abs=0.02) and said["film"]["human_acceptance"] == "PENDING"
+    assert os.environ["BN_PROVIDER_REAL_ENABLED"] == "0"
+    now = reports()
+    assert now[:len(old)] == old and said["film"]["report_id"] == now[-1][0] and len(now) > len(old)  # the earlier versions stay
+    assert decided() == was and x.fake.calls == {**before, "heygen": before["heygen"] + 1}
 
 
 @needs_renderer

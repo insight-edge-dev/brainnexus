@@ -45,6 +45,21 @@ def test_it_names_every_part_with_its_hash_and_seven_checks(c, admin_engine):
     assert (v["recorded_version"], v["is_recorded"], v["approval"]["state"]) == (None, False, "open")
 
 
+def test_somebody_listens_to_names_and_figures_before_a_piece_with_a_voice_goes_out(c, db, admin_engine):
+    """The level and the timing are measured, but no measurement hears a name that is said wrong."""
+    p = S.finished(admin_engine, pipeline="shorts", voice=True)
+    v = passport(c, p)
+    sound = next(x for x in v["checks"] if x["key"] == "picture")
+    assert sound["state"] == "open" and "names, figures" in sound["reasons"][0]
+    assert next(x for x in v["components"] if x["key"] == "voice")["present"]
+    S.approve(c, "approver", p, code=409, error="PASSPORT_CHECKS_OPEN")
+    assert usable(db, p) == "APPROVAL_NOT_GO"
+    S.approve(c, "approver", p, confirmed_checks=["picture"])
+    assert usable(db, p) is None
+    bad = S.finished(admin_engine, pipeline="shorts", voice=True, holds=("sound: The voice is too quiet.",))  # a measured defect cannot be confirmed away
+    S.approve(c, "approver", bad, code=409, confirmed_checks=["picture"])
+
+
 def test_an_approval_counts_only_for_exactly_this_passport(c, db, admin_engine):
     p = S.finished(admin_engine)
     seen = passport(c, p, "approver")["passport_sha256"]

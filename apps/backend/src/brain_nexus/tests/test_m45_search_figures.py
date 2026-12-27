@@ -20,6 +20,7 @@ from brain_nexus.core.content_items import ContentError
 from brain_nexus.core.search_figures import SearchFigures, Ways
 from brain_nexus.tests import m45_content_support as S
 from brain_nexus.tests.conftest import T1
+from brain_nexus.tests.m44_support import forget_connectors, record_connector
 
 SITE, DAY = "https://www.example.com/", date(2026, 12, 20)
 QUERIES = b"Top queries,Clicks,Impressions,CTR,Position\nposition size,12,340,3.53%,4.2\nrisk per trade,,90,,8.1\n"
@@ -177,10 +178,12 @@ def person():
 
 
 @pytest.fixture
-def ready(c):
+def ready(c, admin_engine):
+    record_connector(admin_engine, "google_search_console")
     i = source(S.call(c, "maker", "search-figures", {**REG, "daily_quota": 30}))["connections"][0]["connection_id"]
     S.call(c, "editor", f"search-figures/{i}/decision", {"confirm": True, "note": "Checked the domain."})
-    return i
+    yield i
+    forget_connectors(admin_engine)
 
 
 def one(v):
@@ -232,6 +235,18 @@ def test_the_daily_limit_the_stop_and_the_list_of_addresses_hold(db, settings, r
     with pytest.raises(ContentError) as e:
         SearchFigures(db, settings, ways(Answers(ONE))).fetch(person("maker"), ready, **ASK)
     assert e.value.code == "QUOTA_USED"
+
+
+def test_without_an_approved_record_nothing_is_asked(db, settings, ready, person, admin_engine):
+    today = datetime.now(timezone.utc).date()
+    for back in ({"decision": None}, {"decision": "REFUSED"}, {"until": today - timedelta(days=1)}, {"may": ("send",)}, None):
+        forget_connectors(admin_engine)
+        if back is not None:
+            record_connector(admin_engine, "google_search_console", **back)
+        t = Answers(ONE)
+        with pytest.raises(ContentError) as e:
+            SearchFigures(db, settings, ways(t)).fetch(person("maker"), ready, **ASK)
+        assert e.value.code == "CONNECTOR_OFF" and "An approved record says" in str(e.value) and not t.calls
 
 
 # ---- the fetcher: requests with a body ----------------------------------------------------------------------------------------------
