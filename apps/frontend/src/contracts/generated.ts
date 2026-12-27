@@ -171,6 +171,7 @@ export interface ActivationPhaseIn {
 export interface ActivityEntry {
   "action": string;
   "actor_id": string | null;
+  "actor_name": string | null;
   "at": string;
   "brand_id": string | null;
   "client_name": string;
@@ -182,8 +183,13 @@ export interface ActivityEntry {
 export interface ActivityList {
   "days": number;
   "items": ActivityEntry[];
-  "people": string[];
+  "people": ActivityPerson[];
   "total": number;
+}
+
+export interface ActivityPerson {
+  "actor_id": string;
+  "name": string | null;
 }
 
 export interface AddOn {
@@ -9706,6 +9712,22 @@ export interface OverviewPerformance {
   "views": number | null;
 }
 
+export interface OwnNameIn {
+  "display_name": string;
+  "expected_version": number;
+}
+
+export interface OwnProfileOut {
+  "actor_id": string;
+  "brands": ProfileBrand[];
+  "client_name": string | null;
+  "display_name": string | null;
+  "every_brand": boolean;
+  "may_rename": boolean;
+  "reason": string | null;
+  "version": number | null;
+}
+
 export interface OwnerDecisionGroup {
   "key": string;
   "title": string;
@@ -11726,6 +11748,11 @@ export interface ProductionStageModel {
 export interface ProductionStatusCount {
   "count": number;
   "status": string;
+}
+
+export interface ProfileBrand {
+  "brand_id": string;
+  "name": string;
 }
 
 export interface ProfileStatus {

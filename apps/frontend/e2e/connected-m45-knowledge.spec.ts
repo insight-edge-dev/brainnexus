@@ -1,5 +1,6 @@
 /** Mission 45: feeding knowledge, the library and the question page, each with a backend that keeps what it is given. */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { libraryBackend } from "./fixtures/m45-library";
 import { CTX_EDITOR, CTX_VIEWER, installM37, posts } from "./fixtures/m37-backend";
 
@@ -215,13 +216,16 @@ for (const [w, h] of [[1920, 1080], [1366, 768], [1024, 768], [768, 1024], [390,
     const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     await expect(page.getByTestId("feed-job")).toBeVisible();
     await fits();
+    if (w === 1366) await usable(page, page.url());
     await page.screenshot({ path: `test-results/m45-feed-${w}.png`, fullPage: true });
     await page.goto("/intelligence/library");
     await page.getByTestId("library-table-open").click();
     await expect(page.getByTestId("entry-section")).toBeVisible();
     await fits();
+    if (w === 1366) await usable(page, page.url());
     await page.screenshot({ path: `test-results/m45-library-${w}.png` });
     await page.goto("/intelligence/playground");
     await expect(page.getByTestId("playground-question")).toBeVisible();
     await fits();
+    if (w === 1366) await usable(page, page.url());
   });

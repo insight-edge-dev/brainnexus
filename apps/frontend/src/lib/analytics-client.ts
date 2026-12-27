@@ -43,7 +43,7 @@ export function parseSourceIds(raw: string): string[] {
 
 export function optimizationErrors(brandId: string, ids: string[], metric: string, note: string): string[] {
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   if (ids.length === 0) errors.push("Reports: name at least one approved report");
   if (ids.length > 4) errors.push("Source runs: at most 4 execution IDs");
   if (ids.some((x) => !UUID.test(x))) errors.push("Source runs: each must be a lowercase UUID");
@@ -172,7 +172,7 @@ export interface MetricsDraft {
 
 export function metricsErrors(d: MetricsDraft): string[] {
   const out: string[] = [];
-  if (!d.brandId) out.push("No brand in scope");
+  if (!d.brandId) out.push("Choose a brand first");
   if (!(W16_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Why now: choose one of the list");
   out.push(...windowErrors("Reporting window", d.start, d.end));
   out.push(...obsErrors(d.observations));
@@ -226,7 +226,7 @@ export interface AttributionDraft {
 
 export function attributionErrors(d: AttributionDraft): string[] {
   const out: string[] = [];
-  if (!d.brandId) out.push("No brand in scope");
+  if (!d.brandId) out.push("Choose a brand first");
   if (!(W17_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Why now: choose one of the list");
   out.push(...windowErrors("Reporting window", d.start, d.end));
   out.push(...windowErrors("Comparison window", d.compStart, d.compEnd, false));

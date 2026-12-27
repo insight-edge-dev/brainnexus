@@ -3,25 +3,20 @@
 /** Mission 43: one content item without leaving the page: its lifecycle, its files in place, and the actions this person
  * may take. The same parts as the item's own page; the backend decides every action again. */
 import Link from "next/link";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useRef } from "react";
 import type { ContentItemDetail } from "../../contracts/generated";
 import { contentApi, contentHref } from "../../lib/content-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { SectionGate } from "../m41/common";
 import { ActionsCard, PreviewPanel } from "../m41/ContentDetailView";
 import { LifecycleStrip } from "./Lifecycle";
+import { useModal } from "../../lib/use-modal";
 
 const stay = () => undefined;
 
 export function QuickView({ contentId, title, tenant, onClose }: { contentId: string; title: string; tenant: string | null; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    return () => {
-      if (d?.open) d.close();
-    };
-  }, []);
+  useModal(ref);
   const load = useCallback(() => contentApi.get(contentId, tenant), [contentId, tenant]);
   const item = useSandbox<ContentItemDetail>("connected-sandbox", load);
   return (

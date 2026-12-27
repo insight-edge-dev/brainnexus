@@ -3,6 +3,7 @@
  * what the pages say and send; what counts is decided and tested in the backend.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { usable } from "./fixtures/a11y";
 import { baseFixtures } from "./fixtures/connected-backend";
 import { CTX_EDITOR, CTX_VIEWER, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
 
@@ -46,6 +47,7 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
     expect(Math.max(...over)).toBeLessThanOrEqual(1);
     if (SHOTS) await page.getByTestId("journey-results").screenshot({ path: `${SHOTS}/journeys-${width}.png` });
   }
+  await usable(page, "journeys");
 });
 
 test("by hand: a result belongs to a click that is still open; a person never types the code of a visit", async ({ page }) => {
