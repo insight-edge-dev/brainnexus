@@ -5,7 +5,7 @@
  * server's own behaviour is covered by tests/test_m45_intelligence_use.py and tests/test_m45_experiments.py.
  */
 import { expect, test, type Page } from "@playwright/test";
-import type { AgentKnowledgeList, ContextPassport, EngineChange, EngineLine, EngineOption, EngineResults, Experiment, ExperimentList, LearningInsightList, PromptDraft, PromptRegistryOut, PromptTargetList, PromptTrial, ResearchHistory, ResourceUse, WorkRegistry } from "../src/contracts/generated";
+import type { AgentKnowledgeList, ContextPassport, EngineChange, EngineLine, EngineOption, EngineResults, Experiment, ExperimentList, LearningInsightList, PromptDraft, PromptRegistryOut, PromptTargetList, PromptTrial, ResearchHistory, ResourceUse, RoleExampleList, WorkRegistry } from "../src/contracts/generated";
 import { usable } from "./fixtures/a11y";
 import { MOCK_RESEARCH_CONNECTORS } from "../src/mock/research";
 import { CTX_ADMIN, CTX_APPROVER, CTX_EDITOR, CTX_VIEWER, err, installM37, m37Gets, posts, summary, type Handler } from "./fixtures/m37-backend";
@@ -28,6 +28,7 @@ const PASSPORT: ContextPassport = {
   context_id: "fx-ctx-1", role_id: "A14", role_name: "Topic scout", task: "Topic ideas", workflow: "Weekly plan", read_at: T, recorded_at: T, sha256: "d".repeat(64), prompt_sha256: "e".repeat(64),
   instruction: "topic ideas", instruction_version: "A14/C018@r2", answered_by: "written_rules", search: "words", voice_version: "f".repeat(64), rules_version: 2,
   allowed_by: { grants: 1, niches: ["Food › Bread"] }, learning: [{ ref: "learning:brand:fx:v1", version: 1, synthetic: true }], market: [], results: [], own: [], missing: ["Results of earlier pieces"],
+  examples: { sha256: "c".repeat(64), use: "rules", same_wording: true, good: "Handed well", bad: "Handed badly" },
   entries: [
     { ref: "client:1", level: "client", title: "Our hydration notes", node_path: "Food › Bread", version: 2, age_days: 3, approved: true, synthetic: true, use: "named", why: "the words fit", now: "withdrawn", now_text: "Withdrawn since", freshness: "fresh", expires_at: null, trust: null },
     { ref: "shared:1", level: "shared", title: null, node_path: "Food › Bread", version: 1, age_days: 0, approved: true, synthetic: true, use: "found", why: null, now: "in_use", now_text: "In use", freshness: "fresh", expires_at: null, trust: null },
@@ -92,7 +93,16 @@ const RESOURCES: ResourceUse = {
   roles: [{ id: "A15", name: "Writer", ...amount }, { id: "A28", name: "Channel agent", steps: 2, measured: 0, not_measured: 2, ...NOTHING }],
 };
 
+const sample = (n: string) => ({ asked: `Asked ${n}`, handed: `Handed ${n}`, why: `Because ${n}`, test: "test_fixture::test_it" });
+const UNSAID = { evaluations: [], like_good: 0, like_bad: 0 };
+const EXAMPLES: RoleExampleList = {
+  note: "Invented example. No client, figure or piece in it is real.", judged: 0, may_record: false, may_evaluate: ["brand", "client"], effect: "NONE",
+  verdicts: [{ key: "fits", label: "The role does what it should" }, { key: "with_changes", label: "The role fits after a change" }],
+  roles: [{ role_id: "A15", example_sha256: "c".repeat(64), good: sample("well"), bad: sample("badly"), judgement: null, earlier: [], ...UNSAID }, { role_id: "A28", example_sha256: "d".repeat(64), good: sample("well"), bad: { ...sample("badly"), test: null }, judgement: null, earlier: [], ...UNSAID }],
+};
+
 const extra: Record<string, unknown> = {
+  "work-registry/examples": EXAMPLES,
   "work-registry/resources": RESOURCES,
   "work-registry/engines": ENGINES,
   "work-registry": WORK,
@@ -108,7 +118,7 @@ const extra: Record<string, unknown> = {
   "prompts/trials": { brand_id: BR, items: [] },
   "prompts/versions/compare": { brand_id: BR, items: [{ version_id: null, runs: 2, written_by_model: 0, pieces: [{ execution_id: EXEC, topic: "Feeding a starter", at: T, practice: true }] }] },
   "prompts/registry": { detail: "not in this fixture" },
-  [`executions/${EXEC}/contexts`]: { brand_id: BR, execution_id: EXEC, items: [PASSPORT] },
+  [`executions/${EXEC}/contexts`]: { brand_id: BR, execution_id: EXEC, items: [PASSPORT], may_evaluate: true },
   [`category-knowledge/executions/${EXEC}/why`]: {
     execution_id: EXEC, tenant_id: TEN, brand_id: BR, status: "AWAITING_APPROVAL", workflow_id: "W12", topic: "starter care", selected: null, rationale: "The subject is 'starter care'.", rationale_method: "summary of the records", references: [], counts: { context: 0, provided: 0, cited: 0 }, synthetic: true, label: "fixture",
   },
@@ -176,6 +186,68 @@ test.describe("How the work runs", () => {
     await expect(page.getByTestId("work-drawer")).toHaveCount(0);
     await page.getByTestId("work-kind-tools").click();
     await expect(page.getByTestId("work-refused")).toContainText("Short video: tool 'payment'");
+  });
+
+  test("each role has a good and a bad example, and nobody judged it until a person did", async ({ page }) => {
+    await open(page, "/intelligence/work");
+    await page.getByTestId("work-kind-agents").click();
+    await expect(page.getByTestId("roles-judged")).toContainText("0 of 2 roles were judged by a named person");
+    await page.getByTestId("work-open").first().click();
+    await expect(page.getByTestId("role-good")).toContainText("Handed well");
+    await expect(page.getByTestId("role-bad")).toContainText("What is wrong: Because badly");
+    await expect(page.getByTestId("role-not-judged")).toBeVisible();
+    await expect(page.getByTestId("role-judge")).toHaveCount(0); // only the platform records it
+    await usable(page, "an agent with its examples");
+  });
+
+  test("the team says how a role works, for its brand or its client, apart from the judgement", async ({ page }) => {
+    let now: RoleExampleList = EXAMPLES;
+    const said = { scope: "client" as const, outcome: "like_good" as const, outcome_text: "Like the good example", note: "Clear and traceable.", execution_id: null, practice: false, given_by: "fx-editor", given_at: T, same_wording: true };
+    const log = await open(page, "/intelligence/work", CTX_EDITOR, {}, (c) => {
+      if (!c.path.startsWith("work-registry/examples")) return undefined;
+      if (c.method === "POST") now = { ...now, roles: [{ ...now.roles[0], evaluations: [said], like_good: 1 }, now.roles[1]] };
+      return { status: c.method === "POST" ? 201 : 200, body: now };
+    });
+    await page.getByTestId("work-kind-agents").click();
+    await page.getByTestId("work-open").first().click();
+    await expect(page.getByTestId("role-team")).toContainText("said nothing");
+    await page.getByTestId("role-evaluate").click();
+    await expect(page.getByTestId("role-evaluation-save")).toBeDisabled();
+    await page.getByLabel("For whom?").selectOption("client");
+    await page.getByLabel("How was its work?").selectOption("like_good");
+    await page.getByLabel("Why?").fill("Clear and traceable.");
+    await page.getByTestId("role-evaluation-save").click();
+    await expect(page.getByTestId("role-evaluated")).toContainText("changes nothing by itself");
+    await expect(page.getByTestId("role-team")).toContainText("Like the good example: 1");
+    await expect(page.getByTestId("role-not-judged")).toBeVisible();
+    expect(posts(log.calls, "work-registry/examples/A15/evaluation")[0].body).toEqual({ brand_id: BR, scope: "client", example_sha256: "c".repeat(64), outcome: "like_good", note: "Clear and traceable.", execution_id: null });
+    await usable(page, "an agent with the words of the team");
+  });
+
+  test("the platform records what a named person said, once it is complete", async ({ page }) => {
+    let now: RoleExampleList = { ...EXAMPLES, may_record: true };
+    const said = { judgement_id: EXEC, verdict: "with_changes" as const, verdict_text: "The role fits after a change", good_is_right: true, bad_is_wrong: false, finding: "The bad example is too harsh.", person_name: "Test Person", evidence_ref: "Letter of the fixture", recorded_by: "fx-admin", recorded_at: T, replaces: null, same_wording: true };
+    const log = await open(page, `/intelligence/work?tenant=${TEN}&brand=${BR}`, CTX_ADMIN, {}, (c) => {
+      if (!c.path.startsWith("work-registry/examples")) return undefined;
+      if (c.method === "POST") now = { ...now, judged: 1, roles: [{ ...now.roles[0], judgement: said }, now.roles[1]] };
+      return { status: c.method === "POST" ? 201 : 200, body: now };
+    });
+    await page.getByTestId("work-kind-agents").click();
+    await page.getByTestId("work-open").first().click();
+    await page.getByTestId("role-judge").click();
+    await expect(page.getByTestId("role-judgement-save")).toBeDisabled();
+    await page.getByLabel("Is the good example right?").selectOption("yes");
+    await page.getByLabel("Is the bad example wrong?").selectOption("no");
+    await page.getByLabel("Does the role do what it should?").selectOption("with_changes");
+    await page.getByLabel("What the person found").fill("The bad example is too harsh.");
+    await page.getByLabel("Name of the person").fill("Test Person");
+    await page.getByLabel("Where their own words are kept").fill("Letter of the fixture");
+    await expect(page.getByTestId("role-judgement-save")).toBeDisabled(); // not without the word that the person is independent
+    await page.getByLabel("This person made neither the role nor its examples.").check();
+    await page.getByTestId("role-judgement-save").click();
+    await expect(page.getByTestId("role-judgement")).toContainText("The bad example is too harsh.");
+    await expect(page.getByTestId("role-judgement")).toContainText("Test Person");
+    expect(posts(log.calls, "work-registry/examples/A15/judgement")[0].body).toEqual({ example_sha256: "c".repeat(64), good_is_right: true, bad_is_wrong: false, verdict: "with_changes", finding: "The bad example is too harsh.", person_name: "Test Person", evidence_ref: "Letter of the fixture", independent: true, replaces: null });
   });
 
   test("the engines show what was delivered and decided, and few or practice orders are not compared", async ({ page }) => {
@@ -381,6 +453,22 @@ test.describe("What an agent was given for one piece", () => {
     await expect(named).toContainText("Withdrawn since");
     await expect(card).toContainText("the written rules (no model was asked)");
     await expect(card.getByTestId("passport-missing")).toContainText("Results of earlier pieces");
+  });
+
+  test("the record says how the examples of the role were used, and the team says how it worked in this run", async ({ page }) => {
+    const log = await open(page, `/intelligence/why?execution_id=${EXEC}`, CTX_EDITOR, {}, (c) => (c.method === "POST" && c.path.startsWith("work-registry/examples") ? { status: 201, body: EXAMPLES } : undefined));
+    const card = page.getByTestId("passport");
+    await card.locator("summary").first().click();
+    await expect(card.getByTestId("passport-examples")).toContainText("works by written rules");
+    await expect(card.getByTestId("passport-examples")).toContainText("Bad: Handed badly");
+    await card.getByTestId("role-evaluate").click();
+    await expect(card.getByLabel("For whom?")).toHaveCount(0); // a run belongs to its brand
+    await card.getByLabel("How was its work?").selectOption("like_bad");
+    await card.getByLabel("Why?").fill("Please use shorter sentences.");
+    await card.getByTestId("role-evaluation-save").click();
+    await expect(card.getByTestId("role-evaluated")).toContainText("until two people approve it");
+    expect(posts(log.calls, "work-registry/examples/A14/evaluation")[0].body).toEqual({ brand_id: BR, scope: "brand", example_sha256: "c".repeat(64), outcome: "like_bad", note: "Please use shorter sentences.", execution_id: EXEC });
+    await usable(page, "the record of a run with the words of the team");
   });
 
   test("a client viewer is told that this is for the team, and an old run says that it has no record", async ({ page }) => {

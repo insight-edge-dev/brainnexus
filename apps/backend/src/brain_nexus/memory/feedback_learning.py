@@ -72,6 +72,12 @@ def observations(conn: Any, tenant: str, brand: str, limit: int = 200) -> list[d
                                    " created_at FROM content_feedback WHERE tenant_id = :t AND brand_id = :b ORDER BY created_at DESC LIMIT :n"), a).mappings():
             out += [{"id": f"{r['feedback_id']}:{kind}", "kind": kind, "piece": r["content_id"], "version": r["content_version"], "said": said,
                      "by": r["given_by"], "practice": bool(r["practice"]), "at": row(r)["created_at"]} for kind, said in judged(dict(r))]
+    # what the team said about the work of an agent in one run, when it was like the bad example (TR08-04)
+    for r in conn.execute(text("SELECT v.evaluation_id, v.note, v.practice, v.given_by, v.given_at, coalesce((SELECT c.content_id FROM content_revisions c WHERE"
+                               " c.new_run_id = v.execution_id LIMIT 1), 'pr-' || v.execution_id) AS piece FROM role_evaluations v WHERE v.tenant_id = :t AND v.brand_id = :b"
+                               " AND v.execution_id IS NOT NULL AND v.outcome = 'like_bad' ORDER BY v.seq DESC LIMIT :n"), a).mappings():
+        out.append({"id": str(r["evaluation_id"]), "kind": "wish", "piece": r["piece"], "version": None, "said": r["note"], "by": r["given_by"],
+                    "practice": bool(r["practice"]), "at": row(r)["given_at"]})
     return sorted(out, key=lambda x: str(x["at"]), reverse=True)[:limit]
 
 

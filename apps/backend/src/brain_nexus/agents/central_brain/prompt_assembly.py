@@ -208,10 +208,11 @@ def _block(item: EvidenceItem, text: str) -> str:
 
 def assemble(task_kind: str, parameters: dict[str, str | int | bool], evidence: tuple[EvidenceItem, ...], *,
              tenant_id: str, brand_id: str | None, max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
-             additions: str | None = None) -> AssembledPrompt:
+             additions: str | None = None, examples: str | None = None) -> AssembledPrompt:
     """Build the message list for one task. ``parameters`` are deterministic, code-derived values (platform, counts,
     ids); user-supplied text (topic, brief) must be passed as an *untrusted evidence item*, not as a parameter.
-    ``additions``: the approved prompt version of the task (``prompt_release``), sent after the rules, never instead."""
+    ``additions``: the approved prompt version of the task (``prompt_release``), sent after the rules, never instead.
+    ``examples``: a good and a bad example of the role (``role_examples``), after everything else that is trusted; they are no evidence and cannot be cited."""
     if task_kind not in TASK_INSTRUCTIONS:
         raise KeyError(f"no trusted instructions for task kind {task_kind!r}")
     for it in evidence:  # brand isolation: the passport of THIS run only
@@ -262,7 +263,8 @@ def assemble(task_kind: str, parameters: dict[str, str | int | bool], evidence: 
             *([Message(role="developer", trusted=True, parts=(ContentPart(kind="text", text=additions),))] if additions else []),
             Message(role="developer", trusted=True,
                     parts=(ContentPart(kind="text", text=f"Task parameters (deterministic):\n{params or '(none)'}\n"
-                                                         f"Allowed evidence ids: {json.dumps(included)}"),))]
+                                                         f"Allowed evidence ids: {json.dumps(included)}"),)),
+            *([Message(role="developer", trusted=True, parts=(ContentPart(kind="text", text=examples),))] if examples else [])]
     if kept[True]:
         msgs.append(Message(role="user", trusted=True,
                             parts=(ContentPart(kind="text", text="Approved brand knowledge (data):\n\n"
