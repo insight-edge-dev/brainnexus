@@ -25,7 +25,7 @@
 # Persistent sandbox database (bn_sandbox_dev)
 #   ./dev.sh sandbox init              first-time setup: local secrets, roles, DB, migrations, idempotent seed
 #   ./dev.sh sandbox migrate|status|backup|guard-check
-#   ./dev.sh sandbox restore-check     restores the newest backup into a throwaway container, compares it, keeps the result
+#   ./dev.sh sandbox restore-check     restores the newest backup into a throwaway container, checks it, keeps the result
 #   ./dev.sh sandbox restore TS --confirm bn_sandbox_dev   puts a backup back; the present database is KEPT under another name
 #   ./dev.sh sandbox reset             DESTRUCTIVE: interactive confirmation, backup first, backend must be stopped
 # Tests (never touch bn_sandbox_dev; backend tests use a throwaway Postgres container)
@@ -310,6 +310,7 @@ wait_http() { # url seconds
 MEDIA_STORE_DIR="$ROOT/.local/media"
 
 cmd_backend() {
+  require_dev "./dev.sh backend"
   port_busy "$BACKEND_PORT" && die "port $BACKEND_PORT is already in use (./dev.sh stop, or stop the other process)"
   sandbox_db require || die "sandbox database not ready (see above)"
   local p; p="$(py)"
@@ -363,6 +364,7 @@ frontend_principals_json() {
   "$(py)" -I -c 'import json,sys; print(json.dumps({"demo-brand": sys.argv[1]}))' "$BN_SANDBOX_DEMO_TOKEN"
 }
 cmd_frontend() {
+  require_dev "./dev.sh frontend"
   port_busy "$FRONTEND_PORT" && die "port $FRONTEND_PORT is already in use (./dev.sh stop, or stop the other process)"
   load_sandbox_env
   if ! frontend_build_current; then
@@ -398,6 +400,7 @@ cmd_watchdog() {
 }
 
 cmd_up() {
+  require_dev "./dev.sh up"
   if infra_ready; then say "infra already running (not recreated)"; else say "starting infra"; cmd_infra up; fi
   [ -f "$SANDBOX_ENV" ] || die "first run: ./dev.sh sandbox init (creates local secrets and the persistent DB)"
   backend_packages
@@ -545,7 +548,7 @@ archive_media() { # folder target_dir name
 backup_sandbox() { # -> prints backup dir
   local ts dir; ts="$(date -u +%Y%m%dT%H%M%SZ)"; dir="$BACKUP_DIR/$ts"
   mkdir -p "$dir"
-  local user; user="$(grep '^POSTGRES_USER=' "$(compose_env)" | cut -d= -f2)"
+  local user; user="$(grep '^POSTGRES_USER=' "$(compose_env)" | cut -d= -f2 | tr -d '\r')"
   infra_ready || { rmdir "$dir" 2>/dev/null; die "infra is not running (no backup taken): ./dev.sh infra up"; }
   if ! MSYS_NO_PATHCONV=1 docker exec "$PG_CONTAINER" pg_dump -U "$user" -d "$SANDBOX_DB" -Fc >"$dir/$SANDBOX_DB.dump" \
      || [ ! -s "$dir/$SANDBOX_DB.dump" ]; then
@@ -588,6 +591,7 @@ restore_sandbox() { # TS --confirm bn_sandbox_dev
 }
 
 cmd_sandbox() {
+  require_dev "./dev.sh sandbox"
   case "${1:-}" in
     init)
       infra_ready || die "infra is not running: ./dev.sh infra up"
@@ -669,10 +673,10 @@ cmd_demo() {
   local p; p="$(py)"
   local runs="${BN_DEMO_RUNS_DIR:-$LOCAL_DIR/demo/runs}"
   case "${1:-help}" in
-    init) shift
+    init) shift; require_dev "./dev.sh demo init"
       sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)"
       with_backend_env "$p" scripts/demo_init.py --allow-persistent-sandbox "$@" ;;
-    run) shift
+    run) shift; require_dev "./dev.sh demo run"
       local sc="all"; case "${1:-}" in ''|-*) ;; *) sc="$1"; shift ;; esac
       sandbox_db require || die "sandbox database not ready (./dev.sh sandbox init, or ./dev.sh up)"
       mkdir -p "$runs"
@@ -982,7 +986,7 @@ cmd_worktree() {
 
 # ---- self-test of the dev.sh helpers (no network, no docker, temp files only) ----
 cmd_selftest() {
-  local t fails=0 out; t="$(mktemp -d)"; trap 'rm -rf "$t"' RETURN
+  local t fails=0 out miss_env="" n; t="$(mktemp -d)"; trap 'rm -rf "$t"' RETURN
   ok() { printf '  ok   %s\n' "$1"; }; bad() { printf '  FAIL %s\n' "$1"; fails=$((fails + 1)); }
   # 1. the real print-env shape (JSON values, not shell-quoted), CRLF line endings, comment
   printf '%s\r\n' '# dev IdP' 'BN_OIDC_ISSUER=http://127.0.0.1:8189' 'BN_OIDC_CLIENT_ID=bn-dev-console' \
@@ -999,6 +1003,16 @@ cmd_selftest() {
     && ok "runtime environment wins over the file" || bad "file overrode the runtime environment"
   ( BN_ENV=production; load_idp_env "$t/good.env" ) >/dev/null 2>&1 && bad "loaded with BN_ENV=production" || ok "refused with BN_ENV=production"
   ( BN_ENV=staging; load_idp_env "$t/good.env" ) >/dev/null 2>&1 && bad "loaded with BN_ENV=staging" || ok "refused with BN_ENV=staging"
+  # Mission 45: nothing that starts or fills the local system runs in a shell that is set for a server, or is misspelt
+  local word
+  for n in Production staging prod; do
+    for word in "cmd_up" "cmd_backend" "cmd_frontend" "cmd_sandbox init" "cmd_sandbox migrate" "cmd_demo init" "cmd_demo run" "cmd_demo clients" "cmd_workers start" "cmd_idp up" "cmd_idp seed"; do
+      # nothing real is behind the names here, so that a guard that is gone is a failed check and not a started system
+      out="$( ( BN_ENV="$n"; py() { echo false; }; for i in start_bg sandbox_db infra_ready compose create_sandbox_env with_backend_env cmd_infra port_busy; do eval "$i() { return 1; }"; done; $word ) 2>&1 || true)"
+      case "$out" in *"development-only; refused with BN_ENV="*) ;; *) bad "$word ran with BN_ENV=$n"; miss_env=1 ;; esac
+    done
+  done
+  [ -n "${miss_env:-}" ] || ok "up, backend, frontend, sandbox, demo, workers and idp are refused in a server's shell"
   local -a cases=(
     "unknown name|BN_OIDC_ISSUER=http://127.0.0.1:8189|BN_PROTO_DEV_TOKENS={}"
     "provider key name|BN_OIDC_ISSUER=http://127.0.0.1:8189|OPENAI_API_KEY=x"

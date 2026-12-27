@@ -51,7 +51,7 @@ DIGEST_SQL = """
 SELECT c.relname, (xpath('/row/n/text()', x))[1]::text::int, (xpath('/row/d/text()', x))[1]::text
 FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace,
 LATERAL query_to_xml(format(
-  'SELECT count(*) AS n, coalesce(md5(string_agg(r::text, %L ORDER BY r::text)), %L) AS d FROM %I.%I r',
+  'SELECT count(*) AS n, coalesce(md5(string_agg(r::text, %L ORDER BY r::text COLLATE "C")), %L) AS d FROM %I.%I r',
   '|', 'empty', ns.nspname, c.relname), false, true, '') AS x
 WHERE ns.nspname = 'public' AND c.relkind = 'r'
 ORDER BY 1
@@ -63,12 +63,20 @@ _RESERVED_ROLES = {"public", "postgres", "current_user", "session_user", "curren
 
 def _docker(*args: str, stdin=None, check=True, text=True) -> subprocess.CompletedProcess:
     env = dict(os.environ, MSYS_NO_PATHCONV="1")
-    return subprocess.run(["docker", *args], stdin=stdin, capture_output=True, text=text, check=check, env=env)
+    r = subprocess.run(["docker", *args], stdin=stdin, capture_output=True, env=env)
+    if text:
+        # The database speaks UTF-8. The computer's own encoding (cp1252 on Windows) would make a sound audit chain look
+        # changed, so data is read strictly as UTF-8. A message may be in any encoding: it never stops the check.
+        r.stdout, r.stderr = r.stdout.decode("utf-8", "strict" if check and r.returncode == 0 else "replace"), \
+            r.stderr.decode("utf-8", "replace")
+    if check:
+        r.check_returncode()
+    return r
 
 
 def _psql(name: str, sql: str, db: str = RESTORE_DB) -> str:
-    r = _docker("exec", "-i", name, "psql", "-v", "ON_ERROR_STOP=1", "-X", "-q", "-At", "-U", SUPERUSER, "-d", db,
-                "-c", sql)
+    r = _docker("exec", "-i", "-e", "PGCLIENTENCODING=UTF8", "-e", "PGTZ=UTC", name, "psql", "-v",
+                "ON_ERROR_STOP=1", "-X", "-q", "-At", "-U", SUPERUSER, "-d", db, "-c", sql)
     return r.stdout
 
 
@@ -215,6 +223,8 @@ def write_record(root: Path, backup: str, started: float, *, verified: bool, pro
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")  # a name the console cannot show must not end the check
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--backup", help="backup directory (SHA256SUMS + one *.dump)")
@@ -256,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
         problems.append(f"tables without FORCE RLS after restore: {report['tables_without_force_rls']}")
     problems += [f"audit chain {t}: {c['reason']}" for t, c in report["audit_chains"].items() if not c["valid"]]
     if a.expect_status:
-        problems += compare(report, json.loads(Path(a.expect_status).read_text(encoding="utf-8")))
+        problems += compare(report, json.loads(Path(a.expect_status).read_bytes()))
     present = report.pop("tombstone_ids", [])
     if a.tombstone_ledger:
         report["tombstone_ledger"], tprob = tombstone_check(a.tombstone_ledger, present)

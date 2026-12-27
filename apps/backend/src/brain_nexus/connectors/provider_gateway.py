@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 import random
@@ -43,6 +44,7 @@ from brain_nexus.core import owner_toggles as ot  # Mission 41 lane H (QA501-Q03
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope
 from brain_nexus.core.contracts import Decision, EventStatus, ProviderResult, Scope
 from brain_nexus.core.guardian import inventory as renewals
+from brain_nexus.core.guardian import served_models as sm
 from brain_nexus.infra.db import Database
 
 # Batch 5 lane A: hardened execute path (typed provider contract).
@@ -1274,8 +1276,21 @@ class ProviderGateway:
             self._audit_req(conn, p, request, "provider.succeeded", EventStatus.accepted,
                             {"request_id": str(req_id), "reservation_id": str(rid), "attempts": attempts,
                              "cost_microcredits": cost, "cost_status": status, "estimate_microcredits": estimate,
-                             "synthetic": resp.synthetic, "response": self._response_summary(resp)})
+                             "synthetic": resp.synthetic, "served_model": resp.served_model,
+                             "response": self._response_summary(resp)})
+        self._note_model(scope, request, resp, req_id)
         return GatewayOutcome(Decision.ALLOW, "SUCCEEDED", rid, response=resp, request_id=req_id)
+
+    def _note_model(self, scope: Scope, request: ProviderRequest, resp: ProviderResponse, req_id: uuid.UUID) -> None:
+        """T27: did the provider use the ordered model? In a transaction of its own: the paid order is settled already."""
+        if resp.synthetic or not request.model_id:
+            return
+        try:
+            with self.db.scoped(scope.tenant_id) as conn:
+                sm.note(conn, scope.tenant_id, request.provider_id, request.model_id, resp.served_model, str(req_id))
+        except Exception:  # noqa: BLE001 - the answer is kept; the audit record names the model as well
+            logging.getLogger("brain_nexus.gateway").exception("the model of an answer was not noted",
+                                                               extra={"event": "served_model_not_noted", "request_id": str(req_id)})
 
     # ---- reconciliation ----------------------------------------------------------------------------------------
     def reconcile(self, p: Principal, request_idempotency_key: str, *, actual_cost_microcredits: int | None,
