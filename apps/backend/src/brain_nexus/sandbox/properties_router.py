@@ -158,6 +158,7 @@ class DestinationOut(BaseModel):
     decided_at: str | None
     note: str | None
     version: int
+    covers: str = Field(description="what an approval of this address holds for, in words")
 
 
 class PropertyRoute(BaseModel):

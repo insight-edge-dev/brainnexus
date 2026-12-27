@@ -104,12 +104,25 @@ def consents_of(rows: Iterable[Mapping[str, Any]]) -> tuple[dict[str, vt.AvatarC
 
 def in_force(db: Any, tenant: str, brand: str | None) -> tuple[dict[str, vt.AvatarConsent], dict[str, vo.VoiceConsent]]:
     """The owner's registries plus this client's approved records; the owner's own entry wins. A consent that was withdrawn for
-    this brand counts for nobody, whatever a record or a registry says (also after a backup was put back)."""
+    this brand counts for nobody, whatever a record or a registry says (also after a backup was put back). Every path that asks for
+    a consent asks here."""
+    with db.scoped(tenant, brand or None) as conn:
+        return in_force_in(conn, tenant, brand)
+
+
+def in_force_in(conn: Connection, tenant: str, brand: str | None) -> tuple[dict[str, vt.AvatarConsent], dict[str, vo.VoiceConsent]]:
+    """``in_force`` inside an open transaction of this client. The withdrawals stand behind the wall of the brand, so the brand is
+    named for that one question and the transaction goes on as before."""
     from brain_nexus.media.render import presenter_video as pv
 
-    with db.scoped(tenant, brand or None) as conn:
-        faces, sounds = consents_of(_rights(conn, tenant))
-        gone = {t["subject_id"] for t in revocation.active(conn, brand, kind="presenter_consent")} if brand else set()
+    faces, sounds = consents_of(_rights(conn, tenant))
+    gone: set[str] = set()
+    if brand:
+        name = text("SELECT set_config('app.brand_id', :b, true)")
+        was = conn.execute(text("SELECT current_setting('app.brand_id', true)")).scalar() or ""
+        conn.execute(name, {"b": brand})
+        gone = {t["subject_id"] for t in revocation.active(conn, brand, kind="presenter_consent")}
+        conn.execute(name, {"b": was})
     return ({k: v for k, v in {**faces, **pv.load_consents_safe("heygen", None)}.items() if k not in gone},
             {k: v for k, v in {**sounds, **vo.load_consents_safe()}.items() if k not in gone})
 

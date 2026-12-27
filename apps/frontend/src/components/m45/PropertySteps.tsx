@@ -57,9 +57,11 @@ export function PropertyBadge({ status }: { status: PropertyOut["status"] }) {
   return <StatusBadge value={s.tone} label={s.label} />;
 }
 
-export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, onChanged }: { mode: ApiMode; tid: string; propertyId: string; tenantParam: string | null; actorId: string | null; onChanged: () => void }) {
+export function PropertySteps({ mode, tid, propertyId, tenantParam, actorId, accessChanges = 0, onChanged }: { mode: ApiMode; tid: string; propertyId: string; tenantParam: string | null; actorId: string | null; accessChanges?: number; onChanged: () => void }) {
   const load = useCallback(() => Promise.all([launchApi.get(tid, propertyId), launchApi.dryRun(tid, propertyId)]).then(([p, d]) => ({ p, d })), [tid, propertyId]);
   const got = useSandbox<{ p: PropertyOut; d: PropertyDryRun }>(mode, load);
+  const { refresh } = got;
+  useEffect(() => { if (accessChanges) refresh(); }, [accessChanges, refresh]);
   const a = useAction();
   const [step, setStep] = useState<StepKey | null>(null);
   const heading = useId();
@@ -290,7 +292,8 @@ function Destinations({ tid, p, a, act, actorId, kept }: StepProps & { actorId: 
             <tbody>
               {p.destinations.map((d) => (
                 <tr key={d.destination_id} data-testid="dest-row" data-state={d.state}>
-                  <td><div className="cell-title">{d.label}</div><div className="cell-sub" style={{ overflowWrap: "anywhere" }}>{d.url}</div></td>
+                  <td><div className="cell-title">{d.label}</div><div className="cell-sub" style={{ overflowWrap: "anywhere" }}>{d.url}</div>
+                    {["proposed", "approved"].includes(d.state) ? <div className="cell-sub" data-testid="dest-covers">{d.covers}</div> : null}</td>
                   <td>{PURPOSE[d.purpose]}</td>
                   <td>
                     <StatusBadge value={DEST_STATE[d.state][0]} label={DEST_STATE[d.state][1]} />
