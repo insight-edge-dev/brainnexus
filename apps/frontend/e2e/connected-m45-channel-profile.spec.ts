@@ -11,13 +11,13 @@ const T = "2026-12-20T09:00:00.000Z";
 const PATH = "accounts/fx-acc-yt/profile";
 const person = (part: string, name: string, active = true) => ({ part, actor_id: `fx-${name.toLowerCase()}`, name, active });
 const VERSION = {
-  version: 1, description: "Short lessons about money.", links: ["https://fixture.test/"], platform_identity: "fixture-channel", state: "approved", written_by: "fx-asha", written_by_name: "Asha", written_at: T,
+  version: 1, description: "Short lessons about money.", promise: "You learn one thing in a minute.", rhythm: "every Monday", series: ["Money on Monday"], behind_it: null as string | null, links: ["https://fixture.test/"], platform_identity: "fixture-channel", state: "approved", written_by: "fx-asha", written_by_name: "Asha", written_at: T,
   decided_by_name: "Ravi", decided_at: T, decision_note: null, people: [person("looks_after", "Asha"), person("recovery_owner", "Ravi"), person("recovery_second", "Lena")],
 };
 const NEXT = { ...VERSION, version: 2, description: "A newer text about the channel.", state: "proposed", decided_by_name: null, decided_at: null };
 const YES = { allowed: true, reason: null };
 const EMPTY = {
-  account_id: "fx-acc-yt", name: "Fixture channel", platform: "youtube", handle: "fx", brand_id: "fx-brand-a", version: 0, current: null, proposed: null, earlier: [], connected_as: null, identity_fits: null,
+  account_id: "fx-acc-yt", name: "Fixture channel", platform: "youtube", handle: "fx", brand_id: "fx-brand-a", version: 0, current: null, proposed: null, earlier: [], draft: null, connected_as: null, identity_fits: null,
   people: ["Asha", "Ravi", "Lena"].map((name) => ({ actor_id: `fx-${name.toLowerCase()}`, name })), pages: [{ url: "https://fixture.test/", state: "healthy" }], actions: { write: YES, decide: { allowed: false, reason: "Nothing waits for a decision." } },
 };
 
@@ -45,7 +45,7 @@ test("the first profile names two different people and only approved pages", asy
   await save.click();
   await expect(dialog).toHaveCount(0);
   expect(posts(log.calls, PATH).map((c) => c.body)).toEqual([
-    { expected_version: 0, description: "Short lessons about money.", links: ["https://fixture.test/"], platform_identity: null, looks_after: "fx-asha", recovery_owner: "fx-ravi", recovery_second: "fx-lena" },
+    { expected_version: 0, description: "Short lessons about money.", promise: null, rhythm: null, series: [], behind_it: null, links: ["https://fixture.test/"], platform_identity: null, looks_after: "fx-asha", recovery_owner: "fx-ravi", recovery_second: "fx-lena" },
   ]);
   expect(await findings(page)).toEqual([]);
 });
@@ -66,6 +66,37 @@ test("the one in force stays beside the one that waits; a refusal says why", asy
     { version: 2, approve: false, note: "Too general" },
     { version: 2, approve: true, note: null },
   ]);
+});
+
+test("what people get, how often and which series: a suggestion can be taken over, and is changed before it is saved", async ({ page }) => {
+  const draft = { promise: "Useful lessons that help you learn.", rhythm: null, series: ["budget", "saving"], names_who_is_behind_it: false, run: "fx-run", at: T };
+  const log = await open(page, { ...EMPTY, version: 1, current: VERSION, draft }, (c) => (c.method === "POST" && c.path === PATH ? { body: { ...EMPTY, version: 2, current: VERSION, proposed: NEXT, draft } } : undefined));
+  const now = page.getByTestId("ch-profile-current");
+  await expect(now).toContainText("You learn one thing in a minute.");
+  await expect(now).toContainText("Money on Monday");
+  await expect(now).toContainText("not written yet"); // who is behind it
+  await page.getByTestId("ch-profile-write").click();
+  const dialog = page.getByTestId("ch-profile-dialog");
+  const save = dialog.getByRole("button", { name: "Save for the decision" });
+  await expect(dialog.getByTestId("ch-profile-draft")).toContainText("The guidelines of the brand do not say who is behind the channel.");
+  await expect(dialog.getByTestId("ch-profile-promise")).toHaveValue("You learn one thing in a minute."); // nothing is taken over by itself
+  await dialog.getByTestId("ch-profile-draft-take").click();
+  await expect(dialog.getByTestId("ch-profile-promise")).toHaveValue(draft.promise);
+  await expect(dialog.getByTestId("ch-profile-rhythm")).toHaveValue("every Monday"); // the run said nothing about it
+  await dialog.getByTestId("ch-profile-series").fill("Budget\nbudget");
+  await expect(dialog.getByTestId("ch-profile-series-bad")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await dialog.getByTestId("ch-profile-series").fill("Budget on Monday\n\n Saving ");
+  await dialog.getByTestId("ch-profile-behind").fill("Run by the fixture team");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    if (process.env.BN_E2E_SHOTS) await dialog.screenshot({ path: `${process.env.BN_E2E_SHOTS}/channel-promise-${width}.png` });
+  }
+  expect(await findings(page)).toEqual([]);
+  await save.click();
+  await expect.poll(() => posts(log.calls, PATH).length).toBe(1);
+  expect(posts(log.calls, PATH)[0].body).toMatchObject({ promise: draft.promise, rhythm: "every Monday", series: ["Budget on Monday", "Saving"], behind_it: "Run by the fixture team" });
 });
 
 test("who has left and another connected account are said; who may not decide reads why", async ({ page }) => {

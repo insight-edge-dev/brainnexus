@@ -10,7 +10,7 @@ import { sandboxGet, sandboxPost } from "./sandbox-client";
 export type RegistryName = RegistryEntryView["registry"];
 export const REGISTRIES: { id: RegistryName; title: string; subject: string; hint: string }[] = [
   { id: "consent", title: "Consent", subject: "Subject key (e.g. audience or contact list reference)", hint: "Needs a lawful basis and a purpose (3-200 characters each)." },
-  { id: "destination", title: "Destination verification", subject: "Destination URL (https, no credentials)", hint: "The text of a real piece leads to the page that fits its topic. A page without a purpose fits every topic; a regulated page is never put in by itself." },
+  { id: "destination", title: "Destination verification", subject: "Destination URL (https, no credentials)", hint: "The text of a real piece leads to the page that fits its topic. A page without a purpose fits every topic; a regulated page is never put in by itself. Without its notice the page is registered, but no real post leads to it." },
   { id: "link_rule", title: "Platform link rule", subject: "Platform id (lowercase, e.g. whatsapp)", hint: "Whether a post on that platform may have a link. Without the tick, real pieces get none, and a post with a link is stopped there until another person approves a new rule." },
   { id: "callback_source", title: "Reporting source", subject: "Name (small letters, digits, hyphens)", hint: "A website or shop that reports clicks and results. The server keeps its key; here only the name of the key is recorded." },
   { id: "journey", title: "Journey", subject: "Name (small letters, digits, hyphens)", hint: "Joins a published piece, the page it links to and the consent to measure. Its results show on the Analytics page." },
@@ -75,14 +75,22 @@ export interface RegistryDraft {
   languages: string;
   platforms: "" | "whatsapp" | "youtube";
   replacement: string;
+  /** The notice that has to stand on the page, and what its forms may ask for. */
+  notice: string;
+  forms: PageForm[];
   note: string;
 }
 
 export const EMPTY_REGISTRY_DRAFT: Omit<RegistryDraft, "registry"> = {
   action: "RECORD", subject: "", basis: "", purpose: "", pages: false, regulated: false, linksAllowed: false, note: "",
   provider: "own-website", providerAccount: "", destination: "", keyRef: "BN_CALLBACK_KEY_", title: "", jobId: "", source: "", consent: "", expiresOn: "", counts: "", countWindow: "", sourceUrl: "",
-  numerator: "", denominator: "", refresh: "", splitBy: "", permission: "", languages: "", platforms: "", replacement: "",
+  numerator: "", denominator: "", refresh: "", splitBy: "", permission: "", languages: "", platforms: "", replacement: "", notice: "", forms: [],
 };
+
+export type PageForm = "payment" | "sign_in" | "personal_data";
+export const PAGE_FORMS: { id: PageForm; label: string }[] = [
+  { id: "payment", label: "a payment" }, { id: "sign_in", label: "a sign-in" }, { id: "personal_data", label: "personal data" },
+];
 
 /** Registries with one fixed subject: nobody has to type it. */
 export const FIXED_SUBJECT: Partial<Record<RegistryName, string>> = { visit_rule: "qualified-visit" };
@@ -108,6 +116,7 @@ export function registryDraftErrors(d: RegistryDraft): string[] {
   if (d.registry === "destination" && d.action === "RECORD" && d.purpose.trim() && (d.purpose.trim().length < 3 || d.purpose.trim().length > 200)) e.push("What the page is for: 3-200 characters (or leave it empty).");
   if (d.registry === "destination" && d.action === "RECORD" && d.languages.trim() && !/^[a-z]{2}(\s*,\s*[a-z]{2})*$/.test(d.languages.trim())) e.push("Languages: two small letters each, for example en, hi.");
   if (d.registry === "destination" && d.action === "RECORD" && d.replacement.trim() && !httpsUrl(d.replacement.trim())) e.push("The page that takes its place: an https address.");
+  if (d.registry === "destination" && d.action === "RECORD" && d.notice.trim() && d.notice.trim().length < 10) e.push("The notice on the page: 10-500 characters, exactly as it stands there.");
   if (d.registry === "link_rule" && s && !PLATFORM.test(s)) e.push("A link-rule subject is a platform id (lowercase).");
   if ((d.registry === "callback_source" || d.registry === "journey") && s && !NAME.test(s)) e.push("Name: 3-60 small letters, digits and hyphens.");
   if (d.action === "RECORD" && (d.registry === "callback_source" || d.registry === "journey") && !d.destination) e.push("Choose the page.");
@@ -148,7 +157,7 @@ export function registryBody(d: RegistryDraft, brandId: string): RegistryEntryCr
   let value: Record<string, unknown> = {};
   if (d.action === "RECORD") {
     if (d.registry === "consent") value = { basis: d.basis.trim(), purpose: d.purpose.trim(), ...(d.pages ? { pages: true } : {}) };
-    else if (d.registry === "destination") value = { regulated: d.regulated, ...(d.purpose.trim() ? { purpose: d.purpose.trim() } : {}), ...(d.languages.trim() ? { languages: d.languages.split(",").map((x) => x.trim()) } : {}), ...(d.platforms ? { platforms: [d.platforms] } : {}), ...(d.replacement.trim() ? { replacement: d.replacement.trim() } : {}) };
+    else if (d.registry === "destination") value = { regulated: d.regulated, ...(d.purpose.trim() ? { purpose: d.purpose.trim() } : {}), ...(d.languages.trim() ? { languages: d.languages.split(",").map((x) => x.trim()) } : {}), ...(d.platforms ? { platforms: [d.platforms] } : {}), ...(d.replacement.trim() ? { replacement: d.replacement.trim() } : {}), ...(d.notice.trim() ? { notice: d.notice.trim() } : {}), ...(d.forms.length ? { forms: d.forms } : {}) };
     else if (d.registry === "callback_source") value = { provider: d.provider.trim(), provider_account: d.providerAccount.trim(), destination: d.destination, key_ref: d.keyRef.trim() };
     else if (d.registry === "journey") value = { name: d.title.trim(), job_id: d.jobId, destination: d.destination, source: d.source || null, consent: d.consent, expires_on: d.expiresOn };
     else if (d.registry === "visit_rule") value = { label: d.title.trim(), meaning: d.counts.trim() };

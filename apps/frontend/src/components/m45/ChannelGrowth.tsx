@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import type { ChannelGrowth as View, GrowthAccount, GrowthSeries } from "../../contracts/generated";
 import { contentHref } from "../../lib/content-client";
-import { formatUtc, humanize, platformLabel } from "../../lib/format";
+import { formatUtc, humanize, platformLabel, regionName } from "../../lib/format";
 import { growthApi, registriesApi } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
@@ -24,7 +24,7 @@ const NAME: Record<string, string> = { new_followers: "New followers", unfollows
 const nameOf = (m: string) => NAME[m] ?? humanize(m);
 const MISSING = { TIMES: "the shortest gap and the quiet hours", DAY: "the most posts on one day", AUDIENCE: "a word about the audience that still counts" } as const;
 const STATE = { ACTIVE: "approved", PENDING_REVIEW: "waits for another person", REJECTED: "rejected" } as const;
-const lineOf = (s: GrowthSeries) => `${nameOf(s.metric)}${s.kind === "native" ? "" : `, ${humanize(s.kind).toLowerCase()}`}${s.days ? `, per ${s.days === 1 ? "day" : `${s.days} days`}` : ""}${s.practice ? " (practice, not real)" : ""}`;
+const lineOf = (s: GrowthSeries) => `${nameOf(s.metric)}${s.region ? `, only ${regionName(s.region)}` : ""}${s.kind === "native" ? "" : `, ${humanize(s.kind).toLowerCase()}`}${s.days ? `, per ${s.days === 1 ? "day" : `${s.days} days`}` : ""}${s.practice ? " (practice, not real)" : ""}`;
 const day = (iso: string) => iso.slice(0, 10);
 
 export function ChannelGrowth({ brandId }: { brandId: string }) {
@@ -63,9 +63,9 @@ function Figures({ v }: { v: View }) {
   const [id, setId] = useState("");
   const [line, setLine] = useState("");
   const c = known.find((x) => x.channel_id === id) ?? known[0];
-  const keyOf = (s: GrowthSeries) => [s.metric, s.kind, s.unit, s.days, s.practice].join("|");
+  const keyOf = (s: GrowthSeries) => [s.metric, s.kind, s.unit, s.days, s.practice, s.region].join("|");
   if (!c) return <p className="small muted" style={{ margin: 0 }} data-testid="growth-none">No figure of a channel is approved yet, so nothing is known about its followers. Enter figures by hand on this page; another person approves them.</p>;
-  const s = c.series.find((x) => keyOf(x) === line) ?? c.series.find((x) => x.stands && !x.practice) ?? c.series[0];
+  const s = c.series.find((x) => keyOf(x) === line) ?? c.series.find((x) => x.stands && !x.practice && !x.region) ?? c.series[0];
   const last = s.points[s.points.length - 1];
   const n = (x: number) => x.toLocaleString("en");
   return (
@@ -80,6 +80,9 @@ function Figures({ v }: { v: View }) {
         {s.change === null ? "" : ` ${s.change > 0 ? "+" : ""}${n(s.change)} since ${day(s.points[s.points.length - 2].end_at)}. Why is not known from this figure.`}
       </p>
       <TrendChart label={`${c.label ?? c.channel_id}: ${lineOf(s)}`} now={s.points.map((x) => x.value)} days={s.points.map((x) => day(x.end_at))} unit={s.unit === "count" ? undefined : s.unit} />
+      <p className="small muted" style={{ margin: 0 }} data-testid="growth-regions">
+        {c.series.some((x) => x.region && !x.practice) ? "Figures of one region stand for themselves. They are not added up, and a region nobody entered is unknown." : "Nobody has entered where the followers are. That is unknown."}
+      </p>
       {c.unknown.length ? <p className="small muted" style={{ margin: 0 }} data-testid="growth-unknown">Nobody has entered: {c.unknown.map((m) => nameOf(m).toLowerCase()).join(", ")}. That is unknown, not 0. WhatsApp shows some of it only for some channels.</p> : null}
     </section>
   );

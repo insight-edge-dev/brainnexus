@@ -17,8 +17,8 @@ const REPORT = {
   brand_id: "fx-brand-1", start: "2026-11-28", end: "2026-12-27", forecast: null, forecast_note: "No forecast is made. An estimate would be shown apart and never added here.",
   totals: [total("reported", 12, 3, 1), total("by_hand", 2, 1), total("practice", 5, 0)],
   journeys: [
-    { journey: "course", name: "Course page", platform: "whatsapp", job_id: JOB, piece: "Three budgeting rules (fixture)", destination: PAGE, source: "shop-site", expires_on: "2027-01-31", practice: false, stopped: null, paths: [{ how: "reported", visits: 9, pages: [{ page: "https://shop.example/lesson", visits: 9 }], moves: [{ came_from: PAGE, page: "https://shop.example/lesson", visits: 8 }], rare: 2 }], qualified: [{ how: "reported", definition: "def-2", visits: 4 }, { how: "reported", definition: "def-1", visits: 1 }], figures: [{ ...total("reported", 12, 3, 1), last_at: T }] },
-    { journey: "old", name: "Old page", platform: "youtube", job_id: JOB, piece: "Fixture short", destination: PAGE, source: null, expires_on: "2026-12-01", practice: true, stopped: "the journey has ended", paths: [], qualified: [], figures: [] },
+    { journey: "course", name: "Course page", platform: "whatsapp", job_id: JOB, piece: "Three budgeting rules (fixture)", destination: PAGE, source: "shop-site", expires_on: "2027-01-31", practice: false, stopped: null, paths: [{ how: "reported", visits: 9, pages: [{ page: "https://shop.example/lesson", visits: 9 }], moves: [{ came_from: PAGE, page: "https://shop.example/lesson", visits: 8 }], rare: 2 }], helped: [{ how: "reported", results: 1 }], helped_by: [{ how: "reported", journey: "old", name: "Old page", results: 2 }], qualified: [{ how: "reported", definition: "def-2", visits: 4 }, { how: "reported", definition: "def-1", visits: 1 }], figures: [{ ...total("reported", 12, 3, 1), last_at: T }] },
+    { journey: "old", name: "Old page", platform: "youtube", job_id: JOB, piece: "Fixture short", destination: PAGE, source: null, expires_on: "2026-12-01", practice: true, stopped: "the journey has ended", paths: [], helped: [], helped_by: [], qualified: [], figures: [] },
   ],
   sources: [{ source: "shop-site", provider: "own-website", provider_account: "shop.example", destination: PAGE, key_ref: "BN_CALLBACK_KEY_SHOP", key_present: false }],
   definitions: [
@@ -63,6 +63,9 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
   await expect(page.locator('[data-testid=journey-total][data-how="by_hand"]')).toContainText("2 clicks · 1 result"); // the results of unknown origin are not in it
   await expect(rows.nth(0).getByTestId("journey-qualified").nth(0)).toContainText("Reported by the website: 4 qualified visits (Read the page)");
   await expect(rows.nth(0).getByTestId("journey-qualified").nth(1)).toContainText("1 qualified visit (Opened the page, definition recorded 1 Dec 2026"); // never one sum
+  await expect(rows.nth(0).getByTestId("journey-helped")).toHaveText("Reported by the website: helped with 1 result that counts for another piece.");
+  await expect(rows.nth(0).getByTestId("journey-helped-by")).toHaveText("Reported by the website: before 2 results, the visit also came through “Old page”. They are counted once, here.");
+  await expect(rows.nth(1).getByTestId("journey-helped")).toHaveCount(0);
   await expect(page.getByTestId("journey-definition")).toContainText("“Read the page”: Open for one minute.");
   const lost = page.getByTestId("journey-unknown");
   await expect(lost.locator("summary")).toContainText("Origin unknown: 2 results · 1 taken back");
@@ -274,6 +277,25 @@ test("a registered page says what depends on it before somebody revokes it", asy
   await expect(page.getByTestId("registry-used-by")).toHaveText(["Used by: 2 published, 1 waiting to be published, 1 journey", "Not used yet"]);
 });
 
+test("a page is registered with its notice and with what its forms may ask for", async ({ page }) => {
+  const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
+  const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "brand-policy": policy, "registries/consent/entries": { items: [], next_cursor: null }, "registries/destination/entries": { items: [], next_cursor: null } }, (c) =>
+    c.method === "GET" && /polic/.test(c.path) ? { body: policy } : c.method === "POST" && c.path === "registries/destination/entries"
+      ? { status: 201, body: { entry_id: JOB, registry: "destination", subject_key: PAGE, action: "RECORD", value: {}, note: null, author_id: "fx-editor", author_role: "publisher", synthetic: false, entry_sha256: "a".repeat(64), created_at: T, review: null, current: true, status: "PENDING_REVIEW", published: false } } : undefined);
+  await page.goto("/policy");
+  await page.getByTestId("registry-tab-destination").click();
+  await page.getByTestId("registry-subject").fill(PAGE);
+  await page.getByTestId("registry-page-notice").fill("Too short");
+  await expect(page.getByTestId("registry-submit")).toBeDisabled();
+  await page.getByTestId("registry-page-notice").fill("This page belongs to a made up shop.");
+  await page.getByTestId("registry-form-personal_data").check();
+  await page.getByTestId("registry-form-payment").check();
+  await page.getByTestId("registry-form-payment").uncheck();
+  await page.getByTestId("registry-submit").click();
+  await expect(page.getByTestId("registry-recorded")).toContainText("check of another approver");
+  expect(posts(log.calls, "registries/destination/entries")[0].body).toMatchObject({ subject_key: PAGE, value: { regulated: false, notice: "This page belongs to a made up shop.", forms: ["personal_data"] } });
+});
+
 test("the meaning of a figure is recorded from a list, with the page of the platform as its source", async ({ page }) => {
   const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
   const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "registries/consent/entries": { items: [], next_cursor: null }, "registries/metric/entries": { items: [], next_cursor: null } }, (c) =>
@@ -312,13 +334,13 @@ const LOOK = (id: string, over: object) => ({
 });
 
 const LINE = (metric: string, values: (number | null)[], over: object = {}) => ({
-  channel_id: "ch-1", platform: "whatsapp", metric, kind: "native", unit: "count", practice: false, days: null, stands: true, change: null, ...over,
+  channel_id: "ch-1", platform: "whatsapp", metric, kind: "native", unit: "count", practice: false, region: null, days: null, stands: true, change: null, ...over,
   points: values.map((value, i) => ({ start_at: "2026-11-24T00:00:00.000Z", end_at: `2026-12-${String(6 + 7 * i).padStart(2, "0")}T00:00:00.000Z`, value, reason: value === null ? "not shown for this channel" : null, run_id: "r-1" })),
 });
 const GROWTH = {
   brand_id: "fx-brand-1",
   channels: [
-    { channel_id: "ch-1", platform: "whatsapp", label: "WhatsApp channel 1", unknown: ["reach", "poll_votes"], series: [LINE("followers", [1180, 1240, 1225], { change: -15 }), LINE("unfollows", [12, null], { stands: false, days: 7 })] },
+    { channel_id: "ch-1", platform: "whatsapp", label: "WhatsApp channel 1", unknown: ["reach", "poll_votes"], series: [LINE("followers", [1180, 1240, 1225], { change: -15 }), LINE("followers", [700, 720], { change: 20, region: "IN" }), LINE("followers", [310], { region: "IN-MH" }), LINE("unfollows", [12, null], { stands: false, days: 7 })] },
     { channel_id: "ch-2", platform: "whatsapp", label: "WhatsApp channel 2", unknown: ["followers"], series: [] },
   ],
   invitations: [{ content_id: "pr-3", title: "Budget video (fixture)", platform: "youtube", status: "ACTIVE", account_id: "acc-1", words: "Follow our channel for a daily tip", destination: "https://whatsapp.com/channel/fixture", figures: null }],
@@ -431,6 +453,10 @@ test("how a channel develops: an unknown figure is never 0, a click is no follow
   await expect(box).toHaveAttribute("open", "");
   await expect(box.getByTestId("growth-last")).toContainText("1,225 on 2026-12-20. -15 since 2026-12-13. Why is not known from this figure.");
   await expect(box.getByTestId("growth-unknown")).toContainText("Nobody has entered: reach, votes in polls. That is unknown, not 0.");
+  await expect(box.getByTestId("growth-regions")).toContainText("They are not added up, and a region nobody entered is unknown.");
+  await expect(box.getByTestId("growth-line").locator("option")).toHaveText(["Followers", "Followers, only India", "Followers, only India (IN-MH)", "People who left, per 7 days"]);
+  await box.getByTestId("growth-line").selectOption({ label: "Followers, only India" });
+  await expect(box.getByTestId("growth-last")).toContainText("720 on 2026-12-13. +20 since 2026-12-06.");
   await expect(box.getByTestId("growth-channel").locator("option")).toHaveCount(1); // a channel without a figure is not offered
   await expect(box.getByTestId("trend-point")).toHaveCount(0); // days beside each other make a line
   await box.getByTestId("growth-line").selectOption({ label: "People who left, per 7 days" });

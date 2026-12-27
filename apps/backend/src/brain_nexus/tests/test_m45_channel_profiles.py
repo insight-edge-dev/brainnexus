@@ -3,6 +3,7 @@ links only to approved pages, and says when another account is connected than th
 
 from __future__ import annotations
 
+import json
 import uuid
 
 import pytest
@@ -119,6 +120,73 @@ def test_what_a_profile_may_say(c, db):  # noqa: F811
     approve(db, A, url)
     v = ok(write(c, links=[url, url]))
     assert v["proposed"]["links"] == [url] and url in [x["url"] for x in v["pages"]]
+
+
+ALL = {"promise": "You learn one thing about money in a minute.", "rhythm": "every Monday and Thursday", "series": ["Money on Monday", "Asked by you"],
+       "behind_it": "Run by the example team. Some links earn a commission."}
+
+
+def test_promise_rhythm_series_and_who_is_behind_it_are_approved_with_the_profile(c, admin_engine):  # noqa: F811
+    v = ok(write(c))
+    assert [v["proposed"][k] for k in ALL] == [None, None, [], None]  # not written yet, and said so
+    ok(decide(c)), ok(write(c, 1, **{**ALL, "promise": "  You learn one thing\nabout money in a minute. "}))
+    v = ok(c.get(at(), headers=H(APPROVER)))
+    assert {k: v["proposed"][k] for k in ALL} == ALL and v["current"]["promise"] is None  # what is in force stays until the decision
+    v = ok(decide(c, 2))
+    assert {k: v["current"][k] for k in ALL} == ALL
+    for k, new in (("promise", "'Something else for people'"), ("rhythm", "'daily'"), ("series", "ARRAY['x']"), ("behind_it", "'nobody'")):
+        with pytest.raises(DBAPIError):
+            q(admin_engine, f"UPDATE channel_profiles SET {k}={new} WHERE tenant_id=:t", t=A)
+
+
+@pytest.mark.parametrize("part, said, code", [
+    ("promise", "Follow us to win a prize every week", "PROMISE_NOT_ALLOWED"),
+    ("promise", "Guaranteed profit for everybody who reads", "PROMISE_NOT_ALLOWED"),
+    ("description", "You must follow this channel to understand money", "PROMISE_NOT_ALLOWED"),
+    ("series", ["Hurry up Monday"], "PROMISE_NOT_ALLOWED"),
+    ("rhythm", "daily, act now", "PROMISE_NOT_ALLOWED"),
+    ("behind_it", "password: Sommer2026!x", "SECRET_REFUSED"),
+    ("series", ["Monday", "monday"], "VALIDATION_FAILED"),
+    ("series", ["  "], "VALIDATION_FAILED"),
+    ("promise", "useful", "VALIDATION_FAILED")])
+def test_what_a_channel_may_not_promise(c, part, said, code):  # noqa: F811
+    r = write(c, **{part: said})
+    no(r, 422, code)
+    assert ok(c.get(at(), headers=H(AUTHOR)))["version"] == 0  # nothing was stored
+
+
+def _run(admin_engine, status="NEEDS_REVIEW", brand=ONE, tenant=A, capability="C061", platform="youtube", promise="You learn something useful."):
+    """What the step that drafts a promise leaves in the history of its run (see ``brain_executions``)."""
+    run = uuid.uuid4()
+    said = {"platform": platform, "value_proposition": promise, "schedule_promise": None, "series_candidates": [{"theme": "budget"}], "ownership_disclosure": "MISSING"}
+    with admin_engine.begin() as x:
+        x.execute(text("SET LOCAL session_replication_role = replica"))
+        x.execute(text("INSERT INTO brain_executions (execution_id, tenant_id, brand_id, actor_id, correlation_id, idempotency_key, request_sha256,"
+                       " temporal_workflow_id, spec_workflow_id, status, objective) VALUES (:e, :t, :b, 'm45cp', 'c', :k, 'r', 'w', 'W15', 'PLANNED', '{}')"), {"e": run, "t": tenant, "b": brand, "k": f"m45cp-{run}"})
+        x.execute(text("INSERT INTO brain_execution_events (tenant_id, execution_id, seq, kind, role_id, capability_id, payload) VALUES (:t, :e, 1, 'routing',"
+                       " 'A31', :c, CAST(:p AS jsonb))"), {"t": tenant, "e": run, "c": capability, "p": json.dumps({"supporting_run": {"status": status, "output": said}})})
+    return str(run)
+
+
+def test_the_drafted_words_are_a_suggestion_and_stay_with_their_brand(c, admin_engine):  # noqa: F811
+    look = lambda: ok(c.get(at(), headers=H(AUTHOR)))  # noqa: E731
+    try:
+        assert look()["draft"] is None
+        run = _run(admin_engine)
+        for other in ({"status": "HELD"}, {"capability": "C095", "platform": "whatsapp"}, {"brand": f"{A}-two"}, {"tenant": B, "brand": f"{B}-one"}):
+            _run(admin_engine, **{"promise": "Words that are not for this channel.", **other})
+        v = look()
+        assert {k: v["draft"][k] for k in ("promise", "rhythm", "series", "run", "names_who_is_behind_it")} == {
+            "promise": "You learn something useful.", "rhythm": None, "series": ["budget"], "run": run, "names_who_is_behind_it": False}
+        assert (v["version"], v["current"], v["proposed"]) == (0, None, None)  # nobody has written or approved anything
+        ok(write(c, promise=v["draft"]["promise"], series=v["draft"]["series"]))
+        no(decide(c, who=AUTHOR), 403, "FORBIDDEN")
+        assert ok(decide(c))["current"]["promise"] == "You learn something useful."
+    finally:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM brain_execution_events WHERE execution_id IN (SELECT execution_id FROM brain_executions WHERE actor_id='m45cp')"))
+            x.execute(text("DELETE FROM brain_executions WHERE actor_id='m45cp'"))
 
 
 def test_who_has_left_is_said_and_cannot_be_approved(c, admin_engine):  # noqa: F811
