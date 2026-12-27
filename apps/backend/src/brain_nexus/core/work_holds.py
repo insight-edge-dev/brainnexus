@@ -41,6 +41,8 @@ def clear(reason: str, action: str | None) -> tuple[str, str | None]:
     if claims:
         return (f"{claims} statements in the text have no approved source." if claims > 1 else "A statement in the text has no approved source.",
                 "add an approved source or change the words, then ask for a new version")
+    if re.match(r"expectation failed: ", said, re.I):
+        return "The run checked its own result, the check failed, and it stopped.", nxt
     c = _CHECKS.match(said)
     if c:
         found = ", ".join(x.replace("_", " ") for x in re.findall(r"'([^']+)'", c[2])) or "a fault"

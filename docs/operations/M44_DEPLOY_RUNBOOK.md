@@ -107,7 +107,7 @@ sudo -E idp_admin.sh first-admin OWNER-EMAIL                     # link by e-mai
 ## 6. Backup, restore, stop, go back
 
 ```bash
-sudo install -m 0755 $D/backup/backup.example.sh /usr/local/sbin/brain-nexus-backup; sudo install -m 0600 $D/backup/backup.env.example $E/backup.env
+sudo install -m 0755 $D/backup/backup.example.sh /usr/local/sbin/brain-nexus-backup; sudo install -m 0644 $D/backup/consistent_dump.sh /usr/local/sbin/; sudo install -m 0600 $D/backup/backup.env.example $E/backup.env
 sudo rclone config --config $E/rclone.conf                       # remote "offsite"; age1… into $E/backup-recipients.txt; BN_BACKUP_DRY_RUN=0 (install these before section 4)
 for u in service timer; do sudo cp $D/backup/brain-nexus-backup.$u.example /etc/systemd/system/brain-nexus-backup.$u; done; sudo systemctl enable --now brain-nexus-backup.timer
 BN_RESTORE_DRILL_DRY_RUN=0 BN_RESTORE_DRILL_AGE_IDENTITY_FILE=<key> bash $D/backup/restore_drill.example.sh $E/backup.env   # on another computer; note the time

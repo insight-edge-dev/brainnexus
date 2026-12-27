@@ -26,6 +26,7 @@ from brain_nexus.core.commercial.costs import Costs
 from brain_nexus.core.contracts import Scope
 from brain_nexus.tests import test_gateway_db as gwt
 from brain_nexus.tests.conftest import T1, T2, principal
+from brain_nexus.tests.m44_support import approve_waiting
 from brain_nexus.tests.test_staging_usage_db import FakeReal, gateway, limits, oreq, staging_auth  # noqa: F401
 
 C, BRAND = "m45b", "m45b-one"
@@ -271,6 +272,7 @@ def test_the_price_of_an_order_is_kept_and_resends_are_one_charge(db, settings, 
     limits()
     Books(db, settings).add_fx(BOSS, {"from_currency": "USD", "rate": Decimal("70"), "as_of": datetime.now(timezone.utc) - timedelta(days=30),
                                       "source_ref": "example rate", "example": True})
+    approve_waiting(db, settings)
     fake = FakeReal([ProviderError(ErrorKind.RATE_LIMITED, "slow down")])
     gw, _ = gateway(db, settings, fake)
     r = oreq()

@@ -156,6 +156,7 @@ class ProviderResponse(BaseModel):
     usage: Usage
     provider_request_ref: str | None = None  # provider-side id for reconciliation (never a secret)
     latency_ms: int | None = None
+    served_model: str | None = None  # the model the answer names itself; None: the provider does not say it
     synthetic: bool
 
 

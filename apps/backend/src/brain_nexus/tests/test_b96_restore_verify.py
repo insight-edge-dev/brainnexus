@@ -66,7 +66,7 @@ def dump_dir(admin_engine, settings, tmp_path):
                                        event_type="b96.restore_drill",
                                        task_id=f"b96-{i}", correlation_id=str(uuid.uuid4()),
                                        idempotency_key=f"b96-{tenant}-{i}", payload_ref="b96:drill")
-            audit.append(c, key, key_id, env, {"i": i})
+            audit.append(c, key, key_id, env, {"i": i, "note": "₹ 500 – हिन्दी"})
     name = _harness_container(settings)
     d = tmp_path / "backup"
     d.mkdir()
@@ -77,6 +77,8 @@ def dump_dir(admin_engine, settings, tmp_path):
     (d / "SHA256SUMS").write_text(f"{hashlib.sha256(dump.read_bytes()).hexdigest()}  ./{dump.name}\n",
                                   encoding="utf-8")
     return d, tenant
+
+
 
 
 def test_restore_drill_matches_source_and_proves_audit_hmac(admin_engine, settings, dump_dir, tmp_path, monkeypatch,

@@ -41,15 +41,16 @@ jobs:
       - run: bash dev.sh selftest
       - run: python -I tools/ci/recovery_evidence.py --self-test
 
-  # The test files are dealt out to four machines, each with its own database (Mission 45: one machine needed an hour and
-  # had no browser, so everything that renders was skipped). The job "backend" below carries the result of all four.
+  # The test files are dealt out to several machines, each with its own database (Mission 45: one machine needed an hour and
+  # had no browser, so everything that renders was skipped). Parts 9 and 10 share the one file that makes the benchmark pieces for
+  # real (45 minutes): the full stage alone, and the rest. The job "backend" below carries the result of all parts.
   backend-part:
-    name: backend tests, part ${{ matrix.part }} of 8
+    name: backend tests, part ${{ matrix.part }} of 10
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: { part: [1, 2, 3, 4, 5, 6, 7, 8] }
+      matrix: { part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
@@ -98,8 +99,13 @@ jobs:
       - name: Backend tests
         working-directory: apps/backend
         run: |
-          files=$(ls src/brain_nexus/tests/test_*.py | awk -v n=${{ matrix.part }} 'NR % 8 == n % 8')
-          uv run --frozen python -m pytest -q -p no:cacheprovider -rs --durations=15 $files
+          n=${{ matrix.part }}; slow=src/brain_nexus/tests/test_m44_real_benchmark_db.py; full=test_the_full_stage_follows_a_good_small_stage
+          run() { uv run --frozen python -m pytest -q -p no:cacheprovider -rs --durations=15 "$@"; }
+          case $n in
+            9) run "$slow" -k "$full" ;;
+            10) run "$slow" -k "not $full" ;;
+            *) run $(ls src/brain_nexus/tests/test_*.py | grep -vx "$slow" | awk -v n=$n 'NR % 8 == n % 8') ;;
+          esac
 
   backend:
     name: backend tests, migration validation (disposable Postgres + Temporal dev server)
@@ -107,7 +113,7 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: All eight parts passed
+      - name: All parts passed
         run: test "${{ needs.backend-part.result }}" = success
 
   frontend:

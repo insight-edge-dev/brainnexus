@@ -17,6 +17,7 @@ import { changeOf } from "../../lib/trend";
 import { pollMs, usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useChosen, usePeriod } from "../../lib/view-choice";
+import { waitingLabel } from "../../lib/who-decides";
 import { SectionGate } from "../m41/common";
 import { ClientActivity } from "../m43/ClientActivity";
 import { PageHeader } from "../ui/primitives";
@@ -82,7 +83,7 @@ export function ClientHome({ me }: { me: PortalMe }) {
   return (
     <div className="stack" data-testid="client-home" data-read-only={readOnly}>
       <PageHeader eyebrow={(brand ? chosen.brandName : null) ?? only ?? "Your brands"} title="Your content at a glance"
-        subtitle={readOnly ? "What is being made, what is planned and what is out. You can read everything here; decisions are made by your team." : "What is being made, what needs your decision, what is planned and what is out."}
+        subtitle={readOnly ? "What is being made, what is planned and what is out. You can read everything here; decisions are made by your team." : "What is being made, what waits for a decision, what is planned and what is out."}
         actions={<ScopeBar mode={LIVE} admin={false} />} />
       {readOnly ? null : <ContentMode tenant={null} />}
       <SectionGate state={r.state} retry={r.retry} what="Overview" testId="command-state" rows={3}>
@@ -94,12 +95,12 @@ export function ClientHome({ me }: { me: PortalMe }) {
               <Headline testId="figure-reach" label="Reach" value={d.reach.value === null ? null : formatInt(d.reach.value)} trend={changeOf(d.reach.value, d.reach.before)} note={d.reach.value === null ? d.reach.reason : undefined} href="/analytics" />
             </div>
             <PulseStrip testId="pulse-strip" href={href(MAKING)} link="See the work" items={[
-              { value: d.now.running + d.now.silent, label: "in production" }, { value: d.now.waiting, label: readOnly ? "with your team" : "for you to decide", warn: !readOnly }, { value: d.now.scheduled, label: "planned" }, { value: d.now.stuck, label: "stopped", warn: true },
+              { value: d.now.running + d.now.silent, label: "in production" }, { value: d.now.waiting, label: readOnly ? "with your team" : waitingLabel(d.deciding), warn: d.deciding.may_decide }, { value: d.now.scheduled, label: "planned" }, { value: d.now.stuck, label: "stopped", warn: true },
             ]} />
           </>
         )}
       </SectionGate>
-      <ClientActivity readOnly={readOnly}>
+      <ClientActivity readOnly={readOnly} deciding={r.state.data?.deciding ?? null}>
         {(a) => {
           const d = r.state.data;
           return (
