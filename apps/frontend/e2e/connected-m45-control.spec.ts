@@ -65,6 +65,24 @@ const walk: Handler = (c) => {
   return { body: w.map({ below: LEVELS[deep], level: LEVELS[deep - 1], path: P(deep + 1), state: "person", children: [w.node(next.level, next.id, next.label, "person", { person: 1 })], counts: { ...w.zero, person: 1 }, last_news: w.WT }) };
 };
 
+const BASIS = [
+  { key: "search", label: "Search figures", state: "good", text: "1 source, all with figures that are recent enough.", at: w.WT, link: "/search-figures" },
+  { key: "links", label: "Links and websites", state: "attention", text: "1 link does not work, posts with it wait.", at: w.WT, link: "/platform/guardian/links" },
+  { key: "channels", label: "Connected channels", state: "unknown", text: "No channel is connected.", at: null, link: "/platform/guardian/connections" },
+];
+test("a client's place says what its work stands on, and what is not known does not look good", async ({ page }) => {
+  await open(page, "admin", "/platform?client=fx-client-a", {}, (c) => (c.path === "work/map" ? { body: w.map({ below: "brand", level: "client", path: P(2), basis: BASIS }) } : undefined));
+  const rows = page.getByTestId("map-basis-row");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("Good");
+  await expect(rows.nth(1)).toContainText("Needs a person");
+  await expect(rows.nth(1).getByRole("link")).toHaveAttribute("href", "/platform/guardian/links");
+  await expect(rows.nth(2)).toContainText("Not known");
+  await expect(rows.nth(2)).toContainText("no date");
+  await expect(page.getByTestId("work-map")).not.toContainText(CODES);
+  await fits(page, "map-basis");
+});
+
 test("the platform page leads from all clients down to one piece and its orders, and back up", async ({ page }) => {
   const log = await open(page, "admin", "/platform", {}, walk);
   const map = page.getByTestId("work-map");

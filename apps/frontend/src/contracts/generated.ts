@@ -872,6 +872,7 @@ export interface B6FRunResult {
   "execution_id": string;
   "failure_code"?: string | null;
   "failure_message"?: string | null;
+  "from_records"?: boolean;
   "gates_pending"?: string[];
   "holds"?: string[];
   "payload"?: string | null;
@@ -5892,6 +5893,9 @@ export interface FigureDefinition {
 }
 
 export interface FigureDifference {
+  /** weak: found among many looks, so chance may have made it; never a cause */
+  "confidence": "firm" | "weak";
+  "confidence_text": string;
   "format": string;
   "group": string;
   "jobs": string[];
@@ -8519,6 +8523,17 @@ export interface MapAlerts {
   "total": number;
 }
 
+export interface MapBasis {
+  /** how old the oldest or newest record behind it is; null: there is none */
+  "at": string | null;
+  "key": "search" | "relations" | "links" | "channels" | "rules";
+  "label": string;
+  "link": string | null;
+  /** unknown: not recorded, not checked lately or only a stand-in */
+  "state": "good" | "attention" | "unknown";
+  "text": string;
+}
+
 export interface MapCounts {
   "approved": number;
   "decision": number;
@@ -9204,6 +9219,8 @@ export interface MonitoringRunCreate {
   "brand_id"?: string | null;
   "candidates"?: OptimizationCandidate[];
   "decision_actions"?: string[];
+  /** Mission 45: the server reads everything below from the stored records of the brand; send none of it then */
+  "from_records"?: boolean;
   "metrics"?: CockpitMetric[];
   "note"?: string | null;
   "records"?: OpsRecord[];
@@ -9349,6 +9366,13 @@ export interface NewAssetRequest {
 export interface NewPageRequest {
   "cluster_key": string;
   "title": string;
+}
+
+export interface NextPerson {
+  /** null: nobody is named for the channel, or the person is no longer active */
+  "actor_id": string | null;
+  "name": string | null;
+  "text": string;
 }
 
 export interface NextPlan {
@@ -10174,6 +10198,8 @@ export interface PiecePerformanceView {
   "differences": FigureDifference[];
   "enough": number;
   "fetched"?: number | null;
+  /** who has the next step; null: not shown to a client account */
+  "next_person": NextPerson | null;
   "pieces": PiecePerformanceItem[];
   "synthetic": boolean;
   "timezone": string;
@@ -18191,6 +18217,8 @@ export interface WorkMapOut {
   "advice": MapAdvice;
   /** open alerts and unfinished incidents of this place; null: not shown to a client account */
   "alerts": MapAlerts | null;
+  /** what the work of this client or brand stands on; null: not shown here */
+  "basis": MapBasis[] | null;
   "below": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece" | null;
   "children": MapNode[];
   /** false: the list of a client is still being built */

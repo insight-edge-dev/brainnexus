@@ -5648,6 +5648,11 @@
             ],
             "title": "Failure Message"
           },
+          "from_records": {
+            "default": false,
+            "title": "From Records",
+            "type": "boolean"
+          },
           "gates_pending": {
             "default": [],
             "items": {
@@ -37975,6 +37980,19 @@
         "additionalProperties": false,
         "description": "Two groups of videos whose figures differ. A reason for a question, never a cause and never a change.",
         "properties": {
+          "confidence": {
+            "description": "weak: found among many looks, so chance may have made it; never a cause",
+            "enum": [
+              "firm",
+              "weak"
+            ],
+            "title": "Confidence",
+            "type": "string"
+          },
+          "confidence_text": {
+            "title": "Confidence Text",
+            "type": "string"
+          },
           "format": {
             "title": "Format",
             "type": "string"
@@ -38050,7 +38068,9 @@
           "pieces_group",
           "pieces_others",
           "jobs",
-          "question"
+          "question",
+          "confidence",
+          "confidence_text"
         ],
         "title": "FigureDifference",
         "type": "object"
@@ -54965,6 +54985,72 @@
         "title": "MapAlerts",
         "type": "object"
       },
+      "MapBasis": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how old the oldest or newest record behind it is; null: there is none",
+            "title": "At"
+          },
+          "key": {
+            "enum": [
+              "search",
+              "relations",
+              "links",
+              "channels",
+              "rules"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "state": {
+            "description": "unknown: not recorded, not checked lately or only a stand-in",
+            "enum": [
+              "good",
+              "attention",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "state",
+          "text",
+          "at",
+          "link"
+        ],
+        "title": "MapBasis",
+        "type": "object"
+      },
       "MapCounts": {
         "properties": {
           "approved": {
@@ -59454,6 +59540,12 @@
             "title": "Decision Actions",
             "type": "array"
           },
+          "from_records": {
+            "default": false,
+            "description": "Mission 45: the server reads everything below from the stored records of the brand; send none of it then",
+            "title": "From Records",
+            "type": "boolean"
+          },
           "metrics": {
             "default": [],
             "items": {
@@ -60349,6 +60441,45 @@
           "title"
         ],
         "title": "NewPageRequest",
+        "type": "object"
+      },
+      "NextPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: nobody is named for the channel, or the person is no longer active",
+            "title": "Actor Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "name",
+          "text"
+        ],
+        "title": "NextPerson",
         "type": "object"
       },
       "NextPlan": {
@@ -65686,6 +65817,17 @@
             ],
             "title": "Fetched"
           },
+          "next_person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NextPerson"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "who has the next step; null: not shown to a client account"
+          },
           "pieces": {
             "items": {
               "$ref": "#/components/schemas/PiecePerformanceItem"
@@ -65720,7 +65862,8 @@
           "synthetic",
           "waiting",
           "pieces",
-          "differences"
+          "differences",
+          "next_person"
         ],
         "title": "PiecePerformanceView",
         "type": "object"
@@ -116587,6 +116730,21 @@
             ],
             "description": "open alerts and unfinished incidents of this place; null: not shown to a client account"
           },
+          "basis": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MapBasis"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the work of this client or brand stands on; null: not shown here",
+            "title": "Basis"
+          },
           "below": {
             "anyOf": [
               {
@@ -116739,6 +116897,7 @@
           "platforms",
           "plan",
           "money",
+          "basis",
           "piece"
         ],
         "title": "WorkMapOut",
