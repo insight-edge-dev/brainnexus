@@ -601,6 +601,7 @@ export interface ApprovalItem {
   "approver_kind": string | null;
   "asset_hash": string | null;
   "brand_id": string | null;
+  "brand_name"?: string | null;
   "content_version"?: number | null;
   "decision": "PENDING" | "GO" | "REJECTED" | "REVOKED";
   "display_title"?: string | null;
@@ -609,6 +610,7 @@ export interface ApprovalItem {
   "kind": "content" | "regulated" | "signal";
   "note": string | null;
   "property_id": string | null;
+  "property_name"?: string | null;
   "regulated": boolean;
   "requested_at": UtcTimestamp;
   "revoked_reason"?: string | null;
@@ -996,6 +998,8 @@ export interface B6FStepSummary {
   "capability_id": string;
   /** what the server read from the records and found good (W31 and W32 from_records) */
   "checks"?: string[];
+  /** W33 from_records: every engine that was compared, and why it is not put forward */
+  "compared"?: string[];
   "findings"?: string[];
   "holds"?: string[];
   "status": string;
@@ -6057,6 +6061,8 @@ export interface EngineChange {
   /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
   "setting": "narration" | "speech_model" | "pictures" | "broll";
+  /** only for the change that is in force */
+  "since"?: SinceChange | null;
   "taken_back"?: TakenBack | null;
   "to_value": string;
   "why": string;
@@ -6066,6 +6072,12 @@ export interface EngineCheck {
   "check": "engine" | "right" | "account" | "price" | "money" | "words";
   "detail": string;
   "ok": boolean;
+}
+
+export interface EngineComparison {
+  "comparison_id": string;
+  "state": "ready" | "not_open" | "fewer_approved" | "not_cheaper" | "not_measured" | "not_enough_runs" | "nothing_to_compare" | "tried_and_worse" | "worse_since_the_change";
+  "text": string;
 }
 
 export interface EngineLine {
@@ -6105,8 +6117,11 @@ export interface EngineOption {
   /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
   "setting": "narration" | "speech_model" | "pictures" | "broll";
-  "state": "ready" | "not_open" | "fewer_approved";
+  "state": "ready" | "not_open" | "fewer_approved" | "tried_and_worse";
   "to_value": string;
+  "usual_after_ms": number | null;
+  /** the usual time from the order to the file */
+  "usual_before_ms": number | null;
 }
 
 export interface EngineReport {
@@ -7721,9 +7736,9 @@ export interface HoldOut {
 }
 
 export interface IdpReadiness {
-  "checks": ReadinessCheck[];
-  "env": string;
-  "missing": string[];
+  "checks"?: ReadinessCheck[] | null;
+  "env"?: string | null;
+  "missing"?: string[] | null;
   "status": string;
 }
 
@@ -10787,6 +10802,7 @@ export interface MonitoringRunCreate {
   "actions"?: CockpitActionIn[];
   "brand_id"?: string | null;
   "candidates"?: OptimizationCandidate[];
+  "compared"?: EngineComparison[];
   "decision_actions"?: string[];
   /** Mission 45: the server reads everything below from the stored records of the brand; send none of it then */
   "from_records"?: boolean;
@@ -18512,6 +18528,14 @@ export interface SignupState {
   "reason": string | null;
   "request_id": string;
   "state": "waiting" | "approved" | "refused";
+}
+
+export interface SinceChange {
+  "approved_before_pct": number | null;
+  "approved_pct": number | null;
+  "reviewed": number;
+  "reviewed_before": number;
+  "state": "not_enough_runs" | "as_good" | "fewer_approved";
 }
 
 export interface SlideLayout {

@@ -253,7 +253,7 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
         <dl className="kv">
           <dt>Brand and property</dt>
           <dd>
-            {item.brand_id ?? "—"} / {item.property_id ?? "—"}
+            {item.brand_name ?? item.brand_id ?? "—"} / {item.property_name ?? item.property_id ?? "—"}
           </dd>
           <dt>Requested</dt>
           <dd>{formatUtc(item.requested_at)}</dd>
@@ -494,7 +494,7 @@ function ConnectedApprovals() {
                                   {req ? `${platformLabel(req.platform)} ${humanize(req.format).toLowerCase()} draft` : titleOf(item)}
                                 </button>
                                 <span className="cell-sub">
-                                  {[item.group && item.group !== "content" ? GROUP[item.group] : null, item.about?.format_label ?? item.about?.workflow, item.about?.status_label, item.brand_id ?? "no brand"].filter(Boolean).join(" · ")}
+                                  {[item.group && item.group !== "content" ? GROUP[item.group] : null, item.about?.format_label ?? item.about?.workflow, item.about?.status_label, item.brand_name ?? item.brand_id ?? "no brand"].filter(Boolean).join(" · ")}
                                 </span>
                                 {item.decision === "PENDING" && item.urgent_until ? (
                                   <span className={`badge ${new Date(item.urgent_until) > new Date() ? "badge-warn" : "badge-bad"}`} data-testid="approval-urgent">
