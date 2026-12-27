@@ -230,7 +230,7 @@ class BrandPlanning:
     def view(self, p: Principal, brand_id: str, tenant_id: str | None = None) -> dict[str, Any]:
         tenant, brand = self._scope(p, tenant_id, brand_id)
         if is_client(p):
-            raise ClientError(403, "FORBIDDEN", "only the team of Brain Nexus plans here")
+            raise ClientError(403, "FORBIDDEN", "only the team of the platform plans here")
         with self.db.scoped(tenant, brand) as conn:
             rows = [row(r) for r in conn.execute(text(_SELECT + " ORDER BY e.created_at DESC LIMIT 500"), {"t": tenant, "b": brand}).mappings()]
         return {"tenant_id": tenant, "brand_id": brand, "items": [self._view(r, p) for r in rows],

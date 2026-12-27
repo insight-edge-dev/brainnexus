@@ -51,7 +51,7 @@ class Source:
     note: str | None = None
 
 
-_CONSOLE = "A person who owns the site in Search Console gives Brain Nexus read access."
+_CONSOLE = "A person who owns the site in Search Console gives this application read access."
 SOURCES: dict[str, Source] = {s.key: s for s in (
     Source("google_search_console", "Google Search Console", "What people searched when they saw your site, with clicks and position.", "site",
            ("own_site",), "day", "www.googleapis.com", _CONSOLE, "The owner of the site in Search Console",
