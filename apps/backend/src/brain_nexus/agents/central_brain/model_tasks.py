@@ -732,12 +732,12 @@ def run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel
                    checks: OutputChecks | None = None) -> ModelTaskResult:
     """Run one typed task with the approved prompt version of its brand, when there is one (Mission 45), and record it."""
     b: TaskBinding | None = getattr(rt, "binding", None)
-    version = b.prompts.for_task(b.tenant_id, b.brand_id, task.task_kind, task.role_id, task.capability_id) \
+    version = b.prompts.for_task(b.tenant_id, b.brand_id, task.task_kind, task.role_id, task.capability_id, b.run_id) \
         if b is not None and b.prompts is not None else None
     res = _run_model_task(rt, task, fallback=fallback, hooks=hooks, sanitize=sanitize, checks=checks, version=version)
     return res if version is None else res.model_copy(update={"prompt_version": {
         "version_id": version.version_id, "sha256": version.sha256, "release": version.execution_id,
-        "sent": bool(res.attempts)}})
+        "sent": bool(res.attempts), **({"trial": version.trial_id} if version.trial_id else {})}})
 
 
 def _run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel], hooks: dict[str, EvalHook] | None,

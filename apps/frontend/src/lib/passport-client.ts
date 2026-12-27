@@ -3,6 +3,7 @@
  * The backend decides everything; `can_…` and `why_not` in the answers only say what this person can do.
  */
 import type {
+  ClaimPathView,
   ApprovalDecisionRequest,
   CalibrationView,
   CorrectionIn,
@@ -34,6 +35,8 @@ const t = (tenant: string | null) => qs({ tenant_id: tenant ?? undefined });
 const key = () => intentKey("piece");
 
 export const passportApi = {
+  /** From its claims to its results, read-only. */
+  path: (id: string, tenant: string | null) => sandboxGet<ClaimPathView>(`${item(id, "path")}${t(tenant)}`),
   passport: (id: string, tenant: string | null) => sandboxGet<PassportView>(`${item(id, "passport")}${t(tenant)}`),
   record: (id: string, passport_sha256: string) => sandboxPost<PassportView>(item(id, "passport"), { passport_sha256 }, key()),
   related: (id: string, tenant: string | null) => sandboxGet<RelatedView>(`${item(id, "related")}${t(tenant)}`),

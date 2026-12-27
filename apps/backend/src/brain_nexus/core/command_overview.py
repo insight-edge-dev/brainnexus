@@ -17,12 +17,12 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.core import content_index
-from brain_nexus.core.approval_decision import DECIDER_ROLES, is_decider
-from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError, claim, is_platform_admin, operator_tenant
+from brain_nexus.core.approval_decision import is_decider
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
 from brain_nexus.core.content_items import STATUS_LABELS, ContentCenter
 from brain_nexus.core.contracts import format_utc
-from brain_nexus.core.work_people import people
+from brain_nexus.core.work_people import deciding
 
 DAYS = (1, 7, 30)
 MAKING = ("researching", "planning", "generating", "rendering", "quality_review")
@@ -78,12 +78,7 @@ class CommandOverview:
         now = self.center.summaries(p, tid, [d["content_id"] for d in mine], brand=brand) if mine and tid else {}
         for d in shown:
             d["may_decide"] = bool(now.get(d["content_id"], {}).get("may_decide"))
-        n = None
-        if tid and not is_client(p):
-            with self.db.scoped(tid) as conn:
-                claim(conn, tid, platform=is_platform_admin(p))
-                n = len(people(conn, tid, brand, DECIDER_ROLES))
-        return {"may_decide": may, "roles": sorted(DECIDER_ROLES, reverse=True), "people": n}
+        return deciding(self.db, p, tid, brand, may=may)
 
     def read(self, p: Principal, *, days: int = 7, tenant_id: str | None = None, brand_id: str | None = None,
              now: datetime | None = None) -> dict[str, Any]:
