@@ -1277,7 +1277,7 @@ class IntentClassification(BrainModel):
 
 
 class NormalizedObjective(BrainModel):
-    text: NonEmpty
+    text: Annotated[str, Field(min_length=1, max_length=2000)]  # as long as the order may be: it names a subject twice
     objective_sha256: Sha256Hex
     language: Literal["en"] = "en"
     platform: NonEmpty
