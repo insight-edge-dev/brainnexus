@@ -153,7 +153,7 @@ test.describe("media library", () => {
     const handler: Handler = (c) => {
       if (c.path === `media/library/assets/${SHA}` && c.method === "GET") return { body: detail({ made_for: made }) };
       if (c.path !== `media/library/assets/${SHA}/made-for`) return undefined;
-      made = { property_id: "fx-p2", property_name: "Fixture channel", audience: "People with their first job", basis: "person", named_by: "fx-editor", named_at: T };
+      made = { property_id: "fx-p2", property_name: "Fixture channel", property_kind: "adjacent", audience: "People with their first job", basis: "person", named_by: "fx-editor", named_at: T };
       return { body: detail({ made_for: made }) };
     };
     const log = await installM37(page, { ...m37Gets(), ...libraryGets() }, handler);
@@ -166,7 +166,7 @@ test.describe("media library", () => {
     await expect(page.getByTestId("library-place-save")).toBeDisabled();
     await page.getByLabel("For which page or channel is it?").selectOption("Fixture channel");
     await page.getByTestId("library-place-save").click();
-    await expect(page.getByTestId("library-detail-place")).toContainText("Fixture channel (named by fx-editor)");
+    await expect(page.getByTestId("library-detail-place")).toContainText("Fixture channel (neighbouring subject) (named by fx-editor)");
     await expect(page.getByTestId("library-detail-audience")).toContainText("People with their first job");
     expect(posts(log.calls, `media/library/assets/${SHA}/made-for`)[0].body).toEqual({ brand_id: "fx-brand-a", property_id: "fx-p2" });
     for (const width of [390, 1440]) {

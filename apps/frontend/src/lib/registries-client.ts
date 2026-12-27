@@ -45,6 +45,8 @@ export interface RegistryDraft {
   subject: string;
   basis: string;
   purpose: string;
+  /** A consent that also covers which registered pages one visit opens. */
+  pages: boolean;
   regulated: boolean;
   linksAllowed: boolean;
   /** Mission 45: a reporting source and a journey. */
@@ -74,7 +76,7 @@ export interface RegistryDraft {
 }
 
 export const EMPTY_REGISTRY_DRAFT: Omit<RegistryDraft, "registry"> = {
-  action: "RECORD", subject: "", basis: "", purpose: "", regulated: false, linksAllowed: false, note: "",
+  action: "RECORD", subject: "", basis: "", purpose: "", pages: false, regulated: false, linksAllowed: false, note: "",
   provider: "own-website", providerAccount: "", destination: "", keyRef: "BN_CALLBACK_KEY_", title: "", jobId: "", source: "", consent: "", expiresOn: "", counts: "", countWindow: "", sourceUrl: "",
   numerator: "", denominator: "", refresh: "", splitBy: "", permission: "", languages: "", platforms: "", replacement: "",
 };
@@ -142,7 +144,7 @@ export function registryDraftErrors(d: RegistryDraft): string[] {
 export function registryBody(d: RegistryDraft, brandId: string): RegistryEntryCreate {
   let value: Record<string, unknown> = {};
   if (d.action === "RECORD") {
-    if (d.registry === "consent") value = { basis: d.basis.trim(), purpose: d.purpose.trim() };
+    if (d.registry === "consent") value = { basis: d.basis.trim(), purpose: d.purpose.trim(), ...(d.pages ? { pages: true } : {}) };
     else if (d.registry === "destination") value = { regulated: d.regulated, ...(d.purpose.trim() ? { purpose: d.purpose.trim() } : {}), ...(d.languages.trim() ? { languages: d.languages.split(",").map((x) => x.trim()) } : {}), ...(d.platforms ? { platforms: [d.platforms] } : {}), ...(d.replacement.trim() ? { replacement: d.replacement.trim() } : {}) };
     else if (d.registry === "callback_source") value = { provider: d.provider.trim(), provider_account: d.providerAccount.trim(), destination: d.destination, key_ref: d.keyRef.trim() };
     else if (d.registry === "journey") value = { name: d.title.trim(), job_id: d.jobId, destination: d.destination, source: d.source || null, consent: d.consent, expires_on: d.expiresOn };

@@ -85,6 +85,9 @@ export const FUNCTIONS: { key: keyof PropertyOut["switches"]; label: string; wha
   { key: "website", label: "Website", what: "Prepares articles for the website." },
   { key: "cta", label: "Calls to action", what: "Sends people to an approved address." },
 ];
+export const KIND_WORDS: Record<PropertyOut["kind"], string> = {
+  branded: "branded", generic: "generic, without the brand's name", adjacent: "about a subject next to the brand's",
+};
 export const PRESENCE: Record<PropertyOut["presence"], string> = {
   website: "It has a website",
   social_only: "Only social channels",
