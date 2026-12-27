@@ -12,11 +12,14 @@ from typing import Any
 from fastapi import APIRouter, Header, Request
 
 from brain_nexus.core.commercial.books import Books
+from brain_nexus.core.commercial.brand_limits import BrandLimits
 from brain_nexus.core.commercial.costs import Costs
 from brain_nexus.core.commercial.invoices import Invoices
 from brain_nexus.core.commercial.payments import Payments
 from brain_nexus.core.commercial.prices import Prices
 from brain_nexus.core.commercial.privacy import Privacy
+from brain_nexus.core.commercial.reports import Reports
+from brain_nexus.core.commercial.second import SecondPerson
 from brain_nexus.core.commercial.signup import Signups
 from brain_nexus.core.commercial.subscriptions import Subscriptions
 from brain_nexus.core.commercial.wallet import WalletDesk
@@ -40,7 +43,7 @@ def build_commercial_router(svc: Any, payments: Payments) -> APIRouter:
     x = (svc.db, svc.settings)
     costs, books, price, subs, desk, docs, privacy, signups = (Costs(*x), Books(*x), Prices(*x), Subscriptions(*x), WalletDesk(*x), Invoices(*x),
                                                                Privacy(*x), Signups(*x))
-    who = svc.principal
+    another, limits, reports, who = SecondPerson(*x), BrandLimits(*x), Reports(*x), svc.principal
 
     # ---- suppliers ---------------------------------------------------------------------------------------------------------
     @r.get("/costs", response_model=m.CostReport)
@@ -55,6 +58,14 @@ def build_commercial_router(svc: Any, payments: Payments) -> APIRouter:
     @r.get("/engines", response_model=m.EngineReport)
     def compare_engines(start: date | None = None, end: date | None = None, authorization: str | None = Auth) -> Any:
         return _call(costs.compare, who(authorization), start=start, end=end)
+
+    @r.get("/reports/operation", response_model=m.OperationReport)
+    def report_about_operation(start: date | None = None, end: date | None = None, authorization: str | None = Auth) -> Any:
+        return _call(reports.operation, who(authorization), start=start, end=end)
+
+    @r.get("/reports/growth", response_model=m.GrowthReport)
+    def report_about_growth(start: date | None = None, end: date | None = None, authorization: str | None = Auth) -> Any:
+        return _call(reports.growth, who(authorization), start=start, end=end)
 
     @r.get("/rates", response_model=m.Rates)
     def supplier_rates(authorization: str | None = Auth) -> Any:
@@ -91,6 +102,10 @@ def build_commercial_router(svc: Any, payments: Payments) -> APIRouter:
     @r.post("/billing-cases/{case_id}", response_model=m.SupplierInvoices, status_code=201)
     def decide_billing_case(case_id: str, body: m.CaseDecisionIn, authorization: str | None = Auth) -> Any:
         return _call(books.decide, who(authorization), case_id, body.model_dump())
+
+    @r.post("/second-person", response_model=m.Second, status_code=201)
+    def decide_as_second_person(body: m.SecondIn, authorization: str | None = Auth) -> Any:
+        return _call(another.decide, who(authorization), body.model_dump())
 
     # ---- prices and plans ----------------------------------------------------------------------------------------------------
     @r.get("/prices", response_model=m.PriceVersions)
@@ -137,6 +152,14 @@ def build_commercial_router(svc: Any, payments: Payments) -> APIRouter:
     @r.get("/clients/{tenant_id}/credits", response_model=m.WalletOut)
     def client_credits(tenant_id: str, authorization: str | None = Auth) -> Any:
         return _call(desk.view, who(authorization), tenant_id)
+
+    @r.get("/clients/{tenant_id}/brand-limits", response_model=m.BrandLimitList)
+    def client_brand_limits(tenant_id: str, authorization: str | None = Auth) -> Any:
+        return _call(limits.view, who(authorization), tenant_id)
+
+    @r.put("/clients/{tenant_id}/brand-limits/{brand_id}", response_model=m.BrandLimitList)
+    def set_client_brand_limit(tenant_id: str, brand_id: str, body: m.BrandLimitIn, authorization: str | None = Auth) -> Any:
+        return _call(limits.set, who(authorization), tenant_id, brand_id, body.model_dump())
 
     @r.post("/clients/{tenant_id}/credits/give", response_model=m.WalletOut)
     def give_credits(tenant_id: str, body: m.CreditsGive, request: Request, authorization: str | None = Auth) -> Any:

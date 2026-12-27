@@ -122,6 +122,9 @@ def hold(conn: Connection, tenant: str, brand: str, key: str, amount: int, actor
     if r["decision"] == "HELD_OVER_RESERVATION":
         raise ClientError(402, "CLIENT_CREDITS_USED_UP", "the client's credits are not enough for this piece",
                           {"needed": amount, "available": available(conn, tenant)})
+    if r["decision"] == "HELD_OVER_BRAND_LIMIT":
+        raise ClientError(402, "BRAND_CREDITS_USED_UP", "the brand has reached its limit of credits for this month",
+                          {"needed": amount, "available": r["available_microcredits"]})
     raise ClientError(409, "CREDITS_REFUSED", r["reason"])
 
 

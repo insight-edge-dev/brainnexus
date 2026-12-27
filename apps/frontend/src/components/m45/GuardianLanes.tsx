@@ -3,7 +3,7 @@
 /** Links, connections, ended approvals and rights, and the queue of work (Mission 45, T26, T27, RL08 and T09). The same pages serve the Super Admin and a client's team. */
 import Link from "next/link";
 import { useState } from "react";
-import type { EndingList, EndItem, EndReportIn, GuardianConnectionList, GuardianLinkList, PriorityIn, QueueItem, QueueView } from "../../contracts/generated";
+import type { EndingList, EndItem, EndReportIn, GuardianConnectionList, GuardianLinkList, LinkSearch, PriorityIn, QueueItem, QueueView, RefusedRequestList } from "../../contracts/generated";
 import { formatUtc, platformLabel, relativeTime } from "../../lib/format";
 import { guardianApi } from "../../lib/guardian-ops-client";
 import type { ApiMode } from "../../lib/mode";
@@ -15,6 +15,13 @@ import { EmptyState, Notice } from "../ui/primitives";
 import { Card, GuardianFrame, StateBadge } from "./GuardianFrame";
 
 type Props = { mode: ApiMode; client?: boolean };
+
+/** What the page says to search engines, as it was read. It never stops a post. */
+function searchText(s: LinkSearch): string {
+  if (s.state === "unknown") return `Search engines: not known now, last read ${relativeTime(s.read_at)}`;
+  const file = s.robots_read ? "" : " The file robots.txt could not be read.";
+  return (s.points.length ? `Search engines: ${s.points.join("; ")}.` : "Search engines: nothing on this page keeps them away.") + file;
+}
 
 export function LinksView({ mode, client = false }: Props) {
   const list = useSandbox<GuardianLinkList>(mode, guardianApi.links);
@@ -41,6 +48,7 @@ export function LinksView({ mode, client = false }: Props) {
                           {l.last_check?.mobile_ready === false ? " · not laid out for phones" : ""}
                           {l.last_check?.stand_in ? " · test network, not the real website" : ""}
                         </div>
+                        {l.search ? <div className="list-sub" style={{ whiteSpace: "normal", overflowWrap: "anywhere" }} data-testid="link-search" data-state={l.search.state}>{searchText(l.search)}</div> : null}
                       </div>
                       <button type="button" className="btn btn-sm" disabled={act.busy || !d.checks_enabled} title={d.checks_enabled ? undefined : "Checks are switched off on this computer"} data-testid="link-check" onClick={() => void act.run(async () => { const r = await guardianApi.checkLink({ tenant_id: l.tenant_id, brand_id: l.brand_id, url: l.url }); list.refresh(); return r.state === "healthy" ? "The link works." : `The link does not work: ${r.reason ?? "no reason reported"}`; })}>Check now</button>
                     </li>
@@ -79,7 +87,41 @@ export function ConnectionsView({ mode, client = false }: Props) {
           </Card>
         )}
       </SectionGate>
+      {client ? null : <RefusedRequests mode={mode} />}
     </GuardianFrame>
+  );
+}
+
+/** People whose requests went past what they may reach (O46). Super Admin only: a client never sees who asked. */
+/** What the person wanted, in words: the address itself is for the programme, not for the page. */
+function wanted(route: string): string {
+  const [verb, path = ""] = route.split(" ");
+  const area = path.split("/").filter((s) => s && !s.startsWith("{") && s !== "sandbox" && !/^v\d+$/.test(s)).map((s) => s.replace(/[-_]/g, " ")).join(", ");
+  return `wanted to ${verb === "GET" ? "see" : "change"}: ${area || "not known"}`;
+}
+
+function RefusedRequests({ mode }: { mode: ApiMode }) {
+  const list = useSandbox<RefusedRequestList>(mode, guardianApi.refused);
+  return (
+    <SectionGate state={list.state} retry={list.retry} what="The refused requests" testId="refused-state">
+      {(d) => (
+        <Card id="refused" title="Refused requests" sub={`The last ${d.hours} hours. Nothing was shown to these people. ${d.warn_from} or more requests for data of others within 15 minutes raise an alert.`}>
+          {d.items.length ? (
+            <ul className="list">
+              {d.items.map((x) => (
+                <li key={`${x.person_tenant}-${x.actor_id}-${x.aimed_client}-${x.sort}`} className="list-row" data-testid="refused" data-sort={x.sort}>
+                  <StateBadge state={x.sort === "outside" && x.most_in_a_quarter >= d.warn_from ? "warning" : "unknown"} label={x.sort === "outside" ? "Data of others" : "Missing right"} />
+                  <div className="grow">
+                    <div className="list-title" style={{ overflowWrap: "anywhere" }}>{x.actor_id} · {x.person_tenant}</div>
+                    <div className="list-sub" style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{x.refused === 1 ? "1 request" : `${x.refused} requests`}, the last {relativeTime(x.last_at)}{x.aimed_client && x.aimed_client !== x.person_tenant ? ` · aimed at ${x.aimed_client}` : ""} · {wanted(x.route)}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : <EmptyState icon="shield" title="No refused request" />}
+        </Card>
+      )}
+    </SectionGate>
   );
 }
 

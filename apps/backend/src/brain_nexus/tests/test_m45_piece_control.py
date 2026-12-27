@@ -14,9 +14,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.agents.central_brain import production_b9c as pb
+from brain_nexus.core import approval_decision as AD
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Scope
-from brain_nexus.core.piece_control import check
+from brain_nexus.core.piece_control import check, held_by
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, T2
 from brain_nexus.workflows.automation import places as PL
@@ -220,6 +221,90 @@ def test_passing_on_and_stopping(c, db):
     refused(take(c, cid), 409, "PIECE_ENDED")
     refused(c.post(f"/sandbox/v1/approvals/{now['approval_id']}/decision", headers=H("approver"), json={
         "decision": "approve", "asset_hash": now["approval"]["asset_hash"]}), 409, "APPROVAL_REVOKED")
+    # the list of runs, the run itself and the cockpit do not call it "held": nobody has to do anything with it
+    rid = now["production_run_id"]
+    page = ok(c.get("/sandbox/v1/executions", headers=H("author"), params={"q": rid, "include_children": True}))
+    assert [x["state"] for x in page["items"] if x["id"] == rid] == ["cancelled"]
+    assert ok(c.get(f"/sandbox/v1/executions/production/{rid}/graph", headers=H("author")))["state"] == "cancelled"
+    cards = ok(c.get("/sandbox/v1/cockpit/snapshot", headers=H("author")))["decision_cards"]
+    assert rid not in str(cards)
+
+
+def ordered(admin_engine, cid, state, *, linked=True, tenant=T1, brand=BA):
+    """An order to a provider for this piece, as the gateway records it. Nothing goes out."""
+    run, rid = cid[3:], uuid.uuid4()
+    key = f"m45p-order-{rid}" if linked else f"{run}:script:{rid}"
+    with admin_engine.begin() as conn:
+        conn.execute(text("INSERT INTO provider_requests (request_id, tenant_id, brand_id, provider_id, operation, idempotency_key, correlation_id,"
+                          " state, charge_status, attempts, synthetic) VALUES (:i, :t, :b, 'm45p_voice', 'speech', :k, 'm45p', :s, 'POSSIBLE', 1, true)"),
+                     {"i": rid, "t": tenant, "b": brand, "k": key, "s": state})
+        if linked:
+            conn.execute(text("INSERT INTO provider_request_links (tenant_id, brand_id, request_key, kind, provider_id, execution_id, brief_id, need_id,"
+                              " role, ordered_by) VALUES (:t, :b, :k, 'ORDERED', 'm45p_voice', :e, 'brief', 'need', 'voice', 'm45p')"),
+                         {"t": tenant, "b": brand, "k": key, "e": run})
+    return rid
+
+
+def settle(admin_engine, rid):
+    with admin_engine.begin() as conn:  # an answer that never came is unclear first, and settled then
+        conn.execute(text("UPDATE provider_requests SET state='UNCERTAIN' WHERE request_id=:i AND state='SENT'"), {"i": rid})
+        conn.execute(text("UPDATE provider_requests SET state='RECONCILED', charge_status='NONE' WHERE request_id=:i"), {"i": rid})
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_while_an_order_has_no_known_outcome_the_work_does_not_go_on(c, admin_engine, linked):
+    cid, other = make(c, 420 + linked, f"What a swap is {linked}"), make(c, 422 + linked, f"What a margin call is {linked}")
+    ok(take(c, cid)), ok(take(c, other))
+    rid = ordered(admin_engine, cid, "UNCERTAIN", linked=linked)
+    seen = ok(c.get(f"{P}/{cid}", headers=H("editor")))
+    assert seen["unclear"]["count"] == 1 and "paid twice" in seen["unclear"]["text"] and seen["unclear"]["providers"] == ["m45p_voice"]
+    refused(back(c, cid), 409, "OUTCOME_UNCLEAR")
+    still = ok(c.get(f"{P}/{cid}", headers=H("editor")))
+    assert (still["active"], still["fence"]) == (True, 1) and still["events"][0]["event"] == "taken"  # nothing has changed
+    assert ok(back(c, other))["active"] is False  # another piece is not held up
+    # the words may be changed meanwhile; the new version does not get around it
+    ok(edit(c, cid))
+    refused(back(c, cid), 409, "OUTCOME_UNCLEAR")
+    settle(admin_engine, rid)
+    done = ok(back(c, cid))
+    assert done["active"] is False and done["unclear"] is None
+
+
+def test_a_piece_with_an_unclear_order_can_be_stopped(c, admin_engine):
+    cid = make(c, 424, "What a rollover is")
+    ok(take(c, cid))
+    rid = ordered(admin_engine, cid, "SENT")
+    refused(back(c, cid), 409, "OUTCOME_UNCLEAR")
+    assert ok(back(c, cid, outcome="stop", note="it is out of date"))["active"] is False
+    settle(admin_engine, rid)
+
+
+def evidence(c, cid, who="editor", fence=1, **kw):
+    return c.post(f"{P}/{cid}/evidence", headers=H(who), json={"fence": fence, "source": "Yearly report of the exchange, page 4",
+                                                               "url": "https://exchange.test/report", "note": "the figure stands there", **kw})
+
+
+def test_evidence_of_the_holder_reaches_whoever_decides(c):
+    cid = make(c, 425, "What an index is")
+    refused(evidence(c, cid), 409, "NOT_TAKEN_OVER")
+    ok(take(c, cid))
+    refused(evidence(c, cid, who="second"), 403, "NOT_THE_HOLDER")
+    refused(evidence(c, cid, fence=2), 409, "FENCE_CONFLICT")
+    assert c.post(f"{P}/{cid}/evidence", headers=H("other"), json={"fence": 1, "source": "Another client"}).status_code == 404
+    refused(evidence(c, cid, note="password: Sommer2026!x"), 422, "SECRET_REFUSED")
+    for url in ("http://exchange.test/", "https://user@exchange.test/", "https://exchange.test/a b"):
+        assert evidence(c, cid, url=url).status_code == 422, url
+    before = ok(c.get(f"{P}/{cid}", headers=H("editor")))
+    got = ok(evidence(c, cid))
+    e = got["events"][0]
+    assert (e["event"], e["actor_name"], e["reason"]) == ("evidence_added", "Ravi", "the figure stands there")
+    assert e["detail"]["url"] == "https://exchange.test/report" and got["words"] == before["words"] and got["edited"] is False
+    ok(back(c, cid))
+    card = ok(c.get(f"{D}/{item(c, cid)['approval_id']}", headers=H("approver")))
+    x = next(p for p in card["evidence"] if p["key"] == "added")
+    assert x["state"] == "warn" and "Yearly report" in x["detail"] and "Ravi" in x["detail"] and x["link"] == f"/content/{cid}"
+    plain = make(c, 426, "What a benchmark is")
+    assert "added" not in [p["key"] for p in ok(c.get(f"{D}/{item(c, plain)['approval_id']}", headers=H("approver")))["evidence"]]
 
 
 def queue(admin_engine, topic, n=1):
@@ -304,6 +389,30 @@ def test_a_waiting_run_is_taken_over_and_stopped_and_holds_up_nobody(c, db, sett
                      {"r": uuid.UUID(second)})
 
 
+def test_an_open_incident_of_the_watchdog_refuses_no_approval_and_no_release_asks_it(c, tmp_path, monkeypatch):
+    """The pages say that the watchdog switches nothing off (watchdog-words.ts). If this test has to change, so do they."""
+    from pathlib import Path
+
+    import brain_nexus
+    from brain_nexus.analytics.watchdog import freeze
+    from brain_nexus.analytics.watchdog.store import WatchdogStore
+
+    path = tmp_path / "wd.sqlite"
+    store = WatchdogStore(path)
+    with store.tx() as conn:
+        conn.execute("INSERT INTO incidents (incident_id, dedup_key, service_id, scope, kind, severity, owner_role, status,"
+                     " opened_at_ms) VALUES ('inc-m45', 'k', 'api', 'global', 'ABSENT', 'SEV1', 'ops', 'OPEN', 1)")
+        freeze.open_freeze(store, conn, scope="global", incident_id="inc-m45", at_ms=2)
+    monkeypatch.setenv("BN_WATCHDOG_STATE", str(path))
+    assert freeze.check(store, f"{T1}/{BA}", "approval_decision").allowed is False  # what the watchdog itself would advise
+    now = item(c, make(c, 409, "Keeping calm while the page is watched"))
+    assert ok(approve(c, now))["item"]["status"] == "approved"
+    root = Path(brain_nexus.__file__).parent
+    asks = [f.name for d in ("publishing", "core", "workflows") for f in (root / d).rglob("*.py")
+            if "watchdog.freeze" in (t := f.read_text(encoding="utf-8")) or "watchdog import freeze" in t]
+    assert asks == [], "a part that approves, plans or releases asks the watchdog now"
+
+
 def test_a_decision_is_given_to_a_person_until_a_time(c):
     cid = make(c, 405, "Stop orders in plain words")
     aid = item(c, cid)["approval_id"]
@@ -371,6 +480,35 @@ def test_the_database_keeps_the_fence(c, db, admin_engine):
             conn.execute(text(sql), {"c": cid})
     with db.scoped(T2) as conn:
         assert conn.execute(text("SELECT count(*) FROM piece_takeovers")).scalar_one() == 0
+
+
+def test_the_rights_of_a_whole_page_are_those_of_each_approval(c, db, admin_engine):
+    """The list reads every source once; the decision reads one approval. Both name the same people."""
+    cid = make(c, 408, "Two readings of one rule")
+    ok(take(c, cid))
+    ok(edit(c, cid, body="Write the plan down before you begin."))
+    held = str(item(c, cid)["approval_id"])
+    with admin_engine.connect() as conn:
+        user = conn.execute(text("INSERT INTO users (issuer, subject) VALUES ('m45p-test', :s) RETURNING user_id"), {"s": uuid.uuid4().hex}).scalar_one()
+        conn.execute(text("INSERT INTO tenant_memberships (user_id, tenant_id, actor_id, roles, kind, created_by) VALUES"
+                          " (:u, :t, 'm45p-editor', ARRAY['brand_editor'], 'internal', 'm45p')"), {"u": user, "t": T1})
+        rows = [dict(r) for r in conn.execute(text("SELECT * FROM approvals WHERE tenant_id=:t"), {"t": T1}).mappings()]
+        each = {str(r["approval_id"]): AD.forbidden_keys(conn, r, AD._run_for(conn, T1, str(r["approval_id"]))) for r in rows}
+        assert AD._forbidden_all(conn, T1, rows) == each
+        assert {f"user:{user}", "actor:m45p-editor", "actor:m45p-author"} <= each[held]
+        for who in ("approver", "editor"):
+            p = Principal(actor_id=SPECS[who]["actor_id"], roles=frozenset(SPECS[who]["roles"]), human=True, scope=Scope(tenant_id=T1, brand_id=None, property_id=None))
+            said = AD.why_not_all(conn, p, T1, rows)
+            assert said[held] == "TAKEN_OVER"
+            for r in rows:
+                a = str(r["approval_id"])
+                assert (said[a] == "TAKEN_OVER") is (held_by(conn, T1, approval_id=a) is not None)
+                assert said[a] == "TAKEN_OVER" or (said[a] == "OWN_WORK") is bool({AD.human_key(conn, T1, p.actor_id), f"actor:{p.actor_id}"} & each[a])
+        conn.rollback()
+    ok(back(c, cid))
+    for who, why in (("approver", None), ("editor", "OWN_WORK"), ("author", "ROLE")):
+        got = ok(c.get("/sandbox/v1/approvals?limit=100&order=newest", headers=H(who)))["items"]
+        assert next(i for i in got if i["approval_id"] == held)["why_not"] == why
 
 
 # ---- the decision card --------------------------------------------------------------------------------------------------

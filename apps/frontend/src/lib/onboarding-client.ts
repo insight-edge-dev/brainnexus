@@ -65,6 +65,8 @@ export interface RequirementView {
   satisfied?: boolean | null;
   missing?: string[] | null;
   legacy_single_record?: boolean | null;
+  /** Who else has to sign before it can be approved for publication or released (regulated content). */
+  publication_missing?: string[] | null;
 }
 export interface SignoffRecord {
   signoff_id: string;
@@ -127,6 +129,9 @@ export const signoffsApi = {
   /** A content change: new asset hash, content_version + 1; earlier sign-offs stop counting (CONTENT_UNCHANGED if same). */
   revise: (approvalId: string, body: { asset_hash: string; expected_content_version: number; reason: string }) =>
     sandboxPost<Record<string, unknown>>(`approvals/${seg(approvalId)}/revision`, body, intentKey("approval-revision")),
+  /** Opens an approved piece again because its financial review is missing. Approves nothing. */
+  askFinancial: (approvalId: string, body: { expected_content_version: number; reason: string }) =>
+    sandboxPost<{ signatures_kept: boolean }>(`approvals/${seg(approvalId)}/financial-review`, body, intentKey("approval-financial")),
 };
 
 export const ONBOARDING_ERROR_TEXT: Record<string, string> = {
