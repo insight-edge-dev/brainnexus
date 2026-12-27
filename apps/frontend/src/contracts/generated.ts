@@ -405,6 +405,52 @@ export interface Agreement {
   "within_one_point": number;
 }
 
+export interface AiUseDecision {
+  "ai_use": "allowed" | "refused";
+  "decided": number;
+  "sentence": string;
+}
+
+export interface AiUseDecisionIn {
+  "answer": "allowed" | "refused";
+  "items": AiUseRef[];
+  "note": string;
+}
+
+export interface AiUseOverview {
+  "counts": Record<string, number>;
+  "items": AiUseSource[];
+  "level": "shared" | "client";
+  "not_shown": number;
+  "sentence": string;
+  "state": "unknown" | "allowed" | "refused";
+  "tenant_id": string;
+}
+
+export interface AiUseRef {
+  "brand_id"?: string | null;
+  "id": string;
+  "kind": "source" | "entry" | "note" | "research_source" | "research_item";
+}
+
+export interface AiUseSource {
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
+  "brand_id"?: string | null;
+  "created_at"?: string | null;
+  "created_by"?: string | null;
+  "id": string;
+  "kind": "source" | "entry" | "note" | "research_source" | "research_item";
+  "may_decide": boolean;
+  "name": string;
+  "permission_basis"?: string | null;
+  "sentence": string;
+  "texts": number;
+  "url"?: string | null;
+}
+
 export interface Alike {
   "confirmed": AlikeWord | null;
   "posts": EarlierPost[];
@@ -458,6 +504,8 @@ export interface AnalyticsAttributionCreate {
   "comparison_window_end_at"?: string | null;
   "comparison_window_start_at"?: string | null;
   "events"?: (Record<string, unknown>)[];
+  /** Mission 45: the server reads the stored visits and results of the brand in both windows itself; send no events and no observations then */
+  "from_records"?: boolean;
   "note"?: string | null;
   "observations"?: (Record<string, unknown>)[];
   "trigger"?: "authorized_click" | "journey_event" | "qualified_visit" | "verified_outcome";
@@ -511,6 +559,7 @@ export interface AnalyticsRunResult {
   "execution_id": string;
   "failure_code"?: string | null;
   "failure_message"?: string | null;
+  "from_records"?: boolean;
   "insufficient_evidence"?: boolean | null;
   "kind"?: string | null;
   "payload"?: string | null;
@@ -791,9 +840,13 @@ export interface AssignIn {
   "due_at"?: UtcTimestamp | null;
   "kind": "approval" | "incident" | "alert" | "hold" | "task";
   "note"?: string | null;
+  /** the assignments about the same subject this page showed */
+  "others"?: string[];
   "ref": string;
   /** the open assignment this page showed; null: none */
   "replaces"?: string | null;
+  /** when somebody else has work about the same subject: this person gets all of it, or two people do it and the note says why */
+  "same"?: "together" | "separate" | null;
 }
 
 export interface AssignmentList {
@@ -806,6 +859,8 @@ export interface AssignmentView {
   "kind": "approval" | "incident" | "alert" | "hold" | "task";
   "people": WorkPerson[];
   "ref": string;
+  /** other open work of this kind and brand about the same subject, on any channel */
+  "same_subject": SameSubject[];
 }
 
 export interface AudienceEntry {
@@ -2020,6 +2075,7 @@ export interface CatalogWallet {
 }
 
 export interface CenterDocuments {
+  "ai_undecided": number;
   "archived": number;
   "changed_at": string | null;
   "expired": number;
@@ -2453,6 +2509,8 @@ export interface ClientIntelItem {
 }
 
 export interface ClientIntelItemIn {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "content": string;
   "expires_at"?: string | null;
   "external_ref"?: string | null;
@@ -3134,6 +3192,71 @@ export interface ConnectorCredentialOut {
   "rotation_due_at"?: string | null;
   "state": "NO_CREDENTIAL" | "ACTIVE" | "REVOKED";
   "tools"?: string[];
+}
+
+export interface ConnectorEntry {
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "decided_person": string | null;
+  "decided_reason": string | null;
+  /** null: it waits for the second person */
+  "decision": "APPROVED" | "REFUSED" | null;
+  "may": ("read" | "send")[];
+  "person_name": string;
+  "record_id": string;
+  "recorded_at": string;
+  "recorded_by": string;
+  "stopped_at": string | null;
+  "stopped_person": string | null;
+  "stopped_reason": string | null;
+  /** what the terms allow and forbid, in the words of the person who read them */
+  "terms": string;
+  "terms_read_on": string;
+  "terms_url": string;
+  /** the last day the connector may run */
+  "until": string;
+  /** which data, and for what */
+  "what": string;
+}
+
+export interface ConnectorRecordIn {
+  "may": ("read" | "send")[];
+  "person_name": string;
+  "terms": string;
+  "terms_read_on": string;
+  "terms_url": string;
+  "until": string;
+  "what": string;
+}
+
+export interface ConnectorReviewIn {
+  "approve": boolean;
+  "person_name": string;
+  "reason": string;
+  "record_id": string;
+}
+
+export interface ConnectorState {
+  "about": string;
+  "connector_id": string;
+  "counts": ConnectorEntry | null;
+  /** what its code can do at all; a record never allows more */
+  "does": ("read" | "send")[];
+  "history": ConnectorEntry[];
+  "label": string;
+  /** only approved and ends_soon let it run */
+  "state": "none" | "waiting" | "refused" | "approved" | "ends_soon" | "ended" | "stopped";
+  "waits": ConnectorEntry | null;
+  "you_may_decide": boolean;
+}
+
+export interface ConnectorStateList {
+  "items": ConnectorState[];
+}
+
+export interface ConnectorStopIn {
+  "person_name": string;
+  "reason": string;
 }
 
 export interface ConsentEntry {
@@ -4154,9 +4277,9 @@ export interface ConversionReport {
   "brand_id": string;
   "definitions": VisitDefinition[];
   "end": string;
+  /** the next four weeks, apart from every figure and never added; it does not depend on the period asked for */
+  "estimates": ResultEstimate[];
   "events": ConversionEventRow[];
-  "forecast": null;
-  "forecast_note": string;
   "journeys": ConversionJourney[];
   /** visits of the period that asked not to be measured; they are in no other figure */
   "opted_out": number;
@@ -5759,16 +5882,16 @@ export interface EngineChange {
   "from_value": string;
   "id": string;
   "own_before"?: string | null;
-  /** how much less one order cost, in percent */
+  /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
-  "setting": "narration" | "speech_model";
+  "setting": "narration" | "speech_model" | "pictures" | "broll";
   "taken_back"?: TakenBack | null;
   "to_value": string;
   "why": string;
 }
 
 export interface EngineCheck {
-  "check": "engine" | "right" | "account" | "price" | "money";
+  "check": "engine" | "right" | "account" | "price" | "money" | "words";
   "detail": string;
   "ok": boolean;
 }
@@ -5803,11 +5926,13 @@ export interface EngineOption {
   "charged_before_microcredits": number;
   "from_value": string;
   "id": string;
+  /** what the two charges below are for */
+  "per": "order" | "second";
   "reviewed_after": number;
   "reviewed_before": number;
-  /** how much less one order cost, in percent */
+  /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
-  "setting": "narration" | "speech_model";
+  "setting": "narration" | "speech_model" | "pictures" | "broll";
   "state": "ready" | "not_open" | "fewer_approved";
   "to_value": string;
 }
@@ -5869,6 +5994,16 @@ export interface ErrorBody {
   "error_code": string;
   "message": string;
   "retryable"?: boolean;
+}
+
+export interface EstimateBefore {
+  "came": number;
+  "end": string;
+  "high": number;
+  "inside": boolean;
+  "low": number;
+  "start": string;
+  "value": number;
 }
 
 export interface EstimateClip {
@@ -6949,6 +7084,8 @@ export interface GrowthSeries {
   "platform": string;
   "points": GrowthPoint[];
   "practice": boolean;
+  /** the figure is about this country or region only; null: the whole channel */
+  "region": string | null;
   "stands": boolean;
   "unit": string;
 }
@@ -8239,6 +8376,8 @@ export interface KnowledgeSourceChange {
 }
 
 export interface KnowledgeSourceIn {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "attribution_required"?: boolean;
   "attribution_text"?: string | null;
   "backfill_days"?: number;
@@ -8273,6 +8412,10 @@ export interface KnowledgeSourceList {
 }
 
 export interface KnowledgeSourceOut {
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "backfill_days": number;
   "collector": string;
   "collector_enabled": boolean;
@@ -8800,6 +8943,10 @@ export interface LibraryEntries {
 
 export interface LibraryEntry {
   "agents": string[];
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "brand_id"?: string | null;
   "created_at"?: string | null;
   "created_by": string;
@@ -8833,6 +8980,10 @@ export interface LibraryEntry {
 
 export interface LibraryEntryDetail {
   "agents": string[];
+  "ai_use": "unknown" | "allowed" | "refused";
+  "ai_use_at"?: string | null;
+  "ai_use_by"?: string | null;
+  "ai_use_note"?: string | null;
   "brand_id"?: string | null;
   "created_at"?: string | null;
   "created_by": string;
@@ -8914,6 +9065,8 @@ export interface LibraryFed {
 
 export interface LibraryFeedIn {
   "agents"?: string[] | null;
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "batch_id"?: string | null;
   "brand_id"?: string | null;
   "content_base64"?: string | null;
@@ -9206,6 +9359,8 @@ export interface LibraryVersion {
 }
 
 export interface LibraryVersionIn {
+  /** the newest version the person saw; refused when there is a newer one */
+  "after_version"?: number | null;
   "content_base64"?: string | null;
   "description"?: string | null;
   "filename"?: string | null;
@@ -9361,6 +9516,10 @@ export interface LinkCheckIn {
 export interface LinkContent {
   "found": string[];
   "holds": LinkHold[];
+  /** null: not looked at by a person */
+  "look": LinkLook | null;
+  /** the digest of what a visitor sees: a look of a person counts as long as it stays the same */
+  "look_sha256": string | null;
   "notice": LinkNotice | null;
   "read_at": string | null;
   /** the digest of the page as it was read */
@@ -9372,6 +9531,20 @@ export interface LinkContent {
 export interface LinkHold {
   "code": string;
   "text": string;
+}
+
+export interface LinkLook {
+  "approved_by": string | null;
+  "device": string;
+  "entry_id": string;
+  "form": "refuses_wrong_input" | "accepts_wrong_input" | "no_form";
+  "looked_by": string;
+  "looked_on": string;
+  "notice": "seen" | "not_seen";
+  "remark": string | null;
+  "state": "in_order" | "problem" | "out_of_date" | "waiting" | "rejected";
+  "thanks": "appears" | "does_not_appear" | "no_form";
+  "touch": "easy" | "too_small";
 }
 
 export interface LinkNotice {
@@ -9571,6 +9744,7 @@ export interface ManualEntry {
 
 export interface ManualEvidenceCreate {
   "access_reason": "connector_missing" | "quota_exhausted" | "access_denied" | "data_delayed" | "restricted";
+  "ai_permission"?: "unknown" | "allowed" | "refused";
   "brand_id": string;
   "channel_id": string;
   "collector_role": "account_owner" | "brand_editor" | "analyst";
@@ -11710,6 +11884,8 @@ export interface PiecePerformanceItem {
   "synthetic": boolean;
   "title": string | null;
   "video_id": string;
+  /** null: no figure is weak, too few videos to say so, or a client account is reading */
+  "weak": WeakFigure | null;
 }
 
 export interface PiecePerformanceView {
@@ -11772,6 +11948,7 @@ export interface PipelineOverride {
   "presenter_audio"?: "provider_tts" | "external_audio_lipsync" | "assembly" | null;
   "presenter_engine"?: "auto" | "avatar_6" | "avatar_3" | null;
   "quality"?: "economy" | "standard" | "premium" | null;
+  "script"?: "openai_text" | "own_script" | null;
   "speech_model"?: string | null;
   "text"?: "openai" | "mock" | null;
   "voices"?: Record<string, string>;
@@ -14592,6 +14769,7 @@ export interface ProviderChoice {
   "presenter_audio"?: "provider_tts" | "external_audio_lipsync" | "assembly" | null;
   "presenter_engine"?: "auto" | "avatar_6" | "avatar_3" | null;
   "quality"?: "economy" | "standard" | "premium" | null;
+  "script"?: "openai_text" | "own_script" | null;
   /** ElevenLabs model id */
   "speech_model"?: string | null;
   "text"?: "openai" | "mock" | null;
@@ -14711,6 +14889,7 @@ export interface ProviderOptionsChoice {
   "presenter"?: string | null;
   "presenter_engine"?: string | null;
   "quality"?: string | null;
+  "script"?: string | null;
   "speech_model"?: string | null;
   "voice_en"?: string | null;
   "voice_hi"?: string | null;
@@ -14867,6 +15046,7 @@ export interface ProviderSelectionPreview {
   "presenter_engine": string;
   "problem": string | null;
   "quality": string;
+  "script": string;
   "speech_model": string | null;
   "text": string;
   "voices": Record<string, string>;
@@ -15676,7 +15856,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin" | "platform_rules" | "playlist";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin" | "platform_rules" | "playlist" | "page_look";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;
@@ -16274,6 +16454,8 @@ export interface ResearchInputIn {
 }
 
 export interface ResearchItemCreate {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "competitor_id"?: string | null;
   "content"?: string | null;
   "extracted_data"?: Record<string, unknown>;
@@ -16499,6 +16681,68 @@ export interface ResourceUse {
 
 export interface RestoreIn {
   "expected_latest_version": number;
+}
+
+export interface RestoredDecisionIn {
+  /** where the person looked and what was there */
+  "compared": string;
+  "decision": "release" | "done";
+  /** done, for a post: its number on the platform, which the platform confirms */
+  "platform_ref"?: string | null;
+}
+
+export interface RestoredItem {
+  "account_name": string | null;
+  /** how often it had been sent when the backup was made */
+  "attempts": number | null;
+  "brand_id": string | null;
+  "brand_name": string | null;
+  "compared": string | null;
+  "decided_at": string | null;
+  "decided_by": string | null;
+  "file": string | null;
+  "handle": string | null;
+  "held_at": string;
+  "hold_id": string;
+  "kind": "publication" | "account" | "paid_run" | "orders";
+  /** the last post of this account, or the last order of this client, that the backup knows of */
+  "last_known_at": string | null;
+  "most_micro_usd": number | null;
+  "planned_for": string | null;
+  "platform": string | null;
+  "ref": string;
+  "started_at": string | null;
+  "started_by": string | null;
+  /** settled: the post was closed through its own work order */
+  "state": "waiting" | "released" | "done" | "settled";
+  "you_may_decide": boolean;
+}
+
+export interface RestoredList {
+  /** false: this database is a restored copy and post-restore has not run, so nothing goes out at all */
+  "checked": boolean;
+  "earlier": RestoredItem[];
+  /** more than these wait */
+  "more": boolean;
+  "waiting": RestoredItem[];
+}
+
+export interface ResultEstimate {
+  "assumption": string;
+  /** null: four weeks ago there was too little for an estimate */
+  "before": EstimateBefore | null;
+  "end": string;
+  "from_end": string;
+  "from_start": string;
+  "high": number | null;
+  "how": "reported" | "by_hand" | "practice";
+  "low": number | null;
+  /** counted results it is made from */
+  "results": number;
+  "start": string;
+  "state": "estimated" | "too_few" | "too_short";
+  "text": string;
+  "value": number | null;
 }
 
 export interface ResultFinding {
@@ -17121,6 +17365,15 @@ export interface RunTotals {
   "real_requests": number;
   "reserved_microcredits": number | null;
   "without_cost": number;
+}
+
+export interface SameSubject {
+  "assignee": string;
+  "assignee_name": string;
+  "assignment_id": string;
+  "due_at": string | null;
+  "ref": string;
+  "subject": string;
 }
 
 export interface Say {
@@ -18048,6 +18301,8 @@ export interface SourceBulkResult {
 }
 
 export interface SourceCreate {
+  "ai_use"?: "allowed" | "refused" | null;
+  "ai_use_note"?: string | null;
   "backfill_days"?: number;
   "collector"?: "fixture" | "manual" | "rss" | "youtube_api" | "website_fetch" | null;
   "competitor_ids"?: string[];
@@ -18892,6 +19147,7 @@ export interface StudioChanges {
   "presenter_audio"?: string | null;
   "presenter_engine"?: string | null;
   "quality"?: string | null;
+  "script"?: string | null;
   "speech_model"?: string | null;
   "voice_en"?: string | null;
   "voice_hi"?: string | null;
@@ -20792,6 +21048,8 @@ export interface UsageRecordOut {
 
 export interface UsageRunCreate {
   "allocation_basis"?: UsageAllocationWeight[];
+  /** Mission 45: stored_size: the server measures the stored files of every brand itself; send no weights then */
+  "basis_from"?: "supplied" | "stored_size";
   "brand_id"?: string | null;
   "period_end": string;
   "period_start": string;
@@ -20809,6 +21067,9 @@ export interface UsageRunList {
 
 export interface UsageRunResult {
   "allocation_balanced"?: boolean | null;
+  /** null: nothing was shared */
+  "allocation_basis_from"?: "supplied" | "stored_size" | null;
+  "allocation_basis_measured_at"?: string | null;
   "allocation_decision"?: string | null;
   "approval_decision"?: string | null;
   "approval_id": string | null;
@@ -20844,6 +21105,21 @@ export interface UsageShareOut {
   "brand_id": string;
   "share_inr": string;
   "weight": string;
+}
+
+export interface UsageStoredSizeBrand {
+  "brand_id": string;
+  "brand_name": string;
+  "bytes": number;
+  "files": number;
+  /** share of everything the client stores; null: nothing is stored */
+  "share_percent": number | null;
+}
+
+export interface UsageStoredSizeOut {
+  "brands": UsageStoredSizeBrand[];
+  "measured_at": string;
+  "total_bytes": number;
 }
 
 export interface UsefulPage {
@@ -21082,6 +21358,37 @@ export interface WatchdogStateOut {
   "status": "OK" | "MISSING" | "STALE" | "INVALID";
   "synthetic"?: true;
   "truncated"?: boolean;
+}
+
+export interface WeakFigure {
+  "applied": false;
+  "file_sha256": string | null;
+  "median": number;
+  "metric": string;
+  "of": number;
+  "part": "opening" | "picture" | "title";
+  "part_label": string;
+  "status": "PROPOSED";
+  "test": WeakTest;
+  "test_text": string;
+  "text": string;
+  "value": number;
+  "version": number;
+  "version_sha256": string;
+  /** the title or the first sentence of this version; null: a picture, or not stored */
+  "words": string | null;
+}
+
+export interface WeakTest {
+  "account_id": string;
+  "brand_id": string;
+  "format": string;
+  "metric": string;
+  "pieces_per_version": number;
+  "question": string;
+  "variable": "opening" | "picture" | "title";
+  "version_a": string;
+  "window_days": number;
 }
 
 export interface Webhook {

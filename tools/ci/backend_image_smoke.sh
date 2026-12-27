@@ -5,7 +5,8 @@
 #   tools/ci/backend_image_smoke.sh IMAGE
 # Checks: every application module imports; alembic sees one head; `watchdog serve` starts and serves /metrics;
 # `worker_main check --role core|media` allow the roles (dev-free settings); the safe_parse SUBPROCESS isolation
-# works (child interpreter with -I -S); sqlite3, ssl and zoneinfo work; the image runs as uid 10001; no /bin/sh.
+# works (child interpreter with -I -S); sqlite3, ssl and zoneinfo work; the image runs as uid 10001; no /bin/sh;
+# orjson is not in it.
 set -euo pipefail
 IMG="${1:?usage: $0 IMAGE}"
 name="bn-smoke-$$"
@@ -79,6 +80,16 @@ assert c.execute('select x from t').fetchone() == (1,)
 ssl.create_default_context(); zoneinfo.ZoneInfo('Asia/Kolkata')
 assert os.getuid() == 10001, os.getuid()
 print(shutil.which('sh'))" 2>/dev/null | grep -q .; then ok "sqlite3, ssl, zoneinfo; uid 10001"; else bad "stdlib natives / uid"; fi
+# a package with open advisories that was taken out on purpose stays out (SECURITY_VERIFICATION.md); prints every package
+if run "$IMG" -c "
+import importlib.metadata as m, pathlib
+names = sorted({(d.metadata['Name'] or '').lower() + ' ' + d.version for d in m.distributions()})
+print('  info packages in the image:', ', '.join(names))
+assert names and not [n for n in names if 'orjson' in n or 'meteorjson' in n]
+assert not [p for r in ('/app/.venv', '/usr/local/lib') for p in pathlib.Path(r).rglob('*orjson*')
+            if p.suffix == '.so' or p.name.startswith(('orjson', 'meteorjson'))]
+import langgraph.graph, orjson
+assert orjson.__file__ == '/app/src/orjson.py', orjson.__file__"; then ok "orjson is not in the image; the graph library loads without it"; else bad "orjson in the image"; fi
 sh_path="$(run "$IMG" -c "import shutil; print(shutil.which('sh') or 'none')" 2>/dev/null || echo error)"
 echo "  info shell in image: $sh_path"
 echo "backend image smoke: $pass passed, $fails failed ($IMG)"

@@ -127,6 +127,7 @@ class ManualEvidenceParams(BrainModel):
     collector_role: Literal["account_owner", "brand_editor", "analyst"]
     purposes: Annotated[tuple[Literal["reporting", "ai_analysis", "retention"], ...], Field(min_length=1, max_length=3)]
     restricted: bool = False
+    ai_permission: Literal["unknown", "allowed", "refused"] = "unknown"  # what the source allows; unknown never counts as allowed
     source_description: Annotated[str, Field(min_length=3, max_length=300)]
     window_start: DateStr
     window_end: DateStr
@@ -529,7 +530,7 @@ UTC_MS = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$"
 
 
 class UsageAllocationWeightIn(BrainModel):
-    """One brand's explicit weight in a W29 shared-resource allocation basis (supplied, never inferred)."""
+    """One brand's explicit weight in a W29 shared-resource allocation basis (supplied or measured, never guessed)."""
 
     brand_id: NonEmpty
     weight: Annotated[str, Field(pattern=r"^\d{1,12}(\.\d{1,6})?$")]
@@ -546,13 +547,20 @@ class UsageMeteringParams(BrainModel):
     trace_execution_id: Annotated[str, Field(min_length=1, max_length=64)] | None = None
     trace_task_id: Annotated[str, Field(min_length=1, max_length=120)] | None = None
     trace_asset_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
-    allocation_basis: Annotated[tuple[UsageAllocationWeightIn, ...], Field(max_length=20)] = ()
+    allocation_basis: Annotated[tuple[UsageAllocationWeightIn, ...], Field(max_length=200)] = ()
+    # Mission 45: where the weights come from. "stored_size": the usage router measured the stored files of each brand
+    basis_from: Literal["supplied", "stored_size"] = "supplied"
+    basis_measured_at: Annotated[str, Field(pattern=UTC_MS)] | None = None
     tenant_wide: bool = False
 
     @model_validator(mode="after")
     def _window(self) -> "UsageMeteringParams":
         if self.period_end <= self.period_start:
             raise ValueError("period_end must be after period_start")
+        if self.basis_from == "supplied" and len(self.allocation_basis) > 20:
+            raise ValueError("at most 20 supplied weights")
+        if (self.basis_from == "stored_size") != (self.basis_measured_at is not None):
+            raise ValueError("a measured basis carries the moment it was measured, a supplied one does not")
         return self
 
 
@@ -630,6 +638,8 @@ class MetricObservationIn(BrainModel):
     denominator: Annotated[float, Field(gt=0, le=1e12)] | None = None
     confidence: Literal["low", "medium", "high"] | None = None
     confidence_reason: Annotated[str, Field(min_length=3, max_length=300)] | None = None
+    # Mission 45 (C103, G46-15): the figure is about one country or region only, as the platform shows it; none: the whole channel
+    region: Annotated[str, Field(pattern=r"^[A-Z]{2}(-[A-Z0-9]{1,3})?$")] | None = None
 
     @model_validator(mode="after")
     def _parts_and_confidence(self) -> "MetricObservationIn":
@@ -659,13 +669,14 @@ class MetricObservationIn(BrainModel):
 
 
 class FirstPartyEventIn(BrainModel):
-    """One first-party event for W17. The website scope is PENDING, so an event is only ever manually recorded
-    evidence or explicitly synthetic (never tracked, inferred or fetched). It carries no identity at all."""
+    """One first-party event for W17. The website scope is PENDING, so a typed event is only ever manually recorded
+    evidence or explicitly synthetic (never tracked, inferred or fetched). It carries no identity at all.
+    ``signed_report`` (Mission 45): a registered source reported it with its signature; only the server fills that in."""
 
     event_id: Annotated[str, Field(pattern=ANALYTICS_ID)]
     kind: Literal["click", "qualified_visit", "verified_outcome"]
     occurred_at: Annotated[str, Field(pattern=ANALYTICS_TS)]
-    source: Literal["manual_evidence", "synthetic"]
+    source: Literal["manual_evidence", "synthetic", "signed_report"]
     evidence_ref: Annotated[str, Field(min_length=3, max_length=200)]
     synthetic: bool = False
     consent: Literal["granted", "withdrawn", "not_recorded"]
@@ -699,7 +710,8 @@ class AnalyticsParams(BrainModel):
     comparison_window_start_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
     comparison_window_end_at: Annotated[str, Field(pattern=ANALYTICS_TS)] | None = None
     observations: Annotated[tuple[MetricObservationIn, ...], Field(max_length=200)] = ()
-    events: Annotated[tuple[FirstPartyEventIn, ...], Field(max_length=200)] = ()
+    events: Annotated[tuple[FirstPartyEventIn, ...], Field(max_length=1000)] = ()
+    from_records: bool = False  # Mission 45: every event below was read by the server from the stored visits and results
     source_execution_ids: Annotated[tuple[Annotated[str, Field(
         pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")], ...], Field(max_length=4)] = ()
     objective_metric: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{1,47}$")] | None = None
@@ -725,6 +737,10 @@ class AnalyticsParams(BrainModel):
             return self
         if self.source_execution_ids:
             raise ValueError("source_execution_ids are for W18 only")
+        if self.from_records and (self.workflow != "W17" or self.observations):
+            raise ValueError("from_records is for the events of W17 only")
+        if not self.from_records and (len(self.events) > 200 or any(e.source == "signed_report" for e in self.events)):
+            raise ValueError("a request carries at most 200 events, and none that says it is a signed report")
         if self.window_start_at is None or self.window_end_at is None or self.window_end_at <= self.window_start_at:
             raise ValueError("W16/W17 need a reporting window (window_end_at after window_start_at)")
         if (self.comparison_window_start_at is None) != (self.comparison_window_end_at is None):
@@ -749,6 +765,7 @@ class ResearchSourceIn(BrainModel):
     method: Literal["export", "manual_upload", "api", "webhook", "scrape", "rank_check"]
     authorization: Literal["owner_export", "synthetic_fixture", "platform_entitlement", "none"]
     authorization_ref: Annotated[str, Field(min_length=3, max_length=200)] | None = None
+    ai_use: Literal["unknown", "allowed", "refused"] = "unknown"  # may AI keep and learn from it; unknown never counts as allowed
     permission_revoked: bool = False
     paid: bool = False
     simulate: Literal["ok", "delayed", "unavailable", "failed", "rate_limited", "transient"] = "ok"

@@ -34,7 +34,7 @@ export const given = (over: Record<string, unknown> = {}) => ({
   accepted_at: null, assigned_at: WT, assigned_by: "fx-admin", assignee: "fx-approver", assignee_name: "Fixture Approver", assignment_id: "00000000-0000-4000-8000-000000000601", brand_id: B, due_at: null, end_reason: null, ended_at: null, ended_by: null,
   kind: "approval", note: null, outcome: null, ref: "fx-approval-c1", tenant_id: A, ...over,
 });
-export const who = (kind: string, ref: string, current: unknown = null, people = [person("fx-approver", "Fixture Approver"), person("fx-second", "Fixture Second")]) => ({ current, history: [], kind, people, ref });
+export const who = (kind: string, ref: string, current: unknown = null, people = [person("fx-approver", "Fixture Approver"), person("fx-second", "Fixture Second")], same_subject: unknown[] = []) => ({ current, history: [], kind, people, ref, same_subject });
 
 const option = (key: string, label: string, allowed = true, reason: string | null = null) => ({ allowed, effect: `Effect of: ${label}`, key, label, reason, undo: `Undo of: ${label}` });
 export const decision = (over: Record<string, unknown> = {}) => ({

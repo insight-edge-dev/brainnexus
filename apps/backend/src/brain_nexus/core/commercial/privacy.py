@@ -60,12 +60,12 @@ EXPORTS: dict[str, tuple[str, str]] = {
     "pronunciations": ("voice_pronunciations", "brand_id, language, written, spoken, created_at, retired_at"),
     "memory": ("memory_items", "item_id, brand_id, kind, title, content, tags, status, created_at"),
     "memory_texts": ("memory_chunks", "chunk_id, brand_id, content, source_kind, source_ref, approval_state, tags, created_at"),
-    "knowledge": ("client_intelligence_items", "item_id, title, content, source_label, permission_basis, published_at, collected_at, review_state,"
+    "knowledge": ("client_intelligence_items", "item_id, title, content, source_label, permission_basis, ai_use, ai_use_at, published_at, collected_at, review_state,"
                                                " status, created_at"),
-    "knowledge_sources": ("knowledge_sources", "source_id, name, source_type, url, permission_basis, status, created_at"),
+    "knowledge_sources": ("knowledge_sources", "source_id, name, source_type, url, permission_basis, ai_use, ai_use_at, status, created_at"),
     "knowledge_documents": ("knowledge_documents", "document_id, filename, media_type, byte_size, sha256, created_at"),
-    "research_sources": ("research_sources", "source_id, brand_id, source_type, name, url, status, created_at"),
-    "research": ("research_items", "item_id, brand_id, item_type, title, content, url, published_at, tags, created_at"),
+    "research_sources": ("research_sources", "source_id, brand_id, source_type, name, url, ai_use, ai_use_at, status, created_at"),
+    "research": ("research_items", "item_id, brand_id, item_type, title, content, url, ai_use, ai_use_at, published_at, tags, created_at"),
     "competitors": ("competitors", "competitor_id, brand_id, name, display_name, description, category, website_url, tags, created_at"),
     "briefs": ("intelligence_briefs", "brief_id, brand_id, title, summary, sections, status, created_at"),
     "trends": ("trend_signals", "signal_id, brand_id, title, description, status, created_at"),

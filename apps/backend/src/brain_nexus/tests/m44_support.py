@@ -22,7 +22,7 @@ CONTENT = ("content_passport_approvals", "content_passports", "content_relations
 
 GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "guardian_receivers",
             "guardian_incident_events", "guardian_incidents", "guardian_balances", "guardian_destination_checks", "guardian_asset_blocks", "guardian_asset_events", "guardian_assets", "guardian_measurements",
-            "guardian_alert_events", "guardian_alerts", "provider_plan_waits", "provider_plan_records")  # Mission 45
+            "guardian_alert_events", "guardian_alerts", "provider_plan_waits", "provider_plan_records", "connector_records")  # Mission 45
 PLANS = ("prompt_trial_pieces", "prompt_trial_events", "prompt_trials", "prompt_model_tests", "brand_planning_decisions", "brand_planning_entries")  # Mission 45, 0088
 RELEASES = ("release_events", "release_decisions", "release_records")
 
@@ -94,6 +94,44 @@ def forget_rules(engine, ids: list) -> None:
             c.execute(text(f"DELETE FROM {t} WHERE entry_id = ANY(:i)"), {"i": ids})
 
 
+def record_connector(engine, key: str, *, may=("read",), until=None, decision: str | None = "APPROVED"):
+    """What one administrator recorded about a connector and another one approved (Mission 46, T07). Made up."""
+    i = uuid.uuid4()
+    with engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("INSERT INTO tenants (tenant_id, name) VALUES ('platform-operator', 'platform-operator') ON CONFLICT DO NOTHING"))
+        c.execute(text("INSERT INTO connector_records (record_id, tenant_id, connector_id, kind, may, what, terms_url, terms_read_on, terms, until, person_name, recorded_by)"
+                       " VALUES (:i, 'platform-operator', :k, 'record', :m, 'made up, only for tests', 'https://terms.example/', :d, 'made up, only for tests', :u, 'Test Person', 'record-writer')"),
+                  {"i": i, "k": key, "m": list(may), "d": date.today() - timedelta(days=9), "u": until or date.today() + timedelta(days=60)})
+        if decision:
+            c.execute(text("INSERT INTO connector_records (tenant_id, connector_id, kind, of_record, outcome, reason, person_name, recorded_by) VALUES"
+                           " ('platform-operator', :k, 'review', :i, :o, 'only for tests', 'Second Person', 'record-checker')"), {"k": key, "i": i, "o": decision})
+    return i
+
+
+def forget_connectors(engine) -> None:
+    with engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        c.execute(text("DELETE FROM connector_records"))
+
+
+def record_look(engine, tenant: str, brand: str, url: str, *, decision: str | None = "APPROVED", **kw):
+    """What a person saw on a phone at the page as it was read last, approved by another one (Mission 46, CA44-C121). Made up."""
+    e = uuid.uuid4()
+    with engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        digest = c.execute(text("SELECT detail->>'look' FROM guardian_measurements WHERE tenant_id=:t AND measure='page_content' AND detail->>'brand_id'=:b AND"
+                                " detail->>'url'=:u ORDER BY measured_at DESC, seq DESC LIMIT 1"), {"t": tenant, "b": brand, "u": url}).scalar_one()
+        v = {"looked_on": date.today().isoformat(), "page_sha256": digest, "device": "A made up phone", "notice": "seen", "touch": "easy", "form": "no_form", "thanks": "no_form", **kw}
+        c.execute(text("INSERT INTO registry_entries (entry_id, tenant_id, brand_id, registry, subject_key, action, value, author_id, author_role, author_human,"
+                       " synthetic, entry_sha256) VALUES (:e, :t, :b, 'page_look', :k, 'RECORD', CAST(:v AS jsonb), 'page-looker', 'publisher', true, false, :h)"),
+                  {"e": e, "t": tenant, "b": brand, "k": url, "v": json.dumps(v), "h": "0" * 64})
+        if decision:
+            c.execute(text("INSERT INTO registry_reviews (review_id, tenant_id, brand_id, entry_id, decision, reviewer_id, reviewer_role, reviewer_human, synthetic)"
+                           " VALUES (:r, :t, :b, :e, :d, 'look-checker', 'sandbox_approver', true, false)"), {"r": uuid.uuid4(), "t": tenant, "b": brand, "e": e, "d": decision})
+    return e
+
+
 COMMERCIAL = ("billing_case_decisions", "billing_cases", "shared_cost_shares", "shared_costs", "plan_terms", "credit_price_versions",
               "usage_price_locks", "payment_events", "payment_intents", "client_invoice_events", "client_invoices",
               "client_subscription_events", "client_subscriptions", "privacy_requests", "legal_holds", "signup_requests")
@@ -152,8 +190,8 @@ def drop_publishing_facts(c) -> None:
     if c.execute(text("SELECT to_regclass('visit_opt_outs')")).scalar():  # 0098
         c.execute(text("DELETE FROM visit_opt_outs"))
     c.execute(text(f"DELETE FROM {_visit_events(c)} WHERE kind = 'qualified'"))
-    c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'platform_rules', 'playlist'))"))
-    c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'platform_rules', 'playlist')"))
+    c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'platform_rules', 'playlist', 'page_look'))"))
+    c.execute(text("DELETE FROM registry_entries WHERE registry IN ('visit_rule', 'made_public', 'next_step', 'discovery', 'audience', 'origin', 'platform_rules', 'playlist', 'page_look')"))
     c.execute(text("UPDATE channel_schedule_config SET quiet_from = NULL, quiet_to = NULL WHERE quiet_from IS NOT NULL"))
     if c.execute(text("SELECT to_regclass('youtube_video_viewing')")).scalar():
         c.execute(text("DELETE FROM youtube_video_viewing"))
@@ -170,6 +208,14 @@ def drop_m45_conversions(engine) -> None:
             c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry IN ('callback_source', 'journey'))"))
         c.execute(text("DELETE FROM registry_entries WHERE registry IN ('callback_source', 'journey')"))
+
+
+def forget_ai_use(c) -> None:
+    """The 0116 downgrade refuses while a person's answer about AI use is recorded; tests of older migrations go below it (``conftest``)."""
+    if c.execute(text("SELECT 1 FROM information_schema.columns WHERE table_name = 'knowledge_sources' AND column_name = 'ai_use'")).scalar():
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in ("research_sources", "research_items", "knowledge_sources", "knowledge_entries", "client_intelligence_items", "shared_knowledge_items"):
+            c.execute(text(f"UPDATE {t} SET ai_use = 'unknown', ai_use_by = NULL, ai_use_at = NULL, ai_use_note = NULL WHERE ai_use <> 'unknown'"))
 
 
 def drop_m44_rows(engine) -> None:

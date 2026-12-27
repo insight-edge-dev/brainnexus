@@ -208,10 +208,10 @@ def test_cost_dna_reconciles_to_unique_lines_with_failed_visible():
 
 
 # ---- step 4 ---------------------------------------------------------------------------------------------------
-def _alloc(cap, pr, d, basis, tenant_wide=True, brands=(B, B2)):
+def _alloc(cap, pr, d, basis, tenant_wide=True, brands=(B, B2), **over):
     return _run("A38", "V4C13", {"scope": SCOPE, "tenant_wide": tenant_wide, "tenant_brands": list(brands),
                                  "basis": basis, "capture": cap.model_dump(mode="json"),
-                                 "pricing": pr.model_dump(mode="json"), "dna": d.model_dump(mode="json")})
+                                 "pricing": pr.model_dump(mode="json"), "dna": d.model_dump(mode="json"), **over})
 
 
 def _shared_chain(n="10"):
@@ -233,6 +233,8 @@ def test_allocation_sums_to_source_and_never_double_charges():
     assert dup.decision == "HOLD" and any("double charge" in p for p in dup.problems)
     none = _alloc(cap, pr, d, []).output
     assert none.decision == "HOLD" and any("never guessed" in p for p in none.problems)
+    empty = _alloc(cap, pr, d, [], basis_from="stored_size", basis_measured_at=AS_OF).output
+    assert empty.decision == "HOLD" and any("nothing is stored" in p for p in empty.problems)
     for total, ws in (("1", {"x": "1", "y": "1", "z": "1"}), ("0.000001", {"a": "1", "b": "1"}),
                       ("123.456789", {"a": "0.3", "b": "0.3", "c": "0.4"})):
         r = um.allocate(total, ws)

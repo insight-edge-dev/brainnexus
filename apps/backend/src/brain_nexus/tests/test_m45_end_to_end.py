@@ -260,6 +260,12 @@ def released(x, job: str, prop: str, settings, db, admin_engine) -> dict:
         assert checked["result"] == "healthy", checked  # the post carries the page with its tags; the check is about the page
         x.told("LINK: the release was refused until the page behind the link was checked; a stand-in for the network answered",
                page=PAGE, result=checked["result"])
+        no = call("poster", "POST", f"/whatsapp/jobs/{job}/release", {"channel_url": CHANNEL, "reason": "the first post"}, 409)
+        assert no["error_code"] == "PAGE_NOT_LOOKED_AT", no
+        read = next(l for l in call(f"{b}:editor", "GET", "/guardian/links")["items"] if l["url"] == PAGE)["content"]
+        registered(x, "page_look", PAGE, {"looked_on": datetime.now(timezone.utc).date().isoformat(), "page_sha256": read["look_sha256"], "device": "A made up phone",
+                                          "notice": "seen", "touch": "easy", "form": "no_form", "thanks": "no_form"})
+        x.told("PAGE: refused until a person looked at the page on a phone and another one approved that; the look is made up", refused_with=no["error_code"])
         rid = call("poster", "POST", f"/whatsapp/jobs/{job}/release", {"channel_url": CHANNEL, "reason": "the first post"}, 201)["release_id"]
         call("checker", "POST", f"/whatsapp/releases/{rid}/review", {**seen, **MR.EV, "reason": "reviewed"})
         call("go", "POST", f"/whatsapp/releases/{rid}/go", {**seen, **MR.EV, "reason": "GO for one post"})
@@ -369,7 +375,9 @@ def test_one_client_from_its_first_record_to_what_it_learned(x, told, settings, 
     last = x.sql("SELECT execution_id::text FROM brain_executions WHERE tenant_id=:t AND result->'state'->>'approval_id'=:a", a=aid)[0][0]
     said = call(ed, "GET", "/conversions/learning")["groups"]
     assert [g["state"] for g in said] == ["too_few"]  # one piece proves nothing, and the rule says so
-    before = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, THEME, "whatsapp")["selected"]["topic"]
+    now = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, THEME, "whatsapp")
+    assert now["selected"], (now["reason"], [(c["topic"], c["excluded"]) for c in now["candidates"]])
+    before = now["selected"]["topic"]
     scope_ = {"scope_level": "brand", "tenant_id": x.tn, "brand_id": b}
     pid = call(f"{x.tn}:admin1", "POST", "/learning/proposals", {**scope_, "kind": "strategy", "target_key": "strategy:next-pieces", "payload": {
         "topic_mix": {"risk": 1.0}, "topic_preferences": {"avoid": [before]}, "hook_style": "key_fact"},

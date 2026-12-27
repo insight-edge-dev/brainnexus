@@ -104,6 +104,7 @@ def w02_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
                "content_end_at": req.get("content_window_end_at")}
     by = {s.workflow_step_index: prior.get(s.step_id) or {} for s in plan.steps}
     idx = step.workflow_step_index
+    known = [{k: v for k, v in x.items() if k != "run_id"} for x in _val(ctx, "research_history", [])]
     if idx == 1:
         return {"scope": scope, "as_of": as_of, "sources": list(req.get("sources") or [])}
     if idx == 2:
@@ -112,13 +113,13 @@ def w02_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
         return {"scope": scope, "as_of": as_of, "sources": list(req.get("sources") or []),
                 "records": list(req.get("records") or []), "queue": by[2]}
     if idx == 4:
-        return {"scope": scope, "as_of": as_of, "seen_record_ids": _seen(ctx, execution_id), "manifests": by[3]}
+        return {"scope": scope, "as_of": as_of, "seen_record_ids": _seen(ctx, execution_id), "manifests": by[3], "history": known}
     if idx == 5:
         return {"scope": scope, "as_of": as_of, "authorization": by[1], "validated": by[4]}
     if idx == 6:
         return {"scope": scope, "as_of": as_of, "windows": windows, "validated": by[4], "registry": by[5],
                 "route_to_w04": list(by[1].get("route_to_w04") or []),
-                "history": [{k: v for k, v in x.items() if k != "run_id"} for x in _val(ctx, "research_history", [])]}
+                "history": known}
     raise KeyError((step.role_id, step.capability_id))
 
 

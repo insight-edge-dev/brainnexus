@@ -92,7 +92,7 @@ const line = (over: Partial<EngineLine>): EngineLine => ({
   pieces: 11, reviewed: 3, approved: 2, sent_back: 1, rejected: 0, comparable: false, note: "Too few reviewed pieces to compare: 10 per engine are needed, this one has 3.", first_at: T, last_at: T, ...over,
 });
 const CHEAPER = { id: "engine:narration:elevenlabs>openai", setting: "narration" as const, from_value: "elevenlabs", to_value: "openai", saving_pct: 60 };
-const OPTION: EngineOption = { ...CHEAPER, state: "ready", charged_before_microcredits: 1_000_000, charged_after_microcredits: 400_000, approved_before_pct: 80, approved_after_pct: 90, reviewed_before: 12, reviewed_after: 11 };
+const OPTION: EngineOption = { ...CHEAPER, state: "ready", per: "order", charged_before_microcredits: 1_000_000, charged_after_microcredits: 400_000, approved_before_pct: 80, approved_after_pct: 90, reviewed_before: 12, reviewed_after: 11 };
 const CHANGE: EngineChange = { ...CHEAPER, execution_id: EXEC, applied: true, why: "Changed from elevenlabs to openai for this brand.", own_before: null, at: T, taken_back: null, can_go_back: true };
 const ENGINES: EngineResults = { brand_id: BR, enough: 10, options: [], changes: [], lines: [line({}), line({ provider_id: "mock", model_id: null, operation: "text", practice: true, charged_microcredits: null, charged_per_order_microcredits: null, pieces: 0, reviewed: 0, approved: 0, sent_back: 0, note: "Practice orders say nothing about the quality or the price of an engine." })] };
 
@@ -333,6 +333,18 @@ test.describe("How the work runs", () => {
     await usable(page, "/intelligence/work");
   });
 
+  test("pictures and moving scenes can be changed as the voice can, scenes by the second", async ({ page }) => {
+    const pictures: EngineOption = { ...OPTION, id: "engine:pictures:openai_image>elevenlabs_image", setting: "pictures", from_value: "openai_image", to_value: "elevenlabs_image" };
+    const scenes: EngineOption = { ...OPTION, id: "engine:broll:video_1>elevenlabs_clip", setting: "broll", from_value: "video_1", to_value: "elevenlabs_clip", per: "second" };
+    await open(page, "/intelligence/work", CTX_APPROVER, { "work-registry/engines": { ...ENGINES, options: [pictures, scenes], changes: [{ ...CHANGE, setting: "pictures", from_value: "openai_image", to_value: "elevenlabs_image" }] } });
+    const card = page.getByTestId("engine-changes");
+    await expect(card.getByTestId("engine-option").first()).toContainText("OpenAI picture to ElevenLabs pictures (second engine)");
+    await expect(card.getByTestId("engine-option").first()).toContainText("Charged per order");
+    await expect(card.getByTestId("engine-option").last()).toContainText("Charged per second");
+    await expect(card.getByTestId("engine-back")).toHaveText("Go back to OpenAI picture");
+    await usable(page, "/intelligence/work with pictures and scenes");
+  });
+
   test("an administrator of the client takes the change back with a reason", async ({ page }) => {
     const log = await open(page, "/intelligence/work", { ...CTX_EDITOR, roles: ["tenant_admin"] }, { "work-registry/engines": { ...ENGINES, changes: [CHANGE] } },
       (c) => (c.method === "POST" && c.path === "work-registry/engines/back" ? { body: { ...ENGINES, changes: [] } } : undefined));
@@ -461,6 +473,7 @@ test.describe("Entering what a client knows", () => {
     await card.getByTestId("figures-measure").fill("Bookings");
     await card.getByTestId("figures-source").fill("Shop till");
     await card.getByTestId("figures-proof").fill("bookings.csv");
+    await card.getByTestId("figures-ai").selectOption("allowed");
     await card.getByTestId("figures-lines").fill("2026-11-02, 12,5");
     await expect(card.getByTestId("figures-errors")).toContainText("Line 1");
     await card.getByTestId("figures-lines").fill("Week, Bookings\n2026-11-02, 118\n2026-11-09, 131\n2026-11-16,");
@@ -484,6 +497,7 @@ test.describe("Entering what a client knows", () => {
     await card.getByTestId("demand-on").fill(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
     await card.getByTestId("demand-first").fill("Class bookings");
     await card.getByTestId("demand-first-proof").fill("class-list.pdf");
+    await card.getByTestId("demand-ai").selectOption("allowed");
     await expect(card.getByTestId("demand-alone")).toBeVisible();
     await card.getByTestId("demand-send").click();
     await expect(card.getByTestId("demand-stored")).toContainText("does not count");
@@ -500,6 +514,7 @@ test.describe("Entering what a client knows", () => {
     await card.getByTestId("demand-on").fill(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
     await card.getByTestId("demand-first").fill("A chat");
     await card.getByTestId("demand-first-proof").fill("chat.pdf");
+    await card.getByTestId("demand-ai").selectOption("allowed");
     await card.getByTestId("demand-send").click();
     await expect(card.getByTestId("demand-stored")).toContainText("call to buy or sell");
     await expect(card).not.toContainText("TRADE_CALL");
@@ -510,6 +525,7 @@ test.describe("Entering what a client knows", () => {
     const { calls } = await open(page, "/research", CTX_EDITOR, base, (c) => (c.method !== "POST" ? undefined : n++ ? { body: run({}) } : err(503, "UNAVAILABLE", "The answer was lost")));
     const card = page.getByTestId("enter-figures");
     for (const [id, v] of [["measure", "Bookings"], ["source", "Till"], ["proof", "till.csv"], ["lines", "2026-11, 40"]]) await card.getByTestId(`figures-${id}`).fill(v);
+    await card.getByTestId("figures-ai").selectOption("allowed");
     await card.getByTestId("figures-send").click();
     await expect(card).toContainText("The answer was lost");
     await card.getByTestId("figures-send").click();

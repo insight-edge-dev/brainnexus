@@ -11,6 +11,7 @@ import { studioApi } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
+import { ConnectorRecordsCard } from "../m46/ConnectorRecords";
 import { EmptyState, Notice } from "../ui/primitives";
 import { Card, GuardianFrame, StateBadge } from "./GuardianFrame";
 
@@ -59,6 +60,7 @@ export function ProviderHealthView({ mode }: { mode: ApiMode }) {
       <ReadBalance mode={mode} onRead={r.retry} />
       {r.state.data ? <Plans rows={r.state.data.plans} onChange={r.refresh} /> : null}
       {r.state.data ? <Models rows={r.state.data.models} /> : null}
+      <ConnectorRecordsCard mode={mode} />
       <OpenOrders mode={mode} />
       <Errors mode={mode} />
       {stating ? <BalanceForm key={stating.provider_id} x={stating} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setStating(null))} onSend={(amount, name, at, proof) => void act.run(async () => { await guardianApi.balance({ provider_id: stating.provider_id, unit: stating.unit, amount, as_of: at, person_name: name, proof }); setStating(null); r.refresh(); return `Recorded for ${pname(stating.provider_id)}.`; })} /> : null}

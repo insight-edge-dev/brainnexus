@@ -81,7 +81,7 @@ def _file(name, data, **kw):
 
 
 def _feed(c, url, who, body, code=202):
-    return _ok(c.post(url, headers=W.h(who), json=body), code)
+    return _ok(c.post(url, headers=W.h(who), json={"ai_use": "allowed", **body}), code)
 
 
 def _find(db, settings, question, brand=ONE, tenant=A, **kw):
@@ -364,7 +364,9 @@ def test_new_version_approval_and_back(c, db, settings, work):
     e = _ok(c.post(f"{LA}/{eid}/versions/1/review", headers=W.h(f"{A}:admin2"), json={"decision": "approve", "note": "checked at the till"}))
     assert e["current"]["reviewed_by"] and next(i for i in _find(db, settings, "ROGGENSTERN")["items"] if "ROGGENSTERN" in i["content"])["usage"] == "claim_support"
     _err(c.post(f"{LA}/{eid}/versions", headers=W.h(f"{A}:admin1"), json={"text": "ROGGENSTERN costs 4 euro."}), 409, "SAME_AS_BEFORE")
-    _ok(c.post(f"{LA}/{eid}/versions", headers=W.h(f"{A}:admin1"), json={"text": "ROGGENSTERN costs 5 euro.", "note": "new list"}), 202)
+    newer = {"text": "ROGGENSTERN costs 5 euro.", "note": "new list"}
+    _err(c.post(f"{LA}/{eid}/versions", headers=W.h(f"{A}:admin1"), json={**newer, "after_version": 7}), 409, "VERSION_CONFLICT")
+    _ok(c.post(f"{LA}/{eid}/versions", headers=W.h(f"{A}:admin1"), json={**newer, "after_version": 1}), 202)
     assert "4 euro" in now()  # until the new one is ready the old one answers
     work()
     assert "5 euro" in now() and "4 euro" not in now()

@@ -8,11 +8,12 @@ import { writeFile } from "node:fs/promises";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 const J = JSON.parse(process.env.BN_JOURNEY_FILM ?? "null") as { topic: string; pictures: string | null; out: string } | null;
-const LONG = { timeout: 420_000 };
+// pictures are taken on a computer that does other work too: there the film may take longer to draw
+const LONG = { timeout: J?.pictures ? 1_200_000 : 420_000 };
 const PHASES = ["researching", "planning", "generating", "rendering", "quality_review", "awaiting_approval", "approved", "scheduled", "publishing", "published", "performance", "learning"];
 
 test.skip(!J, "started by test_m45_content_journey.py only: it needs a throwaway API with stand-in providers");
-test.setTimeout(900_000);
+test.setTimeout(J?.pictures ? 1_700_000 : 900_000);
 
 async function as(browser: Browser, who: string): Promise<Page> {
   const url = process.env.BN_E2E_BASE_URL as string;
@@ -21,11 +22,12 @@ async function as(browser: Browser, who: string): Promise<Page> {
   return context.newPage();
 }
 
-/** The page as it is, on a desk and on a phone. On neither may it be wider than the screen. */
+/** The page as it is once every part has loaded, on a desk and on a phone. On neither may it be wider than the screen. */
 async function shot(page: Page, name: string) {
   for (const [width, height] of [[390, 844], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(250);
+    await expect(page.getByTestId("loading-state"), `${name} at ${width}: still loading`).toHaveCount(0, { timeout: 60_000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${name} at ${width}`).toBeLessThanOrEqual(0);
     if (J?.pictures) await page.screenshot({ path: `${J.pictures}/${name}-${width}.png`, fullPage: true });
   }
@@ -129,7 +131,7 @@ test("a film from the idea to the approval", async ({ browser }) => {
   await expect(approver.getByTestId("content-approve-publication-why")).toContainText("Not possible");
   await shot(approver, "11-approve");
   await approver.getByTestId("confirm-submit").click();
-  await expect(approver.getByTestId("content-action-done")).toContainText("Approved in the rehearsal");
+  await expect(approver.getByTestId("content-action-done")).toContainText("Approved in the rehearsal", { timeout: 60_000 });
   await approver.reload();
   await expect(approver.getByTestId("content-status-badge")).toHaveAttribute("data-status", /^(approved|scheduled)$/);
   expect((await says(approver, "publishing")).note).not.toBe("");

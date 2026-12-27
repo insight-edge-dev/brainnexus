@@ -55,6 +55,20 @@ def test_the_planned_loss_carries_the_amount_of_the_example_only_when_it_is_give
     assert "Planned loss: 20" not in _words(_svg("candles_stop"))
 
 
+@pytest.mark.parametrize("dark", [True, False])
+def test_a_second_picture_of_a_stop_shows_what_the_order_does_not_the_same_again(dark):
+    first, second = _svg("candles_stop", dark), _svg("candles_stop", dark, side="order")
+    assert "Last low" in _words(first) and "Trade closed" not in _words(first)
+    assert all(w in _words(second) for w in ("Entry", "Stop-loss", "Trade closed", "Without a")) and "Last low" not in _words(second)
+    assert "Illustrative" in _words(second)
+
+
+def test_only_the_second_stop_of_a_piece_turns_to_the_other_side():
+    b = directed(brief(units=5), ("presenter", "candles_stop"), ("presenter", "candles_stop"), ("diagram", "position_size"), ("diagram", "position_size"), ("text", ""))
+    got = [DR.direction_for(b).of(u.unit_id).params.get("side") for u in b.units]
+    assert got == [None, "order", None, None, None]
+
+
 # ---- one light, one line, one last page ---------------------------------------------------------------------------
 def test_both_fields_of_a_piece_lie_on_the_same_side_of_the_light_but_are_not_the_same():
     s = H.PageSpec(unit_id="u", width=1080, height=1920, safe={}, palette=LIGHT, scale=P.TYPE_SCALES["standard"] if "standard" in P.TYPE_SCALES else next(iter(P.TYPE_SCALES.values())),
@@ -494,7 +508,7 @@ def test_a_presenter_is_seen_for_every_word_of_the_ending_and_the_card_comes_aft
                             D.Say("for", ask + 0.4, ask + 0.6), D.Say("later.", ask + 0.6, end))
     face, card = ED.with_card(got, u, 6.5, "Save this for later.", face=say(2.9, 3.9))  # too short for a cut: one framing
     assert (face.kind, face.end_s, card.kind, card.start_s, card.end_s) == ("wide", 3.94, "type", 3.94, 6.5) and card.head == "Save this for later."
-    assert not face.head  # a large line under the face would lie where the captions of the request stand
+    assert not face.spoken_head  # the request is said over it in captions: the line keeps to the room above them
     long = (got[0], replace(got[1], end_s=4.6))
     face, words, card = ED.with_card(long, u, 6.5, "Save this for later.", face=say(2.9, 4.5))
     assert (face.kind, words.kind, card.kind) == ("wide", "close", "type") and not words.head and len({face.key, words.key, card.key}) == 3
@@ -637,3 +651,38 @@ def test_the_larger_move_comes_late_enough_to_fill_a_second_shot_and_its_reach_i
     assert svg.count('data-anim="slide"') == 2 and 'data-anim="slide"' not in upright  # one light edge to each side
     late = [a for a, _b in DIA.moves(svg)]
     assert sum(0.7 < a < 0.95 for a in late) >= 4 > sum(0.7 < a < 0.95 for a in [m[0] for m in DIA.moves(upright)])
+
+
+def _upright_spec(monkeypatch, shot, *, body="The level is set before the trade.", kind="candles_stop", wide=False):
+    b = brief()
+    monkeypatch.setattr(ED, "has_picture", lambda *_a: False)
+    units = [u.model_copy(update={"headline": "Keep the plan", "body": body}) if i == 1 else u for i, u in enumerate(b.units)]
+    b = b.model_copy(update={"units": units})
+    how = SimpleNamespace(category_key="finance.forex", of=lambda _u: SimpleNamespace(diagram=kind, params={}))
+    return ED.spec_of(b, ED.Take(units[1], shot, 0, 100, 0.0, ()), "9:16", (1080, 1920), media=PM.ProviderMedia(), overrides={}, counter="",
+                      wide_clip=wide, last=False, direction=how)[0]
+
+
+def test_an_upright_diagram_stands_alone_and_only_a_warning_keeps_its_sign(monkeypatch):
+    shot = D.Shot("a", "diagram", 0.0, 4.0, head="Keep the plan", graphic=True)
+    wrong = "Moving the stop farther away raises the risk beyond the plan."
+    assert _upright_spec(monkeypatch, shot).thing == "" and _upright_spec(monkeypatch, shot, body=wrong).thing == "warning"
+    assert _upright_spec(monkeypatch, replace(shot, kind="type", graphic=False)).thing  # a page of type keeps its object
+
+
+def test_a_line_under_a_presenter_is_as_large_as_other_titles(monkeypatch):
+    spec = _upright_spec(monkeypatch, D.Shot("a", "wide", 0.0, 3.0, head="What makes a stop-loss level more than a comfortable guess?"), wide=True)
+    assert spec.presenter_framed and spec.share == ED.TITLED < ED.ALONE
+    spec.area = SH.Area(60, 220, 880, 1335, 1361, 140)
+    big = max(float(x) for x in re.findall(r"font-size:([\d.]+)px", SH.presenter(spec, spec.area, spec.shot)))
+    assert big >= 80
+
+
+def test_a_title_never_stands_twice_in_one_picture():
+    """The title card over a presenter whose eyes are still shut says the scene's title; the same title below waits for it."""
+    u = brief().units[1]
+    t = ED.Take(u, D.Shot("a", "wide", 0.0, 2.2, head=u.headline), 0, 55, 0.0, ())
+    card = ED._card_line(brief(), u)
+    assert ED._head_at(t, None, card) == 0.03  # no card: at once
+    assert card == u.headline and 0.5 < ED._head_at(t, 0.5, card) < 0.5 + ED.CURTAIN_S
+    assert ED._head_at(t, 0.5, "Another line") == 0.03  # two different lines may stand together

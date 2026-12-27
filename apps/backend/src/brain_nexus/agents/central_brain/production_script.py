@@ -4,6 +4,9 @@ A run in ``real`` mode asks once for the script of its piece (``intelligence.scr
 finished words and one picture idea per scene out. When it cannot be written (a closed gate, no verified price, an answer
 that is still wrong after one repair, a claim without a source) the run ends BLOCKED; the sample words of the simulated run
 are never used instead. The claim ledger, the claim check, the content policy and the language check then read these words.
+
+Mission 45 (V4C04, PROPOSED): where a person chose the second writer for this piece (setting ``script``), our own rules put it
+together from whole approved sentences (``intelligence.own_script``). It is never taken by itself when the model is away.
 """
 
 from __future__ import annotations
@@ -97,10 +100,12 @@ def _linked(ctx: Any, s: dict[str, Any], platform: str) -> dict[str, Any]:
 
 
 def unused(ctx: Any, facts: list[dict[str, str]], *, format_key: str, language: str,
-           said: list[str] | None = None) -> tuple[dict[str, Any], str] | None:
+           said: list[str] | None = None, engine: str = "openai_text") -> tuple[dict[str, Any], str] | None:
     """The newest script that was paid for the same piece and never became one, because a picture, voice or clip was missing
     (Mission 44, D-56). Only for the same topic, format, language, the same words of the client about its content and exactly
-    the facts as they are approved now."""
+    the facts as they are approved now. A script of our own rules is used again only where they are chosen again."""
+    from brain_nexus.agents.central_brain.intelligence import own_script
+
     store = getattr(getattr(ctx, "co", None), "store", None)
     if store is None:
         return None
@@ -111,21 +116,47 @@ def unused(ctx: Any, facts: list[dict[str, str]], *, format_key: str, language: 
         if not isinstance(s, dict) or not str(st.get(HOLD) or "").startswith(ASSET_GONE) or o.get("ai_mode") != "real" \
                 or str(row["execution_id"]) == ctx.runner.out_dir.name:
             continue
+        if s.get("model_id") == own_script.MODEL_ID and engine != own_script.ENGINE:
+            continue
         if o.get("topic") == ctx.req["topic"] and (s.get("format"), s.get("language")) == (format_key, language) \
                 and s.get("facts_sha256") == now and (s.get("client_said") or []) == (said or []) and s.get("sha256") == hashlib.sha256(text_of(s).encode()).hexdigest():
             return s, str(row["execution_id"])
     return None
 
 
+def written_by(s: dict[str, Any]) -> dict[str, Any]:
+    """Who wrote these words, as the stage records it."""
+    from brain_nexus.agents.central_brain.intelligence import own_script
+
+    if s.get("model_id") == own_script.MODEL_ID:
+        return {"kind": "local", "provider_id": "local", "model_id": own_script.MODEL_ID, "synthetic": False, "ai_generated": False,
+                "origin": "own_rules"}
+    return {"kind": "real", "provider_id": "openai", "model_id": s.get("model_id"), "synthetic": False, "ai_generated": True}
+
+
+def _writer(ctx: Any) -> str:
+    """The writer in force for this piece. A selection that cannot be read is a hold: no other writer is taken instead."""
+    from brain_nexus.agents.central_brain.production_b9c import _studio_layers
+    from brain_nexus.media import provider_pipeline as pp
+    from brain_nexus.scenarios.runner import _Held
+
+    sel, why = pp.resolve_safe(ctx.runner.brand_id, ctx.req.get("automation_id"), tenant_id=ctx.p.scope.tenant_id, db=ctx.co.svc.db,
+                               language=ctx.req.get("language") or "en", content_type=ctx.spec.key, **_studio_layers(ctx.req))
+    if why:
+        raise _Held(f"PROVIDER_SELECTION_UNREADABLE: {why[:120]}", {"asset": "script"})
+    return sel.script
+
+
 def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) -> dict[str, Any]:
     """Ask for the script; ``rec`` is filled. Raises ``_Held``; the caller remembers why for the later stages."""
     from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
+    from brain_nexus.agents.central_brain.intelligence import own_script
     from brain_nexus.agents.central_brain.intelligence.script_task import SHAPES
     from brain_nexus.agents.central_brain.model_tasks import ModelTaskHeld
     from brain_nexus.scenarios.runner import _Held, is_financial
 
-    facts = ctx._facts()
-    if ctx.ai.effective_mode != "real":
+    facts, own = ctx._facts(), _writer(ctx) == own_script.ENGINE
+    if ctx.ai.effective_mode != "real" and not own:
         why = ", ".join(sorted({r["code"] for r in ctx.ai.refusals})) or "the model is not available"
         raise _Held(f"REAL_SCRIPT_MISSING: the script cannot be ordered now ({why})",
                     {"provider_id": "openai", "asset": "script", "refusals": ctx.ai.refusals[:20]})
@@ -135,19 +166,21 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
         raise _Held(f"NO_APPROVED_FACTS: nothing approved is known about '{str(ctx.req['topic'])[:80]}'; add and approve "
                     "knowledge on it", {"asset": "script"})
     said = brand_voice.lines_for_model(brand_voice.of_execution(ctx.st["full"]))  # Mission 45: tone, audience, wishes
-    if (old := unused(ctx, facts, format_key=format_key, language=language, said=said)) is not None:
+    if (old := unused(ctx, facts, format_key=format_key, language=language, said=said,
+                      engine=own_script.ENGINE if own else "openai_text")) is not None:
         s, run = _linked(ctx, {**old[0], "first_run": old[0].get("first_run") or old[1]}, platform), old[1]  # its design follows from the first try
-        prov = {"kind": "real", "provider_id": "openai", "model_id": s.get("model_id"), "synthetic": False, "ai_generated": True,
-                "written_for_run": run, "note": "written and paid for in an earlier try of this piece; not ordered again"}
+        prov = {**written_by(s), "written_for_run": run, "note": "written in an earlier try of this piece; not ordered again"}
         return _take(ctx, rec, s, prov, f"script of the earlier try {run[:8]}, not ordered again: ")
+    ask = {"topic": str(ctx.req["topic"])[:200], "format": format_key, "platform": platform, "language": language, "knowledge": facts,
+           **({"client_said": said} if said else {}), "category": str((ctx.st["full"].get("intent") or {}).get("domain") or "")}
     try:
-        out, prov = ctx.ai.run("script", {"topic": str(ctx.req["topic"])[:200], "format": format_key, "platform": platform,
-                                          "language": language, "knowledge": facts, **({"client_said": said} if said else {}),
-                                          "category": str((ctx.st["full"].get("intent") or {}).get("domain") or "")})
+        out, prov = own_script.write(ask, {k["item_id"]: k.get("title") or "" for k in ctx._kn_full()}) if own else ctx.ai.run("script", ask)
+    except own_script.NotEnough as e:
+        raise _Held(f"REAL_SCRIPT_MISSING: {e}"[:400], {"asset": "script"}) from e
     except ModelTaskHeld as e:
         raise _Held(f"REAL_SCRIPT_MISSING: {str(e.reason)[:300]}", {"provider_id": "openai", "asset": "script",
                                                                     "model_task": e.record()}) from e
-    if prov["kind"] != "real":
+    if prov["kind"] not in ("real", "local"):
         raise _Held(f"REAL_SCRIPT_MISSING: {prov.get('fallback_reason') or 'no answer of the provider'}",
                     {"provider_id": "openai", "asset": "script"})
     pics = out["pictures"]
@@ -176,7 +209,7 @@ def _take(ctx: Any, rec: Any, s: dict[str, Any], prov: dict[str, Any], head: str
     if bad or (hi := prohibited(text_of(s))):
         raise _Held("REAL_SCRIPT_REFUSED: the content policy refuses these words: " + ", ".join(
             [f["rule_id"] if "rule_id" in f else json.dumps(f)[:80] for f in bad] or hi)[:300],
-            {"provider_id": "openai", "asset": "script", "policy": bad})
+            {"provider_id": prov["provider_id"], "asset": "script", "policy": bad})
     rec.evidence.update(script={k: v for k, v in s.items() if k != "facts_sha256"}, title=s["title"],
                         payload_sha256=s["sha256"], sources=s["sources"])
     rec.reason = (f"{head}script written by {s['model_id']} from {len(s['sources'])} approved fact(s): {len(s['points'])} points, "
@@ -185,4 +218,4 @@ def _take(ctx: Any, rec: Any, s: dict[str, Any], prov: dict[str, Any], head: str
     return prov
 
 
-__all__ = ["HOLD", "MADE_WITH_AI", "copy_of", "description", "outgoing", "overlay", "piece_sha", "text_of", "unused", "write"]
+__all__ = ["HOLD", "MADE_WITH_AI", "copy_of", "description", "outgoing", "overlay", "piece_sha", "text_of", "unused", "write", "written_by"]

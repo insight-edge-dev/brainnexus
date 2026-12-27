@@ -34,7 +34,7 @@ test("owner decisions: a named person records one with a note; the open developm
   await expect(dev.getByRole("button")).toHaveCount(0);
   const it = page.locator('[data-item="PLACE"]');
   await expect(it).toHaveAttribute("data-open", "true"); // "later" keeps it open
-  await expect(it).toContainText("A00/C000/W00 · A00/C001/W00");
+  await expect(it).not.toContainText("A00/C000"); // the numbers of agents and abilities say nothing to a person
   await expect(it).toContainText("The text of this question changed after the decision");
   await it.getByTestId("decision-open").click();
   await page.getByTestId("decision-other").check();
