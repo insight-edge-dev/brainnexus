@@ -148,6 +148,7 @@ class ManualRelease:
         dp, req = self._request(p, job, release_id)
         if (why := self.engine.gate.common_refusal(conn, dp, req)):
             refuse(why, {**stop.SENTENCE, destinations.NOT_REGISTERED: "a link of this piece leads to a page that is not registered",
+                         destinations.WRONG_PLACE: "a link of this piece leads to a page approved for other platforms or languages only",
                          destinations.NO_LINKS: destinations.NO_LINKS_TEXT}.get(why, "the publish gate refuses this publication"))
         status = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                               {"t": tenant, "a": job["account_id"]}).scalar()
@@ -167,7 +168,7 @@ class ManualRelease:
         st = AD.state(conn, row, at=max(times) if times else self.clock(), regulated_slugs=slugs)
         if st.legacy or not st.signers or any(not s["approver_human"] or not s.get("approver_user_id") for s in st.signers):
             refuse("APPROVER_NOT_SIGNED_IN", "every approver must be a person signed in through the identity provider")
-        if st.requirement.regulated_content and not any(s["capacity"] == "financial" for s in st.signers):
+        if AD.needs_financial(st):
             refuse("FINANCIAL_REVIEW_REQUIRED", "regulated content needs the sign-off of a financial reviewer")
         self.paths[job["platform"]].check(conn, job)
         if (why := media_status.publication_refusal(conn, tenant, brand, sha, job["approval_id"])):

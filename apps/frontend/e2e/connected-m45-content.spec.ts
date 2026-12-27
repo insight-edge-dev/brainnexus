@@ -129,10 +129,13 @@ test("one list shows every piece that needs a new approval, also after the corre
   const one = (correction_id: string, state: "open" | "closed", waiting: ReturnType<typeof held>[]): CorrectionList["items"][number] => ({
     brand_id: "fx-brand-a", can_act: false, close_blocked: null, closed_at: null, closed_by: null, closed_note: null, content_id: CID, content_version: 1, correction_id, items: [], kind: "wrong_fact", kind_label: "A fact is wrong",
     open_items: 0, opened_at: T, opened_by: "fx-editor", property_id: null, remedy: "withdraw", state, waiting, what_is_right: null, what_is_wrong: "The share is wrong.", why_not: null,
+    times: { public_places: 2, seen_changed: state === "closed" ? 2 : 1, minutes_public_after: state === "closed" ? 95 : null, minutes_until_closed: state === "closed" ? 130 : null },
   });
   const list: CorrectionList = { can_open: true, kinds: [], why_not: null, items: [one("fx-1", "open", [held("a", "waiting"), held("b", "waiting", true)]), one("fx-2", "closed", [held("a", "waiting"), held("c", "approved_again")])] };
   await installM37(page, m41Gets("editor", { "content/corrections": list }));
   await page.goto("/content/corrections");
+  await expect(page.getByTestId("correction-times").nth(0)).toHaveText("What was not sent yet stopped at once. Seen gone or changed at 1 of 2 public places.");
+  await expect(page.getByTestId("correction-times").nth(1)).toContainText("Gone or changed on every platform after 1 h 35 min. Closed after 2 h 10 min.");
   const all = page.getByTestId("held-pieces");
   await expect(all.getByTestId("held-piece")).toHaveCount(2); // the same piece once, the approved one not
   await expect(all.getByRole("link", { name: "Piece b" })).toHaveAttribute("href", `/content/${CID}?tab=platforms`);

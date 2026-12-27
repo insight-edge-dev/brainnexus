@@ -313,7 +313,10 @@ class PublishingEngine:
                 raise EngineError(422, "VALIDATION_FAILED", "approval_id is a UUID") from None
         with self.db.scoped(tenant, brand) as conn:
             if (unknown := destinations.unregistered(conn, tenant, brand, destinations.links(content), acct["property_id"])):
-                raise EngineError(409, destinations.NOT_REGISTERED, destinations.sentence(unknown), {"links": unknown})
+                raise EngineError(409, destinations.NOT_REGISTERED, destinations.sentence(
+                    unknown, destinations.replacement(conn, tenant, brand, unknown, acct["property_id"])), {"links": unknown})
+            if (bad := destinations.misplaced(conn, tenant, brand, platform, destinations.links(content), destinations.language_of(conn, tenant, aid))):
+                raise EngineError(409, destinations.WRONG_PLACE, bad)
             if destinations.no_links(conn, tenant, brand, platform, destinations.links(content)):
                 raise EngineError(409, destinations.NO_LINKS, destinations.NO_LINKS_TEXT)
             if (bad := self._material(conn, {"tenant_id": tenant, "brand_id": brand, "platform": platform, "approval_id": aid,
@@ -617,7 +620,8 @@ class PublishingEngine:
         elif outcome.decision is not Decision.ALLOW:
             # HOLD (regulated GO missing), a kill switch and an owner OFF (Mission 41 lane H) are re-evaluable; every
             # other gate DENY closes the job
-            state = ("HELD" if outcome.decision is Decision.HOLD or outcome.reason in ("KILL_SWITCH", OWNER_TOGGLE_OFF, destinations.NOT_REGISTERED)
+            state = ("HELD" if outcome.decision is Decision.HOLD or outcome.reason in ("KILL_SWITCH", OWNER_TOGGLE_OFF, destinations.NOT_REGISTERED,
+                                                                                     destinations.WRONG_PLACE)
                      else "DENIED")
             code, event = outcome.reason, "gate_" + outcome.decision.value.lower()
         elif outcome.duplicate or res is None:

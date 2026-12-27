@@ -469,6 +469,14 @@ class FigureDifference(_M):
     pieces_others: int
     jobs: list[str]
     question: str
+    confidence: Literal["firm", "weak"] = Field(description="weak: found among many looks, so chance may have made it; never a cause")
+    confidence_text: str
+
+
+class NextPerson(_M):
+    actor_id: str | None = Field(description="null: nobody is named for the channel, or the person is no longer active")
+    name: str | None
+    text: str
 
 
 class FigureDefinition(_M):
@@ -478,6 +486,11 @@ class FigureDefinition(_M):
     counts: str
     window: str | None
     source_url: str
+    numerator: str | None = None
+    denominator: str | None = None
+    refresh: str | None = None
+    split_by: str | None = None
+    permission: str | None = None
 
 
 class PiecePerformanceView(_M):
@@ -490,6 +503,7 @@ class PiecePerformanceView(_M):
     waiting: int = Field(description="videos whose days are over and whose figures nobody has fetched")
     pieces: list[PiecePerformanceItem]
     differences: list[FigureDifference]
+    next_person: NextPerson | None = Field(description="who has the next step; null: not shown to a client account")
     fetched: int | None = None
     definitions: dict[str, FigureDefinition] = Field(default_factory=dict, description="the figures whose meaning is recorded and approved")
 

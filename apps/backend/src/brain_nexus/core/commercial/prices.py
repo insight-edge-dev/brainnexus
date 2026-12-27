@@ -17,6 +17,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import PLAN_LIMIT_MAX, ClientError, ClientStore, _json, claim, operator_tenant, require_platform_admin, row
+from brain_nexus.core.commercial import second
 from brain_nexus.core.commercial.common import PIPELINES, as_operator, audit_row, now_utc, words
 
 SPREAD_NOTE = "price less our own cost basis of one credit; not a profit: overheads, taxes, fees and refunds are not in it"
@@ -70,20 +71,23 @@ PRICE_COLS = ("version, status, currency, credit_price_micropaisa, credit_basis_
 
 
 def in_force(conn: Connection, at: datetime) -> dict[str, Any] | None:
-    """The version that counts at ``at``: the latest start, then the highest number. From any scope."""
+    """The version that counts at ``at``: the latest start, then the highest number. A version starts at the earliest when a second
+    person approved it. From any scope."""
     with as_operator(conn):
-        r = conn.execute(text(f"SELECT {PRICE_COLS} FROM credit_price_versions WHERE tenant_id=:o AND effective_from <= :at"
-                              " ORDER BY effective_from DESC, version DESC LIMIT 1"),
+        r = conn.execute(text(f"SELECT {PRICE_COLS} FROM (SELECT e.*, greatest(e.effective_from, d.decided_at) AS counts_from FROM credit_price_versions e"
+                              " LEFT JOIN price_decisions d ON d.tenant_id = e.tenant_id AND d.kind = 'CREDIT_PRICE' AND d.ref = e.version::text"
+                              f" WHERE e.tenant_id=:o AND {second.counts('CREDIT_PRICE')}) x WHERE counts_from <= :at"
+                              " ORDER BY counts_from DESC, version DESC LIMIT 1"),
                          {"o": operator_tenant(), "at": at}).mappings().first()
     return dict(r) if r else None
 
 
 def terms_of(conn: Connection, plan_id: str) -> dict[str, Any] | None:
-    """The newest terms of a plan, with its present limits. From any scope."""
+    """The newest terms of a plan that count, with its present limits. From any scope."""
     with as_operator(conn):
         r = conn.execute(text(
             "SELECT t.plan_id, t.version, t.terms, t.status, p.name, p.limits, p.active FROM plan_terms t JOIN subscription_plans p"
-            " USING (plan_id) WHERE t.plan_id=:p ORDER BY t.version DESC LIMIT 1"), {"p": plan_id}).mappings().first()
+            f" USING (plan_id) WHERE t.plan_id=:p AND {second.counts('PLAN_TERMS', 't')} ORDER BY t.version DESC LIMIT 1"), {"p": plan_id}).mappings().first()
     return dict(r) if r else None
 
 
@@ -91,8 +95,8 @@ class Prices:
     def __init__(self, db: Any, settings: Any):
         self.db, self.settings = db, settings
 
-    def _view(self, r: dict[str, Any], current: int | None) -> dict[str, Any]:
-        out = row(r)
+    def _view(self, r: dict[str, Any], current: int | None, second_person: dict[str, Any]) -> dict[str, Any]:
+        out = {**row(r), "second": second_person}
         basis = r["credit_basis_micropaisa"]
         out["spread_micropaisa"] = None if basis is None else r["credit_price_micropaisa"] - basis
         out["in_force"] = r["version"] == current
@@ -103,7 +107,8 @@ class Prices:
         with self.db.scoped(operator_tenant()) as conn:
             claim(conn, operator_tenant(), platform=True)
             now = in_force(conn, now_utc())
-            items = [self._view(dict(r), now and now["version"]) for r in conn.execute(text(
+            by = second.states(conn, "CREDIT_PRICE", p)
+            items = [self._view(dict(r), now and now["version"], by[str(r["version"])]) for r in conn.execute(text(
                 f"SELECT {PRICE_COLS} FROM credit_price_versions WHERE tenant_id=:o ORDER BY version DESC LIMIT 200"),
                 {"o": operator_tenant()}).mappings()]
         return {"items": items, "in_force": now["version"] if now else None, "pipelines": PIPELINES, "spread_note": SPREAD_NOTE}
@@ -146,6 +151,7 @@ class Prices:
             audit_row(conn, self.settings, op, p.actor_id, "commercial.price_added", f"price:v{last + 1}",
                       {"version": last + 1, "rolls_back_to": back, "person": name, "reason": why, "status": figures["status"],
                        "starts": start.isoformat() if start else "now"})
+            second.ask(conn, "CREDIT_PRICE", str(last + 1), name)
         return self.price_versions(p)
 
     # ---- plan terms --------------------------------------------------------------------------------------------
@@ -156,11 +162,12 @@ class Prices:
             plans = [row(r) for r in conn.execute(text(
                 "SELECT plan_id, name, limits, active, version FROM subscription_plans ORDER BY plan_id")).mappings()]
             history: dict[str, list[dict[str, Any]]] = {}
+            by = second.states(conn, "PLAN_TERMS", p)
             for r in conn.execute(text("SELECT plan_id, version, terms, status, person_name, reason, recorded_by, recorded_at"
                                        " FROM plan_terms ORDER BY version DESC")).mappings():
-                history.setdefault(r["plan_id"], []).append(row(r))
-        return {"items": [{**x, "terms": (history.get(x["plan_id"]) or [None])[0], "history": history.get(x["plan_id"]) or []}
-                          for x in plans], "pipelines": PIPELINES}
+                history.setdefault(r["plan_id"], []).append({**row(r), "second": by[f"{r['plan_id']}:{r['version']}"]})
+        return {"items": [{**x, "terms": next((h for h in history.get(x["plan_id"], []) if h["second"]["state"] in ("not_needed", "approved")), None),
+                           "history": history.get(x["plan_id"]) or []} for x in plans], "pipelines": PIPELINES}
 
     def set_terms(self, p: Principal, plan_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Terms for new subscriptions and for the next period of running ones that change to this plan."""
@@ -181,6 +188,7 @@ class Prices:
                           "a": p.actor_id})
             audit_row(conn, self.settings, op, p.actor_id, "commercial.plan_terms_changed", f"plan:{plan_id}",
                       {"plan_id": plan_id, "version": last + 1, "person": name, "reason": why, "status": body["status"]})
+            second.ask(conn, "PLAN_TERMS", f"{plan_id}:{last + 1}", name)
         return self.plans(p)
 
 

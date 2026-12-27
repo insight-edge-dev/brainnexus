@@ -24,9 +24,13 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.separation import is_same_person
 from brain_nexus.infra.db import Database
+from brain_nexus.publishing import made_public
+from brain_nexus.publishing.registries import growth
 
-Registry = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric"]
-REGISTRIES: tuple[str, ...] = ("consent", "destination", "link_rule", "callback_source", "journey", "metric")
+Registry = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric", "visit_rule", "made_public",
+                   "next_step", "discovery"]
+REGISTRIES: tuple[str, ...] = ("consent", "destination", "link_rule", "callback_source", "journey", "metric", "visit_rule", "made_public",
+                               "next_step", "discovery")
 AUTHOR_ROLES = frozenset({"brand_editor", "publisher"})
 REVIEWER_ROLE = "sandbox_approver"
 PLATFORM_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -64,14 +68,20 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         raise RegistryError(422, "VALIDATION_FAILED", "a name has 3-60 small letters, digits and hyphens")
     elif registry == "metric" and not _figure(subject_key):
         raise RegistryError(422, "VALIDATION_FAILED", "name a figure this system stores, for example youtube:views")
+    elif registry == "visit_rule" and subject_key != "qualified-visit":
+        raise RegistryError(422, "VALIDATION_FAILED", "the only definition here is qualified-visit")
     if action == "REVOKE":
         if value:
             raise RegistryError(422, "VALIDATION_FAILED", "a revocation carries no value")
         return {}
-    allowed = {"consent": {"basis", "purpose"}, "destination": {"regulated", "purpose"}, "link_rule": {"links_allowed"},
+    allowed = {"consent": {"basis", "purpose"}, "destination": {"regulated", "purpose", "languages", "platforms", "replacement"}, "link_rule": {"links_allowed"},
                "callback_source": {"provider", "provider_account", "destination", "key_ref"},
                "journey": {"name", "job_id", "destination", "source", "consent", "expires_on"},
-               "metric": {"label", "unit", "counts", "window", "source_url"}}[registry]
+               "metric": {"label", "unit", "counts", "window", "source_url", "numerator", "denominator", "refresh", "split_by", "permission"},
+               "visit_rule": {"label", "meaning"},
+               "next_step": {"purpose", "need", "step", "words", "where", "destination", "notice"},
+               "discovery": {"account_id", "place", "words", "locale", "found", "position", "seen_on"},
+               "made_public": {"url", "public_at"}}[registry]
     extra = set(value) - allowed
     if extra:
         raise RegistryError(422, "VALIDATION_FAILED", f"unknown value field(s) {sorted(extra)}")
@@ -79,6 +89,16 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         return _measured(registry, value)
     if registry == "metric":
         return _meaning(subject_key, value)
+    if registry in ("made_public", "next_step", "discovery"):
+        try:
+            return {"made_public": made_public.value, "next_step": growth.next_step, "discovery": growth.discovery}[registry](subject_key, value)
+        except ValueError as e:
+            raise RegistryError(422, "VALIDATION_FAILED", str(e)) from None
+    if registry == "visit_rule":  # what the website counts as a qualified visit; every approved entry is a version of its own
+        for field, low, high in (("label", 2, 60), ("meaning", 10, 300)):
+            if not isinstance(value.get(field), str) or not low <= len(value[field].strip()) <= high:
+                raise RegistryError(422, "VALIDATION_FAILED", f"{field} has {low} to {high} characters")
+        return {k: value[k].strip() for k in ("label", "meaning")}
     if registry == "consent":
         out = {k: value.get(k) for k in ("basis", "purpose")}
         if not all(isinstance(v, str) and 3 <= len(v.strip()) <= 200 for v in out.values()):
@@ -91,7 +111,11 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         why = value.get("purpose")  # Mission 45: what the page is for; the text of a fitting piece leads to it
         if why is not None and not (isinstance(why, str) and 3 <= len(why.strip()) <= 200):
             raise RegistryError(422, "VALIDATION_FAILED", "what the page is for has 3-200 characters")
-        return {"regulated": reg, **({"purpose": why.strip()} if why else {})}
+        try:
+            more = growth.page_details(subject_key, value)
+        except ValueError as e:
+            raise RegistryError(422, "VALIDATION_FAILED", str(e)) from None
+        return {"regulated": reg, **({"purpose": why.strip()} if why else {}), **more}
     la = value.get("links_allowed")
     if not isinstance(la, bool):
         raise RegistryError(422, "VALIDATION_FAILED", "links_allowed is a boolean")
@@ -119,8 +143,12 @@ def _meaning(subject: str, v: dict[str, Any]) -> dict[str, Any]:
         raise RegistryError(422, "UNIT_DOES_NOT_FIT", f"this figure is stored in {unit}")
     if not _https(v.get("source_url")):
         raise RegistryError(422, "VALIDATION_FAILED", "give the https address where the platform describes this figure")
+    try:
+        more = growth.figure_details(unit, v)
+    except ValueError as e:
+        raise RegistryError(422, "VALIDATION_FAILED", str(e)) from None
     return {"label": v["label"].strip(), "unit": unit, "counts": v["counts"].strip(), "window": (v.get("window") or "").strip() or None,
-            "source_url": v["source_url"]}
+            "source_url": v["source_url"], **more}
 
 
 def _measured(registry: str, v: dict[str, Any]) -> dict[str, Any]:
@@ -151,12 +179,20 @@ def _measured(registry: str, v: dict[str, Any]) -> dict[str, Any]:
             "expires_on": until.isoformat()}
 
 
-def _facts(conn: Any, tenant: str, brand: str, registry: str, value: dict[str, Any], bind: bool) -> None:
-    """A journey or a source must fit what is published and registered now: when it is recorded and when it is approved."""
+def _facts(conn: Any, tenant: str, brand: str, registry: str, subject: str, value: dict[str, Any], bind: bool) -> None:
+    """A journey, a source, a next step or a video made public must fit what is published and registered now: when it is recorded and when it is approved."""
     from brain_nexus.publishing import conversions, destinations
 
     if registry == "journey" and (bad := conversions.refusal(conn, tenant, brand, value, datetime.now(timezone.utc).date())):
         raise RegistryError(409, *bad)
+    if registry == "made_public" and (bad := made_public.refusal(conn, tenant, brand, subject, value, datetime.now(timezone.utc))):
+        raise RegistryError(409, *bad)
+    if registry == "next_step" and (bad := growth.step_refusal(conn, tenant, brand, subject, value)):
+        raise RegistryError(409, *bad)
+    if registry == "discovery" and (bad := growth.account_refusal(conn, tenant, brand, value["account_id"])):
+        raise RegistryError(409, *bad)
+    if registry == "destination" and value.get("replacement") and destinations.unregistered(conn, tenant, brand, [value["replacement"]]):
+        raise RegistryError(409, destinations.NOT_REGISTERED, "the page that takes its place is not registered and approved itself")
     if registry == "callback_source":
         if destinations.unregistered(conn, tenant, brand, [value["destination"]]):
             raise RegistryError(409, destinations.NOT_REGISTERED, "the page of this source is not registered and approved")
@@ -189,7 +225,7 @@ class RegistryStore:
                 "synthetic": synthetic}
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
             if action == "RECORD" and not synthetic:
-                _facts(conn, p.scope.tenant_id, brand_id, registry, val, bind=True)
+                _facts(conn, p.scope.tenant_id, brand_id, registry, subject_key, val, bind=True)
             conn.execute(text(
                 "INSERT INTO registry_entries (entry_id, tenant_id, brand_id, registry, subject_key, action, value,"
                 " note, author_id, author_role, author_human, synthetic, entry_sha256)"
@@ -227,7 +263,7 @@ class RegistryStore:
         try:
             with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
                 if decision == "APPROVED" and not synthetic:
-                    _facts(conn, p.scope.tenant_id, brand_id, e["registry"], e["value"], bind=False)
+                    _facts(conn, p.scope.tenant_id, brand_id, e["registry"], e["subject_key"], e["value"], bind=False)
                 conn.execute(text(
                     "INSERT INTO registry_reviews (review_id, tenant_id, brand_id, entry_id, decision, reviewer_id,"
                     " reviewer_role, reviewer_human, synthetic, note)"

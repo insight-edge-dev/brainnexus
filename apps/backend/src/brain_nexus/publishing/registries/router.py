@@ -14,17 +14,19 @@ import hashlib
 import json
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.publishing.registries.store import RegistryError, RegistryStore
 from brain_nexus.publishing.registries.uses import uses
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
-RegistryName = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric"]
+RegistryName = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric", "visit_rule", "made_public", "next_step",
+                       "discovery"]
 
 
 class RegistryEntryCreate(BaseModel):
@@ -32,7 +34,7 @@ class RegistryEntryCreate(BaseModel):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
     subject_key: str = Field(min_length=1, max_length=500)
     action: Literal["RECORD", "REVOKE"] = "RECORD"
-    value: dict[str, Any] = Field(default_factory=dict, max_length=8)
+    value: dict[str, Any] = Field(default_factory=dict, max_length=12)
     note: str | None = Field(default=None, min_length=3, max_length=1000)
 
 
@@ -86,7 +88,7 @@ class RegistryEntryList(BaseModel):
 
 
 def build_registry_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/registries")
+    r = APIRouter(prefix="/sandbox/v1/registries", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
     store = RegistryStore(svc.db)
 
     def brand_of(p: Principal, brand_id: str | None) -> str:

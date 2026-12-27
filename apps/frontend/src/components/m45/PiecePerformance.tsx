@@ -87,7 +87,7 @@ function Meaning({ of, name }: { of: FigureDefinition | undefined; name: string 
     <p className="small" data-testid="piece-perf-meaning">
       {of ? (
         <>
-          <strong>{of.label}</strong> ({humanize(of.unit).toLowerCase()}): {of.counts}{of.window ? `. Days: ${of.window}` : ""}. <a href={of.source_url} target="_blank" rel="noreferrer noopener">Description of the platform</a>
+          <strong>{of.label}</strong> ({humanize(of.unit).toLowerCase()}): {of.counts}{of.window ? `. Days: ${of.window}` : ""}{of.denominator ? `. ${of.numerator} divided by ${of.denominator}` : ""}{of.refresh ? `. Renewed: ${of.refresh}` : ""}{of.split_by ? `. Split by: ${of.split_by}` : ""}{of.permission ? `. Needs: ${of.permission}` : ""}. <a href={of.source_url} target="_blank" rel="noreferrer noopener">Description of the platform</a>
         </>
       ) : (
         <span className="muted">Nobody has recorded and approved yet what “{name}” counts. It is done under <Link href="/policy">Policy</Link>.</span>
@@ -122,6 +122,7 @@ function Shown({ v, metric }: { v: PiecePerformanceView; metric: string }) {
                   Middle value {num(d.median_group)} for {d.pieces_group} videos {d.group}; {num(d.median_others)} for {d.pieces_others} {d.others === "all others" ? "others" : `videos ${d.others}`}.
                 </p>
                 <p className="small">{d.question}</p>
+                <p className="small muted" data-testid="piece-perf-confidence" data-confidence={d.confidence}><strong>{d.confidence === "firm" ? "Fairly sure" : "Not sure"}.</strong> {d.confidence_text}</p>
               </div>
             </li>
           ))}
@@ -129,6 +130,9 @@ function Shown({ v, metric }: { v: PiecePerformanceView; metric: string }) {
       ) : (
         <p className="small muted" data-testid="piece-perf-no-difference">No group differs by more than chance usually makes it. Each side needs at least {v.enough} measured videos.</p>
       )}
+      {v.differences.length && v.next_person ? (
+        <p className="small" data-testid="piece-perf-next"><strong>Next:</strong> {v.next_person.name ? `${v.next_person.name} ` : ""}{v.next_person.text}</p>
+      ) : null}
       <p className="small muted">
         A difference is seen, not explained: the videos may differ in more than one thing, and among many looks some differences are chance. Nothing is changed because of it. To find out, plan a comparison in the <Link href="/learning">Learning Center</Link>.{" "}
         {v.timezone_set ? `Times of day are on the clock of the channel (${v.timezone}).` : "The channel has no time zone yet, so times of day are in UTC."}

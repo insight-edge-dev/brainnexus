@@ -207,7 +207,8 @@ def reserve(conn: Connection, tenant: str, brand: str | None, amount: int, key: 
             pipeline: str | None = None, price_version: int | None = None) -> dict[str, Any]:
     """Atomic reservation. The wallet row lock serializes concurrent tasks; the conditional debit and the CHECK
     make an overspend impossible. Same key + same amount -> DUPLICATE (no second hold); different -> CONFLICT;
-    insufficient available credits -> HELD_OVER_RESERVATION (nothing written)."""
+    insufficient available credits -> HELD_OVER_RESERVATION, no room in the limit of the brand -> HELD_OVER_BRAND_LIMIT
+    (nothing written)."""
     if amount <= 0:
         return {"decision": "DENIED", "reason": "a reservation must be a positive amount"}
     if (why := names_errors(tenant, key, brand)) is not None:
@@ -228,6 +229,13 @@ def reserve(conn: Connection, tenant: str, brand: str | None, amount: int, key: 
     if int(w["available_microcredits"]) < amount:
         return {"decision": "HELD_OVER_RESERVATION", "available_microcredits": int(w["available_microcredits"]),
                 "reason": f"requested {amount} exceeds the available {w['available_microcredits']} synthetic credits"}
+    if used_by_brand_id is not None:  # still under the lock of the wallet, so that no other piece takes the same room
+        from brain_nexus.core.commercial.brand_limits import left
+
+        room = left(conn, tenant, used_by_brand_id)
+        if room is not None and room < amount:
+            return {"decision": "HELD_OVER_BRAND_LIMIT", "available_microcredits": room,
+                    "reason": f"requested {amount} exceeds what the brand may still use this month ({room})"}
     if not _apply(conn, w["wallet_id"], (0, -amount, amount, 0)):
         return {"decision": "HELD_OVER_RESERVATION", "reason": "conditional debit refused (concurrent spend)"}
     r = conn.execute(text(

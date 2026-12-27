@@ -201,6 +201,9 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, dev.OUTPUT_CODE)  # Mission 44 (PROPOSED ADR-0072): test material
         if destinations.unregistered(conn, p.scope.tenant_id, req.route.scope.brand_id, req.destinations, s.property_id):
             return PublishOutcome(Decision.DENY, destinations.NOT_REGISTERED)  # Mission 45: a link leads to a registered page
+        if destinations.misplaced(conn, p.scope.tenant_id, req.route.scope.brand_id, platform, req.destinations,
+                                  destinations.language_of(conn, p.scope.tenant_id, req.approval_id)):
+            return PublishOutcome(Decision.DENY, destinations.WRONG_PLACE)
         if destinations.no_links(conn, p.scope.tenant_id, req.route.scope.brand_id, platform, req.destinations):
             return PublishOutcome(Decision.DENY, destinations.NO_LINKS)  # T049: the approved rule of the platform
         # Mission 45 (T25, T26): a link that does not work, or a dependency that ran out, holds this publication only.

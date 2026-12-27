@@ -27,12 +27,13 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import Connection, text
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import content_about, content_index, storyboard_view
@@ -41,13 +42,13 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, is_platform_admin, operator_tenant, target_tenant
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.infra.db import Database
-from brain_nexus.publishing import progress
+from brain_nexus.publishing import made_public, progress
 from brain_nexus.publishing.progress import WORDS as PROGRESS
 
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0084_channel_settings"
+SCHEMA_REVISION = "0092_publishing_rows"
 
 
 def run_root(key: str) -> str:
@@ -255,11 +256,13 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
     if f.progress in ("CORRECTING", "CORRECTED"):
         return "published", PROGRESS[f.progress][1], \
             "a person changes or removes it on the platform and writes what they saw" if f.progress == "CORRECTING" else None
+    if f.progress == "MADE_PUBLIC":
+        return "published", PROGRESS["MADE_PUBLIC"][1], None
     for state, synthetic, verified in f.publications:
         if state == "PUBLISHED" and not synthetic and verified:
             return "published", "a verified platform receipt is recorded", None
     if f.progress == "UPLOADED_PRIVATE":
-        return "publishing", PROGRESS["UPLOADED_PRIVATE"][1], "a person makes the video public on YouTube"
+        return "publishing", PROGRESS["UPLOADED_PRIVATE"][1], "a person makes the video public on YouTube and records its link"
     for state, synthetic, _ in f.publications:
         if state in ("PENDING", "DELIVERING", "RECONCILE_REQUIRED") and not synthetic:
             return "publishing", PROGRESS[f.progress][1] if f.progress else f"publication job {state}", None
@@ -292,11 +295,11 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
                 "a person looks at the publication job"
         s17 = by.get(17)
         if s17 and s17[1] == "PASS" and f.schedule_state == "PREPARED":
-            return "scheduled", "a schedule intent is prepared; live publishing is OFF, so nothing is published", None
+            return "scheduled", "its time is set; publishing is switched off, so nothing goes out", None
         if s17 and s17[1] in ("HELD", "BLOCKED"):
             return "held", s17[2] or "scheduling preparation is held", "a human resolves the hold"
         if f.schedule_state in ("CANCELLED", "SUPERSEDED"):
-            return "approved", f"approved; the schedule intent was {f.schedule_state.lower()}", None
+            return "approved", f"approved; its publishing time was {f.schedule_state.lower()}", None
         if f.test:
             return "approved", "approved in a test run: a test ends here, nothing is scheduled or published", None
         if f.edited:
@@ -535,7 +538,11 @@ class ContentCenter:
                 " FROM publication_jobs WHERE tenant_id=:t AND (approval_id = ANY(:a) OR asset_sha256 = ANY(:s))"),
                 {"t": tid, "a": aids, "s": shas}).mappings()] if (aids or shas) else []
             stands = progress.of_jobs(conn, tid, [pb["job_id"] for pb in pubs])
-            pubs = [{**pb, "progress": stands[str(pb["job_id"])]} for pb in pubs]
+            shown = made_public.confirmed(conn, tid, [(pb["brand_id"], pb["job_id"]) for pb in pubs if pb["private"] and not pb["synthetic"]])
+            pubs = [{**pb, "progress": stands[str(pb["job_id"])], "out_at": pb["updated_at"]} for pb in pubs]
+            for pb in pubs:
+                if (seen := shown.get(str(pb["job_id"]))):  # Mission 45: two people say that the public can see it since then
+                    pb.update(private=False, out_at=seen["public_at"])
             accounts = {r["account_id"]: dict(r) for r in conn.execute(text(
                 "SELECT account_id, brand_id, platform, handle, display_name, status FROM social_accounts"
                 " WHERE tenant_id=:t"), {"t": tid}).mappings()}
@@ -769,6 +776,7 @@ class ContentCenter:
             "version": len(versions), "versions_count": len(versions),
             "production_run_id": str(cur.prun["execution_id"]) if cur.prun else None,
             "approval_id": str(ap["approval_id"]) if ap else None, "approval_decision": ap["decision"] if ap else None,
+            "may_decide": p is not None and status == "awaiting_approval" and self._no_decision(p, d, cur, facts, ap) is None,
             "scheduled_at": _ts(planned or (intent["scheduled_at"] if intent and intent["state"] == "PREPARED" else None)),
             "publication_progress": progress.leading(pb["progress"] for pb in ctx["pubs"]),
             "published_at": None,
@@ -783,7 +791,7 @@ class ContentCenter:
         }
         verified = [pb for pb in ctx["pubs"] if _verified(pb)]
         if status == "published" and verified:
-            out["published_at"] = _ts(max(_dt(pb["updated_at"]) for pb in verified))
+            out["published_at"] = _ts(max(_dt(pb["out_at"]) for pb in verified))
         return out
 
     @staticmethod
@@ -805,16 +813,16 @@ class ContentCenter:
         found: list[tuple[datetime, str, str, str | None]] = []
         counts = {s: 0 for s in STATUSES}
         truncated, put_away = False, 0
-        for tid, brand, prop, brands, complete in self._searched(p, tenant_id, brand_id, facets):
-            truncated = truncated or not complete
-            with self.db.scoped(tid) as conn:
-                page, per_status, combos = content_index.search(conn, tid, brand=brand, prop=prop, filters=filters,
-                                                                status=status or (), top=off + lim)
-                put_away += content_index.archived_count(conn, tid, brand=brand, prop=prop, filters=filters)
+        with closing(self._searched(p, tenant_id, brand_id, facets)) as clients:
+            for conn, tid, brand, prop, brands, complete in clients:
+                truncated = truncated or not complete
+                page, per_status, put, combos = content_index.search(conn, tid, brand=brand, prop=prop, filters=filters,
+                                                                     status=status or (), top=off + lim)
+                put_away += put
                 self._facet_labels(conn, tid, brands, combos, facets)
-            for s, n in per_status.items():
-                counts[s] += n
-            found += [(updated, cid, tid, brand) for updated, cid in page]
+                for s, n in per_status.items():
+                    counts[s] += n
+                found += [(updated, cid, tid, brand) for updated, cid in page]
         if is_client(p):
             facets["providers"] = {}
         found.sort(key=lambda f: (f[0], f[1]), reverse=True)
@@ -849,18 +857,25 @@ class ContentCenter:
                 "since": created_from, "until": created_to, "q": q or None}
 
     def _searched(self, p: Principal, tenant_id: str | None, brand_id: str | None, facets: dict[str, dict[str, str | None]]
-                  ) -> Iterator[tuple[str, str | None, str | None, dict[str, str], bool]]:
-        """Every client in scope with its index up to date: (tenant, brand, property, brand names, complete)."""
+                  ) -> Generator[tuple[Connection, str, str | None, str | None, dict[str, str], bool], None, None]:
+        """Every client in scope with its index up to date: (connection, tenant, brand, property, brand names, complete).
+        What is read of a client is read on that connection, in the transaction that found its index up to date; the caller
+        closes the iterator, which ends the open transaction also after an error."""
         strict = not is_platform_admin(p) or tenant_id is not None
         prop = None if is_platform_admin(p) else p.scope.property_id
         for tid, scope_brand in self.scopes(p, tenant_id, all_clients=True):
             brand = brand_id or scope_brand
             with self.db.scoped(tid) as conn:
                 facets["clients"][tid], brands = self._names(conn, tid, brand, strict=strict)
-            if brand is None or brand in brands:
+                shown = brand is None or brand in brands
+                complete = not content_index.pending(conn, tid)
+                if shown and complete:
+                    yield conn, tid, brand, prop, brands, True
+            if shown and not complete:  # brought up to date outside the reading transaction: it takes connections of its own
                 with whole_client():  # Mission 45: the client's index is kept as a whole; what is shown is limited when read
                     complete = content_index.refresh(self, tid)
-                yield tid, brand, prop, brands, complete
+                with self.db.scoped(tid) as conn:
+                    yield conn, tid, brand, prop, brands, complete
 
     def _live(self, p: Principal, found: list[tuple[datetime, str, str, str | None]]) -> dict[tuple[str, str], dict[str, Any]]:
         """The found pieces (updated, piece, tenant, brand) as they are now, read again from their records."""
@@ -887,9 +902,9 @@ class ContentCenter:
         ideas: list[dict[str, Any]] = []
         n_ideas = put_away = 0
         truncated = False
-        for tid, brand, prop, brands, complete in self._searched(p, tenant_id, brand_id, facets):
-            truncated = truncated or not complete
-            with self.db.scoped(tid) as conn:
+        with closing(self._searched(p, tenant_id, brand_id, facets)) as clients:
+            for conn, tid, brand, prop, brands, complete in clients:
+                truncated = truncated or not complete
                 per, rows = content_index.by_phase(conn, tid, brand=brand, prop=prop, filters=filters, top=top)
                 put_away += content_index.archived_count(conn, tid, brand=brand, prop=prop, filters=filters)
                 self._facet_labels(conn, tid, brands, content_index.choices(conn, tid, brand=brand, prop=prop), facets)
@@ -910,10 +925,10 @@ class ContentCenter:
                     n_ideas += open_[0]["n"] if open_ else 0
                     ideas += [{**r, "tenant_id": tid, "client_name": facets["clients"][tid] if is_platform_admin(p) else None,
                                "brand_name": brands.get(r["brand_id"])} for r in open_]
-            for k, n in per.items():
-                counts[k] += n
-            for k, updated, cid in rows:
-                found[k].append((updated, cid, tid, brand))
+                for k, n in per.items():
+                    counts[k] += n
+                for k, updated, cid in rows:
+                    found[k].append((updated, cid, tid, brand))
         if is_client(p):
             facets["providers"] = {}
         shown = {k: sorted(v, key=lambda f: (f[0], f[1]), reverse=True)[:top] for k, v in found.items()}
@@ -1312,7 +1327,7 @@ class ContentCenter:
     def _publication_view(pubs: list[dict[str, Any]]) -> dict[str, Any]:
         verified = [pb for pb in pubs if _verified(pb)]
         return {"verified": [{"job_id": str(pb["job_id"]), "platform": pb["platform"], "account_id": pb["account_id"],
-                              "platform_ref": pb["platform_ref"], "published_at": _ts(pb["updated_at"]),
+                              "platform_ref": pb["platform_ref"], "published_at": _ts(pb["out_at"]),
                               "progress": pb["progress"]}
                              for pb in verified],
                 "synthetic_deliveries": sum(1 for pb in pubs if pb["synthetic"] and pb["state"] == "PUBLISHED"),
@@ -1388,10 +1403,32 @@ class ContentCenter:
                 "real_spend_authorized": bool(state.get("paid") or state.get("script"))}
 
     # ---- actions -----------------------------------------------------------------------------------------------
-    def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]
-                 ) -> dict[str, Any]:
+    @staticmethod
+    def _no_decision(p: Principal, d: _Tenant, cur: _Version, facts: Facts, ap: dict[str, Any] | None) -> str | None:
+        """Why this person cannot decide about this version, or None. One rule for the lists and for the piece's own page."""
         from brain_nexus.core.approval_decision import DECIDER_ROLES, is_workload
 
+        if is_platform_admin(p) or p.scope.tenant_id != d.tid:
+            return ("A platform administrator reads client content; only the client's own team acts on "
+                    "it (separation of duties).")
+        if is_client(p):
+            return "Client viewer accounts are read-only."
+        if not p.roles & DECIDER_ROLES:
+            return "Needs the role Approver or Financial reviewer."
+        if is_workload(p):
+            return "A workload identity can never approve."
+        if ap is None:
+            return "This version has no approval request yet."
+        if facts.taken_over:
+            return f"{facts.taken_over} has taken over this piece; it is decided after it was handed back."
+        if ap["decision"] != "PENDING":
+            return f"The approval is already {ap['decision']}."
+        if p.actor_id in (ap["author_id"], (cur.prun or {}).get("actor_id")):
+            return "Separation of duties: the requester or author of this content cannot decide it."
+        return None
+
+    def _actions(self, p: Principal, d: _Tenant, cid: str, versions: list[_Version], summary: dict[str, Any]
+                 ) -> dict[str, Any]:
         def no(reason: str) -> dict[str, Any]:
             return {"allowed": False, "reason": reason}
         yes = {"allowed": True, "reason": None}
@@ -1400,27 +1437,11 @@ class ContentCenter:
         status = summary["status"]
         ap = ctx["approval"]
         outside = is_platform_admin(p) or p.scope.tenant_id != d.tid
-        if outside:
-            decide = regen = no("A platform administrator reads client content; only the client's own team acts on "
-                                "it (separation of duties).")
-        elif is_client(p):
-            decide = regen = no("Client viewer accounts are read-only.")
+        why = self._no_decision(p, d, cur, facts, ap)
+        decide = no(why) if why else yes
+        if outside or is_client(p):
+            regen = decide
         else:
-            requester = (cur.prun or {}).get("actor_id")
-            if not p.roles & DECIDER_ROLES:
-                decide = no("Needs the sandbox_approver or financial_reviewer role.")
-            elif is_workload(p):
-                decide = no("A workload identity can never approve.")
-            elif ap is None:
-                decide = no("This version has no approval request yet.")
-            elif facts.taken_over:
-                decide = no(f"{facts.taken_over} has taken over this piece; it is decided after it was handed back.")
-            elif ap["decision"] != "PENDING":
-                decide = no(f"The approval is already {ap['decision']}.")
-            elif p.actor_id in (ap["author_id"], requester):
-                decide = no("Separation of duties: the requester or author of this content cannot decide it.")
-            else:
-                decide = yes
             if not p.roles & REGEN_ROLES:
                 regen = no("Needs the publisher or brand_editor role (a regeneration plans a calendar entry).")
             elif facts.taken_over:
@@ -1587,11 +1608,17 @@ class ContentCenter:
         lim, off = max(1, min(int(limit), MAX_LIST)), max(0, int(offset))
         verified: list[dict[str, Any]] = []
         counts = {"synthetic_deliveries": 0, "synthetic_receipts": 0, "prepared_schedules": 0, "private_uploads": 0}
-        public = " AND receipt->>'privacy_status' IS DISTINCT FROM 'private'"  # the public cannot see a private video
+        # the public cannot see a private video, unless one person recorded that it is public now and another one confirmed it
+        public = " AND (receipt->>'privacy_status' IS DISTINCT FROM 'private' OR job_id = ANY(CAST(:ok AS uuid[])))"
         for tid, brand in self.scopes(p, tenant_id, all_clients=True):
             a = {"t": tid, "b": brand}
             bsql = " AND (CAST(:b AS text) IS NULL OR brand_id = :b)"
             with self.db.scoped(tid) as conn:
+                private = conn.execute(text(
+                    "SELECT brand_id, job_id FROM publication_jobs WHERE tenant_id=:t AND NOT synthetic AND state='PUBLISHED'"
+                    " AND receipt->>'privacy_status' = 'private'" + bsql), a).all()
+                shown = made_public.confirmed(conn, tid, [(x, j) for x, j in private])
+                a["ok"] = sorted(shown)
                 for r in conn.execute(text(
                         "SELECT job_id, brand_id, platform, account_id, platform_ref, approval_id, asset_sha256,"
                         " format, updated_at FROM publication_jobs WHERE tenant_id=:t AND state='PUBLISHED' AND NOT"
@@ -1601,13 +1628,11 @@ class ContentCenter:
                                      "platform": r["platform"], "account_id": r["account_id"],
                                      "platform_ref": r["platform_ref"], "format": r["format"],
                                      "approval_id": str(r["approval_id"]) if r["approval_id"] else None,
-                                     "asset_sha256": r["asset_sha256"], "published_at": _ts(r["updated_at"])})
+                                     "asset_sha256": r["asset_sha256"], "published_at": _ts(shown.get(str(r["job_id"]), {}).get("public_at") or r["updated_at"])})
                 counts["synthetic_deliveries"] += conn.execute(text(
                     "SELECT count(*) FROM publication_jobs WHERE tenant_id=:t AND synthetic AND state='PUBLISHED'" + bsql),
                     a).scalar_one()
-                counts["private_uploads"] += conn.execute(text(
-                    "SELECT count(*) FROM publication_jobs WHERE tenant_id=:t AND NOT synthetic AND state='PUBLISHED'"
-                    " AND receipt->>'privacy_status' = 'private'" + bsql), a).scalar_one()
+                counts["private_uploads"] += len(private) - len(shown)
                 counts["synthetic_receipts"] += conn.execute(text(
                     "SELECT count(*) FROM platform_receipts WHERE tenant_id=:t" + bsql), a).scalar_one()
                 counts["prepared_schedules"] += conn.execute(text(

@@ -106,6 +106,9 @@ type Tab = (typeof TABS)[number][0];
 /** The sections of a client's own page. The others stand in its menu: Performance, Content, Knowledge and Updates. */
 const OWN_TABS: Partial<Record<Tab, string>> = { overview: "Account", brand: "Brand", connections: "Channels", accounts: "Accounts for publishing", team: "Team", notifications: "Notifications", publishing: "Publishing history", audit: "Changes", billing: "Use and credits" };
 
+/** A read-only account is refused there by the server, so it is not offered them. */
+const TEAM_TABS = new Set<Tab>(["accounts", "connections", "publishing"]);
+
 /**
  * The tab named by ?tab=. Mission 42: read from the router, not window.location: during an in-app navigation the first
  * render runs before the address changes, so every <Link href="/workspace?tab=…"> opened the Overview tab.
@@ -119,6 +122,7 @@ function Connected({ mode }: { mode: ApiMode }) {
   const own = useOwn();
   const params = useSearchParams();
   const [tab, setTab] = useState<Tab>(() => tabOf(params.get("tab")));
+  const reader = !!scope.roles?.length && scope.roles.every((r) => r.startsWith("client_"));
   const unread = useUnreadCount(scope.ready ? mode : "offline-demo", scope.tenantId);
   useEffect(() => {
     try {
@@ -155,7 +159,7 @@ function Connected({ mode }: { mode: ApiMode }) {
             {scope.brandId ? <CreateContent scope={scope} /> : null}
             {scope.choose ? <ChooseClient /> : <>
             <div className="tabs mt-2" role="tablist" aria-label="Workspace sections" style={{ flexWrap: "wrap" }}>
-              {TABS.filter(([k]) => !own || OWN_TABS[k] || k === tab).map(([k, name]) => [k, (own && OWN_TABS[k]) || name] as const).map(([k, label]) => (
+              {TABS.filter(([k]) => (!own || OWN_TABS[k] || k === tab) && !(own && reader && TEAM_TABS.has(k) && k !== tab)).map(([k, name]) => [k, (own && OWN_TABS[k]) || name] as const).map(([k, label]) => (
                 <button key={k} type="button" role="tab" id={`ws-tab-${k}`} aria-controls={`ws-panel-${k}`} className="tab" aria-selected={tab === k} data-testid={`ws-tab-${k}`} onClick={() => setTab(k)}>
                   {label}
                   {k === "notifications" && unread.count !== null && unread.count > 0 ? (

@@ -15,8 +15,12 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { useActorRoles } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { platformLabel } from "../../lib/format";
+import { ChannelFound } from "../m45/ChannelFound";
+import { NextSteps } from "../m45/NextSteps";
 
-const KIND = { click: "Click", conversion: "Result", reversal: "Result taken back" } as const;
+const KIND = { click: "Click", qualified: "Qualified visit", conversion: "Result", reversal: "Result taken back" } as const;
+/** The choice "nobody knows which piece": never the name of a journey. */
+const UNKNOWN = "?";
 
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
@@ -27,6 +31,7 @@ export function JourneyResults({ brandId }: { brandId: string }) {
   const roles = useActorRoles("connected-sandbox");
   const r = state.data;
   return (
+    <>
     <section className="card" data-testid="journey-results" aria-labelledby="journey-results-h">
       <div className="card-head">
         <div>
@@ -49,6 +54,8 @@ export function JourneyResults({ brandId }: { brandId: string }) {
         {r && roles && !roles.includes("client_viewer") ? <Suggestions key={JSON.stringify(r.totals)} brandId={brandId} /> : null}
       </div>
     </section>
+    {roles && !roles.includes("client_viewer") ? <><NextSteps brandId={brandId} /><ChannelFound brandId={brandId} /></> : null}
+    </>
   );
 }
 
@@ -141,6 +148,14 @@ function Results({ r, brandId, onDone }: { r: ConversionReport; brandId: string;
                 ) : (
                   <span className="small muted">Nothing was reported in this period.</span>
                 )}
+                {j.qualified.map((q) => {
+                  const d = r.definitions.find((x) => x.definition === q.definition);
+                  return (
+                    <span key={`${q.how}-${q.definition}`} className="small" data-testid="journey-qualified">
+                      {HOW[q.how].title}: {count(q.visits, "qualified visit")} ({d?.label ?? "definition"}{d && !d.in_force ? `, definition recorded ${formatUtc(d.recorded_at)}, no longer in force` : ""})
+                    </span>
+                  );
+                })}
                 {j.stopped ? <span className="small">Not counting now: {j.stopped}.</span> : <span className="small muted">Counts until {j.expires_on}.</span>}
               </div>
             </li>
@@ -151,6 +166,8 @@ function Results({ r, brandId, onDone }: { r: ConversionReport; brandId: string;
           No journey is registered. A journey joins a published piece, the page it links to and the consent to measure.
         </p>
       )}
+      <Definition r={r} />
+      <UnknownOrigin u={r.unknown} />
       {r.sources.map((s) => (
         <p key={s.source} className="small" style={{ margin: 0, overflowWrap: "anywhere" }} data-testid="journey-source">
           Source {s.source} ({s.provider}): {s.key_present ? "its key is set on this server." : `this server has no key named ${s.key_ref}, so nothing is accepted from it.`}
@@ -159,8 +176,43 @@ function Results({ r, brandId, onDone }: { r: ConversionReport; brandId: string;
       <div className="btn-row">
         <Link className="btn btn-sm" href="/policy">Register a page, source or journey</Link>
       </div>
-      {r.journeys.some((j) => !j.stopped) ? <RecordEvent r={r} brandId={brandId} onDone={onDone} /> : null}
+      <RecordEvent r={r} brandId={brandId} onDone={onDone} />
     </>
+  );
+}
+
+function Definition({ r }: { r: ConversionReport }) {
+  const d = r.definitions.find((x) => x.in_force);
+  return (
+    <p className="small muted" style={{ margin: 0, overflowWrap: "anywhere" }} data-testid="journey-definition">
+      {d ? `A qualified visit is counted as “${d.label}”: ${d.meaning} Recorded ${formatUtc(d.recorded_at)}. Its code for the website is ${d.definition}.` : "What a qualified visit is has not been recorded and approved, so none is counted."}
+    </p>
+  );
+}
+
+/** Results whose piece nobody knows: named as such, and in no other figure. */
+function UnknownOrigin({ u }: { u: ConversionReport["unknown"] }) {
+  const all = u.reported + u.by_hand + u.taken_back;
+  if (!all) return null;
+  return (
+    <details data-testid="journey-unknown">
+      <summary>
+        Origin unknown: {count(u.reported + u.by_hand, "result")}{u.taken_back ? ` · ${u.taken_back} taken back` : ""}
+      </summary>
+      <div className="stack" style={{ gap: 6, marginTop: "0.6rem", overflowWrap: "anywhere" }}>
+        <p className="small muted" style={{ margin: 0 }}>
+          Nobody knows which piece these came from. They count for no piece and are in none of the figures above. {u.reported} reported by a website, {u.by_hand} recorded by a person.
+        </p>
+        {u.items.map((i) => (
+          <span key={i.result_id} className="small" data-testid="journey-unknown-row">
+            {formatUtc(i.occurred_at)} · {i.recorded_via === "person" ? i.evidence_ref : i.source}
+            {i.reported_as ? ` · reported as “${i.reported_as}”` : ""}
+            {i.taken_back ? " · taken back" : ""}
+          </span>
+        ))}
+        {all > u.items.length ? <span className="small muted">The newest {u.items.length} are listed.</span> : null}
+      </div>
+    </details>
   );
 }
 
@@ -171,17 +223,24 @@ function RecordEvent({ r, brandId, onDone }: { r: ConversionReport; brandId: str
   const [f, setF] = useState({ journey: "", kind: "click" as keyof typeof KIND, before: "", at: "", evidence: "" });
   const [visit, setVisit] = useState(newVisit);
   const journey = f.journey || (open.length === 1 ? open[0].journey : "");
-  const visits = f.kind === "click" ? [] : openVisits(r.events, journey, f.kind);
+  const lost = journey === UNKNOWN;
+  const rule = r.definitions.find((x) => x.in_force);
+  const kinds = (Object.keys(KIND) as (keyof typeof KIND)[]).filter((k) => (lost ? k === "conversion" || k === "reversal" : k !== "qualified" || !!rule));
+  const kind = kinds.includes(f.kind) ? f.kind : "conversion";
+  const first = kind === "click" || (lost && kind === "conversion"); // nothing has to come before it
+  const visits: { event_id: string; visit: string | null; occurred_at: string; evidence_ref: string | null }[] = first ? [] : lost
+    ? r.unknown.items.filter((i) => i.recorded_via === "person" && !i.taken_back).map((i) => ({ event_id: i.result_id, visit: null, occurred_at: i.occurred_at, evidence_ref: i.evidence_ref }))
+    : openVisits(r.events, journey, kind);
   const prior = visits.find((v) => v.event_id === f.before);
-  const missing = !journey || !f.at || f.evidence.trim().length < 3 || (f.kind !== "click" && !prior);
+  const missing = !journey || !f.at || f.evidence.trim().length < 3 || (!first && !prior);
   const save = () =>
     act
       .run(async () => {
         const got = await conversionsApi.record(
-          { brand_id: brandId, journey, visit: prior?.visit ?? visit, kind: f.kind, occurred_at: new Date(f.at).toISOString(), evidence_ref: f.evidence.trim(), reverses: f.kind === "reversal" ? prior!.event_id : null },
+          { brand_id: brandId, journey: lost ? null : journey, visit: lost ? null : (prior?.visit ?? visit), kind, occurred_at: new Date(f.at).toISOString(), evidence_ref: f.evidence.trim(), reverses: kind === "reversal" ? prior!.event_id : null, definition: kind === "qualified" ? rule!.definition : null },
           intentKey("conversion"),
         );
-        return got.duplicate ? "This event was already recorded. Nothing was counted twice." : "Recorded and counted once.";
+        return got.duplicate ? "This event was already recorded. Nothing was counted twice." : got.origin === "unknown" ? "Recorded with an unknown origin. It counts for no piece." : "Recorded and counted once.";
       })
       .then((ok) => {
         if (!ok) return;
@@ -205,24 +264,25 @@ function RecordEvent({ r, brandId, onDone }: { r: ConversionReport; brandId: str
           <select className="select" value={journey} onChange={(e) => setF({ ...f, journey: e.target.value, before: "" })} data-testid="journey-record-journey">
             <option value="">Choose a journey</option>
             {open.map((j) => <option key={j.journey} value={j.journey}>{j.name}</option>)}
+            <option value={UNKNOWN}>Nobody knows which piece</option>
           </select>
         </label>
         <label className="field">
           <span>What happened</span>
-          <select className="select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as keyof typeof KIND, before: "" })} data-testid="journey-record-kind">
-            {Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          <select className="select" value={kind} onChange={(e) => setF({ ...f, kind: e.target.value as keyof typeof KIND, before: "" })} data-testid="journey-record-kind">
+            {kinds.map((k) => <option key={k} value={k}>{k === "qualified" ? `${KIND[k]}: ${rule!.label}` : KIND[k]}</option>)}
           </select>
         </label>
-        {f.kind === "click" ? null : visits.length ? (
+        {first ? null : visits.length ? (
           <label className="field">
-            <span>{f.kind === "conversion" ? "After which click" : "Which result"}</span>
+            <span>{kind === "reversal" ? "Which result" : "After which click"}</span>
             <select className="select" value={f.before} onChange={(e) => setF({ ...f, before: e.target.value })} data-testid="journey-record-before">
               <option value="">Choose one</option>
               {visits.map((v) => <option key={v.event_id} value={v.event_id}>{formatUtc(v.occurred_at)} · {v.evidence_ref}</option>)}
             </select>
           </label>
         ) : (
-          <p className="small muted" style={{ margin: 0 }}>No {f.kind === "conversion" ? "click" : "result"} recorded by hand is open in this period.</p>
+          <p className="small muted" style={{ margin: 0 }}>No {kind === "reversal" ? "result" : "click"} recorded by hand is open in this period.</p>
         )}
         <label className="field">
           <span>When</span>

@@ -2965,6 +2965,29 @@
         "title": "AnswerIn",
         "type": "object"
       },
+      "Applications": {
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "integer"
+          },
+          "refused": {
+            "title": "Refused",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "waiting",
+          "approved",
+          "refused"
+        ],
+        "title": "Applications",
+        "type": "object"
+      },
       "ApprovalAbout": {
         "additionalProperties": false,
         "description": "What a person is asked about (Mission 44); every part that no record carries is absent.",
@@ -5648,6 +5671,11 @@
             ],
             "title": "Failure Message"
           },
+          "from_records": {
+            "default": false,
+            "title": "From Records",
+            "type": "boolean"
+          },
           "gates_pending": {
             "default": [],
             "items": {
@@ -7583,6 +7611,65 @@
         "title": "BenchmarkStep",
         "type": "object"
       },
+      "BesideThePrice": {
+        "description": "What the invoices of one provider name beside the price. No rate of a tax is assumed: null is \"not named\", not zero.",
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "fee_micro": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Micro"
+          },
+          "invoices": {
+            "title": "Invoices",
+            "type": "integer"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "tax_micro": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Micro"
+          },
+          "without_fee": {
+            "title": "Without Fee",
+            "type": "integer"
+          },
+          "without_tax": {
+            "description": "invoices that name no tax, or not its amount",
+            "title": "Without Tax",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider_id",
+          "currency",
+          "invoices",
+          "tax_micro",
+          "fee_micro",
+          "without_tax",
+          "without_fee"
+        ],
+        "title": "BesideThePrice",
+        "type": "object"
+      },
       "BillingCase": {
         "properties": {
           "booked_micro": {
@@ -8436,6 +8523,156 @@
           "memory_item_count"
         ],
         "title": "BrandItem",
+        "type": "object"
+      },
+      "BrandLimit": {
+        "description": "The credits of the client that one brand may use in this month (India).",
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "brand_name": {
+            "title": "Brand Name",
+            "type": "string"
+          },
+          "changed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed At"
+          },
+          "changed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed By"
+          },
+          "left_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left Microcredits"
+          },
+          "month_microcredits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: no limit of its own; the brand shares the client's credits",
+            "title": "Month Microcredits"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "used_microcredits": {
+            "description": "used, and held for pieces in work, by pieces that were started this month",
+            "title": "Used Microcredits",
+            "type": "integer"
+          },
+          "version": {
+            "description": "0: never set",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "brand_id",
+          "brand_name",
+          "month_microcredits",
+          "used_microcredits",
+          "left_microcredits",
+          "version",
+          "reason",
+          "changed_by",
+          "changed_at"
+        ],
+        "title": "BrandLimit",
+        "type": "object"
+      },
+      "BrandLimitIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "month_microcredits": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: take the limit away; 0: nothing may start",
+            "title": "Month Microcredits"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month_microcredits",
+          "reason",
+          "expected_version"
+        ],
+        "title": "BrandLimitIn",
+        "type": "object"
+      },
+      "BrandLimitList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BrandLimit"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "may_change": {
+            "title": "May Change",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "may_change"
+        ],
+        "title": "BrandLimitList",
         "type": "object"
       },
       "BrandList": {
@@ -12031,6 +12268,28 @@
             "title": "Posts Per Week",
             "type": "integer"
           },
+          "quiet_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet From"
+          },
+          "quiet_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet To"
+          },
           "slots": {
             "items": {
               "type": "string"
@@ -12070,6 +12329,8 @@
           "posts_per_week",
           "slots",
           "min_gap_minutes",
+          "quiet_from",
+          "quiet_to",
           "source",
           "updated_by"
         ],
@@ -12114,6 +12375,32 @@
             "minimum": 0.0,
             "title": "Posts Per Week",
             "type": "integer"
+          },
+          "quiet_from": {
+            "anyOf": [
+              {
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "on the clock of the channel; nothing is posted from here",
+            "title": "Quiet From"
+          },
+          "quiet_to": {
+            "anyOf": [
+              {
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "until here; may be on the next day",
+            "title": "Quiet To"
           },
           "slots": {
             "items": {
@@ -12269,6 +12556,120 @@
           "made"
         ],
         "title": "ChannelNow",
+        "type": "object"
+      },
+      "ChannelProfileOut": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "actions": {
+            "$ref": "#/components/schemas/ProfileActions"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "connected_as": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileConnected"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the account that is really connected; null: none"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileVersion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileVersion"
+            },
+            "title": "Earlier",
+            "type": "array"
+          },
+          "handle": {
+            "title": "Handle",
+            "type": "string"
+          },
+          "identity_fits": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: nothing to compare",
+            "title": "Identity Fits"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/ProfilePage"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/ProfilePick"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "proposed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileVersion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "description": "of the newest text, whatever was decided about it; 0: there is none",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account_id",
+          "name",
+          "platform",
+          "handle",
+          "brand_id",
+          "version",
+          "current",
+          "proposed",
+          "earlier",
+          "people",
+          "pages",
+          "connected_as",
+          "identity_fits",
+          "actions"
+        ],
+        "title": "ChannelProfileOut",
         "type": "object"
       },
       "Characteristic": {
@@ -16791,6 +17192,9 @@
             "title": "Days",
             "type": "integer"
           },
+          "deciding": {
+            "$ref": "#/components/schemas/Deciding"
+          },
           "decisions": {
             "items": {
               "$ref": "#/components/schemas/WaitingDecision"
@@ -16854,6 +17258,7 @@
           "brands_total",
           "decisions",
           "decisions_total",
+          "deciding",
           "truncated",
           "clients"
         ],
@@ -19799,6 +20204,11 @@
             "title": "Live Publishing",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "media_kind": {
             "anyOf": [
               {
@@ -20463,6 +20873,11 @@
               }
             ],
             "title": "Language"
+          },
+          "may_decide": {
+            "default": false,
+            "title": "May Decide",
+            "type": "boolean"
           },
           "media_kind": {
             "anyOf": [
@@ -24305,10 +24720,19 @@
           "kind": {
             "enum": [
               "click",
+              "qualified",
               "conversion",
               "reversal"
             ],
             "title": "Kind",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "known",
+              "unknown"
+            ],
+            "title": "Origin",
             "type": "string"
           },
           "practice": {
@@ -24321,7 +24745,8 @@
           "kind",
           "counted",
           "duplicate",
-          "practice"
+          "practice",
+          "origin"
         ],
         "title": "ConversionAck",
         "type": "object"
@@ -24342,6 +24767,20 @@
             ],
             "title": "Brand Id"
           },
+          "definition": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a qualified visit names the definition in force",
+            "title": "Definition"
+          },
           "evidence_ref": {
             "maxLength": 300,
             "minLength": 3,
@@ -24349,14 +24788,23 @@
             "type": "string"
           },
           "journey": {
-            "maxLength": 60,
-            "minLength": 3,
-            "title": "Journey",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "empty: a result of which nobody knows the piece",
+            "title": "Journey"
           },
           "kind": {
             "enum": [
               "click",
+              "qualified",
               "conversion",
               "reversal"
             ],
@@ -24382,15 +24830,20 @@
             "title": "Reverses"
           },
           "visit": {
-            "maxLength": 64,
-            "minLength": 8,
-            "title": "Visit",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit"
           }
         },
         "required": [
-          "journey",
-          "visit",
           "kind",
           "occurred_at",
           "evidence_ref"
@@ -24423,6 +24876,7 @@
           "kind": {
             "enum": [
               "click",
+              "qualified",
               "conversion",
               "reversal"
             ],
@@ -24551,6 +25005,13 @@
             "title": "Practice",
             "type": "boolean"
           },
+          "qualified": {
+            "items": {
+              "$ref": "#/components/schemas/QualifiedVisits"
+            },
+            "title": "Qualified",
+            "type": "array"
+          },
           "source": {
             "anyOf": [
               {
@@ -24585,6 +25046,7 @@
           "expires_on",
           "practice",
           "stopped",
+          "qualified",
           "figures"
         ],
         "title": "ConversionJourney",
@@ -24596,6 +25058,13 @@
           "brand_id": {
             "title": "Brand Id",
             "type": "string"
+          },
+          "definitions": {
+            "items": {
+              "$ref": "#/components/schemas/VisitDefinition"
+            },
+            "title": "Definitions",
+            "type": "array"
           },
           "end": {
             "title": "End",
@@ -24640,6 +25109,9 @@
             },
             "title": "Totals",
             "type": "array"
+          },
+          "unknown": {
+            "$ref": "#/components/schemas/UnknownResults"
           }
         },
         "required": [
@@ -24648,6 +25120,8 @@
           "end",
           "journeys",
           "sources",
+          "definitions",
+          "unknown",
           "events",
           "totals",
           "forecast",
@@ -25124,6 +25598,9 @@
             "title": "State",
             "type": "string"
           },
+          "times": {
+            "$ref": "#/components/schemas/CorrectionTimes"
+          },
           "waiting": {
             "description": "was approved and not sent when the mistake was found: each needs a new approval, also after the correction is closed",
             "items": {
@@ -25179,11 +25656,57 @@
           "items",
           "open_items",
           "waiting",
+          "times",
           "can_act",
           "why_not",
           "close_blocked"
         ],
         "title": "CorrectionOut",
+        "type": "object"
+      },
+      "CorrectionTimes": {
+        "additionalProperties": false,
+        "description": "How long it took from the record of the mistake. Everything not sent yet stops in the same step, so that takes no time of its own.",
+        "properties": {
+          "minutes_public_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "until a person saw the last public place gone or changed; null: not yet, or nothing was public",
+            "title": "Minutes Public After"
+          },
+          "minutes_until_closed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes Until Closed"
+          },
+          "public_places": {
+            "title": "Public Places",
+            "type": "integer"
+          },
+          "seen_changed": {
+            "title": "Seen Changed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "public_places",
+          "seen_changed",
+          "minutes_public_after",
+          "minutes_until_closed"
+        ],
+        "title": "CorrectionTimes",
         "type": "object"
       },
       "CorrectionWaiting": {
@@ -25437,6 +25960,14 @@
             "title": "Adjustments",
             "type": "array"
           },
+          "beside_the_price": {
+            "description": "taxes and payment fees of real invoices; in no total of this report",
+            "items": {
+              "$ref": "#/components/schemas/BesideThePrice"
+            },
+            "title": "Beside The Price",
+            "type": "array"
+          },
           "end": {
             "title": "End",
             "type": "string"
@@ -25519,7 +26050,8 @@
           "orders",
           "order_count",
           "pieces",
-          "adjustments"
+          "adjustments",
+          "beside_the_price"
         ],
         "title": "CostReport",
         "type": "object"
@@ -30465,6 +30997,44 @@
         "title": "DataUseIn",
         "type": "object"
       },
+      "Deciding": {
+        "additionalProperties": false,
+        "description": "Who may decide about the pieces that wait for an approval.",
+        "properties": {
+          "may_decide": {
+            "description": "the caller's account may decide; never about a piece they made themselves",
+            "title": "May Decide",
+            "type": "boolean"
+          },
+          "people": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "people of the client's team with one of these roles; null: not told here",
+            "title": "People"
+          },
+          "roles": {
+            "description": "the roles that may decide",
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "may_decide",
+          "roles",
+          "people"
+        ],
+        "title": "Deciding",
+        "type": "object"
+      },
       "DecisionAdvice": {
         "properties": {
           "because": {
@@ -31460,6 +32030,23 @@
           "asset_sha256"
         ],
         "title": "DeliveryBody",
+        "type": "object"
+      },
+      "DepartmentCost": {
+        "properties": {
+          "costs": {
+            "$ref": "#/components/schemas/CostSum"
+          },
+          "department": {
+            "title": "Department",
+            "type": "string"
+          }
+        },
+        "required": [
+          "department",
+          "costs"
+        ],
+        "title": "DepartmentCost",
         "type": "object"
       },
       "DerivedBody": {
@@ -35027,6 +35614,55 @@
         "title": "EvidenceEntryOut",
         "type": "object"
       },
+      "EvidenceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "fence": {
+            "minimum": 1.0,
+            "title": "Fence",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what it shows",
+            "title": "Note"
+          },
+          "source": {
+            "description": "what it is and who says it",
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Source",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "pattern": "^https://",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "fence",
+          "source"
+        ],
+        "title": "EvidenceIn",
+        "type": "object"
+      },
       "EvidenceMethodOut": {
         "additionalProperties": false,
         "properties": {
@@ -37937,13 +38573,68 @@
             "title": "Counts",
             "type": "string"
           },
+          "denominator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Denominator"
+          },
           "label": {
             "title": "Label",
             "type": "string"
           },
+          "numerator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numerator"
+          },
+          "permission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permission"
+          },
+          "refresh": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh"
+          },
           "source_url": {
             "title": "Source Url",
             "type": "string"
+          },
+          "split_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split By"
           },
           "unit": {
             "title": "Unit",
@@ -37975,6 +38666,19 @@
         "additionalProperties": false,
         "description": "Two groups of videos whose figures differ. A reason for a question, never a cause and never a change.",
         "properties": {
+          "confidence": {
+            "description": "weak: found among many looks, so chance may have made it; never a cause",
+            "enum": [
+              "firm",
+              "weak"
+            ],
+            "title": "Confidence",
+            "type": "string"
+          },
+          "confidence_text": {
+            "title": "Confidence Text",
+            "type": "string"
+          },
           "format": {
             "title": "Format",
             "type": "string"
@@ -38050,9 +38754,76 @@
           "pieces_group",
           "pieces_others",
           "jobs",
-          "question"
+          "question",
+          "confidence",
+          "confidence_text"
         ],
         "title": "FigureDifference",
+        "type": "object"
+      },
+      "FinancialReviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_content_version": {
+            "minimum": 1.0,
+            "title": "Expected Content Version",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 400,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_content_version",
+          "reason"
+        ],
+        "title": "FinancialReviewIn",
+        "type": "object"
+      },
+      "FinancialReviewOut": {
+        "additionalProperties": true,
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "content_version": {
+            "title": "Content Version",
+            "type": "integer"
+          },
+          "decision": {
+            "const": "PENDING",
+            "title": "Decision",
+            "type": "string"
+          },
+          "previous_decision": {
+            "const": "GO",
+            "title": "Previous Decision",
+            "type": "string"
+          },
+          "signatures_kept": {
+            "description": "signatures for a publication still count; those of a rehearsal ended",
+            "title": "Signatures Kept",
+            "type": "boolean"
+          },
+          "synthetic": {
+            "const": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approval_id",
+          "decision",
+          "previous_decision",
+          "content_version",
+          "signatures_kept",
+          "synthetic"
+        ],
+        "title": "FinancialReviewOut",
         "type": "object"
       },
       "FireList": {
@@ -38833,6 +39604,9 @@
             "title": "Recorded By",
             "type": "string"
           },
+          "second": {
+            "$ref": "#/components/schemas/Second"
+          },
           "source_ref": {
             "anyOf": [
               {
@@ -38854,7 +39628,8 @@
           "recorded_by",
           "created_at",
           "example",
-          "in_force"
+          "in_force",
+          "second"
         ],
         "title": "FxRate",
         "type": "object"
@@ -40088,6 +40863,72 @@
         "title": "GraphPosition",
         "type": "object"
       },
+      "GrowthReport": {
+        "description": "What was done to grow, and what came of it. It holds no figure of the report about operation.",
+        "properties": {
+          "active_clients": {
+            "title": "Active Clients",
+            "type": "integer"
+          },
+          "applications": {
+            "$ref": "#/components/schemas/Applications"
+          },
+          "costs": {
+            "$ref": "#/components/schemas/CostSum"
+          },
+          "departments": {
+            "items": {
+              "$ref": "#/components/schemas/DepartmentCost"
+            },
+            "title": "Departments",
+            "type": "array"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "new_clients": {
+            "title": "New Clients",
+            "type": "integer"
+          },
+          "running_subscriptions": {
+            "title": "Running Subscriptions",
+            "type": "integer"
+          },
+          "shared_costs": {
+            "items": {
+              "$ref": "#/components/schemas/ReportedCost"
+            },
+            "title": "Shared Costs",
+            "type": "array"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "subscription_events": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Subscription Events",
+            "type": "object"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "costs",
+          "departments",
+          "shared_costs",
+          "active_clients",
+          "new_clients",
+          "running_subscriptions",
+          "subscription_events",
+          "applications"
+        ],
+        "title": "GrowthReport",
+        "type": "object"
+      },
       "GscRow": {
         "additionalProperties": false,
         "properties": {
@@ -41249,6 +42090,16 @@
             ],
             "title": "Reason"
           },
+          "search": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkSearch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "state": {
             "enum": [
               "healthy",
@@ -41274,6 +42125,7 @@
           "state",
           "may_be_published",
           "reason",
+          "search",
           "last_check"
         ],
         "title": "GuardianLink",
@@ -53970,6 +54822,43 @@
         "title": "LinkCheckIn",
         "type": "object"
       },
+      "LinkSearch": {
+        "description": "What the page says to search engines. ``points`` are open points in words; ``unknown``: read too long ago.",
+        "properties": {
+          "points": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "read_at": {
+            "title": "Read At",
+            "type": "string"
+          },
+          "robots_read": {
+            "title": "Robots Read",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "warning",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "points",
+          "robots_read",
+          "read_at"
+        ],
+        "title": "LinkSearch",
+        "type": "object"
+      },
       "LocalizeBody": {
         "additionalProperties": false,
         "properties": {
@@ -54963,6 +55852,72 @@
           "items"
         ],
         "title": "MapAlerts",
+        "type": "object"
+      },
+      "MapBasis": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how old the oldest or newest record behind it is; null: there is none",
+            "title": "At"
+          },
+          "key": {
+            "enum": [
+              "search",
+              "relations",
+              "links",
+              "channels",
+              "rules"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "state": {
+            "description": "unknown: not recorded, not checked lately or only a stand-in",
+            "enum": [
+              "good",
+              "attention",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "state",
+          "text",
+          "at",
+          "link"
+        ],
+        "title": "MapBasis",
         "type": "object"
       },
       "MapCounts": {
@@ -59454,6 +60409,12 @@
             "title": "Decision Actions",
             "type": "array"
           },
+          "from_records": {
+            "default": false,
+            "description": "Mission 45: the server reads everything below from the stored records of the brand; send none of it then",
+            "title": "From Records",
+            "type": "boolean"
+          },
           "metrics": {
             "default": [],
             "items": {
@@ -60351,6 +61312,45 @@
         "title": "NewPageRequest",
         "type": "object"
       },
+      "NextPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: nobody is named for the channel, or the person is no longer active",
+            "title": "Actor Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "name",
+          "text"
+        ],
+        "title": "NextPerson",
+        "type": "object"
+      },
       "NextPlan": {
         "properties": {
           "billing_period": {
@@ -60383,6 +61383,52 @@
           "billing_period"
         ],
         "title": "NextPlan",
+        "type": "object"
+      },
+      "NextSteps": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/StepGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "pieces": {
+            "items": {
+              "$ref": "#/components/schemas/StepPiece"
+            },
+            "title": "Pieces",
+            "type": "array"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/StepWord"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "purposes": {
+            "items": {
+              "$ref": "#/components/schemas/StepWord"
+            },
+            "title": "Purposes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "brand_id",
+          "pieces",
+          "purposes",
+          "places",
+          "groups"
+        ],
+        "title": "NextSteps",
         "type": "object"
       },
       "NicheSelection": {
@@ -62071,6 +63117,95 @@
           "status"
         ],
         "title": "OnboardingResult",
+        "type": "object"
+      },
+      "OperationClient": {
+        "properties": {
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "costs": {
+            "$ref": "#/components/schemas/CostSum"
+          },
+          "credits_used_microcredits": {
+            "title": "Credits Used Microcredits",
+            "type": "integer"
+          },
+          "pieces": {
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "pieces_delivered": {
+            "title": "Pieces Delivered",
+            "type": "integer"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "client_name",
+          "costs",
+          "pieces",
+          "pieces_delivered",
+          "credits_used_microcredits"
+        ],
+        "title": "OperationClient",
+        "type": "object"
+      },
+      "OperationReport": {
+        "description": "What running the business cost and delivered. It holds no figure of the report about growth.",
+        "properties": {
+          "beside_the_price": {
+            "items": {
+              "$ref": "#/components/schemas/BesideThePrice"
+            },
+            "title": "Beside The Price",
+            "type": "array"
+          },
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/OperationClient"
+            },
+            "title": "Clients",
+            "type": "array"
+          },
+          "costs": {
+            "$ref": "#/components/schemas/CostSum"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "shared_costs": {
+            "items": {
+              "$ref": "#/components/schemas/ReportedCost"
+            },
+            "title": "Shared Costs",
+            "type": "array"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "without_a_purpose": {
+            "$ref": "#/components/schemas/CostSum",
+            "description": "orders that name neither a piece nor an agent; in no other sum"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "costs",
+          "without_a_purpose",
+          "clients",
+          "shared_costs",
+          "beside_the_price"
+        ],
+        "title": "OperationReport",
         "type": "object"
       },
       "Opportunity": {
@@ -65167,6 +66302,9 @@
           "edit": {
             "$ref": "#/components/schemas/Allowed"
           },
+          "evidence": {
+            "$ref": "#/components/schemas/Allowed"
+          },
           "hand_back": {
             "$ref": "#/components/schemas/Allowed"
           },
@@ -65181,6 +66319,7 @@
           "take",
           "edit",
           "reassign",
+          "evidence",
           "hand_back"
         ],
         "title": "PieceActions",
@@ -65343,6 +66482,17 @@
             "title": "Tenant Id",
             "type": "string"
           },
+          "unclear": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnclearOrders"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "orders without a known outcome; until they are settled the piece can only be stopped"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -65375,6 +66525,7 @@
           "limits",
           "people",
           "events",
+          "unclear",
           "actions"
         ],
         "title": "PieceControlOut",
@@ -65404,6 +66555,7 @@
               "taken",
               "edited",
               "reassigned",
+              "evidence_added",
               "handed_back"
             ],
             "title": "Event",
@@ -65686,6 +66838,17 @@
             ],
             "title": "Fetched"
           },
+          "next_person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NextPerson"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "who has the next step; null: not shown to a client account"
+          },
           "pieces": {
             "items": {
               "$ref": "#/components/schemas/PiecePerformanceItem"
@@ -65720,7 +66883,8 @@
           "synthetic",
           "waiting",
           "pieces",
-          "differences"
+          "differences",
+          "next_person"
         ],
         "title": "PiecePerformanceView",
         "type": "object"
@@ -67493,6 +68657,9 @@
             "title": "Recorded By",
             "type": "string"
           },
+          "second": {
+            "$ref": "#/components/schemas/Second"
+          },
           "status": {
             "enum": [
               "EXAMPLE",
@@ -67516,7 +68683,8 @@
           "person_name",
           "reason",
           "recorded_by",
-          "recorded_at"
+          "recorded_at",
+          "second"
         ],
         "title": "PlanVersion",
         "type": "object"
@@ -73726,6 +74894,9 @@
             ],
             "title": "Rolls Back To"
           },
+          "second": {
+            "$ref": "#/components/schemas/Second"
+          },
           "spread_micropaisa": {
             "anyOf": [
               {
@@ -73764,7 +74935,8 @@
           "reason",
           "recorded_by",
           "recorded_at",
-          "in_force"
+          "in_force",
+          "second"
         ],
         "title": "PriceVersion",
         "type": "object"
@@ -75780,6 +76952,47 @@
         "title": "ProductionStatusCount",
         "type": "object"
       },
+      "ProfileActions": {
+        "properties": {
+          "decide": {
+            "$ref": "#/components/schemas/ProfileAllowed"
+          },
+          "write": {
+            "$ref": "#/components/schemas/ProfileAllowed"
+          }
+        },
+        "required": [
+          "write",
+          "decide"
+        ],
+        "title": "ProfileActions",
+        "type": "object"
+      },
+      "ProfileAllowed": {
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "allowed",
+          "reason"
+        ],
+        "title": "ProfileAllowed",
+        "type": "object"
+      },
       "ProfileBrand": {
         "additionalProperties": false,
         "properties": {
@@ -75797,6 +77010,197 @@
           "name"
         ],
         "title": "ProfileBrand",
+        "type": "object"
+      },
+      "ProfileConnected": {
+        "properties": {
+          "identity": {
+            "title": "Identity",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "identity",
+          "title"
+        ],
+        "title": "ProfileConnected",
+        "type": "object"
+      },
+      "ProfileDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "approve"
+        ],
+        "title": "ProfileDecisionIn",
+        "type": "object"
+      },
+      "ProfileIn": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 1000,
+            "minLength": 10,
+            "title": "Description",
+            "type": "string"
+          },
+          "expected_version": {
+            "description": "the newest version the person saw; 0: there is none",
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "links": {
+            "description": "pages the brand has approved",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Links",
+            "type": "array"
+          },
+          "looks_after": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Looks After",
+            "type": "string"
+          },
+          "platform_identity": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the name or number of the account at the platform",
+            "title": "Platform Identity"
+          },
+          "recovery_owner": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Recovery Owner",
+            "type": "string"
+          },
+          "recovery_second": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Recovery Second",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version",
+          "description",
+          "looks_after",
+          "recovery_owner",
+          "recovery_second"
+        ],
+        "title": "ProfileIn",
+        "type": "object"
+      },
+      "ProfilePage": {
+        "properties": {
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "state"
+        ],
+        "title": "ProfilePage",
+        "type": "object"
+      },
+      "ProfilePerson": {
+        "properties": {
+          "active": {
+            "description": "false: has left the team or may not work for this brand any more",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "part": {
+            "enum": [
+              "looks_after",
+              "recovery_owner",
+              "recovery_second"
+            ],
+            "title": "Part",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "actor_id",
+          "name",
+          "active"
+        ],
+        "title": "ProfilePerson",
+        "type": "object"
+      },
+      "ProfilePick": {
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "name"
+        ],
+        "title": "ProfilePick",
         "type": "object"
       },
       "ProfileStatus": {
@@ -75825,6 +77229,114 @@
           "selected_default"
         ],
         "title": "ProfileStatus",
+        "type": "object"
+      },
+      "ProfileVersion": {
+        "properties": {
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Name"
+          },
+          "decision_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Note"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/ProfilePerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "platform_identity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Identity"
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "approved",
+              "refused",
+              "replaced"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "written_at": {
+            "title": "Written At",
+            "type": "string"
+          },
+          "written_by": {
+            "title": "Written By",
+            "type": "string"
+          },
+          "written_by_name": {
+            "title": "Written By Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "description",
+          "links",
+          "platform_identity",
+          "people",
+          "state",
+          "written_by",
+          "written_by_name",
+          "written_at",
+          "decided_by_name",
+          "decided_at",
+          "decision_note"
+        ],
+        "title": "ProfileVersion",
         "type": "object"
       },
       "ProfilesReport": {
@@ -78397,6 +79909,10 @@
             "title": "Activate",
             "type": "boolean"
           },
+          "confirm_switches": {
+            "title": "Confirm Switches",
+            "type": "boolean"
+          },
           "decide_destination": {
             "title": "Decide Destination",
             "type": "boolean"
@@ -78418,6 +79934,7 @@
           "edit",
           "request",
           "activate",
+          "confirm_switches",
           "propose_destination",
           "decide_destination"
         ],
@@ -78606,6 +80123,16 @@
             "title": "Status",
             "type": "string"
           },
+          "switch_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwitchRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "switches": {
             "additionalProperties": {
               "type": "boolean"
@@ -78674,6 +80201,7 @@
           "destinations",
           "routes",
           "history",
+          "switch_request",
           "may"
         ],
         "title": "PropertyOut",
@@ -80167,6 +81695,13 @@
       },
       "ProviderHealth": {
         "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ServedModel"
+            },
+            "title": "Models",
+            "type": "array"
+          },
           "runway": {
             "items": {
               "$ref": "#/components/schemas/ProviderRunway"
@@ -80176,7 +81711,8 @@
           }
         },
         "required": [
-          "runway"
+          "runway",
+          "models"
         ],
         "title": "ProviderHealth",
         "type": "object"
@@ -82697,6 +84233,36 @@
         "title": "PurposeRouteOut",
         "type": "object"
       },
+      "QualifiedVisits": {
+        "additionalProperties": false,
+        "description": "Visits counted under one definition. Two definitions are never added.",
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "how": {
+            "enum": [
+              "reported",
+              "by_hand",
+              "practice"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "how",
+          "definition",
+          "visits"
+        ],
+        "title": "QualifiedVisits",
+        "type": "object"
+      },
       "QualityCheck": {
         "additionalProperties": false,
         "properties": {
@@ -83236,6 +84802,23 @@
             "title": "Example",
             "type": "boolean"
           },
+          "fees": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_INCLUDED",
+                  "INCLUDED",
+                  "NOT_KNOWN"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "whether the rate has payment fees in it; null: nobody said",
+            "title": "Fees"
+          },
           "in_force": {
             "title": "In Force",
             "type": "boolean"
@@ -83267,6 +84850,9 @@
             "title": "Recorded By",
             "type": "string"
           },
+          "second": {
+            "$ref": "#/components/schemas/Second"
+          },
           "source_ref": {
             "anyOf": [
               {
@@ -83278,6 +84864,23 @@
             ],
             "title": "Source Ref"
           },
+          "taxes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_INCLUDED",
+                  "INCLUDED",
+                  "NOT_KNOWN"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "whether the rate has taxes in it; null: nobody said",
+            "title": "Taxes"
+          },
           "unit": {
             "title": "Unit",
             "type": "string"
@@ -83288,6 +84891,8 @@
           }
         },
         "required": [
+          "taxes",
+          "fees",
           "rate_card_id",
           "provider_id",
           "meter",
@@ -83300,7 +84905,8 @@
           "recorded_by",
           "created_at",
           "example",
-          "in_force"
+          "in_force",
+          "second"
         ],
         "title": "RateCard",
         "type": "object"
@@ -83356,6 +84962,16 @@
             "title": "Expected Version",
             "type": "integer"
           },
+          "fees": {
+            "default": "NOT_KNOWN",
+            "enum": [
+              "NOT_INCLUDED",
+              "INCLUDED",
+              "NOT_KNOWN"
+            ],
+            "title": "Fees",
+            "type": "string"
+          },
           "meter": {
             "pattern": "^[a-z][a-z_]{1,40}$",
             "title": "Meter",
@@ -83382,6 +84998,16 @@
             "maxLength": 300,
             "minLength": 3,
             "title": "Source Ref",
+            "type": "string"
+          },
+          "taxes": {
+            "default": "NOT_KNOWN",
+            "enum": [
+              "NOT_INCLUDED",
+              "INCLUDED",
+              "NOT_KNOWN"
+            ],
+            "title": "Taxes",
             "type": "string"
           },
           "unit": {
@@ -85698,6 +87324,98 @@
         "title": "ReferencesOut",
         "type": "object"
       },
+      "RefusedRequest": {
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "aimed_client": {
+            "description": "empty: the request named no client that exists",
+            "title": "Aimed Client",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "first_at": {
+            "title": "First At",
+            "type": "string"
+          },
+          "last_at": {
+            "title": "Last At",
+            "type": "string"
+          },
+          "most_in_a_quarter": {
+            "title": "Most In A Quarter",
+            "type": "integer"
+          },
+          "person_tenant": {
+            "description": "the client this person belongs to",
+            "title": "Person Tenant",
+            "type": "string"
+          },
+          "refused": {
+            "title": "Refused",
+            "type": "integer"
+          },
+          "route": {
+            "description": "the pattern of the address, without any id",
+            "title": "Route",
+            "type": "string"
+          },
+          "sort": {
+            "description": "outside: data of others; power: a right this person does not have",
+            "enum": [
+              "outside",
+              "power"
+            ],
+            "title": "Sort",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_tenant",
+          "actor_id",
+          "aimed_client",
+          "sort",
+          "refused",
+          "most_in_a_quarter",
+          "first_at",
+          "last_at",
+          "code",
+          "route"
+        ],
+        "title": "RefusedRequest",
+        "type": "object"
+      },
+      "RefusedRequestList": {
+        "properties": {
+          "hours": {
+            "title": "Hours",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedRequest"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "warn_from": {
+            "title": "Warn From",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hours",
+          "warn_from",
+          "items"
+        ],
+        "title": "RefusedRequestList",
+        "type": "object"
+      },
       "RegistryEntryCreate": {
         "additionalProperties": false,
         "properties": {
@@ -85744,7 +87462,7 @@
           },
           "value": {
             "additionalProperties": true,
-            "maxProperties": 8,
+            "maxProperties": 12,
             "title": "Value",
             "type": "object"
           }
@@ -85849,7 +87567,11 @@
               "link_rule",
               "callback_source",
               "journey",
-              "metric"
+              "metric",
+              "visit_rule",
+              "made_public",
+              "next_step",
+              "discovery"
             ],
             "title": "Registry",
             "type": "string"
@@ -89033,6 +90755,95 @@
           "reason"
         ],
         "title": "RenewalRetireIn",
+        "type": "object"
+      },
+      "ReportedCost": {
+        "description": "A shared cost that counts and touches the period; its amount is the whole one, not cut to the days.",
+        "properties": {
+          "amount_micro": {
+            "title": "Amount Micro",
+            "type": "integer"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "cost_id": {
+            "title": "Cost Id",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "example": {
+            "title": "Example",
+            "type": "boolean"
+          },
+          "fee_micro": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Micro"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period_end": {
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "title": "Period Start",
+            "type": "string"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "enum": [
+                  "OPERATION",
+                  "GROWTH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
+          },
+          "tax_micro": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Micro"
+          }
+        },
+        "required": [
+          "cost_id",
+          "name",
+          "category",
+          "purpose",
+          "currency",
+          "amount_micro",
+          "tax_micro",
+          "fee_micro",
+          "period_start",
+          "period_end",
+          "example"
+        ],
+        "title": "ReportedCost",
         "type": "object"
       },
       "RequestedAction": {
@@ -94574,6 +96385,149 @@
         "title": "SearchView",
         "type": "object"
       },
+      "Second": {
+        "description": "Whether another named administrator approved an entry. Without it the entry does not count.",
+        "properties": {
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "kind": {
+            "enum": [
+              "CREDIT_PRICE",
+              "PLAN_TERMS",
+              "SUPPLIER_RATE",
+              "EXCHANGE_RATE",
+              "SHARED_COST"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "own": {
+            "description": "the person who looks entered it, and so can never decide",
+            "title": "Own",
+            "type": "boolean"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Name"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "state": {
+            "description": "not_needed: entered before a second person was asked",
+            "enum": [
+              "not_needed",
+              "waiting",
+              "approved",
+              "refused"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "ref",
+          "state",
+          "own",
+          "person_name",
+          "reason",
+          "decided_by",
+          "decided_at"
+        ],
+        "title": "Second",
+        "type": "object"
+      },
+      "SecondIn": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "CREDIT_PRICE",
+              "PLAN_TERMS",
+              "SUPPLIER_RATE",
+              "EXCHANGE_RATE",
+              "SHARED_COST"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "APPROVED",
+              "REFUSED"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "person_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "ref",
+          "outcome",
+          "person_name",
+          "reason"
+        ],
+        "title": "SecondIn",
+        "type": "object"
+      },
       "SecurityControlsOut": {
         "additionalProperties": false,
         "properties": {
@@ -95253,6 +97207,63 @@
         "title": "SeoDiagnosticsRunCreate",
         "type": "object"
       },
+      "ServedModel": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "ordered": {
+            "title": "Ordered",
+            "type": "string"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "served": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: the answer names no model",
+            "title": "Served"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "warning",
+              "critical",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "ordered",
+          "served",
+          "state",
+          "request_id",
+          "tenant_id",
+          "at"
+        ],
+        "title": "ServedModel",
+        "type": "object"
+      },
       "ServerRequest": {
         "additionalProperties": false,
         "properties": {
@@ -95790,6 +97801,11 @@
             "title": "Category",
             "type": "string"
           },
+          "correction_waits": {
+            "description": "a correction of this cost waits for a second person; until then this one counts",
+            "title": "Correction Waits",
+            "type": "boolean"
+          },
           "cost_id": {
             "title": "Cost Id",
             "type": "string"
@@ -95801,6 +97817,18 @@
           "example": {
             "title": "Example",
             "type": "boolean"
+          },
+          "fee_micro": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "payment fees beside the amount; null: not named",
+            "title": "Fee Micro"
           },
           "inr_micropaisa": {
             "anyOf": [
@@ -95836,6 +97864,22 @@
             ],
             "title": "Provider Id"
           },
+          "purpose": {
+            "anyOf": [
+              {
+                "enum": [
+                  "OPERATION",
+                  "GROWTH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the report it belongs to; null: nobody said",
+            "title": "Purpose"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
@@ -95863,6 +97907,9 @@
             ],
             "title": "Replaces"
           },
+          "second": {
+            "$ref": "#/components/schemas/Second"
+          },
           "shares": {
             "items": {
               "$ref": "#/components/schemas/ShareOut"
@@ -95873,6 +97920,18 @@
           "source_ref": {
             "title": "Source Ref",
             "type": "string"
+          },
+          "tax_micro": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "beside the amount, never in it; null: not named",
+            "title": "Tax Micro"
           }
         },
         "required": [
@@ -95890,10 +97949,15 @@
           "example",
           "replaces",
           "replaced",
+          "tax_micro",
+          "fee_micro",
+          "purpose",
           "reason",
           "recorded_by",
           "recorded_at",
-          "shares"
+          "shares",
+          "second",
+          "correction_waits"
         ],
         "title": "SharedCost",
         "type": "object"
@@ -95937,6 +98001,19 @@
             "title": "Example",
             "type": "boolean"
           },
+          "fee_micro": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Micro"
+          },
           "name": {
             "maxLength": 200,
             "minLength": 3,
@@ -95964,6 +98041,21 @@
               }
             ],
             "title": "Provider Id"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "enum": [
+                  "OPERATION",
+                  "GROWTH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
           },
           "reason": {
             "maxLength": 500,
@@ -95996,6 +98088,20 @@
             "minLength": 3,
             "title": "Source Ref",
             "type": "string"
+          },
+          "tax_micro": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "as the document names it; null: it names none",
+            "title": "Tax Micro"
           }
         },
         "required": [
@@ -96496,6 +98602,14 @@
             "title": "Policy Source",
             "type": "string"
           },
+          "publication_missing": {
+            "description": "who else has to sign before it can be approved for publication or released",
+            "items": {
+              "type": "string"
+            },
+            "title": "Publication Missing",
+            "type": "array"
+          },
           "regulated_content": {
             "title": "Regulated Content",
             "type": "boolean"
@@ -96537,7 +98651,8 @@
           "signers",
           "satisfied",
           "missing",
-          "legacy_single_record"
+          "legacy_single_record",
+          "publication_missing"
         ],
         "title": "SignoffRequirement",
         "type": "object"
@@ -99900,6 +102015,116 @@
         "title": "StepDecision",
         "type": "object"
       },
+      "StepEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "author_id": {
+            "title": "Author Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "PENDING_REVIEW",
+              "REJECTED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/StepValue"
+          }
+        },
+        "required": [
+          "entry_id",
+          "status",
+          "value",
+          "author_id",
+          "created_at"
+        ],
+        "title": "StepEntry",
+        "type": "object"
+      },
+      "StepFigures": {
+        "additionalProperties": false,
+        "properties": {
+          "clicks": {
+            "title": "Clicks",
+            "type": "integer"
+          },
+          "how": {
+            "enum": [
+              "reported",
+              "by_hand"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "results": {
+            "title": "Results",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "how",
+          "clicks",
+          "results"
+        ],
+        "title": "StepFigures",
+        "type": "object"
+      },
+      "StepGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/StepFigures"
+            },
+            "title": "Figures",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "integer"
+          },
+          "pieces": {
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "purpose": {
+            "enum": [
+              "none",
+              "resource",
+              "comparison",
+              "inquiry",
+              "registration"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          }
+        },
+        "required": [
+          "purpose",
+          "label",
+          "pieces",
+          "measured",
+          "figures"
+        ],
+        "title": "StepGroup",
+        "type": "object"
+      },
       "StepItem": {
         "additionalProperties": false,
         "properties": {
@@ -99959,6 +102184,84 @@
           "agent_role"
         ],
         "title": "StepItem",
+        "type": "object"
+      },
+      "StepPiece": {
+        "additionalProperties": false,
+        "properties": {
+          "content_id": {
+            "title": "Content Id",
+            "type": "string"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "figures": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StepFigures"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Figures"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "platform": {
+            "enum": [
+              "whatsapp",
+              "youtube"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "says": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Says"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_id",
+          "title",
+          "platform",
+          "format",
+          "says",
+          "entry",
+          "figures"
+        ],
+        "title": "StepPiece",
         "type": "object"
       },
       "StepProvider": {
@@ -100227,6 +102530,111 @@
           "references"
         ],
         "title": "StepSource",
+        "type": "object"
+      },
+      "StepValue": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
+          "need": {
+            "title": "Need",
+            "type": "string"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
+          },
+          "purpose": {
+            "enum": [
+              "none",
+              "resource",
+              "comparison",
+              "inquiry",
+              "registration"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "enum": [
+                  "text",
+                  "description",
+                  "spoken"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Where"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "required": [
+          "purpose",
+          "need"
+        ],
+        "title": "StepValue",
+        "type": "object"
+      },
+      "StepWord": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "StepWord",
         "type": "object"
       },
       "StopAffected": {
@@ -106956,6 +109364,17 @@
             "title": "Example",
             "type": "boolean"
           },
+          "fee_micro": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Micro"
+          },
           "invoice_id": {
             "title": "Invoice Id",
             "type": "string"
@@ -106975,6 +109394,17 @@
             "title": "Period Start",
             "type": "string"
           },
+          "price_micro": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Micro"
+          },
           "provider_id": {
             "title": "Provider Id",
             "type": "string"
@@ -106982,6 +109412,18 @@
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "tax_micro": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: the invoice names no tax, or not its amount",
+            "title": "Tax Micro"
           }
         },
         "required": [
@@ -106992,6 +109434,9 @@
           "period_end",
           "example",
           "revision",
+          "price_micro",
+          "tax_micro",
+          "fee_micro",
           "case_id",
           "lines"
         ],
@@ -107075,6 +109520,23 @@
             ],
             "title": "Amount"
           },
+          "charge": {
+            "anyOf": [
+              {
+                "enum": [
+                  "PRICE",
+                  "TAX",
+                  "PAYMENT_FEE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: nobody said; it is compared like a price",
+            "title": "Charge"
+          },
           "line_id": {
             "title": "Line Id",
             "type": "string"
@@ -107104,6 +109566,7 @@
           }
         },
         "required": [
+          "charge",
           "line_id",
           "revision",
           "meter",
@@ -107209,6 +109672,16 @@
             ],
             "description": "negative: the provider gives it back",
             "title": "Amount"
+          },
+          "charge": {
+            "default": "PRICE",
+            "enum": [
+              "PRICE",
+              "TAX",
+              "PAYMENT_FEE"
+            ],
+            "title": "Charge",
+            "type": "string"
           },
           "line_id": {
             "maxLength": 100,
@@ -107513,6 +109986,77 @@
           "needs_human_purge"
         ],
         "title": "SweepOut",
+        "type": "object"
+      },
+      "SwitchDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "confirm",
+              "return"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version",
+          "decision",
+          "reason"
+        ],
+        "title": "SwitchDecisionIn",
+        "type": "object"
+      },
+      "SwitchRequest": {
+        "properties": {
+          "asked_at": {
+            "title": "Asked At",
+            "type": "string"
+          },
+          "asked_by": {
+            "title": "Asked By",
+            "type": "string"
+          },
+          "functions": {
+            "items": {
+              "enum": [
+                "research",
+                "content",
+                "publishing",
+                "analytics",
+                "seo",
+                "website",
+                "cta"
+              ],
+              "type": "string"
+            },
+            "title": "Functions",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "functions",
+          "reason",
+          "asked_by",
+          "asked_at"
+        ],
+        "title": "SwitchRequest",
         "type": "object"
       },
       "SwitchesIn": {
@@ -111809,6 +114353,45 @@
         "title": "TypeCount",
         "type": "object"
       },
+      "UnclearOrders": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "providers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: not shown to the people of a client",
+            "title": "Providers"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "since",
+          "providers",
+          "text"
+        ],
+        "title": "UnclearOrders",
+        "type": "object"
+      },
       "Unfinished": {
         "description": "What the reader can do with a Central Brain run that has not ended (Mission 44, D-19).",
         "properties": {
@@ -111998,6 +114581,101 @@
           "accounts"
         ],
         "title": "UniversePart",
+        "type": "object"
+      },
+      "UnknownResult": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Ref"
+          },
+          "occurred_at": {
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "recorded_via": {
+            "enum": [
+              "callback",
+              "person"
+            ],
+            "title": "Recorded Via",
+            "type": "string"
+          },
+          "reported_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported As"
+          },
+          "result_id": {
+            "title": "Result Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "taken_back": {
+            "title": "Taken Back",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "result_id",
+          "recorded_via",
+          "source",
+          "reported_as",
+          "occurred_at",
+          "evidence_ref",
+          "taken_back"
+        ],
+        "title": "UnknownResult",
+        "type": "object"
+      },
+      "UnknownResults": {
+        "additionalProperties": false,
+        "description": "Results whose piece nobody knows. They are in no other figure.",
+        "properties": {
+          "by_hand": {
+            "title": "By Hand",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UnknownResult"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "reported": {
+            "title": "Reported",
+            "type": "integer"
+          },
+          "taken_back": {
+            "title": "Taken Back",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reported",
+          "by_hand",
+          "taken_back",
+          "items"
+        ],
+        "title": "UnknownResults",
         "type": "object"
       },
       "UploadedAssetResponse": {
@@ -114167,6 +116845,40 @@
         "title": "VideoRef",
         "type": "object"
       },
+      "VisitDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "in_force": {
+            "title": "In Force",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition",
+          "label",
+          "meaning",
+          "recorded_at",
+          "in_force"
+        ],
+        "title": "VisitDefinition",
+        "type": "object"
+      },
       "VoiceChoice": {
         "properties": {
           "client_may_choose": {
@@ -114438,6 +117150,11 @@
             "title": "Level",
             "type": "string"
           },
+          "may_decide": {
+            "description": "it waits for an approval and the caller may give it",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "since": {
             "anyOf": [
               {
@@ -114476,7 +117193,8 @@
           "brand_name",
           "level",
           "since",
-          "test_fixture"
+          "test_fixture",
+          "may_decide"
         ],
         "title": "WaitingDecision",
         "type": "object"
@@ -116587,6 +119305,21 @@
             ],
             "description": "open alerts and unfinished incidents of this place; null: not shown to a client account"
           },
+          "basis": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MapBasis"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the work of this client or brand stands on; null: not shown here",
+            "title": "Basis"
+          },
           "below": {
             "anyOf": [
               {
@@ -116739,6 +119472,7 @@
           "platforms",
           "plan",
           "money",
+          "basis",
           "piece"
         ],
         "title": "WorkMapOut",
@@ -120434,6 +123168,408 @@
         ]
       }
     },
+    "/sandbox/v1/accounts/{account_id}/profile": {
+      "get": {
+        "operationId": "profile_sandbox_v1_accounts__account_id__profile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Profile",
+        "tags": [
+          "accounts"
+        ]
+      },
+      "post": {
+        "operationId": "write_sandbox_v1_accounts__account_id__profile_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Write",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/sandbox/v1/accounts/{account_id}/profile/decision": {
+      "post": {
+        "operationId": "decide_sandbox_v1_accounts__account_id__profile_decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Decide",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
     "/sandbox/v1/accounts/{account_id}/status": {
       "post": {
         "operationId": "account_status_sandbox_v1_accounts__account_id__status_post",
@@ -122492,6 +125628,75 @@
         "summary": "Decide"
       }
     },
+    "/sandbox/v1/approvals/{approval_id}/financial-review": {
+      "post": {
+        "description": "Open an approved piece again because the financial review of its regulated content is missing. Approves nothing.",
+        "operationId": "financial_review_sandbox_v1_approvals__approval_id__financial_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "title": "Approval Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinancialReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialReviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Financial Review",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
     "/sandbox/v1/approvals/{approval_id}/revision": {
       "post": {
         "operationId": "revision_sandbox_v1_approvals__approval_id__revision_post",
@@ -122884,6 +126089,16 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "newest_first",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Newest First",
+              "type": "boolean"
             }
           },
           {
@@ -145086,6 +148301,144 @@
           }
         },
         "summary": "Set Switches",
+        "tags": [
+          "properties"
+        ]
+      }
+    },
+    "/sandbox/v1/clients/{tenant_id}/properties/{property_id}/switches/decision": {
+      "post": {
+        "description": "Another administrator confirms or returns the request to switch functions of an active property on.",
+        "operationId": "decide_switches_sandbox_v1_clients__tenant_id__properties__property_id__switches_decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request (malformed input, constraint violation)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated (missing or invalid token)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (insufficient permissions or scope)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (idempotency key reuse, state violation)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed (contract schema mismatch)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service unavailable (dependency down or degraded)"
+          }
+        },
+        "summary": "Decide Switches",
         "tags": [
           "properties"
         ]
@@ -169808,6 +173161,137 @@
         ]
       }
     },
+    "/sandbox/v1/guardian/refused-requests": {
+      "get": {
+        "operationId": "guardian_refused_requests_sandbox_v1_guardian_refused_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 720,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusedRequestList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Guardian Refused Requests",
+        "tags": [
+          "guardian"
+        ]
+      }
+    },
     "/sandbox/v1/guardian/renewals": {
       "get": {
         "operationId": "guardian_renewals_sandbox_v1_guardian_renewals_get",
@@ -185318,6 +188802,263 @@
         ]
       }
     },
+    "/sandbox/v1/my-plan/brand-limits": {
+      "get": {
+        "operationId": "my_brand_limits_sandbox_v1_my_plan_brand_limits_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandLimitList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "My Brand Limits",
+        "tags": [
+          "my-plan"
+        ]
+      }
+    },
+    "/sandbox/v1/my-plan/brand-limits/{brand_id}": {
+      "put": {
+        "operationId": "set_my_brand_limit_sandbox_v1_my_plan_brand_limits__brand_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandLimitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandLimitList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Set My Brand Limit",
+        "tags": [
+          "my-plan"
+        ]
+      }
+    },
     "/sandbox/v1/my-plan/invoices": {
       "get": {
         "operationId": "my_invoices_sandbox_v1_my_plan_invoices_get",
@@ -185562,6 +189303,71 @@
         "summary": "My Invoice",
         "tags": [
           "my-plan"
+        ]
+      }
+    },
+    "/sandbox/v1/next-steps": {
+      "get": {
+        "operationId": "steps_sandbox_v1_next_steps_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NextSteps"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Steps",
+        "tags": [
+          "growth"
         ]
       }
     },
@@ -188339,6 +192145,281 @@
           }
         },
         "summary": "Commercial Clients",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/commercial/clients/{tenant_id}/brand-limits": {
+      "get": {
+        "operationId": "client_brand_limits_sandbox_v1_platform_commercial_clients__tenant_id__brand_limits_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandLimitList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Client Brand Limits",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/commercial/clients/{tenant_id}/brand-limits/{brand_id}": {
+      "put": {
+        "operationId": "set_client_brand_limit_sandbox_v1_platform_commercial_clients__tenant_id__brand_limits__brand_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "brand_id",
+            "required": true,
+            "schema": {
+              "title": "Brand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandLimitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandLimitList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Set Client Brand Limit",
         "tags": [
           "commercial"
         ]
@@ -192678,6 +196759,441 @@
           }
         },
         "summary": "Add Supplier Rate",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/commercial/reports/growth": {
+      "get": {
+        "operationId": "report_about_growth_sandbox_v1_platform_commercial_reports_growth_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Report About Growth",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/commercial/reports/operation": {
+      "get": {
+        "operationId": "report_about_operation_sandbox_v1_platform_commercial_reports_operation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Report About Operation",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/commercial/second-person": {
+      "post": {
+        "operationId": "decide_as_second_person_sandbox_v1_platform_commercial_second_person_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Second"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Decide As Second Person",
         "tags": [
           "commercial"
         ]
@@ -210640,7 +215156,11 @@
                 "link_rule",
                 "callback_source",
                 "journey",
-                "metric"
+                "metric",
+                "visit_rule",
+                "made_public",
+                "next_step",
+                "discovery"
               ],
               "title": "Registry",
               "type": "string"
@@ -210686,6 +215206,26 @@
               "default": 100,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
             }
           },
           {
@@ -210743,10 +215283,34 @@
                 "link_rule",
                 "callback_source",
                 "journey",
-                "metric"
+                "metric",
+                "visit_rule",
+                "made_public",
+                "next_step",
+                "discovery"
               ],
               "title": "Registry",
               "type": "string"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
             }
           },
           {
@@ -210816,7 +215380,11 @@
                 "link_rule",
                 "callback_source",
                 "journey",
-                "metric"
+                "metric",
+                "visit_rule",
+                "made_public",
+                "next_step",
+                "discovery"
               ],
               "title": "Registry",
               "type": "string"
@@ -210829,6 +215397,26 @@
             "schema": {
               "title": "Entry Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
             }
           },
           {
@@ -224247,6 +228835,144 @@
           }
         },
         "summary": "Edit",
+        "tags": [
+          "work control"
+        ]
+      }
+    },
+    "/sandbox/v1/work/pieces/{content_id}/evidence": {
+      "post": {
+        "operationId": "evidence_sandbox_v1_work_pieces__content_id__evidence_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "content_id",
+            "required": true,
+            "schema": {
+              "title": "Content Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidenceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PieceControlOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Evidence",
         "tags": [
           "work control"
         ]
