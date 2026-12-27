@@ -329,7 +329,7 @@ function Capabilities({ mode }: { mode: ApiMode }) {
       <div className="card-head">
         <div>
           <h2 id="caps-h">Platform capabilities</h2>
-          <p>What each publishing adapter declares. Disabled platforms are refused before any adapter is used.</p>
+          <p>What each connection can do. A platform that is switched off is refused before anything is sent.</p>
         </div>
       </div>
       <div className="card-body stack">

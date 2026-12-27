@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from brain_nexus.core.redaction import redact
+from brain_nexus.core.step_leases import KINDS as LEASES, lease
 
 STATES = ("not_started", "queued", "running", "waiting_dependency", "waiting_approval", "completed", "failed",
           "retrying", "held", "skipped", "cancelled")
@@ -813,6 +814,16 @@ def brain_state(row: dict[str, Any]) -> str:
             "CANCELLED": "cancelled"}.get(st, "held")
 
 
+def _lease_facts(held: Any) -> list[dict[str, str]]:
+    """Mission 45 (T03): in plain words who lost this step; which worker it was stands in the record K06 and in the event."""
+    out = [{"name": f"attempt {x['attempt']}", "value": "its worker stopped without a result" + (
+        f"; another one took over after {(duration_ms(x['taken_at'], x['noticed_at']) or 0) // 1000} s" if x["noticed_at"]
+        else ", and the run ended")} for x in held.lost]
+    if held.state == "expired":
+        out.append({"name": f"attempt {held.attempt}", "value": "its worker has brought no result in its time; the step waits for another one"})
+    return out
+
+
 def brain_graph(row: dict[str, Any], *, registry: Any = None, events: list[dict[str, Any]] = (),
                 approval: dict[str, Any] | None = None, prefix: str = "", group: str | None = None) -> Graph:
     g = Graph()
@@ -863,7 +874,8 @@ def brain_graph(row: dict[str, Any], *, registry: Any = None, events: list[dict[
         role, cap = s.get("role_id"), s.get("capability_id")
         who = agent_view(registry, role, cap)
         tries = [int((e.get("payload") or {}).get("attempt") or 0) for e in log.get(i, []) if e["kind"] == "step"]
-        attempts = max([int(r.get("attempt") or 0), *tries], default=0)
+        held = lease([e for e in log.get(i, []) if e["kind"] in LEASES], timeout_s=int(s.get("timeout_s") or 0), run_status=row["status"])
+        attempts = max([int(r.get("attempt") or 0), *tries, *(int(x["attempt"] or 0) for x in held.lost)], default=0)
         state = "retrying" if states[i] == "running" and attempts else states[i]
         ends = [e["created_at"] for e in log.get(i, []) if e["kind"] == "step"]
         fin = iso(ends[-1]) if ends else r.get("created_at")
@@ -882,7 +894,7 @@ def brain_graph(row: dict[str, Any], *, registry: Any = None, events: list[dict[
                     if s.get("disposition") == "NOT_REACHED" else None)
         n.detail = {"purpose": _text(s.get("expected_output"), 300), "agents": [who], "attempts": attempts or None,
                     "inputs": [f"step {d}" for d in deps[i]] or ["objective and retrieved knowledge"],
-                    "facts": facts(out), "checks": checks(out),
+                    "facts": _lease_facts(held) + facts(out), "checks": checks(out),
                     "confidence": r.get("confidence"), "tools": list(r.get("tools_used") or s.get("allowed_tools") or []),
                     "evidence_ids": list(r.get("evidence_ids") or [])[:20],
                     "provider": {"mode": "simulated", "uses": [{"provider": "mock", "model": None, "real": False}]}

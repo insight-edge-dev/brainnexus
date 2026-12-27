@@ -223,7 +223,7 @@ test("connected /creative/qc: output, rubric, checks and advisory; a pass after 
   await expect(page.locator("h1")).toContainText("Creative QC & Output");
   const r = page.getByTestId("creative-qc-report");
   await expect(r.getByTestId("creative-qc-verdict")).toHaveAttribute("data-verdict", "REPAIR_REQUIRED");
-  await expect(r.getByTestId("creative-qc-acceptance")).toHaveText("NOT_ACCEPTED");
+  await expect(r.getByTestId("creative-qc-acceptance")).toHaveText("Not accepted");
   await expect(r.getByTestId("creative-qc-origin")).toHaveAttribute("data-synthetic", "true");
   await expect(r.getByTestId("creative-qc-holds-none")).toBeVisible();
   // rendered output through the authorized preview route of the brand in scope
@@ -246,9 +246,9 @@ test("connected /creative/qc: output, rubric, checks and advisory; a pass after 
   await expect(page.getByTestId("creative-qc-verdict")).toHaveText("QC passed · pending human review");
   await expect(page.getByTestId("creative-qc-repair-result")).toContainText("Attempts used 1 of 3");
   await expect(page.getByTestId("creative-qc-repair-result")).toContainText("6 / 30 render units");
-  await expect(page.getByTestId("creative-qc-repair-entry")).toContainText("full_regeneration");
+  await expect(page.getByTestId("creative-qc-repair-entry")).toContainText("full regeneration");
   await expect(page.getByTestId("creative-qc-repair-run")).toBeDisabled(); // a pass is not repaired
-  await expect(page.getByTestId("creative-qc-acceptance")).toHaveText("NOT_ACCEPTED");
+  await expect(page.getByTestId("creative-qc-acceptance")).toHaveText("Not accepted");
   expect(log.posts).toHaveLength(1);
   expect(log.posts[0].body).toEqual({ brand_id: BRAND, ai_advisory: true });
   expect(log.posts[0].key).toMatch(/.{8,}/);
@@ -277,8 +277,9 @@ test("connected /creative/qc: a HELD report shows its mandatory overrides and of
   });
   await page.goto(`/creative/qc?report=${HELD}`);
   const holds = page.getByTestId("creative-qc-holds");
-  await expect(holds).toContainText("FINANCIAL_ACCURACY");
-  await expect(holds).toContainText("F-NUMBERS");
+  await expect(holds).toContainText("Financial accuracy");
+  await expect(page.getByTestId("creative-qc-report")).toContainText("Held whatever the score: financial accuracy");
+  await expect(holds.getByTitle("F-NUMBERS")).toBeVisible();
   await expect(holds).toContainText("18% is not a verified figure");
   await expect(page.getByTestId("creative-qc-verdict")).toHaveText("Held");
   await expect(page.getByTestId("creative-qc-repair-run")).toBeDisabled();

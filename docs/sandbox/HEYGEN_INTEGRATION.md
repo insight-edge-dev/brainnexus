@@ -13,11 +13,11 @@ AI-built engineering preparation. **Not gate evidence, not live-validated, not f
 
 | Source | Statement |
 |---|---|
-| Procurement matrix V501, row **P06 HeyGen API** | Decision **SCOPE_AFTER_APPROVAL**, owner **L04**. "Developer API prepaid usage; avatar capacity only if selected/needed." "Check API entitlement, consent, reuse, rights, output QA and clip unit economics. **No consumer subscription substitution.**" |
-| Procurement measurement V501 | "Studio listed estimated $5 minimum prepaid amount, $6/min Avatar 6 1080p and $0.075/s 1080p video; verify entitled SKU/rates before pilot." Also: one API-only presenter slot is assumed in the quote, plus a candidate $29/mo if needed (unverified). |
+| Procurement matrix V501, row **P06 HeyGen API** | Decision **SCOPE_AFTER_APPROVAL**, owner **L04**. Prepaid API use, an avatar only when it is needed. Access, consent, rights, quality and cost per clip are checked first. A consumer subscription is no replacement for the API. |
+| Procurement measurement V501 | An unverified price estimate (prepaid minimum, price per minute and per second); the real prices are checked before a pilot. The quote assumes one API-only presenter. |
 | RC3 requirements tree | Tool tag **"HeyGen pilot"** on **A19 C052 (YouTube long-form)**. The tag on C080 (Instagram) and C090 (Facebook) does not apply: those platforms are OFF/EXCLUDED. C032 localization lists HeyGen only as a fallback. W09 Shorts (C051) has no HeyGen tag. |
-| Master spec (batch F1 note) | "HeyGen: consented avatar only; asynchronous; reconcile a duplicate request before retry; hash the output." |
-| Content delivery V47 | "Optional HeyGen/ElevenLabs after usage and voice rights and benchmark ... No new paid tool mandated." |
+| Master spec, HeyGen | Only avatars with consent; the job is asynchronous; look for an existing request before a retry; hash the result. |
+| Content delivery V47 | HeyGen and ElevenLabs are optional, after usage rights, voice rights and a comparison. No further paid tool is required. |
 
 The integration therefore targets **presenter segments for W08 long-form**. A `short_presenter` use for W09 exists only as an owner-selectable option, and the consent record must name that use.
 

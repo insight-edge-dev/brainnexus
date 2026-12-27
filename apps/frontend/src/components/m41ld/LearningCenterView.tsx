@@ -54,6 +54,8 @@ import { Experiments } from "../m45/Experiments";
 import { PeopleLearning } from "../m45/PeopleLearning";
 import { ChangeControlCell, HealthCheckCard } from "../m41lh/ChangeControl";
 
+const WEIGHT: Record<string, string> = { relevance: "fits the question", freshness: "how new", level_brand: "from the brand", level_client: "from the client", level_shared: "shared" };
+const sourceText = (s: string | null | undefined) => (!s ? "not reported" : s === "default" ? "Standard" : /:v(\d+)$/.test(s) ? `Version ${/:v(\d+)$/.exec(s)![1]}` : s);
 const PROPOSER = ROLE_REQUIREMENTS.learningProposer;
 const APPROVER = { anyOf: ["tenant_admin", "sandbox_approver", "platform_admin"], what: "Approving, activating, rolling back or rejecting a learning proposal" } as const;
 const SHARED = { anyOf: ["platform_admin"], what: "Shared (platform-wide) learning" } as const;
@@ -134,7 +136,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                       <KpiCard icon="refresh" label="Proposals" value={countText(l.proposals.length)} note={`scope ${l.scope_level}`} />
                       <KpiCard icon="cpu" label="Fine-tuning" value={flagText(l.fine_tuning)} note="never automatic" testId="learning-fine-tuning" />
                       <KpiCard icon="shield" label="Cross-client learning" value={flagText(l.cross_client_learning)} testId="learning-cross-client" />
-                      <KpiCard icon="analytics" label="Active composer weights" value={l.active_weights_source ?? "not reported"} note={l.active_weights ? Object.entries(l.active_weights).map(([k, v]) => `${k} ${v}`).join(" · ") : "not reported"} testId="learning-active-weights" />
+                      <KpiCard icon="analytics" label="How knowledge is weighed" value={sourceText(l.active_weights_source)} note={l.active_weights ? Object.entries(l.active_weights).map(([k, v]) => `${WEIGHT[k] ?? k} ${v}`).join(" · ") : "not reported"} testId="learning-active-weights" />
                     </div>
                     {!shared && tenant && brand && !clientViewer ? <PeopleLearning key={`p|${tenant}|${brand}`} mode={mode} tenant={tenant} brand={brand} blocked={proposeBlock} onChanged={refresh} /> : null}
                     <ProposalsTable
@@ -478,7 +480,7 @@ function CreateProposal({ level, tenant, brand, baseline, held, blocked, onCreat
         {kind === "strategy" ? (
           <>
             <div className="field">
-              <label htmlFor={`${id}-mix`}>Topic mix (one topic_key: share per line; shares sum to 1)</label>
+              <label htmlFor={`${id}-mix`}>Share of each topic, one per line (together 1)</label>
               <textarea id={`${id}-mix`} className="textarea" value={mix} onChange={(e) => setMix(e.target.value)} placeholder={"starter_care: 0.4\nother: 0.6"} data-testid="learning-mix" />
             </div>
             <div className="field">
@@ -654,7 +656,7 @@ function FromExecution({ tenant, brand, blocked, onCreated }: { tenant: string; 
           <input id={`${id}-x`} className="input" value={executionId} maxLength={36} onChange={(e) => setExecutionId(e.target.value)} data-testid="learning-execution-id" />
         </div>
         <div className="field">
-          <label htmlFor={`${id}-mix`}>Topic mix (one topic_key: share per line; shares sum to 1)</label>
+          <label htmlFor={`${id}-mix`}>Share of each topic, one per line (together 1)</label>
           <textarea id={`${id}-mix`} className="textarea" value={mix} onChange={(e) => setMix(e.target.value)} placeholder={"squat_basics: 0.5\nother: 0.5"} data-testid="learning-execution-mix" />
         </div>
         <div className="field">
