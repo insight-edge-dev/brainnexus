@@ -158,6 +158,59 @@ def test_a_claim_is_not_reviewed_through_a_second_account(c, world, db, settings
     assert claims.decide(who("writer"), brand, cid, "expert_confirmed", "sources read", list(CHECKS))["state"] == "in_use"
 
 
+def test_plans_trials_and_calendar_entries_are_not_approved_through_a_second_account(c, world, db, settings, admin_engine):
+    """The three places of the Learning Center where the refusal looked only at the name of the account."""
+    from brain_nexus.agents.central_brain.prompt_trials import PromptTrials
+    from brain_nexus.core.clients import ClientError
+    from brain_nexus.memory.brand_planning import BrandPlanning
+    from brain_nexus.memory.experiments import Experiments
+    from brain_nexus.memory.learning_center import LearningCenter
+
+    brand, center = f"{A}-one", LearningCenter(db, settings)
+    plans, entries, trials = Experiments(center), BrandPlanning(center), PromptTrials(db, settings, c.app.state.sandbox.brain.registry)
+
+    def who(name: str) -> Principal:
+        return Principal(actor_id=f"{A}-{name}", roles=frozenset({"brand_editor", "sandbox_approver"}), human=True,
+                         scope=Scope(tenant_id=A, brand_id=brand, property_id=None))
+
+    run, trial = str(uuid.uuid4()), str(uuid.uuid4())
+    with admin_engine.begin() as conn:
+        conn.execute(text("INSERT INTO social_accounts (account_id, tenant_id, brand_id, platform, handle, display_name, status, created_by) VALUES"
+                          " (:a, :t, :b, 'youtube', :a, :a, 'draft', 'test')"), {"a": f"{A}-yt", "t": A, "b": brand})
+        conn.execute(text("INSERT INTO brain_executions (execution_id, tenant_id, brand_id, actor_id, correlation_id, idempotency_key, request_sha256,"
+                          " temporal_workflow_id, status, objective, result) VALUES (CAST(:e AS uuid), :t, :b, :a, :e, :e, :h, :e, 'RUNNING', '{}', '{}')"),
+                     {"e": run, "t": A, "b": brand, "a": f"{A}-admin", "h": "a" * 64})
+        conn.execute(text("INSERT INTO prompt_trials (trial_id, tenant_id, brand_id, execution_id, role_id, capability_id, version_id, share_percent, reason,"
+                          " created_by) VALUES (CAST(:i AS uuid), :t, :b, CAST(:e AS uuid), 'A15', 'C021', 'made-up', 50, 'try it first', :a)"),
+                     {"i": trial, "t": A, "b": brand, "e": run, "a": f"{A}-admin"})
+    for kind in ("stopped", "proposed"):
+        with admin_engine.begin() as conn:
+            conn.execute(text("INSERT INTO prompt_trial_events (event_id, trial_id, tenant_id, brand_id, kind, note, actor_id) VALUES (:i, CAST(:x AS uuid), :t,"
+                              " :b, :k, 'as agreed', :a)"), {"i": uuid.uuid4(), "x": trial, "t": A, "b": brand, "k": kind, "a": f"{A}-admin"})
+    plan = plans.create(who("admin"), {
+        "brand_id": brand, "account_id": f"{A}-yt", "format": "youtube_short", "question": "Which opening keeps people longer?", "variable": "opening",
+        "version_a": "Open with a plain statement.", "version_b": "Open with a short question.", "metric": "average_view_duration_seconds", "window_days": 7,
+        "pieces_per_version": 10})
+    entry = entries.add(who("admin"), {"brand_id": brand, "kind": "word", "title": "rye bread", "language": "en", "intent": "learn", "place": "title",
+                                       "source": "made-up list, page 2"})
+    approve = {
+        "SECOND_PERSON_REQUIRED": lambda p: plans.approve(p, plan["experiment_id"], {"brand_id": brand, "note": "looked at it"})["state"],
+        "SECOND_PERSON (entry)": lambda p: entries.decide(p, entry["entry_id"], {"brand_id": brand, "decision": "approved", "note": "looked at it"})["state"],
+        "SECOND_PERSON (trial)": lambda p: trials.decide(p, A, brand, trial, True, "looked at it")["state"]}
+    missed = []
+    for code, act in approve.items():
+        for name in ("admin", "alias"):
+            try:
+                missed.append((code, name, act(who(name))))
+            except ClientError as e:
+                assert (e.status, e.code) == (403, code.split()[0]), (code, name)
+    assert missed == []
+    for name, own in (("admin", True), ("alias", True), ("boss", False)):  # and the pages offer no button that would be refused
+        assert next(x["own"] for x in entries.view(who(name), brand)["items"] if x["entry_id"] == entry["entry_id"]) is own, name
+        assert next(x["can_decide"] for x in trials.list(who(name), A, brand) if x["trial_id"] == trial) is not own, name
+    assert [act(who("boss")) for act in approve.values()] == ["collecting", "approved", "accepted"]
+
+
 def test_a_regulated_property_needs_two_signers_one_of_them_qualified(c, world, db, admin_engine):
     with admin_engine.begin() as conn:
         for pid, before in (("new", False), ("old", True)):
