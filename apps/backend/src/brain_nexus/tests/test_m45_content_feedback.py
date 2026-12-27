@@ -77,6 +77,16 @@ def test_one_person_counts_once_and_practice_counts_nowhere(c, admin_engine):
     assert [(x["instruction"], x["overall"], x["enough"]) for x in d["by_instruction"]] == [("v-7", 4.0, False)]
 
 
+def test_every_judgement_of_a_piece_stands_on_the_page_of_all_feedback(c, admin_engine):
+    p = piece(admin_engine)
+    give(c, "editor", p, scores={"overall": 2, "facts": 4}, verdict="do_not_use", wish="Say why first.", example="bad", example_why="The number is wrong.")
+    d = S.call(c, "editor", "training-center/feedback", brand_id=S.A)
+    got = {x["kind"]: (x["said"], x["led_to"]["state"], x["yours"], x["ref"]) for x in d["items"] if x["ref"] == p["id"]}
+    assert got["rating"] == ("3.0 of 5 on average, 2 questions; would not use it", "counted", True, p["id"])
+    assert got["wish"][0] == "Say why first." and got["example"][1] == "closed"
+    assert not any(x["yours"] for x in S.call(c, "maker", "training-center/feedback", brand_id=S.A)["items"] if x["ref"] == p["id"])
+
+
 def test_decisions_of_people_are_in_the_same_list(c, db, admin_engine):
     p = piece(admin_engine)
     S.approve(c, "approver", p, note="Clear and calm.")

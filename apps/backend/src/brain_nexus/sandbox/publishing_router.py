@@ -62,7 +62,7 @@ from brain_nexus.publishing.youtube import package as yt_package
 from brain_nexus.publishing.youtube.connections import YouTubeError
 from brain_nexus.publishing.youtube.performance import PiecePerformance
 from brain_nexus.sandbox.release_routes import release_routes, zipped
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import SandboxError, SandboxService, platform_only
 
 
 class _M(BaseModel):
@@ -827,7 +827,7 @@ def build_publishing_routers(svc: SandboxService) -> list[APIRouter]:
     # ---- youtube ---------------------------------------------------------------------------------------------
     @yt.get("/readiness", response_model=YouTubeReadinessView)
     def readiness(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        svc.principal(authorization)
+        platform_only(svc.principal(authorization), "the Google project of the platform is managed by the platform team")
         s = S(request)
         return s.config.readiness() | {"transport": s.youtube.transport.name}
 

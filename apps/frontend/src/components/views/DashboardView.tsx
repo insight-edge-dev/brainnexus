@@ -61,7 +61,7 @@ function OfflineDashboard() {
       <div className="grid grid-kpi">
         <KpiCard label="Channels planned" value={counts.inScope} unit={`of ${counts.total}`} note="7 WhatsApp + 3 YouTube (simulated rows)" icon="platforms" />
         <KpiCard label="Approvals waiting" value={APPROVAL_QUEUE.length} note="Simulated queue" icon="approvals" tone="amber" />
-        <KpiCard label="Spend cap" value={`₹${SAFETY.spend_cap}`} note="All real provider calls denied" icon="spend" tone="green" />
+        <KpiCard label="Paid AI services" value={SAFETY.paid_usage} note="The demonstration orders nothing" icon="spend" tone="green" />
         <KpiCard label="System health" value="—" note="Not available offline" icon="health" tone="red" />
       </div>
 

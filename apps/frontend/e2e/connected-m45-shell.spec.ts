@@ -106,6 +106,15 @@ test.describe("the universe", () => {
     await expect(page).toHaveURL(new RegExp(`/content/${CID}\\?tenant=fx-client-a$`));
   });
 
+  test("an address with a brand and no client opens every client", async ({ page }) => {
+    const log = await installM37(page, m41Gets("admin"), levels(true));
+    await page.goto("/universe?brand=fx-brand-a");
+    await expect(page.getByTestId("universe-fx-client-a")).toBeVisible();
+    expect(log.calls.filter((c) => c.path === "universe" && c.search.includes("brand_id"))).toEqual([]);
+    await page.goto("/universe?tenant=fx-client-a&brand=fx-brand-a");
+    await expect(page.getByTestId("universe-path")).toContainText("Fixture Brand A");
+  });
+
   test("two hundred clients: the list starts short, the search looks through all of them", async ({ page }) => {
     const first = universe(true, "");
     const parts = Array.from({ length: 200 }, (_, i) => ({ ...(first.parts as Record<string, unknown>[])[1], id: `fx-many-${i}`, tenant_id: `fx-many-${i}`, name: `Many clients ${i}` }));
@@ -137,6 +146,11 @@ test.describe("the universe", () => {
 
 const watchdog = (o: Record<string, unknown> = {}) => ({ status: "OK", reason: "fixture", checked_at: T, last_activity_at: T, age_s: 2, stale_after_s: 60, services: [], open_incidents: [], active_freezes: [], synthetic: true, ...o });
 const incident = { incident_id: "fx-incident", service_id: "fx-worker", scope: "global", kind: "STALE_HEARTBEAT", severity: "SEV2", status: "OPEN", escalation_level: 1, acknowledged: false, service_recovered: false, opened_at: T };
+
+const THREE = ["one", "two", "three"].map((k) => ({ ...incident, incident_id: `fx-${k}` }));
+/** A person with a session, as the sign-in service answers it. */
+const signedIn = (c: { path: string; method: string }) =>
+  c.path === "/api/auth/session" ? { body: { session_id: "fx-session", actor_id: "fx-admin", roles: ["platform_admin"], scope: { tenant_id: "platform-operator", brand_id: null, property_id: null }, human: true, auth_method: "oidc", idle_expires_in_s: 600, absolute_expires_in_s: 6000 } } : undefined;
 
 test("the state of the system is the worst that is known, never green by hope", async ({ page }) => {
   const seen = page.getByTestId("health-indicator");
@@ -275,6 +289,29 @@ test("the start page offers a decision only to a person who may take it, and say
   await expect(who).toContainText("nobody approves a piece of their own");
 });
 
+test("the page of approvals offers a decision only where the server would take it, and says why not", async ({ page }) => {
+  const who = page.getByTestId("approver-status"), row = page.getByTestId("approval-row").first(), approve = row.getByTestId("approve-button");
+  const base = m41Gets("editor"), list = base.approvals as { items: Record<string, unknown>[] };
+  const answer = (may: boolean, why: string | null) => ({ ...base, approvals: { ...list, next_cursor: null, deciding: { may_decide: may, people: 2, roles: ["sandbox_approver", "financial_reviewer"] }, items: [{ ...list.items[0], why_not: why }] } });
+  const show = async (may: boolean, why: string | null) => {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await installM37(page, answer(may, why));
+    await page.goto("/approvals");
+  };
+  await show(false, "ROLE"); // the role names of the account play no part: all three have the same ones here
+  await expect(who).toContainText("No. A person with the role Approver or Financial reviewer can. 2 people in your team have it.");
+  await expect(approve).toBeDisabled();
+  await expect(row).toContainText("Your account cannot decide about this");
+  await show(true, null);
+  await expect(who).toContainText("Yes. Nobody can approve a piece they made or asked for.");
+  await expect(approve).toBeEnabled();
+  await expect(row.getByTestId("reject-button")).toBeEnabled();
+  await show(true, "OWN_WORK");
+  await expect(who).toContainText("Yes.");
+  await expect(approve).toBeDisabled();
+  await expect(row).toContainText("another approver decides about it");
+});
+
 test("a client reviews from the list; the mark of a test piece stands once; a planned piece names its time and zone", async ({ page }) => {
   const base = m41Gets("editor");
   const items = (base["content/items"] as { items: Record<string, unknown>[] }).items;
@@ -404,10 +441,14 @@ test.describe("the shell", () => {
     await expect(box).toHaveJSProperty("open", false);
     await page.getByTestId("health-indicator").click();
     await expect(box.getByText("Automatic publishing")).toBeVisible();
+    await expect(box.getByText("Paid AI services")).toContainText("off");
+    await expect(box).not.toContainText("₹"); // no fixed amount; what was spent comes from the records, or it says so
+    await expect(page.getByTestId("state-spent")).toContainText("could not be read");
     await installM37(page, { ...gets, "system/health": { ...(gets["system/health"] as Record<string, unknown>), paid_usage: true } });
     await page.goto("/content");
     await expect(page.getByTestId("health-indicator")).toContainText("Safety setting differs");
     await expect(box).toHaveJSProperty("open", true);
+    await expect(box.getByText("Paid AI services")).toContainText("on"); // the answer of the server, not a sentence of the page
   });
 
   for (const [w, h] of [[360, 740], [390, 844], [415, 900], [720, 900], [840, 900], [844, 390], [1024, 768], [1280, 800], [1530, 900], [1920, 1080]] as const) {
@@ -415,13 +456,20 @@ test.describe("the shell", () => {
       await page.setViewportSize({ width: w, height: h });
       const long = "A very long name of a brand that somebody typed without a break Donaudampfschifffahrtsgesellschaftskapitaen";
       const o = command(true) as { brands: Record<string, unknown>[] };
-      await installM37(page, m41Gets("admin", { "command-overview": { ...o, brands: o.brands.map((b) => ({ ...b, brand_name: long, client_name: long })) } }));
+      await installM37(page, m41Gets("admin", { "command-overview": { ...o, brands: o.brands.map((b) => ({ ...b, brand_name: long, client_name: long })) }, "watchdog/state": watchdog({ open_incidents: THREE }) }), signedIn);
       // the widest common font: what fits with it fits on every computer
       await page.addInitScript(() => addEventListener("DOMContentLoaded", () => { const s = document.createElement("style"); s.textContent = "*{font-family:'DejaVu Sans',Verdana,sans-serif!important}"; document.head.append(s); }));
       await page.goto("/");
       await expect(page.getByTestId("brand-health-row").first()).toBeVisible();
       expect(await wide(page)).toBeLessThanOrEqual(0);
       await expect(page.getByTestId("bottom-nav")).toBeVisible({ visible: w <= 840 });
+      // everything in the top bar can be reached, also the way out beside three incidents
+      await expect(page.getByTestId("health-indicator")).toHaveAccessibleName(/^3 incidents open$/);
+      const out = page.getByTestId("shell-sign-out");
+      await expect(out).toHaveText("Sign out");
+      const place = await out.evaluate((e) => { const b = e.getBoundingClientRect(); return { right: b.right, whole: e.scrollWidth <= e.clientWidth, hit: document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === e }; });
+      expect(place.right).toBeLessThanOrEqual(w);
+      expect({ whole: place.whole, hit: place.hit }).toEqual({ whole: true, hit: true });
       const small = await page.locator(".bottom-nav a:visible, .bottom-nav button:visible, main .btn:visible, main select:visible, .segments button:visible").evaluateAll((l) => l.filter((e) => e.getBoundingClientRect().height < 24).map((e) => e.outerHTML.slice(0, 80)));
       expect(small).toEqual([]);
     });
@@ -578,6 +626,7 @@ test("what was made in a period is asked for that period and the one before it",
   });
   await page.goto("/analytics");
   await expect(page.getByTestId("period-all")).toContainText("3");
+  await expect(page.getByRole("heading", { name: "What was made" })).toHaveCount(1);
   await expect(page.getByTestId("period-all")).toContainText("2 fewer than in the 7 days before");
   await expect(page.getByTestId("period-stopped")).toContainText("1 more than in the 7 days before");
   await page.getByTestId("period-30").click();
@@ -593,4 +642,68 @@ test("while nothing is published, the ready pieces stand there with what each of
   await expect(page.getByTestId("ready-row")).toHaveCount(1);
   await expect(page.getByTestId("ready-row")).toContainText("Choose the time when it is published.");
   await expect(page.getByTestId("ready-row").getByRole("link", { name: "A ready piece" })).toHaveAttribute("href", `/content/${CID}`);
+});
+
+test.describe("the header and the menu while the server has not answered yet", () => {
+  test("from page to page the known person and menu stay; what the page shows still waits for the server", async ({ page }) => {
+    await installM37(page, m41Gets("admin"), signedIn);
+    await page.goto("/");
+    await expect(page.getByTestId("shell-sign-out")).toBeEnabled();
+    await expect(page.getByTestId("portal-label")).toHaveAttribute("data-view", "owner");
+    const name = await page.getByTestId("operator-profile").locator(".profile-name").textContent();
+    let go: () => void = () => undefined;
+    const held = new Promise<void>((r) => (go = r));
+    await page.route(/\/api\/(auth\/session|sandbox\/portal\/me|sandbox\/context)/, async (r) => (await held, r.fallback()));
+    await page.goto("/platform");
+    await expect(page.getByTestId("operator-profile").locator(".profile-name")).toHaveText(name!);
+    await expect(page.getByTestId("portal-label")).toHaveAttribute("data-view", "owner");
+    await expect(page.getByText("Loading the menu")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeDisabled();
+    await expect(page.getByTestId("command-home")).toHaveCount(0);
+    go();
+    await expect(page.getByTestId("shell-sign-out")).toBeEnabled();
+  });
+
+  test("a client's answer replaces the menu of the administrator who was here before", async ({ page }) => {
+    await installM37(page, m41Gets("admin"), signedIn);
+    await page.goto("/");
+    await expect(page.getByTestId("portal-label")).toHaveAttribute("data-view", "owner");
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await installM37(page, m41Gets("editor"));
+    await page.goto("/");
+    await expect(page.getByTestId("portal-label")).toHaveAttribute("data-portal", "client");
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await installM37(page, {});
+    await page.goto("/content");
+    await expect(page.getByTestId("portal-label")).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.getItem("bn_kept:who"))).toBeNull();
+  });
+
+  for (const path of ["/auth/callback", "/sign-in"])
+    test(`${path} names nobody and has no menu while nobody is signed in`, async ({ page }) => {
+      await installM37(page, m41Gets("editor")); // a development computer answers with its own account
+      await page.goto(path);
+      await expect(page.getByTestId("health-indicator")).toBeVisible();
+      await page.waitForTimeout(500);
+      await expect(page.getByTestId("operator-profile")).toHaveCount(0);
+      await expect(page.getByTestId("portal-label")).toHaveCount(0);
+      await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link")).toHaveCount(0);
+    });
+});
+
+test("the content of an entry is made by choosing it from the calendar, not by typing its number", async ({ page }) => {
+  const entry = (id: string, status: string, topic: string) => ({ entry_id: id, brand_id: "fx-brand-a", channel_id: "fx-ch", platform: "youtube", format: "youtube_short", topic, status, planned_date: "2026-12-30", version: 1 });
+  const log = await installM37(page, m41Gets("editor"), (c) =>
+    c.path === "calendar/entries" ? { body: { counts: {}, items: [entry("cal-1", "PLANNED", "First topic"), entry("cal-2", "REJECTED", "Second topic"), entry("cal-3", "APPROVED", "Third topic")] } }
+    : c.path === "pipeline/runs" && c.method === "GET" ? { body: { items: [], next_cursor: null, synthetic: true } }
+    : c.path === "brands" ? { body: { items: [{ brand_id: "fx-brand-a", name: "Fixture Brand A", tenant_id: "fx-client-a" }], synthetic: true } }
+    : c.method === "POST" ? err(409, "ILLEGAL_TRANSITION", "The entry was changed in the meantime.") : undefined);
+  await page.goto("/pipeline");
+  const choose = page.getByTestId("w06-entry");
+  await expect(choose.getByRole("option")).toHaveText(["Choose an entry", /First topic$/, /Second topic \(sent back\)$/]);
+  await expect(page.getByTestId("w06-submit")).toBeDisabled();
+  await choose.selectOption("cal-1");
+  await page.getByTestId("w06-submit").click();
+  await expect(page.getByTestId("w06-form")).toContainText("The entry was changed in the meantime.");
+  expect(log.calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ brand_id: "fx-brand-a", entry_id: "cal-1" }]);
 });

@@ -368,6 +368,39 @@ def test_w03_candidates_entitlement_dedup_expiry_and_w04_route(reg):
     assert [t["source_id"] for t in c["polling_targets"]] == ["sy"]  # only entitled polling targets
 
 
+def test_w03_one_announcement_through_two_places_is_one_subject(reg):
+    """T010: the same announcement with the same first source reaches two connectors; the monitor runs twice."""
+    words = {"topic": "Rye week", "claim": "The bakers' guild holds its rye week in May"}
+    first = sig("a1", source="s-manual", evidence=[ev("guild-notice", "s-news")], **words)
+    twin = sig("b7", source="s-news", evidence=[ev("guild-notice", "s-news")], risk="medium", **{**words, "claim": words["claim"].upper() + "."})
+    other = sig("c3", source="s-news", evidence=[ev("guild-notice", "s-news")], topic="Rye week", claim="The guild elects a new chair")
+    _, prior = _chain(reg, _req("W03", sources=TWO, signals=[first, twin, other], audience=[aud("ok", "b7")]))
+    by = {c["signal_id"]: c for c in prior["s1"]["candidates"]}
+    assert by["a1"]["status"] == "CANDIDATE" and by["b7"]["status"] == "DUPLICATE" and by["b7"]["same_as"] == "a1"
+    assert by["c3"]["status"] == "CANDIDATE"  # another statement of the same source is another subject
+    dossiers = {d["signal_id"]: d for d in prior["s2"]["dossiers"]}
+    assert set(dossiers) == {"a1", "c3"}
+    opps = [o for o in prior["s4"]["opportunities"] if o["topic"] == "Rye week" and o["signal_id"] == "a1"]
+    assert len(opps) == 1 and [r["source_id"] for r in opps[0]["source_refs"]] == ["s-manual", "s-news"]
+    assert opps[0]["risk"] == "medium" and any("counted once" in r for r in opps[0]["rationale"])
+    assert prior["s3"]["by_signal"] == {"a1": ["learners 25-34"]}  # what was said about the second note belongs to the one subject
+    assert len([q for q in prior["s5"]["items"] if q["opportunity_id"] == opps[0]["opportunity_id"]]) == 1
+    # the second run, with the same announcement under a third number: no second piece of work
+    seen = rp.seen_from_rows([{"execution_id": OTHER, "status": sorted(rp.LIVE_STATUSES)[0], "objective": {"research": {"workflow": "W03", "signals": [first, twin]}}}], "W03")
+    _, later = _chain(reg, _req("W03", sources=TWO, signals=[{**twin, "signal_id": "d9"}]), seen=seen)
+    assert [c["status"] for c in later["s1"]["candidates"]] == ["DUPLICATE"] and later["s4"]["opportunities"] == []
+
+
+def test_w03_a_place_that_repeats_the_same_source_confirms_nothing(reg):
+    """Two connectors that pass on one notice are one source: without an independent one it stays unconfirmed."""
+    sources = [*TWO, src("s-third", category="news")]
+    said = {"topic": "Rye week", "claim": "The guild holds its rye week in May"}
+    signals = [sig("a1", source="s-manual", evidence=[ev("guild-notice", "s-manual")], **said), sig("b7", source="s-third", evidence=[ev("guild-notice", "s-manual")], **said)]
+    _, prior = _chain(reg, _req("W03", sources=sources, signals=signals))
+    (d,) = prior["s2"]["dossiers"]
+    assert d["status"] == "PENDING_EVIDENCE" and d["supporting_sources"] == ["s-manual"] and len(d["source_refs"]) == 2
+
+
 def test_w03_verification_never_unverified_as_fact_and_conflicts_hold(reg):
     signals = [sig("v", evidence=[ev("n1", "s-news")]), sig("p"),
                sig("c", evidence=[ev("n2", "s-news"), ev("n3", "s-news", "contradicts")]),

@@ -76,7 +76,7 @@ test("Super Admin: where every brand stands, and an unsigned release is called u
     "platform/content-strategies": { items: [
       { tenant_id: "fx-client-a", client_name: "Client A", brand_id: "fx-brand-a", brand_name: "Brand A", in_force_version: 2, valid_to: null, latest_version: 3, latest_status: "SUBMITTED" },
       { tenant_id: "fx-client-b", client_name: "Client B", brand_id: "fx-brand-b", brand_name: "Brand B", in_force_version: null, valid_to: null, latest_version: null, latest_status: null }] },
-    "platform/release": { state: "UNSIGNED", text: "nobody has signed this release", signed_at: null, key_id: null, manifest: {
+    "platform/release": { state: "UNSIGNED", text: "nobody has signed this release", signed_at: null, key_id: null, release: "5.0.2-RC4", one_number: null, numbers: [], manifest: {
       source: { commit: "c".repeat(40), tree: "d".repeat(40), uncommitted_files: 0 }, migration_head: "0057_final_directive", sbom: { packages: 498, sha256: "e".repeat(64) },
       digests: { api_contract: "f".repeat(64), backend_lockfile: "1".repeat(64), frontend_lockfile: "2".repeat(64) }, images: [{ image: "postgres:16", digest: null }], tests: [],
       manifest_sha256: "3".repeat(64), created_at: "2026-12-26T08:00:00.000Z" } },

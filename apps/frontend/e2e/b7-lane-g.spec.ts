@@ -66,7 +66,7 @@ test.describe("workflow runs offline", () => {
     await expect(page.getByTestId("evidence-input")).toBeDisabled();
     await page.getByTestId("evidence-workflow-select").selectOption("W15");
     await expect(page.getByTestId("evidence-form")).toHaveAttribute("data-workflow", "W15");
-    await expect(page.getByTestId("evidence-submit")).toHaveText(/Start W15 run/);
+    await expect(page.getByTestId("evidence-submit")).toHaveText("Start");
     await expect(page.locator("main").getByRole("button", { name: FORBIDDEN })).toHaveCount(0);
     expect(calls).toEqual([]);
   });

@@ -261,7 +261,7 @@ export function nodeFormErrors(f: NodeForm, parent: Pick<TaxonomyNodeOut, "level
   if (want !== null) {
     if (!f.parent_id) e.push(`A ${f.level} needs a parent ${want}.`);
     else if (parent && parent.level !== want) e.push(`A ${f.level} must sit under a ${want} (LEVEL_MISMATCH).`);
-    else if (parent && parent.effective_status !== "active") e.push("The parent is retired (PARENT_RETIRED).");
+    else if (parent && parent.effective_status !== "active") e.push("The entry above it is retired.");
   }
   if (!SLUG_RE.test(f.slug)) e.push("Slug: lowercase letters, digits and hyphens, starting with a letter or digit (max 63).");
   const n = f.name.trim().length;
@@ -487,6 +487,28 @@ export function groupReferences(refs: readonly KnowledgeReference[]): { level: K
   return KNOWLEDGE_LEVELS.map((level) => ({ level, refs: refs.filter((r) => r.level === level) })).filter((g) => g.refs.length > 0);
 }
 
+export interface UsedKnowledge extends KnowledgeReference {
+  /** What it was used for, each once, and in how many steps. */
+  purposes: string[];
+  steps: number;
+}
+
+/** One line for each entry and kind of use: several steps of one piece use the same entry again. */
+export function joinUses(refs: readonly KnowledgeReference[]): UsedKnowledge[] {
+  const out = new Map<string, UsedKnowledge>();
+  const steps = new Map<string, Set<string>>();
+  for (const r of refs) {
+    const key = `${r.item_ref}|${r.usage}|${r.claim_support}`;
+    const x = out.get(key) ?? { ...r, purposes: [], steps: 0 };
+    const seen = (steps.get(key) ?? new Set<string>()).add(r.step_id);
+    if (!x.purposes.includes(r.purpose)) x.purposes.push(r.purpose);
+    x.steps = seen.size;
+    steps.set(key, seen);
+    out.set(key, x);
+  }
+  return [...out.values()];
+}
+
 /** A reference's display title: the backend withholds shared titles (another client may be the origin) and brand titles for client viewers. */
 export function referenceTitle(r: Pick<KnowledgeReference, "title" | "level" | "node_path" | "source_label" | "item_ref">): string {
   if (r.title) return r.title;
@@ -556,7 +578,7 @@ export function sourceFormErrors(f: SourceForm): string[] {
   if (n < 1 || n > 200) e.push("Name: 1–200 characters.");
   if (!f.permission_basis) e.push("A permission basis is required (PERMISSION_BASIS_REQUIRED).");
   if (f.level === "shared" && f.permission_basis === "client_supplied") e.push("A platform source cannot rest on client-supplied rights.");
-  if (f.robots_policy === "disallowed") e.push("The robots policy disallows collection (ROBOTS_DISALLOWED).");
+  if (f.robots_policy === "disallowed") e.push("The website does not allow reading by programs.");
   for (const [label, v] of [["URL", f.url], ["Terms URL", f.terms_url]] as const) {
     if (v && !/^https?:\/\/\S+$/i.test(v)) e.push(`${label}: must start with http:// or https://.`);
   }

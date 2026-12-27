@@ -511,11 +511,16 @@ class Reader:
         except cc.CatalogueError:
             code = "MODELS_NOT_READ"
         try:
-            at, plan = datetime.now(timezone.utc), client.plan()  # the moment before the question: later use is counted by us
+            known = self._store_credits(client, actor)
         except cc.CatalogueError:
-            return "CREDITS_NOT_READ"
+            known = False
+        return code if known else "CREDITS_NOT_READ"
+
+    def _store_credits(self, client: cc.CatalogueClient, actor: str) -> bool:
+        """Ask for the credits of the account and keep the answer. False: the answer does not name them."""
+        at, plan = datetime.now(timezone.utc), client.plan()  # the moment before the question: later use is counted by us
         if plan.used is None or plan.allowed is None:
-            return "CREDITS_NOT_READ"
+            return False
         with self.db.scoped(operator_tenant()) as conn:
             claim(conn, operator_tenant(), platform=True)
             conn.execute(text(
@@ -523,7 +528,29 @@ class Reader:
                 " read_at) VALUES (:t, 'elevenlabs', :p, :s, :u, :a, to_timestamp(:r), :w, :at)"),
                 {"t": operator_tenant(), "p": plan.plan, "s": plan.status, "u": plan.used, "a": plan.allowed,
                  "r": plan.resets_at_unix, "w": actor[:200], "at": at})
-        return code
+        return True
+
+    def read_credits(self, p: Principal) -> dict[str, Any]:
+        """One free question about the credits of the ElevenLabs account, asked by a named platform administrator and never by
+        a program. Without an answer the earlier reading stays as it was, with its own time."""
+        require_platform_admin(p)
+        client = self._open("elevenlabs")
+
+        def said(ok: bool, code: str | None) -> None:
+            with self.db.scoped(operator_tenant()) as conn:
+                claim(conn, operator_tenant(), platform=True)
+                audit_event(conn, self.settings, tenant=operator_tenant(), actor=p.actor_id, ref="elevenlabs-credits", ok=ok,
+                            event_type="studio.credits_read", detail={"provider": "elevenlabs", "code": code})
+
+        try:
+            if not self._store_credits(client, p.actor_id):
+                raise cc.CatalogueError("ANSWER_NOT_READABLE", "the provider's answer does not name the credits")
+        except cc.CatalogueError as e:
+            said(False, e.code)
+            raise ClientError(502, "BALANCE_NOT_READ", f"The balance was not read: {e.message}. What was read before stays.",
+                              {"reason": e.code}) from None
+        said(True, None)
+        return self.status()
 
     # -- the public Voice Library --
     def library_voices(self, p: Principal, *, page: int = 0, limit: int = 30, **wish: Any) -> dict[str, Any]:

@@ -35,7 +35,7 @@ function Connected({ mode }: { mode: ApiMode }) {
       {() => (
         <>
           <Header />
-          <section className="card" aria-label="Which client">
+          <section className="card" aria-label="Whose brands these are">
             <ScopeBar scope={scope} />
             <div className="card-body"><DevPrincipalSwitch mode={mode} /></div>
           </section>

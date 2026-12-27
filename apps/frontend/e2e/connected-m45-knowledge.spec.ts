@@ -53,6 +53,16 @@ test("files can be dropped, and the same file twice is one entry with a link to 
   await expect(page.getByTestId("entry")).toContainText("We open at seven.");
 });
 
+test("the same content of another brand stays apart, and the administrator is told that it is there", async ({ page }) => {
+  await open(page, "/intelligence/feed", "editor", (b) => (b.add("Opening hours", "We open at seven.", "fx-other", { brand_id: "fx-brand-b" }), b.finish()));
+  await page.getByTestId("feed-way-text").click();
+  await page.getByTestId("feed-text").fill("We open at seven.");
+  await page.getByTestId("feed-send").click();
+  await expect(page.getByTestId("feed-also-in")).toContainText("one other brand");
+  await expect(page.getByTestId("feed-also-in").getByRole("link", { name: "Opening hours" })).toBeVisible();
+  await expect(page.getByTestId("feed-already")).toHaveCount(0);
+});
+
 test("a picture waits for a sentence about it; a text and an address have their own way", async ({ page }) => {
   const { log } = await open(page, "/intelligence/feed");
   await page.getByTestId("feed-input").setInputFiles({ name: "shop.png", mimeType: "image/png", buffer: Buffer.from("x") });

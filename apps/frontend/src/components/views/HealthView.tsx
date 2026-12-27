@@ -165,7 +165,7 @@ function ConnectedHealth() {
               <span className="pill bad" data-testid="flag-production">Production {reported(h.production)}</span>
               <span className="pill warn" data-testid="flag-live-publishing">Live publishing {flagText(h.live_publishing)}</span>
               <span className="pill warn" data-testid="flag-paid-usage">Paid usage {flagText(h.paid_usage)}</span>
-              <span className="pill warn" data-testid="flag-spend-cap">Spend cap {formatInrMinor(h.spend_cap_minor)}</span>
+              <span className="pill warn" data-testid="flag-spend-cap">Limit of the practice ledger {formatInrMinor(h.spend_cap_minor)}</span>
             </div>
           </section>
         </div>

@@ -15,6 +15,7 @@ import { UUID_RE } from "../../lib/category-intel";
 import { usdText } from "../../lib/executions-client";
 import { flowState } from "../../lib/flow-graph";
 import { formatUtc, humanize, shortId } from "../../lib/format";
+import { withoutCodes } from "../../lib/plain-text";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { FlowCanvas } from "../flow/FlowCanvas";
@@ -141,11 +142,14 @@ function Overview({ mode, tenant, role, onRole }: { mode: ApiMode; tenant: strin
       {() => {
         const o = r.state.data!;
         const agents = filterAgents(o.agents, q, f);
+        const work = new Map(o.workflows.map((w) => [w.workflow_id, w.name]));
+        const who = new Map(o.agents.map((a) => [a.role_id, a.name]));
+        const names = (ids: string[], of: Map<string, string>) => [...new Set(ids.map((x) => of.get(x) ?? "another one"))].join(", ");
         return (
           <>
             <div className="grid grid-kpi section" data-testid="brain-kpis">
-              <KpiCard label="Registered agents" value={o.counts.registered} icon="users" note="In the pinned registry" testId="brain-registered" />
-              <KpiCard label="Executable" value={o.counts.executable} icon="cpu" tone="cyan" note="A real path reaches them and policy allows it" testId="brain-executable" />
+              <KpiCard label="Registered agents" value={o.counts.registered} icon="users" note="All agents of this version" testId="brain-registered" />
+              <KpiCard label="Executable" value={o.counts.executable} icon="cpu" tone="cyan" note="They can work and the rules allow it" testId="brain-executable" />
               <KpiCard label="Recently active" value={o.counts.recently_active} icon="activity" tone="green" note={`Ran a step in the last ${o.window_days} days`} testId="brain-active" />
               <KpiCard label="Executions" value={o.counts.executions} icon="workflows" tone="amber" note={`Last ${o.window_days} days, ${tenant ? "this client" : o.clients === 1 ? "one client" : `${o.clients} clients`}`} testId="brain-executions" />
             </div>
@@ -166,7 +170,7 @@ function Overview({ mode, tenant, role, onRole }: { mode: ApiMode; tenant: strin
                     <>
                       <div className="field">
                         <label htmlFor={`${id}-q`}>Find an agent</label>
-                        <input id={`${id}-q`} type="search" className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, id or workflow" data-testid="brain-agent-search" />
+                        <input id={`${id}-q`} type="search" className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or kind of work" data-testid="brain-agent-search" />
                       </div>
                       <div className="field">
                         <label htmlFor={`${id}-f`}>Show</label>
@@ -211,14 +215,14 @@ function Overview({ mode, tenant, role, onRole }: { mode: ApiMode; tenant: strin
                                 {a.name}
                               </button>
                               <div className="small muted">
-                                {a.role_id} · {a.department ?? NOT}
+                                {a.department ?? NOT}
                               </div>
                             </td>
                             <td title={a.path_reason ?? undefined}>
                               <ToneBadge tone={PATH_TEXT[a.path].tone}>{PATH_TEXT[a.path].label}</ToneBadge>
                             </td>
-                            <td className="small">{a.owns_steps_in.join(", ") || "none"}</td>
-                            <td className="small">{a.ran_in.join(", ") || "—"}</td>
+                            <td className="small">{names(a.owns_steps_in, work) || "none"}</td>
+                            <td className="small">{names(a.ran_in, work) || "—"}</td>
                             <td>
                               {a.steps}
                               {a.failed_steps ? <span className="small muted"> · {a.failed_steps} failed</span> : null}
@@ -246,12 +250,11 @@ function Overview({ mode, tenant, role, onRole }: { mode: ApiMode; tenant: strin
                           <tr key={w.workflow_id}>
                             <td>
                               {w.name}
-                              <div className="small muted">{w.workflow_id}</div>
                             </td>
                             <td>
                               {w.executable_steps} of {w.steps} <ToneBadge tone={PATH_TEXT[w.path].tone}>{PATH_TEXT[w.path].label}</ToneBadge>
                             </td>
-                            <td className="small">{w.agents.join(", ")}</td>
+                            <td className="small">{names(w.agents, who)}</td>
                             <td className="small">{w.executions ? w.status_counts.map((c) => `${humanize(c.status)} ${c.count}`).join(", ") : "None in this period"}</td>
                           </tr>
                         ))}
@@ -259,7 +262,7 @@ function Overview({ mode, tenant, role, onRole }: { mode: ApiMode; tenant: strin
                     </table>
                   </div>
                 )}
-                <p className="small muted">{o.note}</p>
+                <p className="small muted">An agent can work when a plan, a format or a page reaches it and the rules allow it. It was active when it recorded a step in this period.</p>
               </div>
             </section>
           </>
@@ -284,7 +287,7 @@ function Executions({ mode, tenant, admin, client, role, onRole, onOpen }: { mod
         <div className="row" style={{ gap: "0.5rem" }}>
           {role ? (
             <button type="button" className="btn btn-sm" onClick={() => onRole("")} data-testid="brain-role-clear">
-              Agent {role} ✕
+              Only one agent ✕
             </button>
           ) : null}
           <select className="select" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} data-testid="brain-status">
@@ -311,10 +314,10 @@ function Executions({ mode, tenant, admin, client, role, onRole, onOpen }: { mod
                     <li key={e.execution_id} className="list-row" data-testid="brain-execution">
                       <button type="button" className="btn btn-ghost btn-sm grow" style={{ justifyContent: "flex-start", textAlign: "left", whiteSpace: "normal" }} onClick={() => onOpen(e)}>
                         <span>
-                          <span className="list-title">{e.topic ?? (e.kind === "production_run" ? "Production run" : (e.workflow_id ?? "Execution"))}</span>
+                          <span className="list-title">{e.topic ?? (e.kind === "production_run" ? "Production run" : "Planned work")}</span>
                           <span className="small muted">
                             {" "}
-                            {e.kind === "production_run" ? `Production run · ${humanize(e.pipeline ?? NOT)}` : `Workflow ${e.workflow_id ?? NOT}`} · {shortId(e.execution_id)}
+                            {e.kind === "production_run" ? `Production run · ${humanize(e.pipeline ?? NOT)}` : "Planned work"} · {shortId(e.execution_id)}
                             {admin ? ` · ${e.tenant_id}` : ""} · {e.brand_id}
                           </span>
                         </span>
@@ -365,7 +368,7 @@ function Decision({ x, onOpen }: { x: MonitorExplanation; onOpen: (id: string) =
   const d = x.decision;
   const id = useId();
   const facts: [string, string][] = [
-    ["Workflow", d.workflow_id ? `${d.workflow_id} · ${d.workflow_name ?? NOT}` : "No plan recorded"],
+    ["Workflow", d.workflow_id ? (d.workflow_name ?? NOT) : "No plan recorded"],
     ["Topic", d.topic ?? NOT],
     ["Why this topic", d.topic_reason ?? NOT],
     ["Strategy used", d.strategy_refs.length ? d.strategy_refs.join(", ") : "No approved strategy was used"],
@@ -395,7 +398,7 @@ function Decision({ x, onOpen }: { x: MonitorExplanation; onOpen: (id: string) =
         </div>
       </div>
       <div className="card-body stack">
-        <p data-testid="brain-summary">{d.summary}</p>
+        <p data-testid="brain-summary">{withoutCodes(d.summary)}</p>
         {d.reason_codes.length ? (
           <p className="chip-row" aria-label="Reason codes" data-testid="brain-codes">
             {d.reason_codes.map((c) => (
@@ -415,7 +418,7 @@ function Decision({ x, onOpen }: { x: MonitorExplanation; onOpen: (id: string) =
           <div className="chip-row" data-testid="brain-family" role="group" aria-label="Executions of the same piece of work">
             {x.family.map((f) => (
               <button key={f.execution_id} type="button" className="btn btn-sm" disabled={f.relation === "this"} onClick={() => onOpen(f.execution_id)}>
-                {f.kind === "production_run" ? "Production run" : f.workflow_id} · {humanize(f.relation)} · {flowState(f.state).label}
+                {f.kind === "production_run" ? "Production run" : "Planned work"} · {humanize(f.relation)} · {flowState(f.state).label}
               </button>
             ))}
           </div>
@@ -530,7 +533,7 @@ function Records({ x }: { x: MonitorExplanation }) {
                     <LevelBadge level={k.level} />
                   </td>
                   <td>{humanize(k.usage)}</td>
-                  <td className="small">{[k.role_id, k.capability_id].filter(Boolean).join(" ") || humanize(k.purpose)}</td>
+                  <td className="small">{humanize(k.purpose)}</td>
                   <td className="small">{k.freshness ? humanize(k.freshness) : NOT}</td>
                 </tr>
               ))}
@@ -544,9 +547,9 @@ function Records({ x }: { x: MonitorExplanation }) {
             {x.routing.map((r) => (
               <li key={`${r.execution_id}:${r.step_id}`} className="list-row" style={{ display: "block" }}>
                 <div>
-                  <strong>{r.role_name ?? r.role_id}</strong>{" "}
+                  <strong>{r.role_name ?? "Another agent"}</strong>{" "}
                   <span className="small muted">
-                    {r.workflow_id} {r.step_id} · {r.role_id} {r.capability_id ?? ""} · {humanize(r.status)}
+                    {humanize(r.status)}
                   </span>{" "}
                   <ToneBadge tone={r.authorized ? "ok" : "bad"}>{r.authorized ? "Authorized" : "Not authorized"}</ToneBadge>
                 </div>
@@ -554,14 +557,14 @@ function Records({ x }: { x: MonitorExplanation }) {
                   <summary className="small">Why, limits and {r.rejected.length} rejected candidate(s)</summary>
                   <ul className="small">
                     {r.selected_because.map((s) => (
-                      <li key={s}>{s}</li>
+                      <li key={s}>{withoutCodes(s)}</li>
                     ))}
                     {r.restrictions.map((s) => (
-                      <li key={s}>Limit: {s}</li>
+                      <li key={s}>Limit: {withoutCodes(s)}</li>
                     ))}
                     {r.rejected.map((j) => (
                       <li key={`${j.role_id}${j.capability_id}`}>
-                        Not {j.role_id} {j.capability_id}: {j.reason}
+                        Not another one: {withoutCodes(j.reason ?? NOT)}
                       </li>
                     ))}
                   </ul>
@@ -594,7 +597,7 @@ function Records({ x }: { x: MonitorExplanation }) {
           {x.checks.map((c) => (
             <li key={c.id} className="list-row">
               <span className="grow">
-                {c.name ?? c.id} <span className="small muted">{c.reason ?? ""}</span>
+                {withoutCodes(c.name ?? c.id)} <span className="small muted">{withoutCodes(c.reason ?? "")}</span>
               </span>
               <ToneBadge tone={toneOf(c.state)}>{flowState(c.state).label}</ToneBadge>
             </li>
