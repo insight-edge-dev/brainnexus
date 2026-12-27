@@ -5,7 +5,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
 import { baseFixtures } from "./fixtures/connected-backend";
-import { CTX_EDITOR, CTX_VIEWER, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
+import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
+import { m41Gets, portalMe } from "./fixtures/m41-backend";
 
 const T = "2026-12-10T09:00:00.000Z";
 const JOB = "11111111-2222-4333-8444-555555555555";
@@ -85,6 +86,36 @@ test("more pieces can be planned only while the measured work leaves room", asyn
   await expect(page.getByTestId("look-back-review")).toContainText("Room for more pieces: yes. In the last 72 hours 6 came in and 6 were made");
   await page.getByTestId("look-back-open").click();
   await expect(page.getByRole("option", { name: "Make more pieces like this" })).toBeEnabled();
+});
+
+test("in the portal of a client its team sees it below the results and may write; an account that only reads does not", async ({ page }) => {
+  const portal = (kind: "editor" | "viewer") =>
+    installM37(page, m41Gets(kind, { brands: baseFixtures().brands, "analytics/look-back": VIEW }));
+  await portal("editor");
+  await page.goto("/analytics");
+  await expect(page.getByTestId("client-performance")).toBeVisible();
+  await expect(page.getByTestId("look-back-item")).toHaveCount(2);
+  await expect(page.getByTestId("look-back-open")).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  const log = await portal("viewer");
+  await page.goto("/analytics");
+  await expect(page.getByTestId("client-performance")).toBeVisible();
+  await expect(page.getByTestId("figure-made")).toBeVisible();
+  await expect(page.getByTestId("look-back")).toHaveCount(0);
+  expect(log.calls.filter((c) => c.path === "analytics/look-back")).toEqual([]);
+});
+
+test("a Super Admin who reads a client sees it for that client, with the reason and without a button that writes", async ({ page }) => {
+  const why = "Only the client's own team writes it (fixture).";
+  const view = { ...VIEW, may_write: false, why_not: why, people: [], items: [base, { ...later, step: "figures_missing", state: "measured" }] };
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), "portal/me": portalMe("admin"), brands: baseFixtures().brands, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true }, "analytics/look-back": view });
+  await page.goto("/analytics?tenant=fx-client-a&brand=fx-brand-1");
+  await expect(page.getByTestId("look-back-item")).toHaveCount(2);
+  await expect(page.getByTestId("look-back-role")).toHaveText(why);
+  for (const id of ["look-back-open", "look-back-fetch"]) await expect(page.getByTestId(id), id).toHaveCount(0);
+  const calls = log.calls.filter((c) => c.path === "analytics/look-back");
+  expect(calls.length).toBeGreaterThan(0);
+  for (const c of calls) expect([c.method, new URLSearchParams(c.search).get("tenant_id"), new URLSearchParams(c.search).get("brand_id")]).toEqual(["GET", "fx-client-a", "fx-brand-1"]);
 });
 
 test("a client account does not see it, and the page fits a phone", async ({ page }) => {

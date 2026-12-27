@@ -92,7 +92,8 @@ def told():
 
 @pytest.fixture
 def signed_in(monkeypatch, admin_engine):
-    """Every test person has an account at the identity provider, as on a server: approvals and releases ask for one."""
+    """Every test person has an account at the identity provider, as on a server: approvals and releases ask for one. It belongs
+    to the brand the person signs in for."""
     users: dict[tuple[str, str], str] = {}
     plain = DevTokenAuthenticator.authenticate
 
@@ -103,14 +104,14 @@ def signed_in(monkeypatch, admin_engine):
 
     monkeypatch.setattr(DevTokenAuthenticator, "authenticate", authenticate)
 
-    def add(tenant: str, people_: dict[str, list[str]]) -> None:
+    def add(tenant: str, people_: dict[str, tuple[list[str], str | None]]) -> None:
         with admin_engine.begin() as c:
-            for actor, roles in people_.items():
+            for actor, (roles, brand) in people_.items():
                 users[tenant, actor] = str(c.execute(text(
                     "WITH u AS (INSERT INTO users (issuer, subject) VALUES ('https://m45e2e.example', :a) RETURNING user_id),"
-                    " m AS (INSERT INTO tenant_memberships (user_id, tenant_id, actor_id, roles, kind, human, created_by)"
-                    " SELECT user_id, :t, :a, :r, :k, true, 'm45e2e' FROM u) SELECT user_id FROM u"),
-                    {"t": tenant, "a": actor, "r": roles, "k": "client" if "client_viewer" in roles else "internal"}).scalar_one())
+                    " m AS (INSERT INTO tenant_memberships (user_id, tenant_id, brand_id, actor_id, roles, kind, human, created_by)"
+                    " SELECT user_id, :t, :b, :a, :r, :k, true, 'm45e2e' FROM u) SELECT user_id FROM u"),
+                    {"t": tenant, "b": brand, "a": actor, "r": roles, "k": "client" if "client_viewer" in roles else "internal"}).scalar_one())
 
     return add
 
@@ -188,8 +189,8 @@ def scope(world, told, admin_engine, db, settings):
 @pytest.fixture
 def x(world, told, signed_in, client, monkeypatch, db, settings, admin_engine):  # noqa: F811
     x = paid_client(client, monkeypatch, db, settings, "e2e")
-    signed_in(x.tn, {**{f"{k}-{x.tn}": ["publisher"] for k in (*RELEASERS, "maker", "second", "reader", "approver", "boss")},
-                     **{world.w.spec(k)["actor_id"]: world.w.spec(k)["roles"] for k in world.w.tok if k.startswith(x.tn)}})
+    signed_in(x.tn, {**{f"{k}-{x.tn}": (["publisher"], None if k == "boss" else x.b) for k in (*RELEASERS, "maker", "second", "reader", "approver", "boss")},
+                     **{world.w.spec(k)["actor_id"]: (world.w.spec(k)["roles"], world.w.spec(k).get("brand_id")) for k in world.w.tok if k.startswith(x.tn)}})
     x.world, x.told = world, told
     x.item = lambda cid, k="maker": x.call(k, "GET", f"{ITEMS}/{cid}")
     x.run = lambda rid: rows(admin_engine, "SELECT status, objective->>'ai_mode', objective->>'wishes' FROM brain_executions WHERE"
