@@ -22,6 +22,9 @@ export type FlowState = keyof typeof FLOW_STATES;
 export const flowState = (s: string | null | undefined) =>
   s && s in FLOW_STATES ? FLOW_STATES[s as FlowState] : { label: s ? s.replace(/_/g, " ") : "State not reported", tone: "idle" as const, mark: "?" };
 
+/** The state of a whole run: a run ends as "cancelled" only because a person ended it (or stopped its client). */
+export const runState = (s: string | null | undefined) => (s === "cancelled" ? { ...FLOW_STATES.cancelled, label: "Stopped by a person" } : flowState(s));
+
 export interface FlowNodeData {
   id: string;
   label: string;

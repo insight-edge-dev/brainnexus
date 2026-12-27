@@ -131,6 +131,32 @@ def test_audit_chain_valid_and_scope_filtered(client):
     assert all(i["brand_id"] in (None, B1) for i in b["items"])
 
 
+def test_audit_newest_first_starts_with_the_last_event(client, db, settings):
+    from brain_nexus.core import audit
+
+    for n in range(2):
+        with db.scoped(T1, B1) as c:
+            audit.append(c, settings.audit_hmac_key, settings.audit_key_id, audit.audit_envelope(
+                tenant_id=T1, brand_id=B1, property_id=None, actor_id="actor-op", event_type="approval.decided", task_id="T05",
+                correlation_id=f"newest-{n}", idempotency_key=str(uuid.uuid4()), payload_ref="brand:x"))
+
+    def page(**q):
+        r = client.get("/sandbox/v1/audit", params={"limit": 100, **q}, headers=H_PUB)
+        assert r.status_code == 200 and r.json()["chain_valid"] is True
+        return r.json()
+
+    old, cur = [], None  # every page of the record, the oldest first
+    while True:
+        b = page(**({"cursor": cur} if cur else {}))
+        old += b["items"]
+        cur = b["next_cursor"]
+        if not cur:
+            break
+    new = page(newest_first="true")["items"]
+    assert old and new[0]["chain_index"] >= old[-1]["chain_index"]
+    assert [i["chain_index"] for i in new] == sorted((i["chain_index"] for i in new), reverse=True)
+
+
 def test_approvals_list_and_decision_rules(client, admin_engine):
     appr_id = insert_approval(admin_engine, subject_ref="sandbox:content:test-item",
                               asset_sha256="e" * 64, risk_class="standard", property_id=P_STD,
