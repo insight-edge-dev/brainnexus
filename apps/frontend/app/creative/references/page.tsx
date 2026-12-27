@@ -1,3 +1,4 @@
+import { ClientReadGate } from "../../../src/components/ClientReadGate";
 import { ReferencesView } from "../../../src/components/m45/ReferencesView";
 import { getApiMode } from "../../../src/lib/mode";
 
@@ -5,5 +6,9 @@ import { getApiMode } from "../../../src/lib/mode";
 export const dynamic = "force-dynamic";
 
 export default function CreativeReferencesPage() {
-  return <ReferencesView mode={getApiMode()} />;
+  return (
+    <ClientReadGate mode={getApiMode()}>
+      <ReferencesView mode={getApiMode()} />
+    </ClientReadGate>
+  );
 }

@@ -20,7 +20,7 @@ import { useActorRoles } from "../forms/shared";
 import { ConnectedOnly, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { LabelLine, LdHeader, LdStatus, LdTabs, ToneBadge } from "./common";
+import { LabelLine, LdHeader, LdStatus, ToneBadge } from "./common";
 
 const ADMIN = { anyOf: ["platform_admin"], what: "Authorizing taxonomy for a client" } as const;
 
@@ -30,7 +30,6 @@ function Header() {
       area="platform"
       title="Client taxonomy access"
       subtitle="Which subject areas each client may use. Opening an area opens everything below it; closing it stops its use at once."
-      actions={<LdTabs area="platform" current="/platform/taxonomy/authorizations" />}
     />
   );
 }
@@ -131,7 +130,7 @@ function Connected({ mode }: { mode: ApiMode }) {
                         const auths = authsOf(cl.tenant_id);
                         return (
                           <tr key={cl.tenant_id} data-testid="matrix-row" data-tenant={cl.tenant_id}>
-                            <th scope="row" className="cell-title">
+                            <th scope="row" className="cell-title" style={{ minWidth: 180 }}>
                               {cl.label}
                               <div className="cell-sub">
                                 <code>{cl.tenant_id}</code> · {cl.status ? humanize(cl.status) : "status not reported"}

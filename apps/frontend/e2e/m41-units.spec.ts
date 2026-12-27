@@ -96,6 +96,10 @@ test("read-only client navigation: only pages whose endpoints accept a client pr
 test("route guard (UX only): platform pages outside Super Admin, team pages outside the read-only portal", () => {
   for (const p of ["/platform", "/platform/clients", "/platform/clients/fx-client-a", "/approvals", "/content", "/"]) expect(routeBlock(null, p), p).toBeNull();
   for (const p of ["/platform", "/platform/clients/fx-client-a", "/approvals", "/health", "/workspace/watch"]) expect(routeBlock("super_admin", p), p).toBeNull();
+  for (const p of ["/plan", "/my-data"]) {
+    expect(routeBlock("super_admin", p), p).toContain("Open the client"); // the server answers them for a client only
+    for (const kind of ["client", null] as const) expect(routeBlock(kind, p), p).toBeNull();
+  }
   expect(routeBlock("client", "/platform")).toContain("Super Admin portal");
   expect(routeBlock("client", "/platform/clients/fx-client-a")).toContain("403");
   for (const p of ["/platforms", "/content", `/content/${CID}`, "/approvals", "/studio", "/admin", "/"]) expect(routeBlock("client", p), p).toBeNull();

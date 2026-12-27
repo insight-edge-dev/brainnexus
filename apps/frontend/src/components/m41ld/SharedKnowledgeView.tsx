@@ -23,7 +23,7 @@ import { ResourceGate } from "../ui/resource";
 import { QuarantinePanel, SourceHealthPanel } from "../m43/KnowledgeOps";
 import { KnowledgeSourcesPanel } from "./KnowledgeSources";
 import { MeaningPanel, SearchTermsPanel } from "./SearchByMeaning";
-import { LabelLine, LdHeader, LdStatus, LdTabs, SyntheticMark, ToneBadge } from "./common";
+import { LabelLine, LdHeader, LdStatus, SyntheticMark, ToneBadge } from "./common";
 
 const ADMIN = { anyOf: ["platform_admin"], what: "Reviewing shared knowledge" } as const;
 
@@ -33,7 +33,6 @@ function Header() {
       area="platform"
       title="Shared industry knowledge"
       subtitle="Knowledge every client may use: the platform's own sources, and items a client agreed to share. A second reviewer approves each one."
-      actions={<LdTabs area="platform" current="/platform/knowledge" />}
     />
   );
 }

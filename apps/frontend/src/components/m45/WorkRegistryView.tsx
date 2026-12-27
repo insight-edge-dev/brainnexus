@@ -8,7 +8,7 @@ import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
 import { STATE_TONE, names, pick, workRegistry, type Kind, type Part } from "../../lib/work-registry";
 import { ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
-import { LdHeader, LdTabs, NoBrandInScope, ToneBadge } from "../m41ld/common";
+import { LdHeader, NoBrandInScope, ToneBadge } from "../m41ld/common";
 import { DataTable, Drawer, FilterRow, FilterSelect, type Column } from "../ui/kit";
 import { EmptyState, KpiCard } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -21,7 +21,6 @@ function Header() {
       area="client"
       title="How the work runs"
       subtitle="Every workflow, agent, ability and tool, what each depends on, and whether it really works today. The states come from what the system can reach, nobody types them in."
-      actions={<LdTabs area="client" current="/intelligence/work" />}
     />
   );
 }
@@ -51,7 +50,7 @@ function Connected({ mode }: { mode: ApiMode }) {
               <EngineResults key={`engines|${scope.tenantId}|${scope.brandId}`} mode={mode} brand={scope.brandId} tenant={scope.tenantParam} platform={scope.admin} />
             </>
           ) : (
-            <NoBrandInScope loading={scope.client.state.status === "loading"} testId="work-no-brand" />
+            <NoBrandInScope scope={scope} testId="work-no-brand" />
           )}
         </>
       )}

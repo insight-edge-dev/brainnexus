@@ -60,7 +60,7 @@ export function Sparkline({ values }: { values: (number | null)[] }) {
 }
 
 /** Values over time with the period before as a dashed line. Hover, touch and arrow keys read a day; the table says the same. */
-export function TrendChart({ label, now, before, days, unit, empty }: { label: string; now: (number | null)[]; before?: (number | null)[]; days: string[]; unit?: string; empty?: ReactNode }) {
+export function TrendChart({ label, now, before, days, unit, empty, step = "Day" }: { label: string; now: (number | null)[]; before?: (number | null)[]; days: string[]; unit?: string; empty?: ReactNode; /** what one point stands for */ step?: "Hour" | "Day" | "Week" }) {
   const [at, setAt] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const measured = now.some((v) => v !== null);
@@ -79,14 +79,14 @@ export function TrendChart({ label, now, before, days, unit, empty }: { label: s
         <div className="table-wrap">
           <table>
             <caption>{label}</caption>
-            <thead><tr><th scope="col">Day</th><th scope="col" className="num">This period</th>{before ? <th scope="col" className="num">Period before</th> : null}</tr></thead>
+            <thead><tr><th scope="col">{step}</th><th scope="col" className="num">This period</th>{before ? <th scope="col" className="num">Period before</th> : null}</tr></thead>
             <tbody>{days.map((d, i) => <tr key={d}><th scope="row">{d}</th><td className="num">{say(now[i])}</td>{before ? <td className="num">{say(before[i])}</td> : null}</tr>)}</tbody>
           </table>
         </div>
       ) : (
         <div
           className="chart" role="img" tabIndex={0}
-          aria-label={`${label}. ${days[0]} to ${days[days.length - 1]}. ${at === null ? "Use the arrow keys to read a day." : `${days[at]}: ${say(now[at])}`}`}
+          aria-label={`${label}. ${days[0]} to ${days[days.length - 1]}. ${at === null ? `Use the arrow keys to read ${step === "Hour" ? "an" : "a"} ${step.toLowerCase()}.` : `${days[at]}: ${say(now[at])}`}`}
           onKeyDown={(e) => { if (e.key === "ArrowRight") move(1); else if (e.key === "ArrowLeft") move(-1); else return; e.preventDefault(); }}
           onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(nearest((e.clientX - r.left) / r.width, days.length)); }}
           onPointerLeave={() => setAt(null)} onBlur={() => setAt(null)}

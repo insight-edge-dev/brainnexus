@@ -67,7 +67,7 @@ function Build() {
   if (!b?.commit) return <strong data-testid="build" data-source={b?.source ?? "unknown"}>{context.status === "loading" ? "…" : "not reported"}</strong>;
   return (
     <strong data-testid="build" data-source={b.source} title={`${b.source === "release" ? "From the release manifest" : "From the working copy on this computer"}${b.built_at ? `, ${formatUtc(b.built_at)}` : ""}${b.changed ? "; files were changed after this commit" : ""}`}>
-      <span className="mono">{b.commit}</span>
+      <span className="mono">{b.commit}</span>{" "}
       {b.built_at ? <span className="cell-sub">{formatUtc(b.built_at).split(",")[0]}{b.changed ? ", with changes" : ""}</span> : null}
     </strong>
   );
@@ -105,6 +105,14 @@ export function Sidebar() {
     if (!menuOpen || waiting || box.current?.contains(document.activeElement)) return;
     (box.current?.querySelector<HTMLElement>('[aria-current="page"]') ?? box.current?.querySelector<HTMLElement>("a"))?.focus();
   }, [menuOpen, waiting]);
+
+  // the open page stays in sight when the menu is longer than the window
+  useEffect(() => {
+    const list = box.current?.querySelector<HTMLElement>("nav"), here = list?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!list || !here || list.scrollHeight <= list.clientHeight) return;
+    const a = list.getBoundingClientRect(), b = here.getBoundingClientRect();
+    if (b.top < a.top || b.bottom > a.bottom) list.scrollTop += b.top - a.top - (a.height - b.height) / 2;
+  }, [pathname, waiting]);
 
   return (
     <>

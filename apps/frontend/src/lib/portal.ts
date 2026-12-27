@@ -95,6 +95,7 @@ const VIEWER: Layout = [
 
 /** Pages about the signed-in client itself: the backend answers them for a client only. */
 const CLIENT_ONLY: readonly string[] = ["/plan", "/my-data"];
+export const isClientOnlyPage = (path: string): boolean => CLIENT_ONLY.includes(path);
 
 function build(layout: Layout, cat: Map<string, NavEntry>): NavGroup[] {
   return layout
@@ -142,7 +143,8 @@ export function findPortalNav(kind: PortalKind | null, pathname: string): { grou
  * OAuth callbacks, not-found) are never blocked here.
  */
 export function routeBlock(kind: PortalKind | null, pathname: string): string | null {
-  if (!kind || kind === "super_admin") return null;
+  if (!kind) return null;
+  if (kind === "super_admin") return isClientOnlyPage(pathname) ? "This page shows a client its own plan and its own data. Open the client under Clients to see them." : null;
   if (isPlatformRoute(pathname)) {
     return "Clients, plans and the installation are managed in the Super Admin portal. The server refuses this page for your account (403).";
   }

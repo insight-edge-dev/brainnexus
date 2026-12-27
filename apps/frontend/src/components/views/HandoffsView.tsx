@@ -11,6 +11,7 @@ import type {
   ContextHandoffOut,
   ContextHandoffResult,
 } from "../../contracts/generated";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
@@ -348,7 +349,7 @@ function ConnectedHandoffs() {
           <KpiCard label="Accepted" value={count("ACCEPTED")} note="Durable task records" icon="check" />
           <KpiCard label="Rejected" value={count("REJECTED")} note="Discarded, never reused" icon="ban" />
         </div>
-        <HandoffForm brandId={brand} onDone={list.refresh} />
+        <OwnRecordsOnly><HandoffForm brandId={brand} onDone={list.refresh} /></OwnRecordsOnly>
         <section className="card" data-testid="handoff-list">
           <div className="card-head">
             <div>

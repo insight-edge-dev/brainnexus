@@ -22,6 +22,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.wire_times import WireTime
 
 _SHA = r"^[0-9a-f]{64}$"
 
@@ -41,7 +42,7 @@ class ReleaseDecision(_M):
     reason: str
     evidence_ref: str | None
     evidence_sha256: str | None
-    created_at: str
+    created_at: WireTime
 
 
 class ReleaseView(_M):
@@ -62,9 +63,9 @@ class ReleaseView(_M):
     go_by: str | None
     placed_by: str | None
     placement_url: str | None
-    expires_at: str
-    created_at: str
-    updated_at: str
+    expires_at: WireTime
+    created_at: WireTime
+    updated_at: WireTime
     decisions: list[ReleaseDecision]
 
 

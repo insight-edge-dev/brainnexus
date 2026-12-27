@@ -64,7 +64,12 @@ test("the player and the full view carry the badge over the picture, and a fixtu
 test("a real piece: the person chooses what the approval means and the choice is what is sent", async ({ page }) => {
   const d = detail({ media_status: REAL });
   const real = { ...d, assets: (d.assets as Record<string, unknown>[]).map((a) => ({ ...a, synthetic: false, media_status: REAL })) };
-  const log = await installM37(page, m41Gets("approver", { [`content/items/${CID}`]: real }), (c) =>
+  // Mission 45: such an approval is about exactly the passport shown here, and each open check is confirmed by name first
+  const passport = {
+    approval: null, can_record: false, changed: [], components: [], content_id: CID, finished: true, history: [], is_recorded: false, offers: [], passport_sha256: "b".repeat(64), publications: [], recorded_version: null, why_not: null,
+    checks: [{ key: "facts", label: "Facts", reasons: [], state: "pass" }, { key: "rights", label: "Rights", reasons: ["The picture may be used until March."], state: "open" }],
+  };
+  const log = await installM37(page, m41Gets("approver", { [`content/items/${CID}`]: real, [`content/items/${CID}/passport`]: passport }), (c) =>
     c.path === `content/items/${CID}/approve` ? { body: { content_id: CID, action: "approve", outcome: "GO", approval_decision: "GO", new_version: null, production_run_id: null, item: { ...real, media_status: CLEARED } } } : undefined,
   );
   await serveMedia(page);
@@ -73,8 +78,12 @@ test("a real piece: the person chooses what the approval means and the choice is
   await page.getByTestId("content-action-approve-button").click();
   await expect(page.getByTestId("content-approve-rehearsal")).toBeChecked(); // never preselected for publication
   await page.getByTestId("content-approve-publication").check();
-  await page.getByRole("dialog").getByRole("button", { name: /^approve/i }).click();
-  await expect.poll(() => (log.calls.find((c) => c.method === "POST")?.body as { for_publication?: boolean } | undefined)?.for_publication).toBe(true);
+  const send = page.getByRole("dialog").getByRole("button", { name: /^approve/i });
+  await expect(page.getByTestId("approval-checks")).toContainText("until March");
+  await expect(send).toBeDisabled();
+  await page.getByTestId("approval-check-rights").check();
+  await send.click();
+  await expect.poll(() => log.calls.find((c) => c.method === "POST")?.body).toMatchObject({ for_publication: true, passport_sha256: "b".repeat(64), confirmed_checks: ["rights"] });
 });
 
 test("approvals and the published list: a rehearsal is named so and never reads as cleared", async ({ page }) => {

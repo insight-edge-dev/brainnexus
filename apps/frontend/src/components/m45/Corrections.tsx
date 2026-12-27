@@ -12,7 +12,7 @@ import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { passportApi } from "../../lib/passport-client";
 import { useSandbox } from "../../lib/use-sandbox";
-import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
+import { ActionStatus, ChooseClient, ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 
@@ -351,33 +351,35 @@ export function CorrectionsView({ mode }: { mode: ApiMode }) {
 
 function AllCorrections({ mode }: { mode: ApiMode }) {
   const scope = useWorkspaceScope(mode);
-  const { settled, brandId, tenantParam, tenantId } = scope;
+  const { ready, brandId, tenantParam, tenantId } = scope;
   const load = useCallback(
-    () => (settled && tenantId ? passportApi.corrections({ brand_id: brandId ?? undefined, tenant_id: tenantParam ?? undefined }) : new Promise<CorrectionList>(() => {})),
-    [settled, brandId, tenantParam, tenantId],
+    () => (ready && tenantId ? passportApi.corrections({ brand_id: brandId ?? undefined, tenant_id: tenantParam ?? undefined }) : new Promise<CorrectionList>(() => {})),
+    [ready, brandId, tenantParam, tenantId],
   );
   const s = useSandbox<CorrectionList>(mode, load);
   return (
     <div className="stack">
       <ScopeBar scope={scope} />
-      <SectionGate state={s.state} retry={s.retry} what="Corrections" testId="corrections-state">
-        {(d) =>
-          d.items.length ? (
-            <div className="stack" data-testid="corrections-list">
-              <AllHeld items={d.items} tenant={tenantParam} />
-              {d.items.map((c) => (
-                <CorrectionCard key={c.correction_id} c={c} tenant={tenantParam} onChange={s.refresh} showPiece />
-              ))}
-            </div>
-          ) : (
-            <div className="card">
-              <EmptyState title="No corrections" testId="corrections-empty">
-                A mistake is recorded on the page of the piece, under &quot;Corrections&quot;.
-              </EmptyState>
-            </div>
-          )
-        }
-      </SectionGate>
+      {scope.choose ? <ChooseClient /> : (
+        <SectionGate state={s.state} retry={s.retry} what="Corrections" testId="corrections-state">
+          {(d) =>
+            d.items.length ? (
+              <div className="stack" data-testid="corrections-list">
+                <AllHeld items={d.items} tenant={tenantParam} />
+                {d.items.map((c) => (
+                  <CorrectionCard key={c.correction_id} c={c} tenant={tenantParam} onChange={s.refresh} showPiece />
+                ))}
+              </div>
+            ) : (
+              <div className="card">
+                <EmptyState title="No corrections" testId="corrections-empty">
+                  A mistake is recorded on the page of the piece, under &quot;Corrections&quot;.
+                </EmptyState>
+              </div>
+            )
+          }
+        </SectionGate>
+      )}
     </div>
   );
 }

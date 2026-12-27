@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { HealthResponse, SpendResponse } from "../../contracts/generated";
@@ -11,6 +12,7 @@ import { NOT_REPORTED, flagText, isReported, reported } from "../../lib/reported
 import { realProviderCallAllowed } from "../../lib/policy";
 import { MOCK_USAGE, SAFETY } from "../../mock/data";
 import { formatInrMinor, formatInt } from "../../lib/format";
+import { StoredSpend, StoredSpendKpi, useStoredSpend } from "../m45/commercial/StoredSpend";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader } from "../ui/primitives";
 
@@ -49,17 +51,17 @@ function CapPanel({
     <section className="card">
       <div className="card-head">
         <div>
-          <h2>Spend cap</h2>
-          <p>The server keeps these limits before every paid call; this page only shows them.</p>
+          <h2>Limits of the practice ledger</h2>
+          <p>They count for calls of this ledger only. Real orders have limits of their own: see <Link href="/spending">What is allowed</Link>.</p>
         </div>
         <span className={`pill ${allowed === false ? "ok" : "warn"}`} data-testid="zero-spend-state">
-          <Icon name="shield" size={13} /> Zero-spend {allowed === null ? "not reported" : allowed ? "not enforced" : "enforced"}
+          <Icon name="shield" size={13} /> Real calls from this ledger: {allowed === null ? "not reported" : allowed ? "allowed" : "none"}
         </span>
       </div>
       <div className="card-body stack">
         <p data-testid="spend-cap" style={{ fontSize: "0.95rem" }}>
           Cap: <strong>{reported(capMinor)} {currency ?? `(currency ${NOT_REPORTED})`}</strong> ({formatInrMinor(capMinor)}) · Paid usage{" "}
-          <strong data-testid="paid-usage">{paidUsage}</strong> → real provider calls:{" "}
+          <strong data-testid="paid-usage">{paidUsage}</strong> → real calls from this ledger:{" "}
           <strong data-testid="real-calls" className={allowed === false ? "badge badge-bad" : ""}>
             {allowed === null ? "NOT REPORTED" : allowed ? "ALLOWED" : "ALL DENIED"}
           </strong>
@@ -128,8 +130,9 @@ function ConnectedSpend() {
   const spend = useSandbox<SpendResponse>("connected-sandbox", sandboxApi.spend);
   // Paid usage is a backend flag (GET /system/health), not the console's own policy constant.
   const health = useSandbox<HealthResponse>("connected-sandbox", sandboxApi.systemHealth);
+  const stored = useStoredSpend("connected-sandbox");
   const retry = useRetryAll(spend.retry, health.retry);
-  const refresh = useRetryAll(spend.refresh, health.refresh);
+  const refresh = useRetryAll(spend.refresh, health.refresh, stored.refresh);
   const failed = [spend, health].find((r) => r.state.status === "error" && r.state.error);
   if (failed?.state.error) {
     return (
@@ -161,20 +164,20 @@ function ConnectedSpend() {
     <>
       <Header onRefresh={refresh} />
       <div className="grid grid-kpi" data-testid="spend-kpis">
-        <KpiCard label="Current real spend" value={formatInt(realConsumed)} unit="µcredits" note={`${real.length} real provider(s) metered`} icon="spend" tone="green" testId="kpi-real-spend" />
+        <StoredSpendKpi s={stored} label="Really spent" testId="kpi-real-spend" />
         <KpiCard
-          label="Approved spend cap"
+          label="Limit of the practice ledger"
           value={formatInrMinor(capMinor)}
-          note={`Real cap ${isReported(realCap) ? `${formatInt(realCap)} µcredits` : NOT_REPORTED}`}
+          note={`For real calls ${isReported(realCap) ? `${formatInt(realCap)} µcredits` : NOT_REPORTED}`}
           icon="lock"
           tone="amber"
           testId="kpi-spend-cap"
         />
         <KpiCard
-          label="Remaining budget"
+          label="Left in the practice ledger"
           value={isReported(remaining) ? formatInt(remaining) : NOT_REPORTED}
           unit={isReported(remaining) ? "µcredits" : undefined}
-          note="Cap minus real spend"
+          note="For real calls; real orders are not counted here"
           icon="layers"
           testId="kpi-remaining"
         />
@@ -182,20 +185,21 @@ function ConnectedSpend() {
       </div>
 
       <div className="stack section">
+        <StoredSpend s={stored} />
         <CapPanel capMinor={capMinor} currency={s.currency} paidUsage={flagText(h.paid_usage)} allowed={allowed}>
           <p data-testid="spend-summary" className="small muted">
-            Real provider cap: {reported(realCap)} microcredits · mock reserved: {s.reserved_microcredits} · mock
+            Limit for real calls: {reported(realCap)} microcredits · mock reserved: {s.reserved_microcredits} · mock
             settled: {s.settled_microcredits} · denied attempts: {s.denied_attempts}
           </p>
           {allowed === false && realConsumed === 0 ? (
             <Notice tone="ok" icon="check">
-              <strong>Zero spend</strong>: the limit for real calls is 0 and no real use is reported. Content is made by the test
-              model only; it is counted in test credits and never billed.
+              This ledger counts the practice work of the test model, in test credits that are never billed. No real call can be
+              booked in it, so its zero says nothing about what was really spent.
             </Notice>
           ) : (
             <Notice tone="warn" icon="alert">
               <span data-testid="spend-not-zero">
-                Zero spend cannot be confirmed from this response: real cap {reported(realCap)}, real consumption {formatInt(realConsumed)} µcredits.
+                The limits of this ledger are not fully reported: limit for real calls {reported(realCap)}, real use in it {formatInt(realConsumed)} µcredits.
                 Nothing is assumed.
               </span>
             </Notice>
@@ -206,9 +210,9 @@ function ConnectedSpend() {
           <div className="card-head">
             <div>
               <h2>
-                Provider access &amp; usage (test model) <SyntheticLabel />
+                Practice ledger by provider <SyntheticLabel />
               </h2>
-              <p>From the stored record of spending</p>
+              <p>Reserved and used in test credits. Real orders are under &quot;Really spent&quot;.</p>
             </div>
           </div>
           {s.providers.length === 0 ? (
@@ -227,7 +231,6 @@ function ConnectedSpend() {
                     <th scope="col" className="num">Reserved</th>
                     <th scope="col" className="num">Settled</th>
                     <th scope="col" className="num">Denied</th>
-                    <th scope="col" className="num">Real spend</th>
                     <th scope="col">Source</th>
                   </tr>
                 </thead>
@@ -250,9 +253,9 @@ function ConnectedSpend() {
                         </td>
                         <td>
                           {blocked ? (
-                            <span className="badge badge-bad">Blocked · cap 0</span>
+                            <span className="badge badge-bad">Not in this ledger</span>
                           ) : (
-                            <span className="badge badge-ok">Mock only</span>
+                            <span className="badge badge-ok">Practice only</span>
                           )}
                         </td>
                         <td className="num">{formatInt(p.cap_microcredits)}</td>
@@ -265,7 +268,6 @@ function ConnectedSpend() {
                         <td className="num">{formatInt(p.reserved_microcredits)}</td>
                         <td className="num">{formatInt(p.consumed_microcredits)}</td>
                         <td className="num">{p.calls_denied}</td>
-                        <td className="num">{p.kind === "real" ? formatInt(p.consumed_microcredits) : 0}</td>
                         <td><SyntheticLabel /></td>
                       </tr>
                     );
