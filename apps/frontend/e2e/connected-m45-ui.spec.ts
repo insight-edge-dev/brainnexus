@@ -47,12 +47,12 @@ test.describe("the menu at 390 px", () => {
 test.describe("what a client's people do not read", () => {
   test("pages about the installation are not opened and ask for nothing", async ({ page }) => {
     const log = await installM37(page, m41Gets("editor"));
-    for (const path of ["/providers", "/health", "/spend"]) {
+    for (const path of ["/providers", "/health", "/spend", "/platform/readiness", "/platform/guardian", "/platform/guardian/links", "/platform/guardian/queue", "/platform/guardian/renewals"]) {
       await page.goto(path);
       await expect(page.getByTestId("portal-guard"), path).toHaveAttribute("data-mode", "block");
       await expect(page.getByTestId("portal-guard")).toContainText("platform team");
     }
-    expect(log.calls.filter((c) => /^(providers|spend|watchdog)/.test(c.path))).toEqual([]);
+    expect(log.calls.filter((c) => /^(providers|spend|watchdog|guardian|platform|youtube|whatsapp|media\/workers)/.test(c.path))).toEqual([]);
   });
 
   test("the studio names a service by what it does; a Super Admin keeps the names", async ({ page }) => {

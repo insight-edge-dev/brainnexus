@@ -1,8 +1,7 @@
-"""Shared runtime for one plan step (the spec's "shared runtime", sandbox V1).
+"""Shared runtime for one plan step (sandbox V1): one engine runs every role.
 
-"Load role manifest by ID/version, validate tenant/task/tool scope and context passport, acquire
-bounded worker lease, run configured tool or model, validate result schema, attach evidence and route
-to independent reviewer." Mapping in V1:
+It reads the role from the registry, checks the scope and the context, runs the tool or model inside a lease with an
+end, checks the form of the result, adds evidence and hands over to an independent reviewer. In V1:
 
 * manifest: registry entry (pinned snapshot) + sandbox implementation;
 * scope/tool/context checks: ``validate_plan`` (registry digest, plan digest, bounds), exact

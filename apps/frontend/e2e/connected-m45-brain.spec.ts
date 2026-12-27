@@ -540,6 +540,18 @@ test.describe("A version on trial, and a version whose model changed", () => {
     expect(posts(log.calls, "prompts/trials")[0].body).toEqual({ brand_id: BR, tenant_id: null, execution_id: EXEC, share: 25, reason: "see it with real pieces" });
   });
 
+  test("a version is taken back with a reason, and the page says how many pieces are held for it", async ({ page }) => {
+    const back = { execution_id: EXEC, release_id: "fx-rel", quarantined_version_id: VERSION, rolled_back_to: "A14/C018@v1", rolled_back_to_sha256: "1".repeat(64), actor_id: "fx-editor", reason: "it promised too much", at: T, held: 2, synthetic: true };
+    const log = await open(page, "/prompts", CTX_EDITOR, { "prompts/registry": registry() }, (c) => (c.method === "POST" && c.path.endsWith("/rollback") ? { body: back } : undefined));
+    await page.getByTestId("w21-target-open").click();
+    await page.getByTestId("w21-rollback-button").click();
+    await expect(page.getByRole("dialog")).toContainText("is held and needs a new approval");
+    await page.getByTestId("w21-rollback-reason").fill("it promised too much");
+    await page.getByRole("dialog").getByRole("button", { name: "Roll back" }).click();
+    await expect(page.getByTestId("w21-registry")).toContainText("2 pieces written with it were approved and not published: held until a person approves again.");
+    expect(posts(log.calls, `prompts/releases/${EXEC}/rollback`)[0].body).toEqual({ reason: "it promised too much" });
+  });
+
   test("both groups are shown with their version; a running trial can only be stopped", async ({ page }) => {
     const log = await open(page, "/prompts", CTX_EDITOR, { "prompts/trials": { brand_id: BR, items: [trial()] } }, (c) => (c.method === "POST" ? { body: trial({ state: "stopped" }) } : undefined));
     const card = page.getByTestId("trial-card");

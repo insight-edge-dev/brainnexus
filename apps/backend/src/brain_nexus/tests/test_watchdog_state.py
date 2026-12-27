@@ -176,21 +176,24 @@ def api(monkeypatch):
     from brain_nexus.config.settings import load_settings
     from brain_nexus.core.authz import DevTokenAuthenticator
 
-    ops, cli = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-    table = {ops: {"actor_id": "actor-wd-ops", "roles": ["brand_editor"], "tenant_id": "tenant-a",
-                   "brand_id": "brand-a1"},
+    ops, cli, team = (secrets.token_urlsafe(32) for _ in range(3))
+    table = {ops: {"actor_id": "actor-wd-ops", "roles": ["platform_admin"], "tenant_id": "platform-operator",
+                   "brand_id": None, "human": True},
+             team: {"actor_id": "actor-wd-team", "roles": ["tenant_admin"], "tenant_id": "tenant-a", "brand_id": None,
+                    "human": True},
              cli: {"actor_id": "actor-wd-client", "roles": ["client_viewer"], "tenant_id": "tenant-a",
                    "brand_id": "brand-a1"}}
     app = create_app(settings=load_settings(), authn=DevTokenAuthenticator(table))  # no DB is opened here
-    return TestClient(app), {"Authorization": f"Bearer {ops}"}, {"Authorization": f"Bearer {cli}"}
+    return TestClient(app), {"Authorization": f"Bearer {ops}"}, {"Authorization": f"Bearer {cli}"}, {"Authorization": f"Bearer {team}"}
 
 
 def test_api_internal_only_and_path_only_from_the_environment(api, tmp_path, monkeypatch):
-    client, ops, cli = api
+    client, ops, cli, team = api
     url = "/sandbox/v1/watchdog/state"
     monkeypatch.delenv(wr.WATCHDOG_ENV, raising=False)
     assert client.get(url).status_code == 401
     assert client.get(url, headers=cli).status_code == 403  # client principals see no internal records
+    assert client.get(url, headers=team).json()["error_code"] == "PLATFORM_ONLY"  # nor the team of a client (Mission 45)
     r = client.get(url, headers=ops)
     assert r.status_code == 200 and r.json()["status"] == "MISSING"
     now = int(time.time() * 1000)  # the API reads against the real clock

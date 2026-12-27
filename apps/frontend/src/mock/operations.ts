@@ -22,14 +22,14 @@ const AT = "2026-12-18T09:00:00.000Z";
 // ---- W01 ------------------------------------------------------------------------------------------
 export const MOCK_ONBOARDING_GATES: OnboardingGatesOut = {
   steps: [
-    { index: "1", role_id: "A02", capability_id: "O02", output: "Universe proposal and measurable objectives", gate: "L4 human approval for new brand; no commercial destination assumed." },
-    { index: "2", role_id: "A46", capability_id: "O46", output: "Namespace and access manifest", gate: "Deny by default; not shared across tenants." },
-    { index: "3", role_id: "A41", capability_id: "O41", output: "Versioned policy manifest", gate: "Mandatory rules independently approved; block unclear eligibility." },
-    { index: "4", role_id: "A45", capability_id: "C045", output: "Operational environment manifest", gate: "Connection tests run on least-privilege credentials without production side effects." },
-    { index: "5", role_id: "A48", capability_id: "C035", output: "Versioned memory namespaces", gate: "No secret or restricted cross-brand data; record rights." },
-    { index: "6", role_id: "A01", capability_id: "O01", output: "Launch preparation plan", gate: "All prerequisites and acceptance tests passed before real publish." },
+    { index: "1", role_id: "A02", capability_id: "O02", output: "Universe proposal and measurable objectives", gate: "A person (L4) approves the new brand; no sales destination is presumed." },
+    { index: "2", role_id: "A46", capability_id: "O46", output: "Namespace and access manifest", gate: "Access is denied unless granted; clients share nothing." },
+    { index: "3", role_id: "A41", capability_id: "O41", output: "Versioned policy manifest", gate: "Mandatory rules are approved by someone independent; unclear cases are blocked." },
+    { index: "4", role_id: "A45", capability_id: "C045", output: "Operational environment manifest", gate: "Connections are tested with minimal rights and change nothing in production." },
+    { index: "5", role_id: "A48", capability_id: "C035", output: "Versioned memory namespaces", gate: "No secrets and no restricted data of other brands; usage rights are noted." },
+    { index: "6", role_id: "A01", capability_id: "O01", output: "Launch preparation plan", gate: "Before anything real is published, every precondition and test has passed." },
   ],
-  exceptions: "Missing entitlement or account ownership -> hold affected route, offer permitted manual workflow or escalation; failed isolation test blocks all activation.",
+  exceptions: "No entitlement or unclear account owner: that route waits, and manual work or escalation is offered. If the isolation test fails, nothing is activated.",
   mandatory_rules: [
     { rule: "live_publishing_off", detail: "live publishing is OFF; no adapter submits anything (Production HOLD)" },
     { rule: "human_approval_required", detail: "a named human approves every item; the creator cannot approve itself (R16-02)" },
@@ -122,14 +122,14 @@ export const MOCK_ONBOARDING_RUNS: OnboardingList = {
 
 // ---- W06 ------------------------------------------------------------------------------------------
 const W06_GATES: [string, string][] = [
-  ["A03", "Input contract complete; current permission and policy versions resolved."],
-  ["A14", "No repackaging copied content without value; facts distinguish opinion."],
-  ["A15", "Every material claim linked to source; no unsupported predictions."],
-  ["A16", "Critical unsupported claim blocks; return to draft owner."],
-  ["A18", "Brand consistency and permitted rights; direct variant per platform."],
-  ["A28", "Platform capability and current rules verified."],
-  ["A41", "Must independently approve exact asset hash; mandatory reviews cannot be overridden."],
-  ["A29", "Idempotency and current approval checked immediately before irreversible publish."],
+  ["A03", "The input is complete, and the permission and policy versions in force are known."],
+  ["A14", "Copied content needs added value; fact and opinion are told apart."],
+  ["A15", "Each important claim has its source; nothing is predicted without proof."],
+  ["A16", "A critical claim without proof stops the piece; it goes back to its author."],
+  ["A18", "It fits the brand and its rights are cleared; each platform gets its own version."],
+  ["A28", "The platform can do this and its rules of today were checked."],
+  ["A41", "Someone independent approves this exact file; no required review can be skipped."],
+  ["A29", "Right before publishing: approval still valid and not published already."],
 ];
 
 function w06Steps(reached: number, stop: string): PipelineStepOut[] {
@@ -222,13 +222,13 @@ export const MOCK_PIPELINE_RUNS: PipelineRunList = {
 // ---- W11 ------------------------------------------------------------------------------------------
 export const MOCK_ARTICLE_RULES: ArticleRulesOut = {
   gates: [
-    "Unique purpose distinct from existing content.",
-    "No duplicated low-value mass pages; claims evidence-linked.",
+    "The text has a purpose that no existing one covers.",
+    "No mass of thin copies; claims lead to their evidence.",
     "Compliance-sensitive statements held.",
-    "No keyword stuffing or misleading schema; no purchased backlink.",
-    "Do not assume indexing or ranking.",
-    "No duplicate spam or gated bait.",
-    "High-risk/regulated destination requires human authority.",
+    "No stuffing, no false schema, no bought links.",
+    "Being indexed or ranked is never taken for granted.",
+    "No repeated posts and no bait behind a gate.",
+    "For regulated or risky destinations a person decides.",
   ],
   min_knowledge_items: 2,
   min_sections: 2,
@@ -276,8 +276,8 @@ export const MOCK_ARTICLES: ArticleList = {
       technical_checks: [{ check: "crawlability_and_indexability", capability_id: "C068", status: "NOT_RUN", detail: "needs a live site" }],
       indexing: "NOT_ASSUMED",
       ranking: "NOT_ASSUMED",
-      distribution: [],
-      distribution_rejected: [],
+      distribution: [{ channel_id: "sample-channel-wa", platform: "whatsapp", format: "text_post", text: "New learning resource: sample article.", link: null, status: "PROPOSAL_NOT_SCHEDULED", next_step: "own review" }],
+      distribution_rejected: [{ platform: "youtube", reason: "a YouTube variant needs its own video workflow" }],
       findings: [],
       approval_level: "L2",
       approver_role: "brand_editor",
@@ -340,14 +340,14 @@ export const MOCK_RECOVERY_CONTROLS: RecoveryControlsOut = {
   reconcile_states: ["NO_SIDE_EFFECT", "RECONCILED_NOT_PUBLISHED", "RECONCILED_PUBLISHED", "RECONCILED_PREPARED_ONLY", "UNKNOWN_SIDE_EFFECT_HOLD"],
   backoff: { base_s: 2.0, cap_s: 60.0, max_recovery_retries: 3, jitter: "deterministic half-jitter" },
   gates: [
-    "Atomic/idempotent transition; duplicate event is no-op with audit.",
-    "No out-of-order transition; predecessor and approval gates enforced.",
-    "Bounded exponential backoff with jitter for transient only; repeated failure to dead-letter.",
-    "Never blind retry irreversible action.",
-    "No replay of unapproved changes; manual edits audited.",
-    "High-impact recovery approved; no silent resume after systemic failure.",
+    "Each change happens completely or not at all; a repeated event only leaves a log entry.",
+    "Steps keep their order; the step before and its approvals are complete.",
+    "Only passing errors are retried, with growing random pauses; after that the job is set aside.",
+    "What cannot be undone is never retried blindly.",
+    "Unapproved changes are not repeated; edits by hand are logged.",
+    "Large recoveries are approved; after a general failure nothing restarts quietly.",
   ],
-  exceptions: "Permanent/unauthorized -> block; ambiguous side effect -> reconcile/manual; storage failure -> pause new writes, restore with integrity check.",
+  exceptions: "Not permitted or permanent: block. Unclear outside effect: reconcile or ask a person. Storage failed: pause writing and restore with an integrity check.",
   escalate_on_timeout: ["W07"],
   note: "Backoff values and the classification table are sandbox configuration. Every retry, resume, rollback and corrective action is a proposal pending a named human; nothing is retried automatically, applied to an external system or published.",
   synthetic: true,

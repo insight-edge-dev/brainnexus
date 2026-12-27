@@ -10,8 +10,8 @@ import { useShellStatus } from "./ShellStatus";
 
 export function PageTabs() {
   const pathname = usePathname() ?? "/";
-  const { portal } = useShellStatus();
-  const kind = portalKind(portal.status === "ok" ? portal.data : null);
+  const { shown } = useShellStatus();
+  const kind = portalKind(shown.portal);
   const t = kind ? tabsFor(portalNav(kind), pathname) : null;
   // on a phone the row is wider than the screen: the open tab is moved into sight, the page itself stays where it is
   const row = useRef<HTMLElement>(null);

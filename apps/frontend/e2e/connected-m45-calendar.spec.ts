@@ -48,7 +48,7 @@ async function calendar(page: Page, query = `?day=${DAY}`, ctx: Parameters<typeo
       const near = q.get("slot_local") === "09:45" && q.get("planned_date") === DAY;
       return { body: { channel_id: q.get("channel_id"), timezone: q.get("timezone") ?? "UTC", scheduled_at_utc: `${q.get("planned_date")}T${q.get("slot_local")}:00.000Z`, notes: [], past: false, min_gap_minutes: 60, taken: false, conflicts: near ? [{ entry_id: "fx-b", topic: "Topic fx-b", planned_date: DAY, slot_local: "09:30", timezone: "UTC", minutes: 15 }] : [] } };
     }
-    if (c.path === "calendar/config") return { body: { items: [channel("fx-wa", "whatsapp"), channel("fx-yt", "youtube")], synthetic: true } };
+    if (c.path === "calendar/config") return { body: { items: [{ ...channel("fx-wa", "whatsapp"), label: "Fixture WhatsApp channel with a long name" }, channel("fx-yt", "youtube")], synthetic: true } };
     const e = ENTRIES.find((x) => c.path === `calendar/entries/${x.entry_id}`);
     return e ? { body: { entry: e, events: [], schedules: [], synthetic: true } } : { body: { items: [], next_cursor: null, synthetic: true } };
   });
@@ -61,6 +61,8 @@ const topics = (page: Page) => page.getByTestId("calendar-entry").allTextContent
 test("week, month and list show the same stored entries, and a reload keeps what was chosen", async ({ page }) => {
   await calendar(page);
   await expect(page.getByTestId("calendar-entry")).toHaveCount(4);
+  for (const name of await page.getByTestId("calendar-channel-row").locator("th").all())
+    expect(await name.evaluate((th) => th.firstElementChild!.getBoundingClientRect().right <= th.getBoundingClientRect().right)).toBe(true); // it does not run into the first day
   await page.getByTestId("calendar-list-tab").click();
   await expect(page.getByTestId("calendar-list").getByTestId("calendar-entry")).toHaveCount(5);
   await page.getByTestId("calendar-filter-show").selectOption("out");

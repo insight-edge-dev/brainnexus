@@ -8,7 +8,9 @@ import { portalNav } from "../src/lib/portal";
 import { chosenFrom, periodFrom } from "../src/lib/view-choice";
 import { validateWire } from "../src/contracts/validate";
 import { durationText } from "../src/lib/executions-client";
-import { withoutCodes } from "../src/lib/plain-text";
+import { plainValue } from "../src/components/ui/PlainRecord";
+import { rightsWord, storedName } from "../src/lib/media-library-client";
+import { reasonText, withoutCodes } from "../src/lib/plain-text";
 import { opaqueFor } from "../src/lib/sandbox-client";
 import { placeFrom, placeOf } from "../src/lib/work-client";
 import { inSeason, readSeasons, seasonPaths, seasonWord, type Season } from "../src/lib/seasons";
@@ -141,6 +143,12 @@ test.describe("what the pictures of the filled pages showed", () => {
     for (const t of ["A4 paper (A5 too)", "Plan (2026)", "WA10 and AW123", "Nothing was sent."]) expect(withoutCodes(t)).toBe(t);
   });
 
+  test("the evidence of a stage may be keyed by a rule in capitals; the time of the stage is still checked", () => {
+    const one = (over: object) => ({ execution_id: "x", result: { stages: [{ key: "compliance", started_at: "2026-12-27T00:47:00.000Z", evidence: { run_ledger_statuses: { NO_MATERIAL_CLAIM: 2 } }, ...over }] } });
+    const reads = (v: unknown) => validateWire(v, "$", opaqueFor("brain/executions/x")).ok;
+    expect([reads(one({})), reads(one({ started_at: "2026-12-25T01:24:33+05:30" })), reads(one({ startedAt: null }))]).toEqual([true, false, false]);
+  });
+
   test("a made piece in the list of runs keeps the list readable; its own keys and times are still checked", () => {
     const run = { created_at: "2026-12-27T00:47:00.000Z", result: { ai: { tasks: { "W06/A15": 1 } }, invariants: { "No-publish": true }, state: { run: { startedAt: "x" } }, waiting_for: { "approval-id": "a" } } };
     expect(validateWire({ items: [run] }, "$", opaqueFor("brain/executions?limit=50")).ok).toBe(true);
@@ -148,4 +156,19 @@ test.describe("what the pictures of the filled pages showed", () => {
     expect(validateWire({ items: [{ ...run, result: { runStatus: "x" } }] }, "$", opaqueFor("brain/executions?limit=50")).ok).toBe(false);
     expect(validateWire({ items: [{ ...run, created_at: "yesterday" }] }, "$", opaqueFor("brain/executions?limit=50")).ok).toBe(false);
   });
+});
+
+test("a value of a stored record is said in words; a list or a record is left to its parts", () => {
+  expect(["NOT_YET_KNOWN", true, false, 0, "", null, "2026-12-21T10:00:00.000Z", "plain words"].map(plainValue)).toEqual(["Not yet known", "yes", "no", "0", "nothing recorded", "nothing recorded", "21 Dec 2026, 10:00 UTC", "plain words"]);
+  expect(plainValue(["a"])).toBeNull();
+  expect(plainValue({ a: 1 })).toBeNull();
+});
+
+test("stored files and written reasons are named in words, without fingerprints and rule names", () => {
+  const sha = "c5ac199ec1d5de2321a52d6dfafa041f18cc842f4f881ec56e4d75f8d5402f7d";
+  expect(reasonText(`rights manifest: 19 record(s), not cleared ['${sha}', '${sha}']`)).toBe("rights manifest: 19 record(s), not cleared");
+  expect(reasonText("MANDATORY_OVERRIDE: AUTHORIZATION, RIGHTS (held regardless of the score 49.0)")).toBe("Held whatever the score: authorization, rights (held regardless of the score 49.0)");
+  expect(["bf-0b20cb88a679c108 s04-kinetic_text shot b at 2030 ms (composed scene)", "faceless_short u01_9x16 1080x1920 (SYNTHETIC sandbox render)", "capability run A21/C029/W09 (COMPLETED)", "captions (WebVTT)", ""].map(storedName))
+    .toEqual(["Scene 4, picture at 2.0 s", "Faceless short 1 (9:16) 1080x1920", "Record of a working step", "Captions (WebVTT)", "File without a name"]);
+  expect(["SYNTHETIC", "UNKNOWN", undefined, "CLEARED"].map(rightsWord)).toEqual(["test data", "rights not decided", "rights not decided", "rights cleared"]);
 });

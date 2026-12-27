@@ -83,9 +83,9 @@ export function HealthCheckCard({
     <section className="card section" aria-labelledby="health-h" data-testid="learning-health">
       <div className="card-head">
         <div>
-          <h2 id="health-h">Self-heal health check</h2>
+          <h2 id="health-h">Check the version in use</h2>
           <p className="small muted">
-            Checks the active version (integrity, schema, test benchmark). A fault opens one bounded repair proposal by <code>system:self-heal</code> (an earlier known-good version); it never changes the live version, authority, permissions or caps, and an independent human must recheck and promote it.
+            Checks that the version in use is whole, has the right form and passes the test cases. On a fault the system proposes to go back to an earlier good version. It never changes the version in use, permissions or limits: another person checks the proposal and puts it into use.
           </p>
         </div>
       </div>
@@ -104,13 +104,13 @@ export function HealthCheckCard({
               }}
               data-testid="learning-health-kind"
             >
-              <option value="retrieval_weighting">Retrieval weighting (composer)</option>
+              <option value="retrieval_weighting">How knowledge is weighed</option>
               <option value="strategy">Content strategy</option>
             </select>
           </div>
           {kind !== "retrieval_weighting" ? (
             <div className="field">
-              <label htmlFor="health-target">Target key</label>
+              <label htmlFor="health-target">Name of the strategy</label>
               <input id="health-target" className="input" value={target} maxLength={100} onChange={(e) => setTarget(e.target.value)} data-testid="learning-health-target" />
             </div>
           ) : null}
@@ -118,7 +118,7 @@ export function HealthCheckCard({
         <LdStatus a={a} testId="learning-health" />
         <div>
           <button type="button" className="btn btn-sm" disabled={a.busy || !!blocked} onClick={run} data-testid="learning-health-run">
-            {a.busy ? "Checking…" : "Run health check"}
+            {a.busy ? "Checking…" : "Check now"}
           </button>
         </div>
         {result ? (
@@ -135,7 +135,7 @@ export function HealthCheckCard({
             ) : null}
             {result.repair ? (
               <div className="cell-sub">
-                repair proposal v{result.repair.version} ({shortId(result.repair.proposal_id)}) by {result.repair.proposed_by} · {humanize(result.repair.status)}
+                Repair proposed: version {result.repair.version} · {humanize(result.repair.status)}
                 {result.repair_created ? " · opened now" : ""}
               </div>
             ) : null}

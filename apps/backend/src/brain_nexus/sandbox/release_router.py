@@ -76,6 +76,7 @@ class ReleaseEvent(BaseModel):
 class ReleaseMissing(BaseModel):
     code: str
     text: str
+    href: str | None = None
 
 
 class ReleaseRecord(BaseModel):

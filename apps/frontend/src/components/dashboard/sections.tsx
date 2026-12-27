@@ -180,7 +180,8 @@ const SERVICES: { key: "api" | "database" | "temporal" | "objectstore"; name: st
   { key: "objectstore", name: "File storage", desc: "Keeps pictures, sound and video", icon: "box" },
 ];
 
-export function serviceStatuses(h: HealthResponse): Record<string, string> {
+/** A part is null for everybody but a platform administrator (Mission 45). */
+export function serviceStatuses(h: HealthResponse): Record<string, string | null> {
   return { api: "ok", database: h.database, temporal: h.temporal, objectstore: h.objectstore };
 }
 
@@ -201,6 +202,7 @@ export function HealthPanel({ health, testId = "backend-health" }: { health: Hea
       <ul className="list">
         {SERVICES.map((s) => {
           const v = st[s.key];
+          if (v == null) return null;
           const tone = statusTone(v);
           return (
             <li key={s.key} className="list-row" data-service={s.key}>

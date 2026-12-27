@@ -48,6 +48,19 @@ test("switched off: the page says why and who can change it, and offers no form"
   await expect(page.getByTestId("budget-open")).toHaveCount(0);
 });
 
+test("while the account is not known yet the page says that it loads", async ({ page }) => {
+  await installM37(page, { ...m37Gets(CTX_EDITOR), "client-spending": overview() });
+  let go: () => void = () => undefined;
+  const held = new Promise<void>((r) => (go = r));
+  await page.route(/\/api\/sandbox\/context/, async (r) => (await held, r.fallback()));
+  await page.goto("/spending");
+  await expect(page.getByText("Loading the spending approvals…")).toBeVisible();
+  await expect(page.getByTestId("budget-open")).toHaveCount(0);
+  go();
+  await expect(page.getByTestId("budget-open")).toBeVisible();
+  await expect(page.getByText("Loading the spending approvals…")).toHaveCount(0);
+});
+
 test("a budget is allowed in the person's name and ended with a reason", async ({ page }) => {
   let now = overview();
   const log = await installM37(page, { ...m37Gets(CTX_EDITOR) }, (c) => {
