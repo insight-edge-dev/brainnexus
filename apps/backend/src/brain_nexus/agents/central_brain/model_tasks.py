@@ -227,6 +227,8 @@ class ModelTaskRecord(BaseModel):
     prompt_sha256: str
     # Mission 45: the approved prompt version this request was put together with; ``sent``: a model was asked with it
     prompt_version: dict[str, Any] | None = None
+    # Mission 45 (TR08-04): the examples of the role that stood in the request; ``sent``: a model read them
+    role_examples: dict[str, Any] | None = None
     # Mission 45: what the call was set to, next to its version and model; older records have none
     settings: dict[str, Any] | None = None
     evidence_ids: tuple[str, ...]
@@ -256,6 +258,7 @@ class ModelTaskResult(BaseModel):
     # Batch 6 lane B: what the output guard stripped/refused (paths + rule ids only, never output text).
     guard_findings: tuple[str, ...] = ()
     prompt_version: dict[str, Any] | None = None
+    role_examples: dict[str, Any] | None = None
 
     @property
     def repairs_used(self) -> int:
@@ -266,7 +269,7 @@ class ModelTaskResult(BaseModel):
             task_kind=self.task.task_kind, schema_name=self.task.schema_name, mode=self.mode,
             provider_id=self.provider_id, model_id=self.model_id, fallback_used=self.fallback_used,
             fallback_reason=self.fallback_reason, attempts=self.attempts, repairs_used=self.repairs_used,
-            usage=self.usage, prompt_sha256=self.prompt.sha256, prompt_version=self.prompt_version,
+            usage=self.usage, prompt_sha256=self.prompt.sha256, prompt_version=self.prompt_version, role_examples=self.role_examples,
             settings={"operation": self.task.operation.value, "complexity": self.task.complexity.value, "max_output_units": self.task.max_output_units,
                       "repair_budget": self.task.repair_budget, "on_invalid": self.task.on_invalid, "claim_gate": self.task.claim_gate},
             evidence_ids=self.prompt.included_ids,
@@ -738,14 +741,17 @@ def run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel
     b: TaskBinding | None = getattr(rt, "binding", None)
     version = b.prompts.for_task(b.tenant_id, b.brand_id, task.task_kind, task.role_id, task.capability_id, b.run_id) \
         if b is not None and b.prompts is not None else None
-    res = _run_model_task(rt, task, fallback=fallback, hooks=hooks, sanitize=sanitize, checks=checks, version=version)
+    shown = b.prompts.examples(task.task_kind, task.role_id) if b is not None and hasattr(b.prompts, "examples") else None
+    res = _run_model_task(rt, task, fallback=fallback, hooks=hooks, sanitize=sanitize, checks=checks, version=version, shown=shown)
+    if shown is not None:
+        res = res.model_copy(update={"role_examples": {"role_id": shown.role_id, "sha256": shown.sha256, "sent": bool(res.attempts)}})
     return res if version is None else res.model_copy(update={"prompt_version": {
         "version_id": version.version_id, "sha256": version.sha256, "release": version.execution_id,
         "sent": bool(res.attempts), **({"trial": version.trial_id} if version.trial_id else {})}})
 
 
 def _run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseModel], hooks: dict[str, EvalHook] | None,
-                    sanitize: OutputSanitizer | None, checks: OutputChecks | None, version: Any) -> ModelTaskResult:
+                    sanitize: OutputSanitizer | None, checks: OutputChecks | None, version: Any, shown: Any = None) -> ModelTaskResult:
     """Run one typed task on the step runtime ``rt`` (needs ``rt.binding`` and ``rt.handle`` for provider mode).
 
     A runtime without a binding (unit-test fakes, legacy runtimes) runs deterministically. Raises
@@ -755,7 +761,7 @@ def _run_model_task(rt: Any, task: ModelTask, *, fallback: Callable[[], BaseMode
     brand = binding.brand_id if binding else (task.evidence[0].brand_id if task.evidence else None)
     prompt = assemble(task.task_kind, task.parameters, task.evidence, tenant_id=tenant, brand_id=brand,
                       max_context_chars=binding.max_context_chars if binding else DEFAULT_MAX_CONTEXT_CHARS,
-                      additions=version.additions if version is not None else None)
+                      additions=version.additions if version is not None else None, examples=shown.text if shown is not None else None)
     fb = fallback()
     if not isinstance(fb, task.output_model):
         raise TypeError("fallback must return an instance of the task's output model")

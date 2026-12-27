@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import role_needs
+from brain_nexus.agents.central_brain import role_examples, role_needs
 from brain_nexus.core.clients import ClientError, operator_tenant, row
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.taxonomy import uuid_or_422
@@ -106,6 +106,16 @@ def _wire_time(value: str | None) -> str | None:
     return format_utc(datetime.fromisoformat(value)) if value else None
 
 
+def _examples(body: dict[str, Any]) -> dict[str, Any] | None:
+    """What the role should have been like in this run. The words are shown only while they are still those of that day."""
+    seen = body.get("examples")
+    if not seen:
+        return None
+    same = seen["sha256"] == role_examples.digest(body["role_id"])
+    good, bad = role_examples.EXAMPLES[body["role_id"]]
+    return {**seen, "same_wording": same, "good": good.handed if same else None, "bad": bad.handed if same else None}
+
+
 def passports(db: Any, registry: Any, tenant: str, brand: str, execution_id: str) -> dict[str, Any]:
     """Of a run and of the run it delegated its writing to."""
     eid = uuid_or_422(execution_id, "execution_id")
@@ -146,6 +156,7 @@ def passports(db: Any, registry: Any, tenant: str, brand: str, execution_id: str
                       "plans": b.get("plans") or [],  # a passport from before the calendar has none
                       "instruction": b["prompt"].get("template"), "instruction_version": b["prompt"].get("release"), "prompt_sha256": b["prompt"].get("prompt_sha256"),
                       "answered_by": b["prompt"].get("answered_by"), "workflow": b["workflow"], "search": b.get("search"),
+                      "examples": _examples(b),
                       "allowed_by": {"grants": len(b["access"]["grants"]), "niches": b["access"]["niches"]}})
     return {"execution_id": eid, "brand_id": brand, "items": items}
 
