@@ -109,7 +109,8 @@ function duration(a?: string | null, b?: string | null): string | null {
   return ms < 1000 ? `${ms} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 60_000)} min`;
 }
 
-const DONE = new Set(["succeeded", "completed", "skipped", "awaiting_approval", "held"]);
+const DONE = new Set(["succeeded", "completed"]);
+const WAITING = new Set(["awaiting_approval", "held"]);
 
 /** Mission 40 PB: the scheduler fire behind a scheduled run: slot, attempts, queueing delay and earlier attempts. */
 function FireCard({ fire }: { fire: NonNullable<RunDetail["fire"]> }) {
@@ -171,7 +172,8 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
   const own = (r.detail as { own_hands?: { by?: string; reason?: string; at?: string } } | null | undefined)?.own_hands ?? null; // Mission 45: a person carries it on
   const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
   const stages: RunStage[] | null = Array.isArray(r.stages) ? r.stages : null;
-  const done = stages ? stages.filter((s) => DONE.has(s.status)).length : 0;
+  const count = (f: (s: RunStage) => boolean) => (stages ?? []).filter(f).length;
+  const done = count((s) => DONE.has(s.status)), waits = count((s) => WAITING.has(s.status)), left = count((s) => s.status === "skipped");
   const failedStage = stages?.find((s) => s.status === "failed") ?? null;
   const detailErr = r.failure?.message ?? (typeof r.detail?.error === "string" ? (r.detail.error as string) : null);
   const failCode = r.failure?.error_code ?? r.error_code ?? null;
@@ -194,7 +196,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
           </div>
         </div>
       ) : null}
-      <section className="card" aria-labelledby="run-h" data-testid="run-detail" data-status={r.status} data-polling={moving ? "true" : "false"}>
+      <section className={wrongAutomation ? "card mt-2" : "card"} aria-labelledby="run-h" data-testid="run-detail" data-status={r.status} data-polling={moving ? "true" : "false"}>
         <div className="card-head">
           <h2 id="run-h">
             <StatusBadge value={r.status} label={humanize(r.status)} /> <span className="small muted">{humanize(r.trigger)} · v{r.automation_version} · attempt {reported(r.attempt)}</span>
@@ -285,7 +287,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
             <summary>Details for support</summary>
             <p>
               Run: <code>{r.run_id}</code>
-              {r.production_run_id ? <> · Piece: <code data-testid="run-production-id">{r.production_run_id}</code></> : null}
+              {" · Piece: "}{r.production_run_id ? <code data-testid="run-production-id">{r.production_run_id}</code> : <span data-testid="run-production-id">not reported</span>}
             </p>
           </details>
           {own ? (
@@ -324,7 +326,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
           <h2 id="stages-h">Stages</h2>
           {stages && stages.length ? (
             <span className="small muted" data-testid="run-stage-progress-text">
-              {done} of {stages.length} done
+              {`${done} of ${stages.length - left} done${waits ? ` · ${waits} waiting` : ""}${left ? ` · ${left} left out` : ""}`}
             </span>
           ) : null}
         </div>
@@ -338,7 +340,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
           </EmptyState>
         ) : (
           <div className="card-body stack">
-            <progress max={stages.length} value={done} aria-label="Stages done" data-testid="run-stage-progress" style={{ width: "100%" }} />
+            <progress max={Math.max(1, stages.length - left)} value={done} aria-label="Stages done" data-testid="run-stage-progress" style={{ width: "100%" }} />
             <ol className="list" data-testid="run-stage-list">
               {stages.map((s, i) => (
                 <li key={`${s.stage}-${i}`} className="list-row" data-testid="run-stage" data-stage={s.stage} data-status={s.status}>
@@ -349,10 +351,13 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
                     <div className="list-title">
                       {humanize(s.stage)} <StatusBadge value={s.status} label={humanize(s.status)} />
                     </div>
-                    <div className="list-sub">
-                      started {s.started_at ? formatUtc(s.started_at) : NOT_REPORTED} · finished {s.finished_at ? formatUtc(s.finished_at) : NOT_REPORTED}
-                      {duration(s.started_at, s.finished_at) ? ` · ${duration(s.started_at, s.finished_at)}` : ""}
-                    </div>
+                    {s.status !== "skipped" && s.started_at ? (
+                      <div className="list-sub">
+                        started {formatUtc(s.started_at)}
+                        {s.finished_at ? ` · finished ${formatUtc(s.finished_at)}` : DONE.has(s.status) ? ` · finished ${NOT_REPORTED}` : ""}
+                        {duration(s.started_at, s.finished_at) ? ` · ${duration(s.started_at, s.finished_at)}` : ""}
+                      </div>
+                    ) : null}
                     {s.error_code ? (
                       <div className="small" data-testid="run-stage-error" data-code={s.error_code}>
                         {inWords(s.error_code)}

@@ -81,7 +81,7 @@ def job_base(idempotency_key: str) -> str:
     return f"job:{idempotency_key}"
 
 
-def _name(base: str) -> str:
+def name_of(base: str) -> str:
     return "work:" + hashlib.sha256(base.encode()).hexdigest()[:48]
 
 
@@ -129,8 +129,10 @@ def _room_for_extra(conn: Connection, tenant: str, sub: Mapping[str, Any], paren
                           {"needed": wanted, "available": max(0, room)})
 
 
-def hold(conn: Connection, tenant: str, brand: str, works: Iterable[Work], actor: str, *, work_kind: str, run_id: str | None = None) -> list[Held]:
-    """Hold everything an order can use, all or nothing (the caller's transaction). ``ClientError``: nothing is held."""
+def hold(conn: Connection, tenant: str, brand: str, works: Iterable[Work], actor: str, *, work_kind: str, run_id: str | None = None,
+         execution_id: str | None = None) -> list[Held]:
+    """Hold everything an order can use, all or nothing (the caller's transaction). ``ClientError``: nothing is held. ``execution_id``: the run
+    that asks for the hold itself (W30), written beside the entry."""
     todo = list({w.base: w for w in works}.values())
     sub = subscriptions.allowed(conn, tenant)
     if sub is None or not todo:
@@ -142,7 +144,7 @@ def hold(conn: Connection, tenant: str, brand: str, works: Iterable[Work], actor
     out: list[Held] = []
     fresh: list[tuple[Work, int, int, str]] = []
     for w, price, version in priced:
-        name = _name(w.base)
+        name = name_of(w.base)
         rows = {r.idempotency_key: r.state for r in conn.execute(text(
             "SELECT idempotency_key, state FROM credit_reservations WHERE tenant_id=:t AND idempotency_key LIKE :k"), {"t": tenant, "k": name + ":%"})}
         live = next((k for k, s in rows.items() if s != "RELEASED"), None)
@@ -154,7 +156,7 @@ def hold(conn: Connection, tenant: str, brand: str, works: Iterable[Work], actor
         _room_for_extra(conn, tenant, sub, parent, sum(w.quantity * price for w, price, _v, _k in fresh))
     for w, price, version, key in fresh:
         amount = w.quantity * price
-        r = cl.reserve(conn, tenant, None, amount, key, actor, used_by_brand_id=brand, work_kind=work_kind, pipeline=w.unit, price_version=version,
+        r = cl.reserve(conn, tenant, None, amount, key, actor, execution_id, used_by_brand_id=brand, work_kind=work_kind, pipeline=w.unit, price_version=version,
                        unit=w.unit, quantity=w.quantity, unit_microcredits=price, parent_reservation_id=parent and parent["reservation_id"])
         if r["decision"] != "RESERVED":
             wallet.refuse(conn, tenant, amount, r)
@@ -181,20 +183,21 @@ def needed(conn: Connection, tenant: str, brand: str, works: Iterable[Work], *, 
         return {"microcredits": None, "lines": [], "problem": {"code": e.code, "detail": e.message}}
 
 
-def close(conn: Connection, tenant: str, base: str, made: int, why: str, actor: str = "system:work-end") -> None:
-    """The order ended: ``made`` units were made (0: none, everything comes back). Once; more than was held is never taken."""
+def close(conn: Connection, tenant: str, base: str, made: int, why: str, actor: str = "system:work-end", execution_id: str | None = None) -> dict[str, Any] | None:
+    """The order ended: ``made`` units were made (0: none, everything comes back). Once; more than was held is never taken. ``None``: nothing
+    is held for it."""
     find = text("SELECT idempotency_key, amount_microcredits, unit_microcredits FROM credit_reservations WHERE tenant_id=:t"
                 " AND brand_id IS NULL AND idempotency_key LIKE :k AND state='RESERVED'")
-    args = {"t": tenant, "k": _name(base) + ":%"}
+    args = {"t": tenant, "k": name_of(base) + ":%"}
     if conn.execute(find, args).first() is None:  # most work belongs to a piece and holds nothing of its own
-        return
+        return None
     cl.get_wallet(conn, tenant, None, lock=True)  # the wallet first, like everybody else
     if (r := conn.execute(find, args).first()) is None:
-        return
+        return None
     if made > 0:
-        cl.settle(conn, tenant, None, r.idempotency_key, min(int(r.amount_microcredits), made * int(r.unit_microcredits)), "accepted", actor, reason=why)
-    else:
-        cl.settle(conn, tenant, None, r.idempotency_key, None, "cancelled", actor, reason=why)
+        return cl.settle(conn, tenant, None, r.idempotency_key, min(int(r.amount_microcredits), made * int(r.unit_microcredits)), "accepted", actor,
+                         execution_id, reason=why)
+    return cl.settle(conn, tenant, None, r.idempotency_key, None, "cancelled", actor, execution_id, reason=why)
 
 
 # ---- where the work ends -------------------------------------------------------------------------------------------------------
@@ -215,13 +218,17 @@ def _film_ms(x: Any) -> int:
     return max((_film_ms(v) for v in x), default=0) if isinstance(x, (list, tuple)) else 0
 
 
+def job_made(job: Mapping[str, Any]) -> int:
+    """How many units a media job that ended made."""
+    if job["state"] != "SUCCEEDED":
+        return 0
+    return parts(_film_ms(job.get("output")), 60_000) if job["job_type"] in FILM_JOBS else 1
+
+
 def job_ended(conn: Connection, job: Mapping[str, Any]) -> None:
     """A media job ended (``MediaJobStore.finalize``, in its transaction)."""
-    if job["state"] != "SUCCEEDED":
-        close(conn, job["tenant_id"], job_base(job["idempotency_key"]), 0, "the job made nothing")
-        return
-    n = parts(_film_ms(job.get("output")), 60_000) if job["job_type"] in FILM_JOBS else 1
-    close(conn, job["tenant_id"], job_base(job["idempotency_key"]), n, "the job was finished")
+    n = job_made(job)
+    close(conn, job["tenant_id"], job_base(job["idempotency_key"]), n, "the job was finished" if n else "the job made nothing")
 
 
 def of_job(conn: Connection, tenant: str, brand: str, job_type: str, params: Mapping[str, Any], idempotency_key: str) -> Work | None:
@@ -312,7 +319,7 @@ def still_going(conn: Connection, tenant: str, key: str) -> bool:
                                                        " ('PREPARED', 'SUBMITTED', 'PROCESSING', 'UNCERTAIN')"), {"t": tenant})]
     bases += [f"order:{k}" for k in conn.execute(text("SELECT idempotency_key FROM provider_requests WHERE tenant_id=:t AND state IN ('PENDING',"
                                                       " 'SENT', 'UNCERTAIN')"), {"t": tenant}).scalars()]
-    return base in {_name(b) for b in bases}
+    return base in {name_of(b) for b in bases}
 
 
 def hold_order(db: Any, tenant: str, brand: str, work: Work, actor: str, work_kind: str) -> Held | None:

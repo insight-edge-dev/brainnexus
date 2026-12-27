@@ -67,7 +67,7 @@ export function LaunchBoard({ mode, scope, withForm = false }: { mode: ApiMode; 
           </div>
         </div>
         <div className="card-body stack">
-          {full && l.may_edit ? <p className="small muted" style={{ margin: 0 }}>The plan allows {l.max_brands} brands, and all are used. The platform administrator can raise the limit.</p> : null}
+          {full && l.may_edit ? <p className="small muted" style={{ margin: 0 }}>{l.max_brands === 1 ? "The plan allows one brand, and it is used." : `The plan allows ${l.max_brands} brands, and all are used.`} The platform administrator can raise the limit.</p> : null}
           {waiting.length ? <p data-testid="launch-waiting" style={{ margin: 0 }}><strong>{waiting.length === 1 ? "One property waits" : `${waiting.length} properties wait`} for activation:</strong> {waiting.map((p) => p.name).join(", ")}</p> : null}
           {adding === "brand" ? <BrandForm tid={tid} onCancel={() => setAdding(null)} onDone={(id, name) => added(`${id}-main`, `The brand ${name} is there, with its first property as a draft.`)} /> : null}
           {brands.length === 0 ? <EmptyState title="No brand yet" testId="launch-empty">{l.may_edit ? "Add the first brand to begin." : "An administrator adds the first brand."}</EmptyState> : null}

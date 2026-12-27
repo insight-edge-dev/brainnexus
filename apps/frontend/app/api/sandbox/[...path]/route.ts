@@ -116,8 +116,15 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     body = await req.text();
   }
 
+  // Mission 45: the live events of an open page are handed on as they come, and end with the page.
+  const live = req.method === "GET" && path.length === 1 && path[0] === "live";
+  if (live) headers.accept = "text/event-stream";
+
   try {
-    const res = await fetch(target, { method: req.method, headers, body, cache: "no-store" });
+    const res = await fetch(target, { method: req.method, headers, body, cache: "no-store", signal: live ? req.signal : undefined });
+    if (live && res.ok && res.body && (res.headers.get("content-type") ?? "").startsWith("text/event-stream")) {
+      return new NextResponse(res.body, { status: 200, headers: { "content-type": "text/event-stream", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff" } });
+    }
     const data = await res.arrayBuffer();
     const outHeaders: Record<string, string> = {
       "content-type": res.headers.get("content-type") ?? "application/json",

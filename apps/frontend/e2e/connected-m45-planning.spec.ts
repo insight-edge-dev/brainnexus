@@ -109,6 +109,8 @@ test("a client does not see the planning of the team, and the part fits a phone"
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, answer(ITEMS));
   await expect(page.getByTestId("planning-row")).toHaveCount(3);
+  await expect(page.getByTestId("planning-new")).toBeHidden(); // on a phone this part is one line until somebody opens it
+  await page.getByTestId("fold-seasons").locator("> summary").click();
   await page.getByTestId("planning-new").click();
   await usable(page, "/calendar");
 });

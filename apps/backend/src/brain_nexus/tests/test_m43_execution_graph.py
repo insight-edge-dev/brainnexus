@@ -253,3 +253,15 @@ def test_a_scheduled_run_is_not_busy_because_no_performance_record_exists():
     rows[-1] = stage("performance", "FAILED", reason="the metrics import failed")
     s = states(eg.automation_graph(auto("succeeded"), d, eg.production_graph(run(rows, "FAILED", "FAILED"))))
     assert s["scheduling_preparation"] == "failed"  # a failure stays visible
+
+
+def test_a_time_stored_in_an_older_form_reaches_the_page_in_the_one_form_it_accepts():
+    """The older version of an edited piece holds times with an offset; its run could not be opened at all."""
+    old = "2026-12-27T00:49:15.371263+00:00"
+    stages = [stage(k) for k in KEYS[:15]] + [stage(k, "HELD", started_at=None, finished_at=old, reason="PIECE_EDITED: replaced") for k in KEYS[15:]]
+    g = eg.production_graph(run(stages, status="HELD", run_status="REJECTED"))
+    n = g.by_id()["approval"]
+    assert (n.finished_at, n.brief()["started_at"]) == ("2026-12-27T00:49:15.371Z", None)
+    times = [t for x in g.nodes for t in (x.started_at, x.finished_at) if t] + [e["at"] for e in g.ordered_timeline()]
+    assert old[:10] in times[-1] and all(len(t) == 24 and t.endswith("Z") for t in times)
+    assert (eg.iso(None), eg.iso("not a time"), eg.iso("2026-12-27T06:19:15+05:30")) == (None, None, "2026-12-27T00:49:15.000Z")

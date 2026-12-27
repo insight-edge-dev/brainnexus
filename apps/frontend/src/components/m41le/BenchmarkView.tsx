@@ -602,7 +602,7 @@ function RunDetail({ run, def, ev }: { run: BenchmarkRunOut; def: BenchmarkDefin
         {samples.length ? (
           <div className="table-wrap">
             <table data-testid="benchmark-samples">
-              <caption>Provider samples (L1–L3 through the provider gateway; L4 the composed video)</caption>
+              <caption>Samples of the providers (levels 1 to 3 from the provider itself, level 4 the finished video)</caption>
               <thead>
                 <tr>
                   {["Sample", "Operation", "Provider", "Status", "Origin", "Preview", "Validation"].map((h) => (
