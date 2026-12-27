@@ -16,11 +16,13 @@ const LIST = {
   groups: [{ key: "real_content", title: "Real content" }, { key: "placements", title: "Open places" }], open: 1, decided: 0, effect: "NONE",
   items: [item("DEV", "real_content", { recordable: false }), item("PLACE", "placements", { refs: ["A00/C000/W00", "A00/C001/W00"], decision: DECIDED })],
 };
+const taken = (item_id: string, set: string, over: Record<string, unknown> = {}) => ({ item_id, set, role: "owner", state: "open", owner_name: null, named_at: null, decided_at: null, recordable: true, item_sha256: HASH, decision: null, earlier: [], ...over });
+const TAKEN = { items: [taken("FX-1", "inherited"), taken("FX-2", "founder", { state: "fixed", recordable: false })], total: 2, open: 1, not_named: 1 };
 const clients = { items: [{ tenant_id: "fx-a", status: "active" }], total: 1, limit: 50, offset: 0 };
 const install = (page: Page, ctx: Parameters<typeof m37Gets>[0], extra: Record<string, unknown>, h?: (c: Call) => Reply) => installM37(page, { ...m37Gets(ctx), ...extra }, h);
 
 test("owner decisions: a named person records one with a note; the open development test shows no invented money", async ({ page }) => {
-  const log = await install(page, CTX_ADMIN, { "platform/decisions": LIST, "platform/clients": clients }, (c) => (c.method === "POST" && c.path === "platform/decisions/PLACE" ? { status: 201, body: LIST.items[1] } : undefined));
+  const log = await install(page, CTX_ADMIN, { "platform/decisions": LIST, "platform/decisions/inherited": TAKEN, "platform/clients": clients }, (c) => (c.method === "POST" && c.path === "platform/decisions/PLACE" ? { status: 201, body: LIST.items[1] } : undefined));
   await page.goto("/platform/decisions");
   await expect(page.getByTestId("decisions-count")).toHaveText("1 open · 0 decided");
   const dev = page.locator('[data-item="DEV"]');
@@ -49,11 +51,36 @@ test("owner decisions: the money of the development test and why it stopped", as
     total_limit_microcredits: 45 * usd, total_spent_microcredits: 2.5 * usd, total_reserved_microcredits: 0.5 * usd, total_remaining_microcredits: 42 * usd,
     stopped: { code: "X", reason: "a charge is unclear", provider_id: "openai", detail: "", stopped_at: "2026-12-25T09:00:00.000Z" },
   };
-  await install(page, CTX_ADMIN, { "platform/decisions": LIST, "platform/clients": clients, "platform/provider-selections/test-mode": mode });
+  await install(page, CTX_ADMIN, { "platform/decisions": LIST, "platform/decisions/inherited": TAKEN, "platform/clients": clients, "platform/provider-selections/test-mode": mode });
   await page.goto("/platform/decisions");
   await expect(page.getByTestId("test-mode")).toHaveAttribute("data-state", "stopped");
   await expect(page.getByTestId("test-mode")).toContainText("a charge is unclear");
   await expect(page.getByTestId("test-mode-provider")).toContainText(/USD 15\.00.*USD 2\.50.*USD 0\.50.*USD 12\.00.*The limit is reached\./);
+});
+
+test("decisions taken over: the list says who is not named, and naming a person keeps the decision open", async ({ page }) => {
+  const named = taken("FX-1", "inherited", { owner_name: "Test Person", named_at: "2026-12-27T09:00:00.000Z" });
+  let done = false;
+  const log = await install(page, CTX_ADMIN, { "platform/decisions": LIST, "platform/clients": clients }, (c) => {
+    if (c.path === "platform/decisions/inherited/FX-1") return (done = true), { status: 201, body: named };
+    if (c.path === "platform/decisions/inherited") return { body: done ? { ...TAKEN, items: [named, TAKEN.items[1]], not_named: 0 } : TAKEN };
+    return undefined;
+  });
+  await page.goto("/platform/decisions");
+  const at = (k: string) => page.getByTestId("decisions-inherited").locator(`[data-item="${k}"]`);
+  await expect(page.getByTestId("inherited-count")).toHaveText("2 decisions · 1 open · 1 of them without a named person");
+  await expect(at("FX-1")).toContainText("not named");
+  await expect(at("FX-2")).toContainText("Settled in the specification");
+  await expect(at("FX-2").getByRole("button")).toHaveCount(0);
+  await at("FX-1").getByTestId("inherited-open").click();
+  await page.getByTestId("inherited-dialog-reason").fill("Answers for the servers.");
+  await expect(page.getByTestId("inherited-dialog-submit")).toBeDisabled(); // no name yet
+  await page.getByTestId("inherited-name").fill("Test Person");
+  await page.getByTestId("inherited-dialog-submit").click();
+  await expect(at("FX-1")).toContainText("Test Person");
+  await expect(at("FX-1")).toHaveAttribute("data-state", "open");
+  await expect(page.getByTestId("inherited-count")).toContainText("0 of them without");
+  expect(posts(log.calls, "platform/decisions/inherited/FX-1").map((c) => c.body)).toEqual([{ outcome: "later", note: "Answers for the servers.", person_name: "Test Person", item_sha256: HASH, replaces: null }]);
 });
 
 test("content settings: a client sees only its open options and a viewer cannot change them", async ({ page }) => {

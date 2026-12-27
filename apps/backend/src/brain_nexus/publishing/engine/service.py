@@ -57,10 +57,11 @@ from brain_nexus.core.approval_decision import human_key
 from brain_nexus.core.authz import Principal, account_in_scope, is_client
 from brain_nexus.core.contracts import (Decision, EventStatus, PublishMode, PublishRequest, Route, Scope,
                                         format_utc)
+from brain_nexus.core.guardian import connections
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import day_limit, destinations
+from brain_nexus.publishing import day_limit, destinations, platform_rules, urgent
 from brain_nexus.publishing.engine.contracts import (REAL_SEND_REFUSED, DeliveryContext, DeliveryResult,
                                                      PlatformAdapter, SendRefused)
 from brain_nexus.publishing.engine.registry import AdapterRegistry
@@ -312,6 +313,8 @@ class PublishingEngine:
             except ValueError:
                 raise EngineError(422, "VALIDATION_FAILED", "approval_id is a UUID") from None
         with self.db.scoped(tenant, brand) as conn:
+            if (late := urgent.too_late(conn, tenant, aid, not_before)):
+                raise EngineError(409, urgent.AFTER, late)
             if (unknown := destinations.unregistered(conn, tenant, brand, destinations.links(content), acct["property_id"])):
                 raise EngineError(409, destinations.NOT_REGISTERED, destinations.sentence(
                     unknown, destinations.replacement(conn, tenant, brand, unknown, acct["property_id"])), {"links": unknown})
@@ -320,7 +323,8 @@ class PublishingEngine:
             if destinations.no_links(conn, tenant, brand, platform, destinations.links(content)):
                 raise EngineError(409, destinations.NO_LINKS, destinations.NO_LINKS_TEXT)
             if (bad := self._material(conn, {"tenant_id": tenant, "brand_id": brand, "platform": platform, "approval_id": aid,
-                                             "asset_sha256": asset_sha256, "content": content})):
+                                             "asset_sha256": asset_sha256, "content": content, "account_id": account_id,
+                                             "property_id": acct["property_id"]})):
                 raise EngineError(409, *bad)
         return Prepared(brand, platform, acct["property_id"], ad, caps, content, not_before, aid, issues)
 
@@ -422,6 +426,8 @@ class PublishingEngine:
         conn.execute(text(f"UPDATE publication_jobs SET {', '.join(sets)} WHERE job_id=:j"), args)
         self._event(conn, job, event, actor, state=state, code=code, detail=detail,
                     ok=state not in ("DENIED", "HELD", "FAILED_TERMINAL", "FAILED_RETRYABLE", "RECONCILE_REQUIRED"))
+        if code in connections.LIMITS:  # Mission 45 (R02-04): a limit of the platform stopped this account; a person hears of it now
+            connections.on_limit(conn, job["tenant_id"], job["account_id"])
         return self._job(conn, job["tenant_id"], str(job["job_id"]))
 
     def _ctx(self, job: dict[str, Any], actor: str, attempt: int) -> DeliveryContext:
@@ -596,7 +602,8 @@ class PublishingEngine:
                 raise EngineError(409, "CONCURRENT_UPDATE", "publication job changed; reload")
             if blocked is None:
                 ask = self._request(dp, job, gate_key)
-                blocked = day_limit.unknown(conn, ask) or day_limit.not_now(conn, ask)  # said here without using up an attempt; the gate decides
+                # said here without using up an attempt; the gate decides
+                blocked = day_limit.unknown(conn, ask) or platform_rules.automatic_refusal(conn, ask) or day_limit.not_now(conn, ask)
             if blocked:
                 out = self._set(conn, job, p.actor_id, "HELD", blocked, "held")
                 return job_view({k: v for k, v in out.items() if k != "tenant_id"})
@@ -872,6 +879,8 @@ class PublishingEngine:
         GO the time is part of what they released."""
         cur = self._unsent(conn, p, job_id, "NOT_MOVABLE")
         at = self._ahead(at)
+        if (late := urgent.too_late(conn, cur["tenant_id"], cur["approval_id"], at)):
+            raise EngineError(409, urgent.AFTER, late)
         if conn.execute(text("SELECT 1 FROM manual_releases WHERE tenant_id=:t AND job_id=:j AND state='GO' AND expires_at > :n"),
                         {"t": cur["tenant_id"], "j": cur["job_id"], "n": self.clock()}).first() is not None:
             raise EngineError(409, "RELEASED_FOR_THIS_TIME", "people released this publication for its old time: take the"

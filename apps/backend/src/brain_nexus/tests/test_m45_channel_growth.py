@@ -12,12 +12,14 @@ from sqlalchemy import text
 from brain_nexus.publishing import channel_growth, day_limit
 from brain_nexus.publishing import destinations as D
 from brain_nexus.publishing.day_limit import AUDIENCE, NO_LIMIT
+from brain_nexus.publishing.platform_rules import UNKNOWN
 from brain_nexus.publishing.registries.store import RegistryStore
 from brain_nexus.tests import test_m44_manual_release as R
 from brain_nexus.tests import test_m44_youtube_from_approved as Y
 from brain_nexus.tests import test_m45_format_settings as F
 from brain_nexus.tests import test_m45_posting_times as G
 from brain_nexus.tests.conftest import T1
+from brain_nexus.tests.m44_support import forget_rules, record_rules
 from brain_nexus.tests.test_analytics_api import obs
 from brain_nexus.tests.test_m44_manual_release import clean, who  # noqa: F401 (fixtures)
 from brain_nexus.tests.test_m44_manual_release import env as release_env  # noqa: F401 (fixture)
@@ -166,6 +168,9 @@ def test_nothing_goes_out_by_itself_while_a_limit_or_the_audience_is_unknown(env
     store.revoke(who("publisher"), R.B, "audience", acc, "many people left after the last posts")
     held(AUDIENCE)  # taking it back needs no second person
     store.review(checker, R.B, store.record(who("publisher"), R.B, "audience", acc, look())["entry_id"], "APPROVED")
+    newer = record_rules(admin_engine, T1, R.B, "youtube", topics=("tools",), decision=None)
+    held(UNKNOWN)  # Mission 46: somebody read the official rules again, and nobody has checked that look yet
+    forget_rules(admin_engine, newer)
     assert engine.execute(who("publisher"), job)["state"] == "PUBLISHED" and env["mock"].inserted == sent + 1
 
 

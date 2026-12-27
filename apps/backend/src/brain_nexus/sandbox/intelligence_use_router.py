@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.agents.central_brain.role_context import sha
+from brain_nexus.core import role_evaluations
 from brain_nexus.core.authz import AuthError, Principal, is_client
 from brain_nexus.core.client_read import client_scope, for_client
 from brain_nexus.core.clients import ClientError, is_platform_admin
@@ -119,6 +120,19 @@ class PassportAccess(BaseModel):
     niches: list[str]
 
 
+class PassportExamples(BaseModel):
+    sha256: str
+    use: Literal["given", "rules", "withheld"] = Field(description="given: a model read them; rules: the step works by written rules; withheld: a person said one is not right")
+    same_wording: bool
+    good: str | None = Field(description="what was handed over in the good example; null when the wording changed since")
+    bad: str | None
+
+
+class PassportGuide(BaseModel):
+    name: str
+    version: str
+
+
 class ContextPassport(BaseModel):
     context_id: str
     task: str
@@ -132,6 +146,7 @@ class ContextPassport(BaseModel):
     missing: list[str]
     market: list[PassportSignal]
     voice_version: str | None = None
+    language_guide: PassportGuide | None = Field(default=None, description="the guide for the language and region that this step read")
     rules_version: int | None = None
     learning: list[PassportLearning]
     results: list[PassportResult]
@@ -143,12 +158,14 @@ class ContextPassport(BaseModel):
     workflow: str
     search: str | None = None
     allowed_by: PassportAccess
+    examples: PassportExamples | None = Field(default=None, description="the good and the bad example of the role; null in a record from before")
 
 
 class ContextPassportList(BaseModel):
     execution_id: str
     brand_id: str
     items: list[ContextPassport]
+    may_evaluate: bool = Field(default=False, description="this person may say how a role worked in the run")
 
 
 # ---- learning from people --------------------------------------------------------------------------------------------------------
@@ -457,7 +474,8 @@ def build_intelligence_use_router(svc: Any) -> APIRouter:
     @r.get("/executions/{execution_id}/contexts", response_model=ContextPassportList, dependencies=reads)
     def contexts(execution_id: str, brand_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = of_brand(authorization, brand_id)
-        return call(context_views.passports, svc.db, registry, p.scope.tenant_id, brand_id, execution_id)
+        got = call(context_views.passports, svc.db, registry, p.scope.tenant_id, brand_id, execution_id)
+        return {**got, "may_evaluate": "brand" in role_evaluations.scopes(svc.principal(authorization))}
 
     @r.get("/learning/insights", response_model=LearningInsightList)
     def insights(brand_id: str, tenant_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:

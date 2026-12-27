@@ -26,9 +26,10 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import access_grants
+from brain_nexus.core import access_grants, places
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, _json, is_platform_admin, require_client_admin, row, target_tenant
+from brain_nexus.core.places import FORMATS
 from brain_nexus.core.property_gate import FUNCTIONS, WORDS, _place
 from brain_nexus.core.separation import is_same_person
 from brain_nexus.core.work_people import WORK_ROLES, people
@@ -41,8 +42,6 @@ RIGHTS_BASIS = ("owned", "licensed", "mixed", "unknown")
 TEXT_FIELDS = ("name", "kind", "presence", "identity", "languages", "regions", "goals", "approvers", "rights")
 COPIED = ("kind", "presence", "languages", "regions", "goals", "rights")  # a template never brings people, places or accounts
 JSON_FIELDS = frozenset({"identity", "goals", "rights"})
-FORMATS = ("channel_update", "whatsapp_text", "whatsapp_image", "whatsapp_carousel", "youtube_short", "youtube_longform", "static_graphic",
-           "carousel", "presenter_video", "article", "text_post", "static_post", "short_video", "long_video")
 ANY_FORMAT = "all_formats"  # reading figures and answering concern the account, not one format
 ACTIONS = ("publish", "read_analytics", "reply")
 APPROVER_ROLES = frozenset({"sandbox_approver", "sandbox_reviewer", "financial_reviewer", "tenant_admin"})
@@ -471,16 +470,19 @@ class PropertyStore:
         if body["action"] not in ACTIONS or body["format"] not in (FORMATS if body["action"] == "publish" else (ANY_FORMAT,)):
             raise ClientError(422, "VALIDATION_FAILED", "unknown format or action", {"formats": list(FORMATS)})
         mode = body["mode"]
+        no = places.refusal(body["platform"], body["format"], body["action"], mode != "off")
         with self.db.scoped(tid) as conn:
             r = self._row(conn, p, tid, pid, lock=True)
             if r["status"] == "archived":
                 raise ClientError(409, "PROPERTY_ARCHIVED", "an archived property cannot be changed")
             if mode != "off":
                 self._client_open(conn, tid, r["brand_id"])
-            account = self._account(conn, tid, r, body["platform"], body["account_id"])
             key = {"p": pid, "pl": body["platform"], "a": body["account_id"], "f": body["format"], "ac": body["action"]}
             cur = conn.execute(text(f"SELECT {ROUTE_COLS} FROM property_routes WHERE property_id=:p AND platform=:pl AND"
                                     " account_id=:a AND format=:f AND action=:ac FOR UPDATE"), key).mappings().first()
+            if no and (cur is None or mode != "off"):  # a way out that was registered before can always be switched off
+                raise ClientError(*no, {"formats": [f.key for f in places.FORMATS_OF.get(body["platform"], ())]})
+            account = self._account(conn, tid, r, body["platform"], body["account_id"])
             if cur is None:
                 if mode != "off":
                     raise ClientError(409, "ROUTE_NOT_VERIFIED", "register the way first and have its permission confirmed")
@@ -498,6 +500,12 @@ class PropertyStore:
                     raise ClientError(409, "ROUTE_NOT_VERIFIED", "another person first confirms the permission of this account")
                 if not account["connected"]:
                     raise ClientError(409, "ACCOUNT_NOT_CONNECTED", "this account is not connected")
+                conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('way:' || :t || ':' || :a))"), {"t": tid, "a": body["account_id"]})
+                if body["action"] == "publish" and conn.execute(text(
+                        "SELECT 1 FROM property_routes WHERE tenant_id=:t AND account_id=:a AND action='publish' AND mode <> 'off' AND"
+                        " property_id <> :p AND format = ANY(:f)"), {"t": tid, "a": body["account_id"], "p": pid, "f": places.same_way(
+                            body["platform"], body["format"])}).first():
+                    raise ClientError(409, "ROUTE_COLLISION", "another property already uses this account for the same posts")
             try:
                 with conn.begin_nested():
                     conn.execute(text("UPDATE property_routes SET mode=:m, updated_by=:by, updated_at=now(), version=version+1"
@@ -662,6 +670,13 @@ class PropertyStore:
             self._record(conn, p, tid, r, {"request": "activation_requested", "activate": "activated", "return": "returned",
                                            "pause": "paused", "archive": "archived"}[step], {"reason": body["reason"]})
             return self._view(conn, p, tid, pid)
+
+    def places(self, p: Principal, tenant_id: str | None, brand_id: str | None = None) -> dict[str, Any]:
+        """Every property on every platform, also where it is off."""
+        tid = target_tenant(p, tenant_id)
+        items = [i for i in self.list(p, tid, brand_id) if i["status"] != "archived"]
+        with self.db.scoped(tid) as conn:
+            return places.view(conn, tid, items)
 
     def launch(self, p: Principal, tenant_id: str | None) -> dict[str, Any]:
         """Where the launch of this client stands: the next open step of every property. The wizard resumes from this."""

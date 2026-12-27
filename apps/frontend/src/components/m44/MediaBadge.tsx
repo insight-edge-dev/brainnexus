@@ -9,7 +9,7 @@ export function MediaBadge({ of, long = false, corner = false, second = false }:
   if (hasNoFile(of))
     return second ? null : (
       <span className="media-badge" data-testid={corner ? "media-badge-corner" : "media-badge"} data-origin="NO_FILE" data-release="NOT_APPROVED">
-        <span className="mb mb-open" title="A run with real AI that has stored no file.">NO FILE YET</span>
+        <span className="mb mb-open" title="No picture, video or sound file is stored for this piece.">NO FILE YET</span>
       </span>
     );
   const s = statusOf(of);

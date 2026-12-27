@@ -160,11 +160,17 @@ export function UsageRecordForm({ brandId, offline, onDone }: FormProps) {
   );
 }
 
+/** The first moment of this month (UTC), or of a later one. */
+function monthStart(later: number): string {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + later, 1)).toISOString();
+}
+
 export function UsageRunForm({ brandId, offline, actorId, onDone }: FormProps) {
   const id = useId();
   const [trigger, setTrigger] = useState<string>("authorized_request");
-  const [start, setStart] = useState("2026-12-01T00:00:00.000Z");
-  const [end, setEnd] = useState("2026-12-31T00:00:00.000Z");
+  const [start, setStart] = useState(() => monthStart(0));
+  const [end, setEnd] = useState(() => monthStart(1));
   const [traceTaskId, setTraceTaskId] = useState("");
   const [traceExecutionId, setTraceExecutionId] = useState("");
   const [weights, setWeights] = useState<Row[]>([]);
