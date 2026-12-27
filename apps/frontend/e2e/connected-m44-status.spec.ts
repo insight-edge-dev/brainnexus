@@ -90,7 +90,7 @@ test("approvals and the published list: a rehearsal is named so and never reads 
   const base = baseFixtures().approvals as { items: Record<string, unknown>[] };
   const about = (media_status: unknown) => ({ content_id: CID, execution: null, format_label: "Carousel", media_status, status_label: null, thumbnail_sha256: SLIDE1, words: null, workflow: null });
   const items = [
-    { ...base.items[0], group: "content", about: about(REAL) },
+    { ...base.items[0], brand_id: "fx-brand-a", brand_name: "Corner Bakery", property_id: "fx-prop-a", property_name: "Main street shop", group: "content", about: about(REAL) },
     { ...base.items[1], group: "content", about: about(mediaStatus({ rehearsed: true })) },
     { ...base.items[1], approval_id: "fx-approval-0003", approver_kind: "HUMAN_PUBLICATION", group: "content", about: about(CLEARED) },
   ];
@@ -107,6 +107,8 @@ test("approvals and the published list: a rehearsal is named so and never reads 
   await page.getByTestId("approvals-tab-all").click();
   const rows = page.getByTestId("approval-row");
   await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("Corner Bakery"); // the name of the brand, not its id
+  await expect(rows.nth(0)).not.toContainText("fx-brand-a");
   await says(badge(rows.nth(0)), "REAL_AI_GENERATED");
   await says(badge(rows.nth(1)), "TEST_FIXTURE");
   await expect(rows.nth(1)).toContainText("Approved in the rehearsal");

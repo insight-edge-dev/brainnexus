@@ -217,7 +217,7 @@ function Grants({ m, l, busy, may, onWithdraw }: { m: Access; l: ClientLaunch; b
 }
 
 /** The people of the client with a way to each one's access; used in the launch. */
-export function PeopleAccess({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope }) {
+export function PeopleAccess({ mode, scope, onChanged }: { mode: ApiMode; scope: WorkspaceScope; onChanged?: () => void }) {
   const tid = scope.tenantId as string;
   const load = useCallback(() => clientsApi.team(tid), [tid]);
   const team = useSandbox(mode, load);
@@ -240,7 +240,7 @@ export function PeopleAccess({ mode, scope }: { mode: ApiMode; scope: WorkspaceS
           )}
         </div>
       </section>
-      {open ? <MemberAccessPanel key={open} mode={mode} tid={tid} actor={open} self={open === scope.actorId} onClose={() => setOpen(null)} onChanged={team.refresh} /> : null}
+      {open ? <MemberAccessPanel key={open} mode={mode} tid={tid} actor={open} self={open === scope.actorId} onClose={() => setOpen(null)} onChanged={() => { team.refresh(); onChanged?.(); }} /> : null}
     </>
   );
 }
