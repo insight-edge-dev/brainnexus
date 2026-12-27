@@ -9,12 +9,14 @@ import json
 import pytest
 
 from brain_nexus.connectors.provider_types import ErrorKind, Operation, ProviderError, RateSnapshot
+from brain_nexus.core.service_names import engine_of
 from brain_nexus.media import client_spending as CS
 from brain_nexus.media import generation as gen
 from brain_nexus.media import provider_accounts as pa
 from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media.clip_tasks import ClipNeed
 from brain_nexus.media.creative import stamp
+from brain_nexus.media.provider_routing import ENGINES
 from brain_nexus.media.store import LocalAssetStore
 from brain_nexus.tests import test_m41_le_benchmark_live_db as live
 from brain_nexus.tests.m45_paid import paid_client
@@ -239,8 +241,9 @@ def test_a_piece_is_finished_while_the_first_provider_stays_away(client, desk, m
     assert all(r.operation is Operation.IMAGE for _p, r in x.fake.seen[asked:]), "the model was asked for words again"
     # the words are there; now the pictures of the same provider are missing
     h = hold(second)
-    assert [o["engine"] for o in h["others"]] == ["elevenlabs_image"] and {k["part"] for k in h["kept"]} == {"script"}
-    got = choose(second, "elevenlabs_image")
+    (other,) = [o["engine"] for o in h["others"]]  # a client reads and sends an id that names no service
+    assert other.startswith("engine_") and engine_of(other, [e.key for e in ENGINES]) == "elevenlabs_image" and {k["part"] for k in h["kept"]} == {"script"}
+    got = choose(second, other)
     assert len(got["decision"]["checks"]) == 5 and all(c["ok"] for c in got["decision"]["checks"])
     assert {k: v for k, v in got["piece"]["studio"]["preferences"].items() if v} == {"script": "own_script", "pictures": "elevenlabs_image"}
     offer = x.offer(body(got))

@@ -979,3 +979,85 @@ def test_pace_and_delivery_inherit_like_every_other_setting(env):
     assert setting(mine, "delivery")["may_change"] is False
     pref(c, w, f"{a}:admin1", {"pace": None}, **at)
     pref(c, w, "padmin1", {"delivery": None}, tenant_id=a, **at)
+
+
+def test_a_restored_backup_never_brings_a_withdrawn_voice_or_avatar_back(env, db, settings, admin_engine, tmp_path, monkeypatch):
+    """QA501-Q07-03: the narration is in the cache on the disk, the right to the voice was withdrawn, and a backup from before the
+    withdrawal is put back. The step after a restore ends the right again, and the stored narration is not used. The gateway is
+    ``None`` here: anything that would ask a provider fails the test."""
+    import io
+    import wave
+
+    from brain_nexus.connectors.provider_types import Operation, ProviderRequest
+    from brain_nexus.media import provider_assets as assets
+    from brain_nexus.media import voice_tasks as vo
+    from brain_nexus.media.provider_tasks import PreparedTask
+    from brain_nexus.media.store import LocalAssetStore
+    from brain_nexus.media.studio_library import in_force
+    from brain_nexus.memory import revocation as rv
+
+    monkeypatch.setenv(rv.LEDGER_ENV, str(tmp_path / "ledger" / "tombstones.jsonl"))
+    c, w = env
+    a, _b = w.clients
+    one, admin = f"{a}-one", f"{a}:admin1"
+
+    def decide(rid: str, decision: str, who: str) -> None:
+        q = {"tenant_id": a} if who.startswith("padmin") else {}
+        ok(c.post(f"{URL}/rights/{rid}/decision", headers=w.h(who), params=q, json={"decision": decision, "note": "a test"}), 200)
+
+    rights = {pid: right(c, w, admin, [one], pid)["right_id"] for pid in ("voice-hi-w", "look-gym")}
+    for rid in rights.values():
+        decide(rid, "APPROVED", "padmin1")
+    # a narration made with the voice while the right was in force
+    out = io.BytesIO()
+    with wave.open(out, "wb") as f:
+        f.setnchannels(1), f.setsampwidth(2), f.setframerate(22050), f.writeframes(b"\x00\x01" * 22050)
+    store, cache = LocalAssetStore(tmp_path / "store"), vo.VoiceCache(tmp_path / "cache")
+    words = "Risk one percent."
+    key = vo.billable_key(a, one, text=words, voice_id="voice-hi-w", model_id="m", settings={})
+    req = ProviderRequest(idempotency_key=key, correlation_id="m45", tenant_id=a, brand_id=one, provider_id="elevenlabs", operation=Operation.SPEECH,
+                          input_texts=(words,), max_output_units=len(words), options={"voice_id": "voice-hi-w", "language": "en"})
+    ref = assets.ProviderRef(provider_id="elevenlabs", model_id="m", request_ref="req-1")
+    rec = store.put(a, one, out.getvalue(), assets.provider_provenance(ref), label=assets.provider_label("speech", ref))
+    cache.put(a, one, vo.cache_entry(key, sha256=rec.sha256, mime="audio/wav", duration_ms=1000, request=req, model_id="m", provider_request_ref="req-1", synthetic=False))
+    task = PreparedTask(task_id="t1", status="PREPARED", reason="a test", request=req, spec_sha256=key.split(":")[-1])
+
+    def used() -> tuple[bool, bool, str]:
+        faces, voices = in_force(db, a, one)
+        got = vo.run_narration(None, None, task, store=store, tenant_id=a, brand_id=one, cache=cache, consents=voices)
+        return "look-gym" in faces, got["cached"], got["reason"].split(":")[0]
+
+    assert used() == (True, True, "CACHE_REUSED")
+    for rid in rights.values():
+        decide(rid, "REVOKED", admin)
+    assert used() == (False, False, "VOICE_CONSENT_MISSING")
+    ledger = rv.TombstoneLedger.from_settings(settings)
+    subjects = {f"right:{rid}" for rid in rights.values()}
+    assert {e["subject_id"] for e in ledger.entries()} == subjects
+
+    def restore_older_backup() -> None:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM revocation_tombstones WHERE subject_id = ANY(:s)"), {"s": sorted(subjects)})
+            x.execute(text("UPDATE studio_rights SET status='APPROVED', decided_by='m44st-padmin1' WHERE right_id = ANY(CAST(:i AS uuid[]))"),
+                      {"i": list(rights.values())})
+
+    restore_older_backup()
+    assert used() == (True, True, "CACHE_REUSED")  # the threat: the older state knows nothing of the withdrawal
+    rep = rv.reconcile_after_restore(db, settings, ledger)
+    assert rep.rights_rerevoked == 2 and used() == (False, False, "VOICE_CONSENT_MISSING")
+    assert {r["status"] for r in get(c, w, admin, "/rights")["items"] if r["right_id"] in rights.values()} == {"REVOKED"}
+    assert rv.reconcile_after_restore(db, settings, ledger).rights_rerevoked == 0  # a second run changes nothing
+    # the tombstone is about that record: a new right, decided by a person, counts
+    new = right(c, w, admin, [one], "voice-hi-w")["right_id"]
+    decide(new, "APPROVED", "padmin1")
+    assert used() == (False, True, "CACHE_REUSED")
+    # consent withdrawn for the brand as such: neither a record nor a registry brings the voice back
+    with db.scoped(a, one) as conn:
+        rv.record(conn, tenant_id=a, brand_id=one, kind="presenter_consent", subject_id="voice-hi-w", content_sha256=None,
+                  source_event="presenter.consent_revoked", reason="withdrawn", actor_id="m44st-editor")
+    assert used() == (False, False, "VOICE_CONSENT_MISSING")
+    with admin_engine.begin() as x:  # rows of this test only
+        x.execute(text("SET LOCAL session_replication_role = replica"))
+        x.execute(text("DELETE FROM revocation_tombstones WHERE brand_id = :b"), {"b": one})
+        x.execute(text("DELETE FROM studio_rights WHERE right_id = ANY(CAST(:i AS uuid[]))"), {"i": [*rights.values(), new]})
