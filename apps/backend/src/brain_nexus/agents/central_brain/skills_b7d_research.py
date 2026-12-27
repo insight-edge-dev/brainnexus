@@ -2,7 +2,7 @@
 
 RC4 sources (``TEAM_REQUIREMENTS_TREE_RC3.json``): ``capabilities[C009]`` (owner A08, Cross-platform);
 ``roleMappings`` (A08, C009, W03) and (A08, C009, W05); A08 owns W03 step 3 "Audience context"
-(``workflows[W03].steps[2]``, gate "Only aggregate/consented permitted signals; no sensitive profiling") and no W05
+(``workflows[W03].steps[2]``, gate: grouped or consented signals, nobody is profiled) and no W05
 step, so only W03 is declared. ``agents[A08]``: inputs "questions", outputs "question bank"; responsibilities
 "Cluster recurring questions and intents"; acceptance "sample limitations noted", "no unauthorized personal data".
 

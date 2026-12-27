@@ -247,8 +247,8 @@ function MemberForm({
   const acc = parseAccountIds(accounts);
   const editing = !!member;
   const errs = [
-    !editing && !SAFE_ACTOR.test(actor.trim()) ? "Actor id: 3–128 letters, digits or . _ : @ -" : null,
-    !editing && !name.trim() ? "Display name: required" : null,
+    !editing && !SAFE_ACTOR.test(actor.trim()) ? "User ID: 3 to 128 letters, digits or . _ : @ -" : null,
+    !editing && !name.trim() ? "Name: write how the person is called" : null,
     roles.length === 0 ? "Roles: choose at least one" : null,
     roles.includes("tenant_admin") && brand ? "An administrator is there for the whole client: choose All brands" : null,
     acc.error,
@@ -268,16 +268,16 @@ function MemberForm({
       <h3 id={`${id}-h`}>{editing ? `Edit ${member.display_name || member.actor_id}` : "Add a team member"}</h3>
       <div className="form-grid">
         <div className="field">
-          <label htmlFor={`${id}-a`}>Actor id</label>
+          <label htmlFor={`${id}-a`}>User ID</label>
           <input id={`${id}-a`} className="input" data-testid="team-actor" value={actor} maxLength={128} disabled={editing} onChange={(e) => setActor(e.target.value)} />
-          <span className="field-hint">The identity-provider subject of the person (no email, password or token).</span>
+          <span className="field-hint">The ID under which the sign-in service knows the person (no email address, password or token).</span>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-n`}>Display name</label>
+          <label htmlFor={`${id}-n`}>Name</label>
           <input id={`${id}-n`} className="input" data-testid="team-name" value={name} maxLength={200} disabled={editing} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor={`${id}-b`}>Brand scope</label>
+          <label htmlFor={`${id}-b`}>Brands the person sees</label>
           <select id={`${id}-b`} className="select" data-testid="team-brand" value={brand} onChange={(e) => setBrand(e.target.value)}>
             <option value="">Every brand of the organization</option>
             {brands.map((b) => (
@@ -288,9 +288,9 @@ function MemberForm({
           </select>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-x`}>Account scope (optional)</label>
+          <label htmlFor={`${id}-x`}>Only these accounts (optional)</label>
           <input id={`${id}-x`} className="input" data-testid="team-accounts" value={accounts} placeholder="all accounts" onChange={(e) => setAccounts(e.target.value)} />
-          <span className="field-hint">Account ids separated by commas; empty = every account in the brand scope.</span>
+          <span className="field-hint">IDs of accounts, separated by commas. Empty means every account of the brands above.</span>
         </div>
       </div>
       <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>

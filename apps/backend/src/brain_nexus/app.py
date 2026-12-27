@@ -251,6 +251,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     app.include_router(build_trust_router(sandbox))  # /sandbox/v1/claims, /sandbox/v1/withdrawals
     from brain_nexus.sandbox.intelligence_use_router import build_intelligence_use_router
+    from brain_nexus.sandbox.look_back_router import build_look_back_router
     from brain_nexus.sandbox.work_registry_router import build_work_registry_router
 
     from brain_nexus.sandbox.experiments_router import build_experiments_router
@@ -259,6 +260,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.planning_router import build_planning_router
 
     app.include_router(build_planning_router(sandbox))  # /sandbox/v1/planning
+    app.include_router(build_look_back_router(sandbox))  # analytics/look-back
     app.include_router(build_intelligence_use_router(sandbox))  # agents/knowledge, executions/*/contexts, learning/insights, prompts/drafts
     app.include_router(build_work_registry_router(sandbox))  # work-registry: workflows, agents, abilities, tools
     # ---- Mission 41 Lane C (operator-approved beyond RC4): /sandbox/v1/creative/lab ----

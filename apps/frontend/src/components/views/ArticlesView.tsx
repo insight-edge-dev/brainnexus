@@ -8,6 +8,7 @@ import { MOCK_ARTICLES, MOCK_ARTICLE_RULES } from "../../mock/operations";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
+import { platformName } from "../../lib/command";
 import { humanize } from "../../lib/format";
 import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
@@ -49,16 +50,16 @@ function ArticleDetail({ a }: { a: ArticleResult }) {
         <dd>{a.purpose ?? "—"}</dd>
         <dt>Fact-check</dt>
         <dd data-testid="w11-factcheck">{humanize(a.factcheck_decision) || "not reached"}</dd>
-        <dt>Meta</dt>
+        <dt>Title and description for search</dt>
         <dd>
           {a.meta_title ?? "—"}
           {a.meta_description ? ` · ${a.meta_description}` : ""}
         </dd>
-        <dt>Slug / canonical</dt>
+        <dt>Address of the page</dt>
         <dd>
           {a.slug ?? "—"} · {a.canonical_path ?? "—"}
         </dd>
-        <dt>Indexing / ranking</dt>
+        <dt>Found by search engines</dt>
         <dd data-testid="w11-indexing">
           {humanize(a.indexing)} / {humanize(a.ranking)} · website publishing {a.website_publishing_enabled ? "enabled" : "disabled"}
         </dd>
@@ -94,16 +95,19 @@ function ArticleDetail({ a }: { a: ArticleResult }) {
           />
         </div>
         <div className="stack">
-          <h3>Distribution proposals (not sent)</h3>
+          <h3>Announcements proposed for channels (not sent)</h3>
           <ItemList
             none="None proposed."
-            items={[...(a.distribution ?? []).map((d) => JSON.stringify(d)), ...(a.distribution_rejected ?? []).map((d) => `rejected: ${Object.values(d).join(" · ")}`)]}
+            items={[...(a.distribution ?? []).map(teaserText), ...(a.distribution_rejected ?? []).map((d) => `Not for ${platformName(d.platform ?? "this channel")}: ${d.reason ?? "no reason is recorded"}`)]}
           />
         </div>
       </div>
     </RunCard>
   );
 }
+
+/** An announcement of the article for one channel: a proposal that needs a text and an approval of its own. */
+const teaserText = (d: Record<string, unknown>) => `${platformName(String(d.platform ?? "channel"))}: “${String(d.text ?? "no text")}” It needs its own check and approval before it can be sent.`;
 
 /** Mission 43: specific results an article request can ask for (its `variant`). */
 const W11_VARIANTS = ["article_keyword_metadata", "glossary", "claim_ledger"] as const;
@@ -309,7 +313,7 @@ export function ArticlesView({ mode }: { mode: ApiMode }) {
           <div className="card-head">
             <div>
               <h2>
-                Gates and limits <SyntheticLabel />
+                What an article has to pass <SyntheticLabel />
               </h2>
               <p>{r.note}</p>
             </div>

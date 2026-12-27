@@ -35,9 +35,9 @@ export function useTrail(steps: (Step | null | undefined | false | "")[]): void 
 
 export function Trail() {
   const pathname = usePathname() ?? "/";
-  const { portal } = useShellStatus();
+  const { shown } = useShellStatus();
   const { steps } = useContext(Ctx);
-  const me = portal.status === "ok" ? portal.data : null;
+  const me = shown.portal;
   const kind = portalKind(me), view = viewOf(me);
   const found = findPortalNav(kind, pathname);
   if (pathname === "/" || !found) return null;
