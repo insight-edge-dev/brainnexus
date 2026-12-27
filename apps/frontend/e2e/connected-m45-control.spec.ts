@@ -432,6 +432,13 @@ test("what was given to me stands on my first page and says when it is late", as
   await expect(page.getByTestId("mine-row").getByRole("link")).toHaveAttribute("href", "/approvals/fx-approval-c1");
 });
 
+test("a launch given to me leads to the page where the launch is finished", async ({ page }) => {
+  await open(page, "editor", "/operations", { "work/assignments/mine": { items: [w.given({ kind: "task", ref: "launch:fx-p1", brand_id: "fx-brand-a", assignee: "fx-editor" })] } });
+  const link = page.getByTestId("mine-row").getByRole("link");
+  await expect(link).toHaveText("The launch of a property");
+  await expect(link).toHaveAttribute("href", "/onboarding?brand=fx-brand-a");
+});
+
 // ---- incidents ----------------------------------------------------------------------------------------------------------
 test("an incident: stopped, repaired, checked by a second person, closed, and only then let go on", async ({ page }) => {
   let now = w.incident();

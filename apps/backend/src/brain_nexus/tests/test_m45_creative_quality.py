@@ -351,6 +351,10 @@ def test_a_scene_that_names_nothing_gets_the_neutral_thing_of_its_category():
 
 
 def test_the_explanation_shows_its_own_thing_only_when_it_plainly_names_one():
+    moved = "Moving the stop farther away while the trade is open raises the risk beyond what was accepted at the start."
+    film = [("Does the loss fit?", ""), ("Define the exit", "A stop-loss is an order that closes a position."), ("Keep the original risk", moved), ("The stop is part of the plan", "")]
+    assert OB.for_piece(film, "Placing a stop-loss", "markets")[1:3] == ["shield", "warning"]  # no tick over what goes wrong
+    assert "warning" not in OB.for_piece([("Qwx", ""), ("Keep the risk small", "Write the limit down before the trade opens."), ("Zzz", "")], "Qwx", "markets")
     assert OB.second("Store it away from the first one.", "drives", "gears") == "safe"
     assert OB.second("Daylight shows damp walls and worn windows.", "window", "tap") == ""  # the same thing: it is looked at from closer
     assert OB.second("Bring one file back every month.", "calendar", "restore") == "" == OB.second("Zzz qwx.", "books", "")

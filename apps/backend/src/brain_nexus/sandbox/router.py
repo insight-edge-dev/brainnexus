@@ -182,12 +182,10 @@ def build_router(svc: SandboxService) -> APIRouter:
         return _page(items, request, lim, cursor, {"synthetic": True})
 
     @r.get("/content-requests", response_model=m.ContentRequestList, dependencies=[Depends(client_scope)])
-    def list_content_requests(request: Request, limit: str | None = None, cursor: str | None = None,
+    def list_content_requests(limit: str | None = None, cursor: str | None = None,
                               authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        items = svc.content_requests(p)
-        lim = _int_param(limit, "limit", 50, 1, 100)
-        return _page(items, request, lim, cursor, {"synthetic": True})
+        return svc.content_requests(p, _int_param(limit, "limit", 50, 1, 100), _int_param(cursor, "cursor", 0, 0, 10**9))
 
     @r.get("/content-requests/{request_id}", response_model=m.ContentRequestOut, dependencies=[Depends(client_scope)])
     def get_content_request(request_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:

@@ -10,6 +10,7 @@ import { useSandbox } from "../../../lib/use-sandbox";
 import { ActionError, ActionStatus, useAction } from "../../m37/common";
 import { LoadingState, Notice } from "../../ui/primitives";
 import { RequestTable, Rules } from "./DataRequests";
+import { InterfaceKeysCard } from "./InterfaceKeys";
 import { AskDialog, Card, CommercialPage, DataTable, REASON } from "./kit";
 
 function save(blob: Blob, name: string): void {
@@ -100,6 +101,7 @@ export function MyDataView({ mode }: { mode: ApiMode }) {
               />
               <Rules rules={r.rules} notReached={r.not_reached} />
             </Card>
+            <InterfaceKeysCard mode={mode} />
             <Access mode={mode} />
             {asking ? (
               <AskDialog title="Ask for the deletion of your data?" confirmLabel="Ask for the deletion" tone="danger" testId="ask-deletion" onClose={() => setAsking(false)} asks={[REASON]} onSubmit={async (v) => put(await myPlanApi.askDeletion(v.reason.trim()))}>

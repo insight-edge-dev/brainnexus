@@ -16,7 +16,9 @@ import { formatInt, formatUtc, humanize, shortId } from "../../lib/format";
 import {
   LIBRARY_ERROR_TEXT,
   bytesText,
+  basisText,
   fileName,
+  placeText,
   libraryFileUrl,
   mediaLibraryApi,
   roleName,
@@ -192,7 +194,7 @@ function Summary({ mode, tenant }: { mode: ApiMode; tenant: string | null }) {
 // ---- files -----------------------------------------------------------------------------------------------------------
 function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: Rights }) {
   const ids = { kind: useId(), state: useId(), tier: useId(), sort: useId(), q: useId(), origin: useId(), release: useId() };
-  const [f, setF] = useState({ kind: "", state: "", tier: "", sort: "finished", q: "", final: "", held: "", origin: "", release: "" });
+  const [f, setF] = useState({ kind: "", state: "", tier: "", sort: "finished", q: "", final: "", held: "", origin: "", release: "", unnamed: "" });
   const [draft, setDraft] = useState("");
   const [offset, setOffset] = useState(0);
   const asked = useSearchParams().get("file");
@@ -211,7 +213,7 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
   const load = useCallback(() => mediaLibraryApi.list({ tenant, brand }, { ...f, limit: LIMIT, offset }), [tenant, brand, f, offset]);
   const list = useSandbox<LibraryList>(mode, load);
   const set = (p: Partial<typeof f>) => (setOffset(0), setF((c) => ({ ...c, ...p })));
-  const filtered = !!(f.kind || f.state || f.tier || f.q || f.final || f.held || f.origin || f.release);
+  const filtered = !!(f.kind || f.state || f.tier || f.q || f.final || f.held || f.origin || f.release || f.unnamed);
   const pick = (id: string, label: string, k: "kind" | "state" | "tier" | "sort" | "origin" | "release", opts: readonly [string, string][]) => (
     <div className="field">
       <label htmlFor={id}>{label}</label>
@@ -239,6 +241,9 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
         </label>
         <label className="row small" style={{ alignSelf: "end", gap: "0.35rem" }}>
           <input type="checkbox" checked={f.held === "true"} onChange={(e) => set({ held: e.target.checked ? "true" : "" })} data-testid="library-filter-held" /> On legal hold
+        </label>
+        <label className="row small" style={{ alignSelf: "end", gap: "0.35rem" }}>
+          <input type="checkbox" checked={f.unnamed === "true"} onChange={(e) => set({ unnamed: e.target.checked ? "true" : "" })} data-testid="library-filter-unnamed" /> Page or channel not named
         </label>
         <form
           className="field"
@@ -280,7 +285,7 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                           {fileName(a)}
                         </button>
                         <span className="muted">
-                          {humanize(a.kind)} · {bytesText(a.byte_size)} · {STATE_LABEL[a.state]}
+                          {humanize(a.kind)} · {bytesText(a.byte_size)} · {STATE_LABEL[a.state]} · {placeText(a.made_for)}
                         </span>
                         <span>
                           <MediaBadge of={a} />
@@ -315,7 +320,7 @@ function Files({ mode, at, rights }: { mode: ApiMode; at: LibraryScope; rights: 
                               </button>
                               <span className="cell-sub" style={{ display: "block" }}>
                                 {humanize(a.kind)}
-                                {a.final_deliverable ? " · finished file" : ""} <MediaBadge of={a} />
+                                {a.final_deliverable ? " · finished file" : ""} · {placeText(a.made_for)} <MediaBadge of={a} />
                               </span>
                             </span>
                           </span>
@@ -469,6 +474,8 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
                       value={d.content?.content_id ? <Link href={contentHref(d.content.content_id, tenant)}>{d.content.title ?? "Open the content"}</Link> : (d.content?.title ?? "No content is recorded for this file")}
                       testId="library-detail-content"
                     />
+                    <Kv label="Page or channel" value={d.made_for ? `${placeText(d.made_for)} (${basisText(d.made_for)})` : placeText(null)} testId="library-detail-place" />
+                    <Kv label="For whom" value={d.made_for?.audience ?? (d.made_for ? "Not written for this page or channel yet" : "Known when the page or channel is named")} testId="library-detail-audience" />
                     <Kv label="Made by" value={d.made_by ? <Link href={executionHref(d.made_by.kind, d.made_by.id, tenant)}>Open the run that made it</Link> : null} testId="library-detail-run" />
                     <Kv label="Origin and release" value={<MediaBadge of={d} long />} testId="library-detail-output" />
                     <Kv label="Stored as" value={d.label || null} />
@@ -497,6 +504,7 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
                     </p>
                   ) : null}
                   {buttons.length ? <div className="btn-row">{buttons}</div> : null}
+                  {rights.write || rights.purge ? <NamePlace key={`${sha}|${d.made_for?.named_at ?? ""}`} d={d} busy={a.busy} onSave={(property) => void act(() => mediaLibraryApi.madeFor(brand, sha, property), "Recorded for which page or channel this file is.")} /> : null}
                   <ActionStatus a={a} testId="library-action" />
                 </div>
               </section>
@@ -548,6 +556,29 @@ function Detail({ mode, at, sha, rights, onBack, onOpen }: { mode: ApiMode; at: 
         </ReasonDialog>
       ) : null}
     </div>
+  );
+}
+
+const ALL_PLACES = "*";
+
+/** A person says for which page or channel the file is. The earlier answer stays on record. */
+function NamePlace({ d, busy, onSave }: { d: LibraryAssetDetail; busy: boolean; onSave: (property: string | null) => void }) {
+  const id = useId();
+  const now = d.made_for ? (d.made_for.property_id ?? ALL_PLACES) : "";
+  const [v, setV] = useState(now);
+  return (
+    <form className="row" style={{ flexWrap: "wrap", alignItems: "end", gap: "0.5rem" }} onSubmit={(e) => { e.preventDefault(); if (v && v !== now) onSave(v === ALL_PLACES ? null : v); }}>
+      <div className="field">
+        <label htmlFor={id}>For which page or channel is it?</label>
+        <select id={id} className="select" value={v} disabled={busy} onChange={(e) => setV(e.target.value)} data-testid="library-place">
+          {now ? null : <option value="">Choose…</option>}
+          {d.properties.map((p) => <option key={p.property_id} value={p.property_id}>{p.name}</option>)}
+          {d.made_for?.property_id && !d.properties.some((p) => p.property_id === d.made_for?.property_id) ? <option value={d.made_for.property_id}>{placeText(d.made_for)} (archived)</option> : null}
+          <option value={ALL_PLACES}>The whole brand</option>
+        </select>
+      </div>
+      <button type="submit" className="btn btn-sm" disabled={busy || !v || v === now} data-testid="library-place-save">Save</button>
+    </form>
   );
 }
 
@@ -669,7 +700,7 @@ function Usage({ mode, tenant }: { mode: ApiMode; tenant: string | null }) {
                 <caption>Storage used by each brand</caption>
                 <thead>
                   <tr>
-                    {["Brand", "Total", "Managed store", "Local storage", "By type", "Legal holds", "Uploads"].map((h) => (
+                    {["Brand", "Total", "Managed store", "Local storage", "By type", "Not named", "Legal holds", "Uploads"].map((h) => (
                       <th key={h} scope="col">
                         {h}
                       </th>
@@ -687,6 +718,7 @@ function Usage({ mode, tenant }: { mode: ApiMode; tenant: string | null }) {
                         </td>
                       ))}
                       <td className="small">{b.by_kind.map((k) => `${humanize(k.kind)}: ${k.files} (${bytesText(k.bytes)})`).join(", ") || "none"}</td>
+                      <td>{formatInt(b.unnamed)}</td>
                       <td>{b.on_hold}</td>
                       <td>
                         {b.uploads_open} open, {b.uploads_failed} failed

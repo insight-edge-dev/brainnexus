@@ -522,7 +522,7 @@ export function PreviewPanel({ mode, d, tenant, initial = null }: { mode?: ApiMo
   return (
     <div className="stack">
       {files}
-      <StoryboardPanel mode={mode} contentId={d.content_id} tenant={tenant} version={d.selected_version} video={!!video} second={shown.sha256 === video?.sha256 ? second : null} onSeek={seek} />
+      <StoryboardPanel mode={mode} contentId={d.content_id} tenant={tenant} version={d.selected_version} stamp={d.selected_status} video={!!video} second={shown.sha256 === video?.sha256 ? second : null} onSeek={seek} />
     </div>
   );
 }

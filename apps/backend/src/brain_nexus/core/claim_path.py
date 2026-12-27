@@ -123,8 +123,8 @@ class ClaimPath(PieceStore):
         """Clicks and results of the link of this publication; what was taken back later is not counted."""
         rows = conn.execute(text(
             "SELECT CASE WHEN e.synthetic THEN 'practice' WHEN e.recorded_via = 'person' THEN 'by_hand' ELSE 'reported' END AS how, count(*) FILTER (WHERE e.kind ="
-            " 'click') AS clicks, count(*) FILTER (WHERE e.kind = 'conversion') AS results, max(e.occurred_at) AS last_at FROM visit_events e WHERE e.tenant_id = :t"
-            " AND e.brand_id = :b AND e.job_id = :j AND e.kind <> 'reversal' AND NOT EXISTS (SELECT 1 FROM visit_events x WHERE x.takes_back = e.event_id) GROUP BY 1"
+            " 'click') AS clicks, count(*) FILTER (WHERE e.kind = 'conversion') AS results, max(e.occurred_at) AS last_at FROM counted_visits e WHERE e.tenant_id = :t"
+            " AND e.brand_id = :b AND e.job_id = :j AND e.kind <> 'reversal' AND NOT EXISTS (SELECT 1 FROM counted_visits x WHERE x.takes_back = e.event_id) GROUP BY 1"
             " ORDER BY 1"), {"t": it.tid, "b": it.brand, "j": job_id}).mappings()
         return [{**{k: v for k, v in row(r).items() if k != "how"}, "how": r["how"], "how_text": HOW[r["how"]]} for r in rows]
 

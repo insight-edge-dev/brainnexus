@@ -31,6 +31,7 @@ import type { AccountCreate, AccountTransition, AccountUpdate, BrandOut, ClientO
 import type { ApiMode } from "../../lib/mode";
 import {
   ACCOUNT_STATUSES,
+  accountStatusLabel,
   ACCOUNT_TRANSITIONS,
   CONTENT_FORMATS,
   SECRETISH,
@@ -487,7 +488,7 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
               <option value="">All</option>
               {ACCOUNT_STATUSES.map((s) => (
                 <option key={s} value={s}>
-                  {humanize(s)}
+                  {accountStatusLabel(s)}
                 </option>
               ))}
             </select>
@@ -513,7 +514,7 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
                         <th scope="col">Account</th>
                         <th scope="col">Platform</th>
                         <th scope="col">Status</th>
-                        <th scope="col">Credential</th>
+                        <th scope="col">Key</th>
                         <th scope="col">
                           <span className="sr-only">Actions</span>
                         </th>
@@ -535,11 +536,11 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
                             </div>
                           </td>
                           <td>
-                            <StatusBadge value={a.status} />
-                            <div className="cell-sub">auth: {humanize(a.authorization_state)} · live {flagText(a.live_enabled)}</div>
+                            <StatusBadge value={a.status} label={accountStatusLabel(a.status)} />
+                            <div className="cell-sub">{SIGNED_IN[a.authorization_state] ?? humanize(a.authorization_state)} · posting for real {flagText(a.live_enabled)}</div>
                             {a.status_reason ? <div className="cell-sub">{a.status_reason}</div> : null}
                           </td>
-                          <td>{a.credential_configured ? <span className="badge badge-ok">vault reference set</span> : <span className="badge badge-neutral">no reference</span>}</td>
+                          <td>{a.credential_configured ? <span className="badge badge-ok">its place is stored</span> : <span className="badge badge-neutral">not stored</span>}</td>
                           <td>
                             <div className="btn-row">
                               <button type="button" className="btn btn-sm" data-testid="acc-edit" disabled={!!block || a.status === "archived"} onClick={() => (act.reset(), setEditing(a))}>
@@ -566,7 +567,7 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
                                 <option value="">Change status…</option>
                                 {(ACCOUNT_TRANSITIONS[a.status] ?? []).map((s) => (
                                   <option key={s} value={s} disabled={s === "connected_synthetic" && a.platform_state !== "ENABLED_PLANNING"}>
-                                    {humanize(s)}
+                                    {accountStatusLabel(s)}
                                   </option>
                                 ))}
                               </select>
@@ -601,7 +602,7 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
             void act
               .run(async () => {
                 const r = await accountsApi.transition(tp, transition.a.account_id, { status: transition.to as AccountTransition["status"], reason, expected_version: transition.a.version });
-                return `Account ${r.account_id} is now ${humanize(r.status)}.`;
+                return `Account ${r.account_id} is now: ${accountStatusLabel(r.status).toLowerCase()}.`;
               })
               .then(() => {
                 setTransition(null);
@@ -640,13 +641,15 @@ function Accounts({ mode, scope, brandId }: { mode: ApiMode; scope: WorkspaceSco
   );
 }
 
+const SIGNED_IN: Record<string, string> = { none: "Not signed in", pending: "Waits for the sign-in", authorized_synthetic: "Signed in for testing", authorized: "Signed in", revoked: "Sign-in ended" };
+
 function credentialErr(ref: string): string | null {
   if (!ref) return null;
-  if (SECRETISH.test(ref)) return "That looks like a raw credential. Enter a vault:// reference only; never paste a token.";
-  return VAULT_REF.test(ref) ? null : "Credential reference must look like vault://path/to/secret";
+  if (SECRETISH.test(ref)) return "That looks like a password or key. Enter only the place where it is kept, never the key itself.";
+  return VAULT_REF.test(ref) ? null : "The place of the key looks like vault://clients/name/channel";
 }
 function textSecretErr(label: string, v: string): string | null {
-  return SECRETISH.test(v) ? `${label} looks like a credential; store a vault:// reference instead.` : null;
+  return SECRETISH.test(v) ? `${label} looks like a password or key. Never enter one here.` : null;
 }
 
 function AccountCreateForm({ tp, brandId, connectors, block, onCreated }: { tp: string | null; brandId: string; connectors: PlatformConnectorView[] | null; block: string | null; onCreated: () => void }) {
@@ -724,9 +727,9 @@ function AccountCreateForm({ tp, brandId, connectors, block, onCreated }: { tp: 
           <input id={`${id}-tz`} className="input" data-testid="acc-tz" value={tz} maxLength={64} placeholder="Asia/Kolkata" onChange={(e) => setTz(e.target.value)} />
         </div>
         <div className="field span-2">
-          <label htmlFor={`${id}-c`}>Credential reference (vault:// only)</label>
+          <label htmlFor={`${id}-c`}>Where the key of this account is kept</label>
           <input id={`${id}-c`} className="input" data-testid="acc-cred" value={cred} maxLength={270} autoComplete="off" spellCheck={false} placeholder="vault://clients/acme/youtube/main" onChange={(e) => setCred(e.target.value)} />
-          <span className="field-hint">A pointer to a secret held in the vault. Never paste a token, key or password here.</span>
+          <span className="field-hint">Only its place in the key store, for example vault://clients/acme/youtube/main. Never the key or a password.</span>
         </div>
         <div className="field">
           <label htmlFor={`${id}-b`}>Monthly budget (credits, optional)</label>
@@ -820,8 +823,8 @@ function AccountEditor({ tp, a: acc, onDone, onCancel }: { tp: string | null; a:
           <CreditsInput id={`${id}-b`} value={budget} onChange={setBudget} />
         </div>
         <div className="field span-2">
-          <label htmlFor={`${id}-c`}>Replace credential reference (vault:// only)</label>
-          <input id={`${id}-c`} className="input" data-testid="acc-edit-cred" value={cred} maxLength={270} autoComplete="off" spellCheck={false} placeholder={acc.credential_configured ? "A reference is set (not shown). Leave blank to keep it." : "vault://…"} onChange={(e) => setCred(e.target.value)} />
+          <label htmlFor={`${id}-c`}>Another place of the key of this account</label>
+          <input id={`${id}-c`} className="input" data-testid="acc-edit-cred" value={cred} maxLength={270} autoComplete="off" spellCheck={false} placeholder={acc.credential_configured ? "A place is stored (not shown). Leave this empty to keep it." : "vault://…"} onChange={(e) => setCred(e.target.value)} />
         </div>
         <div className="field span-2">
           <label htmlFor={`${id}-i`}>Content instructions</label>

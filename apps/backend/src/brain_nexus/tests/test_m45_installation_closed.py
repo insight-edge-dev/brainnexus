@@ -96,9 +96,56 @@ def test_the_presenter_panel_of_a_brand_names_no_setting_and_no_other_brands_pre
         r = c.get(path, headers=w.h(key), params={"brand_id": f"{a}-one"})
         assert r.status_code == 200, r.text
         assert [x["avatar_id"] for x in r.json()["consents"]] == [f"look-{a}"]
-        assert r.json()["heygen_registry_decision"] is None and b not in r.text
+        assert r.json()["service_decision"] is None and b not in r.text
+        assert "heygen" not in r.text.lower() and r.json()["providers"] == ["mock", "presenter"]
         assert not [x for x in NEVER if x in json.dumps(r.json()["blockers"])]
     assert c.get(path, params={"brand_id": f"{a}-one"}).status_code == 401
+
+
+def test_a_client_never_reads_which_service_makes_the_presenter(env, monkeypatch, tmp_path):
+    """The other answers behind the panel, with a list that was read from the service: its name, its links, its account."""
+    from brain_nexus.media import presenter_catalog as pc
+
+    c, w = env
+    a = w.clients[0]
+    one, base = {"brand_id": f"{a}-one"}, f"{V}/creative/video/presenter"
+    monkeypatch.setenv("BN_HEYGEN_CATALOG", str(tmp_path / "list.json"))
+    for state in ("UNAVAILABLE", "CACHED"):
+        if state == "CACHED":
+            monkeypatch.setattr(pc, "load_cache", lambda *_a, **_k: {
+                "avatars": {"items": [{"avatar_id": "look-1", "name": "Look", "supported_api_engines": [],
+                                       "preview_image_url": "https://files.heygen.ai/look-1.png"}], "fetched_at": None},
+                "wallet": {"items": [{"billing_type": "wallet", "remaining_balance": 1.0}], "fetched_at": None}})
+        for source in ("heygen", "presenter"):  # both words ask for the same list
+            r = c.get(f"{base}/catalog", headers=w.h(f"{a}:admin1"), params={**one, "source": source})
+            assert r.status_code == 200, r.text
+            assert r.json()["state"] == state and r.json()["source"] == "presenter" and r.json()["wallet"] is None
+            assert "heygen" not in r.text.lower() and "dev.sh" not in r.text
+    assert r.json()["avatars"][0]["avatar_id"] == "look-1" and r.json()["avatars"][0]["preview_image_url"] is None
+    r = c.get(f"{base}/catalog", headers=w.h(f"{a}:admin1"), params={**one, "source": "mock"})
+    assert r.json()["state"] == "MOCK" and "heygen" not in r.text.lower()
+    for word in ("presenter", "heygen"):
+        r = c.post(f"{base}/estimate", headers={**w.h(f"{a}-one:editor"), "Idempotency-Key": f"estimate-{word}"},
+                   json={**one, "provider_id": word, "script": "Bread is baked in the morning."})
+        assert r.status_code == 200, r.text
+        assert r.json()["provider_id"] == "presenter" and "heygen" not in r.text.lower()
+        assert r.json()["synthetic"] is False and r.json()["per_video_microcredits"] is None  # really asked for the service, not the mock
+    r = c.get(f"{base}/jobs", headers=w.h(f"{a}:admin1"), params=one)
+    assert r.status_code == 200 and "heygen" not in r.text.lower()
+
+
+def test_the_words_for_a_client_change_no_other_text_and_nothing_for_the_platform():
+    from types import SimpleNamespace
+
+    from brain_nexus.core.clients import operator_tenant
+    from brain_nexus.sandbox.media_router import presenter_words
+
+    said = {"provider_id": "heygen", "n": 3, "none": None, "own": "https://example.com/a", "link": "https://x.heygen.com/v",
+            "list": ["HeyGen refused it", "a clip"]}
+    client, team = (SimpleNamespace(scope=SimpleNamespace(tenant_id=t)) for t in ("client-a", operator_tenant()))
+    assert presenter_words(team, said) == said
+    assert presenter_words(client, said) == {"provider_id": "presenter", "n": 3, "none": None, "own": "https://example.com/a",
+                                             "link": None, "list": ["presenter service refused it", "a clip"]}
 
 
 @pytest.mark.parametrize("path", ["/guardian/links", "/guardian/queue", "/guardian/renewals"])

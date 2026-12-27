@@ -15,7 +15,8 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { FormErrors, newKey } from "../forms/shared";
 import { ActionStatus, ConnectedOnly, ReasonDialog, ScopeBar, useAction, useWorkspaceScope } from "../m37/common";
 import { NoBrandInScope, ToneBadge } from "../m41ld/common";
-import { AssumptionsField, PlanSteps, StepsField } from "../m45/PlanSteps";
+import { DaysCard, WaysCard } from "../m45/PlanRecords";
+import { AssumptionsField, PlanSteps, PrioritiesCard, StepsField } from "../m45/PlanSteps";
 import { EmptyState, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
@@ -45,6 +46,7 @@ function Connected({ mode }: { mode: ApiMode }) {
         <>
           <Header />
           <ScopeBar scope={scope} testId="strategy-scope" />
+          {scope.tenantId ? <div className="mt-2 mb-2"><PrioritiesCard key={scope.tenantId} mode={mode} own={{ tenant: tenantParam }} /></div> : null}
           {!brand ? (
             <NoBrandInScope scope={scope} testId="strategy-no-brand">
               A content strategy belongs to a brand. Add a brand in the workspace first.
@@ -105,7 +107,12 @@ function Brand({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenant: 
               ) : null}
               <ActionStatus a={a} testId="strategy-suggest" />
             </section>
-            {now ? <PlanSteps items={o.next_steps ?? []} /> : null}
+            {now ? <PlanSteps items={o.next_steps ?? []} where={where} onChanged={res.refresh} /> : null}
+            <WaysCard key={o.versions[0]?.updated_at ?? "none"} mode={mode} where={where} onUse={o.can_write && !editing && open?.status !== "SUBMITTED" && (open ?? now) ? (channels) => {
+              const v = open ?? now;
+              if (v) setEditing({ draft: { ...fromStrategy(v.payload), channels }, from: v.status === "DRAFT" ? (v.valid_from ?? "") : "", to: v.status === "DRAFT" ? (v.valid_to ?? "") : "", proposal: null, key: newKey() });
+            } : null} />
+            <DaysCard mode={mode} where={where} />
             {editing ? (
               <Editor key={editing.key} where={where} team={o.team ?? []} start={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); res.refresh(); }} />
             ) : null}
@@ -124,6 +131,7 @@ function Summary({ v }: { v: StrategyVersion }) {
     ["Audience", s.audience],
     ["Subjects", s.pillars.map((p) => `${p.name} ${p.share}%`).join(", ")],
     ["Platforms", s.channels.map((c) => `${platformLabel(c.platform)}: ${c.formats.map((f) => FORMATS[f]).join(", ")}, ${c.posts_per_week} a week`).join("; ")],
+    ["Brand's name", s.branded_share === null || s.branded_share === undefined ? "no share named" : `on pages for ${s.branded_share}% of the pieces`],
     ["Tone", (s.tone ?? []).join("; ") || "not described"],
     ["Languages", s.languages.map((l) => (l === "hi" ? "Hindi" : "English")).join(", ")],
     ["Never about", (s.avoid ?? []).join(", ") || "nothing named"],
@@ -229,6 +237,9 @@ function Editor({ where, team, start, onClose, onSaved }: { where: Where; team: 
             </div>
           </div>
         ))}
+        <label className="field"><span>Pieces for pages with the brand&apos;s name, in percent (optional; the rest is for pages without it)</span>
+          <input className="input" style={{ maxWidth: "9rem" }} type="number" min={0} max={100} step={1} value={d.branded_share ?? ""} placeholder="not named" onChange={(e) => put("branded_share", e.target.value === "" ? null : Number(e.target.value))} data-testid="strategy-branded" />
+        </label>
         <div><button type="button" className="btn btn-sm" disabled={d.channels.length >= 8} onClick={() => put("channels", [...d.channels, { platform: PLATFORMS.find((x) => !d.channels.some((c) => c.platform === x)) ?? "website", formats: [], posts_per_week: 1 }])}>Add a platform</button></div>
       </fieldset>
       {area("tone", "Tone, one rule per line", "for example: plain words, no promises")}

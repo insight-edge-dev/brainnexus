@@ -48,7 +48,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0097_trial_hold"
+SCHEMA_REVISION = "0101_plan_records"
 
 
 def run_root(key: str) -> str:
@@ -1643,6 +1643,15 @@ class ContentCenter:
                 return {"tenant_id": d.tid, "brand_id": v.prun["brand_id"], "asset": a,
                         "run_id": str(v.prun["execution_id"]), "pipeline": pipeline if SAFE_FILE.match(pipeline)
                         else None, "file": name}
+        if summary["brand_id"] is not None:  # Mission 45: a Short that was cut out of this film; a client sees an accepted one
+            from brain_nexus.core.derived_versions import cut_file
+
+            with self.db.scoped(d.tid, summary["brand_id"]) as conn:
+                cut = cut_file(conn, d.tid, summary["brand_id"], cid, sha, accepted_only=is_client(p))
+            if cut is not None:
+                if audit:
+                    self._audit(p, "platform.content.media_accessed", {"client": d.tid, "content_id": cid, "sha256": sha})
+                return {"tenant_id": d.tid, "brand_id": summary["brand_id"], "asset": cut, "run_id": None, "pipeline": None, "file": None}
         raise ContentError(404, "NOT_FOUND", "asset not found")
 
     # ---- published library ---------------------------------------------------------------------------------------

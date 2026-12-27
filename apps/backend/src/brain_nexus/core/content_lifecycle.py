@@ -26,6 +26,13 @@ LABEL = dict(PHASES)
 ORDER = [k for k, _ in PHASES]
 STAGES_OF: dict[str, tuple[int, ...]] = {"researching": (1, 2), "planning": (3, 4, 5), "generating": tuple(range(6, 14)),
                                          "rendering": (14,), "quality_review": (15,)}
+# What a phase that has not begun waits for. The page shows it, so nobody has to guess why nothing happens there.
+WAITS = {"researching": "waits until the work on the piece is taken up", "planning": "waits for the research",
+         "generating": "waits for the plan: the topic and the brief", "rendering": "waits for the script, the pictures and the voice",
+         "quality_review": "waits for the finished files", "awaiting_approval": "waits for the quality review",
+         "approved": "waits for a person who made no part of the piece", "scheduled": "waits for the approval",
+         "publishing": "waits for its date and for a person who releases it", "published": "waits for the receipt of the platform",
+         "performance": "waits for figures of the published piece", "learning": "waits for figures of the published piece"}
 State = Literal["done", "current", "held", "failed", "rejected", "cancelled", "not_needed", "not_started"]
 Stop = Literal["held", "rejected", "failed", "cancelled", "revision_requested"]
 STOP_LABEL = {"held": "Held", "rejected": "Rejected", "failed": "Failed", "cancelled": "Cancelled",
@@ -55,6 +62,12 @@ def _phase(key: str, state: State = "not_started", *, started: str | None = None
            note: str | None = None) -> dict[str, Any]:
     return {"key": key, "label": LABEL[key], "state": state, "started_at": started, "finished_at": finished,
             "note": note or None, "outputs": []}
+
+
+def _say_what_waits(out: dict[str, dict[str, Any]], stopped_at: str | None = None) -> None:
+    for key, p in out.items():
+        if p["state"] == "not_started" and not p["note"]:
+            p["note"] = f"not reached: the piece stopped at {LABEL[stopped_at]}" if stopped_at else WAITS[key]
 
 
 def _day(iso: str) -> str:
@@ -87,6 +100,8 @@ def phases(f: Facts, stages: list[dict[str, Any]], *, requested_at: str | None, 
         starts = [s["started_at"] for s in ss if s["started_at"]]
         ends = [s["finished_at"] for s in ss if s["finished_at"]]
         notes = [s["reason"] for s in ss if s["status"] in ("FAILED", "HELD", "BLOCKED", "WAITING") and s["reason"]]
+        if state == "current" and not notes and (open_ := [s["name"] for s in ss if s["status"] not in FINAL_STAGE and s.get("name")]):
+            notes = [f"still to do: {', '.join(open_)}"]
         out[key] = _phase(key, state, started=min(starts) if starts else None,
                           finished=max(ends) if ends and state not in ("current", "not_started") else None,
                           note="; ".join(notes)[:400])
@@ -94,7 +109,8 @@ def phases(f: Facts, stages: list[dict[str, Any]], *, requested_at: str | None, 
         a = approval or {}
         pending = f.approval == "PENDING"
         out["awaiting_approval"] = _phase("awaiting_approval", "current" if pending else "done",
-                                          started=a.get("requested_at"), finished=None if pending else a.get("decided_at"))
+                                          started=a.get("requested_at"), finished=None if pending else a.get("decided_at"),
+                                          note=action if pending else None)
         if not pending:
             out["approved"] = _phase("approved", "done" if f.approval == "GO" else "rejected",
                                      started=a.get("decided_at"), finished=a.get("decided_at"), note=a.get("note"))
@@ -146,6 +162,7 @@ def phases(f: Facts, stages: list[dict[str, Any]], *, requested_at: str | None, 
                    or (ORDER[min(reached + 1, len(ORDER) - 1)] if f.has_run else "planning"))
         if out[current]["state"] in ("not_started", "current"):
             out[current] = {**out[current], "state": stop, "note": out[current]["note"] or reason}
+    _say_what_waits(out, current if stop else None)
     return {"status": status, "status_label": STATUS_LABELS[status], "reason": reason[:400], "required_action": action,
             "current": current, "current_label": LABEL[current], "stopped": stop,
             "stopped_label": STOP_LABEL[stop] if stop else None, "phases": [out[k] for k in ORDER]}
@@ -159,6 +176,7 @@ def of_request(row: dict[str, Any], requested_at: str | None, decided_at: str | 
             "DECLINED": row.get("decision_note"), "CANCELLED": "withdrawn by the person who asked"}.get(row["state"])
     state: State = "current" if stop is None else "rejected" if stop == "rejected" else "cancelled"
     out["requested"] = _phase("requested", state, started=requested_at, finished=decided_at, note=note)
+    _say_what_waits(out, "requested" if stop else None)
     return {"status": None, "status_label": None, "reason": note or "", "required_action": note if stop is None else None,
             "current": "requested", "current_label": LABEL["requested"], "stopped": stop,
             "stopped_label": {"rejected": "Declined", "cancelled": "Withdrawn"}.get(stop or ""),

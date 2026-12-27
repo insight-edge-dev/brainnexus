@@ -309,7 +309,8 @@ def state(conn: Connection, row: dict[str, Any], *, at: datetime | None = None,
             legacy = True
     missing: list[str] = []
     if len(signers) < req.min_signers:
-        missing.append(f"{req.min_signers - len(signers)} more independent approver(s)")
+        more = req.min_signers - len(signers)
+        missing.append(f"{more} more independent approver{'' if more == 1 else 's'}")
     if req.financial_required and not any(s["capacity"] == "financial" for s in signers):
         missing.append("a financial_reviewer sign-off")
     st = State(requirement=req, signers=signers, satisfied=not missing, missing=missing, legacy=legacy)

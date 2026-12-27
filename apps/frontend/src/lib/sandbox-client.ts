@@ -341,6 +341,7 @@ export const sandboxApi = {
   receipts: () => sandboxGet<ReceiptList>("receipts?limit=100"),
   calendar: () => sandboxGet<CalendarList>("calendar?limit=100"),
   contentRequests: () => sandboxGet<ContentRequestList>("content-requests?limit=100"),
+  newestContentRequests: () => sandboxGet<ContentRequestList>("content-requests?limit=10"),
   contentRequest: (id: string) => sandboxGet<ContentRequestOut>(`content-requests/${idSegment(id)}`),
   createContentRequest: (body: ContentRequestCreate, idempotencyKey: string) =>
     sandboxPost<ContentRequestCreated>("content-requests", body, idempotencyKey),

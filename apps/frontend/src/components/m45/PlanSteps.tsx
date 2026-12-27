@@ -1,64 +1,102 @@
 "use client";
 
 /** Mission 45: who does what for which goal, until when. The steps belong to the approved content strategy: a change is a new version
- *  that another person approves. The Super Admin sees the steps of all clients in one order; nothing is decided here. */
+ *  that another person approves. One list shows them in one order with the goals of the properties and the launches that are still open, for all clients
+ *  or for the own brands; nothing is decided here. */
 import Link from "next/link";
-import { useState } from "react";
-import type { PlanPerson, PlanStep, Priorities, PriorityStep, Step } from "../../contracts/generated";
-import { METRICS, lines, strategyApi } from "../../lib/content-strategy";
-import { humanize } from "../../lib/format";
+import { useCallback, useState } from "react";
+import type { PlanPerson, PlanStep, Priorities, Priority, Step } from "../../contracts/generated";
+import { METRICS, lines, strategyApi, type Where } from "../../lib/content-strategy";
+import { formatUtc, humanize } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
+import { newKey } from "../forms/shared";
+import { ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { ToneBadge } from "../m41ld/common";
 import { EmptyState } from "../ui/primitives";
+import { QuestionsPart, day } from "./PlanRecords";
 
-const STATE = { late: ["bad", "Late"], this_week: ["warn", "This week"], later: ["idle", "Later"], stopped: ["bad", "Stopped"] } as const;
-const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const STATE = { open: ["warn", "Not complete"], late: ["bad", "Late"], this_week: ["warn", "This week"], later: ["idle", "Later"], stopped: ["bad", "Stopped"], done: ["ok", "Done"] } as const;
 
-function StepRow({ x, where }: { x: PlanStep; where?: { client: string; brand: string } }) {
+const KIND = { step: "Step of the strategy", goal: "Goal", launch: "Launch" } as const;
+const pageOf = (x: Priority) => `${x.kind === "step" ? "/workspace/strategy" : "/onboarding"}?tenant=${encodeURIComponent(x.tenant_id)}&brand=${encodeURIComponent(x.brand_id)}`;
+const measure = (x: PlanStep | Priority) => (x.metric === "open points" ? "Done when no point is open." : `Measured by ${humanize(x.metric).toLowerCase()}${x.target === null ? ", no target" : `, target ${x.target}${"unit" in x && x.unit ? ` ${x.unit}` : ""}`}.`);
+
+function StepRow({ x, all, onMark }: { x: PlanStep | Priority; all?: { clients: boolean }; onMark?: (x: PlanStep) => void }) {
+  const own = onMark && "done" in x ? x : null;
+  const p = all && "kind" in x ? x : null;
   return (
-    <li className="list-row" data-testid="plan-step" data-state={x.state} style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
+    <li className="list-row" data-testid="plan-step" data-state={x.state} style={{ alignItems: "flex-start" }}>
+      <div className="grow" style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 12, minWidth: 0 }}>
       <ToneBadge tone={STATE[x.state][0]}>{STATE[x.state][1]}</ToneBadge>
-      <div className="grow" style={{ minWidth: 220 }}>
+      <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div className="list-title" style={{ whiteSpace: "normal" }}>{x.title}</div>
         <div className="list-sub" style={{ whiteSpace: "normal" }}>
-          {where ? `${where.client}, ${where.brand}. ` : ""}{x.owner_name}, until {day(x.due)}. For: {x.goal}. Measured by {humanize(x.metric).toLowerCase()}{x.target === null ? ", no target" : `, target ${x.target}`}.
+          {p ? `${KIND[p.kind]}. ${all?.clients ? `${p.client_name}, ` : ""}${p.brand_name}. ` : ""}{x.owner_name ?? "Nobody yet"}, {x.due ? `until ${day(x.due)}` : "no date"}. {p?.kind === "launch" ? "" : "For: "}{x.goal}. {measure(x)}
         </div>
+        {p?.gaps.map((g) => <div key={g} className="small" data-testid="plan-gap"><strong>{g}</strong></div>)}
+        {x.waits_for.length ? <div className="small" data-testid="plan-waits">Waits for {x.waits_for.map((w) => `“${w}”`).join(", ")}.</div> : null}
+        {x.behind ? <div className="small">By a decision it comes after “{x.behind}”.</div> : null}
+        {own?.done ? <div className="small" data-testid="plan-done">Done, {own.done.by}, {formatUtc(own.done.at)}: {own.done.evidence}{own.done.result === null ? "" : ` Result: ${own.done.result}.`}</div> : null}
         {x.conflicts.map((c) => (
           <div key={c.text} className="small" data-testid="plan-conflict"><strong>{c.text}</strong> <span className="muted">Seen in {c.evidence}.</span></div>
         ))}
       </div>
-      {where ? <Link className="btn btn-sm" href={`/workspace/strategy?tenant=${encodeURIComponent(x.tenant_id)}&brand=${encodeURIComponent(x.brand_id)}`} aria-label={`Open the strategy of ${where.brand}`}>Open</Link> : null}
+      </div>
+      {own?.can_mark && (own.done || (own.state !== "stopped" && !own.waits_for.length && !own.question_id)) ? (
+        <button type="button" className="btn btn-sm" onClick={() => onMark?.(own)} aria-label={`${own.done ? "Take up again" : "Mark as done"}: ${own.title}`} data-testid="step-mark">{own.done ? "Take up again" : "Mark as done"}</button>
+      ) : null}
+      {p ? <Link className="btn btn-sm" href={pageOf(p)} aria-label={`Open: ${p.title}, ${p.brand_name}`}>Open</Link> : null}
     </li>
   );
 }
 
-export function PlanSteps({ items }: { items: PlanStep[] }) {
+export function PlanSteps({ items, where, onChanged }: { items: PlanStep[]; where: Where; onChanged: () => void }) {
+  const a = useAction();
+  const [marking, setMarking] = useState<PlanStep | null>(null);
+  const [result, setResult] = useState("");
+  const mark = (x: PlanStep, evidence: string) => a.run(async () => {
+    await strategyApi.mark(where, { ref: x.ref, done: !x.done, evidence, result: x.done || result === "" ? null : Number(result) }, newKey());
+    onChanged();
+    return x.done ? "The step is open again." : "The step is done.";
+  });
   return (
     <section className="card card-pad stack" data-testid="plan-steps" aria-labelledby="plan-steps-title">
       <h2 id="plan-steps-title" style={{ margin: 0 }}>What is to be done</h2>
+      <ActionStatus a={a} testId="step-mark" />
       {items.length ? (
         <>
-          <ul className="list">{items.map((x) => <StepRow key={x.title} x={x} />)}</ul>
-          <p className="small muted" style={{ margin: 0 }}>A finished step leaves this list with the next approved version.</p>
+          <ul className="list">{items.map((x) => <StepRow key={x.title} x={x} onMark={(s) => { setResult(""); setMarking(s); }} />)}</ul>
+          <p className="small muted" style={{ margin: 0 }}>A step that is done stays done in the next version, unless its words or its day change.</p>
         </>
       ) : <EmptyState icon="check" title="The approved strategy names no steps">Write a new version and say who does what until when.</EmptyState>}
+      {marking ? (
+        <ReasonDialog title={`${marking.done ? "Take up again" : "Mark as done"}: ${marking.title}`} confirmLabel={marking.done ? "Open it again" : "It is done"} busy={a.busy}
+          reasonLabel={marking.done ? "Why is it open again?" : "What shows that it is done?"} testId="step-dialog" onCancel={() => setMarking(null)}
+          onConfirm={(t) => { const s = marking; setMarking(null); void mark(s, t); }}>
+          {marking.done ? null : <label className="field"><span>{humanize(marking.metric)}, if it is known{marking.target === null ? "" : ` (target ${marking.target})`}</span><input className="input" type="number" min={0} step="any" value={result} onChange={(e) => setResult(e.target.value)} data-testid="step-result" /></label>}
+        </ReasonDialog>
+      ) : null}
     </section>
   );
 }
 
-export function PrioritiesCard({ mode }: { mode: ApiMode }) {
-  const r = useSandbox<Priorities>(mode, strategyApi.priorities);
+/** With `own` the list has the brands of one client (null: the client of the person who is signed in); without it, all clients. */
+export function PrioritiesCard({ mode, own }: { mode: ApiMode; own?: { tenant: string | null } }) {
+  const tenant = own?.tenant ?? null, clients = !own;
+  const load = useCallback(() => (clients ? strategyApi.priorities() : strategyApi.ownPriorities(tenant)), [clients, tenant]);
+  const r = useSandbox<Priorities>(mode, load);
   return (
     <section className="card card-pad stack" data-testid="priorities" aria-labelledby="priorities-title">
-      <h2 id="priorities-title" style={{ margin: 0 }}>Next steps of all clients</h2>
-      <SectionGate state={r.state} retry={r.retry} what="The next steps" testId="priorities-state" rows={2}>
+      <h2 id="priorities-title" style={{ margin: 0 }}>{clients ? "What comes first, over all clients" : "What comes first, over all brands"}</h2>
+      <SectionGate state={r.state} retry={r.retry} what="The list" testId="priorities-state" rows={2}>
         {(d) => (
           <>
-            {d.items.length ? <ul className="list">{d.items.map((x: PriorityStep) => <StepRow key={`${x.brand_id}|${x.title}`} x={x} where={{ client: x.client_name, brand: x.brand_name }} />)}</ul>
-              : <EmptyState icon="check" title="No approved strategy names a step yet" />}
-            <p className="small muted" style={{ margin: 0 }}>{d.more ? `${d.more} later steps are not shown. ` : ""}{d.brands_without_steps} {d.brands_without_steps === 1 ? "brand has" : "brands have"} no approved steps.</p>
+            {d.items.length ? <ul className="list">{d.items.map((x: Priority) => <StepRow key={x.ref} x={x} all={{ clients }} />)}</ul>
+              : <EmptyState icon="check" title="No step, no goal and no open launch yet" />}
+            <p className="small muted" style={{ margin: 0 }}>{d.incomplete ? `${d.incomplete} without a person or a date ${d.incomplete === 1 ? "stands" : "stand"} at the top. ` : ""}{d.more ? `${d.more} later entries are not shown. ` : ""}{d.brands_without_steps} {d.brands_without_steps === 1 ? "brand has" : "brands have"} no approved steps.</p>
+            {own ? <QuestionsPart mode={mode} tenant={tenant} items={d.items} onChanged={r.refresh} /> : null}
           </>
         )}
       </SectionGate>
@@ -67,7 +105,8 @@ export function PrioritiesCard({ mode }: { mode: ApiMode }) {
 }
 
 export function StepsField({ steps, goals, team, onChange }: { steps: Step[]; goals: string[]; team: PlanPerson[]; onChange: (v: Step[]) => void }) {
-  const change = (i: number, v: Partial<Step>) => onChange(steps.map((x, n) => (n === i ? { ...x, ...v } : x)));
+  // a new name goes on with the steps that wait for it
+  const change = (i: number, v: Partial<Step>) => onChange(steps.map((x, n) => (n === i ? { ...x, ...v } : v.title === undefined || !steps[i].title ? x : { ...x, after: (x.after ?? []).map((t) => (t === steps[i].title ? (v.title as string) : t)) })));
   const move = (i: number) => onChange(steps.map((x, n) => (n === i - 1 ? steps[i] : n === i ? steps[i - 1] : x)));
   const why = !goals.length ? "Write a goal first." : !team.length ? "No active member of the team can be given a step." : null;
   return (
@@ -86,14 +125,22 @@ export function StepsField({ steps, goals, team, onChange }: { steps: Step[]; go
               <select className="input" value={s.metric} onChange={(e) => change(i, { metric: e.target.value as Step["metric"] })} data-testid="step-metric">{METRICS.map((m) => <option key={m} value={m}>{humanize(m)}</option>)}</select></label>
             <label className="field" style={{ flex: "1 1 8rem" }}><span>Target, optional</span><input className="input" type="number" min={0} step="any" value={s.target ?? ""} onChange={(e) => change(i, { target: e.target.value === "" ? null : Number(e.target.value) })} data-testid="step-target" /></label>
           </div>
+          {steps.length > 1 ? (
+            <details data-testid="step-after">
+              <summary className="small">Waits for: {(s.after ?? []).join(", ") || "no other step"}</summary>
+              {steps.filter((x, n) => n !== i && x.title.trim()).map((x) => (
+                <label key={x.title} className="check-row small"><input type="checkbox" checked={(s.after ?? []).includes(x.title)} onChange={(e) => change(i, { after: e.target.checked ? [...(s.after ?? []), x.title] : (s.after ?? []).filter((t) => t !== x.title) })} /> {x.title}</label>
+              ))}
+            </details>
+          ) : null}
           <div className="btn-row">
             <button type="button" className="btn btn-sm" disabled={i === 0} onClick={() => move(i)} aria-label={`Step ${i + 1}: more important`}>More important</button>
-            <button type="button" className="btn btn-sm" onClick={() => onChange(steps.filter((_, n) => n !== i))} aria-label={`Remove step ${i + 1}`}>Remove</button>
+            <button type="button" className="btn btn-sm" onClick={() => onChange(steps.filter((_, n) => n !== i).map((x) => ({ ...x, after: (x.after ?? []).filter((t) => t !== s.title) })))} aria-label={`Remove step ${i + 1}`}>Remove</button>
           </div>
         </div>
       ))}
       <div className="row" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
-        <button type="button" className="btn btn-sm" disabled={!!why || steps.length >= 30} onClick={() => onChange([...steps, { title: "", goal: goals.length === 1 ? goals[0] : "", owner: "", due: "", metric: "views", target: null }])} data-testid="strategy-add-step">Add a step</button>
+        <button type="button" className="btn btn-sm" disabled={!!why || steps.length >= 30} onClick={() => onChange([...steps, { title: "", goal: goals.length === 1 ? goals[0] : "", owner: "", due: "", metric: "views", target: null, after: [] }])} data-testid="strategy-add-step">Add a step</button>
         {why ? <span className="small muted" data-testid="step-why">{why}</span> : null}
       </div>
     </fieldset>

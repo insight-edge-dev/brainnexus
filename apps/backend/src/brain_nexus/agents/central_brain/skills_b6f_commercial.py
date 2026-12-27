@@ -39,6 +39,7 @@ from typing import Any, Literal
 
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.b6f_params import (  # noqa: F401  (caller-data rows, shared with the API)
+    RecordedCheck,
     ServerRequest,
     Subscription,
     Webhook,
@@ -98,6 +99,16 @@ def _done(out: Evidence) -> HandlerResult:
     return HandlerResult(ResultStatus.COMPLETED, out, out.holds, 1.0)
 
 
+def _recorded(wf: str, step: int, cap: str, checks: tuple[RecordedCheck, ...], prior: str | None) -> HandlerResult:
+    """Mission 45: the server read these answers from the stored records. A broken rule is open at once, what nobody knows is never good;
+    without a single answer the step holds."""
+    mine = [c for c in checks if c.step == step]
+    rows = [{"what": c.what, "state": c.state, "text": c.text} for c in mine]
+    findings = [f"{c.what}: {c.text}" for c in mine if c.state != "GOOD"]
+    return _done(_ev(wf, step, cap, rows, findings, [] if mine else ["nothing was read from the records"], prior,
+                     p0=any(c.state == "URGENT" for c in mine)))
+
+
 class OwnerConfig(SkillModel):
     """A commercial configuration from ``config.commercial_pending`` (never from a request)."""
 
@@ -118,6 +129,7 @@ def _config_hold(name: str, cfg: OwnerConfig | None) -> str | None:
 
 
 class EntitlementInput(SkillModel):
+    recorded: tuple[RecordedCheck, ...] | None = None
     scope: ScopeRef
     as_of: str
     plan_catalog: OwnerConfig | None
@@ -129,6 +141,8 @@ def plan_entitlements(rt: StepRuntime, inp: EntitlementInput) -> HandlerResult:
     """V4C19: plan cap enforced per server request; an expired plan creates no billable task except approved grace."""
     rt.use_tool("approved plan registry")
     rt.use_tool("scenario calculator")
+    if inp.recorded is not None:
+        return _recorded("W31", 1, "V4C19", inp.recorded, None)
     hold = _config_hold("plan catalog", inp.plan_catalog)
     rows: list[dict[str, Any]] = []
     findings: list[str] = []
@@ -167,6 +181,7 @@ def plan_entitlements(rt: StepRuntime, inp: EntitlementInput) -> HandlerResult:
 
 
 class WebhookInput(SkillModel):
+    recorded: tuple[RecordedCheck, ...] | None = None
     scope: ScopeRef
     as_of: str
     gateway: OwnerConfig | None
@@ -179,6 +194,8 @@ def webhook_boundary(rt: StepRuntime, inp: WebhookInput) -> HandlerResult:
     """V4C20: unsigned/duplicate webhook rejected; a pending payment cannot mint credit; replay safe.
     Credit is never minted here: a captured, verified payment yields a mint *proposal* only."""
     rt.use_tool("telemetry")
+    if inp.recorded is not None:
+        return _recorded("W31", 2, "V4C20", inp.recorded, inp.prior_sha256)
     hold = _config_hold("payment gateway", inp.gateway)
     if hold is None and (inp.gateway is None or inp.gateway.source != "SYNTHETIC_FIXTURE"):
         hold = (f"{PENDING_OWNER}: real payment gateway verification is not implemented in the sandbox "
@@ -220,6 +237,7 @@ def webhook_boundary(rt: StepRuntime, inp: WebhookInput) -> HandlerResult:
 
 
 class InvoiceInput(SkillModel):
+    recorded: tuple[RecordedCheck, ...] | None = None
     scope: ScopeRef
     as_of: str
     invoice_policy: OwnerConfig | None
@@ -233,6 +251,8 @@ def invoice_lifecycle(rt: StepRuntime, inp: InvoiceInput) -> HandlerResult:
     """V4C21: an issued invoice is immutable; downgrade/expiry is deterministic; no other tenant's invoice is seen."""
     rt.use_tool("audit logs")
     rt.use_tool("read-only trace review")
+    if inp.recorded is not None:
+        return _recorded("W31", 3, "V4C21", inp.recorded, inp.prior_sha256)
     own = [i for i in inp.invoices if i.tenant_id == inp.scope.tenant_id]
     foreign = len(inp.invoices) - len(own)
     rows: list[dict[str, Any]] = [{"invoice_id": i.invoice_id, "issued": i.issued, "visible": True} for i in
@@ -263,6 +283,7 @@ NICHE_KEYS = frozenset({"niche_id", "display_name", "lanes", "language", "auto_p
 
 
 class OnboardingInput(SkillModel):
+    recorded: tuple[RecordedCheck, ...] | None = None
     scope: ScopeRef
     niche_config: dict[str, Any]
     lanes: tuple[Lane, ...]
@@ -272,6 +293,8 @@ def self_service_onboarding(rt: StepRuntime, inp: OnboardingInput) -> HandlerRes
     """V4C22: a new niche is configuration, not a code rewrite; restricted/unverified lanes held; no auto-publish."""
     rt.use_tool("planning board")
     rt.use_tool("approved plan registry")
+    if inp.recorded is not None:
+        return _recorded("W32", 1, "V4C22", inp.recorded, None)
     unknown = sorted(set(inp.niche_config) - NICHE_KEYS)
     findings = [f"unknown configuration key(s) {unknown}: would need a code change; rejected"] if unknown else []
     if inp.niche_config.get("auto_publish"):
@@ -287,6 +310,7 @@ def self_service_onboarding(rt: StepRuntime, inp: OnboardingInput) -> HandlerRes
 
 
 class IsolationInput(SkillModel):
+    recorded: tuple[RecordedCheck, ...] | None = None
     scope: ScopeRef
     probes: tuple[AccessProbe, ...]
     revocations: tuple[Revocation, ...] = ()
@@ -298,6 +322,8 @@ def tenant_isolation(rt: StepRuntime, inp: IsolationInput) -> HandlerResult:
     """V4C23: cross-client/subset API, export and SSE denied; revocation immediate; one exhaustion halts no other."""
     rt.use_tool("IAM grant metadata")
     rt.use_tool("security audit console")
+    if inp.recorded is not None:
+        return _recorded("W32", 2, "V4C23", inp.recorded, inp.prior_sha256)
     p0: list[str] = []
     rows: list[dict[str, Any]] = []
     findings: list[str] = []
@@ -328,6 +354,7 @@ def tenant_isolation(rt: StepRuntime, inp: IsolationInput) -> HandlerResult:
 
 
 class PrivacyInput(SkillModel):
+    recorded: tuple[RecordedCheck, ...] | None = None
     scope: ScopeRef
     as_of: str
     exports: tuple[ExportRequest, ...] = ()
@@ -340,6 +367,8 @@ def privacy_portability(rt: StepRuntime, inp: PrivacyInput) -> HandlerResult:
     """V4C24: exports stay with their client, deletion can be proven within retention duties, provider rights count.
     Nothing is exported or deleted: proposals with a verification plan only."""
     rt.use_tool("security audit console")
+    if inp.recorded is not None:
+        return _recorded("W32", 3, "V4C24", inp.recorded, inp.prior_sha256)
     rights = {r.asset_id: r.export_allowed for r in inp.provider_rights}
     rows: list[dict[str, Any]] = []
     for e in sorted(inp.exports, key=lambda x: x.request_id):

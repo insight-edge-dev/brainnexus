@@ -530,6 +530,28 @@ class DerivedChoice(_Out):
     seconds: float
 
 
+class CutCheck(_Out):
+    key: str
+    ok: bool
+    text: str
+
+
+class CutWindow(_Out):
+    key: str
+    start_ms: int
+    end_ms: int
+
+
+class DerivedCut(_Out):
+    """A Short that was cut out of the stored film: its files, what was taken and the checks of exactly this file."""
+
+    files: dict[str, str] = Field(description="video, srt, vtt, poster: content hashes")
+    film_sha256: str
+    windows: list[CutWindow]
+    synthetic: bool
+    checks: list[CutCheck]
+
+
 class DerivedBody(_Out):
     """A translation has words, terms, a translator and subtitles; the plan of a Short has parts, points and its length."""
 
@@ -542,6 +564,7 @@ class DerivedBody(_Out):
     choices: list[DerivedChoice] = Field(default_factory=list)
     seconds: float | None = None
     most_seconds: float | None = None
+    cut: DerivedCut | None = None
 
 
 class DerivedVersion(_Out):
@@ -590,6 +613,10 @@ class TranslationIn(_In):
 
 class ShortPlanIn(_In):
     points: list[int] | None = Field(default=None, max_length=30, description="empty: as many whole points as fit")
+
+
+class ShortCutIn(_In):
+    revision: int = Field(ge=1)
 
 
 class DerivedDecisionIn(_In):
@@ -861,6 +888,13 @@ def build_passport_router(svc: Any) -> APIRouter:
         """Plan a Short from the finished long video. Nothing is rendered or ordered."""
         p = who(authorization)
         return posted(svc, p, request, body, DerivedView, lambda: derived.cut(p, content_id, body.points))
+
+    @r.post(I + "/derived/{derived_id}/cut", response_model=DerivedView)
+    def derived_cut(content_id: str, derived_id: str, body: ShortCutIn, request: Request, authorization: str | None = Header(default=None)):
+        """Cut the planned Short out of the stored film. Nothing is ordered; another person watches and accepts the file."""
+        p = who(authorization)
+        return posted(svc, p, request, body, DerivedView, lambda: derived.cut_film(
+            p, content_id, derived_id, body.revision, correlation_id=getattr(request.state, "correlation_id", "derived")))
 
     @r.post(I + "/derived/{derived_id}/decision", response_model=DerivedView)
     def derived_decide(content_id: str, derived_id: str, body: DerivedDecisionIn, request: Request, authorization: str | None = Header(default=None)):

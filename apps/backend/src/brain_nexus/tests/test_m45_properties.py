@@ -4,6 +4,7 @@ Here new properties start as in the product: a draft with every switch off (``as
 
 from __future__ import annotations
 
+import json
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -32,8 +33,9 @@ for _cid in (A, B):
         TABLE[_t] = {"actor_id": f"{_cid}-{_k}", "tenant_id": _cid, "human": True, **_spec}
 CL = f"/sandbox/v1/clients/{A}"
 P = f"{CL}/properties"
+DUE = (datetime.now(timezone.utc) + timedelta(days=40)).date().isoformat()
 FILLED = {"identity": {"description": "Plain budgeting help", "audience": "People with a first job", "tone": "calm"},
-          "languages": ["en", "hi"], "regions": ["IN"], "goals": [{"metric": "approved posts", "target": 5, "unit": "posts", "days": 30}],
+          "languages": ["en", "hi"], "regions": ["IN"], "goals": [{"metric": "approved posts", "target": 5, "unit": "posts", "days": 30, "owner": f"{A}-approver", "due_on": DUE}],
           "rights": {"basis": "owned", "holder": "The client"}, "approvers": [f"{A}-approver"], "presence": "website"}
 
 
@@ -147,37 +149,40 @@ def test_two_people_editing_at_once_and_wrong_values(c, world):
 
 
 def test_a_goal_has_one_person_who_answers_for_it_and_a_date(c, world, db):
-    def points(pid: str = MAIN) -> list[str]:
-        return ok(c.get(f"{P}/{pid}/dry-run", headers=H("admin")))["open_points"]
+    def points(pid: str = MAIN) -> str:
+        return next(x["detail"] for x in ok(c.get(f"{P}/{pid}/dry-run", headers=H("admin")))["checks"] if x["key"] == "goals")
 
     def send(**over):
-        return c.patch(f"{P}/{MAIN}", headers=H("admin"), json={"expected_version": prop(c)["version"], "goals": [{**FILLED["goals"][0], **over}]})
+        return c.patch(f"{P}/{MAIN}", headers=H("admin"), json={"expected_version": prop(c)["version"], "goals": [{**GOAL, **over}]})
 
-    assert points() == ['Goal "approved posts" has nobody who answers for it and no date.']
-    due = (datetime.now(timezone.utc) + timedelta(days=40)).date().isoformat()
+    GOAL = {k: v for k, v in FILLED["goals"][0].items() if k not in ("owner", "due_on")}
+    assert points() == "Ready."
+    ok(send())
+    assert points() == 'Goal "approved posts" has nobody who answers for it and no date.'
+    assert "goals" in {x["key"] for x in no(step(c, MAIN, "request"), 409, "NOT_READY")["details"]["checks"]}  # nothing goes live that way
     for who in (f"{B}-approver", f"{A}-viewer", "nobody"):  # another client, only looks, does not exist
         assert no(send(owner=who), 422, "GOAL_OWNER_UNKNOWN")["details"]["unknown"] == [who]
     no(send(due_on="2020-01-01"), 422, "GOAL_DATE_OVER")
     assert send(due_on="2027-02-31").status_code == 422 and send(owner=[f"{A}-approver", f"{A}-admin"]).status_code == 422
-    assert points() == ['Goal "approved posts" has nobody who answers for it and no date.']  # nothing of that was kept
+    assert points() == 'Goal "approved posts" has nobody who answers for it and no date.'  # nothing of that was kept
     ok(send(owner=f"{A}-approver"))
-    assert points() == ['Goal "approved posts" has no date.']
-    ok(send(owner=f"{A}-approver", due_on=due))
+    assert points() == 'Goal "approved posts" has no date.'
+    ok(send(owner=f"{A}-approver", due_on=DUE))
     g = prop(c)["goals"][0]
-    assert (g["owner"], g["due_on"], points()) == (f"{A}-approver", due, [])
-    assert "goals" not in {x["key"] for x in ok(c.get(f"{P}/{MAIN}/dry-run", headers=H("admin")))["checks"] if not x["ok"]}
+    assert (g["owner"], g["due_on"], points()) == (f"{A}-approver", DUE, "Ready.")
     # a copy takes the goal, never the person or the date
     copy = ok(c.post(f"{CL}/brands/{ONE}/properties", headers=H("admin"), json={"name": "Copied goals", "kind": "branded", "copy_from": MAIN}), 201)
     assert (copy["goals"][0]["metric"], copy["goals"][0]["owner"], copy["goals"][0]["due_on"]) == ("approved posts", None, None)
-    assert points(copy["property_id"]) == ['Goal "approved posts" has nobody who answers for it and no date.']
+    assert points(copy["property_id"]) == 'Goal "approved posts" has nobody who answers for it and no date.'
     ok(step(c, copy["property_id"], "archive"))
     # the person leaves, the day passes: both are said, and what was agreed stays readable
     with db.scoped(A) as conn:
         conn.execute(text("UPDATE properties SET goals=jsonb_set(jsonb_set(goals, '{0,due_on}', '\"2026-01-31\"'), '{0,owner}', '\"m45p-left\"')"
                           " WHERE property_id=:p"), {"p": MAIN})
-    assert points() == ['Goal "approved posts": m45p-left no longer works for this brand.', 'Goal "approved posts": its date, 2026-01-31, is over.']
+    assert points() == ('Goal "approved posts": m45p-left no longer works for this brand.'
+                        ' Goal "approved posts": its date, 2026-01-31, is over.')
     ok(send(owner=f"{A}-approver", due_on="2026-01-31"))  # an old date that was already there does not stop another change
-    ok(send())
+    ok(send(owner=f"{A}-approver", due_on=DUE))
 
 
 def test_only_a_second_administrator_activates(c, world, db):
@@ -343,6 +348,12 @@ def test_an_address_counts_only_after_another_person_approved_it(c, world, db):
         assert c.post(url, headers=H("author"), json={"url": bad, "label": "Bad", "purpose": "other"}).status_code == 422, bad
     p = ok(c.post(url, headers=H("author"), json={"url": "https://example.com/shop", "label": "Shop", "purpose": "shop"}), 201)
     d = p["destinations"][0]
+    with db.scoped(A) as conn:
+        named = conn.execute(text("SELECT display_name FROM client_team_members WHERE tenant_id=:t AND actor_id=:a"),
+                             {"t": A, "a": d["proposed_by"]}).scalar()
+    assert named and {x["actor_id"]: x["name"] for x in p["people"]}[d["proposed_by"]] == named  # the page writes the name, not the id
+    rest = json.dumps({k: v for k, v in p.items() if k != "people"})
+    assert all(json.dumps(x["actor_id"]) in rest for x in p["people"])  # nobody else of the team is named
     no(c.post(url, headers=H("admin"), json={"url": "https://example.com/shop", "label": "Shop", "purpose": "shop"}), 409, "DESTINATION_EXISTS")
 
     def refusal(u: str, tenant=A):

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from pydantic import ValidationError
@@ -25,6 +26,7 @@ from brain_nexus.agents.central_brain.contracts import (
     StepDisposition,
     Trust,
 )
+from brain_nexus.agents.central_brain.credit_client import health_of
 from brain_nexus.agents.central_brain.intent import normalize
 from brain_nexus.agents.central_brain.planner import STEP_CAPABILITY, Planner, validate_plan
 from brain_nexus.agents.central_brain.registry import CentralRegistry
@@ -81,7 +83,7 @@ def _req(workflow, **params):
                             channel_id="guardian", format=workflow.lower(), guardian=gpar)
 
 
-def _ctx(req, wd=OK_WD, backup=OK_BACKUP, wallet=None):
+def _ctx(req, wd=OK_WD, backup=OK_BACKUP, wallet=None, credits=None):
     items = [
         ContextItem(key="channel", status=ContextStatus.AVAILABLE, value={"channels": []}, source="config",
                     trust=Trust.SYSTEM),
@@ -95,6 +97,7 @@ def _ctx(req, wd=OK_WD, backup=OK_BACKUP, wallet=None):
         ContextItem(key="backup_state", status=ContextStatus.AVAILABLE, value=backup, source="bk", trust=Trust.SYSTEM),
         ContextItem(key="credit_wallet", status=ContextStatus.AVAILABLE if wallet else ContextStatus.MISSING,
                     value=wallet, source="db", trust=Trust.SYSTEM),
+        *([ContextItem(key="credit_client", status=ContextStatus.AVAILABLE, value=credits, source="db", trust=Trust.SYSTEM)] if credits else []),
     ]
     return ExecutionContext(context_version="c" * 64, scope=Scope(tenant_id=T, brand_id=B, property_id=None),
                             actor_id="user:ops", items=tuple(items), missing=(), policies=())
@@ -228,6 +231,36 @@ def test_w27_s2_stale_unknown_not_green_low_runway_payment_isolated_no_recharge(
     assert _s2([bill("ok")]).all_green is True
     q = _s2([], errors=_s1([ev("q", "quota_exhausted")]))
     assert q.rows[0].status == "QUOTA_EXHAUSTED" and not q.all_green
+
+
+def _credits(**over):
+    now = datetime(2026, 12, 19, tzinfo=timezone.utc)
+    return health_of(**{"free": 100, "used": 30, "days": 30.0, "stop": None, "balanced": True, "more_at": None, "now": now, "low_days": 7, **over})
+
+
+def test_w27_the_credits_of_a_client_warn_before_they_are_gone():
+    now = datetime(2026, 12, 19, tzinfo=timezone.utc)
+    assert (_credits()["status"], _credits()["days_left"]) == ("GREEN", 100.0)
+    assert _credits(used=0)["status"] == "GREEN" and _credits(used=0)["days_left"] is None
+    assert _credits(free=6)["status"] == "LOW" and _credits(free=7)["status"] == "GREEN"
+    assert _credits(free=6, more_at=now + timedelta(days=3))["status"] == "GREEN"  # the plan gives new ones before that
+    assert _credits(free=6, more_at=now + timedelta(days=20))["status"] == "LOW"
+    assert _credits(free=0, more_at=now + timedelta(days=1))["status"] == "NO_CREDITS"
+    assert _credits(balanced=False)["status"] == "UNBALANCED"
+    stopped = _credits(stop="the subscription is suspended")
+    assert stopped["status"] == "STOPPED" and "suspended" in stopped["why"]
+
+
+def test_w27_credits_that_are_not_green_are_an_alert_and_no_emergency(reg):
+    req = _req("W27", billing=[bill("openai")], restore_receipt=RECEIPT)
+    for credits, green in ((_credits(), True), (_credits(free=6), False)):
+        plan, prior = _chain(reg, req, credits=credits)
+        b = next(v for v in prior.values() if "client_credits" in v)
+        assert b["client_credits"]["why"] == credits["why"] and b["synthetic_wallet"] is None
+        assert (b["alerts"], b["all_green"]) == (0 if green else 1, green)
+        st, fields, _ = gp.finalize_guardian(FakeBrain(), _row(req), plan, prior)
+        assert st == "AWAITING_APPROVAL" and fields["result"]["p0"] == []
+        assert fields["result"]["status"] == ("GREEN" if green else "NOT_GREEN") and credits["why"] in fields["result"]["payload"]
 
 
 def _s3(wd):

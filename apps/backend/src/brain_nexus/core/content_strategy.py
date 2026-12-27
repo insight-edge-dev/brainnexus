@@ -72,6 +72,7 @@ class Step(_Part):
     due: date
     metric: Metric
     target: float | None = Field(default=None, ge=0)
+    after: list[str] = Field(default_factory=list, max_length=5)  # titles of the steps that have to be done first
 
 
 class Strategy(_Part):
@@ -85,6 +86,7 @@ class Strategy(_Part):
     kpis: list[Kpi] = Field(default_factory=list, max_length=8)
     steps: list[Step] = Field(default_factory=list, max_length=30)  # in the order of their importance
     assumptions: list[str] = Field(default_factory=list, max_length=10)  # what has to be true for the plan to work
+    branded_share: int | None = Field(default=None, ge=0, le=100)  # percent of the pieces for pages with the brand's name; None: nobody said it
 
     @model_validator(mode="after")
     def _whole(self) -> Strategy:
@@ -99,7 +101,26 @@ class Strategy(_Part):
             raise ValueError("pillars: the shares must add up to 100 percent")
         if any(s.goal not in self.goals for s in self.steps):
             raise ValueError("steps: every step belongs to one of the goals")
+        self._order()
         return self
+
+    def _order(self) -> None:
+        """A step can only wait for another step of the plan that is due before it, and never for itself, not even around a corner."""
+        by = {s.title: s for s in self.steps}
+        for s in self.steps:
+            if any(a not in by or a == s.title for a in s.after) or len(set(s.after)) != len(s.after):
+                raise ValueError("steps: a step waits for other steps of this plan, each named once")
+            if any(by[a].due > s.due for a in s.after):
+                raise ValueError("steps: a step is due before the step it waits for")
+        for s in self.steps:
+            seen, todo = set(), list(s.after)
+            while todo:
+                a = todo.pop()
+                if a == s.title:
+                    raise ValueError("steps: two steps wait for each other")
+                if a not in seen:
+                    seen.add(a)
+                    todo += by[a].after
 
 
 def ref_of(r: Mapping[str, Any]) -> str:
@@ -167,38 +188,64 @@ def as_learning(s: Mapping[str, Any]) -> dict[str, Any]:
 MANY, NEAR = 3, timedelta(days=6)  # PROPOSED: so many steps of one person within a week are named as a conflict
 
 
+def must_have(payload: Mapping[str, Any]) -> list[str]:
+    """Without these nobody is asked to approve: for every goal a step (it names the person, the day and the measure), and what the
+    plan takes for granted."""
+    steps = payload.get("steps") or []
+    out = [f"Nobody does anything for the goal \u201c{g}\u201d yet." for g in payload["goals"] if all(s["goal"] != g for s in steps)]
+    return out if payload.get("assumptions") else [*out, "Nobody has written what the plan assumes."]
+
+
 def step_gaps(payload: Mapping[str, Any]) -> list[str]:
     """What the plan leaves open. It is said to whoever writes and whoever decides; nothing is filled in for them."""
     steps = payload.get("steps") or []
-    out = [f"Nobody does anything for the goal \u201c{g}\u201d yet." for g in payload["goals"] if all(s["goal"] != g for s in steps)]
-    if steps and not payload.get("assumptions"):
-        out.append("Nobody has written what the plan assumes.")
-    return out + [f"\u201c{s['title']}\u201d is measured without a target." for s in steps if s.get("target") is None]
+    return must_have(payload) + [f"\u201c{s['title']}\u201d is measured without a target." for s in steps if s.get("target") is None]
 
 
 def steps_of(conn: Connection, tenant: str, brand: str, strategy: Mapping[str, Any], today: date) -> list[dict[str, Any]]:
     """The steps of the version in force with their state. A stop of the work stands above every step: it is never listed as due."""
-    from brain_nexus.core import work_control
+    from brain_nexus.core import plan_records, work_control
 
     halt = work_control.stop(conn, tenant, brand)
     team = {x["actor_id"]: x["name"] for x in people(conn, tenant, brand, WORK_ROLES)}
+    steps, done = strategy["payload"].get("steps") or [], plan_records.finished_steps(conn, tenant, brand)
+    refs = {s["title"]: plan_records.step_ref(brand, s) for s in steps}
     out = []
     for n, s in enumerate(strategy["payload"].get("steps") or [], 1):
         due = date.fromisoformat(s["due"])
-        conflicts = [] if s["owner"] in team else [{
+        ref, after = refs[s["title"]], s.get("after") or []
+        conflicts = [] if s["owner"] in team or ref in done else [{
             "text": "The person who should do it is not an active member of the team any more. Name another one in a new version.",
             "evidence": f"the team list, {today.isoformat()}"}]
-        if halt:
+        if halt and ref not in done:
             conflicts.append({"text": halt["message"], "evidence": f"the stop of the work ({halt['level']})"})
-        out.append({"tenant_id": tenant, "brand_id": brand, "rank": n, "title": s["title"], "goal": s["goal"], "owner": s["owner"],
+        out.append({"ref": ref, "after": after, "waits_for": [a for a in after if refs[a] not in done], "done": done.get(ref), "question_id": None, "behind": None,
+                    "tenant_id": tenant, "brand_id": brand, "rank": n, "title": s["title"], "goal": s["goal"], "owner": s["owner"],
                     "owner_name": team.get(s["owner"], s["owner"]), "due": s["due"], "metric": s["metric"], "target": s.get("target"),
-                    "state": "stopped" if halt else "late" if due < today else "this_week" if due <= today + NEAR else "later",
+                    "state": "done" if ref in done else "stopped" if halt else "late" if due < today else "this_week" if due <= today + NEAR else "later",
                     "strategy_version": strategy["version"], "approved_by": strategy["decided_by"], "conflicts": conflicts})
     return out
 
 
+def same_work(a: str, b: str) -> bool:
+    """Two titles for one piece of work: the one says everything the other says, and hardly more."""
+    from brain_nexus.memory import search
+
+    there, back = (search.Query.of(x).rate([{"title": y, "content": ""}])[0].relevance for x, y in ((a, b), (b, a)))
+    return max(there, back) >= 0.9 and min(there, back) >= search.GROUNDS  # PROPOSED values
+
+
 def crowded(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Adds the conflict of one person with many steps in the same week, over all brands of the client that are shown."""
+    """Adds two conflicts, over all brands of the client that are shown: one person with many steps in the same week, and two people with
+    the same work for one brand."""
+    for n, s in enumerate(steps):
+        for x in steps[n + 1:]:
+            if ((s["tenant_id"], s["brand_id"]) == (x["tenant_id"], x["brand_id"]) and s["owner"] and x["owner"] and s["owner"] != x["owner"]
+                    and {s.get("kind", "step"), x.get("kind", "step")} == {"step"} and same_work(s["title"], x["title"])):
+                for a, b in ((s, x), (x, s)):
+                    a["conflicts"].append({"text": f"This looks like the same work as \u201c{b['title']}\u201d of {b['owner_name']}. Decide who does it alone.",
+                                           "evidence": f"the steps of version {b['strategy_version']}"})
+    steps, everything = [s for s in steps if s["owner"] and s["due"]], steps
     for s in steps:
         d = date.fromisoformat(s["due"])
         near = [x for x in steps if (x["tenant_id"], x["owner"]) == (s["tenant_id"], s["owner"]) and d <= date.fromisoformat(x["due"]) <= d + NEAR]
@@ -207,7 +254,7 @@ def crowded(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if not any(c["evidence"].startswith("the steps due") for c in x["conflicts"]):
                     x["conflicts"].append({"text": f"{x['owner_name']} has {len(near)} steps within one week. Decide which one comes first.",
                                            "evidence": "the steps due from " + d.isoformat() + ": " + "; ".join(y["title"] for y in near)})
-    return steps
+    return everything
 
 
 # ==== versions ========================================================================================================
@@ -230,6 +277,11 @@ class ContentStrategies:
     @staticmethod
     def may_write(p: Principal) -> bool:
         return p.human and (is_platform_admin(p) or bool(p.roles & AUTHOR_ROLES)) and not p.roles & CLIENT_ROLES
+
+    @classmethod
+    def may_mark(cls, p: Principal, step: Mapping[str, Any]) -> bool:
+        """Who says that a step is done: the person who does it, or somebody who writes the plan."""
+        return p.human and not p.roles & CLIENT_ROLES and (step["owner"] == p.actor_id or cls.may_write(p))
 
     @staticmethod
     def may_decide(p: Principal) -> bool:
@@ -259,6 +311,8 @@ class ContentStrategies:
 
     # ---- read ----
     def overview(self, p: Principal, tenant_id: str | None, brand: str) -> dict[str, Any]:
+        from brain_nexus.core.plan_records import named, with_questions
+
         t = self._scope(p, tenant_id, brand)
         with self.db.scoped(t, brand) as conn:
             rows = conn.execute(text(f"SELECT {COLUMNS} FROM content_strategies WHERE brand_id = :b ORDER BY version DESC LIMIT 50"),
@@ -269,34 +323,15 @@ class ContentStrategies:
                 {"b": brand, "r": now["ref"]}).scalar() if now else 0
             planned = conn.execute(text("SELECT count(*) FROM content_calendar_entries WHERE brand_id = :b AND strategy_ref = :r"
                                         " AND NOT test_run"), {"b": brand, "r": now["ref"]}).scalar() if now else 0
-            steps = crowded(steps_of(conn, t, brand, now, datetime.now(timezone.utc).date())) if now else []
+            steps = steps_of(conn, t, brand, now, datetime.now(timezone.utc).date()) if now else []
+            crowded([s for s in steps if s["state"] != "done"])
+            steps = [{**s, "can_mark": self.may_mark(p, s)} for s in named(with_questions(conn, t, steps))]
             team = [{"actor_id": x["actor_id"], "name": x["name"]} for x in people(conn, t, brand, WORK_ROLES)] if self.may_write(p) else []
         return {"tenant_id": t, "brand_id": brand, "in_force": now["strategy_id"] if now else None,
                 "versions": [self._view(p, r) for r in rows], "used_by_runs": int(used or 0), "planned_items": int(planned or 0),
                 "can_write": self.may_write(p), "next_steps": steps, "team": team,
                 "note": f"Version {now['version']} is in force: planning, calendar and scripts follow it." if now else
                         "No approved strategy is in force: planning uses the brand's knowledge and approved learning only."}
-
-    def priorities(self, p: Principal) -> dict[str, Any]:
-        """For the platform administrator: the approved steps of every client in one order, with who, for what and what stands against
-        them. Nothing is decided here: an approved version, a stop and a conflict are only shown."""
-        from brain_nexus.core.clients import ClientStore
-
-        require_platform_admin(p)
-        today, out, without = datetime.now(timezone.utc).date(), [], 0
-        for c in ClientStore(self.db, self.settings).list_clients(p, limit=200)["items"]:
-            if c["status"] == "archived":
-                continue
-            mine: list[dict[str, Any]] = []
-            with self.db.scoped(c["tenant_id"]) as conn:
-                for b in conn.execute(text("SELECT brand_id, name FROM brands WHERE tenant_id = :t ORDER BY name"), {"t": c["tenant_id"]}).mappings().all():
-                    now = in_force(conn, c["tenant_id"], b["brand_id"])
-                    got = steps_of(conn, c["tenant_id"], b["brand_id"], now, today) if now else []
-                    without += not got
-                    mine += [{**s, "client_name": c["display_name"] or c["name"], "brand_name": b["name"]} for s in got]
-            out += crowded(mine)
-        out.sort(key=lambda s: (s["due"], s["rank"], s["client_name"], s["title"]))
-        return {"as_of": today.isoformat(), "items": out[:200], "more": max(0, len(out) - 200), "brands_without_steps": without}
 
     def platform_list(self, p: Principal) -> list[dict[str, Any]]:
         """For the platform administrator: every client's brands and where their strategy stands."""
@@ -385,6 +420,8 @@ class ContentStrategies:
                               " AND valid_from IS NULL AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)"),
                          {"i": self._locked(conn, brand, strategy_id)["strategy_id"]})
             r = self._locked(conn, brand, strategy_id)
+            if r["status"] == "DRAFT" and (lacks := must_have(r["payload"])):
+                raise ClientError(409, "STRATEGY_INCOMPLETE", lacks[0], {"gaps": lacks})
             first, last = r["valid_from"] or datetime.now(timezone.utc).date(), r["valid_to"]
             for s in (r["payload"].get("steps") or []) if r["status"] == "DRAFT" else []:
                 if not first <= date.fromisoformat(s["due"]) <= (last or date.max):

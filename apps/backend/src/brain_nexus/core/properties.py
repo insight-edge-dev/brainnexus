@@ -59,6 +59,11 @@ CONNECTED = ("(a.status = 'connected_synthetic' OR (a.status IN ('draft', 'pendi
              " youtube_connections y WHERE y.tenant_id = a.tenant_id AND y.account_id = a.account_id AND y.status = 'connected')))")
 
 
+def launch_ref(property_id: str) -> str:
+    """Under this name one person has the whole launch of a property (``work_assignments``, kind ``task``)."""
+    return f"launch:{property_id}"
+
+
 def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40].strip("-")
 
@@ -109,12 +114,13 @@ class PropertyStore:
         if p.scope.brand_id not in (None, brand) or p.scope.property_id not in (None, property_id):
             raise ClientError(404, "PROPERTY_NOT_FOUND", "property not found")
 
-    def _row(self, conn: Connection, p: Principal, tid: str, pid: str, *, lock: bool = False) -> dict[str, Any]:
+    def _row(self, conn: Connection, p: Principal | None, tid: str, pid: str, *, lock: bool = False) -> dict[str, Any]:
         r = conn.execute(text(f"SELECT {COLS} FROM properties WHERE tenant_id=:t AND property_id=:p"
                               + (" FOR UPDATE" if lock else "")), {"t": tid, "p": pid}).mappings().first()
         if r is None:
             raise ClientError(404, "PROPERTY_NOT_FOUND", "property not found")
-        self._may_see(p, r["brand_id"], pid)
+        if p is not None:  # a pass of the system reads for nobody
+            self._may_see(p, r["brand_id"], pid)
         return dict(r)
 
     def list(self, p: Principal, tenant_id: str | None, brand_id: str | None = None) -> list[dict[str, Any]]:
@@ -159,6 +165,11 @@ class PropertyStore:
             " ORDER BY created_at DESC, event_id LIMIT 50"), q).mappings()]
         admin = is_platform_admin(p) or (self._is_admin(p, tid))
         out["switch_request"] = asked = self._asked(conn, tid, r)
+        said = {out["requested_by"], (asked or {}).get("asked_by"), *(x["actor_id"] for x in out["history"]),
+                *(x["evidence_by"] for x in out["routes"]), *(x[k] for x in out["destinations"] for k in ("proposed_by", "decided_by"))}
+        out["people"] = [dict(x) for x in conn.execute(text(
+            "SELECT actor_id, display_name AS name FROM client_team_members WHERE tenant_id=:t AND actor_id = ANY(:a)"
+            " AND display_name IS NOT NULL ORDER BY actor_id"), {"t": tid, "a": sorted(said - {None})}).mappings()]
         out["may"] = {"confirm_switches": admin and asked is not None and asked["asked_by"] != p.actor_id,
                       "edit": admin and r["status"] != "archived",
                       "request": admin and r["status"] in ("draft", "paused"),
@@ -267,9 +278,16 @@ class PropertyStore:
         if late := sorted({g["due_on"] for g in goals if g.get("due_on") and g["due_on"] < today} - known):
             raise ClientError(422, "GOAL_DATE_OVER", "the date of a goal must be today or later", {"dates": late})
 
+    def record(self, conn: Connection, p: Principal | None, tid: str, pid: str) -> dict[str, Any]:
+        return self._row(conn, p, tid, pid)
+
+    def missing(self, conn: Connection, tid: str, r: dict[str, Any]) -> list[dict[str, Any]]:
+        """The open points of a launch, by the same list as the activation."""
+        return [c for c in self._checks(conn, tid, r) if not c["ok"]]
+
     @staticmethod
-    def _open_points(conn: Connection, tid: str, r: dict[str, Any]) -> list[str]:
-        """What a goal still lacks to be somebody's task. It is told and does not stop the activation."""
+    def _goal_gaps(conn: Connection, tid: str, r: dict[str, Any]) -> list[str]:
+        """What a goal still lacks to be somebody's task. A property goes live only with goals somebody answers for."""
         here = {x["actor_id"] for x in people(conn, tid, r["brand_id"], WORK_ROLES)} if any(g.get("owner") for g in r["goals"]) else set()
         today = datetime.now(timezone.utc).date().isoformat()
         out: list[str] = []
@@ -570,7 +588,7 @@ class PropertyStore:
         names = dict(conn.execute(text("SELECT actor_id, display_name FROM client_team_members WHERE tenant_id=:t AND actor_id = ANY(:a)"),
                                   {"t": tid, "a": lost}).tuples().all()) if lost else {}
         brand = conn.execute(text("SELECT status FROM brands WHERE brand_id=:b"), {"b": r["brand_id"]}).scalar()
-        idn, rights = r["identity"], r["rights"]
+        idn, rights, goals = r["identity"], r["rights"], self._goal_gaps(conn, tid, r)
         return [
             item("brand", "Brand", brand == "active", "The brand itself is not active."),
             item("identity", "Who it is", r["name"] and idn.get("description") and idn.get("audience"),
@@ -578,7 +596,7 @@ class PropertyStore:
             *([item("disclosure", "Who runs it", idn.get("disclosure"),
                     "A generic property says openly who runs it. Write that sentence.")] if r["kind"] == "generic" else []),
             item("languages", "Languages and regions", r["languages"] and r["regions"], "Choose at least one language and one region."),
-            item("goals", "Goals", r["goals"], "Set at least one goal with a number."),
+            item("goals", "Goals", r["goals"] and not goals, " ".join(goals) or "Set at least one goal with a number."),
             item("approvers", "Approvers", r["approvers"] and not lost,
                  "Choose at least one approver." if not lost else "Cannot decide for this brand at the moment: "
                  + ", ".join(names.get(a) or a for a in lost) + ". Give access to the brand under People and access, or choose somebody else."),
@@ -606,8 +624,7 @@ class PropertyStore:
                                   "result": "Stays off." if not want else bad.get(f) or (
                                       "Would be open for work." if not bad else "Waits for the open points above.")})
             return {"property_id": pid, "version": r["version"], "status": r["status"], "ready": not bad, "checks": checks,
-                    "functions": functions, "routes": routes, "client_active": client == "active", "changed_anything": False,
-                    "open_points": self._open_points(conn, tid, r)}
+                    "functions": functions, "routes": routes, "client_active": client == "active", "changed_anything": False}
 
     # ---- activation --------------------------------------------------------------------------------------------------
     def move(self, p: Principal, tenant_id: str | None, pid: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -671,4 +688,4 @@ class PropertyStore:
                 "properties": out, "may_edit": self._is_admin(p, tid)}
 
 
-__all__ = ["ACTIONS", "FORMATS", "PropertyStore", "STARTS_AS", "event", "insert"]
+__all__ = ["ACTIONS", "FORMATS", "PropertyStore", "STARTS_AS", "event", "insert", "launch_ref"]
