@@ -7,6 +7,7 @@ import type { AcceptCompleteIn, AcceptStartIn, AcceptStartOut, AuthStatus, Callb
 import { validateWire } from "../contracts/validate";
 import { absentReason, type Optional } from "./optional";
 import { SandboxApiError } from "./sandbox-client";
+import { CLIENT_ID } from "./sign-in-link";
 import { readSession, type ReadSession } from "./session-reader";
 
 /** The backend reason when an identity provider is not configured (lane E core/oidc IDP_DECISION_PENDING). */
@@ -37,7 +38,7 @@ async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fet
     const code = typeof o.error_code === "string" ? o.error_code : `HTTP_${res.status}`;
     const reason = typeof o.reason === "string" ? o.reason : null;
     const msg = typeof o.message === "string" && o.message ? o.message : `The server gave no reason (code ${res.status}).`;
-    throw new SandboxApiError(reason && reason !== code ? `${msg} (${reason})` : msg, res.status, code, typeof o.correlation_id === "string" ? o.correlation_id : null, o.retryable === true);
+    throw new SandboxApiError(reason && reason !== code ? `${msg} (${reason})` : msg, res.status, code, typeof o.correlation_id === "string" ? o.correlation_id : null, o.retryable === true, json);
   }
   const v = validateWire(json);
   if (!v.ok) throw new SandboxApiError(`Response violates the snake_case/UTC wire contract: ${v.errors[0]}`, res.status, "WIRE_CONTRACT", null, false);
@@ -53,6 +54,18 @@ function parse(json: unknown): ReadSession {
   } catch (e) {
     throw new SandboxApiError(`Session response violates the contract: ${e instanceof Error ? e.message : "unreadable"}`, 200, "WIRE_CONTRACT", null, false);
   }
+}
+
+export interface OwnBrand {
+  brand_id: string;
+  name: string;
+}
+
+/** The brands a refused sign-in offers: the person belongs to single brands of the client, and none was named. */
+export function ownBrands(e: unknown): OwnBrand[] {
+  const a = e instanceof SandboxApiError && e.status === 403 ? (e.answer as { reason?: unknown; brands?: unknown } | null) : null;
+  if (a?.reason !== "BRAND_REQUIRED" || !Array.isArray(a.brands)) return [];
+  return (a.brands as OwnBrand[]).filter((b) => CLIENT_ID.test(b?.brand_id ?? "") && typeof b.name === "string");
 }
 
 export const authApi = {

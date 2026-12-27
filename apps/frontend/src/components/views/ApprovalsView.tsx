@@ -20,6 +20,7 @@ import { approvalDecision, configuredApprover } from "../../lib/policy";
 import { APPROVAL_QUEUE } from "../../mock/data";
 import { formatUtc, humanize, parseSubject, platformLabel, shortId } from "../../lib/format";
 import { NOT_REPORTED } from "../../lib/reported";
+import { roleText } from "../../lib/role-names";
 import { decisionHref } from "../../lib/work-client";
 import { contentApi, contentHref, contentMediaUrl } from "../../lib/content-client";
 import { executionHref } from "../../lib/executions-client";
@@ -358,7 +359,8 @@ function ConnectedApprovals() {
   }
 
   const items = approvals.state.data.items;
-  const canDecide = ctx.state.data.roles.includes("sandbox_approver");
+  const held = ["sandbox_approver", "financial_reviewer"].filter((r) => ctx.state.data?.roles.includes(r));
+  const canDecide = held.length > 0;
   const byApproval = new Map<string, ContentRequestOut>();
   for (const r of requests.state.data.items) if (r.approval?.approval_id) byApproval.set(r.approval.approval_id, r);
   const c = approvals.state.data.counts;
@@ -380,7 +382,7 @@ function ConnectedApprovals() {
         <Notice tone="info" icon="user">
           <span data-testid="approver-status">
             May you decide?{" "}
-            <strong>{canDecide ? "yes, you have the role Approver" : "no, your account does not have the role Approver"}</strong>. The person who made a piece cannot approve it.
+            <strong>{canDecide ? `yes, you have the role ${held.map(roleText).join(" and ")}` : "no, your account does not have the role Approver"}</strong>. The person who made a piece cannot approve it.
           </span>
         </Notice>
         <ApproverMfaNotice />

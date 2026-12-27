@@ -220,6 +220,13 @@ def test_passing_on_and_stopping(c, db):
     refused(take(c, cid), 409, "PIECE_ENDED")
     refused(c.post(f"/sandbox/v1/approvals/{now['approval_id']}/decision", headers=H("approver"), json={
         "decision": "approve", "asset_hash": now["approval"]["asset_hash"]}), 409, "APPROVAL_REVOKED")
+    # the list of runs, the run itself and the cockpit do not call it "held": nobody has to do anything with it
+    rid = now["production_run_id"]
+    page = ok(c.get("/sandbox/v1/executions", headers=H("author"), params={"q": rid, "include_children": True}))
+    assert [x["state"] for x in page["items"] if x["id"] == rid] == ["cancelled"]
+    assert ok(c.get(f"/sandbox/v1/executions/production/{rid}/graph", headers=H("author")))["state"] == "cancelled"
+    cards = ok(c.get("/sandbox/v1/cockpit/snapshot", headers=H("author")))["decision_cards"]
+    assert rid not in str(cards)
 
 
 def queue(admin_engine, topic, n=1):
@@ -302,6 +309,30 @@ def test_a_waiting_run_is_taken_over_and_stopped_and_holds_up_nobody(c, db, sett
                                   {"r": uuid.UUID(first)}).one()) == ("cancelled", "PIECE_STOPPED")
         conn.execute(text("UPDATE automation_runs SET status='cancelled', finished_at=now() WHERE run_id=:r"),
                      {"r": uuid.UUID(second)})
+
+
+def test_an_open_incident_of_the_watchdog_refuses_no_approval_and_no_release_asks_it(c, tmp_path, monkeypatch):
+    """The pages say that the watchdog switches nothing off (watchdog-words.ts). If this test has to change, so do they."""
+    from pathlib import Path
+
+    import brain_nexus
+    from brain_nexus.analytics.watchdog import freeze
+    from brain_nexus.analytics.watchdog.store import WatchdogStore
+
+    path = tmp_path / "wd.sqlite"
+    store = WatchdogStore(path)
+    with store.tx() as conn:
+        conn.execute("INSERT INTO incidents (incident_id, dedup_key, service_id, scope, kind, severity, owner_role, status,"
+                     " opened_at_ms) VALUES ('inc-m45', 'k', 'api', 'global', 'ABSENT', 'SEV1', 'ops', 'OPEN', 1)")
+        freeze.open_freeze(store, conn, scope="global", incident_id="inc-m45", at_ms=2)
+    monkeypatch.setenv("BN_WATCHDOG_STATE", str(path))
+    assert freeze.check(store, f"{T1}/{BA}", "approval_decision").allowed is False  # what the watchdog itself would advise
+    now = item(c, make(c, 409, "Keeping calm while the page is watched"))
+    assert ok(approve(c, now))["item"]["status"] == "approved"
+    root = Path(brain_nexus.__file__).parent
+    asks = [f.name for d in ("publishing", "core", "workflows") for f in (root / d).rglob("*.py")
+            if "watchdog.freeze" in (t := f.read_text(encoding="utf-8")) or "watchdog import freeze" in t]
+    assert asks == [], "a part that approves, plans or releases asks the watchdog now"
 
 
 def test_a_decision_is_given_to_a_person_until_a_time(c):

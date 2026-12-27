@@ -3,9 +3,11 @@ invented words: no provider, no renderer, no database."""
 
 from __future__ import annotations
 
+import io
 import itertools
 import re
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +21,7 @@ from brain_nexus.media.creative import edit as ED
 from brain_nexus.media.creative import head as HD
 from brain_nexus.media.creative import html as H
 from brain_nexus.media.creative import language as LA
+from brain_nexus.media.creative import motion as MO
 from brain_nexus.media.creative import objects as OB
 from brain_nexus.media.creative import produce as P
 from brain_nexus.media.creative import provider_media as PM
@@ -50,6 +53,20 @@ def test_a_stop_shows_the_last_low_it_rests_on_in_colours_that_never_change(dark
 def test_the_planned_loss_carries_the_amount_of_the_example_only_when_it_is_given():
     assert "Planned loss: 20" in _words(_svg("candles_stop", amount=20))
     assert "Planned loss: 20" not in _words(_svg("candles_stop"))
+
+
+@pytest.mark.parametrize("dark", [True, False])
+def test_a_second_picture_of_a_stop_shows_what_the_order_does_not_the_same_again(dark):
+    first, second = _svg("candles_stop", dark), _svg("candles_stop", dark, side="order")
+    assert "Last low" in _words(first) and "Trade closed" not in _words(first)
+    assert all(w in _words(second) for w in ("Entry", "Stop-loss", "Trade closed", "Without a")) and "Last low" not in _words(second)
+    assert "Illustrative" in _words(second)
+
+
+def test_only_the_second_stop_of_a_piece_turns_to_the_other_side():
+    b = directed(brief(units=5), ("presenter", "candles_stop"), ("presenter", "candles_stop"), ("diagram", "position_size"), ("diagram", "position_size"), ("text", ""))
+    got = [DR.direction_for(b).of(u.unit_id).params.get("side") for u in b.units]
+    assert got == [None, "order", None, None, None]
 
 
 # ---- one light, one line, one last page ---------------------------------------------------------------------------
@@ -348,6 +365,10 @@ def test_a_scene_that_names_nothing_gets_the_neutral_thing_of_its_category():
 
 
 def test_the_explanation_shows_its_own_thing_only_when_it_plainly_names_one():
+    moved = "Moving the stop farther away while the trade is open raises the risk beyond what was accepted at the start."
+    film = [("Does the loss fit?", ""), ("Define the exit", "A stop-loss is an order that closes a position."), ("Keep the original risk", moved), ("The stop is part of the plan", "")]
+    assert OB.for_piece(film, "Placing a stop-loss", "markets")[1:3] == ["shield", "warning"]  # no tick over what goes wrong
+    assert "warning" not in OB.for_piece([("Qwx", ""), ("Keep the risk small", "Write the limit down before the trade opens."), ("Zzz", "")], "Qwx", "markets")
     assert OB.second("Store it away from the first one.", "drives", "gears") == "safe"
     assert OB.second("Daylight shows damp walls and worn windows.", "window", "tap") == ""  # the same thing: it is looked at from closer
     assert OB.second("Bring one file back every month.", "calendar", "restore") == "" == OB.second("Zzz qwx.", "books", "")
@@ -457,6 +478,77 @@ def test_a_diagram_never_waits_for_its_next_part(kind):
         assert max(y - x for x, y in itertools.pairwise(waits)) <= 1.2, (kind, a, b)
 
 
+@pytest.mark.parametrize("name", sorted(OB.SCENES))
+def test_the_camera_never_pushes_an_object_out_of_the_picture_or_into_the_words(name):
+    w, left = 1080.0, 474.0
+    p = OB.fit(name, left, w - 18, 1104.0, 1785.0, page_h=1920.0)
+    x0, _y0, x1, _y1 = OB.BOXES[name]
+    m = MO.around_object(Path("plate.png"), 1080, 1920, 0)
+    for edge in (x0, x1):
+        x = p.x + (edge - 0.5) * p.size
+        closest = (x - w * m.towards[0]) * m.zoom + w * m.towards[0]
+        assert left - 20 <= closest <= w
+
+
+def test_drawn_objects_stand_beside_a_presenter_but_never_beside_photographs(monkeypatch):
+    b = brief()
+    media = SimpleNamespace(clips=(), of=lambda role: {b.units[0].unit_id: 1} if role == "presenter" else {})
+    monkeypatch.setattr(ED, "has_picture", lambda *_a: False)
+    assert ED._only_drawn(b, media) and not set(ED.DRAWN) & set(D.FACE)  # a page with the person carries no drawing
+    assert not ED._only_drawn(b, SimpleNamespace(clips=("clip",), of=media.of))
+    monkeypatch.setattr(ED, "has_picture", lambda *_a: True)
+    assert not ED._only_drawn(b, media)
+
+
+def test_a_presenter_is_seen_for_every_word_of_the_ending_and_the_card_comes_after():
+    b = brief()
+    u = b.units[-1]
+    got = (D.Shot("a", "wide", 0.0, 1.9, head=u.headline), D.Shot("b", "type", 1.9, 3.94, head="Save this for later."))
+    say = lambda ask, end: (D.Say("The", 0.2, 0.5), D.Say("guess.", 1.5, 2.4), D.Say("Save", ask, ask + 0.2), D.Say("this", ask + 0.2, ask + 0.4),  # noqa: E731
+                            D.Say("for", ask + 0.4, ask + 0.6), D.Say("later.", ask + 0.6, end))
+    face, card = ED.with_card(got, u, 6.5, "Save this for later.", face=say(2.9, 3.9))  # too short for a cut: one framing
+    assert (face.kind, face.end_s, card.kind, card.start_s, card.end_s) == ("wide", 3.94, "type", 3.94, 6.5) and card.head == "Save this for later."
+    assert not face.spoken_head  # the request is said over it in captions: the line keeps to the room above them
+    long = (got[0], replace(got[1], end_s=4.6))
+    face, words, card = ED.with_card(long, u, 6.5, "Save this for later.", face=say(2.9, 4.5))
+    assert (face.kind, words.kind, card.kind) == ("wide", "close", "type") and not words.head and len({face.key, words.key, card.key}) == 3
+    assert (face.end_s, words.start_s, words.end_s, card.start_s) == (2.9, 2.9, 4.6, 4.6)
+    assert [s.kind for s in ED.with_card(got, u, 6.5, "Save this for later.")] == ["wide", "type"]  # nobody is there to be seen
+
+
+def test_a_label_knows_how_much_of_the_thing_it_covers():
+    s = SimpleNamespace(placed=[{"el": "artwork", "subject": {"x": 100, "y": 100, "w": 200, "h": 100}}, {"el": "presenter"}])
+    assert ST._covers(s, 0, 0, 90, 90) == 0 and ST._covers(s, 100, 100, 100, 50) == 0.25
+    assert ST._covers(SimpleNamespace(placed=[]), 0, 0, 90, 90) == 0
+
+
+@pytest.mark.parametrize(("name", "shown"), [("Northlight", ("kicker", "brand")), ("Northlight Foreign Exchange School", ("brand",))])
+def test_every_word_of_a_wide_cover_can_be_read_on_a_phone(name, shown):
+    s = replace(_page(name), width=1280, height=720, kicker="Risk per trade", headline="Decide the size first", badge="", counter="",
+                safe={"top_px": 40, "bottom_px": 40, "left_px": 50, "right_px": 50}, shot=None, environ=None, area=None)
+    html = ST._cover_wide(s, ST.Still("thumbnail", "cover", "finance_education", True, "a"))
+    for el in shown:  # beside a long name the topic's tag is left off instead of getting small
+        found = re.search(rf'data-el="{el}"[^>]*?font-size:([\d.]+)px', html)
+        assert found and float(found[1]) * QM.PHONE_W / 1280 >= QM.PHONE_COVER_PX, el
+
+
+def test_the_lit_line_of_a_place_runs_below_a_diagram_and_its_light_has_no_hard_edge():
+    for w, h in ((1080, 1920), (1080, 1350), (1920, 1080)):
+        svg = ST.environment("finance_education", DARK, w, h, True, 3, True, "level")
+        line = [float(y) for y in re.findall(r'<rect x="0" y="([\d.]+)" width="%d" height="[\d.]+" fill="#\w+" opacity="0.8' % w, svg)]
+        assert len(line) == 1 and (line[0] > 0.6 * h if h > 1.4 * w else line[0] > 0.5 * h)
+        band = float(re.search(r'height="([\d.]+)" fill="#\w+" opacity="0.42" filter="url\(#\w+3\)"', svg)[1])
+        blur, room = re.search(r'3" x="-20%" y="-(\d+)%"[^>]*><feGaussianBlur stdDeviation="([\d.]+)"', svg).groups()[::-1]
+        assert float(room) / 100 * band >= 3 * float(blur)
+
+
+@pytest.mark.parametrize("thumb", [False, True])
+def test_the_parts_of_an_account_fill_the_width_of_a_low_box(thumb):
+    svg = DIA.render("risk_budget", DARK, 940, 480, unit_px=1.0, dark=True, params={"thumb": True} if thumb else None).svg
+    xs = [float(x) + float(w) for x, w in re.findall(r'<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)"', svg)]
+    assert max(xs) > 940 * 0.9
+
+
 @pytest.mark.parametrize("seconds", [1.6, 2.7, 3.6, 4.6])
 def test_a_page_of_three_words_never_waits_too_long(seconds):
     shot = D.Shot("a", "item", 0.0, seconds, head="Keep one time", n=1)
@@ -471,3 +563,126 @@ def test_a_short_line_on_a_long_page_shares_out_its_time(seconds):
     t = ED.Take(brief().units[1], D.Shot("a", "item", 0.0, seconds, head="Match size to distance"), 0, round(seconds * 25), 0.0, ())
     at = ED.step_times(t, 3, 25)
     assert len(at) == 3 and at == sorted(at) and max(b - a for a, b in itertools.pairwise([*at, seconds])) <= 1.6
+
+
+def test_the_name_on_a_cover_stands_on_its_own_field_whatever_lies_under_it():
+    s = replace(_PAGE, brand_name="Harbour Learning", width=1280, height=720, safe={"left_px": 48, "right_px": 48, "top_px": 30, "bottom_px": 40})
+    s.still = ST.Still("thumbnail", "", "forex", True, "seed")
+    html, w = ST._brand(s, 26.7, 300.0, 60.0)
+    assert f"background:{DARK.background};" in html and "left:300.0px" in html and w > 100  # it never moves onto the tag beside it
+
+
+# ---- the same picture never stands too long, and never comes back unchanged ------------------------------------------
+def test_a_diagram_after_a_photograph_is_seen_in_two_different_views():
+    u = brief(units=5).units[2].model_copy(update={"presenter": False})
+    say = D.estimated(f"{u.headline}. " + "one more word " * 8, 12.0)
+    photo, whole, closer = D._staged(u, 12.0, say, D.Has(picture=True, diagram=True), D.SHORT)[:3]
+    assert (photo.kind, whole.kind, closer.kind) == ("picture", "diagram", "diagram")
+    assert whole.head == u.headline and not closer.head and whole.look != closer.look  # with its line, then closer without it
+    assert photo.spoken_head and not whole.spoken_head  # it is read out once: the later page keeps its captions
+
+
+def _wall(size=(960, 540)):
+    """A presenter before a room with something in it: blocks of different light, and a head in the middle."""
+    from PIL import Image, ImageDraw
+
+    im = Image.new("RGB", size, "#26303c")
+    d = ImageDraw.Draw(im)
+    for i in range(0, size[0], 80):
+        d.rectangle((i, 0, i + 39, size[1]), fill="#7d8894" if (i // 80) % 2 else "#48525e")
+    d.ellipse((420, 60, 540, 230), fill="#d2a184")
+    out = io.BytesIO()
+    im.save(out, "PNG")
+    return out.getvalue(), HD.Head(420 / size[0], 60 / size[1], 120 / size[0], 170 / size[1], "motion")
+
+
+def test_two_presenter_shots_in_a_row_never_look_the_same_and_never_cut_the_head():
+    fr, clip = (1080, 1920), (960, 540)
+    poster, head = _wall()
+    v = HD.view(head, clip, fr)
+    first, seen = ED._new_view(poster, head, clip, v, None, fr, fixed=False)
+    assert first == v
+    second, again = ED._new_view(poster, head, clip, v, seen, fr, fixed=False)
+    assert second != v and ED.W.differs(seen, again) >= ED.NEW_FRAMING
+    x, y, w, h = second
+    assert x < head.x and x + w > head.x + head.w and y <= head.y and y + h > head.chin  # the whole head with air
+    assert ED._new_view(poster, head, clip, v, seen, fr, fixed=True)[0] == v  # beside words the face keeps its place
+    third = ED._new_view(poster, head, clip, v, seen, fr, fixed=False, low=0.6)[0]
+    assert (head.chin - third[1]) / third[3] <= 0.6  # never closer than the captions under the chin allow
+
+
+def test_a_photograph_that_comes_back_in_a_later_scene_is_shown_from_another_side(monkeypatch):
+    from PIL import Image
+
+    im = Image.effect_noise((900, 900), 120).convert("RGB")
+    art = SimpleNamespace(part=lambda crop, size: im.crop(tuple(int(v * 900) for v in (crop[0], crop[1], crop[0] + crop[2], crop[1] + crop[3]))).resize(
+        size, Image.Resampling.NEAREST))
+    here = lambda look: (0.05 * look, 0.05 * look, 0.4, 0.4)  # noqa: E731
+
+    def page(spec):
+        spec.placed.append({"crop": here(spec.shot.look)})
+        return f"look {spec.shot.look}"
+
+    monkeypatch.setattr(ED.H, "page_html", page)
+    new = lambda *a: ED._new_framing(replace(_PAGE, image=art, shot=D.Shot("a", "picture"), placed=[]), *a)  # noqa: E731
+    assert new(None) == new(None, []) == "look 0"
+    assert new(None, [(art, here(0))]) != "look 0"  # another scene showed exactly this part
+    assert new((SimpleNamespace(part=art.part), here(0))) != "look 0"  # nor a filmed place or a photograph that looks just like it
+    dark = Image.new("RGB", (900, 900))
+    other = SimpleNamespace(part=lambda _crop, size: dark.resize(size))
+    assert new((other, here(0)), [(other, here(0))]) == "look 0"  # another picture: nothing to avoid
+
+
+_PAGE = H.PageSpec(unit_id="u", width=1080, height=1080, safe={}, palette=DARK, scale=next(iter(P.TYPE_SCALES.values())),
+                   fonts=P.fnt.resolve("b"), family="editorial_split", composition="a")
+
+
+def test_a_very_wide_place_shows_the_small_move_beside_the_blocks():
+    """In a film of 16:9 the low box had one block and nothing that happened later."""
+    assert DIA.halves("leverage", 1090, 522, 1.0) and not DIA.halves("leverage", 936, 900, 1.0) and not DIA.halves("risk_budget", 1752, 526, 1.0)
+    svg, wider = _svg("leverage", w=1090, h=522), _svg("leverage", w=1752, h=526)
+    assert {"± 10", "± 100"} <= set(re.findall(r">([^<]+)<", svg)) and "= 10% of the deposit" in _words(wider)
+    assert max(a for a, _b in DIA.moves(svg)) > 0.6 and "of the deposit" not in _words(_svg("leverage", w=1752, h=526, thumb=True))
+
+
+def test_the_larger_move_comes_late_enough_to_fill_a_second_shot_and_its_reach_is_marked():
+    """The second shot of the wide picture had nothing new after its first second."""
+    svg, upright = _svg("leverage", w=1752, h=526), _svg("leverage", w=936, h=900)
+    assert svg.count('data-anim="slide"') == 2 and 'data-anim="slide"' not in upright  # one light edge to each side
+    late = [a for a, _b in DIA.moves(svg)]
+    assert sum(0.7 < a < 0.95 for a in late) >= 4 > sum(0.7 < a < 0.95 for a in [m[0] for m in DIA.moves(upright)])
+
+
+def _upright_spec(monkeypatch, shot, *, body="The level is set before the trade.", kind="candles_stop", wide=False):
+    b = brief()
+    monkeypatch.setattr(ED, "has_picture", lambda *_a: False)
+    units = [u.model_copy(update={"headline": "Keep the plan", "body": body}) if i == 1 else u for i, u in enumerate(b.units)]
+    b = b.model_copy(update={"units": units})
+    how = SimpleNamespace(category_key="finance.forex", of=lambda _u: SimpleNamespace(diagram=kind, params={}))
+    return ED.spec_of(b, ED.Take(units[1], shot, 0, 100, 0.0, ()), "9:16", (1080, 1920), media=PM.ProviderMedia(), overrides={}, counter="",
+                      wide_clip=wide, last=False, direction=how)[0]
+
+
+def test_an_upright_diagram_stands_alone_and_only_a_warning_keeps_its_sign(monkeypatch):
+    shot = D.Shot("a", "diagram", 0.0, 4.0, head="Keep the plan", graphic=True)
+    wrong = "Moving the stop farther away raises the risk beyond the plan."
+    assert _upright_spec(monkeypatch, shot).thing == "" and _upright_spec(monkeypatch, shot, body=wrong).thing == "warning"
+    assert _upright_spec(monkeypatch, replace(shot, kind="type", graphic=False)).thing  # a page of type keeps its object
+
+
+def test_a_line_under_a_presenter_is_as_large_as_other_titles(monkeypatch):
+    spec = _upright_spec(monkeypatch, D.Shot("a", "wide", 0.0, 3.0, head="What makes a stop-loss level more than a comfortable guess?"), wide=True)
+    assert spec.presenter_framed and spec.share == ED.TITLED < ED.ALONE
+    spec.area = SH.Area(60, 220, 880, 1335, 1361, 140)
+    big = max(float(x) for x in re.findall(r"font-size:([\d.]+)px", SH.presenter(spec, spec.area, spec.shot)))
+    assert big >= 80
+
+
+def test_a_title_never_stands_twice_in_one_picture():
+    """The title card over a presenter whose eyes are still shut says the scene's title; the same title below waits for it."""
+    u = brief().units[1]
+    t = ED.Take(u, D.Shot("a", "wide", 0.0, 2.2, head=u.headline), 0, 55, 0.0, ())
+    card = ED._card_line(brief(), u)
+    assert ED._head_at(t, None, card) == 0.03  # no card: at once
+    assert card == u.headline and 0.5 < ED._head_at(t, 0.5, card) < 0.5 + ED.CURTAIN_S
+    assert ED._head_at(t, 0.5, "Another line") == 0.03  # two different lines may stand together

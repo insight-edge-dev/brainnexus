@@ -240,6 +240,10 @@ export function youtubePackageUrl(jobId: string): string | null {
 export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
   HUMAN_PUBLISHER_REQUIRED: "Only a person with the publisher role can decide about a result that is unknown.",
   DAILY_LIMIT_REACHED: "The day limit of this format on the channel is reached. It can go out on another day, or a person changes the limit in the calendar.",
+  NOT_UPLOADED: "Only a video that a person really uploaded and recorded can have been made public.",
+  PUBLIC_TIME: "The time must be after the upload and not in the future.",
+  OTHER_VIDEO: "This is the link of another video.",
+  QUIET_HOURS: "The channel has its quiet hours now. It can go out when they are over, or a person changes them in the calendar.",
   SHORTEST_GAP_NOT_REACHED: "The last post on this channel is too recent. Wait until the shortest gap is over, or change the gap in the calendar.",
   FORMAT_NOT_SUPPORTED: "This channel has no such format.",
   NOT_SENDING: "Nothing of this publication is being sent right now. Reload and look at its state.",

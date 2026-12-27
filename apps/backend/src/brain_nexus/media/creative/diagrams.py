@@ -59,6 +59,7 @@ def _of(*keys: str) -> dict[str, float]:
 WORDS: dict[str, tuple[str, str]] = {
     "illustrative": ("Illustrative", "केवल उदाहरण"),
     "entry": ("Entry", "एंट्री"), "stop": ("Stop-loss", "स्टॉप-लॉस"), "zone": ("Planned loss", "तय नुकसान"),
+    "closed": ("Trade closed", "ट्रेड बंद"), "without": ("Without a stop-loss", "स्टॉप-लॉस के बिना"),
     "last_low": ("Last low", "पिछला लो"), "zone_of": ("Planned loss: {m}", "तय नुकसान: {m}"),
     "unit_value": ("{n} units × {v} = position of {m}", "{n} यूनिट × {v} = {m} की पोज़िशन"),
     "exit": ("Exit", "एग्ज़िट"), "tight": ("Tight stop", "पास का स्टॉप"), "wide": ("Wide stop", "दूर का स्टॉप"),
@@ -506,7 +507,50 @@ def _ring(s: _Stage, x: float, y: float, r: float, a: float) -> str:
     return _pop(a, a + 0.06, _circ(x, y, r, s.base, 'fill-opacity="0.35"') + _circ(x, y, r, "none", f'stroke="{s.ink}" stroke-width="{_n(5 * s.u)}"'))
 
 
+# the price after the entry, as shares of the way across and of the planned loss (minus: above the entry), up to the stop-loss;
+# and where it would have gone on to without one
+_FALL = ((0, 0), (.14, -.42), (.27, -.10), (.41, -.62), (.56, .04), (.68, -.12), (.83, .58), (1, 1))
+_ON = ((0, 1), (.30, 1.34), (.48, 1.22), (.76, 1.72), (1, 1.95))
+
+
+def _stop_order(s: _Stage) -> None:
+    """The other side of the same picture: what the order does. The price reaches the level, the trade is closed there and
+    the loss ends; the broken line shows where it would have gone on."""
+    keep, u = s.mark(), s.u
+    size = s.L * (1.0 if s.thumb else 1.12)
+    names = [s.word("entry"), s.word("stop"), s.word("without")]
+    gutter = min(s.w * 0.36, max(*(s.tag_w(t, size) for t in names[:2]), text_width(max(names[2].split(), key=len), size) + 12 * u) + 18 * u)
+    top, bot = 10 * u, s.h - 12 * u
+    ye = top + (bot - top) * 0.30
+    ys = min(ye + (bot - top) * 0.36, s.h - size * 3.45)  # below it: its name plate and two lines of words
+    if ys - ye < size * 1.75:
+        raise DiagramError("the box is too low: the lines would touch")
+    x0, end = s.pad, s.w - 8 * u
+    xc = x0 + (end - gutter - x0) * 0.70  # the moment the order closes the trade
+    s.backdrop(grid=5, y0=top + 20 * u, y1=s.h - keep)
+
+    def at(p: tuple[float, float], a: float, b: float) -> tuple[float, float]:
+        return a + p[0] * (b - a), ye + p[1] * ((ys - ye) if p[1] > 0 else min(ys - ye, (ye - top - 8 * u) / 0.62))
+
+    zone = s.grad("zn", [(0, s.acc, 0.08), (1, s.acc, 0.58 if s.dark else 0.42)])
+    s.add(s.wipe("zw", x0, ye, xc - x0, ys - ye, 0.26, 0.62, _rect(x0, ye, xc - x0, ys - ye, zone)))
+    s.add(_path(f"M{_n(x0)} {_n(ye)} H{_n(end)}", s.ink, 6 * u, at=(0.02, 0.12)), _path(f"M{_n(x0)} {_n(ys)} H{_n(end)}", s.acc, 10 * u, at=(0.10, 0.22)))
+    s.add(_up(0.06, 0.14, s.tag(s.w - 4 * u, ye, names[0], size, room=gutter - 6 * u)),
+          _up(0.16, 0.24, s.tag(s.w - 4 * u, ys, names[1], size, accent=True, room=gutter - 6 * u)))
+    xw = end - gutter + 4 * u
+    on = _path(_smooth([at(p, xc, xw) for p in _ON]), s.warn, 8 * u, extra=f'stroke-dasharray="{_n(6 * u)} {_n(20 * u)}"')
+    s.add(s.wipe("on", xc, ys, xw - xc + 10 * u, s.h - ys, 0.74, 0.92, on))
+    s.add(_path(_smooth([at(p, x0, xc) for p in _FALL]), s.ink, 12 * u, at=(0.24, 0.62)))
+    r = 24 * u
+    s.add(_breathe(_pop(0.60, 0.68, s.glow(xc, ys, r * 3.4, r * 3.4, s.acc_l, 0.7) + _circ(xc, ys, r, s.base) + _circ(xc, ys, r * 0.6, s.acc)
+                        + _circ(xc, ys, r, "none", f'stroke="{s.ink}" stroke-width="{_n(6 * u)}"')), 0.10))
+    s.add(_up(0.64, 0.72, s.tag(xc - r * 0.4, ys + r + size * 0.98, s.word("closed"), size, room=xc - x0 - r)))
+    s.add(_fade(0.84, 0.92, s.label(xw + 22 * u, min(max(ys + (bot - ys) * 0.62, ys + size * 2.25), s.h - size * 1.2), names[2], gutter - 26 * u, size, s.warn_ink, "start", 2)))
+
+
 def _candles_stop(s: _Stage) -> None:
+    if s.p.get("side") == "order":
+        return _stop_order(s)
     keep = s.mark()
     top, bot = 10 * s.u, s.h - keep
     entry, stop, low_at, lo, hi = 0.62, 0.17, _PATH[_LOW][3], 0.09, 0.88
@@ -799,13 +843,18 @@ def _risk_budget(s: _Stage) -> None:
     s.backdrop()
     u, L = s.u, s.L * 1.12
     H = s.h - keep
-    if s.wide:
+    beside = s.wide and s.w > 2.6 * s.h  # the words stand beside the parts; in a lower box under them, over its whole width
+    if beside:
         cols, rows, gx, gy = 10, 10, 0.0, L * 1.5
         gw, gh = s.w * 0.46, H - gy - 4 * u
     else:
-        cols, rows, gx, gy = 10, 10, 0.0, L * 1.5
-        said_px = s.fit(said, s.w * 0.74, 170 * u, 1)[1]  # the words take what they need, the hundred parts the rest
-        gw, gh = s.w, H - gy - max(L * 2.6, said_px * 1.25 + L * 1.75) - 16 * u
+        cols, rows = (20, 5) if s.wide else (10, 10)
+        gx, gy = 0.0, L * 1.5
+        # the words take what they need, the hundred parts the rest; in a low box all words stand in one row
+        said_px = s.fit(said, s.w * (0.38 if s.wide else 0.74), min(170 * u, H * 0.17) if s.wide else 170 * u, 1)[1]
+        while s.wide and said_px > LABEL_MIN * u and s.w - 2 * s.pad - text_width(said, said_px) - 36 * u < text_width(part, LABEL_MIN * u):
+            said_px = max(LABEL_MIN * u, said_px * 0.95)  # the sum beside it stays readable on a phone
+        gw, gh = s.w, H - gy - (said_px * 1.25 + 40 * u if s.wide else max(L * 2.6, said_px * 1.25 + L * 1.75) + 16 * u)
     g = 10 * u
     cw, ch = (gw - 2 * s.pad - g * (cols - 1)) / cols, (gh - g * (rows - 1)) / rows
     s.add(_up(0.0, 0.08, s.label(s.pad, L * 0.62, s.word("account", m=_num(balance)), gw - 2 * s.pad, L, s.ink, "start")))
@@ -821,7 +870,7 @@ def _risk_budget(s: _Stage) -> None:
                 pts.append((x + cw / 2, y + ch / 2))
             else:
                 row += _rect(x, y, cw, ch, cool, 9 * u)
-        a = 0.02 + r * 0.045
+        a = 0.02 + r * 0.45 / rows
         s.add(_up(a, a + 0.1, row + after, 30 * u))
     pts.sort()
     for k, (x, y) in enumerate(pts):
@@ -829,7 +878,7 @@ def _risk_budget(s: _Stage) -> None:
         s.add(_rect(x - cw / 2, y - ch / 2, cw, ch, "none", 9 * u, f'stroke="{s.acc}" stroke-width="{_n(4 * u)}" stroke-opacity="0.5"'),
               _pop(a, a + 0.12, s.glow(x, y, cw * 1.5, ch * 1.5, s.acc, 0.6) + _rect(x - cw / 2 - 3 * u, y - ch / 2 - 3 * u, cw + 6 * u, ch + 6 * u, hot, 10 * u)))
     mx = sum(x for x, _ in pts) / len(pts)
-    if s.wide:
+    if beside:
         x0 = gw + 54 * u
         fs = s.fit(said, s.w - x0 - 4 * u, H * 0.3, 1)[1]
         got, px = s.fit(part, s.w - x0, L * 1.2, 2)
@@ -843,6 +892,12 @@ def _risk_budget(s: _Stage) -> None:
         if yl - ya > 30 * u:
             s.add(_path(f"M{_n(max(x for x, _ in pts) + cw * 0.7)} {_n(yl)} H{_n(x0 + 70 * u)} V{_n(ya)}", s.acc, 7 * u, at=(0.65, 0.73)),
                   _fade(0.71, 0.75, _circ(x0 + 70 * u, ya, 11 * u, s.acc)))
+    elif s.wide:
+        yn, x0 = H - said_px * 0.62, s.pad + text_width(said, said_px) + 36 * u
+        px = max(s.fit(part, s.w - s.pad - x0, L * 1.1, 1)[1], LABEL_MIN * u if text_width(part, LABEL_MIN * u) <= s.w - s.pad - x0 else 0)
+        s.add(_path(f"M{_n(mx)} {_n(gy + gh + 10 * u)} V{_n(yn - max(px, said_px * 0.6) * 0.62)}", s.acc, 7 * u, at=(0.65, 0.73)),
+              _up(0.70, 0.80, s.label(s.pad, yn, said, s.w * 0.4, said_px, s.acc_ink, "start", weight=800)),
+              _up(0.84, 0.93, s.label(s.w - s.pad, yn, part, s.w - s.pad - x0, px, s.ink, "end")))
     else:
         y1 = gy + gh
         room = mx - 60 * u - s.pad
@@ -872,8 +927,9 @@ def _leverage(s: _Stage) -> None:
     H = s.h - keep
     d = 20 * u
     # upper (or left) part: two blocks whose front areas stand in the true ratio
-    alone = s.thumb or s.h < 0.8 * s.w  # a low picture says one thing: how much larger the position is
-    aw, ah = s.w, H * (1.0 if alone else 0.56)
+    beside = not s.thumb and halves(s.kind, s.w, s.h, s.u)  # a wide place: the blocks left, the small move right
+    alone = s.thumb or (s.h < 0.8 * s.w and not beside)  # a low picture says one thing: how much larger the position is
+    aw, ah = s.w * (0.48 if beside else 1.0), H * (1.0 if alone or beside else 0.56)
     foot = L * 1.55
     side = min((ah - foot - d), (aw - 80 * u) / (1 + 1 / math.sqrt(times)) * 0.92) if not s.wide else ah - foot - d
     sw = side
@@ -913,7 +969,8 @@ def _leverage(s: _Stage) -> None:
             s.ends += [f"± {_num(small)}", f"± {_num(large)}"]
         return
     # lower part: the same small move, both ways, on each of them
-    bx, by, bw, bh = (s.pad, ah + 20 * u, s.w - 2 * s.pad, H - ah - 20 * u)
+    bx, by, bw, bh = (s.w * 0.55, H * 0.04, s.w * 0.45 - s.pad, H * 0.92) if beside else (
+        s.pad, ah + 20 * u, s.w - 2 * s.pad, H - ah - 20 * u)
     s.add(_up(0.50, 0.58, s.label(bx, by + L * 0.75, s.word("move", m=_num(move)), bw, L * 1.18, s.ink, "start")))
     y = by + L * 1.75
     rh = (by + bh - y) / 2
@@ -922,7 +979,8 @@ def _leverage(s: _Stage) -> None:
     track = bw - nw
     cx = bx + track / 2
     s.add(_fade(0.54, 0.6, _rect(cx - 2 * u, y, 4 * u, rh * 2 - 6 * u, s.line)))
-    for k, (v, name, a) in enumerate(((small, s.word("deposit"), 0.58), (large, s.word("position"), 0.70))):
+    late = 0.08 if beside else 0.0  # told in a second shot: the larger move comes when the smaller one has been seen
+    for k, (v, name, a) in enumerate(((small, s.word("deposit"), 0.58), (large, s.word("position"), 0.70 + late))):
         w = max(track * (v / large), 8 * u)
         hb = min(rh * 0.42, 120 * u)
         yy = y + rh * k + L * 1.05 + (rh - L * 1.05 - hb) / 2
@@ -930,9 +988,14 @@ def _leverage(s: _Stage) -> None:
         s.add(_up(a, a + 0.06, s.label(bx, y + rh * k + L * 0.6, name, track * 0.46, L * 0.92, s.soft, "start")),
               _pop(a + 0.02, a + 0.18, _rect(cx - w / 2, yy, w, hb, fill, hb * 0.18), axis="X"),
               s.count(bx + bw, yy + hb / 2, v, L * 1.5, s.acc_ink if k else s.ink, a + 0.02, a + 0.18, "end", pre="± "))
+        if k and beside:  # how far it reaches to each side: a light edge travels out from the middle
+            reach, edge = w / 2, 12 * u
+            for side_of in (-1, 1):
+                s.add(_slide(a + 0.02, a + 0.18, _rect(cx + side_of * reach - (edge if side_of > 0 else 0), yy - 10 * u, edge, hb + 20 * u, s.ink, 5 * u),
+                             dx=-side_of * (reach - edge)))
     share_text = "= " + s.word("of_deposit", m=_num(share))
     if s.fit(share_text, bx + bw - cx - 20 * u, L * 0.92)[1] >= LABEL_MIN * u:
-        s.add(_fade(0.88, 0.95, s.label(cx + 18 * u, y + rh + L * 0.6, share_text, bx + bw - cx - 20 * u, L * 0.92, s.acc_ink, "start")))
+        s.add(_fade(0.88 + late / 2, 0.95 + late / 2, s.label(cx + 18 * u, y + rh + L * 0.6, share_text, bx + bw - cx - 20 * u, L * 0.92, s.acc_ink, "start")))
 
 
 def _plan_icon(s: _Stage, k: int, x: float, y: float, q: float, a: float) -> str:
@@ -1505,6 +1568,7 @@ def _few(t: str) -> int:
 
 
 # a bar, a ring or a curve states amounts: none of them is drawn for a sentence that gives none, whatever stands under it
+OTHER_SIDE = {"candles_stop": "order"}  # a second picture of the same kind in one piece shows what comes next, not the same again
 FIGURED = frozenset({"compare_bars", "growth_curve", "share_ring"})
 _AMOUNT = re.compile(r"\d|\b(half|third|quarter|fifth|tenth|twice|double|triple|two|three|four|five|six|seven|eight|nine|ten|twenty)\b|प्रतिशत|फीसदी|आधा|दोगुन|एक तिहाई|एक चौथाई", re.I)
 _LESS = re.compile(r"\b(less|fewer|cheaper|smaller|lower|shorter|slower|half (?:as|the))\b", re.I)
@@ -1600,6 +1664,11 @@ def fits(w: float, h: float, unit_px: float) -> bool:
     return h >= max(160, 0.3 * w, 300 * unit_px) and w >= max(200, 480 * unit_px)
 
 
+def halves(kind: str, w: float, h: float, unit_px: float) -> bool:
+    """Whether a wide, low box has room for both halves of this diagram side by side: then it is told in full."""
+    return kind == "leverage" and w > 1.9 * h and h >= 500 * unit_px
+
+
 def render(kind: str, palette: Palette, w: int, h: int, *, unit_px: float, dark: bool, params: dict[str, Any] | None = None,
            language: str = "en") -> ChartRender:
     """Diagram ``kind`` in a box of ``w`` x ``h`` px on a ``dark`` or light surface (the field stays transparent).
@@ -1621,4 +1690,4 @@ def render(kind: str, palette: Palette, w: int, h: int, *, unit_px: float, dark:
     return ChartRender(svg=s.done(), kind=f"diagram:{kind}", series=[kind], end_labels=list(dict.fromkeys(s.ends)))
 
 
-__all__ = ["Diagram", "DiagramError", "KINDS", "fits", "is_trading", "params_for", "pick", "ranked", "render", "text_width"]
+__all__ = ["Diagram", "DiagramError", "KINDS", "OTHER_SIDE", "fits", "halves", "is_trading", "params_for", "pick", "ranked", "render", "text_width"]
