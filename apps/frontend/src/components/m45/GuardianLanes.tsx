@@ -3,7 +3,7 @@
 /** Links, connections, ended approvals and rights, and the queue of work (Mission 45, T26, T27, RL08 and T09). The same pages serve the Super Admin and a client's team. */
 import Link from "next/link";
 import { useState } from "react";
-import type { EndingList, EndItem, EndReportIn, GuardianConnectionList, GuardianLinkList, LinkSearch, PriorityIn, QueueItem, QueueView, RefusedRequestList } from "../../contracts/generated";
+import type { EndingList, EndItem, EndReportIn, GuardianConnectionList, GuardianLinkList, LinkContent, LinkSearch, PriorityIn, QueueItem, QueueView, RefusedRequestList } from "../../contracts/generated";
 import { formatUtc, platformLabel, relativeTime } from "../../lib/format";
 import { guardianApi } from "../../lib/guardian-ops-client";
 import type { ApiMode } from "../../lib/mode";
@@ -23,11 +23,39 @@ function searchText(s: LinkSearch): string {
   return (s.points.length ? `Search engines: ${s.points.join("; ")}.` : "Search engines: nothing on this page keeps them away.") + file;
 }
 
+const CONTENT_STATE: Record<LinkContent["state"], { state: "ok" | "warning" | "critical" | "unknown"; label: string }> = {
+  ok: { state: "ok", label: "Page read" }, open: { state: "warning", label: "Page read, parts unknown" }, hold: { state: "critical", label: "Real posts wait" },
+  unknown: { state: "unknown", label: "Page not read" }, not_asked: { state: "ok", label: "Page of a platform" },
+};
+const NOTICE_FOUND = { visible: "stands visibly on the page", hidden: "is on the page, but visitors do not see it", missing: "is not on the page", unknown: "nobody looked for it in the last 24 hours" } as const;
+
+/** What stands on the page: the registered notice, buttons and forms. Open points stop a real post, never a rehearsal. */
+function PageContent({ c }: { c: LinkContent }) {
+  const s = CONTENT_STATE[c.state];
+  return (
+    <div className="list-sub" style={{ whiteSpace: "normal", overflowWrap: "anywhere", marginTop: "0.4rem" }} data-testid="link-content" data-state={c.state}>
+      <StateBadge state={s.state} label={s.label} />
+      {c.notice ? <div data-testid="link-notice">Notice “{c.notice.words}”: {NOTICE_FOUND[c.notice.found]}.</div> : null}
+      {c.holds.map((h) => <div key={h.code} data-testid="link-hold">A real post waits: {h.text}.</div>)}
+      {c.found.length || c.unknown.length ? (
+        <details>
+          <summary>What was found{c.read_at ? `, ${relativeTime(c.read_at)}` : ""}</summary>
+          <ul>
+            {c.found.map((x) => <li key={x}>{x}</li>)}
+            {c.unknown.map((x) => <li key={x} data-testid="link-unknown">Not known: {x}</li>)}
+          </ul>
+          {c.sha256 ? <div>Digest of the page as it was read: {c.sha256}</div> : null}
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 export function LinksView({ mode, client = false }: Props) {
   const list = useSandbox<GuardianLinkList>(mode, guardianApi.links);
   const act = useAction();
   return (
-    <GuardianFrame mode={mode} client={client} section="links" title="Links in posts" subtitle="Approved websites are opened and checked every six hours. A post with a link that does not work waits; other posts go on.">
+    <GuardianFrame mode={mode} client={client} section="links" title="Links in posts" subtitle="Approved websites are opened and checked every six hours. A post with a link that does not work waits. A real post also waits until the page was read and shows its registered notice.">
       <ActionStatus a={act} testId="link" />
       <SectionGate state={list.state} retry={list.retry} what="The links" testId="links-state">
         {(d) => (
@@ -49,6 +77,7 @@ export function LinksView({ mode, client = false }: Props) {
                           {l.last_check?.stand_in ? " · test network, not the real website" : ""}
                         </div>
                         {l.search ? <div className="list-sub" style={{ whiteSpace: "normal", overflowWrap: "anywhere" }} data-testid="link-search" data-state={l.search.state}>{searchText(l.search)}</div> : null}
+                        <PageContent c={l.content} />
                       </div>
                       <button type="button" className="btn btn-sm" disabled={act.busy || !d.checks_enabled} title={d.checks_enabled ? undefined : "Checks are switched off on this computer"} data-testid="link-check" onClick={() => void act.run(async () => { const r = await guardianApi.checkLink({ tenant_id: l.tenant_id, brand_id: l.brand_id, url: l.url }); list.refresh(); return r.state === "healthy" ? "The link works." : `The link does not work: ${r.reason ?? "no reason reported"}`; })}>Check now</button>
                     </li>

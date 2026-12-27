@@ -4,7 +4,7 @@
  * Mission 45 (T08): the same piece in the text, format and details of each allowed platform. A version is made from the words of the
  * piece, people edit it, and each revision needs its own approval. Platforms that are off are only named.
  */
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import type { NativeBodyIn, NativeFormat, NativeVersion, NativeView } from "../../contracts/generated";
 import { shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
@@ -87,7 +87,10 @@ function EditForm({ v, busy, onSave, onCancel }: { v: NativeVersion; busy: boole
   );
 }
 
-function Version({ v, contentId, brandId, can, a, act }: { v: NativeVersion; contentId: string; brandId: string | null; can: boolean; a: Action; act: Act }) {
+/** What differs for a post that is no version of a piece (``OwnPosts``): where it is sent, and its own form. */
+export type Ops = { ask: () => Promise<unknown>; withdraw: (note: string) => Promise<unknown>; form: (close: () => void) => ReactNode };
+
+export function Version({ v, contentId, brandId, can, a, act, ops, children }: { v: NativeVersion; contentId: string; brandId: string | null; can: boolean; a: Action; act: Act; ops?: Ops; children?: ReactNode }) {
   const [mode, setMode] = useState<"" | "edit" | "withdraw" | "approve" | "reject">("");
   const [confirmed, setConfirmed] = useState<string[]>([]);
   const { stops, look } = openChecks(v.checks);
@@ -111,7 +114,7 @@ function Version({ v, contentId, brandId, can, a, act }: { v: NativeVersion; con
         </span>
       </div>
       <div className="card-body stack">
-        {mode === "edit" ? (
+        {mode === "edit" && ops ? ops.form(close) : mode === "edit" ? (
           <EditForm v={v} busy={a.busy} onCancel={close} onSave={(b) => act(() => passportApi.editNative(contentId, v.native_id, v.revision, b), "Saved. This revision needs its own approval.", close)} />
         ) : (
           <div className="stack" style={{ gap: "0.5rem" }}>
@@ -130,6 +133,7 @@ function Version({ v, contentId, brandId, can, a, act }: { v: NativeVersion; con
               {files.length ? `With ${files.join(", ")}. ` : "Text only. "}
               Made with {madeWith(v.settings_from)}. {v.note ?? ""}
             </p>
+            {children}
           </div>
         )}
         {!v.withdrawn ? (
@@ -144,7 +148,7 @@ function Version({ v, contentId, brandId, can, a, act }: { v: NativeVersion; con
           <span className="btn-row">
             <button type="button" className="btn btn-sm" onClick={() => setMode("edit")} data-testid="native-edit-open">Edit</button>
             {!ap ? (
-              <button type="button" className="btn btn-sm" disabled={a.busy} data-testid="native-ask" onClick={() => act(() => passportApi.askNative(contentId, v.native_id, v.revision), "Another person can approve it now.")}>
+              <button type="button" className="btn btn-sm" disabled={a.busy} data-testid="native-ask" onClick={() => act(() => (ops ? ops.ask() : passportApi.askNative(contentId, v.native_id, v.revision)), "Another person can approve it now.")}>
                 Ask for approval
               </button>
             ) : null}
@@ -189,7 +193,7 @@ function Version({ v, contentId, brandId, can, a, act }: { v: NativeVersion; con
             onConfirm={(note) =>
               mode === "reject"
                 ? act(() => passportApi.decide(ap!.approval_id, decision(false, note)), "Refused.", close)
-                : act(() => passportApi.withdrawNative(contentId, v.native_id, v.revision, note), "Withdrawn.", close)
+                : act(() => (ops ? ops.withdraw(note) : passportApi.withdrawNative(contentId, v.native_id, v.revision, note)), "Withdrawn.", close)
             }
           >
             {a.error ? <ActionStatus a={{ done: null, error: a.error }} testId="native-reason" /> : null}
@@ -256,7 +260,7 @@ function SettingsForm({ f, busy, hasPlace, onSave, onCancel }: { f: NativeFormat
   );
 }
 
-type Act = (fn: () => Promise<unknown>, done: string | ((answer: unknown) => string), after?: () => void) => void;
+export type Act = (fn: () => Promise<unknown>, done: string | ((answer: unknown) => string), after?: () => void) => void;
 
 export function NativePanel({ mode, contentId, brandId, tenant }: { mode: ApiMode; contentId: string; brandId: string | null; tenant: string | null }) {
   const load = useCallback(() => passportApi.native(contentId, tenant), [contentId, tenant]);

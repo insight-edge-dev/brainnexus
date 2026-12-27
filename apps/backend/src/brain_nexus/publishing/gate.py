@@ -49,7 +49,7 @@ from brain_nexus.core.release_records import live_refusal
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import day_limit, destinations
+from brain_nexus.publishing import day_limit, destinations, platform_rules
 
 
 def _is_workload(p: Principal) -> bool:
@@ -224,6 +224,8 @@ class PublishGate:
                 return PublishOutcome(Decision.HOLD, why)
         if (why := day_limit.unknown(conn, req)):  # Mission 45 (G46-02): by itself only within known limits; a person releases by hand elsewhere
             return PublishOutcome(Decision.HOLD, why)
+        if (why := platform_rules.automatic_refusal(conn, req)):  # Mission 46 (G46-01): and only under rules somebody read lately
+            return PublishOutcome(Decision.HOLD, why)
         if req.mode is PublishMode.live:
             ok, reason = validate_gate_evidence(req.evidence)
             if not ok:
@@ -344,6 +346,8 @@ class PublishGate:
         # Mission 45: on a server something goes live only from a build that named people cleared for this place.
         if (why := live_refusal(conn, self.settings.env, s.tenant_id, s.brand_id, s.property_id, req.route.platform)):
             return PublishOutcome(Decision.DENY, why)
+        if (why := platform_rules.release_refusal(conn, s.tenant_id, s.brand_id or "", req.route.platform, req.approval_id, req.destinations)):
+            return PublishOutcome(Decision.HOLD, why)  # Mission 46 (G46-01, T048): the official rules, and the pages it leads to
         if (wait := day_limit.not_now(conn, req)):
             return PublishOutcome(Decision.HOLD, wait)
         from brain_nexus.media import media_status

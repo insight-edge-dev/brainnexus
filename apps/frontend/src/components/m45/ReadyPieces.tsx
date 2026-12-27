@@ -38,7 +38,7 @@ export function ReadyPieces({ mode, tenantId, admin }: { mode: ApiMode; tenantId
                     <Link className="cell-title" href={`/content/${i.content_id}${admin ? `?tenant=${encodeURIComponent(i.tenant_id)}` : ""}`}>
                       {i.title}
                     </Link>
-                    <span className="cell-sub">{i.required_action ?? i.status_reason}</span>
+                    <span className="cell-sub">{i.next_step ?? i.required_action ?? i.reason_text ?? i.status_reason}</span>
                   </span>
                   <span className={`badge ${statusBadgeClass(i.status)}`}>{i.status_label}</span>
                 </li>

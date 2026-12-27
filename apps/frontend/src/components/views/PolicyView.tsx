@@ -20,6 +20,7 @@ import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { PlatformRules } from "../m46/PlatformRules";
 import { RegistriesPanel } from "./RegistriesPanel";
 import { countText, lengthText } from "../../lib/reported";
 
@@ -396,6 +397,7 @@ function ConnectedPolicy() {
         </div>
         <CurrentPolicy policy={p} />
         <OwnRecordsOnly><ChangeForm brandId={brand} onDone={policy.refresh} /></OwnRecordsOnly>
+        <PlatformRules key={brand} brandId={brand} />
         <RegistriesPanel mode="connected-sandbox" brandId={brand} />
         {p.versions.length > 0 && (
           <section className="card" data-testid="policy-versions">

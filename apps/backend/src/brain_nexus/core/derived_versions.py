@@ -180,7 +180,16 @@ class DerivedVersions(PieceStore):
         return {"content_id": it.cid, "language": lang, "lines": lines, "sample": bool(src.get("sample")),
                 "languages": [{"key": k, "label": v} for k, v in LANGUAGES.items() if k != lang],
                 "translations": [x for x in items if x["kind"] == "translation"], "shorts": [x for x in items if x["kind"] == "short"],
-                "word_lists": self._word_lists(conn, it), "short_choices": short_plan(src)["choices"] if not no_short else [], "short_reason": no_short, "can_change": why is None, "why_not": why}
+                "word_lists": self._word_lists(conn, it), "guides": self._guides(conn, it), "short_choices": short_plan(src)["choices"] if not no_short else [], "short_reason": no_short, "can_change": why is None, "why_not": why}
+
+    @staticmethod
+    def _guides(conn: Connection, it: Piece) -> list[dict[str, str]]:
+        """What the brand says about each language in the region of this piece, for the person who translates."""
+        from brain_nexus.core import language_guides as LG
+
+        run = it.runs[-1] or None
+        found = {k: LG.for_piece(conn, it.tid, it.brand, k, run_id=run)[0] for k in LG.LANGUAGES}
+        return [{"language": k, "name": LG.name(g), "text": LG.line(g).partition(": ")[2]} for k, g in found.items() if g]
 
     @staticmethod
     def _word_lists(conn: Connection, it: Piece) -> dict[str, list[dict[str, str]]]:

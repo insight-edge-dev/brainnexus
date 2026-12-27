@@ -50,7 +50,7 @@ export function ContentOverviewPanel({
               <FigureStrip testId="content-kpis" items={[
                 { id: "items", label: "Content items", value: o.items, note: madeOf(o.by_origin), testId: "content-kpi-items" },
                 { id: "production", label: "In production", value: o.in_production, note: "from research to quality check", testId: "content-kpi-production" },
-                { id: "approval", label: "Awaiting approval", value: count("awaiting_approval"), note: `${o.pending_approvals} open approval request(s), with working steps`, warn: !!n("awaiting_approval"), testId: "content-kpi-approval" },
+                { id: "approval", label: "Awaiting approval", value: count("awaiting_approval"), note: `pieces · ${o.pending_approvals} open approval request(s) in all, plans and briefs included`, warn: !!n("awaiting_approval"), testId: "content-kpi-approval" },
                 { id: "attention", label: "Needs attention", value: attention, note: "to revise, failed or held", warn: parts.some((x) => !!x), testId: "content-kpi-attention" },
                 { id: "scheduled", label: "Scheduled", value: count("scheduled"), note: `${o.scheduled_next_7_days} in the next 7 days · not published`, testId: "content-kpi-scheduled" },
                 { id: "published", label: "Published (verified)", value: o.published_verified, note: o.live_publishing === "OFF" ? "live publishing is OFF" : "confirmed by the platform", testId: "content-kpi-published" },
