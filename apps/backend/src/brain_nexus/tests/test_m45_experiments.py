@@ -304,8 +304,8 @@ def test_results_of_the_link_count_as_the_page_reported_them(api, eng, later):
             # two orders, one of them taken back, one far too late, and one a person typed in: one counts
             for i, (kind, via, at, back) in enumerate((("conversion", "callback", now, None), ("conversion", "callback", now, None), ("reversal", "callback", now, ids[1]),
                                                        ("conversion", "callback", now + timedelta(days=9), None), ("conversion", "person", now, None))):
-                c.execute(text("INSERT INTO conversion_events (event_id, tenant_id, brand_id, journey, journey_entry_id, job_id, destination, consent_ref, recorded_via, provider,"
-                               " provider_account, provider_event, visit, kind, reverses, occurred_at, synthetic, recorded_by, evidence_ref, body_sha256) VALUES (:i, :t, :b,"
+                c.execute(text("INSERT INTO visit_events (event_id, tenant_id, brand_id, journey, journey_entry_id, job_id, destination, consent_entry, recorded_via, provider,"
+                               " account_name, report_key, visit, kind, takes_back, occurred_at, synthetic, recorded_by, evidence_ref, body_sha256) VALUES (:i, :t, :b,"
                                " 'm45ex-link', :e, :j, 'https://shop.example/', 'c-1', :via, 'm45ex-shop', 'm45ex', :n, :n, :k, :r, :at, false, 'm45ex', :ev, :h)"),
                           {"i": ids[i], "t": T, "b": B, "e": entry, "j": j, "via": via, "n": f"m45ex-visit-{i}", "k": kind, "r": back, "at": at,
                            "ev": "till report" if via == "person" else None, "h": sha(i)})

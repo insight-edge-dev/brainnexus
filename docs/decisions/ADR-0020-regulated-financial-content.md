@@ -24,11 +24,11 @@ The reference requires a *qualified human* to approve REGULATED claims. In compo
 
 The focus text comes from `CLIENT_STUDIO_PRICING_CONTRACT_V501.json` `properties[]`, which is identical to `client-studio-v501/lib/pricing.ts` lines 8–9. Planning volumes are per property per month, from `docs/h0/CLIENT_SCOPE_MAPPING.json`.
 
-| Property | Reference focus (verbatim) | Cells | Monthly planning items | Classification (proposed) |
+| Property | Reference focus (summary) | Cells | Monthly planning items | Classification (proposed) |
 |---|---|---|---|---|
-| `generic-trading` | "Stock market & gold trading updates; proposed daily buy/sell signal coverage subject to qualified approval · name to be finalized by the system" | WA + YT | 120 WA + 60 Shorts + 8 long = 188 | **Directly affected** |
-| `tradomo` | "Binary trading education · subject to compliance and platform eligibility" | WA + YT | 188 | **Directly affected** |
-| `zeltafx` | "Forex education & brand intelligence" | WA + YT | 188 | **Conditionally affected.** The terms below cover all "trading coverage". It becomes REGULATED if any content contains an actionable signal, a regulated CTA or a regulated claim. Owner to confirm. |
+| `generic-trading` | Stock and gold market updates; a daily signal feature is only proposed and needs qualified approval | WA + YT | 120 WA + 60 Shorts + 8 long = 188 | **Directly affected** |
+| `tradomo` | Education about binary trading, as far as compliance and platforms allow | WA + YT | 188 | **Directly affected** |
+| `zeltafx` | Forex education and brand topics | WA + YT | 188 | **Conditionally affected.** The terms below cover all "trading coverage". It becomes REGULATED if any content contains an actionable signal, a regulated CTA or a regulated claim. Owner to confirm. |
 | `rd`, `md`, `l365`, `fp` | "WhatsApp-first media" (niche not stated) | WA only | 120 each | Niche **PENDING**. The generic claim checks still apply. |
 
 Exposure is 4 of the 10 cells and 376 of 1,044 planning items per month for the two direct properties. It rises to 6 cells and 564 items if ZeltaFx is included. These are planning figures only.
@@ -40,19 +40,15 @@ Paths:
 - **B** = `…/V501_LOCKED_BASELINE/`
 - **OV** = `reference/frozen_rc4/RC4_CORRECTIVE_OVERLAY/`
 
-**Commercial terms.** `B/CLIENT_STUDIO_PRICING_CONTRACT_V501.json` `terms` → "Content and financial compliance" says:
+**Commercial terms.** `B/CLIENT_STUDIO_PRICING_CONTRACT_V501.json` `terms` → "Content and financial compliance" allows trading content that teaches and reports facts. Signals, promotion of binary trading and regulated claims or calls to action need legal and platform permission, checked sources and approval by a qualified person; otherwise they are blocked. Results are never guaranteed. Licensed market data and regulatory costs are not part of the price.
 
-> "Trading coverage is educational and factual. Any actionable financial signals, binary-trading promotions, regulated-sector CTA or claims require applicable legal/platform authorization, verified sources and qualified human approval; unsupported activity is blocked. No guaranteed returns, ranking, reach, followers or conversions."
+The wording of the sources is confidential and is not repeated here; the version with the quotes is kept privately (`docs/spec_analysis/README.md`).
 
-The "Pricing exclusions" term also excludes "licensed real-time market … feeds" and "regulatory costs".
-
-**PRD.** `B/MASTER_PRD_V501.md` §2 says:
-
-> "High-risk trading/gaming topics only within actual legal and platform eligibility; no actionable signal/promotion without qualified authorization." It also lists "regulatory evasion or false guarantees" as prohibited.
+**PRD.** `B/MASTER_PRD_V501.md` §2 limits high-risk topics to what the law and the platform permit, needs qualified authorization for a signal or promotion, and prohibits evading rules or promising results.
 
 **Q01 approval policy.** T `teamDecisions[0]` says human approval is required for a "regulated or high-risk claim". A recurring low-risk publication may run under a standing authorization. The H0 *interpretation* is that regulated content is not low-risk, so it needs per-item approval. Reviewer to confirm.
 
-**Q06 claim ledger.** T `teamDecisions[5]` (A16) says: "block unverifiable high-risk/financial claims; qualified human review for regulated content." Its leaves are:
+**Q06 claim ledger.** T `teamDecisions[5]` (A16): a high-risk or financial claim that cannot be verified is blocked, and a qualified person reviews regulated content. Its leaves are:
 
 | Leaf | Key | Task | Requirement |
 |---|---|---|---|
@@ -78,7 +74,7 @@ These are **fixture** tests only.
 
 **H0 roles.** `B/runtime/release_v501.py` `set_h0` requires three distinct principals per scope: builder, qa and human. `release_human` "cannot be combined" with any other role. The same human signs the T50 gate.
 
-**Approval record.** T `contracts` K07 has `risk_class` Low/medium/high/**regulated** and `level` up to "L4 human". Its rules: "A high-risk publication cannot be completed by the agent who authored it alone", and "Rejected and superseded decisions cannot execute."
+**Approval record.** T `contracts` K07 has `risk_class` Low/medium/high/**regulated** and `level` up to "L4 human". The author alone can never release a high-risk publication, and a rejected or replaced decision has no effect.
 
 **Agent authority (registry):**
 
@@ -94,11 +90,11 @@ These are **fixture** tests only.
 
 | Workflow | Gate |
 |---|---|
-| W06 | Compliance "must independently approve exact asset hash"; publisher re-checks approval "immediately before irreversible publish" |
-| W08 (YouTube long) | "Fact-Checking Agent accepts all claims and **disclaimers**" |
-| W12 (WhatsApp updates) | "regulated claims -> hold and seek approval" |
-| W14 | "Expired or stale approvals block; L4 approval where required" |
-| W15 | "Human approval required for regulated destination" |
+| W06 | Compliance approves the exact asset by its hash, on its own; the publisher checks the approval again right before publishing |
+| W08 (YouTube long) | Fact check passes every claim and every **disclaimer** |
+| W12 (WhatsApp updates) | A regulated claim waits for approval |
+| W14 | An old or expired approval stops the step; L4 decides where the level asks for it |
+| W15 | A person approves a regulated destination |
 
 BUILD-C120 / C120 ("verify jurisdiction, disclosures and links; owner cannot waive independent compliance gate") applies to any CTA destination.
 
@@ -139,7 +135,7 @@ The LLM claim classifier is **advisory only**. Publish authorization is decided 
 
 ## 5. What stays synthetic or on HOLD until a qualified reviewer is named
 
-- **Generic Trading's "daily buy/sell signal" feature is on HOLD entirely.** Naming a reviewer is not enough. The terms also require "applicable legal/platform authorization", and none is recorded.
+- **Generic Trading's "daily buy/sell signal" feature is on HOLD entirely.** Naming a reviewer is not enough. The terms also require legal and platform permission, and none is recorded.
 - All `generic-trading` and `tradomo` content, on both WhatsApp and YouTube, is limited to mock and synthetic pipeline runs labelled `"synthetic": true`. That covers no real publication, no real-source claim verification, no CTA destinations and no staging evidence that could count toward T19.
 - `zeltafx` may run educational mock content. Any REGULATED-classified item follows the same hold.
 - Engineering of the controls in §4 is **not** blocked. It can be built and tested now with fixture principals.

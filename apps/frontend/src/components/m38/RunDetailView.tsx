@@ -285,7 +285,7 @@ function Body({ scope, automationId, r, moving, onChanged }: { scope: WorkspaceS
             <summary>Details for support</summary>
             <p>
               Run: <code>{r.run_id}</code>
-              {r.production_run_id ? <> · Piece: <code data-testid="run-production-id">{r.production_run_id}</code></> : null}
+              {" · Piece: "}{r.production_run_id ? <code data-testid="run-production-id">{r.production_run_id}</code> : <span data-testid="run-production-id">not reported</span>}
             </p>
           </details>
           {own ? (
