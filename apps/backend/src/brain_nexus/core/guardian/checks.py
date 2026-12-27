@@ -19,7 +19,7 @@ from sqlalchemy import text
 from brain_nexus.core.clients import ClientStore, operator_tenant
 from brain_nexus.core.access_refusals import Refusals
 from brain_nexus.core.guardian import alerts as AL
-from brain_nexus.core.guardian import access_records, backups, connections, feed, planted
+from brain_nexus.core.guardian import access_records, backups, connections, feed, orchestration, planted
 from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.guardian.capacity import Capacity
 from brain_nexus.core.guardian.destinations import Destinations
@@ -36,7 +36,7 @@ LOG = logging.getLogger("brain_nexus.guardian")
 NAMES = {"renewals": "Renewals", "links": "Links", "connections": "Connections", "access_keys": "Dates of access keys", "refused_requests": "Refused requests", "missed_runs": "Automations that did not run",
          "waiting_runs": "Runs that wait too long", "knowledge_feed": "Imports of knowledge", "planted_orders": "Hidden orders in sources", "runway": "Balances of the providers", "provider_errors": "Errors of the providers",
          "served_models": "Models the providers used",
-         "backups": "Backups", "capacity": "Server and workers", "reminders": "Reminders", "receivers": "Sending of alerts"}
+         "backups": "Backups", "capacity": "Server and workers", "orchestration": "Hand-overs and double posts", "reminders": "Reminders", "receivers": "Sending of alerts"}
 
 
 def every_minutes() -> int:
@@ -126,6 +126,7 @@ class Checks:
         self._one("backups", op, lambda: backups.check(self.db, at), failed)
         self._one("refused_requests", op, lambda: self.refusals.check(at), failed)
         self._one("capacity", op, lambda: self.capacity.check(at), failed)
+        self._one("orchestration", op, lambda: orchestration.check(self.db, tenants, at), failed)
         for t in [op, *tenants]:
             self._one("reminders", t, lambda t=t: self._remind(t, at), failed)
         self._one("receivers", op, self.receivers.deliver, failed)

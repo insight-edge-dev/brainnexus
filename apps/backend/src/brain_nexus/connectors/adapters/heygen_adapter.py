@@ -1,10 +1,10 @@
 """HeyGen provider adapter (2026-12-21, office HeyGen lane, sandbox, pre-T00). Ships DISABLED.
 
-Authority: RC4 procurement row **P06 HeyGen API, SCOPE_AFTER_APPROVAL, owner L04**: "Developer API prepaid usage;
-avatar capacity only if selected/needed ... check API entitlement, consent, reuse, rights, output QA and clip unit
-economics. No consumer subscription substitution." Tool tag "HeyGen pilot" on A19 C052 (YouTube long-form; the C080
-Instagram / C090 Facebook tags are for platforms that are OFF/EXCLUDED). Master spec (batch F1 note): "consented avatar
-only; asynchronous; reconcile a duplicate request before retry; hash the output."
+Authority: RC4 procurement row **P06 HeyGen API, SCOPE_AFTER_APPROVAL, owner L04**: prepaid API,
+used only when an avatar is needed, after checks of access, consent, rights, quality and cost; no consumer subscription.
+Planned for a pilot on A19 C052 (YouTube long-form; the C080
+Instagram / C090 Facebook tags are for platforms that are OFF/EXCLUDED). Master spec:
+avatars need consent, jobs are asynchronous, look for the first request before a retry, hash the result.
 
 API facts used here (AI-read 2026-12-21 from developers.heygen.com; NOT owner-verified; v1/v2 ended 2026-10-31).
 Re-read 2026-12-21 (home lane B) against reference/create-video, reference/get-video, reference/delete-video,

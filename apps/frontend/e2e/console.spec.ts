@@ -383,6 +383,8 @@ test("articles (W11) offline: indexing never assumed, website publishing disable
   await expect(runs).toHaveCount(2);
   await expect(runs.nth(0).getByTestId("w11-indexing")).toContainText("Not assumed");
   await expect(runs.nth(0).getByTestId("w11-sections")).toContainText("kn-sample-1");
+  await expect(runs.nth(0)).toContainText("WhatsApp: “New learning resource: sample article.” It needs its own check and approval");
+  await expect(runs.nth(0)).not.toContainText(/[{}]|channel_id/);
   await expect(runs.nth(0).getByTestId("approval-link")).toHaveAttribute("data-state", "PENDING");
   await expect(runs.nth(1).locator("[data-kind=HELD]")).toBeVisible();
   await expect(runs.nth(1).getByTestId("approval-link")).toHaveAttribute("data-state", "none");
