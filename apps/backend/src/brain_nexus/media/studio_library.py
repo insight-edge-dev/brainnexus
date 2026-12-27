@@ -33,6 +33,7 @@ from brain_nexus.media import video_tasks as vt
 from brain_nexus.media import voice_ends as ve
 from brain_nexus.media import voice_tasks as vo
 from brain_nexus.media.studio_catalogue import WORDS, list_states
+from brain_nexus.memory import revocation, withdrawals
 
 ENGINE_NAME = {"heygen-avatar-6": "avatar_6", "avatar_iii": "avatar_3"}  # the engines our pipeline uses
 LICENSED = ("stock", "provider_library")
@@ -102,12 +103,15 @@ def consents_of(rows: Iterable[Mapping[str, Any]]) -> tuple[dict[str, vt.AvatarC
 
 
 def in_force(db: Any, tenant: str, brand: str | None) -> tuple[dict[str, vt.AvatarConsent], dict[str, vo.VoiceConsent]]:
-    """The owner's registries plus this client's approved records; the owner's own entry wins."""
+    """The owner's registries plus this client's approved records; the owner's own entry wins. A consent that was withdrawn for
+    this brand counts for nobody, whatever a record or a registry says (also after a backup was put back)."""
     from brain_nexus.media.render import presenter_video as pv
 
     with db.scoped(tenant, brand or None) as conn:
         faces, sounds = consents_of(_rights(conn, tenant))
-    return {**faces, **pv.load_consents_safe("heygen", None)}, {**sounds, **vo.load_consents_safe()}
+        gone = {t["subject_id"] for t in revocation.active(conn, brand, kind="presenter_consent")} if brand else set()
+    return ({k: v for k, v in {**faces, **pv.load_consents_safe("heygen", None)}.items() if k not in gone},
+            {k: v for k, v in {**sounds, **vo.load_consents_safe()}.items() if k not in gone})
 
 
 def _rights(conn: Connection, tenant: str) -> list[dict[str, Any]]:
@@ -548,7 +552,21 @@ class Library:
                               " WHERE right_id=CAST(:i AS uuid)"), {"s": decision, "w": p.actor_id, "n": note, "i": rid})
             audit_both(conn, self.settings, p, t, f"studio.right_{decision.lower()}", rid,
                        {"kind": r["kind"], "person_id": r["person_id"], "note": note})
+            gone = self._keep_withdrawn(conn, t, r, p.actor_id, note) if decision == "REVOKED" else []
+        withdrawals.publish(self.settings, gone)
         return next(x for x in self.rights(p, tenant_id=tenant_id) if x["right_id"] == rid)
+
+    @staticmethod
+    def _keep_withdrawn(conn: Connection, tenant: str, right: Mapping[str, Any], actor: str, note: str) -> list[dict[str, Any]]:
+        """The withdrawal in the ledger outside the database: a backup from before it does not bring the right back."""
+        out = []
+        for (b,) in conn.execute(text("SELECT brand_id FROM brands WHERE tenant_id=:t AND brand_id = ANY(:b) ORDER BY brand_id"),
+                                 {"t": tenant, "b": list(right["brands"])}).all():
+            claim(conn, tenant, b)
+            out.append(revocation.record(conn, tenant_id=tenant, brand_id=b, kind="presenter_consent",
+                                         subject_id=f"{revocation.RIGHT}{right['right_id']}", content_sha256=None,
+                                         source_event="studio.right_revoked", reason=note, actor_id=actor))
+        return out
 
 
 def dumps(v: Any) -> str:

@@ -15,6 +15,8 @@
   clip   --tenant T --brand B --film BRIEF --scene u02 --operator-id ID --confirm-spend --max-microcredits N
          HUMAN ONLY, printed by ``activate-benchmark --missing-clip``: one missing presenter clip, ordered once, and the
          film composed again from stored files. A clip that is there already is used without an order.
+  clip   --tenant T --brand B --film BRIEF --again --operator-id ID
+         HUMAN ONLY: a finished film composed again from its own stored files, as a new version. It cannot order anything.
   status --tenant T --brand B [--run-id ID] [--evidence] [--allow-persistent-sandbox]
          the brand's benchmark runs, or one run (+ its per-deliverable evidence).
 
@@ -254,7 +256,7 @@ def cmd_status(a: argparse.Namespace) -> int:
 def cmd_clip(a: argparse.Namespace) -> int:
     import missing_clip
 
-    return missing_clip.order(a, sys.modules[__name__])
+    return (missing_clip.again if a.again else missing_clip.order)(a, sys.modules[__name__])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -272,7 +274,8 @@ def main(argv: list[str] | None = None) -> int:
         s.add_argument("--allow-persistent-sandbox", action="store_true")
         if name == "clip":
             s.add_argument("--film", required=True)
-            s.add_argument("--scene", required=True)
+            s.add_argument("--scene", default=None)
+            s.add_argument("--again", action="store_true", help="compose the finished film again from its stored files; orders nothing")
             s.add_argument("--operator-id", default=None)
             s.add_argument("--confirm-spend", action="store_true")
             s.add_argument("--max-microcredits", type=int, default=None)
