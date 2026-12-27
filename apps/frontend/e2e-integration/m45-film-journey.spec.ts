@@ -12,6 +12,8 @@ const J = JSON.parse(process.env.BN_JOURNEY_FILM ?? "null") as { topic: string; 
 const LONG = { timeout: J?.pictures ? 1_200_000 : 420_000 };
 const PHASES = ["researching", "planning", "generating", "rendering", "quality_review", "awaiting_approval", "approved", "scheduled", "publishing", "published", "performance", "learning"];
 
+// the films are H.264, which Playwright's own Chromium cannot decode: an installed browser plays them
+test.use({ channel: process.env.BN_E2E_CHANNEL || undefined, launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] } });
 test.skip(!J, "started by test_m45_content_journey.py only: it needs a throwaway API with stand-in providers");
 test.setTimeout(J?.pictures ? 1_700_000 : 900_000);
 
@@ -31,6 +33,30 @@ async function shot(page: Page, name: string) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${name} at ${width}`).toBeLessThanOrEqual(0);
     if (J?.pictures) await page.screenshot({ path: `${J.pictures}/${name}-${width}.png`, fullPage: true });
   }
+}
+/** Every film and every sound of the piece really plays where the page shows it, and a jump in it keeps playing. */
+async function plays(page: Page): Promise<void> {
+  const rows = page.getByTestId("content-asset");
+  let heard = 0;
+  for (let i = 0; i < (await rows.count()); i++) {
+    const kind = await rows.nth(i).getAttribute("data-kind");
+    const view = rows.nth(i).getByTestId("content-asset-view");
+    if ((kind !== "video" && kind !== "audio") || !(await view.count())) continue;
+    await view.click();
+    const sha = await rows.nth(i).getAttribute("data-sha");
+    const player = page.getByTestId("content-preview").getByTestId(`content-preview-${kind}`);
+    await expect(player).toHaveAttribute("src", new RegExp(`/media/${sha}/preview`));
+    await expect.poll(() => player.evaluate((e: HTMLMediaElement) => e.readyState), { message: `${kind} ${sha}`, timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+    const time = () => player.evaluate((e: HTMLMediaElement) => e.currentTime);
+    await player.evaluate((e: HTMLMediaElement) => e.play());
+    await expect.poll(time, { timeout: 30_000 }).toBeGreaterThan(0.2);
+    const half = await player.evaluate((e: HTMLMediaElement) => (e.currentTime = e.duration / 2));
+    await expect.poll(time, { timeout: 30_000 }).toBeGreaterThan(half);
+    await player.evaluate((e: HTMLMediaElement) => e.pause());
+    heard += 1;
+  }
+  expect(heard).toBeGreaterThanOrEqual(2); // the film and its voice
+  await expect(page.getByTestId("viewer-broken")).toHaveCount(0);
 }
 const tab = async (page: Page, key: string) => {
   await page.getByTestId(`content-tab-${key}`).click();
@@ -98,6 +124,7 @@ test("a film from the idea to the approval", async ({ browser }) => {
   expect(files).toEqual(expect.arrayContaining(["video", "image", "audio"]));
   await expect(maker.getByTestId("storyboard")).toBeVisible(); // the page was open all the time: it reads again when the film is there
   await shot(maker, "05-film");
+  if (process.env.BN_E2E_CHANNEL) await plays(maker);
   const script = await tab(maker, "script");
   await expect(script.getByTestId("content-script-text")).not.toBeEmpty();
   await expect(script).toContainText("test output");
@@ -106,7 +133,7 @@ test("a film from the idea to the approval", async ({ browser }) => {
   const table = sources.getByTestId("content-sources-table");
   await expect(table).toBeVisible();
   await expect(table).not.toContainText("source not reported");
-  const named = await table.locator("tbody tr").evaluateAll((all) => all.map((r) => (r.querySelector("td, th")?.childNodes[0]?.textContent ?? "").trim()));
+  const named = await table.locator("tbody tr").evaluateAll((all) => all.map((r) => { const c = r.querySelector("td, th"); return ((c?.querySelector(":scope > div") ?? c)?.childNodes[0]?.textContent ?? "").trim(); }));
   await shot(maker, "07-sources");
   await expect((await tab(maker, "quality")).getByTestId("content-quality")).toBeVisible();
   await shot(maker, "08-check");

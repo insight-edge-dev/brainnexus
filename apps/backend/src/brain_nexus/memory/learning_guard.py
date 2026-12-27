@@ -127,12 +127,13 @@ def drift(reference: Sequence[Any], current: Sequence[Any], *, min_samples: int 
 # ---- live weights with a running canary (read by the composer) ---------------------------------------------------------
 def serving_weights(db: Any, tenant: str, brand: str, unit: str) -> tuple[dict[str, float], str]:
     """The brand's live weights, or the candidate's for the share of units a RUNNING canary covers."""
-    weights, source = LC.active_weights(db, tenant, brand)
     with db.scoped(tenant, brand) as conn:
+        own = LC.brand_version(conn, tenant, brand)
         r = conn.execute(text(
             "SELECT c.canary_id, c.percent, p.payload, p.payload_sha256, p.version, p.status FROM learning_canaries c"
             " JOIN learning_proposals p ON p.proposal_id = c.proposal_id AND p.tenant_id = c.tenant_id WHERE"
             " c.tenant_id=:t AND c.brand_id=:b AND c.status='RUNNING'"), {"t": tenant, "b": brand}).mappings().first()
+    weights, source = LC.weights_from(db, own)
     if r is None or r["status"] != "APPROVED" or LC._sha(r["payload"]) != r["payload_sha256"]:
         return weights, source
     cid = str(r["canary_id"])

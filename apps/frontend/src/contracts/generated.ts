@@ -996,6 +996,8 @@ export interface B6FStepSummary {
   "capability_id": string;
   /** what the server read from the records and found good (W31 and W32 from_records) */
   "checks"?: string[];
+  /** W33 from_records: every engine that was compared, and why it is not put forward */
+  "compared"?: string[];
   "findings"?: string[];
   "holds"?: string[];
   "status": string;
@@ -1008,8 +1010,38 @@ export interface BackupAnswer {
   "value": number | null;
 }
 
+export interface BackupAway {
+  "copies": BackupCopy[];
+  "destination": CopyDestination | null;
+  "key": CopyKey | null;
+  "problem": string | null;
+  /** the switch BN_BACKUP_AWAY_SEND */
+  "sending": boolean;
+}
+
+export interface BackupCopy {
+  "bytes": number;
+  /** false: at the last look it was missing or changed */
+  "found": boolean | null;
+  "holds": CopyFile[];
+  /** a date for the person who keeps the destination; nothing is deleted by the application */
+  "keep_until": string | null;
+  "looked_at": string | null;
+  "made_at": string;
+  /** the time of the backup it holds */
+  "name": string;
+  /** when a copy was opened with the private key, restored and compared */
+  "returned_at": string | null;
+  "returned_ok": boolean | null;
+  "revision": string | null;
+  "sent_at": string | null;
+  "sent_to": number | null;
+  "sha256": string;
+}
+
 export interface BackupHealth {
   "answers": Record<string, BackupAnswer>;
+  "away": BackupAway;
   "backup_at": string | null;
   "backup_where": string | null;
   "failed_at": string | null;
@@ -4251,6 +4283,29 @@ export interface ConversionSource {
   "source": string;
 }
 
+export interface CopyDestination {
+  "address": string;
+  "approved_at": string;
+  "approved_by": string;
+  "keep_days": number;
+  "kind": "disk" | "s3";
+  "n": number;
+  "reason": string;
+  "region": string;
+}
+
+export interface CopyFile {
+  "bytes": number;
+  "file": string;
+}
+
+export interface CopyKey {
+  /** public keys; the private ones are never known here */
+  "keys": string[];
+  "recorded_at": string;
+  "recorded_by": string;
+}
+
 export interface CorrectionCloseIn {
   "note": string;
 }
@@ -5838,6 +5893,8 @@ export interface EngineChange {
   /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
   "setting": "narration" | "speech_model" | "pictures" | "broll";
+  /** only for the change that is in force */
+  "since"?: SinceChange | null;
   "taken_back"?: TakenBack | null;
   "to_value": string;
   "why": string;
@@ -5847,6 +5904,12 @@ export interface EngineCheck {
   "check": "engine" | "right" | "account" | "price" | "money" | "words";
   "detail": string;
   "ok": boolean;
+}
+
+export interface EngineComparison {
+  "comparison_id": string;
+  "state": "ready" | "not_open" | "fewer_approved" | "not_cheaper" | "not_measured" | "not_enough_runs" | "nothing_to_compare" | "tried_and_worse" | "worse_since_the_change";
+  "text": string;
 }
 
 export interface EngineLine {
@@ -5886,8 +5949,11 @@ export interface EngineOption {
   /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
   "setting": "narration" | "speech_model" | "pictures" | "broll";
-  "state": "ready" | "not_open" | "fewer_approved";
+  "state": "ready" | "not_open" | "fewer_approved" | "tried_and_worse";
   "to_value": string;
+  "usual_after_ms": number | null;
+  /** the usual time from the order to the file */
+  "usual_before_ms": number | null;
 }
 
 export interface EngineReport {
@@ -9803,7 +9869,7 @@ export interface MapNode {
   "id": string;
   "label": string;
   "last_news": string | null;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
   /** a client that takes no part now: nothing starts for it and it is not counted above */
   "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
@@ -9861,11 +9927,18 @@ export interface MapPlatform {
   "id": string;
   "label": string;
   "last_news": string | null;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
   /** a client that takes no part now: nothing starts for it and it is not counted above */
   "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "status"?: string | null;
+}
+
+export interface MapReached {
+  /** by the website, by a person, or practice; never added up */
+  "how": "reported" | "by_hand" | "practice";
+  "results": number;
+  "visits": number;
 }
 
 export interface MapRequest {
@@ -9884,12 +9957,30 @@ export interface MapStep {
   /** '-' where nothing is recorded for this level */
   "id": string;
   "label": string;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
 }
 
 export interface MapStop {
   "level": string;
   "message": string;
+}
+
+export interface MapStream {
+  /** null: no source has reported any, see why */
+  "figures": MapReached[] | null;
+  /** different opportunities of this kind in the research that is read */
+  "found": number;
+  "key": string;
+  "label": string;
+  "meaning": string;
+  /** those that have not run out */
+  "open": number;
+  /** pieces about the same subject */
+  "pieces": number;
+  /** those that come from test material */
+  "practice": number;
+  "published": number;
+  "why": string | null;
 }
 
 export interface MeasuredReviewIn {
@@ -10508,6 +10599,7 @@ export interface MonitoringRunCreate {
   "actions"?: CockpitActionIn[];
   "brand_id"?: string | null;
   "candidates"?: OptimizationCandidate[];
+  "compared"?: EngineComparison[];
   "decision_actions"?: string[];
   /** Mission 45: the server reads everything below from the stored records of the brand; send none of it then */
   "from_records"?: boolean;
@@ -18208,6 +18300,14 @@ export interface SignupState {
   "state": "waiting" | "approved" | "refused";
 }
 
+export interface SinceChange {
+  "approved_before_pct": number | null;
+  "approved_pct": number | null;
+  "reviewed": number;
+  "reviewed_before": number;
+  "state": "not_enough_runs" | "as_good" | "fewer_approved";
+}
+
 export interface SlideLayout {
   "background": string;
   "elements": LayoutElement[];
@@ -21644,13 +21744,13 @@ export interface WorkMapOut {
   "alerts": MapAlerts | null;
   /** what the work of this client or brand stands on; null: not shown here */
   "basis": MapBasis[] | null;
-  "below": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece" | null;
+  "below": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece" | null;
   "children": MapNode[];
   /** false: the list of a client is still being built */
   "complete": boolean;
   "counts": MapCounts;
   "last_news": string | null;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
   "money": MapMoney | null;
   "path": MapStep[];
   "piece": MapPiece | null;
@@ -21659,6 +21759,10 @@ export interface WorkMapOut {
   "read_at": string;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "stop": MapStop | null;
+  /** the twelve kinds of demand; null: not counted on this level or not shown to a client account */
+  "streams": MapStream[] | null;
+  /** the work of all clients by the main subject of the brand; null: only for all clients */
+  "subjects": MapNode[] | null;
 }
 
 export interface WorkPerson {

@@ -976,14 +976,13 @@ class ProductionCoordinator:
             code, full = api.get(f"/sandbox/v1/brain/executions/{st['run']['execution_id']}", who)
             if code == 200:
                 st["full"] = full
-        from brain_nexus.connectors.provider_setup import in_force
         from brain_nexus.media.piece_limits import SCRIPTS
 
         asks: dict[str, Any] = {}
         most = req.get("max_microcredits")
         if req.get("ai_scope") == "script":  # the run's ceiling pays for its media too: the words get their own part of it
             asks, most = {"tasks": frozenset({"script"})}, min(int(most or 0), SCRIPTS * 100_000) or None
-        gateway = in_force(self.svc.brain.gateway)
+        gateway = self.svc.brain.gateway
         if st.get("paid"):  # Mission 45: only the client's own money pays for the orders of this run
             gateway = client_spend.for_run(gateway, rid)
         ai = self.ai_factory(gateway, self._orders_as(p, row, req), _scope(p, row), run_id=rid,
