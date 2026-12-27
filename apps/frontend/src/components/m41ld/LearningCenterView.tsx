@@ -217,7 +217,7 @@ function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposal
       <div className="card-head">
         <div>
           <h2 id="proposals-h">Proposals and versions</h2>
-          <p className="small muted">Evaluate → approve (a different human) → activate. Rolling back restores the previous version.</p>
+          <p className="small muted">First it is tested, then another person approves it, then it is put in use. Rolling back restores the previous version.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -245,7 +245,7 @@ function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposal
                     <tr key={p.proposal_id} data-testid="learning-row" data-status={p.status} data-kind={p.kind}>
                       <td className="cell-title">
                         {kindText(p.kind)}, version {p.version}
-                        {p.kind === "retrieval_weighting" || p.target_key === "strategy:topic_mix" ? null : <div className="cell-sub">For: {p.target_key}</div>}
+                        {p.kind === "retrieval_weighting" || p.target_key === "strategy:topic_mix" ? null : <div className="cell-sub">For: {targetText(p.target_key)}</div>}
                         <div className="cell-sub">{p.rationale}</div>
                         <div className="cell-sub">
                           by {p.proposed_by} · {formatUtc(p.proposed_at)}
@@ -260,7 +260,7 @@ function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposal
                       </td>
                       <td>
                         <ToneBadge tone={proposalTone(p.status)}>{humanize(p.status)}</ToneBadge>
-                        <div className="cell-sub">auto apply {flagText(p.auto_apply)} · fine-tuning {flagText(p.fine_tuning)}</div>
+                        {p.auto_apply === false ? <div className="cell-sub">never put in use by itself</div> : <div className="cell-sub">put in use by itself: {flagText(p.auto_apply)}</div>}
                       </td>
                       <td className="small">
                         {passed === null ? (
@@ -270,11 +270,11 @@ function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposal
                             <ToneBadge tone={passed ? "ok" : "bad"}>{passed ? "passed" : "failed"}</ToneBadge> <SyntheticMark synthetic={p.evaluation_synthetic} />
                             <div className="cell-sub">
                               {evaluationChecks(p.evaluation)
-                                .map((c) => `${humanize(c.check)} ${c.passed === null ? "not reported" : c.passed ? "✓" : "✗"}`)
+                                .map((c) => `${CHECKED[c.check] ?? humanize(c.check)} ${c.passed === null ? "not reported" : c.passed ? "✓" : "✗"}`)
                                 .join(" · ")}
                             </div>
                             <div className="cell-sub">
-                              {p.evaluation_label} · counts as evidence: {p.counts_as_evidence ? "YES" : "NO"} · {formatUtc(p.evaluated_at)}
+                              {p.counts_as_evidence ? "counts as evidence" : "a test with practice data, no evidence"} · {formatUtc(p.evaluated_at)}
                             </div>
                           </>
                         )}
@@ -341,6 +341,13 @@ function ProposalsTable({ proposals, scope, me, blocked, onChanged }: { proposal
     </section>
   );
 }
+
+const CHECKED: Record<string, string> = {
+  weights_complete_and_bounded: "Every weight is there and within its limits", no_metric_regression: "Finds nothing worse than before", has_topic_placeholder: "Has a place for the subject",
+  only_known_placeholders: "Uses only known places", not_instruction_like: "Holds no hidden order to the AI", renders_on_synthetic_samples: "Works with the test cases", shares_between_0_and_1: "Every share is between 0 and 1",
+  shares_sum_to_1: "The shares add up to 1", format_shares_sum_to_1: "The shares of the formats add up to 1", topic_keys: "The subjects are written correctly",
+};
+const targetText = (key: string): string => (key.startsWith("feedback:") ? `what people said about ${humanize(key.slice(9)).toLowerCase()}` : humanize(key.replace(/[:.]/g, " ")).toLowerCase());
 
 function PayloadLine({ p }: { p: LearningProposalOut }) {
   const pl = p.payload ?? {};
@@ -592,7 +599,7 @@ function FromMemory({ mode, tenant, brand, blocked, onCreated }: { mode: ApiMode
                     {i.title} <SyntheticMark synthetic={i.synthetic} />
                   </div>
                   <div className="list-sub">
-                    {humanize(i.kind)} · {humanize(i.status)} · auto apply {flagText(i.auto_apply)}
+                    {humanize(i.kind)} · {humanize(i.status)} · {i.auto_apply === false ? "never put in use by itself" : `put in use by itself: ${flagText(i.auto_apply)}`}
                   </div>
                 </div>
                 <button

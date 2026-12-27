@@ -1266,19 +1266,19 @@ def _composed(s: PageSpec, st: Still) -> str:
         out.append(_shade(s, f"linear-gradient(180deg,transparent {(hy - 60 * u) / H_ * 100:.1f}%,color-mix(in srgb,{bg} 80%,transparent) {(hy + 30 * u) / H_ * 100:.1f}%)"))
         head, _n = _headline(s, x0, hy, w, need + 2, most=most, top=122 * u)
         out += [head, "" if not pts else (_line_up if square else _columns)(s, st, x0, end - rows, w, rows)]
-    elif st.composition == "panel":  # the headline first, the visual on a sheet of glass that runs out of the frame
+    elif st.composition == "panel":  # the headline first, the visual on a sheet of glass inside the margins
         kick, _w, kh = _pill(s, "kicker", s.kicker, x0, y0, ksize, solid=False) if s.kicker else ("", 0, 0)
         hy = y0 + kh + (26 * u if kh else 0)
         head, need = _headline(s, x0, hy, w, ch * share, most=most, top=128 * u)
         py = hy + need + 36 * u
         if asp == "1:1" and pts:
-            box = (W * 0.452, py, W * 0.6, end - py)
-            out += [_glass(s, box), _visual(s, st, (box[0] + 28 * u, box[1] + 28 * u, x1 - box[0] - 22 * u, box[3] - 50 * u), size=1.02, glow=False)]
-            rows_html = _rows(s, st, x0, py + 10 * u, W * 0.42 - x0, end - py - 20 * u, most=172 * u)
+            box = (W * 0.434, py, x1 - W * 0.434, end - py)
+            out += [_glass(s, box), _visual(s, st, (box[0] + 22 * u, box[1] + 28 * u, box[2] - 44 * u, box[3] - 50 * u), size=1.02, glow=False)]
+            rows_html = _rows(s, st, x0, py + 10 * u, W * 0.418 - x0, end - py - 20 * u, most=172 * u)
         else:
             rows = len(st.points) * 62 * u if pts else 0
-            box = (x0, py, W, end - py - rows - (30 * u if pts else 0))
-            out += [_glass(s, box), _visual(s, st, (box[0] + 34 * u, box[1] + 24 * u, x1 - x0 - 34 * u, box[3] - 46 * u), size=1.4, glow=False)]
+            box = (x0, py, x1 - x0, end - py - rows - (30 * u if pts else 0))
+            out += [_glass(s, box), _visual(s, st, (box[0] + 26 * u, box[1] + 24 * u, box[2] - 52 * u, box[3] - 46 * u), size=1.4, glow=False)]
             rows_html = _rows(s, st, x0, end - rows, w, rows) if pts else ""
         out += [head, rows_html]
     else:  # diagonal: a field of the brand's strong colour cuts through the frame and carries the headline
@@ -1288,13 +1288,13 @@ def _composed(s: PageSpec, st: Still) -> str:
         kick, _w, kh = _pill(s, "kicker", s.kicker, x0, y0, ksize, solid=st.dark) if s.kicker else ("", 0, 0)
         hy = y0 + kh + (24 * u if kh else 0)
         head, need = _headline(s, x0, hy, w, ch * share, most=most, top=122 * u, colour=on, mark=p.accent if st.dark and contrast(p.accent, field_c) >= 3 else on)
-        a, b = hy + need + (80 if square else 140) * u, hy + need + 26 * u
+        a, b = hy + need + (56 if square else 140) * u, hy + need + (16 if square else 26) * u
         out.append(f'<div class="art" data-layer="artwork" data-el="field" style="{_box(0, 0, W, a)}filter:drop-shadow(0 {_px(16 * u)} {_px(26 * u)} rgba(0,0,0,.35))">'
                    f'<svg viewBox="0 0 {_f(W)} {_f(a)}" preserveAspectRatio="none"><path d="M0 0H{_f(W)}V{_f(b)}L0 {_f(a)}Z" fill="{field_c}"/>'
                    f'<path d="M{_f(W * 0.62)} 0H{_f(W)}V{_f(b)}L{_f(W * 0.3)} {_f(b + (a - b) * 0.7)}Z" fill="{mix(field_c, "#FFFFFF", 0.12)}" opacity="0.6"/>'
                    f'<path d="M0 {_f(a - 5 * u)}L{_f(W)} {_f(b - 5 * u)}" stroke="{p.accent if st.dark else p.display}" stroke-width="{_f(10 * u)}"/></svg></div>')
         rows = (88 if square else 108) * u if pts else 0
-        dy = hy + need + (60 if square else 108) * u
+        dy = hy + need + (72 if square else 108) * u  # its first words stand clear of the slanted edge
         out.append(_visual(s, st, (x0, dy, w, end - rows - (16 * u if pts else 0) - dy), size=1.4, flush=True))
         out += [head, _flow(s, st, x0, end - rows, w, rows) if pts else ""]
     return "".join(out) + kick + low + _brand(s, 26 * u, None, row + ksize * 0.9, name_on)[0]

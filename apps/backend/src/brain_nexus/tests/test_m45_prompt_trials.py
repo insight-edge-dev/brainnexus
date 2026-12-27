@@ -32,6 +32,8 @@ KEYS = {n: secrets.token_urlsafe(32) for n in ("ann", "ben", "sam", "eve", "view
 WHO = {"ann": (T1, B, ["publisher", "sandbox_approver"]), "ben": (T1, B, ["sandbox_approver"]), "sam": (T1, OTHER, ["publisher", "sandbox_approver"]),
        "eve": (T2, "brand-b1", ["publisher", "sandbox_approver"]), "view": (T1, B, ["client_viewer"])}
 MINE = {KEYS[n]: {"actor_id": f"m45tr-{n}", "tenant_id": t, "brand_id": b, "roles": r, "human": True} for n, (t, b, r) in WHO.items()}
+KEYS["root"] = secrets.token_urlsafe(32)
+MINE[KEYS["root"]] = {"actor_id": "m45tr-root", "tenant_id": "platform-operator", "roles": ["platform_admin"], "human": True}
 SAID = "Close every part with one question for the viewer."
 TASK, ROLE, CAP = "brain_script_writing", "A15", "C021"
 TR = "/sandbox/v1/prompts/trials"
@@ -228,6 +230,12 @@ def refuse(c, eng, run: str, version: str) -> None:
     assert r.status_code == 200 and r.json()["decision"] == "REJECTED", r.text
 
 
+def open_points(c, who: str = "root", url: str = "platform/priorities") -> list[dict]:
+    r = c.get(f"/sandbox/v1/{url}", headers=h(who))
+    assert r.status_code == 200, r.text
+    return [x for x in r.json()["items"] if x["kind"] == "trial" and x["brand_id"] in (B, OTHER)]
+
+
 def test_a_clearly_worse_version_is_held_by_itself_and_a_person_decides_how_it_goes_on(client, admin_engine, db):
     said = "Repeat the title at the end of every part."
     out = release(client, said)
@@ -243,6 +251,7 @@ def test_a_clearly_worse_version_is_held_by_itself_and_a_person_decides_how_it_g
     now = seen(client, t)
     assert (now["state"], now["result"]["state"], now["new"]["decided"]) == ("running", "collecting", pt.FEWEST - 1) and not now["can_resume"]
     act(client, t, "resume", code=409)
+    assert open_points(client) == []
     refuse(client, admin_engine, new[-1], v)  # the last decision that was missing
     now = seen(client, t)
     assert (now["state"], now["result"]["state"], now["can_stop"], now["can_resume"], now["can_propose"]) == ("held", "worse", True, True, False)
@@ -252,6 +261,13 @@ def test_a_clearly_worse_version_is_held_by_itself_and_a_person_decides_how_it_g
         assert (d["new"]["decided"], d["new"]["as_written"], d["before"]["as_written"], d["result"]["state"]) == (pt.FEWEST, 0, pt.FEWEST, "worse") and d["result"]["high"] < 0
         assert c.execute(text("SELECT count(*) FROM audit_log WHERE tenant_id = :t AND event::text LIKE '%prompt.trial_held%' AND event::text LIKE :i"),
                          {"t": T1, "i": f"%{t['trial_id']}%"}).scalar_one() == 1
+    # an open point of the platform, above everything else; never in the list of the client, and closed to the client's people
+    point, = open_points(client)
+    assert (point["brand_id"], point["state"], point["owner"]) == (B, "open", None) and "Script of a real piece" in point["title"] and "since 20" in point["goal"]
+    whole = client.get("/sandbox/v1/platform/priorities", headers=h("root")).json()
+    assert whole["items"][0]["kind"] == "trial" and whole["incomplete"] == sum(1 for x in whole["items"] if x["gaps"] and x["kind"] != "trial")
+    assert open_points(client, "ann", "content-strategy/priorities") == []
+    assert client.get("/sandbox/v1/platform/priorities", headers=h("ann")).status_code == 403
     # every piece works with the version before now, and no new piece is taken in
     late = next(p for p in iter(lambda: piece(admin_engine), None) if pt.arm(t["trial_id"], p, 50) == "new")
     assert said not in call(client, late)[1] and said not in call(client, open_)[1] and late not in {x["execution_id"] for x in seen(client, t)["pieces"]}
@@ -275,6 +291,7 @@ def test_a_clearly_worse_version_is_held_by_itself_and_a_person_decides_how_it_g
                   {"t": t["trial_id"], "p": late, "c": T1, "b": B})
     # a person knows the figures and lets it go on: the same figures do not hold it again, as many new ones do
     assert act(client, t, "resume")["state"] == "running" and said in call(client, late)[1]
+    assert open_points(client) == []
     more = tried(client, admin_engine, t, "new", pt.FEWEST)
     for r in more[:-1]:
         decided(admin_engine, r, v, False)
@@ -284,8 +301,9 @@ def test_a_clearly_worse_version_is_held_by_itself_and_a_person_decides_how_it_g
     last = next(p for p in iter(lambda: piece(admin_engine), None) if pt.arm(t["trial_id"], p, 50) == "new")
     assert said not in call(client, last)[1]  # held by the call for the next piece, before this piece got the version
     now = seen(client, t)
-    assert now["state"] == "held" and [e["kind"] for e in now["events"]] == ["held", "resumed", "held"]
+    assert now["state"] == "held" and [e["kind"] for e in now["events"]] == ["held", "resumed", "held"] and len(open_points(client)) == 1
     done = act(client, t, "stop")
+    assert open_points(client) == []
     assert (done["state"], done["can_propose"], done["can_resume"]) == ("stopped", False, False)
     act(client, t, "resume", code=409)
     assert act(client, t, "propose", code=409)["error_code"] == "RESULT_DOES_NOT_CARRY"

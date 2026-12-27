@@ -104,7 +104,7 @@ test("a planned time is taken back with a reason; without the right the page say
   const schedule = { cancel_reason: null, channel_id: "fx-channel-ig", intent_id: "fx-intent-1", local_time: "10:00", manual_only: true, publish_state: "HELD", scheduled_at: "2026-12-30T04:30:00.000Z", state: "PREPARED", timezone: "Asia/Kolkata", platform: "instagram", created_at: "2026-12-21T10:00:00.000Z", updated_at: null };
   let allowed = true;
   const log = await installM37(page, m41Gets("editor"), (c) => {
-    if (c.method === "GET" && c.path === `content/items/${CID}`) return { body: detail({ schedule, actions: acts({ cancel_schedule: { ...(allowed ? yes : no("Needs the publisher or brand_editor role.")), intent_id: "fx-intent-1" } }) }) };
+    if (c.method === "GET" && c.path === `content/items/${CID}`) return { body: detail({ schedule, actions: acts({ cancel_schedule: { ...(allowed ? yes : no("Needs the role Publisher or Editor.")), intent_id: "fx-intent-1" } }) }) };
     return c.path === "calendar/schedules/fx-intent-1/cancel" ? { body: { ...schedule, state: "CANCELLED" } } : undefined;
   });
   await serveMedia(page);
@@ -118,7 +118,7 @@ test("a planned time is taken back with a reason; without the right the page say
   allowed = false;
   await page.reload();
   await expect(page.getByTestId("content-action-unschedule-button")).toBeDisabled();
-  await expect(page.getByTestId("content-action-unschedule-reason")).toContainText("publisher or brand_editor");
+  await expect(page.getByTestId("content-action-unschedule-reason")).toContainText("Publisher or Editor");
 });
 
 test("a piece names its sources; a client viewer sees only how many there were", async ({ page }) => {
@@ -130,6 +130,12 @@ test("a piece names its sources; a client viewer sees only how many there were",
   await page.getByTestId("content-tab-sources").click();
   const row = page.getByTestId("content-sources-table-row");
   for (const t of ["Fees of the plan", "Price list", "practice data", "A statement rests on it", "out of date", "this brand"]) await expect(row).toContainText(t);
+  // the time takes two lines, and the source keeps a width in which no usual word is broken
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const at = row.locator("td").last();
+  await expect(at).toHaveText("21 Dec 202610:00 UTC");
+  expect(await at.locator("div").count()).toBe(2);
+  expect(await row.locator("th").evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(200);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await installM37(page, m41Gets("viewer", { [`content/items/${CID}`]: detail({ about: { ...about, internal: null } }) }));
   await serveMedia(page);

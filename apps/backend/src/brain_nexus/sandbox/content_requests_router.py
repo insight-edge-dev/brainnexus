@@ -2,6 +2,7 @@
 
 * ``GET  /content/requests``               the requests in the caller's scope with counts per state
 * ``POST /content/requests``               ask for a piece of content (any person of the client except a viewer)
+* ``POST /content/requests/from-signal``   ask for a piece made from one approved observation (Mission 45)
 * ``POST /content/requests/{id}/accept``   start one production run, or one run of the named automation (publisher,
                                            brand editor); simulated and free unless ``paid`` confirms the highest cost
 * ``POST /content/requests/{id}/offer``    what the piece costs at most when real providers make it; orders nothing
@@ -51,6 +52,13 @@ class ClientContentRequestIn(_In):
     language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
 
 
+class ContentRequestFromSignal(_In):
+    brand_id: str = Field(min_length=1, max_length=128)
+    run_id: UUID
+    signal_id: str = Field(min_length=1, max_length=80)
+    format: RequestFormat = Field(default="whatsapp", description="of an answer; a news update is always a text for the channel")
+
+
 class ClientContentRequestAccept(_In):
     """Without an automation the request becomes one ordinary production run."""
 
@@ -67,6 +75,12 @@ class ClientContentRequestAccept(_In):
 
 class ClientContentRequestDecline(_In):
     reason: str = Field(min_length=3, max_length=1000)
+
+
+class RequestSignal(_Out):
+    make: Literal["update", "answer"]
+    expires_at: str
+    in_force: bool
 
 
 class ClientContentRequest(_Out):
@@ -92,6 +106,7 @@ class ClientContentRequest(_Out):
     content_status: str | None
     content_status_label: str | None
     content_status_reason: str | None
+    from_signal: RequestSignal | None  # Mission 45: the approved observation it was made from
     can_accept: bool
     can_decline: bool
     can_cancel: bool
@@ -150,10 +165,21 @@ def build_content_requests_router(svc: Any, start_automation: StartAutomation | 
         return JSONResponse(status_code=201 if created else 200,
                             content=ClientContentRequest.model_validate(view).model_dump(mode="json"))
 
+    @r.post("/from-signal", response_model=ClientContentRequest, status_code=201)
+    def from_signal(body: ContentRequestFromSignal, authorization: str | None = Header(default=None)):
+        """Ask for a piece made from one approved observation: a news update for the channel, or an answer to what people ask.
+        Asking again answers with the request that exists."""
+        from brain_nexus.agents.central_brain.signal_piece import SignalRef
+
+        created, view = call(requests.ask_from_signal, who(authorization), brand_id=body.brand_id, fmt=body.format,
+                             ref=SignalRef(run_id=body.run_id, signal_id=body.signal_id))
+        return JSONResponse(status_code=201 if created else 200,
+                            content=ClientContentRequest.model_validate(view).model_dump(mode="json"))
+
     def _run_of(row: dict[str, Any]) -> Any:
         """The production run that a request asks for: its topic, format, date, language and the words of the person who
         asked (untrusted: ``brand_voice`` follows them in wording and emphasis only)."""
-        from brain_nexus.agents.central_brain import wording
+        from brain_nexus.agents.central_brain import signal_piece, wording
         from brain_nexus.agents.central_brain.production_b9c import ProductionRunCreate
 
         wanted = row["wanted_by"]
@@ -163,7 +189,8 @@ def build_content_requests_router(svc: Any, start_automation: StartAutomation | 
             raise SandboxError(409, "REQUEST_LANGUAGE_UNSUPPORTED", str(e)) from None
         return ProductionRunCreate(
             brand_id=row["brand_id"], property_id=row["property_id"], pipeline=row["format"], topic=row["topic"],
-            language=language, wishes=(row.get("details") or "")[:2000].strip() or None,
+            language=language, from_signal=(ref := signal_piece.of_key(row["idempotency_key"])),
+            text_only=ref is not None and signal_piece.find(svc.db, row["tenant_id"], row["brand_id"], ref)["make"] == "update", wishes=(row.get("details") or "")[:2000].strip() or None,
             planned_date=wanted if wanted and wanted > datetime.now(timezone.utc).date() else None)
 
     @r.post("/{request_id}/offer", response_model=PaidOffer)

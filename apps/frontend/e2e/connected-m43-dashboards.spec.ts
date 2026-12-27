@@ -68,7 +68,7 @@ test.describe("a Super Admin reads a client's pages", () => {
     expect(clientReadHref("/media", scope)).toBe("/media?tenant=a&brand=b");
     expect(withClient("creative/assets?limit=5", scope)).toBe("creative/assets?limit=5&tenant_id=a&brand_id=b");
     expect(withClient("creative/assets?brand_id=other", scope)).toBe("creative/assets?brand_id=b&tenant_id=a");
-    for (const p of ["conversions?start=2026-12-01", "next-steps", "channel-growth", "result-origins"]) expect(withClient(p, scope)).toContain("tenant_id=a&brand_id=b");
+    for (const p of ["conversions?start=2026-12-01", "next-steps", "channel-growth", "result-origins", "playlists"]) expect(withClient(p, scope)).toContain("tenant_id=a&brand_id=b");
     for (const p of ["context", "platform/clients", "mediation/x", "next-steps-of-others", "webhooks/conversions"]) expect(withClient(p, scope)).toBe(p);
     expect(withClient("creative/assets", null)).toBe("creative/assets");
   });
@@ -240,7 +240,7 @@ test.describe("media library", () => {
 
 // ---- content requests ------------------------------------------------------------------------------------------------
 const request = (over: Record<string, unknown> = {}) => ({
-  brand_id: "fx-brand-a", brand_name: "Fixture Brand A", can_accept: true, can_cancel: false, can_decline: true, client_name: null, content_id: null, content_status: null, content_status_label: null, content_status_reason: null,
+  brand_id: "fx-brand-a", brand_name: "Fixture Brand A", can_accept: true, can_cancel: false, can_decline: true, client_name: null, content_id: null, content_status: null, content_status_label: null, content_status_reason: null, from_signal: null,
   created_at: T, decided_at: null, decided_by: null, decision_note: null, details: "Fixture detail", format: "carousel", format_label: "Carousel", language: "hi-Latn", automation_run_id: null, request_id: "fx-req-1", requested_by: "fx-colleague", state: "SUBMITTED", tenant_id: "fx-client-a",
   topic: "Fixture topic", updated_at: T, wanted_by: null, ...over,
 });

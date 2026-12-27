@@ -3,7 +3,8 @@
 An approved, current entry of the destination registry is the allowlist: the existing egress-validating fetcher opens exactly
 that address (public addresses only, no credentials, at most three redirects, each on the same host or its ``www`` name) and
 the answer is stored: name service, HTTPS, redirects, end of the certificate, HTTP status, and whether the page is laid out
-for phones, and what it says to search engines (``search_page``). ``BN_DESTINATION_CHECKS_ENABLED`` is off by default; then every link stays "not checked".
+for phones, what it says to search engines (``search_page``) and what stands on it for a visitor: the registered notice, buttons, forms
+(``page_content``). ``BN_DESTINATION_CHECKS_ENABLED`` is off by default; then every link stays "not checked".
 
 ``refusal`` is the one question of the publish gate: a publication that carries a link goes out only when the last check of
 that link is healthy and at most ``MAX_AGE`` old. A publication without a link, and one with other links, goes on.
@@ -27,6 +28,7 @@ from brain_nexus.connectors.egress import (ConnectorEgressPolicy, EgressFetcher,
 from brain_nexus.core.clients import row
 from brain_nexus.core.guardian import SYSTEM
 from brain_nexus.core.guardian import alerts as AL
+from brain_nexus.core.guardian import page_content as PC
 from brain_nexus.core.guardian import search_page as SP
 from brain_nexus.publishing.destinations import active, norm
 
@@ -103,13 +105,23 @@ def look(url: str, *, transport: Any = None, resolver: Any = None, stopped: Call
         r = records[-1]
         out.update(http_status=r.status, redirects=r.hops, final_host=r.host, duration_ms=max(0, r.duration_ms))
         if out["code"] in _ANSWERED and r.status == 200:
-            out.update(result="healthy", code="OK")
+            out.update(result="healthy", page=out["code"], code="OK")  # it works, but what stands on it was not read
     if out["result"] == "healthy":
         out["mobile_ready"] = bool(_PHONE.search(body)) if body is not None else None
         out["certificate_ends_at"] = cert.ends_at if cert is not None else getattr(transport, "certificate_ends_at", None)
     if got is not None:
         out["search"] = _search(url, got, fetcher)
+        out["page"] = _page(got)
     return out
+
+
+def _page(got: Any) -> PC.Page | str:
+    """What stands on the page. Not readable is a result: the page is then not read."""
+    at = f"https://{got.record.host}{got.record.path}"
+    try:
+        return PC.read(at, got.body, charset=got.charset, sent_on=at if got.record.hops else None)
+    except Exception:  # noqa: BLE001 - e.g. a page that is no page
+        return "UNREADABLE"
 
 
 def _search(url: str, got: Any, fetcher: Callable[[str, list[Any]], EgressFetcher]) -> dict[str, Any] | None:
@@ -190,8 +202,11 @@ class Destinations:
     def check_one(self, tenant: str, brand: str, url: str, actor: str = SYSTEM) -> dict[str, Any]:
         """The caller has made sure that ``url`` is approved. No transaction is open while the address is asked."""
         r = look(url, transport=self.transport, resolver=self.resolver, stopped=db_kill_switch(self.db))
-        search = r.pop("search", None)
+        search, page = r.pop("search", None), r.pop("page", None)
         with self.db.scoped(tenant, brand) as conn:
+            if r["result"] == "healthy":  # an address that does not work stops every post already
+                entry = active(conn, tenant, brand).get(norm(url)) or {}
+                PC.store(conn, tenant, brand, url, PC.facts(url, page, entry.get("notice")), r["stand_in"])
             if search is not None:
                 SP.store(conn, tenant, brand, url, search, r["stand_in"])
             conn.execute(text(
@@ -250,12 +265,14 @@ class Destinations:
         with self.db.scoped(tenant, brand) as conn:
             last = last_checks(conn, tenant, brand)
             search = SP.newest(conn, tenant, brand, urls, at, MAX_AGE)
+            pages, read, own = active(conn, tenant, brand), PC.newest(conn, tenant, brand, urls), PC.own_sites(conn, tenant, brand)
         out = []
         for u in urls:
             c = last.get(norm(u))
             old = c is not None and at - c["checked_at"] > MAX_AGE
             state = "not_checked" if c is None or old else c["result"]
             out.append({"url": u, "brand_id": brand, "state": state, "may_be_published": state == "healthy", "search": search.get(u),
+                        "content": PC.view(u, read.get(norm(u)), pages, at, own),
                         "reason": None if state == "healthy" else "The last check is too old." if old else
                         "It was never checked." if c is None else WHY.get(c["code"], c["code"]) if state == "unhealthy" else
                         "Checks are switched off." if c["code"] == "EGRESS_DISABLED" else f"The check did not run ({c['code']}).",

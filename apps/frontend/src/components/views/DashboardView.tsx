@@ -25,6 +25,7 @@ import { APPROVAL_QUEUE, PLATFORM_ROWS, SAFETY } from "../../mock/data";
 import { formatInrMinor, formatUtc, humanize, platformLabel, relativeTime, shortId } from "../../lib/format";
 import { flagText, reported } from "../../lib/reported";
 import { Icon } from "../ui/Icon";
+import { AppName } from "../shell/Look";
 import { KpiCard, LoadingState, PageHeader } from "../ui/primitives";
 import {
   ActivityFeed,
@@ -37,7 +38,7 @@ import {
 function Hero({ children }: { children?: ReactNode }) {
   return (
     <div className="hero">
-      <div className="hero-title">BRAIN NEXUS</div>
+      <div className="hero-title" style={{ textTransform: "uppercase" }}><AppName /></div>
       <h1>AI Content Automation Command Center</h1>
       <p className="page-sub">
         Manage content workflows, distribution channels, approvals and operational intelligence from one centralized

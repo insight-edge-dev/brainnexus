@@ -37,6 +37,13 @@ def _providers(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def opening(title: str | None, ref: str) -> str | None:
+    """A stored passage has no title of its own and is named by how it begins. Older records stop there in the middle of a word."""
+    if not title or not ref.startswith("mem:") or len(title) != 120 or " " not in title or title[-1] in ".!?।…":
+        return title
+    return title.rsplit(" ", 1)[0].rstrip(" ,;:") + " …"
+
+
 def _agents(stages: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
     for s in stages:
         steps = (s.get("evidence") or {}).get("plan_steps") if isinstance(s.get("evidence"), dict) else None
@@ -65,7 +72,7 @@ def about(db: Any, p: Principal, tid: str, brand: str | None, *, raw_stages: lis
                     "SELECT rights_status, count(*) FROM media_assets WHERE tenant_id = :t AND brand_id = :b"
                     " AND sha256 = ANY(:s) GROUP BY rights_status"), {"t": tid, "b": brand, "s": shas})}
             if not is_client(p) and execution_ids:
-                research = [{"title": _s(r["title"], 300) or r["item_id"], "source": r["source_label"],
+                research = [{"title": opening(_s(r["title"], 300), r["item_ref"]) or r["item_id"], "source": r["source_label"],
                              "source_kind": r["source_kind"], "level": r["level"], "usage": r["usage"],
                              "freshness": r["freshness"], "category": r["node_path"], "synthetic": bool(r["synthetic"]),
                              "item_id": r["item_id"], "supports_claims": bool(r["claim_support"]),

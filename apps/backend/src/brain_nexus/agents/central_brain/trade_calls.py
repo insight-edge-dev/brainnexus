@@ -10,7 +10,9 @@ A sentence that speaks of a traded thing, or of buying and selling at all, is re
 * as a plain question or as words about a learner ("What is a stop-loss", "Leverage confuses beginners"), without a price and
   without "now" or "today";
 * when **every** word of it is on a closed list of everyday words and one names everyday goods ("Buy fresh bread today"). One
-  word that is not on the list, for example the name of a company, and it is refused.
+  word that is not on the list, for example the name of a company, and it is refused;
+* when it is a plain report of an exchange about its opening times, holidays or rules ("The exchange is closed on Friday"). That is a
+  closed list too, and only a second report or where it was read may stand beside it.
 
 "Long" or "short" straight before a thing nobody trades (a queue, a walk, an appointment) counts as ordinary too. None of this
 is taken out when a text beside it speaks of trading.
@@ -147,6 +149,46 @@ _SAID = re.compile(  # said by traders of anything, also of a name this list doe
     r"\b(?:lelo|le lo|pakdo|pakad lo|(?:paisa|paise) (?:dalo|lagao|laga do))\b", re.I)
 
 
+# ---- a plain report of an exchange about itself --------------------------------------------------------------------------
+# "The exchange changes its trading hours from Monday" speaks of trading and calls nobody to trade. It may stay only when the whole
+# sentence is built like this: an exchange, a market or its regulator comes first (or its hours, its holiday, its rules), then one of a
+# few verbs about opening times and rules, then only words of the closed list below. There is no word for buying, selling, holding,
+# entering, a price, a direction or a named security on it, and a number is only a date, a time of day or a length of time. One other
+# word and the sentence is judged like every other one. Beside such a report only a second one, or where it was read, may stand.
+_WHO = (r"(?:(?:national|local|largest|city's|country's|bombay|mumbai|london|new york|tokyo|singapore|frankfurt|dubai|indian|german|british|japanese) )?"
+        r"(?:(?:stock |commodity |derivatives |currency )?exchanges?|(?:stock|share) markets?|market regulator|regulator|clearing house|nse|bse|mcx|sebi)")
+_KEPT = (r"(?:(?:new|longer|shorter|extended|normal|usual|regular|special|evening|morning|holiday|summer|winter) )?"
+         r"(?:trading (?:hours|holidays?|calendar|rules?|days?|week|sessions?|times|timetable|break)|opening (?:hours|times)|exchange (?:holidays?|rules?|calendar))")
+_DOES = (r"(?:(?:has|have|will|plans to|wants to|does not|will not) )?(?:chang(?:es?|ed)|mov(?:es?|ed)|extend(?:s|ed)?|shorten(?:s|ed)?|announc(?:es?|ed)|publish(?:es|ed)?|"
+         r"updat(?:es?|ed)|explain(?:s|ed)?|simplif(?:y|ies|ied)|introduc(?:es?|ed)|postpon(?:es?|ed)|delay(?:s|ed)?|clos(?:es?|ed)|opens?|reopens?|appl(?:y|ies)|"
+         r"stays? (?:closed|open)|remains? (?:closed|open)|starts?|begins?|ends?)|(?:is|are|was|were|will be|has been|have been) (?:not )?(?:closed|open|changed|moved|extended|shortened|updated|published|postponed|delayed|announced)")
+_DAYS = r"mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?"
+_MONTHS = r"january|february|march|april|may|june|july|august|september|october|november|december"
+_WHEN = (rf"(?:\d{{1,2}}(?:st|nd|rd|th)? (?:{_MONTHS})|(?:{_MONTHS}) \d{{1,2}}(?:st|nd|rd|th)?|{_DAYS}|{_MONTHS}|20\d\d|(?:[01]?\d|2[0-3]):[0-5]\d(?: ?[ap]m)?|(?:1[0-2]|[1-9]) ?[ap]m|"
+         r"(?:by|for) (?:half an hour|an hour|(?:one|two|three|four|five|\d{1,2}) (?:minutes?|hours?|days?|weeks?))|today|tomorrow)")
+_THEN = (rf"(?:{_WHEN}|{_KEPT}|{_WHO}|the|a|an|its|their|and|or|of|on|at|in|from|to|until|between|after|before|during|for|because|due|as|than|with|by|new|old|usual|normal|"
+         r"earlier|later|longer|shorter|again|also|both|all|every|each|next|this|first|half|hours?|times?|days?|weeks?|months?|years?|weekends?|mornings?|evenings?|afternoons?|"
+         r"holidays?|holiday calendar|public|national|bank|diwali|holi|eid|christmas|easter|new year|republic day|independence day|election|summer|winter|"
+         r"rules?|timetable|calendar|sessions?|schedule|closed|open|members|reporting|registration|identity checks?|complaints|beginners|clients|"
+         r"maintenance|system|test|technical|upgrade|website|notice|clocks? changes?|time change)")
+_NOTICE = re.compile(rf"(?:(?:news|notice|update): )?(?:(?:the |an |a )?{_WHO}|(?:the |its )?{_KEPT}(?: (?:of|at|on) (?:the )?{_WHO})?) (?:{_DOES})(?:,? {_THEN})*"
+                     rf"|(?:there is |there will be )?no trading on (?:{_WHEN})(?:,? {_THEN})*", re.I)
+_READ_AT = re.compile(r"(?:asked|seen|read|noticed|reported|published|announced) (?:in|on|at|by)(?: (?:of|the|a|an|its|two|three|several|our|classes|class|website|page|paper|newspaper|"
+                      r"letter|notice|board|announcement|exchange|regulator|lesson|lessons))+", re.I)
+_HI_WHO = r"(?:(?:शेयर|स्टॉक) (?:बाज़ार|बाजार|एक्सचेंज|मार्केट)|एक्सचेंज)"
+_HI_THEN = (r"(?:सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार|कल|आज|को|से|तक|का|की|के|में|समय|ट्रेडिंग|नया|नए|नियम|छुट्टी|कारण|दिवाली|होली|ईद|क्रिसमस|"
+            r"सुबह|शाम|(?:1[0-2]|[1-9]) बजे)")
+_HI_NOTICE = re.compile(rf"(?:{_HI_THEN} )*{_HI_WHO}(?: {_HI_THEN})* (?:बंद रहेगा|बंद रहेंगे|बंद है|खुला रहेगा|खुलेगा|बदलेगा|बदलेंगे|बदल गया है|बदल गए हैं)")
+_EXCHANGE = re.compile(rf"\b(?:the {_WHO}|{_WHO} (?:{_DOES}))\b", re.I)  # a sentence about one of them is about trading
+
+
+def _only_reports(said: list[str]) -> bool:
+    """Every sentence is a plain report about opening times or rules, or says where one was read."""
+    parts = [" ".join(s.split()).rstrip(".!।") for t in said for s in _SENTENCE.split(t) if s.strip()]
+    told = [bool(_NOTICE.fullmatch(s) or _HI_NOTICE.fullmatch(s)) for s in parts]
+    return any(told) and all(n or _READ_AT.fullmatch(s) for n, s in zip(told, parts, strict=True))
+
+
 def _about_a_trade(sentence: str) -> bool:
     """The sentence speaks of a traded thing, or of buying and selling, and is neither a plain question nor made of everyday words."""
     if _SAID.search(sentence):
@@ -156,6 +198,8 @@ def _about_a_trade(sentence: str) -> bool:
     if _MARKET.search(sentence):
         return bool(_AMOUNT.search(sentence) or _URGENT.search(sentence)) or not (
             _ASKS.match(sentence.strip()) or (_TEACHES.search(sentence) and not _DEAL.search(sentence)))
+    if _EXCHANGE.search(sentence) and (_AMOUNT.search(sentence) or _URGENT.search(sentence) or not _ASKS.match(sentence.strip())):
+        return True
     return bool(_DEAL.search(sentence) or _DEAL_HI.search(sentence)) and not _everyday(sentence)
 
 
@@ -172,7 +216,10 @@ def _without_ordinary(said: list[str]) -> list[str]:
 
 def is_trade_call(*texts: str | None) -> bool:
     """True when one of the texts, or all of them read together, tells somebody to buy or sell a traded thing."""
-    said = _without_ordinary([sanitize(t)[0] for t in texts if t])
+    entered = [sanitize(t)[0] for t in texts if t]
+    if _only_reports(entered):
+        return False
+    said = _without_ordinary(entered)
     for t in (*said, " ".join(said)):
         low = t.lower()
         if any(_about_a_trade(x) for x in _SENTENCE.split(t) if x):
