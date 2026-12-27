@@ -3,8 +3,8 @@
 The setting is in ``channel_format_settings`` (``publishing.format_settings``). A place is taken by a piece that went out, by a send
 whose result is not known, and by a work order a person holds. Practice has its own places: it never uses up a real one.
 
-The same place keeps the shortest gap between two posts of a channel, for posts of every format. The gap is the one a person saved in
-the content calendar; a calendar channel is found through the entries the pieces of this account were made for.
+The same place keeps the shortest gap between two posts of a channel, for posts of every format, and its quiet hours, in which nothing
+is posted. Both are what a person saved in the content calendar; a calendar channel is found through the entries the pieces of this account were made for.
 """
 
 from __future__ import annotations
@@ -19,8 +19,10 @@ from brain_nexus.core.contracts import PublishMode, PublishRequest
 
 DAY_FULL = "DAILY_LIMIT_REACHED"
 TOO_SOON = "SHORTEST_GAP_NOT_REACHED"
+QUIET = "QUIET_HOURS"
 SENTENCE = {DAY_FULL: "the day limit of this format on the channel is reached; it can go on another day",
-            TOO_SOON: "the last post on this channel is too recent; the shortest gap set in the calendar is not over yet"}
+            TOO_SOON: "the last post on this channel is too recent; the shortest gap set in the calendar is not over yet",
+            QUIET: "the channel has its quiet hours now; it can go when they are over"}
 
 
 def zone_of(name: str | None) -> ZoneInfo:
@@ -116,8 +118,27 @@ def too_soon(conn: Connection, req: PublishRequest) -> bool:
     return last is not None and now - last < timedelta(minutes=got["min_gap_minutes"])
 
 
+def in_quiet(clock: str, start: str | None, end: str | None) -> bool:
+    """Is this time of day (HH:MM) in the quiet hours? The first minute is, the last is not; they may go over midnight."""
+    if not start or not end:
+        return False
+    return start <= clock < end if start < end else clock >= start or clock < end
+
+
+def quiet(conn: Connection, req: PublishRequest) -> bool:
+    """The channel has its quiet hours now, on its own clock."""
+    s, r = req.route.scope, req.route
+    got = posting_times(conn, s.tenant_id, s.brand_id or "", r.account_id, r.platform, req.approval_id)
+    if got is None or not got.get("quiet_from") or _placed(conn, req):
+        return False
+    now = conn.execute(text("SELECT clock_timestamp()")).scalar_one().astimezone(zone_of(got["timezone"]))
+    return in_quiet(now.strftime("%H:%M"), got["quiet_from"], got["quiet_to"])
+
+
 def not_now(conn: Connection, req: PublishRequest) -> str | None:
     """Why this send has to wait, or ``None``. Always in this order, so that two sends never wait for each other."""
+    if quiet(conn, req):
+        return QUIET
     return DAY_FULL if day_full(conn, req) else TOO_SOON if too_soon(conn, req) else None
 
 
@@ -142,4 +163,5 @@ def bounds(day: date, zone: ZoneInfo) -> tuple[datetime, datetime]:
     return tuple(datetime(d.year, d.month, d.day, tzinfo=zone).astimezone(timezone.utc) for d in (day, day + timedelta(days=1)))  # type: ignore[return-value]
 
 
-__all__ = ["DAY_FULL", "SENTENCE", "TOO_SOON", "WENT_OUT", "bounds", "current", "day_full", "not_now", "posting_times", "too_soon", "zone_of"]
+__all__ = ["DAY_FULL", "QUIET", "SENTENCE", "TOO_SOON", "WENT_OUT", "bounds", "current", "day_full", "in_quiet",
+           "not_now", "posting_times", "quiet", "too_soon", "zone_of"]

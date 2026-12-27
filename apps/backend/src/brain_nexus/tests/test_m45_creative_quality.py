@@ -6,6 +6,7 @@ from __future__ import annotations
 import itertools
 import re
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +20,7 @@ from brain_nexus.media.creative import edit as ED
 from brain_nexus.media.creative import head as HD
 from brain_nexus.media.creative import html as H
 from brain_nexus.media.creative import language as LA
+from brain_nexus.media.creative import motion as MO
 from brain_nexus.media.creative import objects as OB
 from brain_nexus.media.creative import produce as P
 from brain_nexus.media.creative import provider_media as PM
@@ -455,6 +457,76 @@ def test_a_diagram_never_waits_for_its_next_part(kind):
         spans = [(x, y) for x, y in DIA.moves(svg) if y > a and x < b]
         waits = [0.0, *(k / 15 for k, q in enumerate(got) if any(x <= q <= y for x, y in spans)), s]
         assert max(y - x for x, y in itertools.pairwise(waits)) <= 1.2, (kind, a, b)
+
+
+@pytest.mark.parametrize("name", sorted(OB.SCENES))
+def test_the_camera_never_pushes_an_object_out_of_the_picture_or_into_the_words(name):
+    w, left = 1080.0, 474.0
+    p = OB.fit(name, left, w - 18, 1104.0, 1785.0, page_h=1920.0)
+    x0, _y0, x1, _y1 = OB.BOXES[name]
+    m = MO.around_object(Path("plate.png"), 1080, 1920, 0)
+    for edge in (x0, x1):
+        x = p.x + (edge - 0.5) * p.size
+        closest = (x - w * m.towards[0]) * m.zoom + w * m.towards[0]
+        assert left - 20 <= closest <= w
+
+
+def test_drawn_objects_stand_beside_a_presenter_but_never_beside_photographs(monkeypatch):
+    b = brief()
+    media = SimpleNamespace(clips=(), of=lambda role: {b.units[0].unit_id: 1} if role == "presenter" else {})
+    monkeypatch.setattr(ED, "has_picture", lambda *_a: False)
+    assert ED._only_drawn(b, media) and not set(ED.DRAWN) & set(D.FACE)  # a page with the person carries no drawing
+    assert not ED._only_drawn(b, SimpleNamespace(clips=("clip",), of=media.of))
+    monkeypatch.setattr(ED, "has_picture", lambda *_a: True)
+    assert not ED._only_drawn(b, media)
+
+
+def test_a_presenter_is_seen_for_every_word_of_the_ending_and_the_card_comes_after():
+    b = brief()
+    u = b.units[-1]
+    got = (D.Shot("a", "wide", 0.0, 1.9, head=u.headline), D.Shot("b", "type", 1.9, 3.94, head="Save this for later."))
+    say = lambda ask, end: (D.Say("The", 0.2, 0.5), D.Say("guess.", 1.5, 2.4), D.Say("Save", ask, ask + 0.2), D.Say("this", ask + 0.2, ask + 0.4),  # noqa: E731
+                            D.Say("for", ask + 0.4, ask + 0.6), D.Say("later.", ask + 0.6, end))
+    face, card = ED.with_card(got, u, 6.5, "Save this for later.", face=say(2.9, 3.9))  # too short for a cut: one framing
+    assert (face.kind, face.end_s, card.kind, card.start_s, card.end_s) == ("wide", 3.94, "type", 3.94, 6.5) and card.head == "Save this for later."
+    long = (got[0], replace(got[1], end_s=4.6))
+    face, words, card = ED.with_card(long, u, 6.5, "Save this for later.", face=say(2.9, 4.5))
+    assert (face.kind, words.kind, card.kind) == ("wide", "close", "type") and not words.head and len({face.key, words.key, card.key}) == 3
+    assert (face.end_s, words.start_s, words.end_s, card.start_s) == (2.9, 2.9, 4.6, 4.6)
+    assert [s.kind for s in ED.with_card(got, u, 6.5, "Save this for later.")] == ["wide", "type"]  # nobody is there to be seen
+
+
+def test_a_label_knows_how_much_of_the_thing_it_covers():
+    s = SimpleNamespace(placed=[{"el": "artwork", "subject": {"x": 100, "y": 100, "w": 200, "h": 100}}, {"el": "presenter"}])
+    assert ST._covers(s, 0, 0, 90, 90) == 0 and ST._covers(s, 100, 100, 100, 50) == 0.25
+    assert ST._covers(SimpleNamespace(placed=[]), 0, 0, 90, 90) == 0
+
+
+@pytest.mark.parametrize(("name", "shown"), [("Northlight", ("kicker", "brand")), ("Northlight Foreign Exchange School", ("brand",))])
+def test_every_word_of_a_wide_cover_can_be_read_on_a_phone(name, shown):
+    s = replace(_page(name), width=1280, height=720, kicker="Risk per trade", headline="Decide the size first", badge="", counter="",
+                safe={"top_px": 40, "bottom_px": 40, "left_px": 50, "right_px": 50}, shot=None, environ=None, area=None)
+    html = ST._cover_wide(s, ST.Still("thumbnail", "cover", "finance_education", True, "a"))
+    for el in shown:  # beside a long name the topic's tag is left off instead of getting small
+        found = re.search(rf'data-el="{el}"[^>]*?font-size:([\d.]+)px', html)
+        assert found and float(found[1]) * QM.PHONE_W / 1280 >= QM.PHONE_COVER_PX, el
+
+
+def test_the_lit_line_of_a_place_runs_below_a_diagram_and_its_light_has_no_hard_edge():
+    for w, h in ((1080, 1920), (1080, 1350), (1920, 1080)):
+        svg = ST.environment("finance_education", DARK, w, h, True, 3, True, "level")
+        line = [float(y) for y in re.findall(r'<rect x="0" y="([\d.]+)" width="%d" height="[\d.]+" fill="#\w+" opacity="0.8' % w, svg)]
+        assert len(line) == 1 and (line[0] > 0.6 * h if h > 1.4 * w else line[0] > 0.5 * h)
+        band = float(re.search(r'height="([\d.]+)" fill="#\w+" opacity="0.42" filter="url\(#\w+3\)"', svg)[1])
+        blur, room = re.search(r'3" x="-20%" y="-(\d+)%"[^>]*><feGaussianBlur stdDeviation="([\d.]+)"', svg).groups()[::-1]
+        assert float(room) / 100 * band >= 3 * float(blur)
+
+
+@pytest.mark.parametrize("thumb", [False, True])
+def test_the_parts_of_an_account_fill_the_width_of_a_low_box(thumb):
+    svg = DIA.render("risk_budget", DARK, 940, 480, unit_px=1.0, dark=True, params={"thumb": True} if thumb else None).svg
+    xs = [float(x) + float(w) for x, w in re.findall(r'<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)"', svg)]
+    assert max(xs) > 940 * 0.9
 
 
 @pytest.mark.parametrize("seconds", [1.6, 2.7, 3.6, 4.6])

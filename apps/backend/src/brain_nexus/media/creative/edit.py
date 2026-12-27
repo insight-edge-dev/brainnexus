@@ -79,7 +79,7 @@ def takes(brief: StructuredCreativeBrief, sb: Any, counts: list[int], fps: int, 
         card = v is not None and sc is sb.scenes[-1] and length - ends >= CARD_LEAST_S
         got = D.direct(u, ends if card else length, say, has, rhythm=rhythm)
         if card:
-            got = with_card(got, u, length, brief.messaging.cta)
+            got = with_card(got, u, length, brief.messaging.cta, face=say if has.presenter else ())
         at = [0, *(round(s.start_s * fps) for s in got[1:]), nf]
         out.append([Take(u, s, a, b, lead, say) for s, a, b in zip(got, at, at[1:], strict=False) if b > a])
     before = None
@@ -93,10 +93,25 @@ def takes(brief: StructuredCreativeBrief, sb: Any, counts: list[int], fps: int, 
     return out
 
 
-def with_card(got: tuple[D.Shot, ...], u: ContentUnit, length: float, cta: str) -> tuple[D.Shot, ...]:
+ASK_LEAST_S = 1.4  # a shorter cut to another framing would only flash by
+
+
+def with_card(got: tuple[D.Shot, ...], u: ContentUnit, length: float, cta: str, *, face: tuple[D.Say, ...] = ()) -> tuple[D.Shot, ...]:
     """The closing card stands until the end: the scene's own last page of type, else one of its own after the last word,
-    with what to do next (or the point of the piece) and the brand's name."""
+    with what to do next (or the point of the piece) and the brand's name. ``face``: the words of a
+    presenter, who is seen for every one of them; the last request gets the other framing when it is long enough for a cut.
+    The card follows when they are done."""
     last = got[-1]
+    if last.kind == "type" and not last.running and face:
+        ask = next((w.start_s for w in face if (r := D.said(face, last.head)) is not None and w.start_s >= r[0] - 0.01), last.start_s)
+        before, start = got[-2] if len(got) > 1 else None, max(ask, last.start_s)
+        card = replace(last, start_s=last.end_s, end_s=length, spoken_head=False)
+        if before is not None and before.kind in D.FACE and last.end_s - start < ASK_LEAST_S and last.end_s - before.start_s <= D.FACE_WORDS_S + 0.08:
+            return (*got[:-2], replace(before, end_s=last.end_s), card)
+        start = start if last.end_s - start >= ASK_LEAST_S and before is not None and start - before.start_s <= D.FACE_WORDS_S else last.start_s
+        spoken = replace(last, kind="wide" if before is not None and before.kind == "close" else "close", head="", highlight="", label="", look=0, start_s=start)
+        lead = (*got[:-2], replace(before, end_s=start)) if before is not None else ()
+        return (*lead, spoken, replace(card, key="abcdefghijklmnopqrstuvwxyz"[len(got) % 26]))
     if last.kind == "type" and not last.running:
         return (*got[:-1], replace(last, end_s=length))
     shown = {s.head.rstrip(".") for s in got if s.head}
@@ -189,12 +204,12 @@ def spec_of(brief: StructuredCreativeBrief, t: Take, aspect: str, fr: tuple[int,
             chart = _diagram(brief, direction.of(t.unit.unit_id), t.shot, spec, fr)
     if not has_picture(brief, media, t.unit):
         spec.image = None
+    asks = last and t.shot.head.rstrip(".") == D.short_line(brief.messaging.cta).rstrip(".")
     if direction is not None and t.shot.kind in DRAWN and _only_drawn(brief, media):
         from brain_nexus.media.creative import objects as OB
         from brain_nexus.media.creative import stills as ST
 
         things = OB.for_piece([(x.headline, x.body) for x in brief.units], brief.topic, ST.kin(direction.category_key))
-        asks = last and t.shot.head.rstrip(".") == D.short_line(brief.messaging.cta).rstrip(".")
         spec.thing = OB.closing(t.shot.head) if asks else things[t.unit.index]
         again = not asks and ord(t.shot.key[:1] or "a") % 2 == 0  # "b", "d": the second look at a scene
         if again and (other := OB.second(t.shot.head, spec.thing, [*things, ""][t.unit.index + 1])):
@@ -208,9 +223,9 @@ DRAWN = ("type", "myth", "fact", "item", "list", "diagram")  # pages that carry 
 
 
 def _only_drawn(brief: StructuredCreativeBrief, media: PM.ProviderMedia) -> bool:
-    """A piece without any photograph, clip or presenter: its pages show drawn objects. Next to a photograph a drawing
-    would be a second style in one piece."""
-    return not media.clips and not media.of("presenter") and not any(has_picture(brief, media, u) for u in brief.units)
+    """A piece whose places are all drawn: its pages show drawn objects. Next to a photographed place a drawing would be
+    a second style in one piece; a presenter's own pages (``D.FACE``) never carry one."""
+    return not media.clips and not any(has_picture(brief, media, u) for u in brief.units)
 
 
 def _environment(brief: StructuredCreativeBrief, direction: Any, index: int, calm: bool = False, sense: str = "") -> Any:
@@ -635,7 +650,8 @@ def render(ctx: Any, out: Any, brief: StructuredCreativeBrief, sb: Any, *, aspec
             times = step_times(t, n, fps)
             opens = sc is sb.scenes[0] and k == 0  # the first frame is the piece's still in a feed: its line stands there
             words = _words_in(pr, ["words", *(f"w_{j + 1}" for j in range(n))], [-1.0] * (n + 1) if opens else [0.03, *times], d)
-            drift = MO.PictureMotion(d / "plate.png", 0, 0, *fr, None, MO.KINDS[(unit.index + k) % 5]) if spec.environ is not None else None
+            drift = None if spec.environ is None else MO.around_object(d / "plate.png", *fr, unit.index + k) if spec.thing else MO.PictureMotion(
+                d / "plate.png", 0, 0, *fr, None, MO.KINDS[(unit.index + k) % 5])
             curtain = None
             if t.first == 0 and seen_at is not None and (cover := res.get(f"{unit.unit_id}_curtain")) is not None:
                 (_x, _y, bw, bh) = seen_at[1]
@@ -863,6 +879,8 @@ def _line_said(t: Take, sc: Any, fps: int) -> list[int] | None:
     k = next((i for i, w in enumerate(t.say) if got is not None and abs(w.start_s - got[0]) < 0.01), 0)
     if got is not None and k and t.say[k - 1].text.endswith(":") and (k == 1 or t.say[k - 2].text[-1:] in ".?!।"):
         got = (t.say[k - 1].start_s, got[1])  # nor is "Fact:"
+    if got is not None and t.shot.kind == "type" and got[1] <= t.first / fps + 0.02 and not t.shot.spoken_head:
+        return None  # it was said before this page came: the words had their captions
     if got is not None and _line_only(t, fps):
         return [sc.start_ms + round(max(got[0], t.first / fps - 0.7) * 1000), sc.start_ms + round(max(got[1], t.end / fps) * 1000)]
     first = t.first / fps
