@@ -146,8 +146,8 @@ class ManualRelease:
             refuse("DEVELOPMENT_TEST_OUTPUT", "this is an internal test client; its material is never published")
         dp, req = self._request(p, job, release_id)
         if (why := self.engine.gate.common_refusal(conn, dp, req)):
-            refuse(why, "a link of this piece leads to a page that is not registered" if why == destinations.NOT_REGISTERED
-                   else "the publish gate refuses this publication")
+            refuse(why, {destinations.NOT_REGISTERED: "a link of this piece leads to a page that is not registered",
+                         destinations.NO_LINKS: destinations.NO_LINKS_TEXT}.get(why, "the publish gate refuses this publication"))
         status = conn.execute(text("SELECT status FROM social_accounts WHERE tenant_id=:t AND account_id=:a"),
                               {"t": tenant, "a": job["account_id"]}).scalar()
         if status in ("suspended", "disabled", "archived"):

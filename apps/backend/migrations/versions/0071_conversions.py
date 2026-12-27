@@ -1,5 +1,4 @@
-"""Registered journeys and callback sources, and stored conversions (Mission 45; official operations journey-enroll,
-callback-enroll, conversion and conversion-count).
+"""Registered journeys and callback sources, and stored conversions (Mission 45; C122, C125, C126).
 
 * The registries (0014) get two more kinds: ``journey`` (a published piece, the page it leads to, the source that reports
   and the consent) and ``callback_source`` (a website or shop that may report events, and the NAME of its key). A second

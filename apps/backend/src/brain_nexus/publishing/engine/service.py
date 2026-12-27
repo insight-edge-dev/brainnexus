@@ -314,6 +314,8 @@ class PublishingEngine:
         with self.db.scoped(tenant, brand) as conn:
             if (unknown := destinations.unregistered(conn, tenant, brand, destinations.links(content), acct["property_id"])):
                 raise EngineError(409, destinations.NOT_REGISTERED, destinations.sentence(unknown), {"links": unknown})
+            if destinations.no_links(conn, tenant, brand, platform, destinations.links(content)):
+                raise EngineError(409, destinations.NO_LINKS, destinations.NO_LINKS_TEXT)
             if (bad := self._material(conn, {"tenant_id": tenant, "brand_id": brand, "platform": platform, "approval_id": aid,
                                              "asset_sha256": asset_sha256, "content": content})):
                 raise EngineError(409, *bad)
@@ -714,7 +716,7 @@ class PublishingEngine:
         return job_view({k: v for k, v in out.items() if k != "tenant_id"})
 
     def mark_unknown(self, p: Principal, job_id: str, reason: str) -> dict[str, Any]:
-        """A person sees that a running send does not come back and says so (official operation hold): its result counts as
+        """A person sees that a running send does not come back and says so: its result counts as
         unknown from now on. Nothing is sent again, and a result that still arrives is recorded and settles nothing."""
         self._internal(p)
         if not p.human or "publisher" not in p.roles:
