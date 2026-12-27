@@ -105,7 +105,8 @@ class ClientMessages:
 
     def __init__(self, db: Any, settings: Any, fetcher: Callable[[str], EgressFetcher] | None = None):
         self.db, self.settings, self.clients = db, settings, ClientStore(db, settings)
-        self.fetcher = fetcher or (lambda host: EgressFetcher({CONNECTOR: _policy(host)}, kill_switch=db_kill_switch(db)))
+        self.fetcher = fetcher or (lambda host: EgressFetcher({CONNECTOR: _policy(host)}, kill_switch=db_kill_switch(db),
+                                                                record=lambda _key, _act: None))  # a second person approved this very address
 
     # ---- what the pages show -----------------------------------------------------------------------------------------------------
     @staticmethod

@@ -18,6 +18,7 @@ import { ActionStatus, RoleNote, useAction } from "../m37/common";
 import { DataTable, FilterSelect, type Column } from "../ui/kit";
 import { SectionState } from "../ui/resource";
 import { VideoViewing } from "./VideoViewing";
+import { WeakParts } from "./WeakPart";
 
 const FETCH = { anyOf: PUBLISH_ROLES.ytAnalyst, what: "Fetching figures" };
 const DAYS = [7, 28];
@@ -62,7 +63,7 @@ export function PiecePerformance({ mode, accountId, roles }: { mode: ApiMode; ac
       <RoleNote reason={block} testId="piece-perf-role-note" />
       <ActionStatus a={act} testId="piece-perf-action" />
       <SectionState state={r.state} retry={r.retry} what="Figures of the videos" contract="GET /sandbox/v1/youtube/accounts/{account_id}/analytics/pieces" testId="piece-perf-state">
-        {(v) => <><Shown v={v} metric={metric} /><VideoViewing key={days} mode={mode} accountId={accountId} days={days} pieces={v.pieces} block={block} /></>}
+        {(v) => <><Shown v={v} metric={metric} roles={roles} /><VideoViewing key={days} mode={mode} accountId={accountId} days={days} pieces={v.pieces} block={block} /></>}
       </SectionState>
     </section>
   );
@@ -97,7 +98,7 @@ function Meaning({ of, name }: { of: FigureDefinition | undefined; name: string 
   );
 }
 
-function Shown({ v, metric }: { v: PiecePerformanceView; metric: string }) {
+function Shown({ v, metric, roles }: { v: PiecePerformanceView; metric: string; roles: string[] | null }) {
   const columns: Column<PiecePerformanceItem>[] = [
     { id: "title", head: "Video", cell: (x) => <span>{x.title ?? "Title not reported"} {x.synthetic ? <span className="badge badge-warn">test data</span> : null}</span> },
     { id: "format", head: "Format", cell: (x) => humanize(x.format), wide: true },
@@ -112,6 +113,7 @@ function Shown({ v, metric }: { v: PiecePerformanceView; metric: string }) {
       <Meaning of={v.definitions?.[metric]} name={label(metric)} />
       {v.waiting ? <p className="small" data-testid="piece-perf-waiting">{v.waiting} {v.waiting === 1 ? "video has" : "videos have"} no figures yet although the days are over.</p> : null}
       <DataTable caption={`Videos and their ${label(metric)}`} columns={columns} rows={v.pieces} rowKey={(x) => x.job_id} none={<p>No published video of this channel yet.</p>} testId="piece-perf-table" />
+      <WeakParts pieces={v.pieces} roles={roles} />
       <h4>Differences worth a question</h4>
       {v.differences.length ? (
         <ul className="list" data-testid="piece-perf-differences">

@@ -18,6 +18,7 @@ from brain_nexus.agents.central_brain import role_moves
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, claim, operator_tenant, require_platform_admin, row
+from brain_nexus.core.separation import is_same_person
 
 HERE = "here"  # people move this in the application
 RUNS = text("SELECT count(*) FROM brain_executions e WHERE e.tenant_id = :t AND e.status IN ('PLANNED', 'RUNNING') AND EXISTS (SELECT 1 FROM"
@@ -88,7 +89,7 @@ class RoleChanges:
         for i in items:
             i["role"] = name.get(i["role_id"], i["role_id"])
             i["successor"] = name.get(i["successor_id"]) if i["successor_id"] else None
-            i["asked_by_me"] = i["asked_by"] == p.actor_id
+            i["asked_by_me"] = is_same_person(conn, operator_tenant(), p, i["asked_by"]) if i["state"] == "open" else i["asked_by"] == p.actor_id
             live = i["state"] in ("open", "retired") and i["role_id"] in name and (i["successor_id"] is None or i["successor_id"] in name)
             i["still_needed"] = self._blockers(conn, tenants, items, i["role_id"], i["successor_id"]) if live else []
             if i["state"] == "open":
@@ -146,7 +147,7 @@ class RoleChanges:
             if i["state"] != ("retired" if event == "put_back" else "open"):
                 raise ClientError(409, "ROLE_CHANGE_MOVED_ON", "this change is not in the state for that", {"state": i["state"]})
             if event == "confirmed":
-                if i["asked_by"] == p.actor_id:
+                if is_same_person(conn, op, p, i["asked_by"]):  # two accounts of one person are not two people
                     raise ClientError(403, "SECOND_ADMIN_REQUIRED", "another administrator confirms it")
                 self._known(i["role_id"], i["successor_id"])
                 if left := self._blockers(conn, tenants, items, i["role_id"], i["successor_id"]):

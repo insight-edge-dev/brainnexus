@@ -14,7 +14,10 @@ const SHOTS = process.env.BN_E2E_SHOTS;
 const total = (how: string, clicks: number, conversions: number, taken_back = 0) => ({ how, clicks, conversions, taken_back, last_at: null });
 const event = (id: string, kind: string, visit: string) => ({ event_id: id, journey: "course", visit, kind, occurred_at: T, recorded_via: "person", practice: false, evidence_ref: `export ${id}` });
 const REPORT = {
-  brand_id: "fx-brand-1", start: "2026-11-28", end: "2026-12-27", forecast: null, forecast_note: "No forecast is made. An estimate would be shown apart and never added here.",
+  brand_id: "fx-brand-1", start: "2026-11-28", end: "2026-12-27", estimates: [
+    { how: "reported", state: "estimated", start: "2026-12-28", end: "2027-01-24", value: 12, low: 4, high: 20, from_start: "2026-11-02", from_end: "2026-12-27", results: 24, assumption: "The next four weeks go like the last eight.", text: "About 12 results, probably between 4 and 20. In the last 8 weeks there were 24.", before: { start: "2026-11-30", end: "2026-12-27", value: 11, low: 3, high: 19, came: 22, inside: false } },
+    { how: "practice", state: "too_few", start: "2026-12-28", end: "2027-01-24", value: null, low: null, high: null, from_start: "2026-11-02", from_end: "2026-12-27", results: 2, assumption: "The next four weeks go like the last eight.", text: "Too few results for an estimate: 2 in 8 weeks.", before: null },
+  ],
   totals: [total("reported", 12, 3, 1), total("by_hand", 2, 1), total("practice", 5, 0)],
   journeys: [
     { journey: "course", name: "Course page", platform: "whatsapp", job_id: JOB, piece: "Three budgeting rules (fixture)", destination: PAGE, source: "shop-site", expires_on: "2027-01-31", practice: false, stopped: null, paths: [{ how: "reported", visits: 9, pages: [{ page: "https://shop.example/lesson", visits: 9 }], moves: [{ came_from: PAGE, page: "https://shop.example/lesson", visits: 8 }], rare: 2 }], helped: [{ how: "reported", results: 1 }], helped_by: [{ how: "reported", journey: "old", name: "Old page", results: 2 }], qualified: [{ how: "reported", definition: "def-2", visits: 4 }, { how: "reported", definition: "def-1", visits: 1 }], figures: [{ ...total("reported", 12, 3, 1), last_at: T }] },
@@ -56,7 +59,13 @@ test("results: reported, by hand and practice stand apart, and a missing key is 
   const log = await analytics(page, CTX_EDITOR, REPORT);
   await expect(page.locator('[data-testid=journey-total][data-how="reported"]')).toContainText("12 clicks · 3 results · 1 taken back");
   await expect(page.locator('[data-testid=journey-total][data-how="practice"]')).toContainText("Practice, not real");
-  await expect(page.getByTestId("journey-forecast")).toContainText("No forecast is made");
+  const [real, practice] = [page.getByTestId("journey-estimate").nth(0), page.getByTestId("journey-estimate").nth(1)];
+  await expect(page.getByTestId("journey-estimates")).toContainText("An estimate, not a result. It is in none of the figures");
+  await expect(real).toContainText("28 Dec 2026 to 24 Jan 2027: About 12 results, probably between 4 and 20.");
+  await expect(real).toContainText("It assumes: The next four weeks go like the last eight.");
+  await expect(real.getByTestId("journey-estimate-before")).toHaveText("Four weeks ago the same rule said 11 (3 to 19). 22 results came: outside that range.");
+  await expect(practice).toContainText("Too few results for an estimate");
+  await expect(practice).not.toContainText("It assumes");
   const rows = page.getByTestId("journey-row");
   await expect(rows.nth(1)).toContainText("Not counting now: the journey has ended.");
   await expect(page.getByTestId("journey-source")).toContainText("no key named BN_CALLBACK_KEY_SHOP, so nothing is accepted");
@@ -334,13 +343,13 @@ const LOOK = (id: string, over: object) => ({
 });
 
 const LINE = (metric: string, values: (number | null)[], over: object = {}) => ({
-  channel_id: "ch-1", platform: "whatsapp", metric, kind: "native", unit: "count", practice: false, days: null, stands: true, change: null, ...over,
+  channel_id: "ch-1", platform: "whatsapp", metric, kind: "native", unit: "count", practice: false, region: null, days: null, stands: true, change: null, ...over,
   points: values.map((value, i) => ({ start_at: "2026-11-24T00:00:00.000Z", end_at: `2026-12-${String(6 + 7 * i).padStart(2, "0")}T00:00:00.000Z`, value, reason: value === null ? "not shown for this channel" : null, run_id: "r-1" })),
 });
 const GROWTH = {
   brand_id: "fx-brand-1",
   channels: [
-    { channel_id: "ch-1", platform: "whatsapp", label: "WhatsApp channel 1", unknown: ["reach", "poll_votes"], series: [LINE("followers", [1180, 1240, 1225], { change: -15 }), LINE("unfollows", [12, null], { stands: false, days: 7 })] },
+    { channel_id: "ch-1", platform: "whatsapp", label: "WhatsApp channel 1", unknown: ["reach", "poll_votes"], series: [LINE("followers", [1180, 1240, 1225], { change: -15 }), LINE("followers", [700, 720], { change: 20, region: "IN" }), LINE("followers", [310], { region: "IN-MH" }), LINE("unfollows", [12, null], { stands: false, days: 7 })] },
     { channel_id: "ch-2", platform: "whatsapp", label: "WhatsApp channel 2", unknown: ["followers"], series: [] },
   ],
   invitations: [{ content_id: "pr-3", title: "Budget video (fixture)", platform: "youtube", status: "ACTIVE", account_id: "acc-1", words: "Follow our channel for a daily tip", destination: "https://whatsapp.com/channel/fixture", figures: null }],
@@ -453,6 +462,10 @@ test("how a channel develops: an unknown figure is never 0, a click is no follow
   await expect(box).toHaveAttribute("open", "");
   await expect(box.getByTestId("growth-last")).toContainText("1,225 on 2026-12-20. -15 since 2026-12-13. Why is not known from this figure.");
   await expect(box.getByTestId("growth-unknown")).toContainText("Nobody has entered: reach, votes in polls. That is unknown, not 0.");
+  await expect(box.getByTestId("growth-regions")).toContainText("They are not added up, and a region nobody entered is unknown.");
+  await expect(box.getByTestId("growth-line").locator("option")).toHaveText(["Followers", "Followers, only India", "Followers, only India (IN-MH)", "People who left, per 7 days"]);
+  await box.getByTestId("growth-line").selectOption({ label: "Followers, only India" });
+  await expect(box.getByTestId("growth-last")).toContainText("720 on 2026-12-13. +20 since 2026-12-06.");
   await expect(box.getByTestId("growth-channel").locator("option")).toHaveCount(1); // a channel without a figure is not offered
   await expect(box.getByTestId("trend-point")).toHaveCount(0); // days beside each other make a line
   await box.getByTestId("growth-line").selectOption({ label: "People who left, per 7 days" });
