@@ -965,13 +965,14 @@ class ProductionCoordinator:
             code, full = api.get(f"/sandbox/v1/brain/executions/{st['run']['execution_id']}", who)
             if code == 200:
                 st["full"] = full
+        from brain_nexus.connectors.provider_setup import in_force
         from brain_nexus.media.piece_limits import SCRIPTS
 
         asks: dict[str, Any] = {}
         most = req.get("max_microcredits")
         if req.get("ai_scope") == "script":  # the run's ceiling pays for its media too: the words get their own part of it
             asks, most = {"tasks": frozenset({"script"})}, min(int(most or 0), SCRIPTS * 100_000) or None
-        gateway = self.svc.brain.gateway
+        gateway = in_force(self.svc.brain.gateway)
         if st.get("paid"):  # Mission 45: only the client's own money pays for the orders of this run
             gateway = client_spend.for_run(gateway, rid)
         ai = self.ai_factory(gateway, self._orders_as(p, row, req), _scope(p, row), run_id=rid,
@@ -1413,7 +1414,7 @@ def _knowledge(svc: Any, p: Any, brand: str, topic: str = "", language: str | No
     for r in rows[:8]:
         content = str(r.get("content") or "").strip()
         if content:
-            out.append({"item_id": str(r.get("item_id")), "text": content[:600],
+            out.append({"item_id": str(r.get("item_id")), "text": content[:600], "title": str(r.get("title") or "")[:120],
                         "source_ref": str(r.get("source_ref") or "")[:500]})
     return out
 
@@ -1887,8 +1888,7 @@ class _Ctx:
             self._end_real(rec, h.reason)
             raise
         rec.evidence["script"], rec.reason = s, "script written before"
-        return {"kind": "real", "provider_id": "openai", "model_id": s.get("model_id"), "synthetic": False,
-                "ai_generated": True, "note": "written in an earlier pass of this run; not ordered again"}
+        return {**production_script.written_by(s), "note": "written in an earlier pass of this run; not ordered again"}
 
     # 7 ------------------------------------------------------------------------------------------------------------
     @_needs("full")

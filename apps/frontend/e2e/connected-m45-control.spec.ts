@@ -415,6 +415,42 @@ test("what is on hold is given to a person with a time limit", async ({ page }) 
   await fits(page, "operations");
 });
 
+test("work about the same subject goes to one person, or to two with a reason", async ({ page }) => {
+  const other = { assignment_id: "00000000-0000-4000-8000-000000000702", ref: "fx-content-message", subject: "Rollover costs over a long weekend", assignee: "fx-approver", assignee_name: "Fixture Approver", due_at: null };
+  let doubles: unknown[] = [];
+  const log = await open(page, "editor", "/operations", {}, (c) => {
+    if (c.path === "work/holds") return { body: { complete: true, items: [w.hold()], total: 1 } };
+    if (c.path !== "work/assignments") return undefined;
+    if (c.method === "GET") return { body: w.who("hold", CID, null, undefined, doubles) };
+    if (!(c.body as { same: string | null }).same) {
+      doubles = [other]; // somebody got it since this page was loaded
+      return err(409, "SAME_SUBJECT", "somebody else has work about the same subject");
+    }
+    return { body: w.who("hold", CID, w.given({ kind: "hold", ref: CID, assignee: "fx-second", assignee_name: "Fixture Second" })) };
+  });
+  const holds = page.getByTestId("holds");
+  await holds.getByTestId("hold-assign").click();
+  await holds.getByTestId("assign-open").click();
+  await page.getByTestId("assign-who").selectOption("fx-second");
+  const dialog = page.getByTestId("assign-dialog"), send = dialog.getByRole("button", { name: "Give it" });
+  await send.click();
+  await expect(dialog.getByTestId("assign-same")).toContainText("Fixture Approver: Rollover costs over a long weekend");
+  await expect(send).toBeDisabled(); // a person decides who does it
+  await page.getByTestId("assign-who").selectOption("fx-approver");
+  await expect(dialog.getByTestId("assign-same")).toHaveCount(0); // the one who has the other piece anyway
+  await page.getByTestId("assign-who").selectOption("fx-second");
+  await dialog.getByTestId("assign-separate").check();
+  await expect(send).toBeDisabled();
+  await dialog.getByLabel("Why two people do it (at least 10 characters)").fill("the film explains it to beginners");
+  await expect(send).toBeEnabled();
+  await dialog.getByTestId("assign-together").check();
+  await fits(page, "assign-same");
+  await send.click();
+  await expect(page.getByTestId("assign-dialog")).toHaveCount(0);
+  const sent = posts(log.calls, "work/assignments");
+  expect(sent.map((x) => x.body)).toMatchObject([{ same: null, others: [] }, { assignee: "fx-second", same: "together", others: [other.assignment_id] }]);
+});
+
 test("a long list of holds starts short", async ({ page }) => {
   const items = Array.from({ length: 40 }, (_, i) => w.hold({ content_id: `fx-content-h${i}` }));
   await open(page, "editor", "/operations", { "work/holds": { complete: true, items, total: 40 } });

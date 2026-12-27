@@ -131,7 +131,8 @@ def run_annex(brain: Any, a: Annex, plan: ExecutionPlan, ctx: ExecutionContext, 
               prior: dict[str, dict[str, Any]], execution_id: str, step_id: str) -> dict[str, Any]:
     """Rebuild the source step's inputs with the real input builders and run the capability once for the target
     workflow. Pure apart from the builders' reads; nothing is recorded here."""
-    disabled = frozenset(getattr(getattr(brain, "registry", None), "disabled_roles", frozenset()))
+    reg = getattr(brain, "registry", None)
+    disabled = frozenset(getattr(reg, "disabled_roles", frozenset())) | frozenset(getattr(reg, "retired_roles", frozenset()))
     inputs = brain.build_inputs(plan, step_id, ctx, obj, prior, execution_id)
     return run_supporting(annex_registry(disabled), a.role_id, a.capability_id, a.workflow_id, inputs)
 

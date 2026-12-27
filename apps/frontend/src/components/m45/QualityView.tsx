@@ -85,7 +85,7 @@ function RateSection({ d, tenant, a, run }: { d: CalibrationView; tenant: string
           <RateForm key={next.piece_sha256} x={next} criteria={type.rubric.criteria} label={type.label} tenant={tenant} brand={d.brand_id} a={a} run={run} examples={d.examples.filter((e) => e.content_type === next.content_type)} />
         ) : (
           <EmptyState title="No piece to rate" testId="quality-rate-empty">
-            {d.types.some((t) => t.rubric) ? "You have rated everything you can. Pieces you asked for yourself are rated by others." : "Adopt a rubric below first: it says what people look at."}
+            {d.types.some((t) => t.rubric) ? "You have rated everything you can. Pieces you asked for yourself are rated by others." : "Nobody has adopted a list for this kind of content yet. Adopt one below under “What people look at”; then pieces can be rated."}
           </EmptyState>
         )}
       </div>
@@ -394,6 +394,10 @@ function Limits({ d, a, run }: { d: CalibrationView; a: Action; run: Run }) {
 }
 
 // ---- examples -----------------------------------------------------------------------------------------------------------------------
+/** Pieces often share a title: the kind and the day tell them apart. */
+const pieceName = (p: CalibrationView["pieces"][number], d: CalibrationView) =>
+  [p.title, d.types.find((t) => t.content_type === p.content_type)?.label, p.made_at ? new Date(p.made_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null].filter(Boolean).join(" · ");
+
 function Examples({ d, a, run }: { d: CalibrationView; a: Action; run: Run }) {
   const id = useId();
   const [f, setF] = useState<{ piece: string; label: "good" | "bad"; why: string }>({ piece: "", label: "good", why: "" });
@@ -429,7 +433,7 @@ function Examples({ d, a, run }: { d: CalibrationView; a: Action; run: Run }) {
               <label htmlFor={`${id}-p`}>Piece</label>
               <select id={`${id}-p`} className="select" value={f.piece} onChange={(e) => setF({ ...f, piece: e.target.value })} data-testid="example-piece">
                 <option value="">Choose a piece</option>
-                {d.pieces.map((p) => <option key={p.content_id} value={p.content_id}>{p.title}</option>)}
+                {d.pieces.map((p) => <option key={p.content_id} value={p.content_id}>{pieceName(p, d)}</option>)}
               </select>
             </div>
             <div className="field">

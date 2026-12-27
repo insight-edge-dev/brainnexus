@@ -151,6 +151,24 @@ def refresh(center: ContentCenter, tid: str) -> bool:
         return not pending(conn, tid)
 
 
+def ensure(center: ContentCenter, tid: str, content_id: str, brand: str | None = None) -> None:
+    """One piece that was made since the last list was read (Mission 45): its own row, from its own records of this brand, so that a link to
+    it finds it. Nothing else is read, and what changed stays noted for the next ``refresh``. An id that is no piece gets no row."""
+    from brain_nexus.core.content_items import CONTENT_ID
+
+    if not CONTENT_ID.match(content_id):
+        return
+    here = text("SELECT 1 FROM content_index WHERE tenant_id = :t AND content_id = :c"), {"t": tid, "c": content_id}
+    with center.db.scoped(tid) as conn:
+        if conn.execute(*here).first():
+            return
+    with _REFRESHING, center.db.scoped(tid) as conn:
+        conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('content_index:' || :t, 0))"), {"t": tid})
+        it = center.summaries(None, tid, [content_id], brand=brand).get(content_id)
+        if it and not conn.execute(*here).first():
+            conn.execute(_UPSERT, _row(it))
+
+
 _SCOPE = ("tenant_id = :t AND (CAST(:b AS text) IS NULL OR brand_id = :b)"
           " AND (CAST(:prop AS text) IS NULL OR property_id IS NULL OR property_id = :prop)")
 _FILTER = (

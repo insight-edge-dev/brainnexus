@@ -48,6 +48,16 @@ GOOD = {
                {"treatment": "diagram", "diagram": "a wider stop means a smaller position"}, {"treatment": "place", "diagram": ""}]}
 
 
+class Rows(list):
+    """An empty answer of the database."""
+
+    def all(self):
+        return self
+
+    def first(self):
+        return None
+
+
 class Model:
     def __init__(self, *answers):
         self.answers, self.asked = list(answers), []
@@ -145,9 +155,9 @@ def ctx(effective="real", script=None, answer=None, held=None):
         return copy.deepcopy(answer), {"kind": "real" if effective == "real" else "deterministic", "model_id": "m-text"}
 
     st = {"full": {"intent": {"domain": "finance.forex"}, "result": {"payload": "sample words", "claims": [1]}}}
-    nothing = SimpleNamespace(scalar=lambda: None, scalars=list, mappings=lambda: SimpleNamespace(all=list))  # a brand that registered no page
+    nothing = SimpleNamespace(scalar=lambda: None, scalars=list, mappings=Rows)  # a brand that registered no page and chose no engine
     db = SimpleNamespace(scoped=lambda *_a: nullcontext(SimpleNamespace(execute=lambda *_a: nothing)))
-    c = SimpleNamespace(req={"topic": "Loss limits"}, st=st, co=SimpleNamespace(svc=SimpleNamespace(db=db)),
+    c = SimpleNamespace(req={"topic": "Loss limits"}, st=st, spec=SimpleNamespace(key="shorts"), co=SimpleNamespace(svc=SimpleNamespace(db=db)),
                         p=SimpleNamespace(scope=SimpleNamespace(tenant_id="t")), ai=SimpleNamespace(effective_mode=effective, run=run, refusals=[
         {"code": "NO_APPROVED_SPEND_CAP", "detail": "x"}]), _facts=lambda: FACTS,
                         runner=SimpleNamespace(_art=lambda *_a: None, brand_id="b", property_id=None, out_dir=SimpleNamespace(name="run-1")))

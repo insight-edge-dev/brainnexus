@@ -140,7 +140,8 @@ def passports(db: Any, registry: Any, tenant: str, brand: str, execution_id: str
                       "entries": [entry(e) for e in b["entries"]],
                       "own": [{"title": t, "now": s, "now_text": NOW[s]} for s, t in own],
                       "missing": [role_needs.SOURCES[m] for m in b["missing"]], "market": [{**m} for m in b["market"]],
-                      "voice_version": (b.get("voice") or {}).get("version"), "rules_version": (b.get("rules") or {}).get("version"),
+                      "voice_version": (b.get("voice") or {}).get("version"), "language_guide": (b.get("voice") or {}).get("guide"),
+                      "rules_version": (b.get("rules") or {}).get("version"),
                       "learning": [{"ref": g["ref"], "version": g.get("version"), "synthetic": g["synthetic"]} for g in b["learning"]],
                       "results": [{"topic": g["topic"], "metrics": g["metrics"]} for g in b["results"]],
                       "plans": b.get("plans") or [],  # a passport from before the calendar has none

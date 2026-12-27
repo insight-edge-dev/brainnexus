@@ -116,6 +116,12 @@ class LookBack:
             x["due_on"] = (date.fromisoformat(x["period_end"]) + timedelta(days=1)).isoformat()
         return out
 
+    def figures(self, conn: Connection, tenant: str, brand: str, days: int) -> list[dict[str, Any]]:
+        """The stored figures only, for a reader that writes no look back (core/commercial/client_interface.py)."""
+        if days not in DAYS:
+            raise ClientError(422, "VALIDATION_FAILED", "days: 7 or 30")
+        return self._pieces(conn, tenant, brand, days)
+
     def view(self, p: Principal, tenant: str, brand: str) -> dict[str, Any]:
         with self.db.scoped(tenant, brand) as conn:
             called, team = names(conn, tenant), people(conn, tenant, brand, WORK_ROLES)

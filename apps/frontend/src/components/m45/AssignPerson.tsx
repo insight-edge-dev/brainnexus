@@ -3,9 +3,11 @@
 /**
  * Who has this piece of work, until when, and giving it to somebody (Mission 45): a decision, an incident, an alert, a held
  * piece or a task. The person who has it answers here: seen, done, or back with a reason. An assignment gives no right.
+ * Work about the same subject on another channel goes to the same person, or to two people with a reason.
  */
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import type { AssignIn, AssignmentView, WorkAssignment } from "../../contracts/generated";
+import { SandboxApiError } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { localText, momentOf, workApi } from "../../lib/work-client";
 import { ActionError, ActionStatus, ReasonDialog, useAction } from "../m37/common";
@@ -23,6 +25,7 @@ export function AssignPerson({ kind, refId, tenant, mayGive = true, onChange }: 
   const a = useAction();
   const [give, setGive] = useState(false);
   const [answer, setAnswer] = useState<"done" | "return" | null>(null);
+  const same = (d: AssignmentView, id: string) => d.same_subject.filter((x) => x.assignee !== id);
   const after = (msg: string) => {
     setGive(false);
     setAnswer(null);
@@ -63,6 +66,11 @@ export function AssignPerson({ kind, refId, tenant, mayGive = true, onChange }: 
                 ) : null}
               </span>
               {mayGive && d.people.length === 0 ? <span className="small muted">No active person of the team has the role that is needed for this.</span> : null}
+              {c && same(d, c.assignee).length ? (
+                <span className="small" data-testid="assign-double">
+                  Somebody else works on the same subject: {same(d, c.assignee).map((x) => `${x.assignee_name} (“${x.subject}”)`).join(", ")}.
+                </span>
+              ) : null}
               {d.history.length ? (
                 <details className="small">
                   <summary>Earlier ({d.history.length})</summary>
@@ -76,7 +84,7 @@ export function AssignPerson({ kind, refId, tenant, mayGive = true, onChange }: 
                   </ul>
                 </details>
               ) : null}
-              {give ? <GiveDialog view={d} busy={a.busy} error={a.error} onCancel={() => setGive(false)} onGive={(b) => void a.run(async () => { const r = await workApi.assign({ kind, ref: refId, replaces: c?.assignment_id ?? null, ...b }, tenant); return after(`Given to ${r.current?.assignee_name ?? b.assignee}. They get a notice in the application.`); })} /> : null}
+              {give ? <GiveDialog view={d} busy={a.busy} error={a.error} onCancel={() => setGive(false)} onGive={(b) => void a.run(async () => { const r = await workApi.assign({ kind, ref: refId, replaces: c?.assignment_id ?? null, ...b }, tenant); return after(`Given to ${r.current?.assignee_name ?? b.assignee}${b.same === "together" ? ", with the other work about this subject" : ""}. They get a notice in the application.`); })} onStale={who.refresh} /> : null}
               {answer && c ? (
                 <ReasonDialog
                   title={answer === "done" ? "Is this done?" : "Give it back?"}
@@ -101,13 +109,23 @@ export function AssignPerson({ kind, refId, tenant, mayGive = true, onChange }: 
   );
 }
 
-function GiveDialog({ view, busy, error, onGive, onCancel }: { view: AssignmentView; busy: boolean; error: unknown; onGive: (b: { assignee: string; due_at: string | null; note: string | null }) => void; onCancel: () => void }) {
-  const ids = { who: useId(), due: useId(), note: useId() };
+type Given = { assignee: string; due_at: string | null; note: string | null; same: AssignIn["same"]; others: string[] };
+
+function GiveDialog({ view, busy, error, onGive, onCancel, onStale }: { view: AssignmentView; busy: boolean; error: unknown; onGive: (b: Given) => void; onCancel: () => void; onStale: () => void }) {
+  const ids = { who: useId(), due: useId(), note: useId(), same: useId() };
   const [who, setWho] = useState(view.people.find((x) => x.actor_id !== view.current?.assignee)?.actor_id ?? "");
   const [due, setDue] = useState("");
   const [note, setNote] = useState("");
+  const [same, setSame] = useState<"together" | "separate" | null>(null);
+  const others = view.same_subject.filter((x) => x.assignee !== who);
+  const chosen = view.people.find((x) => x.actor_id === who)?.name ?? "This person";
+  const open = others.length > 0 && (same === null || (same === "separate" && note.trim().length < 10));
+  const stale = error instanceof SandboxApiError && error.errorCode === "SAME_SUBJECT";
+  useEffect(() => {
+    if (stale) onStale(); // somebody got work about this subject since the page was loaded: show it
+  }, [stale, onStale]);
   return (
-    <ConfirmDialog title="Give this to a person" confirmLabel="Give it" busy={busy} confirmDisabled={!who} testId="assign-dialog" onCancel={onCancel} onConfirm={() => who && onGive({ assignee: who, due_at: momentOf(due), note: note.trim() || null })}>
+    <ConfirmDialog title="Give this to a person" confirmLabel="Give it" busy={busy} confirmDisabled={!who || open} testId="assign-dialog" onCancel={onCancel} onConfirm={() => who && !open && onGive({ assignee: who, due_at: momentOf(due), note: note.trim() || null, same: others.length ? same : null, others: others.map((x) => x.assignment_id) })}>
       <div className="field">
         <label htmlFor={ids.who}>Person</label>
         <select id={ids.who} className="select" value={who} onChange={(e) => setWho(e.target.value)} data-testid="assign-who">
@@ -116,12 +134,22 @@ function GiveDialog({ view, busy, error, onGive, onCancel }: { view: AssignmentV
           ))}
         </select>
       </div>
+      {others.length ? (
+        <fieldset className="field" data-testid="assign-same">
+          <legend>Somebody else works on the same subject</legend>
+          <ul className="small">
+            {others.map((x) => <li key={x.assignment_id}>{x.assignee_name}: {x.subject}{x.due_at ? `, until ${localText(x.due_at)}` : ""}</li>)}
+          </ul>
+          <label className="check-row"><input type="radio" name={ids.same} checked={same === "together"} onChange={() => setSame("together")} data-testid="assign-together" /> {chosen} does all of it</label>
+          <label className="check-row"><input type="radio" name={ids.same} checked={same === "separate"} onChange={() => setSame("separate")} data-testid="assign-separate" /> Two people do it, because of the reason in the note</label>
+        </fieldset>
+      ) : null}
       <div className="field">
         <label htmlFor={ids.due}>Until (optional, your local time)</label>
         <input id={ids.due} className="input" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} data-testid="assign-due" />
       </div>
       <div className="field">
-        <label htmlFor={ids.note}>Note (optional)</label>
+        <label htmlFor={ids.note}>{others.length && same === "separate" ? "Why two people do it (at least 10 characters)" : "Note (optional)"}</label>
         <input id={ids.note} className="input" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
       <p className="small muted">Whoever gets it still needs the right for what has to be done. Nobody decides about their own work.</p>

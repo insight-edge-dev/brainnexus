@@ -14,6 +14,7 @@ export function ContentMode({ tenant }: { tenant: string | null }) {
   const load = useCallback(() => spendingApi.get(tenant), [tenant]);
   const { state } = useSandbox<ClientSpendingOut>("connected-sandbox", load);
   if (state.status === "loading" || state.status === "idle") return null;
+  if (state.error?.status === 403) return null; // this account does not see the spending approvals; each piece carries its own badge
   const m = state.data ? modeOf(state.data) : null;
   return (
     <p className="small row" style={{ margin: 0, gap: "0.5rem", flexWrap: "wrap" }} data-testid="content-mode" data-real={m ? String(m.real) : "unknown"}>

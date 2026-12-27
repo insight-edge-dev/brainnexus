@@ -73,7 +73,8 @@ def _pieces(conn: Any, tenant: str, approval_ids: list[str]) -> dict[str, dict[s
 
 
 def content_ids(conn: Any, tenant: str, approval_ids: list[str]) -> dict[str, str]:
-    """``{approval_id: content_id}`` of the approvals that belong to a content item or to a native version of one."""
+    """``{approval_id: content_id}`` of the approvals that belong to a content item or to a native version of one (a post of its own
+    belongs to none)."""
     from brain_nexus.core import native_versions
     from brain_nexus.core.content_passport import brand_claim
 
@@ -82,7 +83,7 @@ def content_ids(conn: Any, tenant: str, approval_ids: list[str]) -> dict[str, st
                                            " approval_id::text = ANY(:a) AND subject_ref LIKE 'native:%'"),
                                       {"t": tenant, "a": [x for x in approval_ids if x not in out]}).all():
         with brand_claim(conn, brand):
-            if (n := native_versions.of_subject(conn, tenant, ref)) is not None:
+            if (n := native_versions.of_subject(conn, tenant, ref)) is not None and n["source_run_id"]:
                 out[a] = n["content_id"]
     return out
 
@@ -115,7 +116,7 @@ def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
             "words": redact(ex["words"]) if ex and ex["words"] and ex["wf"] in CONTENT_WORKFLOWS else None}
         n = native_versions.of_subject(conn, tenant, i["subject_ref"]) if (i["subject_ref"] or "").startswith("native:") else None
         if n:
-            i["group"], i["about"]["content_id"] = "content", n["content_id"]
+            i["group"], i["about"]["content_id"] = "content", n["content_id"] if n["source_run_id"] else None
             i["display_title"] = redact(native_versions.title_of(n))[:200]
 
 
