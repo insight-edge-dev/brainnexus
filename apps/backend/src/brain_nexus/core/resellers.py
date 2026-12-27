@@ -18,6 +18,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
+from brain_nexus.core.access_scope import whole_client
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, ClientStore, claim, operator_tenant, require_platform_admin, row
 from brain_nexus.core.contracts import utc_now_ms
@@ -72,10 +73,11 @@ def _source(conn: Connection, reseller: Any, version: int) -> dict[str, Any] | N
 
 
 def own_look(db: Any, tenant: str) -> dict[str, Any] | None:
-    """How the application looks for the people of this client; None: as always. Names nobody: no reseller, no source, no other client."""
+    """How the application looks for the people of this client; None: as always. Names nobody: no reseller, no source, no other client.
+    The logo lies in another account, so somebody with chosen brands would not find it: the look is the same for everybody (``whole_client``)."""
     if tenant == operator_tenant():
         return None
-    with db.scoped(tenant) as conn:
+    with whole_client(), db.scoped(tenant) as conn:
         r = conn.execute(text(OWN), {"t": tenant}).mappings().first()
         if r is None:
             return None
@@ -87,7 +89,7 @@ def own_look(db: Any, tenant: str) -> dict[str, Any] | None:
 
 def own_logo(db: Any, tenant: str) -> tuple[str, str, str]:
     """(tenant, brand, sha256) of the logo this client sees; for the server that reads the file, never for an answer."""
-    with db.scoped(tenant) as conn:
+    with whole_client(), db.scoped(tenant) as conn:
         r = conn.execute(text(OWN), {"t": tenant}).mappings().first() if tenant != operator_tenant() else None
         logo = _source(conn, r["reseller_id"], r["version"]) if r and r["logo_sha256"] else None
     if logo is None or logo["held"]:
