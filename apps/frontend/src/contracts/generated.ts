@@ -9803,7 +9803,7 @@ export interface MapNode {
   "id": string;
   "label": string;
   "last_news": string | null;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
   /** a client that takes no part now: nothing starts for it and it is not counted above */
   "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
@@ -9861,11 +9861,18 @@ export interface MapPlatform {
   "id": string;
   "label": string;
   "last_news": string | null;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
   /** a client that takes no part now: nothing starts for it and it is not counted above */
   "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "status"?: string | null;
+}
+
+export interface MapReached {
+  /** by the website, by a person, or practice; never added up */
+  "how": "reported" | "by_hand" | "practice";
+  "results": number;
+  "visits": number;
 }
 
 export interface MapRequest {
@@ -9884,12 +9891,30 @@ export interface MapStep {
   /** '-' where nothing is recorded for this level */
   "id": string;
   "label": string;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
 }
 
 export interface MapStop {
   "level": string;
   "message": string;
+}
+
+export interface MapStream {
+  /** null: no source has reported any, see why */
+  "figures": MapReached[] | null;
+  /** different opportunities of this kind in the research that is read */
+  "found": number;
+  "key": string;
+  "label": string;
+  "meaning": string;
+  /** those that have not run out */
+  "open": number;
+  /** pieces about the same subject */
+  "pieces": number;
+  /** those that come from test material */
+  "practice": number;
+  "published": number;
+  "why": string | null;
 }
 
 export interface MeasuredReviewIn {
@@ -21644,13 +21669,13 @@ export interface WorkMapOut {
   "alerts": MapAlerts | null;
   /** what the work of this client or brand stands on; null: not shown here */
   "basis": MapBasis[] | null;
-  "below": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece" | null;
+  "below": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece" | null;
   "children": MapNode[];
   /** false: the list of a client is still being built */
   "complete": boolean;
   "counts": MapCounts;
   "last_news": string | null;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
   "money": MapMoney | null;
   "path": MapStep[];
   "piece": MapPiece | null;
@@ -21659,6 +21684,10 @@ export interface WorkMapOut {
   "read_at": string;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "stop": MapStop | null;
+  /** the twelve kinds of demand; null: not counted on this level or not shown to a client account */
+  "streams": MapStream[] | null;
+  /** the work of all clients by the main subject of the brand; null: only for all clients */
+  "subjects": MapNode[] | null;
 }
 
 export interface WorkPerson {

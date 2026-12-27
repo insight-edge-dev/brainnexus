@@ -62203,10 +62203,12 @@
           "level": {
             "enum": [
               "agency",
+              "subject",
               "client",
               "brand",
               "property",
               "platform",
+              "role",
               "automation",
               "piece"
             ],
@@ -62546,10 +62548,12 @@
           "level": {
             "enum": [
               "agency",
+              "subject",
               "client",
               "brand",
               "property",
               "platform",
+              "role",
               "automation",
               "piece"
             ],
@@ -62608,6 +62612,35 @@
           "accounts"
         ],
         "title": "MapPlatform",
+        "type": "object"
+      },
+      "MapReached": {
+        "properties": {
+          "how": {
+            "description": "by the website, by a person, or practice; never added up",
+            "enum": [
+              "reported",
+              "by_hand",
+              "practice"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "results": {
+            "title": "Results",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "how",
+          "visits",
+          "results"
+        ],
+        "title": "MapReached",
         "type": "object"
       },
       "MapRequest": {
@@ -62719,10 +62752,12 @@
           "level": {
             "enum": [
               "agency",
+              "subject",
               "client",
               "brand",
               "property",
               "platform",
+              "role",
               "automation",
               "piece"
             ],
@@ -62754,6 +62789,86 @@
           "level"
         ],
         "title": "MapStop",
+        "type": "object"
+      },
+      "MapStream": {
+        "properties": {
+          "figures": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MapReached"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: no source has reported any, see why",
+            "title": "Figures"
+          },
+          "found": {
+            "description": "different opportunities of this kind in the research that is read",
+            "title": "Found",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "open": {
+            "description": "those that have not run out",
+            "title": "Open",
+            "type": "integer"
+          },
+          "pieces": {
+            "description": "pieces about the same subject",
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "practice": {
+            "description": "those that come from test material",
+            "title": "Practice",
+            "type": "integer"
+          },
+          "published": {
+            "title": "Published",
+            "type": "integer"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "meaning",
+          "found",
+          "open",
+          "practice",
+          "pieces",
+          "published",
+          "figures",
+          "why"
+        ],
+        "title": "MapStream",
         "type": "object"
       },
       "MeasuredReviewIn": {
@@ -136297,10 +136412,12 @@
               {
                 "enum": [
                   "agency",
+                  "subject",
                   "client",
                   "brand",
                   "property",
                   "platform",
+                  "role",
                   "automation",
                   "piece"
                 ],
@@ -136341,10 +136458,12 @@
           "level": {
             "enum": [
               "agency",
+              "subject",
               "client",
               "brand",
               "property",
               "platform",
+              "role",
               "automation",
               "piece"
             ],
@@ -136426,6 +136545,36 @@
                 "type": "null"
               }
             ]
+          },
+          "streams": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MapStream"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the twelve kinds of demand; null: not counted on this level or not shown to a client account",
+            "title": "Streams"
+          },
+          "subjects": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MapNode"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the work of all clients by the main subject of the brand; null: only for all clients",
+            "title": "Subjects"
           }
         },
         "required": [
@@ -136445,7 +136594,9 @@
           "plan",
           "money",
           "basis",
-          "piece"
+          "piece",
+          "subjects",
+          "streams"
         ],
         "title": "WorkMapOut",
         "type": "object"
@@ -258114,6 +258265,40 @@
                 }
               ],
               "title": "Content Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subject",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject"
             }
           },
           {

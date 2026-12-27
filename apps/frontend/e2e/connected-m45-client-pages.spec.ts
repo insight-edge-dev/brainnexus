@@ -123,3 +123,16 @@ test("the order of the steps on the strategy page is asked for the chosen client
   expect(asked.length).toBeGreaterThan(0);
   expect(new Set(asked)).toEqual(new Set(["fx-client-a"])); // before the client was known the page asked for the operator's own brands and was refused
 });
+
+test("a knowledge page opened for a client never asks for one while the clients are still being read", async ({ page }) => {
+  await installM37(page, { ...gets(), "clients/fx-client-a": client() });
+  let go = () => {};
+  const until = new Promise<void>((r) => (go = r));
+  await page.route("**/api/sandbox/platform/clients*", async (route) => (await until, route.fallback()));
+  await page.goto("/intelligence/library?tenant=fx-client-a");
+  await expect(page.locator("main")).toContainText("Loading the clients…");
+  await expect(page.getByTestId("library-no-client")).toHaveCount(0);
+  go();
+  await expect(page.getByTestId("library-scope-tenant")).toHaveValue("fx-client-a");
+  await expect(page.getByTestId("library-no-client")).toHaveCount(0);
+});

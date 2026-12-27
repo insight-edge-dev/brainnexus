@@ -17,7 +17,7 @@ from brain_nexus.sandbox.owner_decision_router import _call
 from brain_nexus.sandbox.piece_control_router import WorkAssignment
 from brain_nexus.sandbox.work_control_router import ID
 
-Level = Literal["agency", "client", "brand", "property", "platform", "automation", "piece"]
+Level = Literal["agency", "subject", "client", "brand", "property", "platform", "role", "automation", "piece"]
 State = Literal["stopped", "wrong", "unknown", "person", "decision", "working", "ok", "empty"]
 
 
@@ -158,6 +158,25 @@ class MapAlerts(BaseModel):
     items: list[MapAlert] = Field(description="the worst and newest first, not all")
 
 
+class MapReached(BaseModel):
+    how: Literal["reported", "by_hand", "practice"] = Field(description="by the website, by a person, or practice; never added up")
+    visits: int
+    results: int
+
+
+class MapStream(BaseModel):
+    key: str
+    label: str
+    meaning: str
+    found: int = Field(description="different opportunities of this kind in the research that is read")
+    open: int = Field(description="those that have not run out")
+    practice: int = Field(description="those that come from test material")
+    pieces: int = Field(description="pieces about the same subject")
+    published: int
+    figures: list[MapReached] | None = Field(description="null: no source has reported any, see why")
+    why: str | None
+
+
 class WorkMapOut(BaseModel):
     path: list[MapStep]
     level: Level
@@ -176,6 +195,8 @@ class WorkMapOut(BaseModel):
     money: MapMoney | None
     basis: list[MapBasis] | None = Field(description="what the work of this client or brand stands on; null: not shown here")
     piece: MapPiece | None
+    subjects: list[MapNode] | None = Field(description="the work of all clients by the main subject of the brand; null: only for all clients")
+    streams: list[MapStream] | None = Field(description="the twelve kinds of demand; null: not counted on this level or not shown to a client account")
 
 
 class AgencyFigure(BaseModel):
@@ -247,9 +268,10 @@ def build_work_map_router(svc: Any) -> APIRouter:
     def work_map(tenant_id: str | None = Query(default=None, pattern=ID), brand_id: str | None = Query(default=None, max_length=128),
                  property_id: str | None = Query(default=None, max_length=128), platform: str | None = Query(default=None, max_length=64),
                  automation_id: str | None = Query(default=None, max_length=64), content_id: str | None = Query(default=None, max_length=64),
+                 role: str | None = Query(default=None, max_length=16), subject: str | None = Query(default=None, max_length=64),
                  authorization: str | None = Header(default=None)):
         return _call(m.read, svc.principal(authorization, client_ok=True), tenant_id=tenant_id, brand_id=brand_id,
-                     property_id=property_id, platform=platform, automation_id=automation_id, content_id=content_id)
+                     property_id=property_id, platform=platform, automation_id=automation_id, content_id=content_id, role=role, subject=subject)
 
     @r.get("/figures", response_model=AgencyFigures)
     def agency_figures(authorization: str | None = Header(default=None)):
