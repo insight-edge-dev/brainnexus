@@ -45,6 +45,7 @@ export function Decide({ r, d, brand, changed }: { r: ReferenceOut; d: { may_add
             <button type="button" className="btn btn-sm" disabled={!ready || r.verdict === "rejected"} onClick={() => decide("rejected")}>
               Refuse
             </button>
+            {reason.trim().length < 3 ? <span className="small muted">Write the reason first.</span> : null}
           </div>
         </>
       ) : r.verdict === "pending" ? (

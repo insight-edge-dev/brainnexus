@@ -91,7 +91,7 @@ test("Automation Studio: create, edit, validate, save, self-approval guard, sche
     await edges.nth(1).focus();
     await page.keyboard.press("Delete");
     await expect(edges).toHaveCount(before - 1);
-    await expect(page.getByTestId("editor-message")).toContainText(`Removed the connection ${from} → ${to}.`);
+    await expect(page.getByTestId("editor-message")).toContainText("Removed the connection from “");
     await expect(page.getByTestId("editor-message")).toContainText(/validation issue\(s\)|still valid/, { timeout: 20_000 });
     await node(from).focus();
     await page.keyboard.press("c");

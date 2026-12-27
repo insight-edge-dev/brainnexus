@@ -27,6 +27,12 @@ MICROPAISA_PER_INR = 100 * MICRO
 # the five ways the application makes a piece, in the words of the pages
 PIPELINES = {"whatsapp": "WhatsApp message", "static": "Picture", "carousel": "Carousel", "shorts": "Short video",
              "longform": "Long video"}
+# work outside a finished piece, each with its own unit (T34); an entry of the credit price may leave them out: then nobody can order it
+WORK_UNITS = {"picture": "Single picture", "picture_large": "Single large picture (over 2 megapixels)", "voice_text": "Voice, 1,000 characters",
+              "presenter_second": "Presenter, one second", "clip_second": "Generated scene, one second", "film_minute": "Film from a media job, one minute",
+              "media_job": "Other media job"}
+EXTRA = "extra_percent"  # how much more than its own credits a piece may use for extra work, in percent
+WORK_UNITS_AND_EXTRA = {**WORK_UNITS, EXTRA: "Extra work for a piece, percent of its credits"}
 
 
 def now_utc() -> datetime:

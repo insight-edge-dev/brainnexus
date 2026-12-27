@@ -16,7 +16,7 @@ async function guardNetwork(page: Page): Promise<string[]> {
 
 for (const path of PAGES) {
   test.describe(`page ${path}`, () => {
-    test("safety banner visible with all four safety values", async ({ page }) => {
+    test("safety banner visible with the safety values, and no amount of money", async ({ page }) => {
       const external = await guardNetwork(page);
       await page.goto(path);
       const banner = page.getByRole("region", { name: "Safety status" });
@@ -24,7 +24,7 @@ for (const path of PAGES) {
       await expect(banner).toContainText("Production HOLD");
       await expect(banner).toContainText("Live publishing OFF");
       await expect(banner).toContainText("Paid usage OFF");
-      await expect(banner).toContainText(/Spend cap ₹0/);
+      await expect(banner).not.toContainText(/₹|\$|USD/); // a fixed amount would say what nobody has counted
       expect(external).toEqual([]);
     });
 
@@ -230,10 +230,11 @@ test("think tank (W07): evidence-led proposal, dissent, alternatives, pending ap
   await expect(pending.locator("[data-kind=SYNTHETIC]")).toBeVisible();
   await expect(pending.getByTestId("tt-outcome")).toHaveText("Evidence leader");
   await expect(pending.locator("[data-testid=tt-option-row][data-option-id=opt-2]")).toContainText("guaranteed-outcome");
-  await expect(pending.getByTestId("tt-dissent")).toContainText("A08");
+  await expect(pending.getByTestId("tt-dissent")).toContainText("Audience");
+  await expect(pending).not.toContainText(/\b[AO]\d{2}\b/);
   await expect(pending.getByTestId("tt-alternatives")).toContainText("opt-3");
   await expect(pending.getByTestId("execution-step")).toHaveCount(6);
-  await expect(pending.getByTestId("execution-steps")).toContainText("A04 / O04");
+  await expect(pending.getByTestId("execution-steps")).toContainText("Step 1");
   const link = pending.getByTestId("approval-link");
   await expect(link).toHaveAttribute("data-state", "PENDING");
   await expect(link.getByRole("link", { name: "Open Approvals" })).toHaveAttribute("href", "/approvals");
@@ -377,7 +378,7 @@ test("articles (W11) offline: indexing never assumed, website publishing disable
   await page.goto("/articles");
   await expect(page.getByTestId("offline-sample-notice")).toBeVisible();
   await expect(page.getByTestId("w11-rules")).toContainText("Website publishing disabled");
-  await expect(page.getByTestId("w11-not-run")).toContainText("NOT_RUN");
+  await expect(page.getByTestId("w11-not-run")).toContainText("Not checked: Crawlability");
   const runs = page.getByTestId("w11-run");
   await expect(runs).toHaveCount(2);
   await expect(runs.nth(0).getByTestId("w11-indexing")).toContainText("Not assumed");

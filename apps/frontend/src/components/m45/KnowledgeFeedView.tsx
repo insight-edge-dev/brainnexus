@@ -5,7 +5,7 @@
  * them. The list below the form is read from the stored jobs, so it is the same after a reload and for every colleague.
  */
 import Link from "next/link";
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { LibraryEntries, LibraryFed, LibraryFeedIn, LibraryJob, LibraryJobs } from "../../contracts/generated";
 import { ldKey } from "../../lib/category-intel";
 import { formatUtc } from "../../lib/format";
@@ -126,6 +126,7 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
   const [about, setAbout] = useState<"facts" | "competitors">("facts");
   const purpose = details.brand ? "facts" : about; // what one brand sees at others has its own page
   const [there, setThere] = useState<{ id: string; title: string }[]>([]);
+  const [also, setAlso] = useState<LibraryFed["also_in"]>([]);
   const a = useAction();
   const api = libraryApi(place.owner);
 
@@ -159,6 +160,7 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
     a.run(async () => {
       const batch = crypto.randomUUID();
       const known: { id: string; title: string }[] = [];
+      const twins: NonNullable<LibraryFed["also_in"]> = [];
       let sent = 0;
       let refused = 0;
       // one after another: a refused file never stops the ones behind it, and each keeps its own key for a second try
@@ -171,6 +173,7 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
           );
           if (r.already_there) known.push({ id: r.entry.entry_id, title: r.entry.title });
           else sent += 1;
+          twins.push(...(r.also_in ?? []));
           setFiles((all) => all.filter((x) => x.id !== f.id));
           onFed();
         } catch (e) {
@@ -179,17 +182,20 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
         }
       }
       setThere(known);
+      setAlso(twins);
       return sent ? `${sent} ${sent === 1 ? "file is" : "files are"} stored and being read.${refused ? ` ${refused} could not be taken: see the reason at each file.` : ""}` : null;
     });
 
   const sendOne = (part: LibraryFeedIn, after: () => void) =>
     a.run(async () => {
       setThere([]);
+      setAlso([]);
       const r = await api.feed({ ...common(), ...part, title: title.trim() || null }, key);
       setKey(ldKey("feed"));
       setTitle("");
       after();
       onFed();
+      setAlso(r.also_in ?? []);
       if (r.already_there) {
         setThere([{ id: r.entry.entry_id, title: r.entry.title }]);
         return null;
@@ -201,6 +207,12 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
   const datesWrong = !!details.from && !!details.until && details.until < details.from;
   const brandMissing = !!fixedBrand && !details.brand;
   const blocked = a.busy || datesWrong || brandMissing;
+  useEffect(() => {
+    if (!a.busy) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault(); // closing the page now would drop the files that were not sent yet
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [a.busy]);
   return (
     <section className="card" aria-labelledby={`${id}-h`} data-testid="feed-form">
       <div className="card-head">
@@ -354,6 +366,20 @@ function FeedForm({ place, fixedBrand, libraryHref, onFed }: { place: KnowledgeP
                 </span>
               ))}
               . To replace its text, open it and add a new version.
+            </Notice>
+          </div>
+        ) : null}
+        {also?.length ? (
+          <div role="status" data-testid="feed-also-in">
+            <Notice>
+              The same content is also kept elsewhere for this client:{" "}
+              {also.map((t, i) => (
+                <span key={t.entry_id}>
+                  {i ? ", " : ""}
+                  <Link href={`${libraryHref}?entry=${t.entry_id}`}>{t.title}</Link> ({t.brand_id ? "one other brand" : "all brands"}{t.category ? `, ${t.category}` : ""})
+                </span>
+              ))}
+              . If it holds for every brand, keep one entry for all brands instead.
             </Notice>
           </div>
         ) : null}

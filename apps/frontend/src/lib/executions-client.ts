@@ -104,10 +104,10 @@ export function pollEvery(state: string, moving: boolean): number | null {
 export function durationText(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return "not reported";
   if (ms < 1000) return `${ms} ms`;
-  const s = ms / 1000;
-  if (s < 60) return `${s.toFixed(1)} s`;
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)} s`;
+  const s = Math.round(ms / 1000); // rounded once, or 5 min 59.7 s reads "5 min 60 s"
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m} min ${Math.round(s % 60)} s`;
+  if (m < 60) return `${m} min ${s % 60} s`;
   const h = Math.floor(m / 60);
   return h < 48 ? `${h} h ${m % 60} min` : `${Math.floor(h / 24)} d ${h % 24} h`;
 }

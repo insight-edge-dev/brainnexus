@@ -179,9 +179,11 @@ export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetc
 
 /** Central Brain step outputs and result count maps are typed agent payloads (e.g. W04 counts keyed by status), not wire envelopes, and the
  * console never renders them raw; every envelope key and timestamp is still checked (Batch 7 integration). */
-const STEP_OUTPUT = /\.steps\[\d+\]\.output$|\.result\.counts$|\.result\.stages\[\d+\]\.(evidence|provenance|media)$/;
+const STEP_OUTPUT = /\.steps\[\d+\]\.output$|\.result\.(counts|invariants|ai|waiting_for|state)$|\.result\.stages\[\d+\]\.(evidence|provenance|media)$/;
 // ^ production runs are stored as Central Brain executions (objective.kind production_run_b9c), so /runs lists them
-//   too: their stage payloads are the same agent payloads PRODUCTION_OPAQUE exempts (Batch 9 integration finding).
+//   too: their stage payloads, invariants, AI summary and what they wait for are the same agent payloads PRODUCTION_OPAQUE
+//   exempts (Batch 9 integration finding), and `state` is what a run keeps to be resumed (Mission 45: one real piece made
+//   the whole list unreadable).
 /** Batch 9: production-run stage evidence/provenance/media and run invariants/ai are agent payloads too (untyped in
  * the contract and never rendered raw); the run envelope and its timestamps are still checked. */
 const PRODUCTION_OPAQUE = /\.stages\[\d+\]\.(evidence|provenance|media)$|^\$\.(invariants|ai|waiting_for)$|\.counts$/;
@@ -221,12 +223,15 @@ const SIGNAL_MAP_OPAQUE = /\.audience\.by_signal$/;
 /** Mission 44: a voice's `characteristics` is a map keyed by the provider's own label names ("use case", "age"); its keys are
  * data. Only that map is exempt. */
 const STUDIO_OPAQUE = /\.voice\.characteristics$/;
+/** Mission 45: the passport counts the checked statements per verdict ("SUPPORTED": 2); those keys are data. Only that map is exempt. */
+const PASSPORT_OPAQUE = /^\$\.components\[\d+\]\.detail\.verdicts$/;
 export function opaqueFor(path: string): ((p: string) => boolean) | undefined {
   const own = pathOpaque(path);
   return own ? (p) => SIGNAL_MAP_OPAQUE.test(p) || own(p) : (p) => SIGNAL_MAP_OPAQUE.test(p);
 }
 function pathOpaque(path: string): ((p: string) => boolean) | undefined {
   if (path.startsWith("studio/people")) return (p) => STUDIO_OPAQUE.test(p);
+  if (/^content\/items\/[^/]+\/passport(\?|$)/.test(path)) return (p) => PASSPORT_OPAQUE.test(p);
   if (path === "whatsapp/readiness") return (p) => WA_READINESS_OPAQUE.test(p);
   if (/^whatsapp\/accounts\/[^/]+\/qr$/.test(path)) return (p) => WA_QR_OPAQUE.test(p);
   if (/^whatsapp\/accounts\/[^/]+\/(ledger|events)(\?|$)/.test(path)) return (p) => WA_DETAIL_OPAQUE.test(p);

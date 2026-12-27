@@ -521,6 +521,8 @@ class PriceVersions(BaseModel):
     items: list[PriceVersion]
     in_force: int | None
     pipelines: dict[str, str]
+    work: dict[str, str] = Field(description="work outside a finished piece and the unit it is counted in; a price may leave it out")
+    extra_key: str = Field(description="the name under which ``charges`` holds the share for extra work of a piece, in percent")
     spread_note: str
 
 
@@ -705,6 +707,9 @@ class CreditHold(BaseModel):
     piece: str | None
     price_version: int | None
     work_kind: str | None
+    parent_reservation_id: str | None = Field(description="the hold of the piece this extra work belongs to")
+    unit: str | None
+    quantity: int | None
     created_at: str
     closed_at: str | None
 

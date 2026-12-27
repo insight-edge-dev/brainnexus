@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Merge analysis-agent coverage reports into docs/h0/SPEC_COVERAGE.json.
+"""Merge analysis-agent coverage reports into SPEC_COVERAGE.json (private: keep it in .local/h0/, never in Git).
 
 Each report is JSON {"files": {"<path relative to frozen_rc4>": "READ_FULL|READ_PARTIAL"}}.
 Only upgrades depth (NOT_REVIEWED < MACHINE_INDEXED < READ_PARTIAL < READ_FULL); unknown paths are rejected.
-Usage: python apply_coverage.py <docs/h0/SPEC_COVERAGE.json> <report.json> [...]
+Usage: python apply_coverage.py <.local/h0/SPEC_COVERAGE.json> <report.json> [...]
 """
 import json, sys
 

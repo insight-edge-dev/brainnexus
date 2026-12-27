@@ -155,10 +155,36 @@ const priceVersion = (version: number, state: PriceVersion["second"]["state"], o
   second: { kind: "CREDIT_PRICE", ref: String(version), state, own, person_name: state === "refused" ? "Second Person" : null, reason: state === "refused" ? "too low" : null, decided_by: null, decided_at: null },
 });
 
+test("a price can name single pictures and extra work, and what has no price is said", async ({ page }) => {
+  const now: PriceVersions = {
+    in_force: 1, pipelines: { static: "Picture" }, work: { picture: "Single picture", film_minute: "Film from a media job, one minute" }, extra_key: "extra_percent", spread_note: "",
+    items: [{ ...priceVersion(1, "not_needed"), in_force: true, charges: { static: 5 * M, film_minute: 4 * M, extra_percent: 20 } }],
+  };
+  const plans: PlansWithTerms = { items: [], pipelines: { static: "Picture" } };
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/plans`]: plans }, (c) => (c.path === `${P}/prices` ? { status: c.method === "POST" ? 201 : 200, body: now } : undefined));
+  await page.goto("/platform/commercial/prices");
+  const line = page.locator('[data-testid="price-table-row"][data-key="1"]');
+  await expect(line).toContainText("Extra work for a piece: up to 20 percent of its credits");
+  await expect(line.getByTestId("price-missing")).toHaveText("No price, so it cannot be ordered: Single picture");
+  await page.getByTestId("price-add").click();
+  await page.getByTestId("price-dialog-price").fill("9");
+  await page.getByTestId("price-dialog-c:picture").fill("1.5");
+  await page.getByTestId("price-dialog-c:film_minute").fill("");
+  await page.getByTestId("price-dialog-c:extra_percent").fill("101");
+  await page.getByTestId("price-dialog-person_name").fill("Example Person");
+  await page.getByTestId("price-dialog-reason").fill("an example");
+  await page.getByTestId("price-dialog-submit").click();
+  await expect(page.getByTestId("price-dialog-c:extra_percent-wrong")).toBeVisible();
+  await page.getByTestId("price-dialog-c:extra_percent").fill("25");
+  await page.getByTestId("price-dialog-submit").click();
+  await expect(page.getByTestId("price-dialog")).toBeHidden();
+  expect((posts(log.calls, `${P}/prices`)[0].body as { charges: unknown }).charges).toEqual({ static: 5 * M, picture: 1.5 * M, extra_percent: 25 });
+});
+
 test("a new price waits for a second person: the author has no button, another one approves it by name", async ({ page }) => {
   let approved = false;
   const now = (): PriceVersions => ({
-    in_force: approved ? 4 : 1, pipelines: { static: "Picture" }, spread_note: "",
+    in_force: approved ? 4 : 1, pipelines: { static: "Picture" }, work: {}, extra_key: "extra_percent", spread_note: "",
     items: [priceVersion(5, "waiting", true), { ...priceVersion(4, approved ? "approved" : "waiting"), in_force: approved }, priceVersion(3, "refused"), { ...priceVersion(1, "not_needed"), in_force: !approved }],
   });
   const plans: PlansWithTerms = { items: [], pipelines: { static: "Picture" } };

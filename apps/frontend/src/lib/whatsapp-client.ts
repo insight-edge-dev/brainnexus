@@ -242,7 +242,7 @@ export function switchBlock(a: WaAccount): string | null {
 
 /** Why connect is not offered (null = the backend decides). */
 export function connectBlock(a: WaAccount, readiness: WaReadiness | null): string | null {
-  if (readiness && readiness.experimental_allowed === false) return `The experimental engines are hard-disabled here (${readiness.experimental_reason ?? "not reported"}).`;
+  if (readiness && readiness.experimental_allowed === false) return `The experimental engines are hard-disabled here${readiness.experimental_reason ? ` (${readiness.experimental_reason})` : ""}.`;
   if (a.mode !== "experimental" || !a.engine) return "Configure experimental mode and an engine first.";
   if (a.kill_switch) return `A kill switch is engaged (${a.kill_switch}).`;
   if (a.blocked) return `An enforcement signal (${a.blocked}) blocks every engine.`;

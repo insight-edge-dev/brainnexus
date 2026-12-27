@@ -29,7 +29,8 @@ function prefixOf(wf: EvidenceWorkflow): string {
 }
 
 export const runsApi = {
-  brainExecutions: () => sandboxGet<BrainExecutionList>("brain/executions?limit=50"),
+  /** Without a client: the own organization, or the client the address names. */
+  brainExecutions: (client?: { tenant_id: string; brand_id: string }) => sandboxGet<BrainExecutionList>(`brain/executions?${new URLSearchParams({ limit: "50", ...client })}`),
   brainExecution: (id: string) => {
     if (!SAFE_ID.test(id)) return Promise.reject(new SandboxApiError("Invalid identifier.", 400, "VALIDATION_FAILED", null, false));
     return sandboxGet<BrainExecutionOut>(`brain/executions/${id}`);

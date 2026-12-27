@@ -2,7 +2,7 @@
 
 **For:** the owner, L00 and L06, plus the people to be named below.
 **Prepared by:** an AI agent on 2026-12-18. Nothing in this document is approved: every line is a request for a human decision.
-**Effect of signing:** T00 starts the H0 clock. T01, T02 and T04 become eligible (see `docs/tasks/`). Production stays **HOLD**. Live publishing and paid usage stay **OFF**.
+**Effect of signing:** T00 starts the H0 clock. T01, T02 and T04 become eligible (task packs: kept privately, `docs/spec_analysis/README.md`). Production stays **HOLD**. Live publishing and paid usage stay **OFF**.
 
 ## Part A: Signatures and names (required before any implementation)
 | # | Decision | Blocker | Fill in |
@@ -49,7 +49,7 @@ Put handles in `.local/h0/assignments.json` (template `docs/h0/intake/assignment
 
 ## Part E: Intake fields to supply (machine-checked, added 2026-12-18)
 The Bible's own checker (`runtime/preflight.py --phase h0`) was run on the AI-built intake draft
-`docs/h0/intake/H0_INTAKE_DRAFT.json`. It reports **14 missing paths, all human inputs, 0 technical gaps**.
+`H0_INTAKE_DRAFT.json` (kept privately, `docs/spec_analysis/README.md`). It reports **14 missing paths, all human inputs, 0 technical gaps**.
 Supply references only (names or role handles), never credentials:
 
 | Intake path | Who to name | Blocker |
@@ -62,7 +62,7 @@ Supply references only (names or role handles), never credentials:
 | `privateOwnerRefs.infra / billing / primaryOnCall / backupOnCall / founder` | owners | B-03, B-16 |
 | per task: `owner_ref`, `estimate_minutes`, `eta`; `capacity_evidence_ref`; `reviewed_at` | lane owners + each developer | B-03, B-14 |
 
-The discovery phase adds 166 paths of the same kinds. Full list: `docs/h0/intake/PREFLIGHT_discovery.json`. Status matrix: `docs/h0/H0_READINESS_MATRIX.md`.
+The discovery phase adds 166 paths of the same kinds. Full list: `PREFLIGHT_discovery.json` (private). Status matrix: `docs/h0/H0_READINESS_MATRIX.md`.
 
 ## Sign-off
 | Role | Name | Decision | UTC timestamp | Signature ref |

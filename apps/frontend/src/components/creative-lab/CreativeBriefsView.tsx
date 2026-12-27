@@ -42,7 +42,7 @@ import {
   type MediaPick,
 } from "../../lib/creative-lab-client";
 import { NOT_REPORTED, reported } from "../../lib/reported";
-import { formatUtc, shortId } from "../../lib/format";
+import { formatUtc, reviewWord, shortId } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
 import { OwnRecordsOnly } from "../ClientReadGate";
@@ -513,7 +513,7 @@ function BriefDetail({ brand, out, onProduced }: { brand: string; out: CreativeL
               {txt(msg.cta)} <span className="muted small">({txt(msg.cta_kind)})</span>
             </Field>
             <Field label="Copy">
-              {txt(msg.copy_source)} · {txt(msg.copy_ref)} · <span className="badge badge-warn">{txt(msg.copy_status)}</span>
+              {txt(msg.copy_source)} · {txt(msg.copy_ref)} · <span className="badge badge-warn">{reviewWord(txt(msg.copy_status))}</span>
             </Field>
           </dl>
         </Section>
@@ -626,7 +626,7 @@ function BriefDetail({ brand, out, onProduced }: { brand: string; out: CreativeL
           <TextList
             items={arr(b.disclaimers).map((d) => {
               const r = o(d);
-              return `${txt(r.kind)}: ${txt(r.text)} (${txt(r.placement)}; ${txt(r.status)})`;
+              return `${txt(r.kind)}: ${txt(r.text)} (${txt(r.placement)}; ${reviewWord(txt(r.status))})`;
             })}
           />
           <div className="table-wrap">
@@ -648,7 +648,7 @@ function BriefDetail({ brand, out, onProduced }: { brand: string; out: CreativeL
                       <td className="small">{txt(r.kind)}</td>
                       <td className="small">{arr(r.support).map(txt).join(", ") || "none"}</td>
                       <td>
-                        <span className="badge badge-neutral">{txt(r.status)}</span>
+                        <span className="badge badge-neutral">{reviewWord(txt(r.status))}</span>
                       </td>
                     </tr>
                   );
@@ -681,7 +681,7 @@ function BriefDetail({ brand, out, onProduced }: { brand: string; out: CreativeL
               </Field>
               <Field label="Method">{txt(calc.method)}</Field>
               <Field label="Disclosure">
-                {txt(calc.disclosure)} <span className="badge badge-warn">{txt(calc.disclosure_status)}</span>
+                {txt(calc.disclosure)} <span className="badge badge-warn">{reviewWord(txt(calc.disclosure_status))}</span>
               </Field>
             </dl>
           </Section>

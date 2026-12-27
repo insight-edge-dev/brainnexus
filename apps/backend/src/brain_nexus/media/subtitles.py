@@ -72,15 +72,18 @@ def _pack(words: list[str], width: int) -> list[str] | None:
     return best[1] if best else None
 
 
-HOLD_MS = 180  # a caption may come this much before, or stay this much after, the words it shows
+BREATH_MS = 60  # a gap between two captions that nobody sees
+TAIL_MS = 350  # the last caption of a passage may stay this much longer: nothing follows it
+HOLD_MS = 250  # a caption may come this much before, or stay this much after, the words it shows
 
 
-def _held(cues: list[Cue]) -> list[Cue]:
+def _held(cues: list[Cue], first: int = 0, last: int | None = None) -> list[Cue]:
     """Cues spoken faster than they can be read get more time: first from the pause after them, then from the pause before,
-    then a moment from a neighbour that has time to spare."""
+    then a moment from a neighbour that has time to spare. None is shown before ``first`` or after ``last``."""
     cps, min_ms = float(CAPTION_RULES["max_chars_per_second"]), int(CAPTION_RULES["min_cue_s"] * 1000)
     at = [[c.start_ms, c.end_ms] for c in cues]
     need = [max(min_ms, round(sum(visible_len(x) for x in c.lines) * 1000 / cps) + 5) for c in cues]
+    tail = TAIL_MS if last is None or not cues else max(0, min(TAIL_MS, last - at[-1][1]))
 
     def short(i: int) -> int:
         return max(0, need[i] - (at[i][1] - at[i][0]))
@@ -88,10 +91,13 @@ def _held(cues: list[Cue]) -> list[Cue]:
         nxt = i + 1 < len(cues)
         if nxt:
             at[i][1] += min(short(i), max(0, at[i + 1][0] - at[i][1]))
-        prev = at[i - 1][1] if i else 0
+        prev = at[i - 1][1] if i else first
+        if i and 0 < at[i][0] - prev <= BREATH_MS and short(i) > at[i][0] - prev:
+            at[i][0] = prev  # no gap worth showing: the two follow each other
         at[i][0] -= min(short(i), HOLD_MS, max(0, at[i][0] - prev))
         if nxt and short(i):
-            give = min(short(i), HOLD_MS, max(0, at[i + 1][1] - at[i + 1][0] - need[i + 1]))
+            spare = at[i + 1][1] - at[i + 1][0] - need[i + 1] + (tail if i + 2 == len(cues) else 0)
+            give = min(short(i), HOLD_MS, max(0, spare))
             at[i + 1][0] += give
             at[i][1] += give
         if i and short(i):
@@ -99,12 +105,27 @@ def _held(cues: list[Cue]) -> list[Cue]:
             if at[i - 1][1] == at[i][0] and give > 0:
                 at[i - 1][1] -= give
                 at[i][0] -= give
+    if cues:
+        at[-1][1] += min(short(len(cues) - 1), tail)
+    if any(short(i) for i in range(len(cues))):  # every caption a moment earlier, so that the time before the first word helps
+        before, missing = [list(x) for x in at], [short(i) for i in range(len(cues))]
+        for i in range(len(cues) - 1, -1, -1):
+            free = HOLD_MS - (cues[i].start_ms - at[i][0])
+            if i and at[i - 1][1] != at[i][0]:
+                continue
+            give = max(0, min(short(i), free, at[i][0] - first if i == 0 else free))
+            at[i][0] -= give
+            if i:
+                at[i - 1][1] -= give
+        if sum(map(short, range(len(cues)))) >= sum(missing):
+            at[:] = before
     return [Cue(index=c.index, start_ms=a, end_ms=b, lines=c.lines) for c, (a, b) in zip(cues, at, strict=True)]
 
 
-def cues_from_words(words: Sequence[tuple[str, int, int]]) -> list[Cue]:
+def cues_from_words(words: Sequence[tuple[str, int, int]], within: tuple[int, int] | None = None) -> list[Cue]:
     """Cues of measured speech: ``(word, start ms, end ms)``. A cue starts with its first word and ends with its last
-    one (held a moment longer when nothing follows at once); it breaks at sentences, clauses and pauses."""
+    one (held a moment longer when nothing follows at once); it breaks at sentences, clauses and pauses. ``within``: the
+    scene the words belong to, no cue leaves it."""
     width, min_ms = int(CAPTION_RULES["max_chars_per_line"]), int(CAPTION_RULES["min_cue_s"] * 1000)
     n = len(words)
     best: list[tuple[float, int, list[str]]] = [(0.0, 0, [])]
@@ -122,10 +143,11 @@ def cues_from_words(words: Sequence[tuple[str, int, int]]) -> list[Cue]:
                 CLAUSE_END) else 1.6
             if i < n and joined_to_next(last, words[i][0]):
                 cost += 3.0
-            cost += 1.4 * sum(w[0].endswith(SENTENCE_END) for w in words[k:i - 1])  # one sentence per cue
+            cost += 3.2 * sum(w[0].endswith(SENTENCE_END) for w in words[k:i - 1])  # one sentence per cue
             room = (words[i][1] if i < n else words[i - 1][2] + 600) - words[k][1]
-            if visible_len(" ".join(w[0] for w in words[k:i])) * 1000 > float(CAPTION_RULES["max_chars_per_second"]) * room:
-                cost += 1.5  # spoken fast: a longer cue may borrow the pause after it
+            late = visible_len(" ".join(w[0] for w in words[k:i])) * 1000 / float(CAPTION_RULES["max_chars_per_second"]) - room
+            if late > 0:
+                cost += 1.5 if late <= 300 else 3.5  # spoken fast: a cue may borrow a moment on both sides, but only so much
             if visible_len(" ".join(w[0] for w in words[k:i])) < 14 and not (k == 0 or words[k - 1][0].endswith(SENTENCE_END)):
                 cost += 0.6  # the last word or two of a sentence do not stand alone
             opts.append((best[k][0] + 1.0 + cost + (4.0 if room < min_ms else 0.0), k,
@@ -138,10 +160,10 @@ def cues_from_words(words: Sequence[tuple[str, int, int]]) -> list[Cue]:
     out: list[Cue] = []
     for k, i, lines in reversed(cuts):
         start, end = words[k][1], words[i - 1][2]
-        nxt = words[i][1] if i < n else end + 600
+        nxt = words[i][1] if i < n else max(end, min(end + 600, within[1])) if within else end + 600
         end = min(nxt, max(end + 250, start + min_ms)) if nxt - end > 120 else nxt
         out.append(Cue(index=len(out) + 1, start_ms=start, end_ms=max(start + 1, end), lines=tuple(lines)))
-    return _held(out)
+    return _held(out, *(within or ()))
 
 
 def cues_from_script(segments: list[ScriptSegment], *, offset_ms: int = 0) -> list[Cue]:

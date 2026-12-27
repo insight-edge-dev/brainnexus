@@ -401,7 +401,7 @@ export function MemberLifecycle({ tid, m, block, busyOuter, onChanged }: { tid: 
             {to === "removed"
               ? "Removal is final: every session of this person is revoked, their client memberships and pending invitations end, and the roster entry cannot come back."
               : to === "suspended"
-                ? "Every session of this person is revoked at once; they cannot act for this client until reactivated. The last active administrator cannot be suspended (LAST_ADMIN)."
+                ? "Every session of this person is revoked at once; they cannot act for this client until reactivated. The last active administrator cannot be suspended."
                 : "The person regains the roles listed for them at their next sign-in."}
           </p>
         </ReasonDialog>

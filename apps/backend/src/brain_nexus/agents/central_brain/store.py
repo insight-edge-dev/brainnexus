@@ -62,6 +62,10 @@ class BrainStore:
             raise LookupError("execution not found in this scope")
         return dict(row)
 
+    def note(self, conn: Connection, execution_id: str, kind: str, payload: dict) -> None:
+        """One more event of a run inside the caller's own transaction."""
+        self._event(conn, self._locked(conn, execution_id), kind, payload)
+
     # ---- writes -----------------------------------------------------------------------------------
     def create(self, *, tenant_id: str, brand_id: str, property_id: str | None, actor_id: str, correlation_id: str,
                idempotency_key: str, request_sha256: str, objective: dict) -> tuple[dict[str, Any], bool]:

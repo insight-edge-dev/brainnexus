@@ -3,7 +3,7 @@ RC4; sandbox, pre-T00). The RC4 manual admin work order stays the default publis
 
 | Method | Path | Who |
 |---|---|---|
-| GET | ``/whatsapp/readiness`` | any internal principal |
+| GET | ``/whatsapp/readiness`` | platform administrator; everybody else of a team: whether it can be used, nothing else |
 | GET | ``/whatsapp/accounts`` · ``/whatsapp/accounts/{account_id}`` | internal |
 | PUT | ``/whatsapp/accounts/{account_id}/settings`` | human ``tenant_admin`` (mode, engine, test account, destination) |
 | POST | ``/whatsapp/accounts/{account_id}/connect`` | human ``tenant_admin`` (lease + gateway connect; QR flow) |
@@ -44,6 +44,7 @@ from brain_nexus.publishing.whatsapp import package as PK
 from brain_nexus.publishing.whatsapp.store import WhatsAppError
 from brain_nexus.sandbox.release_routes import release_routes, zipped
 from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.core.clients import is_platform_admin
 
 
 class _M(BaseModel):
@@ -146,9 +147,14 @@ def build_whatsapp_router(svc: SandboxService) -> APIRouter:
 
     @r.get("/readiness")
     def readiness(request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        svc.principal(authorization)
+        p = svc.principal(authorization)
         st = S(request).whatsapp
-        return st.config.readiness(st.transport.name)
+        out = st.config.readiness(st.transport.name)
+        if is_platform_admin(p):
+            return out
+        # Mission 45: the page of a brand's accounts needs to know whether it can be used; address, switches, the names of
+        # secrets and the kind of environment are the platform's
+        return {k: out[k] for k in ("status", "experimental_allowed", "default_path", "live_publishing_enabled")}
 
     @r.get("/accounts")
     def accounts(request: Request, brand_id: str | None = None,

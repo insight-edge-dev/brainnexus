@@ -3,10 +3,11 @@
  * hermetic fixture backend. What the backend allows and stores is proved by test_m45_*.
  */
 import { expect, test, type Page } from "@playwright/test";
-import type { ClientSelectionView, CorrectionList, DerivedVersion, DerivedView, PassportView, SearchView } from "../src/contracts/generated";
+import type { CorrectionList, DerivedVersion, DerivedView, PassportView, SearchView } from "../src/contracts/generated";
 import { usable } from "./fixtures/a11y";
 import { installM37, posts } from "./fixtures/m37-backend";
 import { CID, m41Gets } from "./fixtures/m41-backend";
+import { selections } from "./fixtures/selections";
 
 const T = "2026-12-26T09:00:00.000Z";
 const H = "a".repeat(64);
@@ -29,17 +30,14 @@ const derived = (o: Partial<DerivedView> = {}): DerivedView => ({
 const passport: PassportView = {
   approval: { approval_id: "fx-approval-c1", confirmed: [], decision: "GO", for_publication: true, passport_version: 1, state: "covers", stopped_by: null, voided_because: null },
   can_record: false, changed: [], checks: [{ key: "facts", label: "Facts", reasons: [], state: "pass" }],
-  components: [{ key: "words", label: "Words", present: true, sha256: H, summary: "Three steps", detail: {} }], content_id: CID, finished: true, history: [], is_recorded: true, offers: [], passport_sha256: H,
+  components: [
+    { key: "words", label: "Words", present: true, sha256: H, summary: "Three steps", detail: {} },
+    // the verdicts are counted under their own names, as the backend sends them for every piece with a checked statement
+    { key: "claims", label: "Statements", present: true, sha256: H, summary: "1 backed by approved knowledge", detail: { verdicts: { SUPPORTED: 1 }, claims: [{ claim_id: "fx-claim", verdict: "SUPPORTED", sources: ["fx-source"] }] } },
+  ], content_id: CID, finished: true, history: [], is_recorded: true, offers: [], passport_sha256: H,
   publications: ["exact", "other", "practice"].map((job_id) => ({ job_id, at: T, exact: job_id !== "other", has_receipt: true, platform: "youtube", platform_ref: "x", practice: job_id === "practice", state: "PUBLISHED" })),
   recorded_version: 1, why_not: null,
 };
-const selections = (o: Partial<ClientSelectionView["items"][number]> = {}): ClientSelectionView => ({
-  can_import: true, ready: true, why_not: null,
-  items: [{
-    draft: { channels: 1, properties: 1, monthly_inr: 0, first_month_inr: 0, wishes: [{ property: "Fixture property", platform: "Fixture platform", tier: "balanced", volume: "Some", summary: "Pictures", deliverables: [] }], budget_inr: 0, live: false, paid: false, publish: false, pricing_version: "fx" },
-    imported_at: T, imported_by: "fx-editor", issued_at: T, receipt_id: "fx-receipt", receipt_sha256: H, reference: "FX-1", review_blocked: "Another person decides about it.", review_note: null, reviewed_at: null, reviewed_by: null, state: "draft", ...o,
-  }],
-});
 const figures: SearchView = {
   brand_id: "fx-brand-a", can_change: true, can_decide: true, countries: [{ key: "ind", label: "India" }], why_not: null,
   sources: [{
@@ -116,6 +114,9 @@ test("whole points make a Short; accepting it leads to one content request", asy
 
 test("only the receipt of exactly the approved version counts as published", async ({ page }) => {
   await open(page, /Passport/, {});
+  await expect(page.getByTestId("passport-checks")).toBeVisible();
+  await page.getByTestId("passport-proof").locator("summary").click();
+  await expect(page.getByTestId("passport-claim")).toContainText("supported (1 source)");
   const rows = page.getByTestId("passport-publications").getByRole("listitem");
   await expect(rows.nth(0)).toContainText("confirmed by the platform");
   await usable(page, "a piece, passport");
@@ -136,15 +137,6 @@ test("one list shows every piece that needs a new approval, also after the corre
   const all = page.getByTestId("held-pieces");
   await expect(all.getByTestId("held-piece")).toHaveCount(2); // the same piece once, the approved one not
   await expect(all.getByRole("link", { name: "Piece b" })).toHaveAttribute("href", `/content/${CID}?tab=platforms`);
-});
-
-test("a selection of the Client Studio is a draft that another person decides about", async ({ page }) => {
-  await installM37(page, m41Gets("editor", { "client-studio/selections": selections() }));
-  await page.goto("/client-studio");
-  await expect(page.getByTestId("selection-badge")).toBeVisible();
-  await expect(page.getByTestId("selection")).toContainText("everything is off");
-  await expect(page.getByTestId("selection-accept")).toBeDisabled();
-  await expect(page.getByTestId("selection-blocked")).toHaveText("Another person decides about it.");
 });
 
 test("Google is off, and the page says what is missing", async ({ page }) => {

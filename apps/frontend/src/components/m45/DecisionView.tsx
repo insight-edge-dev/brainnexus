@@ -111,6 +111,12 @@ function Card({ d, mode, tenant, back, onChange }: { d: DecisionCard; mode: ApiM
               ))}
             </ul>
           </section>
+          {d.text ? (
+            <section className="card" aria-labelledby="text-h">
+              <div className="card-head"><h2 id="text-h">The text</h2></div>
+              <div className="card-body"><div className="draft" tabIndex={0} role="group" aria-labelledby="text-h" data-testid="decision-text">{d.text}</div></div>
+            </section>
+          ) : null}
           {d.options.length ? (
             <section aria-labelledby="options-h" className="stack">
               <h2 id="options-h" style={{ margin: 0 }}>Your options</h2>
@@ -133,6 +139,24 @@ function Card({ d, mode, tenant, back, onChange }: { d: DecisionCard; mode: ApiM
               </div>
             </section>
           ) : null}
+          <section className="card" aria-labelledby="earlier-h">
+            <div className="card-head"><h2 id="earlier-h">Earlier decisions</h2></div>
+            {d.earlier.length === 0 ? (
+              <p className="card-body small muted" style={{ margin: 0 }} data-testid="decision-earlier-none">Nobody has decided anything for this brand yet.</p>
+            ) : (
+              <ul className="list" data-testid="decision-earlier">
+                {d.earlier.map((x) => (
+                  <li key={`${x.approval_id}-${x.at}`} className="list-row" data-testid="decision-past" data-counts={x.counts} style={{ flexWrap: "wrap" }}>
+                    <span className={`badge ${x.counts ? (x.approved ? "badge-ok" : "badge-bad") : "badge-neutral"}`}>{x.approved ? "Approved" : "Rejected"}{x.counts ? "" : ", no longer valid"}</span>
+                    <span className="grow" style={{ minWidth: 180 }}>
+                      <span className="list-title" style={{ whiteSpace: "normal" }}>{x.approval_id === d.approval_id ? "This request" : <Link href={decisionHref(x.approval_id, tenant)}>{x.same_piece ? "An earlier version of this piece" : x.title}</Link>}</span>
+                      <span className="list-sub" style={{ whiteSpace: "normal", display: "block" }}>{x.by}, {localText(x.at)}{x.note ? `: ${x.note}` : ""}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
         <div className="stack">
           <section className="card" aria-labelledby="who-h">
@@ -140,10 +164,10 @@ function Card({ d, mode, tenant, back, onChange }: { d: DecisionCard; mode: ApiM
             <div className="card-body stack">
               <AssignPerson kind="approval" refId={d.approval_id} tenant={tenant} mayGive={d.state === "open"} onChange={onChange} />
               <dl className="kv">
-                <Kv label="People who may decide" value={d.owner.people.map((x) => x.name).join(", ") || "Nobody: an approver who did not work on it is missing"} />
+                <Kv label="People who may decide" value={d.owner.people.map((x) => x.name).join(", ") || (d.signatures.missing.some((m) => m.includes("financial reviewer")) ? "Nobody: no other person of the team has the role Financial reviewer" : "Nobody: an approver who did not work on it is missing")} />
                 <Kv label="Signatures" value={`${d.signatures.have} of ${d.signatures.needed}${d.signatures.missing.length ? ` · missing: ${d.signatures.missing.join(", ")}` : ""}`} />
                 <Kv label="Request ends" value={d.deadline.expires_at ? localText(d.deadline.expires_at) : "No end is set"} />
-                <Kv label="Planned day" value={d.deadline.planned_for} />
+                <Kv label="Planned day" value={d.deadline.planned_for ?? "No day is set"} />
               </dl>
             </div>
           </section>
@@ -170,8 +194,8 @@ function Card({ d, mode, tenant, back, onChange }: { d: DecisionCard; mode: ApiM
           <section className="card" aria-labelledby="bound-h">
             <div className="card-head"><h2 id="bound-h">What exactly is decided</h2></div>
             <dl className="kv card-body" data-testid="decision-bound">
-              <Kv label="Version of the piece" value={b.piece_version} />
-              <Kv label="Files" value={b.files} />
+              {b.piece_version === null ? null : <Kv label="Version of the piece" value={b.piece_version} />}
+              {b.files === null ? null : <Kv label="Files" value={b.files} />}
               <Kv label="Version of the request" value={b.version} />
               <Kv label="Fingerprint" value={b.asset_hash ? shortId(b.asset_hash, 16) : null} mono />
               <Kv label="Asked by" value={d.requested_by} />
@@ -180,24 +204,6 @@ function Card({ d, mode, tenant, back, onChange }: { d: DecisionCard; mode: ApiM
               {d.note ? <Kv label="Note" value={d.note} /> : null}
               {b.changed_since ? <Kv label="An earlier decision ended" value={localText(b.changed_since)} /> : null}
             </dl>
-          </section>
-          <section className="card" aria-labelledby="earlier-h">
-            <div className="card-head"><h2 id="earlier-h">Earlier decisions</h2></div>
-            {d.earlier.length === 0 ? (
-              <p className="card-body small muted" style={{ margin: 0 }} data-testid="decision-earlier-none">Nobody has decided anything for this brand yet.</p>
-            ) : (
-              <ul className="list" data-testid="decision-earlier">
-                {d.earlier.map((x) => (
-                  <li key={`${x.approval_id}-${x.at}`} className="list-row" data-testid="decision-past" data-counts={x.counts} style={{ flexWrap: "wrap" }}>
-                    <span className={`badge ${x.counts ? (x.approved ? "badge-ok" : "badge-bad") : "badge-neutral"}`}>{x.approved ? "Approved" : "Rejected"}{x.counts ? "" : ", no longer valid"}</span>
-                    <span className="grow" style={{ minWidth: 180 }}>
-                      <span className="list-title" style={{ whiteSpace: "normal" }}>{x.approval_id === d.approval_id ? "This request" : <Link href={decisionHref(x.approval_id, tenant)}>{x.same_piece ? "An earlier version of this piece" : x.title}</Link>}</span>
-                      <span className="list-sub" style={{ whiteSpace: "normal", display: "block" }}>{x.by}, {localText(x.at)}{x.note ? `: ${x.note}` : ""}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
           </section>
         </div>
       </div>

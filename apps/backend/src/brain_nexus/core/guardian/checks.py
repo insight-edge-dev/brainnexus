@@ -25,6 +25,7 @@ from brain_nexus.core.guardian.capacity import Capacity
 from brain_nexus.core.guardian.destinations import Destinations
 from brain_nexus.core.guardian.endings import Endings
 from brain_nexus.core.guardian.inventory import Inventory
+from brain_nexus.core.guardian.open_orders import OpenOrders
 from brain_nexus.core.guardian.provider_errors import ProviderErrors
 from brain_nexus.core.guardian.receivers import Receivers
 from brain_nexus.core.guardian.runway import Runway
@@ -34,7 +35,7 @@ EVERY_ENV = "BN_GUARDIAN_CHECK_MINUTES"
 SOURCE = "check"
 LOG = logging.getLogger("brain_nexus.guardian")
 NAMES = {"renewals": "Renewals", "links": "Links", "connections": "Connections", "access_keys": "Dates of access keys", "refused_requests": "Refused requests", "missed_runs": "Automations that did not run",
-         "waiting_runs": "Runs that wait too long", "knowledge_feed": "Imports of knowledge", "planted_orders": "Hidden orders in sources", "runway": "Balances of the providers", "provider_errors": "Errors of the providers",
+         "waiting_runs": "Runs that wait too long", "knowledge_feed": "Imports of knowledge", "planted_orders": "Hidden orders in sources", "runway": "Balances of the providers", "provider_errors": "Errors of the providers", "open_orders": "Orders without a known outcome",
          "served_models": "Models the providers used",
          "backups": "Backups", "capacity": "Server and workers", "reminders": "Reminders", "receivers": "Sending of alerts"}
 
@@ -70,6 +71,7 @@ class Checks:
         self.inventory = Inventory(db, settings)
         self.links = parts.get("links") or Destinations(db)
         self.runway, self.errors = Runway(db, settings), ProviderErrors(db, settings)
+        self.orders = OpenOrders(db, settings, parts.get("gateway"))
         self.capacity = parts.get("capacity") or Capacity(db, settings)
         self.receivers = parts.get("receivers") or Receivers(db, settings)
         self.endings = Endings(db, settings)
@@ -121,6 +123,7 @@ class Checks:
             self._one("missed_runs", t, lambda t=t: self.capacity.check_missed(t, at), failed)
             self._one("waiting_runs", t, lambda t=t: relaunch_waiting(self.db, t, at, self.start_run), failed)
         self._one("runway", op, lambda: self.runway.check(at), failed)
+        self._one("open_orders", op, self.orders.check, failed)  # first: what it gives up belongs to the errors as well
         self._one("provider_errors", op, lambda: self.errors.check(at), failed)
         self._one("served_models", op, self.models.check, failed)
         self._one("backups", op, lambda: backups.check(self.db, at), failed)

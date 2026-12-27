@@ -70,11 +70,13 @@ import ssl
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Protocol
 from urllib.parse import quote, urlencode, urlsplit
 
 from brain_nexus.connectors.adapters import heygen_studio as studio
 from brain_nexus.connectors.adapters.mock_media import MockAssetStore
+from brain_nexus.connectors.lost_orders import FoundOrder
 from brain_nexus.connectors.provider_types import (
     CancelToken,
     ChargeStatus,
@@ -672,6 +674,11 @@ class HeyGenClient:
 
 
 # ---- request body ----------------------------------------------------------------------------------------------------
+def order_title(config: HeyGenAdapterConfig, key: str) -> str:
+    """The name a film gets in the account: by it ``find_order`` finds it again."""
+    return f"{config.title_prefix}-{key[-24:]}"[:120]
+
+
 def build_create_body(request: ProviderRequest, config: HeyGenAdapterConfig) -> dict[str, Any]:
     """Deterministic ``POST /v3/videos`` body for an avatar VIDEO request. Raises INVALID_REQUEST (charge NONE)."""
     engine = request.model_id
@@ -699,7 +706,7 @@ def build_create_body(request: ProviderRequest, config: HeyGenAdapterConfig) -> 
         **({"audio_asset_id": audio} if audio is not None else {"script": script, "voice_id": o["voice_id"]}),
         "engine": {"type": engine}, "resolution": config.engine_resolutions[engine], "aspect_ratio": aspect,
         "service_tier": "default", "output_format": "mp4",
-        "title": f"{config.title_prefix}-{request.idempotency_key[-24:]}"[:120],
+        "title": order_title(config, request.idempotency_key),
         "callback_id": request.idempotency_key[:256],
     }
     if config.request_captions:
@@ -760,6 +767,27 @@ class HeyGenAdapter:
         return {"configured": self.client.configured, "enabled": self.config.enabled, "api_version": API_VERSION,
                 "engines": sorted(self.config.engine_resolutions), "last_error_kind": self.last_error_kind,
                 "synthetic": False}
+
+    def find_order(self, key: str, *, operation: str, model_id: str | None, since: datetime) -> FoundOrder:
+        """Mission 45: an order whose answer was lost. A free read of the list of films, by the title the order got from its key.
+        Generated clips and speech get no such title: unknown. Not found proves nothing (the list may lag behind)."""
+        if operation != Operation.VIDEO.value or model_id not in ENGINES or not self.config.enabled or not self.client.configured:
+            return FoundOrder("unknown")
+        title = order_title(self.config, key)
+        rows, more = self.client._pages("/v3/videos", {"title": title, "limit": 100}, 3)
+        mine = [r for r in rows if isinstance(r, dict) and r.get("title") == title and isinstance(r.get("id"), str)
+                and _PROVIDER_ID_TOKEN.match(r["id"]) and isinstance(r.get("created_at"), (int, float))
+                and r["created_at"] >= since.timestamp() - 300]
+        if more or len(mine) != 1:
+            return FoundOrder("unknown")
+        v, seconds = mine[0], mine[0].get("duration")
+        status = str(v.get("status") or "").lower()
+        if status == "failed":  # documented: a failed film is not charged
+            return FoundOrder("not_charged", v["id"])
+        if status != "completed":
+            return FoundOrder("open", v["id"])
+        known = isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and math.isfinite(seconds) and seconds > 0
+        return FoundOrder("completed", v["id"], 0, billed_seconds(float(seconds), self.config.billing_increment_s) if known else None)
 
     def execute(self, request: ProviderRequest, *, timeout_s: float, cancel: CancelToken) -> ProviderResponse:
         try:

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { BrandList, PromptOptimizationList, PromptOptimizationResult, PromptRegistryOut, PromptRollbackResult, PromptTargetList, PromptTargetOut } from "../../contracts/generated";
 import { MOCK_PROMPT_OPTIMIZATIONS, MOCK_PROMPT_REGISTRY, MOCK_PROMPT_TARGETS, MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
@@ -17,6 +17,7 @@ import { PromptOptimizationForm } from "../forms/PromptOptimizationForm";
 import { ScopeBar, useWorkspaceScope } from "../m37/common";
 import { NoBrandInScope } from "../m41ld/common";
 import { PromptStudio, VersionPieces } from "../m45/PromptStudio";
+import { PromptTrials, VersionActions } from "../m45/PromptTrials";
 import { useActor } from "../forms/shared";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 
@@ -82,7 +83,9 @@ function Targets({ items, chosen, onChoose }: { items: PromptTargetOut[]; chosen
                 <tr key={key} data-testid="w21-target-row" data-target={key} data-active={t.active_version_id ? "release" : "rules"}>
                   <td>{t.used_for.join(", ")}</td>
                   <td>{t.role_name}</td>
-                  <td>{t.active_version_id ? <>Approved version <code>{t.active_version_id.split("@").pop()}</code></> : "Fixed rules only"}</td>
+                  <td>{t.active_version_id ? <>Approved version <code>{t.active_version_id.split("@").pop()}</code></> : "Fixed rules only"}
+                    {t.not_used_for?.length ? <div className="cell-sub" data-testid="w21-not-used">Not used for {t.not_used_for.join(", ")}: the model changed since its test. Open the versions to test again.</div> : null}
+                  </td>
                   <td>
                     <button type="button" className="btn btn-sm" aria-pressed={chosen === key} onClick={() => onChoose(chosen === key ? "" : key)} data-testid="w21-target-open">
                       {chosen === key ? "Hide" : "Show"} versions
@@ -245,6 +248,7 @@ function RegistryCard({ reg, name, brandId, tenant, offline, onDone }: { reg: Pr
                       ) : (
                         <span className="muted">{r.state === "PENDING_APPROVAL" ? "Decide in Approvals" : "none"}</span>
                       )}
+                      <VersionActions release={r} brand={brandId} tenant={tenant} disabled={offline || busy} onChanged={onDone} />
                     </td>
                   </tr>
                 ))}
@@ -283,9 +287,13 @@ function RegistryCard({ reg, name, brandId, tenant, offline, onDone }: { reg: Pr
   );
 }
 
-function Registry({ mode, name, brandId, tenant, roleId, capabilityId, onDone }: { mode: ApiMode; name: string; brandId: string; tenant: string | null; roleId: string; capabilityId: string; onDone: () => void }) {
+function Registry({ mode, name, brandId, tenant, roleId, capabilityId, tick, onDone }: { mode: ApiMode; tick: number; name: string; brandId: string; tenant: string | null; roleId: string; capabilityId: string; onDone: () => void }) {
   const load = useCallback(() => sandboxApi.promptRegistry(brandId, roleId, capabilityId, tenant), [brandId, roleId, capabilityId, tenant]);
   const reg = useConsoleResource<PromptRegistryOut>(mode, load, MOCK_PROMPT_REGISTRY);
+  const { refresh } = reg;
+  useEffect(() => {
+    if (tick) refresh();
+  }, [tick, refresh]);
   if (reg.state.status === "error" && reg.state.error) return <ConnectionError error={reg.state.error} onRetry={reg.retry} />;
   if (!reg.state.data) return <LoadingState label="Loading the versions…" rows={1} />;
   return (
@@ -295,10 +303,7 @@ function Registry({ mode, name, brandId, tenant, roleId, capabilityId, onDone }:
       brandId={brandId}
       tenant={tenant}
       offline={mode === "offline-demo"}
-      onDone={() => {
-        reg.refresh();
-        onDone();
-      }}
+      onDone={onDone}
     />
   );
 }
@@ -343,6 +348,7 @@ function Instructions({ mode, of, picker }: { mode: ApiMode; of?: { brand: strin
   const loadTargets = useCallback(() => (brand ? sandboxApi.promptTargets(brand, tenant) : Promise.resolve<PromptTargetList>({ items: [], synthetic: true })), [brand, tenant]);
   const targets = useConsoleResource<PromptTargetList>(mode, loadTargets, MOCK_PROMPT_TARGETS);
   const [open, setOpen] = useState("");
+  const [tick, setTick] = useState(0);
   const retryAll = useRetryAll(brands.retry, runs.retry, targets.retry);
   const failed = [brands, runs, targets].find((x) => x.state.status === "error");
   if (failed?.state.error) {
@@ -369,6 +375,7 @@ function Instructions({ mode, of, picker }: { mode: ApiMode; of?: { brand: strin
   const refreshAll = () => {
     runs.refresh();
     targets.refresh();
+    setTick((n) => n + 1);
   };
   const pending = items.filter((i) => i.approval_id && (!i.approval_decision || i.approval_decision === "PENDING")).length;
   return (
@@ -391,11 +398,12 @@ function Instructions({ mode, of, picker }: { mode: ApiMode; of?: { brand: strin
           <KpiCard label="Stopped" value={items.filter((i) => i.status === "HELD").length} note="Data not allowed, something got worse, or a fixed rule was touched" icon="ban" />
         </div>
         {!offline && brand ? <PromptStudio key={brand} mode={mode} brand={brand} tenant={tenant} targets={known} onSent={refreshAll} /> : null}
+        {!offline && brand ? <PromptTrials key={`trials-${brand}`} mode={mode} brand={brand} tenant={tenant} tick={tick} onChanged={refreshAll} /> : null}
         <Targets items={known} chosen={open} onChoose={setOpen} />
         {!offline && brand && open ? <VersionPieces key={`${brand}-${open}`} mode={mode} brand={brand} tenant={tenant} roleId={open.split("/")[0] ?? ""} capabilityId={open.split("/")[1] ?? ""} /> : null}
         {shown.map((t) => {
           const [roleId, capabilityId] = t.split("/");
-          return <Registry key={`${brand}-${t}`} mode={mode} name={nameOf(roleId, capabilityId)} brandId={brand} tenant={tenant} roleId={roleId} capabilityId={capabilityId} onDone={refreshAll} />;
+          return <Registry key={`${brand}-${t}`} mode={mode} name={nameOf(roleId, capabilityId)} brandId={brand} tenant={tenant} roleId={roleId} capabilityId={capabilityId} tick={tick} onDone={refreshAll} />;
         })}
         {of ? null : <PromptOptimizationForm brandId={brand} offline={offline} actorId={actorId} targets={known} onDone={refreshAll} />}
         {items.length === 0 ? (

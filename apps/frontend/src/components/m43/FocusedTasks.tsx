@@ -62,12 +62,12 @@ export function FocusedTasks({ mode, brand, canStart, onOpen }: { mode: ApiMode;
                               <td>
                                 {taskTitle(t)}
                                 <div className="small muted">
-                                  {t.capability_id} · {t.capability_name}
+                                  {t.capability_name}
                                 </div>
                               </td>
                               <td className="small">{t.role_name}</td>
                               <td className="small">
-                                {t.workflow_name} ({t.workflow_id}, step {t.step})
+                                {t.workflow_name}, step {t.step}
                               </td>
                               <td>
                                 {t.start === "page" ? (
@@ -245,7 +245,7 @@ export function ProposedChecks({ mode, workflowId, executionId, brand }: { mode:
           {mine.map((a) => (
             <li key={a.proposal_id} className="list-row" data-testid="proposed-check" data-id={a.proposal_id}>
               <span className="grow">
-                {a.role_id} · {a.capability_id}
+                Extra check
                 <span className="small muted"> · {a.proposal_id}</span>
               </span>
               <ToneBadge tone="warn">Proposed</ToneBadge>

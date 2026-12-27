@@ -14,8 +14,16 @@ import { setOpenBrand } from "../../lib/open-brand";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Icon } from "../ui/Icon";
+import { SupportDetails } from "../ui/SupportDetails";
 import { EmptyState, Notice } from "../ui/primitives";
 import { useModal } from "../../lib/use-modal";
+
+const ZONES: string[] = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+
+/** The time zones a browser knows, offered while somebody types one. */
+export function TimeZones({ id }: { id: string }) {
+  return <datalist id={id}>{ZONES.map((z) => <option key={z} value={z} />)}</datalist>;
+}
 
 export function ConnectedOnly({ what }: { what: string }) {
   return (
@@ -35,12 +43,8 @@ export function ActionError({ error, testId = "action-error" }: { error: unknown
     <div className="notice bad" role="alert" data-testid={testId} data-code={e.code}>
       <Icon name="alert" size={16} />
       <div>
-        <strong>{e.hint ?? "The system refused the request."}</strong> {e.message} (<code>{e.code}</code>)
-        {e.correlationId ? (
-          <span className="small muted">
-            {" "}· reference <code>{e.correlationId}</code>
-          </span>
-        ) : null}
+        <strong>{e.hint ?? "The system refused the request."}</strong> {e.message}
+        <SupportDetails error={{ error_code: e.code, correlation_id: e.correlationId }} />
       </div>
     </div>
   );
