@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
+from brain_nexus.core import role_changes
 from brain_nexus.core.access_scope import READING
 from brain_nexus.core.authz import AuthError, is_client
 from brain_nexus.core.client_read import client_scope, for_client, is_reader, is_whole_client
@@ -226,7 +227,9 @@ def build_work_registry_router(svc: Any) -> APIRouter:
 
     @r.get("/work-registry", response_model=WorkRegistry, dependencies=[Depends(client_scope)])
     def registry(brand_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        return work_registry.view(svc.db, svc.brain.registry, scoped(authorization, brand_id), brand_id)
+        tenant = scoped(authorization, brand_id)
+        role_changes.apply(svc.db, svc.brain.registry)
+        return work_registry.view(svc.db, svc.brain.registry, tenant, brand_id)
 
     @r.get("/work-registry/engines", response_model=EngineResults, dependencies=[Depends(client_scope)])
     def engines(brand_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:

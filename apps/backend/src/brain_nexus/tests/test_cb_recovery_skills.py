@@ -312,7 +312,7 @@ def test_w07_timeout_escalates_to_a_human():
         def __init__(self):
             self.records, self.transitions = [], []
 
-        def get(self, t, b, e):
+        def get(self, t, b, e, *, events=True):
             return self.row
 
         def record(self, t, b, e, kind, payload, **kw):
@@ -681,7 +681,7 @@ class _Store:
     def __init__(self, row):
         self.row, self.records, self.transitions = row, [], []
 
-    def get(self, t, b, e):
+    def get(self, t, b, e, *, events=True):
         return self.row
 
     def record(self, t, b, e, kind, payload, **kw):

@@ -27,6 +27,7 @@ from brain_nexus.agents.central_brain.skills_b7d_routing import (
     w21_review_inputs,
 )
 from brain_nexus.config.routing_proposals import DEPLOYED_PROFILES, PROPOSALS, RoutingProposal
+from brain_nexus.core import role_changes
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.contracts import EventStatus
@@ -67,6 +68,7 @@ def request(brain: Any, p: Principal, brand_id: str, execution_id: str, role_id:
     if not available():
         raise ClientError(409, "PROPOSAL_DISABLED", "supporting roles run on request in the sandbox only")
     tid = p.scope.tenant_id
+    role_changes.apply(brain.db, brain.registry)
     base = brain.store.get(tid, brand_id, execution_id)
     if base is None:
         raise ClientError(404, "NOT_FOUND", "execution not found")
