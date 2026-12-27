@@ -6369,6 +6369,198 @@
         "title": "BackupAnswer",
         "type": "object"
       },
+      "BackupAway": {
+        "properties": {
+          "copies": {
+            "items": {
+              "$ref": "#/components/schemas/BackupCopy"
+            },
+            "title": "Copies",
+            "type": "array"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CopyDestination"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CopyKey"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "sending": {
+            "description": "the switch BN_BACKUP_AWAY_SEND",
+            "title": "Sending",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "destination",
+          "sending",
+          "copies",
+          "problem"
+        ],
+        "title": "BackupAway",
+        "type": "object"
+      },
+      "BackupCopy": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "found": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "false: at the last look it was missing or changed",
+            "title": "Found"
+          },
+          "holds": {
+            "items": {
+              "$ref": "#/components/schemas/CopyFile"
+            },
+            "title": "Holds",
+            "type": "array"
+          },
+          "keep_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a date for the person who keeps the destination; nothing is deleted by the application",
+            "title": "Keep Until"
+          },
+          "looked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Looked At"
+          },
+          "made_at": {
+            "title": "Made At",
+            "type": "string"
+          },
+          "name": {
+            "description": "the time of the backup it holds",
+            "title": "Name",
+            "type": "string"
+          },
+          "returned_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when a copy was opened with the private key, restored and compared",
+            "title": "Returned At"
+          },
+          "returned_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned Ok"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "sent_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent To"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sha256",
+          "bytes",
+          "holds",
+          "revision",
+          "made_at",
+          "sent_at",
+          "sent_to",
+          "keep_until",
+          "looked_at",
+          "found",
+          "returned_at",
+          "returned_ok"
+        ],
+        "title": "BackupCopy",
+        "type": "object"
+      },
       "BackupHealth": {
         "properties": {
           "answers": {
@@ -6377,6 +6569,9 @@
             },
             "title": "Answers",
             "type": "object"
+          },
+          "away": {
+            "$ref": "#/components/schemas/BackupAway"
           },
           "backup_at": {
             "anyOf": [
@@ -6431,6 +6626,7 @@
           }
         },
         "required": [
+          "away",
           "backup_at",
           "backup_where",
           "failed_at",
@@ -27335,6 +27531,103 @@
         "title": "ConversionSource",
         "type": "object"
       },
+      "CopyDestination": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "approved_at": {
+            "title": "Approved At",
+            "type": "string"
+          },
+          "approved_by": {
+            "title": "Approved By",
+            "type": "string"
+          },
+          "keep_days": {
+            "title": "Keep Days",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "disk",
+              "s3"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "kind",
+          "address",
+          "region",
+          "keep_days",
+          "approved_by",
+          "approved_at",
+          "reason"
+        ],
+        "title": "CopyDestination",
+        "type": "object"
+      },
+      "CopyFile": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "bytes"
+        ],
+        "title": "CopyFile",
+        "type": "object"
+      },
+      "CopyKey": {
+        "properties": {
+          "keys": {
+            "description": "public keys; the private ones are never known here",
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "title": "Recorded By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "keys",
+          "recorded_by",
+          "recorded_at"
+        ],
+        "title": "CopyKey",
+        "type": "object"
+      },
       "CorrectionCloseIn": {
         "additionalProperties": false,
         "properties": {
@@ -33567,6 +33860,58 @@
         "title": "DayItem",
         "type": "object"
       },
+      "DayNews": {
+        "additionalProperties": false,
+        "properties": {
+          "claim": {
+            "title": "Claim",
+            "type": "string"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "observed_at": {
+            "title": "Observed At",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seen_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Seen By",
+            "type": "array"
+          },
+          "signal_id": {
+            "title": "Signal Id",
+            "type": "string"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "signal_id",
+          "topic",
+          "claim",
+          "seen_by",
+          "observed_at",
+          "expires_at",
+          "day"
+        ],
+        "title": "DayNews",
+        "type": "object"
+      },
       "DayPlan": {
         "additionalProperties": false,
         "properties": {
@@ -35635,6 +35980,132 @@
           "version"
         ],
         "title": "DestinationOut",
+        "type": "object"
+      },
+      "DigestChangeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "closing": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
+          "pages": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Pages",
+            "type": "array"
+          },
+          "picks": {
+            "description": "empty: all approved news of the day",
+            "items": {
+              "$ref": "#/components/schemas/NewsPick"
+            },
+            "maxItems": 20,
+            "title": "Picks",
+            "type": "array"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "brand_id",
+          "revision"
+        ],
+        "title": "DigestChangeIn",
+        "type": "object"
+      },
+      "DigestIn": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "closing": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
+          "pages": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Pages",
+            "type": "array"
+          },
+          "picks": {
+            "description": "empty: all approved news of the day",
+            "items": {
+              "$ref": "#/components/schemas/NewsPick"
+            },
+            "maxItems": 20,
+            "title": "Picks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "brand_id",
+          "day"
+        ],
+        "title": "DigestIn",
         "type": "object"
       },
       "Direction": {
@@ -62203,10 +62674,12 @@
           "level": {
             "enum": [
               "agency",
+              "subject",
               "client",
               "brand",
               "property",
               "platform",
+              "role",
               "automation",
               "piece"
             ],
@@ -62546,10 +63019,12 @@
           "level": {
             "enum": [
               "agency",
+              "subject",
               "client",
               "brand",
               "property",
               "platform",
+              "role",
               "automation",
               "piece"
             ],
@@ -62608,6 +63083,35 @@
           "accounts"
         ],
         "title": "MapPlatform",
+        "type": "object"
+      },
+      "MapReached": {
+        "properties": {
+          "how": {
+            "description": "by the website, by a person, or practice; never added up",
+            "enum": [
+              "reported",
+              "by_hand",
+              "practice"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "results": {
+            "title": "Results",
+            "type": "integer"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "how",
+          "visits",
+          "results"
+        ],
+        "title": "MapReached",
         "type": "object"
       },
       "MapRequest": {
@@ -62719,10 +63223,12 @@
           "level": {
             "enum": [
               "agency",
+              "subject",
               "client",
               "brand",
               "property",
               "platform",
+              "role",
               "automation",
               "piece"
             ],
@@ -62754,6 +63260,86 @@
           "level"
         ],
         "title": "MapStop",
+        "type": "object"
+      },
+      "MapStream": {
+        "properties": {
+          "figures": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MapReached"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: no source has reported any, see why",
+            "title": "Figures"
+          },
+          "found": {
+            "description": "different opportunities of this kind in the research that is read",
+            "title": "Found",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "open": {
+            "description": "those that have not run out",
+            "title": "Open",
+            "type": "integer"
+          },
+          "pieces": {
+            "description": "pieces about the same subject",
+            "title": "Pieces",
+            "type": "integer"
+          },
+          "practice": {
+            "description": "those that come from test material",
+            "title": "Practice",
+            "type": "integer"
+          },
+          "published": {
+            "title": "Published",
+            "type": "integer"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "meaning",
+          "found",
+          "open",
+          "practice",
+          "pieces",
+          "published",
+          "figures",
+          "why"
+        ],
+        "title": "MapStream",
         "type": "object"
       },
       "MeasuredReviewIn": {
@@ -67766,6 +68352,28 @@
         "title": "NewPageRequest",
         "type": "object"
       },
+      "NewsPick": {
+        "additionalProperties": false,
+        "properties": {
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "signal_id": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Signal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "signal_id"
+        ],
+        "title": "NewsPick",
+        "type": "object"
+      },
       "NextPerson": {
         "additionalProperties": false,
         "properties": {
@@ -68714,6 +69322,81 @@
           "max_usd"
         ],
         "title": "OfferProvider",
+        "type": "object"
+      },
+      "OfferedNews": {
+        "additionalProperties": false,
+        "properties": {
+          "claim": {
+            "title": "Claim",
+            "type": "string"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "observed_at": {
+            "title": "Observed At",
+            "type": "string"
+          },
+          "personal": {
+            "description": "it names a mail address, a phone or a card number; the statement is left empty",
+            "title": "Personal",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seen_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Seen By",
+            "type": "array"
+          },
+          "signal_id": {
+            "title": "Signal Id",
+            "type": "string"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Not"
+          }
+        },
+        "required": [
+          "run_id",
+          "signal_id",
+          "topic",
+          "claim",
+          "seen_by",
+          "observed_at",
+          "expires_at",
+          "day",
+          "language",
+          "why_not",
+          "personal"
+        ],
+        "title": "OfferedNews",
         "type": "object"
       },
       "OfferedPage": {
@@ -71150,6 +71833,18 @@
             "title": "Created By",
             "type": "string"
           },
+          "day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the day of an update that joins approved news",
+            "title": "Day"
+          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/OverviewEntry"
@@ -71219,6 +71914,13 @@
           "native_id": {
             "title": "Native Id",
             "type": "string"
+          },
+          "news": {
+            "items": {
+              "$ref": "#/components/schemas/DayNews"
+            },
+            "title": "News",
+            "type": "array"
           },
           "note": {
             "anyOf": [
@@ -71290,7 +71992,7 @@
                 "type": "null"
               }
             ],
-            "description": "the Monday of an overview; empty: a question to the audience",
+            "description": "the Monday of an overview; empty: a question to the audience or the update of a day",
             "title": "Week"
           },
           "withdrawn": {
@@ -71320,6 +72022,8 @@
           "approval",
           "content_id",
           "week",
+          "day",
+          "news",
           "intro",
           "closing",
           "entries",
@@ -71404,6 +72108,14 @@
             "title": "Most Pages",
             "type": "integer"
           },
+          "news": {
+            "description": "approved news of today and yesterday that an update of the day can tell",
+            "items": {
+              "$ref": "#/components/schemas/OfferedNews"
+            },
+            "title": "News",
+            "type": "array"
+          },
           "pages": {
             "description": "approved pages of the brand an overview may lead to",
             "items": {
@@ -71434,6 +72146,11 @@
             "title": "Posts",
             "type": "array"
           },
+          "today": {
+            "description": "today in the time zone of the brand's WhatsApp channel",
+            "title": "Today",
+            "type": "string"
+          },
           "why_not": {
             "anyOf": [
               {
@@ -71452,6 +72169,8 @@
           "pieces",
           "pages",
           "most_pages",
+          "news",
+          "today",
           "languages",
           "poll_places",
           "can_change",
@@ -136297,10 +137016,12 @@
               {
                 "enum": [
                   "agency",
+                  "subject",
                   "client",
                   "brand",
                   "property",
                   "platform",
+                  "role",
                   "automation",
                   "piece"
                 ],
@@ -136341,10 +137062,12 @@
           "level": {
             "enum": [
               "agency",
+              "subject",
               "client",
               "brand",
               "property",
               "platform",
+              "role",
               "automation",
               "piece"
             ],
@@ -136426,6 +137149,36 @@
                 "type": "null"
               }
             ]
+          },
+          "streams": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MapStream"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the twelve kinds of demand; null: not counted on this level or not shown to a client account",
+            "title": "Streams"
+          },
+          "subjects": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MapNode"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the work of all clients by the main subject of the brand; null: only for all clients",
+            "title": "Subjects"
           }
         },
         "required": [
@@ -136445,7 +137198,9 @@
           "plan",
           "money",
           "basis",
-          "piece"
+          "piece",
+          "subjects",
+          "streams"
         ],
         "title": "WorkMapOut",
         "type": "object"
@@ -178024,6 +178779,274 @@
           }
         },
         "summary": "Own Posts",
+        "tags": [
+          "content"
+        ]
+      }
+    },
+    "/sandbox/v1/content/posts/digest": {
+      "post": {
+        "description": "Join the approved news of a day word for word, each with its day and its sources. Nothing is published by it.",
+        "operationId": "own_digest_sandbox_v1_content_posts_digest_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DigestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnPostsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Own Digest",
+        "tags": [
+          "content"
+        ]
+      }
+    },
+    "/sandbox/v1/content/posts/digest/{post_id}": {
+      "post": {
+        "operationId": "own_digest_change_sandbox_v1_content_posts_digest__post_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "title": "Post Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DigestChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnPostsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Own Digest Change",
         "tags": [
           "content"
         ]
@@ -258114,6 +259137,40 @@
                 }
               ],
               "title": "Content Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subject",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject"
             }
           },
           {

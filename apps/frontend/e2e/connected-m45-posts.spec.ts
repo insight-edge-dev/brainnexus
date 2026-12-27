@@ -16,7 +16,7 @@ const SHOTS = process.env.BN_E2E_SHOTS;
 
 const post = (o: Partial<OwnPost> = {}): OwnPost => ({
   approval: null, body: { title: null, description: null, text: "*This week*\n\n• *Set the limit first*\nWrite it down.\nhttps://example.test/1", tags: [], poll_question: null, poll_options: [] },
-  changed_after_approval: false, closing: null, content_id: NV, created_at: T, created_by: "fx-editor", fields: ["text"], files: {}, format: "roundup", intro: null, label: "WhatsApp weekly overview", language: "en", link: null,
+  changed_after_approval: false, closing: null, day: null, news: [], content_id: NV, created_at: T, created_by: "fx-editor", fields: ["text"], files: {}, format: "roundup", intro: null, label: "WhatsApp weekly overview", language: "en", link: null,
   checks: [{ key: "delivery", label: "Delivery", state: "open", reasons: ["Open the 1 link(s) once: does each show the right piece?"] }],
   pages: [],
   entries: [{ content_id: ONE, title: "Set the limit first", line: "Write it down.", link: "https://example.test/1", kind: "week", by_person: false }],
@@ -27,7 +27,7 @@ const view = (o: Partial<OwnPostsView> = {}): OwnPostsView => ({
   brand_id: "fx-brand-a", can_change: true, why_not: null, languages: [{ key: "en", label: "English" }, { key: "hi", label: "Hindi" }], posts: [],
   pieces: [piece(ONE, "Set the limit first", "2026-12-23"), piece(TWO, "Look every week", "2026-12-22", { blocked: "A correction is open for it." }), piece(OLD, "The basics", "2026-11-03")],
   poll_places: [{ platform: "whatsapp", label: "WhatsApp Channels", available: true, reason: null, several: true, rules: { question: 150, answer: 80, least: 2, most: 12 } }, { platform: "youtube", label: "YouTube", available: true, reason: null, several: false, rules: { question: 150, answer: 65, least: 2, most: 4 } }, { platform: "x", label: "X", available: false, reason: "Not here.", several: false, rules: null }],
-  pages: [{ url: "https://example.test/start", purpose: "First steps", languages: null }, { url: "https://example.test/hindi", purpose: "Hindi only", languages: ["hi"] }], most_pages: 3,
+  pages: [{ url: "https://example.test/start", purpose: "First steps", languages: null }, { url: "https://example.test/hindi", purpose: "Hindi only", languages: ["hi"] }], most_pages: 3, news: [], today: "2026-12-27",
   ...o,
 });
 
@@ -74,6 +74,41 @@ test("the overview of a week joins what is public; a piece with a correction can
   await page.keyboard.press("Escape");
   await sizes(page, "overview");
   expect(log.external).toEqual([]);
+});
+
+test("the news of a day is told word for word; a day without approved news makes nothing", async ({ page }) => {
+  const news = (n: number, topic: string, o = {}) => ({ run_id: `00000000-0000-4000-8000-00000000000${n}`, signal_id: `s:${n}`, topic, claim: `${topic}, as it was approved.`, seen_by: ["town-page", "local-paper"], observed_at: T, expires_at: "2027-01-01T18:00:00.000Z", day: "2026-12-27", language: "en", why_not: null, personal: false, ...o });
+  const all = [news(1, "A shared oven"), news(2, "The bread fair"), news(3, "The new mill", { why_not: "The update of 26 December 2026 told this already." })];
+  let now = view({ news: all });
+  const made = post({ format: "digest", label: "WhatsApp update of a day", week: null, entries: [], day: "2026-12-27", news: [all[0]], body: { title: null, description: null, text: "*News of 27 December 2026*\n\n• *A shared oven*\nA shared oven, as it was approved.\nSeen on 27 December 2026 at town-page, local-paper", tags: [], poll_question: null, poll_options: [] } });
+  const log = await installM37(page, m41Gets("editor", {}), (c) => {
+    if (c.path === "content/posts" && c.method === "GET") return { body: now };
+    if (c.path === "content/posts/digest") return posts(log.calls, c.path).length === 1 ? err(409, "NEWS_NOT_APPROVED", "Only approved news of this day belongs into the update.") : { body: (now = view({ news: [{ ...all[0], why_not: "The update of 27 December 2026 told this already." }, all[1]], posts: [made] })) };
+    if (c.path === `content/posts/digest/${NV}`) return { body: now };
+  });
+  await page.goto("/content/posts");
+  await page.getByTestId("own-new-digest").click();
+  await expect(page.getByRole("checkbox", { name: /The new mill/ })).toBeDisabled();
+  await expect(page.getByTestId("own-digest-form")).toContainText("told this already");
+  await page.getByTestId("own-day").selectOption("2026-12-26");
+  await expect(page.getByTestId("own-no-news")).toContainText("nothing is made");
+  await expect(page.getByTestId("own-digest-save")).toBeDisabled();
+  await page.getByTestId("own-day").selectOption("2026-12-27");
+  await page.getByRole("checkbox", { name: /The bread fair/ }).uncheck();
+  await sizes(page, "digest-form");
+  await page.getByTestId("own-digest-save").click();
+  await expect(page.getByTestId("own-posts")).toContainText("Only approved news of this day"); // refused: what was chosen stays
+  await expect(page.getByRole("checkbox", { name: /The bread fair/ })).not.toBeChecked();
+  await page.getByTestId("own-digest-save").click();
+  await expect(page.getByTestId("own-news")).toContainText("true until 1 Jan 2027, 18:00 UTC");
+  expect(posts(log.calls, "content/posts/digest")[1].body).toEqual({ brand_id: "fx-brand-a", day: "2026-12-27", intro: null, closing: null, pages: [], picks: [{ run_id: all[0].run_id, signal_id: "s:1" }] });
+  await sizes(page, "digest");
+  await page.getByTestId("native-edit-open").click(); // what it tells itself may stay in the next revision
+  await expect(page.getByRole("checkbox", { name: /A shared oven/ })).toBeChecked();
+  await page.getByRole("checkbox", { name: /The bread fair/ }).check();
+  await page.getByTestId("own-digest-save").click();
+  await expect.poll(() => posts(log.calls, `content/posts/digest/${NV}`).length).toBe(1);
+  expect(posts(log.calls, `content/posts/digest/${NV}`)[0].body).toMatchObject({ revision: 1, picks: [{ signal_id: "s:1" }, { signal_id: "s:2" }] });
 });
 
 test("a question that asks for something personal is refused in words, and nothing typed is lost", async ({ page }) => {

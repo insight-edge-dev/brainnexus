@@ -327,6 +327,7 @@ def test_a_row_without_a_source_is_only_such_a_post(admin_engine):
     me = "nv-00000000-0000-4000-8000-0000000000aa"
     for bad in ({"c": p["id"], "r": None, "s": None, "f": "text"}, {"c": p["id"], "r": None, "s": None, "f": "poll"}, {"c": me, "r": None, "s": None, "f": "text"},
                 {"c": me, "r": str(p["run"]), "s": "b" * 64, "f": "poll"}, {"c": p["id"], "r": str(p["run"]), "s": None, "f": "text"},
-                {"c": p["id"], "r": str(p["run"]), "s": "b" * 64, "f": "roundup"}, {"c": me[:-1] + "b", "r": None, "s": None, "f": "poll"}):
+                {"c": p["id"], "r": str(p["run"]), "s": "b" * 64, "f": "roundup"}, {"c": p["id"], "r": str(p["run"]), "s": "b" * 64, "f": "digest"},
+                {"c": p["id"], "r": None, "s": None, "f": "digest"}, {"c": me[:-1] + "b", "r": None, "s": None, "f": "poll"}):
         with pytest.raises(IntegrityError, match="native_versions_source"), admin_engine.begin() as x:
             x.execute(text(sql), {**base, **bad})

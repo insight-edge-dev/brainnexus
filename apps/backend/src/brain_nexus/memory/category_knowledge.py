@@ -758,7 +758,9 @@ class KnowledgeComposer:
                     raise ClientError(404, "NOT_FOUND", "category not found")
                 given["near"] = sorted(set(lineage(index, node_id)) | subtree(index, node_id))
             allowed = authorized_set(index, authorized_roots(conn, tenant_id))
-            selected = brand_selected_nodes(conn, index, tenant_id, brand_id)
+            selected = brand_selected_nodes(conn, index, tenant_id, brand_id, allowed)
+            guide_areas = subject_guides.areas(index, allowed, selected)
+            guide_rows = subject_guides.stored(conn, "client", tenant_id, guide_areas, now, agent_role) if "client" in levels else []
             grants = [row(r) for r in conn.execute(text(
                 "SELECT grant_id, node_id FROM brand_knowledge_grants WHERE tenant_id=:t AND brand_id=:b"
                 " AND status='active'"), {"t": tenant_id, "b": brand_id}).mappings()]
@@ -800,6 +802,7 @@ class KnowledgeComposer:
                     f"{_NOT_DUPLICATE.format(table='shared_knowledge_items')} ORDER BY {_FIRST}, distance, i.item_id LIMIT :n"),
                     {**given, "first": first, "q": q, "t": operator_tenant(), "nodes": sorted(scope_nodes), "sp": self.embedder.embedder_id,
                      "dim": dim, "now": now, "n": per + len(first)}).mappings()]
+                guide_rows += subject_guides.stored(conn, "shared", operator_tenant(), guide_areas, now, agent_role)
         # 3. brand memory (unchanged semantics)
         brand_items: list[dict[str, Any]] = []
         if "brand" in levels:
@@ -807,7 +810,7 @@ class KnowledgeComposer:
 
             brand_items = MemoryIntelligence(self.db, self.settings).search(bp, brand_id, query, k=min(per, 50),
                                                                               meaning=meaning)
-        guides = subject_guides.in_force(self.db, tenant_id, brand_id, now=now, agent_role=agent_role, levels=levels)
+        guides = subject_guides.in_order(guide_rows, index, guide_areas, brand_id)
 
         def usable(x: dict[str, Any]) -> bool:
             """Not taken back, and not older than the guide of its subject area allows."""

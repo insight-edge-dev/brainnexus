@@ -187,10 +187,14 @@ def build_content_requests_router(svc: Any, start_automation: StartAutomation | 
             language = wording.of_tag(row.get("language"))
         except ValueError as e:
             raise SandboxError(409, "REQUEST_LANGUAGE_UNSUPPORTED", str(e)) from None
+        ref = signal_piece.of_key(row["idempotency_key"])
+        try:  # also when only the cost is asked: what the request came from is still approved and true
+            made = signal_piece.for_run(svc.db, row["tenant_id"], row["brand_id"], ref) if ref is not None else None
+        except signal_piece.SignalRefused as e:
+            raise SandboxError(409, e.code, e.message) from None
         return ProductionRunCreate(
             brand_id=row["brand_id"], property_id=row["property_id"], pipeline=row["format"], topic=row["topic"],
-            language=language, from_signal=(ref := signal_piece.of_key(row["idempotency_key"])),
-            text_only=ref is not None and signal_piece.find(svc.db, row["tenant_id"], row["brand_id"], ref)["make"] == "update", wishes=(row.get("details") or "")[:2000].strip() or None,
+            language=language, from_signal=ref, text_only=made is not None and made["make"] == "update", wishes=(row.get("details") or "")[:2000].strip() or None,
             planned_date=wanted if wanted and wanted > datetime.now(timezone.utc).date() else None)
 
     @r.post("/{request_id}/offer", response_model=PaidOffer)

@@ -35,6 +35,7 @@ def test_round_trip_and_the_refusal_while_a_playlist_exists(settings, admin_engi
 
     drop_m44_rows(admin_engine)
     try:
+        _alembic("downgrade", REV)  # later revisions add registries of their own
         before = one(CHECK)
         _alembic("downgrade", parent)
         old = one(CHECK)

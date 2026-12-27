@@ -11,6 +11,7 @@ import hashlib
 import json
 from datetime import date, datetime
 from typing import Any, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import JSONResponse
@@ -386,9 +387,28 @@ class OfferedPage(UsefulPage):
     languages: list[str] | None = Field(description="empty: for texts in every language")
 
 
+class DayNews(_Out):
+    run_id: str
+    signal_id: str
+    topic: str
+    claim: str
+    seen_by: list[str]
+    observed_at: str
+    expires_at: str
+    day: str
+
+
+class OfferedNews(DayNews):
+    language: str
+    why_not: str | None
+    personal: bool = Field(description="it names a mail address, a phone or a card number; the statement is left empty")
+
+
 class OwnPost(NativeVersion):
     content_id: str
-    week: str | None = Field(description="the Monday of an overview; empty: a question to the audience")
+    week: str | None = Field(description="the Monday of an overview; empty: a question to the audience or the update of a day")
+    day: str | None = Field(description="the day of an update that joins approved news")
+    news: list[DayNews]
     intro: str | None
     closing: str | None
     entries: list[OverviewEntry]
@@ -431,6 +451,8 @@ class OwnPostsView(_Out):
     pieces: list[PublicPiece] = Field(description="pieces everybody can open now, newest first")
     pages: list[OfferedPage] = Field(description="approved pages of the brand an overview may lead to")
     most_pages: int
+    news: list[OfferedNews] = Field(description="approved news of today and yesterday that an update of the day can tell")
+    today: str = Field(description="today in the time zone of the brand's WhatsApp channel")
     languages: list[KeyLabel]
     poll_places: list[PollPlace]
     can_change: bool
@@ -455,6 +477,27 @@ class OverviewIn(OverviewParts):
 
 
 class OverviewChangeIn(OverviewParts):
+    revision: int = Field(ge=1)
+
+
+class NewsPick(_In):
+    run_id: UUID = Field(strict=False)
+    signal_id: str = Field(min_length=1, max_length=80)
+
+
+class DigestParts(_In):
+    brand_id: str = Field(min_length=1, max_length=128)
+    picks: list[NewsPick] = Field(default_factory=list, max_length=20, description="empty: all approved news of the day")
+    intro: str | None = Field(default=None, max_length=600)
+    closing: str | None = Field(default=None, max_length=600)
+    pages: list[str] = Field(default_factory=list, max_length=10)
+
+
+class DigestIn(DigestParts):
+    day: date = Field(strict=False)
+
+
+class DigestChangeIn(DigestParts):
     revision: int = Field(ge=1)
 
 
@@ -939,8 +982,8 @@ def build_passport_router(svc: Any) -> APIRouter:
     # ---- posts of their own: the overview of a week, a question to the audience ---------------------------------------------
     P = "/content/posts"
 
-    def parts(body: PollParts | OverviewParts) -> dict[str, Any]:
-        return body.model_dump(mode="json", exclude={"brand_id", "revision", "week", "platform"})
+    def parts(body: PollParts | OverviewParts | DigestParts) -> dict[str, Any]:
+        return body.model_dump(mode="json", exclude={"brand_id", "revision", "week", "day", "platform"})
 
     @r.get(P, response_model=OwnPostsView)
     def own_posts(brand_id: str | None = Query(default=None, max_length=128), tenant_id: str | None = None,
@@ -957,6 +1000,17 @@ def build_passport_router(svc: Any) -> APIRouter:
     def own_overview_change(post_id: str, body: OverviewChangeIn, request: Request, authorization: str | None = Header(default=None)):
         p = who(authorization)
         return posted(svc, p, request, body, OwnPostsView, lambda: own.change(p, body.brand_id, post_id, body.revision, overview=parts(body)))
+
+    @r.post(P + "/digest", response_model=OwnPostsView)
+    def own_digest(body: DigestIn, request: Request, authorization: str | None = Header(default=None)):
+        """Join the approved news of a day word for word, each with its day and its sources. Nothing is published by it."""
+        p = who(authorization)
+        return posted(svc, p, request, body, OwnPostsView, lambda: own.digest(p, body.brand_id, body.day.isoformat(), parts(body)))
+
+    @r.post(P + "/digest/{post_id}", response_model=OwnPostsView)
+    def own_digest_change(post_id: str, body: DigestChangeIn, request: Request, authorization: str | None = Header(default=None)):
+        p = who(authorization)
+        return posted(svc, p, request, body, OwnPostsView, lambda: own.change(p, body.brand_id, post_id, body.revision, digest=parts(body)))
 
     @r.post(P + "/question", response_model=OwnPostsView)
     def own_question(body: PollIn, request: Request, authorization: str | None = Header(default=None)):

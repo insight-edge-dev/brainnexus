@@ -1008,8 +1008,38 @@ export interface BackupAnswer {
   "value": number | null;
 }
 
+export interface BackupAway {
+  "copies": BackupCopy[];
+  "destination": CopyDestination | null;
+  "key": CopyKey | null;
+  "problem": string | null;
+  /** the switch BN_BACKUP_AWAY_SEND */
+  "sending": boolean;
+}
+
+export interface BackupCopy {
+  "bytes": number;
+  /** false: at the last look it was missing or changed */
+  "found": boolean | null;
+  "holds": CopyFile[];
+  /** a date for the person who keeps the destination; nothing is deleted by the application */
+  "keep_until": string | null;
+  "looked_at": string | null;
+  "made_at": string;
+  /** the time of the backup it holds */
+  "name": string;
+  /** when a copy was opened with the private key, restored and compared */
+  "returned_at": string | null;
+  "returned_ok": boolean | null;
+  "revision": string | null;
+  "sent_at": string | null;
+  "sent_to": number | null;
+  "sha256": string;
+}
+
 export interface BackupHealth {
   "answers": Record<string, BackupAnswer>;
+  "away": BackupAway;
   "backup_at": string | null;
   "backup_where": string | null;
   "failed_at": string | null;
@@ -4251,6 +4281,29 @@ export interface ConversionSource {
   "source": string;
 }
 
+export interface CopyDestination {
+  "address": string;
+  "approved_at": string;
+  "approved_by": string;
+  "keep_days": number;
+  "kind": "disk" | "s3";
+  "n": number;
+  "reason": string;
+  "region": string;
+}
+
+export interface CopyFile {
+  "bytes": number;
+  "file": string;
+}
+
+export interface CopyKey {
+  /** public keys; the private ones are never known here */
+  "keys": string[];
+  "recorded_at": string;
+  "recorded_by": string;
+}
+
 export interface CorrectionCloseIn {
   "note": string;
 }
@@ -5228,6 +5281,17 @@ export interface DayItem {
   "waits_for": string[];
 }
 
+export interface DayNews {
+  "claim": string;
+  "day": string;
+  "expires_at": string;
+  "observed_at": string;
+  "run_id": string;
+  "seen_by": string[];
+  "signal_id": string;
+  "topic": string;
+}
+
 export interface DayPlan {
   "day": string;
   /** how many of its steps were done by the end of that day */
@@ -5575,6 +5639,26 @@ export interface DestinationOut {
   "state": "proposed" | "approved" | "refused" | "withdrawn";
   "url": string;
   "version": number;
+}
+
+export interface DigestChangeIn {
+  "brand_id": string;
+  "closing"?: string | null;
+  "intro"?: string | null;
+  "pages"?: string[];
+  /** empty: all approved news of the day */
+  "picks"?: NewsPick[];
+  "revision": number;
+}
+
+export interface DigestIn {
+  "brand_id": string;
+  "closing"?: string | null;
+  "day": string;
+  "intro"?: string | null;
+  "pages"?: string[];
+  /** empty: all approved news of the day */
+  "picks"?: NewsPick[];
 }
 
 export interface Direction {
@@ -9803,7 +9887,7 @@ export interface MapNode {
   "id": string;
   "label": string;
   "last_news": string | null;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
   /** a client that takes no part now: nothing starts for it and it is not counted above */
   "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
@@ -9861,11 +9945,18 @@ export interface MapPlatform {
   "id": string;
   "label": string;
   "last_news": string | null;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
   /** a client that takes no part now: nothing starts for it and it is not counted above */
   "standing"?: "suspended" | "archived" | null;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "status"?: string | null;
+}
+
+export interface MapReached {
+  /** by the website, by a person, or practice; never added up */
+  "how": "reported" | "by_hand" | "practice";
+  "results": number;
+  "visits": number;
 }
 
 export interface MapRequest {
@@ -9884,12 +9975,30 @@ export interface MapStep {
   /** '-' where nothing is recorded for this level */
   "id": string;
   "label": string;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
 }
 
 export interface MapStop {
   "level": string;
   "message": string;
+}
+
+export interface MapStream {
+  /** null: no source has reported any, see why */
+  "figures": MapReached[] | null;
+  /** different opportunities of this kind in the research that is read */
+  "found": number;
+  "key": string;
+  "label": string;
+  "meaning": string;
+  /** those that have not run out */
+  "open": number;
+  /** pieces about the same subject */
+  "pieces": number;
+  /** those that come from test material */
+  "practice": number;
+  "published": number;
+  "why": string | null;
 }
 
 export interface MeasuredReviewIn {
@@ -10663,6 +10772,11 @@ export interface NewPageRequest {
   "title": string;
 }
 
+export interface NewsPick {
+  "run_id": string;
+  "signal_id": string;
+}
+
 export interface NextPerson {
   /** null: nobody is named for the channel, or the person is no longer active */
   "actor_id": string | null;
@@ -10796,6 +10910,21 @@ export interface OfferProvider {
   "max_microcredits": number;
   "max_usd": string;
   "provider_id": string;
+}
+
+export interface OfferedNews {
+  "claim": string;
+  "day": string;
+  "expires_at": string;
+  "language": string;
+  "observed_at": string;
+  /** it names a mail address, a phone or a card number; the statement is left empty */
+  "personal": boolean;
+  "run_id": string;
+  "seen_by": string[];
+  "signal_id": string;
+  "topic": string;
+  "why_not": string | null;
 }
 
 export interface OfferedPage {
@@ -11170,6 +11299,8 @@ export interface OwnPost {
   "content_id": string;
   "created_at": string;
   "created_by": string;
+  /** the day of an update that joins approved news */
+  "day": string | null;
   "entries": OverviewEntry[];
   "fields": string[];
   "files": Record<string, string[]>;
@@ -11180,6 +11311,7 @@ export interface OwnPost {
   "language": string | null;
   "link": string | null;
   "native_id": string;
+  "news": DayNews[];
   "note": string | null;
   "pages": UsefulPage[];
   "passport_sha256": string;
@@ -11190,7 +11322,7 @@ export interface OwnPost {
   "purpose": string | null;
   "revision": number;
   "settings_from": string;
-  /** the Monday of an overview; empty: a question to the audience */
+  /** the Monday of an overview; empty: a question to the audience or the update of a day */
   "week": string | null;
   "withdrawn": boolean;
 }
@@ -11211,12 +11343,16 @@ export interface OwnPostsView {
   "can_change": boolean;
   "languages": KeyLabel[];
   "most_pages": number;
+  /** approved news of today and yesterday that an update of the day can tell */
+  "news": OfferedNews[];
   /** approved pages of the brand an overview may lead to */
   "pages": OfferedPage[];
   /** pieces everybody can open now, newest first */
   "pieces": PublicPiece[];
   "poll_places": PollPlace[];
   "posts": OwnPost[];
+  /** today in the time zone of the brand's WhatsApp channel */
+  "today": string;
   "why_not": string | null;
 }
 
@@ -21644,13 +21780,13 @@ export interface WorkMapOut {
   "alerts": MapAlerts | null;
   /** what the work of this client or brand stands on; null: not shown here */
   "basis": MapBasis[] | null;
-  "below": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece" | null;
+  "below": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece" | null;
   "children": MapNode[];
   /** false: the list of a client is still being built */
   "complete": boolean;
   "counts": MapCounts;
   "last_news": string | null;
-  "level": "agency" | "client" | "brand" | "property" | "platform" | "automation" | "piece";
+  "level": "agency" | "subject" | "client" | "brand" | "property" | "platform" | "role" | "automation" | "piece";
   "money": MapMoney | null;
   "path": MapStep[];
   "piece": MapPiece | null;
@@ -21659,6 +21795,10 @@ export interface WorkMapOut {
   "read_at": string;
   "state": "stopped" | "wrong" | "unknown" | "person" | "decision" | "working" | "ok" | "empty";
   "stop": MapStop | null;
+  /** the twelve kinds of demand; null: not counted on this level or not shown to a client account */
+  "streams": MapStream[] | null;
+  /** the work of all clients by the main subject of the brand; null: only for all clients */
+  "subjects": MapNode[] | null;
 }
 
 export interface WorkPerson {

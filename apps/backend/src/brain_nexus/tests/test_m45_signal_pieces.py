@@ -86,6 +86,12 @@ def no(r) -> tuple[int, str]:
     return r.status_code, r.json()["error_code"]
 
 
+def take_back(engine, which: str, x: str) -> None:
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        assert conn.execute(text(f"UPDATE approvals SET decision = 'REVOKED' WHERE approval_id = {which}"), {"x": x}).rowcount == 1
+
+
 def accept(c, cid: str, rid: str, **body):
     return c.post(f"{API}/content/requests/{rid}/accept", headers=W.h(f"{cid}-one:editor", idem=True), json=body)
 
@@ -144,6 +150,23 @@ def test_news_that_ran_out_is_not_made_any_more(c, monkeypatch):
     assert row["state"] == "SUBMITTED" and not row["can_accept"] and row["can_decline"] and row["from_signal"]["in_force"] is False
 
 
+def test_the_cost_of_a_request_is_not_shown_any_more_when_its_news_does_not_count(c, monkeypatch, admin_engine):
+    """The way that only asks for the cost answered with a server error instead of the reason."""
+    def offer(rid: str):
+        return c.post(f"{API}/content/requests/{rid}/offer", headers=W.h(f"{ONE}-one:editor", idem=True))
+
+    rid = notice(c, ONE, "oven", "news_event", "A shared oven for bakers", "The town lends a shared oven to small bakeries.")
+    q = A.ok(ask(c, ONE, rid, "oven"), 201)
+    assert offer(q["request_id"]).status_code != 500
+    with monkeypatch.context() as m:
+        m.setattr(SP, "now_z", lambda: "2099-02-01T00:00:00.000Z")
+        assert no(offer(q["request_id"])) == (409, "SIGNAL_RAN_OUT")
+    take_back(admin_engine, "(SELECT approval_id FROM brain_executions WHERE execution_id = CAST(:x AS uuid))", rid)
+    r = offer(q["request_id"])
+    assert no(r) == (409, "SIGNAL_NOT_FOUND") and r.json()["message"]
+    assert no(accept(c, ONE, q["request_id"])) == (409, "SIGNAL_NOT_FOUND")
+
+
 def test_the_kept_key_cannot_be_used_for_an_ordinary_request(c):
     r = c.post(f"{API}/content/requests", headers={**W.h(f"{ONE}-one:editor"), "Idempotency-Key": f"signal:{uuid.uuid4()}:x:1"},
                json={"brand_id": f"{ONE}-one", "topic": "Anything at all", "format": "whatsapp"})
@@ -177,3 +200,25 @@ def test_an_approved_update_stops_counting_when_its_news_runs_out(pieces, db, ad
     late = S.finished(admin_engine)
     until(late, "2026-01-01T00:00:00.000Z")
     S.approve(pieces, "approver", late, code=409, error="PASSPORT_CHECKS_FAILED")
+
+
+def test_an_approved_update_stops_counting_when_the_approval_of_its_news_is_taken_back(pieces, db, admin_engine):
+    def usable(p) -> str | None:
+        with db.scoped(T1, S.A) as conn:
+            return AD.publish_authorization(conn, AD.load(conn, p["approval"]), None)
+
+    news, p, q = (S.finished(admin_engine) for _ in range(3))
+    S.approve(pieces, "approver", news)
+    with admin_engine.begin() as conn:  # an observation names its approval in its own row
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text("UPDATE brain_executions SET approval_id = :a WHERE execution_id = CAST(:e AS uuid)"), {"a": news["approval"], "e": news["run"]})
+    for piece, make in ((p, "update"), (q, "answer")):
+        with admin_engine.begin() as conn:
+            conn.execute(text("SET LOCAL session_replication_role = replica"))
+            conn.execute(text("UPDATE brain_executions SET objective = objective || CAST(:o AS jsonb) WHERE execution_id = CAST(:e AS uuid)"),
+                         {"o": json.dumps({"from_signal": {**SP.of_run(run())[0], "run_id": str(news["run"]), "make": make}}), "e": piece["run"]})
+        S.approve(pieces, "approver", piece)
+        assert usable(piece) is None
+    take_back(admin_engine, "CAST(:x AS uuid)", str(news["approval"]))
+    assert usable(p) == "NEWS_TAKEN_BACK"
+    assert usable(q) is None  # an answer reports nothing of what was asked

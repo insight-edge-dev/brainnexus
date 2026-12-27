@@ -45,6 +45,7 @@ FORMATS: dict[tuple[str, str], Format] = {(f.platform, f.key): f for f in (
     Format("whatsapp", "link", "WhatsApp update with a link", ("text",), "link", NO_API),
     Format("whatsapp", "poll", "WhatsApp poll", ("poll_question", "poll_options"), note=NO_API),
     Format("whatsapp", "roundup", "WhatsApp weekly overview", ("text",), note=NO_API, own=True),
+    Format("whatsapp", "digest", "WhatsApp update of a day", ("text",), note=NO_API, own=True),
     Format("youtube", "short", "YouTube Short", ("title", "description", "tags"), "vertical_video"),
     Format("youtube", "long_video", "YouTube video", ("title", "description", "tags"), "wide_video"),
     Format("youtube", "community", "YouTube community post", ("text",), note=NO_API),
@@ -297,7 +298,7 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
         CP.component("ai_disclosure", ai, ai or "The text has no note that it was made with AI"),
         CP.component("cta", {"link": link} if link else {"related": by_hand} if by_hand else None, link or (related_note(by_hand) if by_hand else "None"), link=link),
         CP.component("destination", dest, f.label, **dest)]
-    out = CP.Live(f"nv-{n['native_id']}", f.platform, f.key, brand, n["property_id"], str(n["source_run_id"]), parts, ended=piece.ended)
+    out = CP.Live(f"nv-{n['native_id']}", f.platform, f.key, brand, n["property_id"], str(n["source_run_id"]), parts, ended=piece.ended, ended_code=piece.ended_code)
     was = {c["key"]: c for c in piece.checks}
     settings, _ = profile(conn, tenant, brand, n["property_id"], f.platform, f.key)
     made = adapt(f, src, settings, body.get("link_line"))

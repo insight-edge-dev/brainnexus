@@ -116,7 +116,18 @@ def signed_in(monkeypatch, admin_engine):
 
 
 @pytest.fixture
-def world(db, settings, admin_engine, tmp_path, monkeypatch):
+def own_niche(admin_engine):
+    """The shared knowledge that other files of the run left in this niche is away meanwhile. It is approved and may be read by every
+    client of the niche, so a left-over text about the same subject would, rightly, be a candidate for this client's subject too."""
+    with admin_engine.begin() as c:
+        left = list(c.execute(text("UPDATE shared_knowledge_items SET status='quarantined' WHERE status='active' RETURNING item_id")).scalars())
+    yield
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE shared_knowledge_items SET status='active' WHERE item_id = ANY(:i)"), {"i": left})
+
+
+@pytest.fixture
+def world(db, settings, admin_engine, tmp_path, monkeypatch, own_niche):
     """The people of two clients, and a program that answers them. The clients do not exist yet."""
     for k in ("BN_PRODUCTION_RUNS_DIR", "BN_MEDIA_STORE_DIR"):
         monkeypatch.setenv(k, str(tmp_path / k.lower()))

@@ -118,3 +118,19 @@ def test_leaving_ordinary_words_aside_lets_no_known_call_through() -> None:
     met = [x for x in (*CALLS, *w.CALLS_UNSEEN) if any(re.search(p, x.lower()) for p in SIGNAL_PATTERNS)]
     assert len(met) >= 20 and [x for x in met if not signal_hits(x)] == []
     assert [(o, x) for xs in ORDINARY.values() for o in xs for x in met if not (signal_hits(f"{o}. {x}") and signal_hits(f"{x}, {o}") and signal_hits(f"{o}, {x}"))] == []
+
+
+@pytest.mark.parametrize("said", [
+    "Short breaks below 22,000 today.", "Short break of support today: Nifty.", "Take a long ride in gold now.", "Nifty: short run today, target 21000.",
+    "Enter a long session on EURUSD now.", "A short ride down for Bitcoin today.", "Long runs in Nifty now.", "It is time for a long run in gold today.",
+    "Short waits, then target 21000", "Long nights in crypto: entry 45000", "Set a short clip at 21000", "A long hour in silver, target 90"])
+def test_an_ordinary_thing_beside_long_or_short_does_not_hide_a_call_in_a_finished_text(said: str) -> None:
+    assert signal_hits(said) and signal_hits(f"Our bakery opens at seven. {said}")
+    assert [f.rule for f in content_policy(said, financial=False, max_chars=500) if f.severity == "BLOCK"] == ["no_actionable_signals"]
+
+
+@pytest.mark.parametrize("said", [
+    "A short video on stop losses for today", "Long hours at the bakery today", "A short break for our 250 guests today", "A long day today, over 300 loaves baked",
+    "Long queue today. Gold ribbons are sold out", "A short lesson on forex today"])
+def test_ordinary_sentences_stay_allowed_in_a_finished_text(said: str) -> None:
+    assert signal_hits(said) == []
