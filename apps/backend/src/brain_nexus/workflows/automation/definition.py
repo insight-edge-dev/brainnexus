@@ -203,7 +203,7 @@ CATALOG: dict[str, NodeSpec] = {s.type: s for s in (
        accepts=("script_generation", "central_brain"), provider=True),
     _n("voice_generation", "generation", "Voice generation", ProviderCfg, op="speech",
        accepts=("script_generation", "financial_claim_validation"), provider=True),
-    _n("presenter_generation", "media", "AI presenter (HeyGen)", PresenterCfg, op="video",
+    _n("presenter_generation", "media", "AI presenter", PresenterCfg, op="video",
        accepts=("script_generation", "financial_claim_validation"), provider=True),
     _n("media_rendering", "media", "Media rendering", RenderCfg,
        accepts=("image_generation", "voice_generation", "presenter_generation", "script_generation",

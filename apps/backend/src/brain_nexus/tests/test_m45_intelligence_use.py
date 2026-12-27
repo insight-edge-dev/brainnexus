@@ -134,7 +134,7 @@ def test_journey_j_fed_knowledge_is_in_the_request_the_brief_and_the_passport(c,
     before = produce(c, ONE, topic)
     assert fact not in json.dumps(L.stage(before, "content_strategy"))
     node = A.ok(c.get(f"{A.C}/{ONE}/client-intelligence", headers=W.h(f"{ONE}:admin1")))["items"][0]["node_id"]
-    iid = A.ok(c.post(f"{A.C}/{ONE}/client-intelligence", headers=W.h(f"{ONE}:admin1"), json={
+    iid = A.ok(c.post(f"{A.C}/{ONE}/client-intelligence", headers=W.h(f"{ONE}:admin1"), json={"ai_use": "allowed",
         "title": topic, "content": fact, "node_id": node, "source_label": "synthetic notes", "synthetic": True}), 201)["item_id"]
     waiting = produce(c, ONE, f"{topic} again")
     ref = f"kn:client:{iid}"
@@ -290,6 +290,14 @@ def test_a_draft_is_tested_sent_approved_by_somebody_else_used_and_taken_back(c,
     assert A.err(c.post(f"{V1}/prompts/drafts{path}/set-aside", headers=h(ONE), json={"brand_id": brand, "reason": "late"}), 409, "DRAFT_CLOSED")
 
 
+def test_the_specialist_is_chosen_by_the_agent_and_by_who_was_asked_least(monkeypatch):
+    from brain_nexus.agents.central_brain import prompt_specialists as PS
+
+    assert PS.choose("A15", {}) == ("A56", True) and PS.choose("A40", {}) == ("A59", True) and PS.choose("A12", {}) == ("A49", False)
+    monkeypatch.setattr(PS, "reviewers_for", lambda role: ["A49", "A56", "A58"])
+    assert PS.choose("A15", {"A56": 3, "A58": 1}) == ("A58", True) and PS.choose("A15", {"A56": 1, "A58": 1, "A49": 0}) == ("A56", True)
+
+
 def test_how_the_work_runs_counts_this_brand_only_and_the_platform_reads_it(c, db):
     produce(c, ONE, "Bread dough and salt")
     reg = lambda who, cid, **kw: c.get(f"{V1}/work-registry", headers=who, params={"brand_id": f"{cid}-one", **kw})  # noqa: E731
@@ -344,3 +352,28 @@ def test_the_run_says_which_examples_each_role_worked_by_and_what_the_team_said_
     assert not any(r["evaluations"] for r in A.ok(c.get(url, headers=h(TWO), params={"brand_id": f"{TWO}-one"}))["roles"])
     found = lambda cid: [x for x in A.ok(c.get(f"{V1}/learning/insights", headers=h(cid), params={"brand_id": f"{cid}-one"}))["insights"] if x["text"] == wish]  # noqa: E731
     assert [(x["state"], x["pieces"], x["people"], x["practice"]) for x in found(ONE)] == [("open", 1, 1, True)] and not found(TWO)  # one piece, said once
+
+
+def test_asking_about_a_version_picks_its_specialist_counts_it_and_changes_nothing(c, db):
+    brand = f"{TWO}-one"
+    lines = ["Open every script with one question of a home baker.", "Name one tool the reader already has.", "End each scene with one thing to try today."]
+    post = lambda path, body, code=200: A.ok(c.post(f"{V1}/prompts/drafts{path}", headers=h(TWO), json={"brand_id": brand, **body}), code)  # noqa: E731
+    d = post("", {"role_id": "A15", "capability_id": "C096", "sections": {"task_guidance": lines}, "reason": "openings stay general"}, 201)
+    post(f"/{d['draft_id']}/test", {"topic": L.THEME})
+    s = post(f"/{d['draft_id']}/send", {})
+    url, seen = f"{V1}/prompts/versions/{s['execution_id']}/specialist", lambda cid, who="editor": c.get(f"{V1}/prompts/specialists", headers=h(cid, who), params={"brand_id": f"{cid}-one"})
+    before = A.ok(seen(TWO))
+    assert before["can_ask"] and before["advice"] == [] and {x["asked_30_days"] for x in before["specialists"]} == {0}
+    assert not A.ok(seen(TWO, "approver"))["can_ask"]
+    assert c.post(url, headers=h(TWO, "writer"), json={"brand_id": brand}).status_code == 403
+    assert A.err(c.post(url, headers=h(ONE), json={"brand_id": f"{ONE}-one"}), 404, "NOT_FOUND")  # another client's version
+    v = A.ok(c.post(url, headers=h(TWO), json={"brand_id": brand}), 201)
+    (a,) = v["advice"]
+    assert a["specialist"] == "Editorial & Creative Prompt Specialist" and "Writing & Scripting Agent" in a["chosen_because"] and a["result"] in ("fine", "could_be_better")
+    assert a["asked_by"] and a["problems"] == [] and set(a["missing"]).isdisjoint(a["good"])
+    load = {x["name"]: x["asked_30_days"] for x in v["specialists"]}
+    assert load[a["specialist"]] == 1 and sum(load.values()) == 1
+    assert A.ok(c.post(url, headers=h(TWO), json={"brand_id": brand}))["advice"] == v["advice"]  # asked once per version
+    assert A.ok(seen(ONE))["advice"] == []
+    with db.scoped(TWO, brand) as conn:
+        assert conn.execute(text("SELECT decision FROM approvals WHERE approval_id = CAST(:a AS uuid)"), {"a": s["approval_id"]}).scalar() == "PENDING"

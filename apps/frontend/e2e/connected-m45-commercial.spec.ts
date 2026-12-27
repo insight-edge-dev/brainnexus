@@ -670,3 +670,14 @@ test("your data: a key for another system is shown once and can be withdrawn", a
   await expect(page.getByTestId("keys-table-row")).toContainText("Withdrawn");
   await expect(page.locator("main")).not.toContainText(KEY);
 });
+
+test("what the operator opened is a short list first, and the whole one when it is asked for", async ({ page }) => {
+  const items = Array.from({ length: 60 }, (_, i) => ({ at: T, what: `read page ${i + 1}`, read_only: true, reason: null }));
+  await installM37(page, { ...m37Gets(CTX_EDITOR), "my-data": MY_DATA, "my-data/support-log": { items, limit: 200 }, "my-data/messages": NO_MESSAGES, "my-data/keys": { on: true, address: "/interface/v1", brands: [], items: [], most: { keys: 5, per_minute: 120, days: 366 } } });
+  await page.goto("/my-data");
+  const rows = page.getByTestId("access-table-row");
+  await expect(rows).toHaveCount(10);
+  await page.getByTestId("access-all").click();
+  await expect(rows).toHaveCount(60);
+  await expect(page.getByTestId("access-all")).toHaveCount(0);
+});

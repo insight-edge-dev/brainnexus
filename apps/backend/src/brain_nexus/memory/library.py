@@ -28,6 +28,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.core import ai_use
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_client_admin,
                                       require_platform_admin, row)
@@ -64,7 +65,8 @@ BASES = ("own_property", "public_api_terms", "licensed", "client_supplied", "ope
 OPEN = ("uploaded", "queued", "extracting", "checking", "indexing")
 ENTRY = ("e.entry_id, e.tenant_id, e.level, e.brand_id, e.node_id, e.kind, e.title, e.description, e.tags, e.agents, e.owner, e.trust,"
          " e.permission_basis, e.source_url, e.valid_from, e.valid_until, e.status, e.current_version, e.synthetic, e.created_by,"
-         " e.created_at, e.updated_at, e.ended_by, e.ended_at, e.end_reason, e.purpose")
+         " e.created_at, e.updated_at, e.ended_by, e.ended_at, e.end_reason, e.purpose, e.ai_use,"
+         " e.ai_use_by, e.ai_use_at, e.ai_use_note")
 VERSION = ("v.version, v.filename, v.media_type, v.byte_size, v.sha256, v.original IS NOT NULL AS has_original, v.extractor,"
            " v.char_count, v.truncated, v.measured, v.status, v.review_state, v.reviewed_by, v.reviewed_at, v.review_note, v.note,"
            " v.created_by, v.created_at, jsonb_array_length(v.sections) AS section_count")
@@ -293,9 +295,10 @@ class Library:
                     for x in twins if p.scope.brand_id is None or x["brand_id"] in (None, p.scope.brand_id)][:10]
             eid = str(conn.execute(text(
                 "INSERT INTO knowledge_entries (tenant_id, level, brand_id, node_id, kind, title, description, tags, agents, owner,"
-                " trust, permission_basis, source_url, valid_from, valid_until, synthetic, created_by, purpose) VALUES (:t, :l, :b, :n, :k,"
-                " :ti, :de, :tg, :ag, :ow, :tr, :pb, :u, :vf, :vu, :syn, :a, :pu) RETURNING entry_id"),
-                {"t": at.tenant, "l": at.level, "b": f["brand"], "n": f["node"], "k": got["kind"], "ti": f["title"],
+                " trust, permission_basis, source_url, valid_from, valid_until, synthetic, created_by, purpose,"
+                f" {ai_use.COLUMNS}) VALUES (:t, :l, :b, :n, :k,"
+                f" :ti, :de, :tg, :ag, :ow, :tr, :pb, :u, :vf, :vu, :syn, :a, :pu, {ai_use.VALUES}) RETURNING entry_id"),
+                {**ai_use.stated(p, d.get("ai_use"), d.get("ai_use_note")), "t": at.tenant, "l": at.level, "b": f["brand"], "n": f["node"], "k": got["kind"], "ti": f["title"],
                  "de": f["description"], "tg": f["tags"], "ag": f["agents"], "ow": f["owner"], "tr": f["trust"], "pb": f["basis"],
                  "u": got["url"], "vf": f["from"], "vu": f["until"], "syn": bool(d.get("synthetic")), "a": p.actor_id,
                  "pu": d.get("purpose") or "facts"}).scalar_one())

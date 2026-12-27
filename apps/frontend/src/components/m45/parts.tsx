@@ -25,7 +25,7 @@ export function CodeField({ command, name, value, onChange, testId }: { command:
       <label htmlFor={id}>Your code</label>
       <input id={id} className="input" autoComplete="off" maxLength={40} value={value} aria-describedby={`${id}-h`} onChange={(e) => onChange(e.target.value)} data-testid={testId} />
       <span id={`${id}-h`} className="field-hint">
-        Type this in your own terminal, in the folder of Brain Nexus: <code>{command} --name &quot;{name?.trim() || "First Last"}&quot;</code>. The code works for 12 hours.
+        Type this in your own terminal, in the folder of the program: <code>{command} --name &quot;{name?.trim() || "First Last"}&quot;</code>. The code works for 12 hours.
       </span>
     </div>
   );

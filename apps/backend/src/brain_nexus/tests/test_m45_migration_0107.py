@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.infra import bootstrap
+from brain_nexus.tests.m44_support import forget_ai_use
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
 REV, T = "0107_provider_plans", "tenant-m45-0107"
@@ -38,6 +39,8 @@ def drop(engine) -> None:
 
 
 def test_round_trip_and_refusal(settings, admin_engine):
+    with admin_engine.begin() as c:
+        forget_ai_use(c)  # 0116 stands above
     drop(admin_engine)
     up = state(admin_engine)
     assert all(x[0] and x[1] and x[2] and x[3] and x[4] is True for x in up) and [x[5] for x in up] == [1, 0]

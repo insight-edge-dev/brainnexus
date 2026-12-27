@@ -103,7 +103,8 @@ jobs:
         working-directory: apps/backend
         run: |
           n=${{ matrix.part }}; slow=src/brain_nexus/tests/test_m44_real_benchmark_db.py; full=test_the_full_stage_follows_a_good_small_stage
-          run() { uv run --frozen python -m pytest -q -p no:cacheprovider -rs --durations=15 "$@"; }
+          # "-rsp": every test by name, so that the record of a launch run can list them (tools of ./dev.sh launch-run)
+          run() { uv run --frozen python -m pytest -q -p no:cacheprovider -rsp --durations=15 "$@"; }
           case $n in
             9) run "$slow" -k "$full" ;;
             10) run "$slow" -k "not $full" ;;

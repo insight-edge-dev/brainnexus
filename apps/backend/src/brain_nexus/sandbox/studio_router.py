@@ -19,6 +19,7 @@ from brain_nexus.connectors import speech_models as sm
 from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.clients import ClientError, is_platform_admin, require_platform_admin
 from brain_nexus.core.contracts import AnswerTimestamp, format_utc
+from brain_nexus.core.service_names import Told
 from brain_nexus.media import provider_accounts as pa
 from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media import studio_estimate as se
@@ -444,7 +445,7 @@ class StudioPrice(BaseModel):
     unit: str | None
     expected_per_unit: int | None
     highest_per_unit: int | None
-    source: str
+    source: Told
 
 
 class StudioEstimateLine(BaseModel):
@@ -555,11 +556,11 @@ class StudioSync(_In):
 class StudioSpeechModel(BaseModel):
     model_id: str
     name: str
-    good_for: str
+    good_for: Told
     languages: list[str] = Field(description="of the languages this product uses")
     max_characters: int = Field(description="per request; longer texts become several requests")
     usable: bool
-    why_not: str | None
+    why_not: Told | None
     account: Literal["LISTED", "NOT_LISTED", "NEEDS_ACCESS", "NOT_READ"]
     price: StudioPrice
     credits_per_character: float | None = Field(description="null: not known, at least 1 is counted")
@@ -618,14 +619,14 @@ class StudioLibraryAdded(BaseModel):
 class StudioEngine(BaseModel):
     key: str
     part: str
-    label: str
+    label: Told
     provider_id: str
     setting: str | None = Field(description="the preference that chooses it")
     languages: list[str] | None
     clip_seconds: list[int] | None
     price: StudioPrice
     needed_for_real: list[StudioNote]
-    note: str
+    note: Told
 
 
 class StudioEngines(BaseModel):

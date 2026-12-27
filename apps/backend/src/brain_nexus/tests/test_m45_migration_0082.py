@@ -11,6 +11,7 @@ from sqlalchemy import text
 import brain_nexus
 from brain_nexus.core.content_items import SCHEMA_REVISION
 from brain_nexus.infra import bootstrap
+from brain_nexus.tests.m44_support import forget_ai_use
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
 VERSIONS = Path(brain_nexus.__file__).parents[2] / "migrations" / "versions"
@@ -21,6 +22,8 @@ STATE = ("SELECT c.relname, c.relrowsecurity AND c.relforcerowsecurity, (SELECT 
 
 @pytest.mark.parametrize("revision", ["0082_intelligence_use", "0083_real_experiments"])
 def test_round_trip(settings, admin_engine, revision):
+    with admin_engine.begin() as c:
+        forget_ai_use(c)  # 0116 stands above
     spec = importlib.util.spec_from_file_location(revision, VERSIONS / f"{revision}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

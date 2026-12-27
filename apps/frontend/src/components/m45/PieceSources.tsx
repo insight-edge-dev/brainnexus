@@ -15,12 +15,12 @@ const USE: Record<string, string> = { cited: "A statement rests on it", provided
 const AGE: Record<string, string> = { fresh: "up to date", aging: "getting old", stale: "out of date", unknown: "not known" };
 
 const COLUMNS: Column<ContentResearch>[] = [
-  { id: "title", head: "Source", cell: (r) => <>{r.title}<span className="cell-sub" style={{ display: "block" }}>{r.source ?? "source not reported"}{r.source_kind ? ` · ${humanize(r.source_kind)}` : ""}{r.synthetic ? " · practice data" : ""}</span></> },
+  { id: "title", head: "Source", cell: (r) => <div style={{ minWidth: "14rem" }}>{r.title}<span className="cell-sub" style={{ display: "block" }}>{r.source ?? "source not reported"}{r.source_kind ? ` · ${humanize(r.source_kind)}` : ""}{r.synthetic ? " · practice data" : ""}</span></div> },
   { id: "use", head: "Used for", cell: (r) => USE[r.usage] ?? humanize(r.usage) },
   { id: "level", head: "Belongs to", cell: (r) => LEVEL[r.level] ?? humanize(r.level) },
   { id: "age", head: "Age", cell: (r) => (r.freshness ? (AGE[r.freshness] ?? humanize(r.freshness)) : "not reported") },
   { id: "proof", head: "May prove a statement", wide: true, cell: (r) => (r.supports_claims ? "yes" : "no") },
-  { id: "at", head: "Read", wide: true, cell: (r) => (r.used_at ? formatUtc(r.used_at) : "not reported") },
+  { id: "at", head: "Read", wide: true, cell: (r) => (r.used_at ? formatUtc(r.used_at).split(", ").map((x) => <div key={x} style={{ whiteSpace: "nowrap" }}>{x}</div>) : "not reported") },
 ];
 
 export function PieceSources({ d }: { d: ContentItemDetail }) {

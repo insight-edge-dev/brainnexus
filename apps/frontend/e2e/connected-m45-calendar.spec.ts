@@ -49,6 +49,7 @@ async function calendar(page: Page, query = `?day=${DAY}`, ctx: Parameters<typeo
       return { body: { channel_id: q.get("channel_id"), timezone: q.get("timezone") ?? "UTC", scheduled_at_utc: `${q.get("planned_date")}T${q.get("slot_local")}:00.000Z`, notes: [], past: false, min_gap_minutes: 60, taken: false, conflicts: near ? [{ entry_id: "fx-b", topic: "Topic fx-b", planned_date: DAY, slot_local: "09:30", timezone: "UTC", minutes: 15 }] : [] } };
     }
     if (c.path === "calendar/config") return { body: { items: [{ ...channel("fx-wa", "whatsapp"), label: "Fixture WhatsApp channel with a long name" }, channel("fx-yt", "youtube")], synthetic: true } };
+    if (c.path === "calendar/active-times") return { body: { items: [came("fx-wa", "whatsapp"), came("fx-yt", "youtube")] } };
     const e = ENTRIES.find((x) => c.path === `calendar/entries/${x.entry_id}`);
     return e ? { body: { entry: e, events: [], schedules: [], synthetic: true } } : { body: { items: [], next_cursor: null, synthetic: true } };
   });
@@ -56,6 +57,10 @@ async function calendar(page: Page, query = `?day=${DAY}`, ctx: Parameters<typeo
   await expect(page.getByTestId("calendar-filters")).toBeVisible();
   return log;
 }
+const came = (id: string, platform: string, over: Record<string, unknown> = {}) => ({
+  channel_id: id, platform, timezone: "UTC", state: "too_few", basis: "channel", since_days: 90, visits: 4, days: 2, pieces: 1, times: [], text: "Too few figures to say when readers come. It takes at least 60 visits (there are 4).",
+  plan_slots: ["09:00"], plan_text: "The times saved for this channel are used. Too few figures to say when readers come. It takes at least 60 visits (there are 4).", ...over,
+});
 const topics = (page: Page) => page.getByTestId("calendar-entry").allTextContents();
 
 test("week, month and list show the same stored entries, and a reload keeps what was chosen", async ({ page }) => {
@@ -161,6 +166,44 @@ test("quiet hours: saved with the posting times of the channel, shown, and a ref
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(table).toContainText("none");
   expect(sent()).toMatchObject({ quiet_from: null, quiet_to: null });
+});
+
+test("when readers come: known for a channel it can be taken over, too few figures say so and name no time", async ({ page }) => {
+  const known = came("fx-wa", "whatsapp", {
+    state: "known", visits: 120, days: 30, pieces: 6, times: [{ start: "14:00", end: "15:00", hours: 1, visits: 32 }, { start: "19:00", end: "21:00", hours: 2, visits: 41 }], text: "Most readers came at these times: 14:00 to 15:00 (32), 19:00 to 21:00 (41), of 120 visits on 30 days.",
+    plan_slots: ["09:00"], plan_text: "The times saved for this channel are used; none of them is a time at which most readers come.",
+  });
+  let slots = ["09:00"];
+  const log = await calendar(page, `?day=${DAY}`, CTX_EDITOR, (c) => {
+    if (c.path === "calendar/active-times") return { body: { items: [known, came("fx-yt", "youtube")] } };
+    if (c.path === "calendar/config" && c.method === "GET") return { body: { items: [{ ...channel("fx-wa", "whatsapp"), slots }, channel("fx-yt", "youtube")], synthetic: true } };
+    if (c.path !== "calendar/config/fx-wa") return undefined;
+    slots = (c.body as { slots: string[] }).slots;
+    return { body: { ...channel("fx-wa", "whatsapp"), slots } };
+  });
+  const box = page.getByTestId("reader-times");
+  await expect(box.locator("summary")).toHaveText("When readers come is known for 1 of 2 channels");
+  await box.locator("summary").click();
+  await expect(box.getByTestId("reader-times-row").nth(1)).toContainText("Too few figures to say when readers come");
+  await page.getByTestId("config-row").nth(1).getByRole("button", { name: "Edit" }).click();
+  await expect(page.getByTestId("config-reader-times")).toContainText("Too few figures");
+  await expect(page.getByTestId("config-use-times")).toHaveCount(0); // no time is offered that nobody measured
+  await page.getByTestId("config-row").first().getByRole("button", { name: "Edit" }).click();
+  await expect(page.getByTestId("config-slots")).toHaveValue("09:00");
+  await page.getByTestId("config-use-times").click();
+  await expect(page.getByTestId("config-slots")).toHaveValue("14:00, 19:00");
+  expect(log.calls.filter((c) => c.method !== "GET" && c.path.startsWith("calendar/config"))).toHaveLength(0); // a person saves it
+  await usable(page, "times of the readers");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByTestId("config-row").first()).toContainText("14:00, 19:00");
+  await page.reload();
+  await expect(page.getByTestId("config-row").first()).toContainText("14:00, 19:00");
+});
+
+test("when the times of the readers cannot be read, the page says so and still plans", async ({ page }) => {
+  await calendar(page, `?day=${DAY}`, CTX_EDITOR, (c) => (c.path === "calendar/active-times" ? { status: 500, body: { error_code: "INTERNAL", message: "no answer", retryable: false, correlation_id: "c", synthetic: true } } : undefined));
+  await expect(page.getByTestId("reader-times-error")).toBeVisible();
+  await expect(page.getByTestId("plan-button")).toBeEnabled();
 });
 
 test("publications: one whose approval ended says what a person has to do and leads to the piece", async ({ page }) => {
@@ -327,4 +370,29 @@ test("a piece planned outside the season of its subject says so; a subject nobod
   await row("fx-b").getByTestId("calendar-entry").click();
   await expect(page.getByTestId("calendar-detail").getByTestId("season")).toContainText("Wanted all year. Confirmed by a person, from recorded figures.");
   await usable(page, "calendar with seasons");
+});
+
+test("a brand with several pages plans for one of them, and the calendar says for which", async ({ page }) => {
+  const pages = [{ property_id: "fx-p1", name: "The bakery", kind: "branded", status: "active" }, { property_id: "fx-p2", name: "Kitchen tools", kind: "adjacent", status: "draft" }];
+  const mine = entry("fx-a", { property_id: "fx-p2", property_name: "Kitchen tools", property_kind: "adjacent" });
+  const log = await calendar(page, `?day=${DAY}&view=list`, CTX_EDITOR, (c) => {
+    if (c.path === "calendar/config") return { body: { items: [channel("fx-wa", "whatsapp")], pages, synthetic: true } };
+    if (c.path === "calendar/entries" && c.method === "GET") return { body: { items: [mine], counts: {}, next_cursor: null, synthetic: true } };
+    if (c.path === "calendar/entries") return { status: 201, body: mine };
+    if (c.path === "calendar/entries/fx-a") return { body: { entry: mine, events: [], schedules: [], synthetic: true } };
+    return undefined;
+  });
+  await expect(page.getByTestId("calendar-entry")).toContainText("for Kitchen tools (neighbouring subject)");
+  await page.getByTestId("calendar-entry").click();
+  await expect(page.getByTestId("detail-page")).toHaveText("For Kitchen tools (neighbouring subject)");
+  await page.getByLabel("Topic", { exact: true }).fill("How to choose a kitchen knife");
+  await expect(page.getByTestId("add-entry-button")).toBeDisabled(); // the work belongs to one page: a person says to which
+  await expect(page.getByTestId("plan-button")).toBeDisabled();
+  await page.getByTestId("entry-page").selectOption({ label: "Kitchen tools (neighbouring subject)" });
+  await expect(page.getByTestId("entry-page-waits")).toContainText("not active yet");
+  await usable(page, "calendar with a page to choose");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/calendar-page-${page.viewportSize()!.width}.png`, fullPage: true });
+  await page.getByTestId("add-entry-button").click();
+  await expect.poll(() => posts(log.calls, "calendar/entries").length).toBe(1);
+  expect(posts(log.calls, "calendar/entries")[0].body).toMatchObject({ property_id: "fx-p2", topic: "How to choose a kitchen knife" });
 });

@@ -17,6 +17,7 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (BRAND_REQUIRED, CLIENT_REQUIRED, ClientStore, is_platform_admin, operator_tenant)
+from brain_nexus.core.service_names import OriginRecord
 from brain_nexus.media import deliverables
 from brain_nexus.media.api_models import LifecycleEvent, MadeFor, MediaStorageObject, MediaStorageUsage
 from brain_nexus.media.library import MediaLibrary, store_health
@@ -151,12 +152,13 @@ class LibraryMadeBy(_Out):
 class LibraryPlace(_Out):
     property_id: str
     name: str
+    kind: Literal["branded", "generic", "adjacent"]
 
 
 class LibraryAssetDetail(LibraryAsset):
     properties: list[LibraryPlace] = Field(description="the pages and channels of the brand it can be named for")
     made_by: LibraryMadeBy | None = None  # the execution that made it; absent for a client viewer's draft test
-    provenance: dict[str, Any]
+    provenance: OriginRecord
     storage_object: MediaStorageObject | None
     used_by: list[LibraryUse]
     holds: list[LibraryHoldEvent]

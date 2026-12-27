@@ -25,6 +25,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import signal_piece
 from brain_nexus.core import property_gate
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import BRAND_REQUIRED, is_platform_admin
@@ -92,6 +93,7 @@ class ContentRequests:
     def _views(self, p: Principal, tid: str, client: str | None, brands: dict[str, str], rows: list[dict[str, Any]]
                ) -> list[dict[str, Any]]:
         rows = self._with_running(tid, rows)
+        news = {r["request_id"]: self._signal(tid, r) for r in rows if signal_piece.of_key(r["idempotency_key"])}
         ids = [r["content_id"] for r in rows if r["content_id"]]
         items = self.center.summaries(p, tid, ids) if ids else {}
         own = not is_platform_admin(p) and not is_client(p) and p.human
@@ -102,6 +104,8 @@ class ContentRequests:
                         and r["updated_at"] > datetime.now(timezone.utc) - CLAIM_FOR)
             open_ = own and r["state"] == "SUBMITTED" and not starting
             answers = open_ and bool(p.roles & REGEN_ROLES)
+            came = r["request_id"] in news  # from an observation: accepted only while that one is approved and true
+            holds = not came or bool((news[r["request_id"]] or {}).get("in_force"))
             out.append({
                 "request_id": str(r["request_id"]), "tenant_id": tid,
                 "client_name": client if is_platform_admin(p) else None, "brand_id": r["brand_id"],
@@ -116,7 +120,8 @@ class ContentRequests:
                 "content_status": it["status"] if it else None,
                 "content_status_label": it["status_label"] if it else None,
                 "content_status_reason": it["reason_text"] if it else None,
-                "can_accept": answers, "can_decline": answers,
+                "from_signal": news.get(r["request_id"]),
+                "can_accept": answers and holds, "can_decline": answers,
                 "can_cancel": open_ and r["requested_by"] == p.actor_id,
                 "created_at": format_utc(r["created_at"]), "updated_at": format_utc(r["updated_at"])})
         return out
@@ -129,6 +134,15 @@ class ContentRequests:
             runs = {r["request_id"]: self._started(conn, tid, r["request_id"]) for r in rows
                     if r["state"] == "SUBMITTED" and r["accept_via"] is not None}
         return [{**r, "content_id": _content_id(*run)} if (run := runs.get(r["request_id"])) else r for r in rows]
+
+    def _signal(self, tid: str, r: dict[str, Any]) -> dict[str, Any] | None:
+        """The approved observation a request came from, and until when it holds."""
+        ref = signal_piece.of_key(r["idempotency_key"])
+        try:
+            s = signal_piece.find(self.db, tid, r["brand_id"], ref) if ref else None
+        except signal_piece.SignalRefused:
+            return None  # its approval was taken back since
+        return {"make": s["make"], "expires_at": s["expires_at"], "in_force": s["expires_at"] > signal_piece.now_z()} if s else None
 
     def view(self, p: Principal, request_id: str) -> dict[str, Any]:
         tid = p.scope.tenant_id
@@ -189,8 +203,10 @@ class ContentRequests:
 
     # ---- ask ---------------------------------------------------------------------------------------------------
     def submit(self, p: Principal, *, brand_id: str | None, topic: str, details: str | None, fmt: str,
-               wanted_by: date | None, idem: str, language: str | None = None) -> tuple[bool, dict[str, Any]]:
+               wanted_by: date | None, idem: str, language: str | None = None, from_signal: bool = False) -> tuple[bool, dict[str, Any]]:
         self._member(p, "submit")
+        if idem.startswith(signal_piece.KEY) and not from_signal:
+            raise ContentError(422, "VALIDATION_FAILED", "this key is kept for requests made from an approved observation")
         brand, tid = self._brand(p, brand_id), p.scope.tenant_id
         if brand is None:
             raise ContentError(422, BRAND_REQUIRED, "brand_id is required (scope is tenant-wide)")
@@ -215,6 +231,25 @@ class ContentRequests:
             else:
                 rid = new
         return new is not None, self.view(p, str(rid))
+
+    def ask_from_signal(self, p: Principal, *, brand_id: str, ref: signal_piece.SignalRef, fmt: str) -> tuple[bool, dict[str, Any]]:
+        """A request made from an approved observation (C012, C097). One is open or answered with a piece per observation: asking
+        again shows it; after a declined or withdrawn one a new one can be sent."""
+        self._member(p, "submit")
+        brand, tid = self._brand(p, brand_id), p.scope.tenant_id
+        assert brand is not None
+        try:
+            s = signal_piece.find(self.db, tid, brand, ref)
+            signal_piece.usable(s, signal_piece.now_z())
+        except signal_piece.SignalRefused as e:
+            raise ContentError(404 if e.code == "SIGNAL_NOT_FOUND" else 409, e.code, e.message) from None
+        with self.db.scoped(tid) as conn:
+            had = signal_piece.requests(conn, tid, [s])
+        n = len(had)
+        if had and had[-1]["state"] in ("SUBMITTED", "ACCEPTED"):
+            return False, self.view(p, str(had[-1]["request_id"]))
+        return self.submit(p, brand_id=brand, topic=s["topic"], details=signal_piece.brief(s), fmt="whatsapp" if s["make"] == "update" else fmt,
+                           wanted_by=None, idem=signal_piece.key(s, n + 1), language=signal_piece.language(s), from_signal=True)
 
     def submit_from_system(self, tid: str, brand: str, *, system: str, prefix: str, idem: str, most_open: int, topic: str, details: str | None, fmt: str,
                            wanted_by: date | None, language: str | None) -> tuple[bool, str]:
@@ -313,6 +348,15 @@ class ContentRequests:
         return lambda key: str(uuid.UUID(str(start(p, p.scope.tenant_id, row["brand_id"], automation_id, row["topic"],
                                                    row["language"], row["format"], key))))
 
+    def _holds(self, p: Principal, row: dict[str, Any], ref: signal_piece.SignalRef, automation_id: str | None) -> None:
+        """What the request reports is still approved and true; an update is made alone, because an automation does not know its news."""
+        try:
+            s = signal_piece.for_run(self.db, p.scope.tenant_id, row["brand_id"], ref)
+        except signal_piece.SignalRefused as e:
+            raise ContentError(409, e.code, e.message) from None
+        if automation_id is not None and s["make"] == "update":
+            raise ContentError(409, "SIGNAL_ALONE", "An automation does not know this news. Accept it as one production.")
+
     def waiting(self, p: Principal, request_id: str) -> dict[str, Any]:
         """The request as an editor may still accept it; refuses when it is answered or already in production."""
         self._editor(p)
@@ -334,6 +378,8 @@ class ContentRequests:
         if row["state"] != "SUBMITTED":
             raise ContentError(409, "REQUEST_ANSWERED", f"the content request is already {row['state'].lower()}")
         if run is None:
+            if (ref := signal_piece.of_key(row["idempotency_key"])) is not None:
+                self._holds(p, row, ref, automation_id)
             kind, via, go = "production", "production", lambda key: start(row, key)
             if automation_id is not None:
                 kind, via, go = "automation", f"automation:{automation_id}", self._automation(p, row, automation_id)

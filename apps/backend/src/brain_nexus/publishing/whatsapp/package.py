@@ -51,9 +51,9 @@ def steps(*, channel: str, link: str | None, files: list[dict[str, Any]], poll: 
         out.append("Attach nothing: this update is text only.")
     if poll:
         out.append("Create the poll with exactly the question and options of this package.")
-    return out + ["Look at the preview: text, file and channel. If anything differs, stop and choose \"Not posted\" in Brain"
-                  " Nexus.", "Post once. If WhatsApp shows an error, look at the channel before you do anything else. Never post"
-                  " a second time.", "Copy the link of the new update and record it in Brain Nexus with the time."]
+    return out + ["Look at the preview: text, file and channel. If anything differs, stop and choose \"Not posted\" in this"
+                  " application.", "Post once. If WhatsApp shows an error, look at the channel before you do anything else. Never post"
+                  " a second time.", "Copy the link of the new update and record it in this application with the time."]
 
 
 def build(job: dict[str, Any], account: dict[str, Any], *, content_sha256: str, media: dict[str, dict[str, Any]],

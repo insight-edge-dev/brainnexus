@@ -15,7 +15,7 @@ from sqlalchemy.exc import DBAPIError
 from brain_nexus.core import plan_records as PR
 from brain_nexus.infra import bootstrap
 from brain_nexus.scenarios import inprocess
-from brain_nexus.tests.m44_support import drop_m44_rows
+from brain_nexus.tests.m44_support import drop_m44_rows, forget_ai_use
 from brain_nexus.tests.m45_content_support import finished
 from brain_nexus.tests.test_m40r_migration_0040 import _alembic
 
@@ -222,6 +222,8 @@ def test_the_database_keeps_the_history_and_the_walls_and_0101_goes_back_only_wi
                               " VALUES (:t, :b, :b, 'x', 'x', 'y', 'y', 'why', 'because', 'me') RETURNING question_id"), {"t": A, "b": ONE}).scalar_one()
         conn.execute(text("INSERT INTO priority_question_ends (question_id, tenant_id, brand_id, outcome, reason, decided_by) VALUES (:q, :t, :b, 'first', 'mine', 'me')"),
                      {"q": q, "t": A, "b": ONE})
+    with admin_engine.begin() as conn:
+        forget_ai_use(conn)
     with pytest.raises(DBAPIError, match="PLAN_RECORDS_PRESENT"):
         _alembic("downgrade", "0101_plan_records-1")
     drop_m44_rows(admin_engine)

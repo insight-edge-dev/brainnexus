@@ -10,6 +10,7 @@ import io
 import json
 import secrets
 import uuid
+from datetime import datetime, timedelta, timezone
 from itertools import combinations
 
 import pytest
@@ -46,7 +47,8 @@ SAID = {GENERIC: {},
 IDENTITY = {GENERIC: {"description": "Open baking notes", "audience": "Anybody who bakes", "disclosure": "Run by the test client."},
             WARM: {"description": "Baking for families", "audience": "Parents", "tone": "warm"},
             EXACT: {"description": "Baking for classes", "audience": "Teachers", "tone": "precise"}}
-GOALS = {b: [{"metric": m, "target": n, "unit": u, "days": 30}]
+DUE = (datetime.now(timezone.utc) + timedelta(days=40)).date().isoformat()
+GOALS = {b: [{"metric": m, "target": n, "unit": u, "days": 30, "owner": f"{b}-approver", "due_on": DUE}]
          for b, m, n, u in ((GENERIC, "readers", 100, "people"), (WARM, "recipe letters", 20, "sign-ups"), (EXACT, "class places", 8, "bookings"))}
 PLACE = {WARM: "https://example.com/families", EXACT: "https://example.com/classes"}
 WORDS = {"exact": True, "script_ref": "production-run:t002", "headline": "Sourdough: feed the starter first", "hook": "Why does the bread not rise?",
@@ -110,7 +112,7 @@ def world(c):
     ok(c.post(f"/sandbox/v1/platform/clients/{T}/taxonomy", headers=h("padmin"), json={"node_id": node}), 201)
     ids = []
     for title, content in NOTES:
-        ids.append(ok(c.post(f"{CL}/client-intelligence", headers=h("admin"), json={
+        ids.append(ok(c.post(f"{CL}/client-intelligence", headers=h("admin"), json={"ai_use": "allowed",
             "title": title, "content": content, "node_id": node, "source_label": "synthetic niche notes", "synthetic": True}), 201)["item_id"])
         ok(c.post(f"{CL}/client-intelligence/{ids[-1]}/review", headers=h("boss"), json={"decision": "approve", "note": "checked"}))
     for b in (*THREE, OUTSIDE):

@@ -21,6 +21,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
+from brain_nexus.core import ai_use
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_client_admin,
                                       require_platform_admin, row)
@@ -55,13 +56,13 @@ def brand_scope(conn: Any, tenant_id: str, brand_id: str) -> tuple[dict[str, Any
 
 
 def _load(conn: Any, table: str, tenant: str, since: datetime, now: datetime, nodes: set[str] | None,
-          level: str) -> list[tuple[ia.Row, dict[str, Any]]]:
+          level: str, for_ai: bool = False) -> list[tuple[ia.Row, dict[str, Any]]]:
     if nodes is not None and not nodes:
         return []
     rows = conn.execute(text(
         f"SELECT {_COLS} FROM {table} i LEFT JOIN knowledge_sources s ON s.source_id = i.source_id AND"
         f" s.tenant_id = i.tenant_id WHERE {_LIVE} AND coalesce(i.published_at, i.collected_at) >= :since"
-        + (" AND i.node_id = ANY(CAST(:nodes AS uuid[]))" if nodes is not None else "")
+        + (" AND i.node_id = ANY(CAST(:nodes AS uuid[]))" if nodes is not None else "") + (f" AND {ai_use.KNOWLEDGE}" if for_ai else "")
         + " ORDER BY at DESC, i.item_id LIMIT :l"),
         {"t": tenant, "now": now, "since": since, "nodes": sorted(nodes or ()), "l": MAX_ROWS}).mappings()
     out = []
@@ -78,7 +79,7 @@ def _load(conn: Any, table: str, tenant: str, since: datetime, now: datetime, no
 
 
 def rows_for(db: Database, p: Principal, tenant_id: str | None, brand_id: str | None, *, since: datetime,
-             now: datetime, node_id: str | None = None) -> tuple[list[tuple[ia.Row, dict[str, Any]]], dict[str, Any]]:
+             now: datetime, node_id: str | None = None, for_ai: bool = False) -> tuple[list[tuple[ia.Row, dict[str, Any]]], dict[str, Any]]:
     """Authorization first (the caller's own RLS scope), then the rows of the levels it may read."""
     op = operator_tenant()
     if tenant_id in (None, op):
@@ -88,7 +89,7 @@ def rows_for(db: Database, p: Principal, tenant_id: str | None, brand_id: str | 
             nodes = subtree(index, node_id) if node_id else None
             if node_id and node_id not in index:
                 raise ClientError(404, "NOT_FOUND", "taxonomy node not found")
-            return _load(conn, "shared_knowledge_items", op, since, now, nodes, "shared"), index
+            return _load(conn, "shared_knowledge_items", op, since, now, nodes, "shared", for_ai), index
     if brand_id is not None and not is_platform_admin(p):  # who reads the whole client also reads one brand of it
         brand_principal(p, tenant_id, brand_id)
     else:
@@ -108,20 +109,21 @@ def rows_for(db: Database, p: Principal, tenant_id: str | None, brand_id: str | 
             if node_id not in index:
                 raise ClientError(404, "NOT_FOUND", "taxonomy node not found")
             nodes &= subtree(index, node_id)
-        own = _load(conn, "client_intelligence_items", tenant_id, since, now, nodes if node_id else None, "client")
+        own = _load(conn, "client_intelligence_items", tenant_id, since, now, nodes if node_id else None, "client", for_ai)
     with db.scoped(op) as conn:
-        shared = _load(conn, "shared_knowledge_items", op, since, now, nodes, "shared")
+        shared = _load(conn, "shared_knowledge_items", op, since, now, nodes, "shared", for_ai)
     return shared + own, index
 
 
 def insights(db: Database, p: Principal, *, tenant_id: str | None = None, brand_id: str | None = None,
-             node_id: str | None = None, window_days: int = 30, now: datetime | None = None) -> dict[str, Any]:
+             node_id: str | None = None, window_days: int = 30, now: datetime | None = None, for_ai: bool = False) -> dict[str, Any]:
+    """``for_ai``: only what AI may read (``core.ai_use``); the figures people look at count everything."""
     if not 1 <= window_days <= 180:
         raise ClientError(422, "VALIDATION_FAILED", "window_days must be 1..180")
     node = uuid_or_422(node_id, "node_id") if node_id else None
     now = now or datetime.now(UTC)
     pairs, index = rows_for(db, p, tenant_id, brand_id, since=now - timedelta(days=2 * window_days + 1), now=now,
-                            node_id=node)
+                            node_id=node, for_ai=for_ai)
     rows = [r for r, _ in pairs]
     first = min((r.at for r in rows), default=None)
     competitors = []
@@ -268,10 +270,10 @@ def decide_quarantine(db: Database, settings: Settings, p: Principal, level: str
                     new_id = str(conn.execute(text(
                         f"INSERT INTO {table} (tenant_id, node_id, title, content, content_sha256, {kind}, source_id,"
                         " run_id, source_label, permission_basis, external_ref, published_at, collected_at, expires_at,"
-                        " synthetic, created_by, embedding, space_id, dim, embedding_synthetic) SELECT tenant_id,"
+                        f" synthetic, created_by, embedding, space_id, dim, embedding_synthetic, {ai_use.COLUMNS}) SELECT tenant_id,"
                         f" node_id, title, :c, :h, {kind}, source_id, run_id, source_label, permission_basis,"
                         " external_ref, published_at, collected_at, expires_at, synthetic, :a, CAST(:v AS vector),"
-                        f" space_id, dim, embedding_synthetic FROM {table} WHERE item_id=:i RETURNING item_id"),
+                        f" space_id, dim, embedding_synthetic, {ai_use.COLUMNS} FROM {table} WHERE item_id=:i RETURNING item_id"),
                         {"c": body, "h": digest, "a": p.actor_id, "v": vec_literal(v, len(v)), "i": iid}).scalar_one())
             except IntegrityError:
                 raise ClientError(409, "DUPLICATE", "the cleaned text already exists for this node") from None

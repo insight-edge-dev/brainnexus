@@ -45,6 +45,7 @@ from sqlalchemy.exc import IntegrityError
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.egress import (_HOST_RE, HARD_MAX_REDIRECTS, MAX_URL_LEN, _is_ip_literal, address_problem,
                                            numeric_host)
+from brain_nexus.core import ai_use
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import (ClientError, ClientStore, claim, is_platform_admin, operator_tenant,
                                       require_client_admin, require_platform_admin, row)
@@ -88,7 +89,7 @@ SOURCE_COLS = ("source_id, tenant_id, level, node_id, name, source_type, url, co
                " fetch_interval_minutes, sandbox_interval_seconds, backfill_days, retention_days, status, cursor,"
                " last_collected_at, last_run_at, schedule_state, schedule_error, schedule_synced_at, synthetic,"
                " created_by, created_at, updated_at, competitor_label, consecutive_failures, next_retry_at,"
-               " last_error_code, trust, fresh_for_days")
+               " last_error_code, trust, fresh_for_days, ai_use, ai_use_by, ai_use_at, ai_use_note")
 RUN_COLS = ("run_id, tenant_id, source_id, level, mode, trigger, collector, status, window_start, window_end,"
             " cursor_before, cursor_after, new_count, duplicate_count, rejected_count, quarantined_count, error_code,"
             " idempotency_key, temporal_workflow_id, actor_id, detail, synthetic, started_at, finished_at, attempt,"
@@ -431,10 +432,11 @@ class KnowledgeAcquisition:
                 " permission_basis, terms_url, terms_reviewed_by, terms_reviewed_at, robots_policy, robots_checked_at,"
                 " attribution_required, attribution_text, compliance_notes, rate_limit_per_minute, max_items_per_run,"
                 " min_interval_minutes, fetch_interval_minutes, sandbox_interval_seconds, backfill_days,"
-                " retention_days, synthetic, created_by, competitor_label, trust, fresh_for_days) VALUES (:t, :lv, :n, :name, :st, :url, :col, :pb, :tu,"
-                " :trb, :tra, :rp, :rca, :ar, :at, :cn, :rl, :mi, :mn, :fi, :sbx, :bd, :rd, :syn, :a, :cl, :trust, :fresh)"
-                " RETURNING source_id"),
-                {"t": tenant, "lv": level, "n": node, "name": body["name"].strip(), "trust": body.get("trust") or "normal",
+                " retention_days, synthetic, created_by, competitor_label, trust, fresh_for_days,"
+                f" {ai_use.COLUMNS}) VALUES (:t, :lv, :n, :name, :st, :url, :col, :pb, :tu,"
+                " :trb, :tra, :rp, :rca, :ar, :at, :cn, :rl, :mi, :mn, :fi, :sbx, :bd, :rd, :syn, :a, :cl, :trust, :fresh,"
+                f" {ai_use.VALUES}) RETURNING source_id"),
+                {**ai_use.stated(p, body.get("ai_use"), body.get("ai_use_note")), "t": tenant, "lv": level, "n": node, "name": body["name"].strip(), "trust": body.get("trust") or "normal",
                  "fresh": body.get("fresh_for_days"),
                  "st": body.get("source_type") or DEFAULT_TYPE.get(collector, "manual_entry"),
                  "url": body.get("url"), "col": collector, "pb": basis, "tu": body.get("terms_url"),
