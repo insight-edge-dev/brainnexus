@@ -122,6 +122,13 @@ def _downgrade_past_0067(real):
                     c.execute(text("DELETE FROM member_access_grants"))
                     c.execute(text("DELETE FROM property_events"))
             eng.dispose()
+        if not str(rev).startswith("0116"):  # test_m45_migration_0116 proves that guard; every way further down passes it first
+            from brain_nexus.tests.m44_support import forget_ai_use
+
+            eng = create_engine(load_settings().admin_dsn(TEST_DB_NAME))
+            with eng.begin() as c:
+                forget_ai_use(c)
+            eng.dispose()
         return real(cfg, rev, *a, **kw)
     return downgrade
 
@@ -256,6 +263,7 @@ def downgradable(admin_engine):
         c.execute(text("DELETE FROM brain_execution_events WHERE kind = 'step_leased'"))  # 0051 checks every row on the way up
         for t in ("shared_knowledge_items", "client_intelligence_items"):  # 0079 checks every row on the way down
             c.execute(text(f"DELETE FROM {t} WHERE entry_id IS NOT NULL"))
+        c.execute(text("DELETE FROM shared_knowledge_items WHERE source_kind = 'promotion' AND promotion_id IS NULL"))  # 0121
         for t in ("owner_toggle_events", "media_upload_tasks", "media_asset_holds", "client_content_requests", "creative_dna_profiles",  # 0044, 0045, 0048
                   "creative_qc_reports", "media_storage_objects"):  # 0044, 0041
             c.execute(text(f"DELETE FROM {t}"))

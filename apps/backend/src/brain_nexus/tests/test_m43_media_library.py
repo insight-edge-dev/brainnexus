@@ -10,6 +10,7 @@ import json
 import secrets
 import time
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -291,6 +292,43 @@ def test_a_legal_hold_blocks_delete_expiry_and_purge_until_it_is_released(api, d
         (422, "CONFIRMATION_MISMATCH")
     assert ok(c.post(f"{LIB}/assets/{sha}/purge", headers=h("admin"), json=purge))["state"] == "PURGED"
     assert not (root / "store" / TN / b / "objects" / sha[:2] / sha).exists()
+
+
+def test_a_file_that_cannot_be_removed_is_not_called_removed_and_goes_at_the_next_try(api, brand, monkeypatch):
+    c, root = api
+    b = brand()
+    sha, other = upload(c, b, "open elsewhere"), upload(c, b, "not touched")
+    file, life, q = root / "store" / TN / b / "objects" / sha[:2] / sha, f"/sandbox/v1/creative/assets/{sha}/lifecycle", {"brand_id": b}
+    for action in ("soft_delete", "request_purge"):
+        ok(c.post(life, headers=h("editor"), json={**q, "action": action}))
+    look = lambda: ok(c.get(f"{LIB}/assets/{sha}", headers=h("admin"), params=q))  # noqa: E731
+    purge = lambda: c.post(f"{LIB}/assets/{sha}/purge", headers=h("admin"), json={**q, "confirm": sha[:12], "reason": "client asked"})  # noqa: E731
+    real = Path.unlink
+
+    def held(self, *a, **k):  # what Windows does while another program has the file open
+        if self.name == sha:
+            raise PermissionError(13, "in use")
+        return real(self, *a, **k)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "unlink", held)
+        for _ in range(2):  # the record says purged from the first try on; the answer never does while the file is there
+            r = purge()
+            assert no(r) == (503, "FILE_NOT_REMOVED") and "still stored" in r.text
+            assert file.exists() and (look()["state"], look()["file_left"], look()["removed_at"]) == ("PURGED", True, None)
+        assert [x["file_left"] for x in ok(c.get(LIB, headers=h("admin"), params={**q, "state": "PURGED"}))["items"]] == [True]
+        assert ok(c.get(life, headers=h("editor"), params=q))["physical_purge"] == "FILE_STILL_STORED"
+        assert c.get(f"/sandbox/v1/creative/assets/{sha}/download", headers=h("editor"), params=q).status_code in (403, 404, 409, 410)  # nobody opens it any more
+    done = ok(purge())
+    assert (done["state"], done["file_left"]) == ("PURGED", False) and not file.exists()
+    assert [e["event"] for e in done["history"]].count("PURGED") == 1
+    tries = done["removals"]  # every try has its own line: who, when, removed or not and why; the newest first
+    assert [t["removed"] for t in tries] == [True, False, False] and {t["actor_id"] for t in tries} == {"m43-admin"}
+    assert tries[0]["why"] is None and "open" in tries[1]["why"] and str(root) not in r.text + str(tries)
+    assert done["removed_at"] == tries[0]["created_at"] > tries[1]["created_at"] > tries[2]["created_at"]
+    assert ok(c.get(life, headers=h("editor"), params=q))["physical_purge"] == "PURGED_BY_OPERATOR"
+    assert no(purge()) == (409, "ILLEGAL_TRANSITION")  # gone is gone
+    assert ok(c.get(f"{LIB}/assets/{other}", headers=h("admin"), params=q))["file_left"] is False
 
 
 def run_row(engine, b: str, media: list[dict], *, decision: str | None, tenant: str = TN, pipeline: str = "static") -> str:

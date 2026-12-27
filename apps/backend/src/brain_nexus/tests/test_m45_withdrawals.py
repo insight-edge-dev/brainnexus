@@ -115,14 +115,14 @@ def env(c):
     for t, brand in ((A, ONE), (B, OTHER)):
         _ok(c.post(f"{P}/clients/{t}/taxonomy", headers=W.h("padmin1"), json={"node_id": nodes[S.BAKING]["node_id"]}), 201)
         _ok(c.put(f"{C}/{t}/brands/{brand}/niches", headers=W.h(f"{t}:admin1"), json={"node_ids": [sour], "primary_node_id": sour}))
-    src = _ok(c.post(f"{P}/knowledge/sources", headers=W.h("padmin1"), json={
+    src = _ok(c.post(f"{P}/knowledge/sources", headers=W.h("padmin1"), json={"ai_use": "allowed",
         "node_id": sour, "name": f"Baking notes {tag} (synthetic)", "collector": "manual", "permission_basis": "licensed",
         "compliance_notes": "test licence on file"}), 201)["source_id"]
     shared = _ok(c.post(f"{P}/knowledge/shared", headers=W.h("padmin1"), json={
         "source_id": src, "node_id": sour, "title": f"Sourdough starter {tag}", "synthetic": True, "content":
         "A sourdough starter is flour and water fermented by wild yeast; regular feeding keeps the sourdough culture active for baking bread."}), 201)["item_id"]
     _ok(c.post(f"{P}/knowledge/shared/{shared}/review", headers=W.h("padmin2"), json={"decision": "approve", "note": "checked"}))
-    note = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json={
+    note = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json={"ai_use": "allowed",
         "title": "Bakery customer questions", "node_id": sour, "source_label": "inbox summary (synthetic)", "synthetic": True, "content":
         "Customers most often ask how to feed a sourdough starter and how long sourdough bread dough should rise before baking."}), 201)["item_id"]
     _ok(c.post(f"{C}/{A}/client-intelligence/{note}/review", headers=W.h(f"{A}:admin2"), json={"decision": "approve", "note": "matches"}))
@@ -283,3 +283,78 @@ def test_the_database_itself_keeps_the_people_apart_and_the_history_unchanged(c,
     for sql in ("UPDATE brand_claims SET statement = 'something else entirely' WHERE claim_id = :c", "DELETE FROM brand_claims WHERE claim_id = :c"):
         with pytest.raises(DBAPIError), db.scoped(A, ONE) as conn:
             conn.execute(text(sql), {"c": cid})
+
+
+# ---- the end of a client that shared something -----------------------------------------------------------------------------
+PIECES = {"brain_executions", "run_contexts", "memory_items"}  # a piece another client made stays as it is, also in that client's own content history
+
+
+def _where(admin_engine, word) -> dict[str, int]:
+    with admin_engine.connect() as conn:
+        tables = [r[0] for r in conn.execute(text("SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace"))]
+        found = {t: conn.execute(text(f'SELECT count(*) FROM "{t}" x WHERE x::text LIKE :w'), {"w": f"%{word}%"}).scalar() for t in tables}
+    return {t: n for t, n in found.items() if n}
+
+
+def test_kept_records_need_no_record_that_a_deletion_must_erase(c, admin_engine):
+    """Each such pair would keep the deletion of a client open for ever. The known ones: rows of the platform that name rows of the platform, and the
+    shared copy, which lets go of the client (0121)."""
+    with admin_engine.connect() as conn:
+        pairs = {tuple(r) for r in conn.execute(text(
+            "SELECT k.conrelid::regclass::text, k.confrelid::regclass::text FROM pg_constraint k JOIN privacy_rules a ON a.table_name = k.conrelid::regclass::text"
+            " JOIN privacy_rules b ON b.table_name = k.confrelid::regclass::text WHERE k.contype = 'f' AND a.rule = 'KEEP' AND b.rule = 'ERASE'"))}
+    assert pairs == {("shared_knowledge_items", "knowledge_promotions"), ("shared_knowledge_items", "knowledge_sources"), ("shared_knowledge_items", "knowledge_entry_versions"),
+                     ("studio_collection_items", "provider_people")}
+
+
+def test_a_deleted_client_leaves_nothing_of_a_text_it_shared_and_the_pieces_of_others_stay(c, env, db, settings, admin_engine):
+    pa, X = W.h("padmin1"), f"{P}/commercial"
+    note = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json={"ai_use": "allowed", "title": "Sourdough HEFEGLANZ", "node_id": env["sour"], "synthetic": True,
+        "content": "Sourdough bread baking with the starter KLEIENSTERN: feed the sourdough starter twice before baking bread."}), 201)["item_id"]
+    _ok(c.post(f"{C}/{A}/client-intelligence/{note}/review", headers=W.h(f"{A}:admin2"), json={"decision": "approve"}))
+    pid = _ok(c.post(f"{C}/{A}/promotions", headers=W.h(f"{A}:admin1"), json={"client_item_id": note, "node_id": env["sour"]}), 201)["promotion_id"]
+    _ok(c.post(f"{C}/{A}/promotions/{pid}/consent", headers=W.h(f"{A}:admin2"), json={"statement": "we agree to share this note"}))
+    copy = _ok(c.post(f"{P}/clients/{A}/promotions/{pid}/review", headers=pa, json={"decision": "approve"}))["shared_item_id"]
+    theirs = _run(db, settings, B, OTHER)
+    eid = theirs["execution_id"]
+    assert copy in _used(db, B, OTHER, eid) and _block(db, B, OTHER, theirs) is None
+
+    def piece() -> dict:
+        with admin_engine.connect() as conn:
+            return dict(conn.execute(text("SELECT * FROM brain_executions WHERE execution_id = :e"), {"e": eid}).mappings().one())
+
+    before = piece()
+    with pytest.raises(DBAPIError, match="append-only"), db.scoped(B, OTHER) as conn:  # the title of a text that is in use stays
+        conn.execute(text("UPDATE knowledge_references SET title = '(deleted)' WHERE item_id = :i"), {"i": copy})
+
+    _ok(c.post(f"{V1}/my-data/deletion", headers=W.h(f"{A}:admin1", idem=True), json={"reason": "we leave"}), 201)
+    mine = lambda: next(x for x in _ok(c.get(f"{X}/client-data", headers=pa))["items"] if x["tenant_id"] == A)["requests"][0]  # noqa: E731
+    url = f"{X}/clients/{A}/deletion/{mine()['request_id']}"
+    _ok(c.post(url, headers=W.h("padmin1", idem=True), json={"reason": "asked for", "approve": True, "waiting_days": 7}))
+    for status in ("suspended", "archived"):
+        v = _ok(c.get(f"{C}/{A}", headers=pa))["version"]
+        _ok(c.post(f"{P}/clients/{A}/status", headers=W.h("padmin1", idem=True), json={"status": status, "reason": "the client leaves", "expected_version": v}))
+    with admin_engine.begin() as conn:  # the days pass
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text("UPDATE privacy_requests SET not_before = now() - interval '1 minute' WHERE tenant_id = :t"), {"t": A})
+    _ok(c.post(f"{url}/carry-out", headers=W.h("padmin1", idem=True), json={"confirm": A}))
+    done = mine()
+    assert (done["state"], done["result"]["finished"], done["result"]["left"]) == ("done", True, {}), done["result"]
+
+    for word in ("KLEIENSTERN", "HEFEGLANZ", note, pid):
+        where = _where(admin_engine, word)
+        assert not set(where) - PIECES - {"audit_log"}, (word, where)
+        with admin_engine.connect() as conn:  # what is left in those tables is the other client's, every row
+            owners = {t: set(conn.execute(text(f'SELECT DISTINCT tenant_id FROM "{t}" x WHERE x::text LIKE :w'), {"w": f"%{word}%"}).scalars()) for t in PIECES & set(where)}
+        assert all(o == {B} for o in owners.values()), (word, owners)
+    assert not {"KLEIENSTERN", "HEFEGLANZ"} & {w for w in ("KLEIENSTERN", "HEFEGLANZ") if "audit_log" in _where(admin_engine, w)}
+    with admin_engine.connect() as conn:
+        rules = dict(conn.execute(text("SELECT table_name, rule FROM privacy_rules")).tuples().all())
+        line = dict(conn.execute(text("SELECT * FROM shared_knowledge_items WHERE item_id = :i"), {"i": copy}).mappings().one())
+    named = {t: n for t, n in _where(admin_engine, A).items() if rules.get(t) != "KEEP"}
+    assert named == {}  # the client is named only where the rules say that it stays
+    assert (line["content"], line["status"], line["promotion_id"]) == ("(deleted)", "revoked", None) and A not in str(line) and line["external_ref"].startswith("sha256:")
+    # what the other client made is unchanged and readable; it waits for a person
+    assert piece() == before and _block(db, B, OTHER, theirs) == "DERIVED_FROM_REVOKED"
+    waiting = next(x for x in _held(c, "eve", OTHER) if x["subject_id"] == copy)
+    assert waiting["title"] == "(deleted)" and eid in {x["execution_id"] for x in waiting["pieces"]}

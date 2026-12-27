@@ -12,7 +12,7 @@ const AT = "2026-12-20T08:00:00.000Z";
 const RUN = "11111111-1111-4111-8111-111111111111";
 const center = (o: Partial<TrainingCenter> = {}): TrainingCenter => ({
   tenant_id: "fx-client-a", brand_id: "fx-brand-a", team: true,
-  documents: { in_use: 4, expired: 1, not_yet_valid: 0, archived: 2, not_ready: 0, to_approve: 3, failed: 1, changed_at: AT },
+  documents: { in_use: 4, expired: 1, not_yet_valid: 0, archived: 2, not_ready: 0, to_approve: 3, failed: 1, ai_undecided: 2, changed_at: AT },
   work: { running: 0, last_finished_at: AT },
   sources: { active: 2, paused: 0, failing: 1, last_read_at: null },
   client_knowledge_allowed: true,
@@ -51,6 +51,8 @@ test("the overview says what is there, leads to each page, and names what nobody
   }
   await expect(page.getByTestId("center-pieces").getByRole("link", { name: "Spring bread" })).toHaveAttribute("href", `/intelligence/why?execution_id=${RUN}`);
   await expect(page.getByTestId("center-known")).toContainText("2 waiting for a decision");
+  await expect(page.getByTestId("center-ai-use")).toContainText("2");
+  await expect(page.getByTestId("center-ai-use")).toHaveAttribute("href", "/intelligence/sources#ai-use-h");
   for (const width of [390, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);

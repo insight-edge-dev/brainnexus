@@ -8,7 +8,8 @@ from and into, its retention state, legal hold and use by content, and the uploa
 * A size that nothing recorded is ``None`` ("not reported"), never zero.
 * ``reconcile_working`` compares records with the files on local storage. It repairs nothing by itself.
 * ``purge_local`` physically removes ONE local file: only after ``PURGE_PENDING``, only by a person, never while a legal
-  hold exists. A managed (Cloudinary) object is removed only by the operator command (``cloudinary_ops.purge``).
+  hold exists. The record is written first, the file goes second: when it cannot be removed (somebody has it open), the call
+  says so, ``still_stored`` finds it, and the same call removes it later. Every try has its own line in the audit log, with its result. A managed (Cloudinary) object is removed only by the operator command (``cloudinary_ops.purge``).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from brain_nexus.core.taxonomy import audit_event
 from brain_nexus.infra.db import Database
 from brain_nexus.media import asset_content, asset_roles, asset_scope, asset_usage, deliverables, media_status
 from brain_nexus.media.lifecycle import LifecycleError, MediaAssetRegistry, _iso
@@ -40,6 +42,14 @@ _MANAGED = "x.storage_object IS NOT NULL"
 
 def _tier(a: dict[str, Any]) -> str:
     return "MANAGED" if a["storage_object"] else "WORKING"
+
+
+REMOVED, NOT_REMOVED = "media_asset.file_removed", "media_asset.file_not_removed"
+
+
+def still_stored(store: Any, tenant: str, brand: str, sha: str) -> bool:
+    """A working file whose record says "purged" and which is still there: its removal is not finished."""
+    return bool(getattr(store, "working", store).left(tenant, brand, sha))
 
 
 class MediaLibrary:
@@ -190,6 +200,12 @@ class MediaLibrary:
             versions = self._versions(conn, tenant, brand, sha)
             content = asset_content.content_of(conn, tenant, brand, [sha]).get(sha)
             kind = media_status.of(conn, tenant, brand, [sha]).get(sha)
+            removals = [] if a["state"] != "PURGED" else [
+                {"removed": r["event"]["envelope"]["event_type"] == REMOVED, "actor_id": r["event"]["envelope"]["actor_id"], "why": r["event"]["detail"].get("why"),
+                 "created_at": _iso(r["created_at"])} for r in conn.execute(text(
+                     "SELECT event, created_at FROM audit_log WHERE tenant_id=:t AND event->'envelope'->>'event_type' = ANY(:e) AND"
+                     " event->'envelope'->>'correlation_id' = :c ORDER BY chain_index DESC LIMIT 50"),
+                     {"t": tenant, "e": [REMOVED, NOT_REMOVED], "c": f"file:{a['asset_id']}"}).mappings()]
             made_by = asset_content.execution_of(conn, tenant, brand, sha, content)
             places = [{"property_id": r[0], "name": r[1], "kind": r[2]} for r in conn.execute(text("SELECT property_id, coalesce(name, slug), kind FROM properties WHERE tenant_id=:t AND"
                                                                                      " brand_id=:b AND status <> 'archived' ORDER BY 2, 1"), {"t": tenant, "b": brand})]
@@ -197,6 +213,7 @@ class MediaLibrary:
         return {**self._item(a, used, deliverables._view(task) if task else None, content, kind), "made_by": made_by, "properties": places,
                 "provenance": a["provenance"],
                 "storage_object": a["storage_object"], "used_by": used, "holds": holds,
+                "removals": removals, "removed_at": next((x["created_at"] for x in removals if x["removed"]), None),
                 "history": self.registry.history(tenant, brand, sha), "made_from": made_from, "made_into": made_into,
                 "made_from_unregistered": sorted(set(parents) - known), "versions": versions, "rights": {
                     k: eff[k] for k in ("status", "uses", "expires_at", "reasons")}}
@@ -320,7 +337,7 @@ class MediaLibrary:
         shas = [a.sha256 for a in store.list(tenant, brand) if a.sha256 not in known]
         return mj.register_outputs(self.db, store, tenant, brand, shas, actor_id=actor_id, actor_human=True)
 
-    def purge_local(self, store: Any, tenant: str, brand: str, sha: str, *, actor_id: str, actor_human: bool,
+    def purge_local(self, settings: Any, store: Any, tenant: str, brand: str, sha: str, *, actor_id: str, actor_human: bool,
                     reason: str) -> dict[str, Any]:
         a = self.registry.get(tenant, brand, sha)
         if a is None:
@@ -332,11 +349,25 @@ class MediaLibrary:
                                                         "command (./dev.sh cloudinary purge)")
         if a["on_hold"]:
             raise LifecycleError(409, "LEGAL_HOLD", "the asset is on legal hold")
-        if a["state"] != "PURGE_PENDING":
+        if a["state"] == "PURGED" and still_stored(store, tenant, brand, sha):
+            out = a  # recorded before, but the file could not be removed then: only the file is left to do
+        elif a["state"] != "PURGE_PENDING":
             raise LifecycleError(409, "ILLEGAL_TRANSITION", f"purge needs PURGE_PENDING (state {a['state']})")
-        # the event first: the guard decides under its lock, so a hold placed meanwhile keeps the file
-        out = self.registry.record_purged(tenant, brand, sha, actor_id=actor_id, reason=reason)
-        getattr(store, "working", store).delete(tenant, brand, sha)
+        else:
+            # the event first: the guard decides under its lock, so a hold placed meanwhile keeps the file
+            out = self.registry.record_purged(tenant, brand, sha, actor_id=actor_id, reason=reason)
+        why = "it was still there afterwards"
+        try:
+            getattr(store, "working", store).delete(tenant, brand, sha)
+        except OSError as e:  # what counts is whether it is gone; the text of the error may name a folder of the server
+            why = "another program had it open, or the server may not remove it" if isinstance(e, PermissionError) else f"the storage refused it ({type(e).__name__})"
+        left = still_stored(store, tenant, brand, sha)
+        with self.db.scoped(tenant, brand) as conn:
+            audit_event(conn, settings, tenant=tenant, brand=brand, actor=actor_id, event_type=NOT_REMOVED if left else REMOVED, ref=f"file:{a['asset_id']}",
+                        detail={"sha256": sha, "reason": reason[:300], **({"why": why} if left else {})}, ok=not left)
+        if left:
+            raise LifecycleError(503, "FILE_NOT_REMOVED", "The file could not be removed; another program may have it open. It is still stored, and nobody"
+                                                          " can open it here any more. Remove it again in a moment.")
         return out
 
 
@@ -381,4 +412,4 @@ def store_health(build: Any, tenant: str) -> dict[str, Any]:
     return out
 
 
-__all__ = ["KINDS", "SORTS", "AssetNotFound", "MediaLibrary", "store_health"]
+__all__ = ["KINDS", "SORTS", "AssetNotFound", "MediaLibrary", "still_stored", "store_health"]

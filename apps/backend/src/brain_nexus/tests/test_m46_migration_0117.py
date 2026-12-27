@@ -18,7 +18,7 @@ def state(engine) -> tuple:
     with engine.connect() as c:
         one = lambda sql: c.execute(text(sql), {"t": T}).scalar()  # noqa: E731
         return (one("SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), '|' ORDER BY conname) FROM pg_constraint WHERE conrelid = to_regclass(:t)"),
-                one("SELECT string_agg(policyname || ' ' || cmd || ' ' || coalesce(qual, '') || coalesce(with_check, ''), '|' ORDER BY policyname) FROM pg_policies WHERE tablename = :t"),
+                one("SELECT string_agg(policyname || ' ' || cmd || ' ' || coalesce(qual, '') || coalesce(with_check, ''), '|' ORDER BY policyname) FROM pg_policies WHERE tablename = :t AND policyname NOT LIKE 'privacy_erase_%'"),
                 one("SELECT string_agg(tgname, '|' ORDER BY tgname) FROM pg_trigger WHERE tgrelid = to_regclass(:t) AND NOT tgisinternal"),
                 one("SELECT string_agg(grantee || ' ' || privilege_type, '|' ORDER BY grantee, privilege_type) FROM information_schema.role_table_grants WHERE table_name = :t"),
                 one("SELECT rule FROM privacy_rules WHERE table_name = :t"), one("SELECT count(*) FROM pg_proc WHERE proname = :t || '_second'"))

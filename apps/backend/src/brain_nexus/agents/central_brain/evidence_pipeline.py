@@ -49,7 +49,7 @@ def evidence_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest,
     ev = req.manual_evidence
     assert ev is not None
     value = {"access_reason": ev.access_reason, "method": ev.method, "collector_role": ev.collector_role,
-             "purposes": list(ev.purposes), "restricted": ev.restricted,
+             "purposes": list(ev.purposes), "restricted": ev.restricted, "ai_permission": ev.ai_permission,
              "source_description": _clean(ev.source_description, 300), "window_start": ev.window_start,
              "window_end": ev.window_end,
              "observations": [{"obs_id": f"o{i}", "metric": o.metric, "value": o.value,
@@ -78,7 +78,7 @@ def w04_inputs(plan: ExecutionPlan, key: tuple[str, str | None], ctx: ExecutionC
         return {"platform": channel.get("platform", ""), "channel_id": channel.get("channel_id", ""),
                 "channel_state": channel, "access_reason": req["access_reason"], "method": req["method"],
                 "collector_role": req["collector_role"], "purposes": req["purposes"],
-                "restricted": req["restricted"],
+                "restricted": req["restricted"], "ai_permission": req.get("ai_permission", "unknown"),
                 "requested_metrics": list(dict.fromkeys(o["metric"] for o in req["observations"])),
                 "window_start": req["window_start"], "window_end": req["window_end"],
                 "policy_rules": list(pol.get("rules") or []), "policy_version": pol.get("version"), "as_of": as_of}
