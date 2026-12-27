@@ -51,7 +51,7 @@ function world(start: Prop[], mayEdit = true) {
     if (!m[2] && c.method === "GET") return { body: p };
     if (m[2] === "/dry-run") {
       const missing = missingOf(p);
-      return { body: { property_id: p.property_id, ready: !missing.length, client_active: true, checks: ALL.map((k) => ({ key: k, label: `Point ${k}`, ok: !missing.includes(k), detail: `Detail of ${k}.` })), functions: [{ function: "content", label: "Content production", wanted: (p.switches as Record<string, boolean>).content, would_run: false, result: "It would be open for work after the activation." }], routes: [] } };
+      return { body: { property_id: p.property_id, ready: !missing.length, client_active: true, checks: ALL.map((k) => ({ key: k, label: `Point ${k}`, ok: !missing.includes(k), detail: `Detail of ${k}.` })), functions: [{ function: "content", label: "Content production", wanted: (p.switches as Record<string, boolean>).content, would_run: false, result: "It would be open for work after the activation." }], routes: [], open_points: (p.goals as { metric: string; owner?: string; due_on?: string }[]).filter((g) => !g.owner || !g.due_on).map((g) => `Goal "${g.metric}" is not complete.`) } };
     }
     if (!m[2]) return save(p, Object.fromEntries(Object.entries(b).filter(([k]) => k !== "expected_version")));
     if (m[2] === "/switches/decision") return save(p, { switch_request: null, switches: { ...(p.switches as object), ...(b.decision === "confirm" ? Object.fromEntries((p.switch_request as { functions: string[] }).functions.map((f) => [f, true])) : {}) } });
@@ -120,10 +120,14 @@ test.describe("launching a client", () => {
     await expect(page.getByTestId("panel-accounts")).toBeVisible();
     await page.getByTestId("step-functions").click();
     for (const s of await page.getByRole("switch").all()) await expect(s).not.toBeChecked();
+    await expect(page.getByTestId("switch-save")).toBeDisabled();
+    await expect(page.getByText("Nothing is changed here. To leave it so, open the last step above.")).toBeVisible();
     await page.getByTestId("switch-content").check();
+    await expect(page.getByText("Nothing is changed here.")).toHaveCount(0);
     await page.getByTestId("switch-save").click();
 
     await expect(page.getByTestId("dry-ready")).toBeVisible();
+    await expect(page.getByTestId("dry-functions").locator('[data-function="content"]')).toContainText(/activation\.\s*chosen/);
     await expect(page.getByTestId("move-activate")).toHaveCount(0);
     await page.getByTestId("move-request").click();
     await page.getByTestId("move-dialog-reason").fill("ready for the start");
@@ -133,6 +137,24 @@ test.describe("launching a client", () => {
     expect(sent).toMatchObject({ status: "requested", languages: ["en"], regions: ["IN"], approvers: ["fx-approver"], rights: { basis: "owned" }, goals: [{ metric: "approved posts", target: 30, unit: "posts", days: 90 }] });
     expect((sent.switches as Record<string, boolean>).content).toBe(true);
     expect((sent.switches as Record<string, boolean>).publishing).toBe(false);
+  });
+
+  test("a goal names who answers for it and until when; what is open is said and does not block", async ({ page }) => {
+    const w = world([property("fx-p1", { goals: [{ metric: "approved posts", target: 30, unit: "posts", days: 90 }], rights: { basis: "owned" } })]);
+    const log = await installM37(page, gets(), w.answer);
+    await page.goto("/workspace?tab=properties");
+    await page.getByTestId("step-start").click();
+    await expect(page.getByTestId("dry-points")).toContainText('Goal "approved posts" is not complete.');
+    await page.getByTestId("dry-points").getByRole("button").click();
+    await expect(page.getByLabel("Who answers for it")).toHaveValue("");
+    await page.getByLabel("Who answers for it").selectOption("fx-approver");
+    await page.getByLabel("Reached by").fill("2099-03-31");
+    await usable(page, "goals");
+    await next(page);
+    expect((posts(log.calls, `${C}/properties/fx-p1`, "PATCH")[0].body as { goals: unknown }).goals).toEqual([{ metric: "approved posts", target: 30, unit: "posts", days: 90, owner: "fx-approver", due_on: "2099-03-31" }]);
+    await page.getByTestId("step-start").click();
+    await expect(page.getByTestId("dry-open")).toBeVisible();
+    await expect(page.getByTestId("dry-points")).toHaveCount(0);
   });
 
   test("comes back to the first open step, and keeps the brand and the step after a reload", async ({ page }) => {

@@ -11,7 +11,7 @@ const ID = "00000000-0000-4000-8000-0000000000f1";
 const RELEASE = {
   release_id: ID, name: "Fixture release", scope_tenant: "fx-client-1", scope_brand: "fx-brand-a", scope_property: "fx-shop", platform: "youtube", builder: "fx-builder", qa: "fx-admin", human: "fx-owner", expires_at: "2027-02-01T00:00:00.000Z", state: "open",
   manifest_sha256: null, created_by: "fx-other", created_at: T, started_at: null, ended_at: null, decisions: [], events: [{ event: "recorded", detail: {}, actor: "fx-other", at: T }],
-  missing: [{ code: "T19", text: "the check on the test server is not passed for this build" }, { code: "NOT_A_SERVER", text: "a trial runs only on a server, not on this computer" }],
+  missing: [{ code: "P0_OPEN", text: "the last launch check found a serious failure: the test of the separation of clients failed. fx-builder built this release and corrects it", href: "/executions/workflow/fx-check" }, { code: "T19", text: "the check on the test server is not passed for this build" }, { code: "NOT_A_SERVER", text: "a trial runs only on a server, not on this computer" }],
 };
 const ORIGIN = { state: "NO_MANIFEST", text: "this installation was started without a release manifest", manifest: null, signed_at: null, key_id: null, release: "5.0.2-RC4", one_number: null as boolean | null,
   numbers: [{ part: "server", release: "5.0.2-RC4", text: "the program that answers this page" }, { part: "specification", release: null, text: "the frozen specification: not compared, this installation has no valid manifest" }, { part: "open_work", release: null, text: "the list of open work: not compared, this installation has no valid manifest" }] as { part: string; release: string | null; text: string }[] };
@@ -61,6 +61,8 @@ test("the named person decides with a report; its content stays on the computer;
   const path = `platform/releases/${ID}/decisions`;
   const log = await open(page, RELEASE, (c) => (c.path === path ? (first ? ((first = false), err(409, "NO_MANIFEST", "no manifest")) : { status: 201, body: RELEASE }) : undefined));
   await expect(page.getByTestId("release-missing")).toContainText("only on a server");
+  await expect(page.getByTestId("release-missing")).toContainText("the test of the separation of clients failed. fx-builder built this release");
+  await expect(page.getByRole("link", { name: "Open the check" })).toHaveAttribute("href", "/executions/workflow/fx-check?tenant=fx-client-1");
   await expect(page.getByTestId("release-T47")).toHaveCount(0); // that check belongs to another person
   await expect(page.getByTestId("release-start")).toHaveCount(0);
   await page.getByTestId("release-T19").click();

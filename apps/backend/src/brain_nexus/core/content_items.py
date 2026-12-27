@@ -48,7 +48,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0091_work_credits"
+SCHEMA_REVISION = "0095_published_reviews"
 
 
 def run_root(key: str) -> str:
@@ -1021,11 +1021,34 @@ class ContentCenter:
             raise ContentError(404, "NOT_FOUND", "content item not found")
         return d, content_id, versions, summary
 
+    def _of_run(self, p: Principal, tenant_id: str | None, content_id: str) -> str | None:
+        """The piece a production run belongs to, when a link names it by that run. Whoever may not see it gets the same 404."""
+        from brain_nexus.core.content_passport import brand_claim, content_id_of, run_of_id
+
+        if not CONTENT_ID.match(content_id or "") or not content_id.startswith("pr-"):
+            return None
+        (tid, brand), = self.scopes(p, tenant_id)
+        with self.db.scoped(tid, brand) as conn:
+            run = run_of_id(conn, tid, content_id[3:])
+            if run is None:
+                return None
+            with brand_claim(conn, run["brand_id"]):
+                named = conn.execute(text("SELECT content_id FROM content_revisions WHERE tenant_id=:t AND new_run_id=:e AND kind IN"
+                                          " ('regeneration', 'manual_edit') LIMIT 1"), {"t": tid, "e": run["execution_id"]}).scalar()
+                named = str(named) if named else content_id_of(conn, tid, run)
+        return named if named != content_id else None
+
     def get(self, p: Principal, content_id: str, *, tenant_id: str | None = None, version: int | None = None
             ) -> dict[str, Any]:
         from brain_nexus.media import media_status
 
-        d, cid, versions, summary = self._resolve(p, tenant_id, content_id)
+        try:
+            d, cid, versions, summary = self._resolve(p, tenant_id, content_id)
+        except ContentError:  # named by one of its runs: an automation made it, or the run is a later version of a piece
+            named = self._of_run(p, tenant_id, content_id)
+            if named is None:
+                raise
+            d, cid, versions, summary = self._resolve(p, tenant_id, named)
         self._audit(p, "platform.content.viewed", {"client": d.tid, "content_id": cid})
         n = len(versions) if version is None else version
         if not 1 <= n <= len(versions):
