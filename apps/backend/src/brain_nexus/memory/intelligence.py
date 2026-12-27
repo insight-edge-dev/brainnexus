@@ -28,7 +28,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit
+from brain_nexus.core import ai_use, audit
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand, require_role
 from brain_nexus.core.contracts import ErrorCode, EventStatus, format_utc
 from brain_nexus.core.separation import is_same_person
@@ -61,7 +61,8 @@ _LIVE = ("c.brand_id = :b AND c.trust = 'trusted'"
          " AND NOT EXISTS (SELECT 1 FROM memory_revocations v WHERE v.chunk_id = c.chunk_id)"
          " AND " + revocation.chunk_not_tombstoned("c") +  # M38 lane I: restored / re-ingested copies stay revoked
          " AND (c.expires_at IS NULL OR c.expires_at > :now)"
-         " AND (c.property_id IS NULL OR c.property_id = :prop)")
+         " AND (c.property_id IS NULL OR c.property_id = :prop)"
+         f" AND {ai_use.PROMOTED}")
 
 
 @dataclass

@@ -489,7 +489,7 @@ class ContentStrategies:
         measured = [x for x in active_learning.measured(self.db, t, brand)["pieces"] if x["score"] is not None]
         subjects: dict[str, tuple[float, str, str]] = {}
         try:
-            ins = category_insights.insights(self.db, p, tenant_id=t, brand_id=brand, now=datetime.now(timezone.utc))
+            ins = category_insights.insights(self.db, p, tenant_id=t, brand_id=brand, now=datetime.now(timezone.utc), for_ai=True)
             found = ins["opportunities"]["opportunities"][:6]
         except ClientError:
             found = []
