@@ -434,7 +434,7 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
         {offline ? null : <RealFigures what="credits" />}
         {offline && <OfflineSampleNotice what="wallet, ledger entries, reservations, price-book entries and runs" />}
         <Notice tone="info">
-          Test credits are not money. What was used stands under <Link href="/usage">Usage Metering</Link>; the ₹0 real spend cap is on{" "}
+          Test credits are not money. What was used stands under <Link href="/usage">Usage Metering</Link>; what was really spent is on{" "}
           <Link href="/spend">Spend &amp; Usage</Link>.
         </Notice>
         <BrandSelect id="w30-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />

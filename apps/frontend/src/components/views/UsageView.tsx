@@ -105,7 +105,7 @@ function Controls({ c }: { c: UsageControls }) {
         <dl className="kv">
           <Opt label="Target currency" value={c.target_currency} />
           <Opt label="Unknown marker" value={c.unknown} />
-          <Opt label="Real spend cap" value={c.real_spend_cap_microcredits === undefined ? null : `${c.real_spend_cap_microcredits} (real spend denied)`} testId="w29-spend-cap" />
+          <Opt label="Real spending in the practice ledger" value={c.real_spend_cap_microcredits === undefined ? null : `${c.real_spend_cap_microcredits} (none can be booked here)`} testId="w29-spend-cap" />
           <Opt label="Discrepancy owner role" value={c.billing_owner_role ? humanize(c.billing_owner_role) : null} testId="w29-billing-owner" />
           <Opt label="Outcomes" value={c.outcomes?.map(humanize).join(", ")} />
           <Opt label="Usage sources" value={c.sources?.map(humanize).join(", ")} />
