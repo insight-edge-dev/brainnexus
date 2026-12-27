@@ -55,10 +55,16 @@ async function newPage(browser: Browser, baseURL: string | undefined): Promise<{
   return { page, external };
 }
 
-async function navGroups(page: Page): Promise<string[]> {
+/** The areas of the menu and the address of every page in it; an empty or unfinished menu is a failure, never "nothing forbidden in it". */
+async function menu(page: Page): Promise<{ areas: string[]; pages: string[] }> {
   const nav = page.locator("nav[aria-label=Primary]");
   await expect(nav).toBeVisible({ timeout: 15_000 });
-  return nav.locator(".nav-section").allTextContents();
+  await expect(nav.locator('li[data-area="overview"]')).toBeVisible({ timeout: 20_000 });
+  await expect(nav.getByRole("status")).toHaveCount(0);
+  return {
+    areas: await nav.locator("li[data-area]").evaluateAll((all) => all.map((e) => e.getAttribute("data-area") ?? "")),
+    pages: await nav.locator("a").evaluateAll((all) => all.map((e) => new URL((e as HTMLAnchorElement).href).pathname)),
+  };
 }
 
 test("Super Admin: dev-platform-admin signs in through the browser and gets the platform portal from the backend", async ({ browser, baseURL }) => {
@@ -88,8 +94,9 @@ test("Super Admin: dev-platform-admin signs in through the browser and gets the 
 
   await page.goto("/");
   await expect(page.getByTestId("portal-label")).toHaveAttribute("data-portal", "super_admin", { timeout: 20_000 });
-  const groups = await navGroups(page);
-  expect(groups).toContain("Platform");
+  const owner = await menu(page);
+  expect(owner.areas).toEqual(expect.arrayContaining(["overview", "brands", "live", "decisions", "incidents", "settings"]));
+  expect(owner.pages).toEqual(expect.arrayContaining(["/platform", "/platform/clients"]));
 
   // the platform pages render the backend's own answers, never a refusal or a connection error
   const clients = await page.request.get("/api/sandbox/platform/clients");
@@ -137,9 +144,11 @@ test("Client portal (read-only): dev-client-viewer signs in to the client brand;
 
   await page.goto("/");
   await expect(page.getByTestId("portal-label")).toHaveAttribute("data-portal", "client_viewer", { timeout: 20_000 });
-  const groups = await navGroups(page);
-  expect(groups).not.toContain("Platform");
-  expect(groups).not.toContain("Team tools");
+  const client = await menu(page);
+  expect(client.areas).toEqual(expect.arrayContaining(["overview", "content", "settings"]));
+  for (const internal of ["brands", "live", "decisions", "incidents", "intelligence"]) expect(client.areas).not.toContain(internal);
+  expect(client.pages).toContain("/content");
+  expect(client.pages.filter((p) => /^\/(platform|providers|admin)(\/|$)/.test(p))).toEqual([]);
 
   // the content list is the client's own backend list
   const list = await page.request.get("/api/sandbox/content/items?limit=20");
