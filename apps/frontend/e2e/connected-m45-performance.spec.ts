@@ -17,7 +17,7 @@ function piece(n: number, views: number | null, over: Record<string, unknown> = 
   const metrics = { ...Object.fromEntries(METRICS.map((m) => [m, null])), views };
   return {
     job_id: `fx-job-${n}`, approval_id: null, video_id: `fxvideo000${n}`, title: `Fixture video ${n}`, format: "short_video", language: "en", seconds: 30, synthetic: true, published_at: `2026-12-0${n}T09:00:00.000Z`,
-    period_start: `2026-12-0${n}`, period_end: `2026-12-1${n}`, state: "measured", state_text: "The figures of these days are stored.", metrics, fetched_at: T, age: "current",
+    period_start: `2026-12-0${n}`, period_end: `2026-12-1${n}`, state: "measured", state_text: "The figures of these days are stored.", metrics, fetched_at: T, age: "current", weak: null,
     context: METRICS.filter((m) => m !== "subscribers_lost").map((metric) => (metric === "views" ? { metric, value: views, of: 5, median: place === null ? null : 700, place, missing: 0 } : { metric, value: null, of: 0, median: null, place: null, missing: 5 })),
     ...over,
   };
@@ -48,6 +48,34 @@ test("places, absent figures and missing figures are told apart", async ({ page 
   await page.getByTestId("piece-perf-metric").selectOption("likes");
   await expect(rows(page).nth(0)).toContainText("not reported");
   await expect(rows(page).nth(0)).not.toContainText(/\b0\b/); // absent is not zero
+});
+
+const WEAK = {
+  metric: "views", value: 300, median: 700, of: 5, part: "title", part_label: "Title", version: 2, version_sha256: "a".repeat(64), words: "Fixture video 2", file_sha256: null, status: "PROPOSED", applied: false,
+  text: "It was seen 300 times; the middle value of 5 comparable videos is 700. This figure speaks about the title of version 2. Why it is low is not known: videos differ in more than one thing.",
+  test: { account_id: "fx-acc-yt", brand_id: "fx-brand-a", format: "short_video", variable: "title", metric: "views", window_days: 7, pieces_per_version: 10, version_a: "The title is made as before", question: "Does another way of making the title change this figure in the first 7 days?" },
+  test_text: "One test: only the title differs. 10 videos as before and 10 with the other way, each counted for 7 days; then it ends. Everything else stays as it is.",
+};
+
+test("a weak figure names the part of its version and one test, which a person completes", async ({ page }) => {
+  const log = await open(page, { ...VIEW, pieces: [piece(1, 1200), piece(2, 300, { weak: WEAK })] }, CTX_EDITOR, (c) => (c.method === "POST" && c.path === "learning/experiments" ? { status: 201, body: {} } : undefined));
+  const box = page.getByTestId("weak-part");
+  await expect(box).toHaveCount(1);
+  await expect(box.getByTestId("weak-part-version")).toHaveText("Title, version 2: “Fixture video 2”");
+  await expect(box).toContainText("Why it is low is not known");
+  await box.getByTestId("weak-part-open").click();
+  await expect(box.getByTestId("weak-part-plan")).toBeDisabled();
+  await box.getByTestId("weak-part-other").fill("It asks a question");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    if (SHOTS) await box.screenshot({ path: `${SHOTS}/weak-part-${width}.png` });
+  }
+  await usable(page, "weak part");
+  await box.getByTestId("weak-part-plan").click();
+  await expect(box).toContainText("It starts when another person has approved it.");
+  await expect(box.getByTestId("weak-part-open")).toHaveCount(0); // one test, not a second one
+  expect(posts(log.calls, "learning/experiments").map((c) => c.body)).toEqual([{ ...WEAK.test, version_b: "It asks a question" }]);
 });
 
 test("a figure says what it counts, or that nobody has approved a meaning yet", async ({ page }) => {

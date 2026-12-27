@@ -11,6 +11,7 @@ import { usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
+import { PageLook } from "../m46/PageLook";
 import { EmptyState, Notice } from "../ui/primitives";
 import { Card, GuardianFrame, StateBadge } from "./GuardianFrame";
 
@@ -27,7 +28,7 @@ const CONTENT_STATE: Record<LinkContent["state"], { state: "ok" | "warning" | "c
   ok: { state: "ok", label: "Page read" }, open: { state: "warning", label: "Page read, parts unknown" }, hold: { state: "critical", label: "Real posts wait" },
   unknown: { state: "unknown", label: "Page not read" }, not_asked: { state: "ok", label: "Page of a platform" },
 };
-const NOTICE_FOUND = { visible: "stands visibly on the page", hidden: "is on the page, but visitors do not see it", missing: "is not on the page", unknown: "nobody looked for it in the last 24 hours" } as const;
+const NOTICE_FOUND = { visible: "stands visibly on the page", hidden: "is on the page, but visitors do not see it", missing: "is not on the page", unknown: "it is not known whether visitors see it" } as const;
 
 /** What stands on the page: the registered notice, buttons and forms. Open points stop a real post, never a rehearsal. */
 function PageContent({ c }: { c: LinkContent }) {
@@ -55,7 +56,7 @@ export function LinksView({ mode, client = false }: Props) {
   const list = useSandbox<GuardianLinkList>(mode, guardianApi.links);
   const act = useAction();
   return (
-    <GuardianFrame mode={mode} client={client} section="links" title="Links in posts" subtitle="Approved websites are opened and checked every six hours. A post with a link that does not work waits. A real post also waits until the page was read and shows its registered notice.">
+    <GuardianFrame mode={mode} client={client} section="links" title="Links in posts" subtitle="Approved websites are opened and checked every six hours. A post with a link that does not work waits. A real post also waits until the page was read, shows its registered notice and a person looked at it on a phone.">
       <ActionStatus a={act} testId="link" />
       <SectionGate state={list.state} retry={list.retry} what="The links" testId="links-state">
         {(d) => (
@@ -78,6 +79,7 @@ export function LinksView({ mode, client = false }: Props) {
                         </div>
                         {l.search ? <div className="list-sub" style={{ whiteSpace: "normal", overflowWrap: "anywhere" }} data-testid="link-search" data-state={l.search.state}>{searchText(l.search)}</div> : null}
                         <PageContent c={l.content} />
+                        <PageLook link={l} client={client} onDone={list.refresh} />
                       </div>
                       <button type="button" className="btn btn-sm" disabled={act.busy || !d.checks_enabled} title={d.checks_enabled ? undefined : "Checks are switched off on this computer"} data-testid="link-check" onClick={() => void act.run(async () => { const r = await guardianApi.checkLink({ tenant_id: l.tenant_id, brand_id: l.brand_id, url: l.url }); list.refresh(); return r.state === "healthy" ? "The link works." : `The link does not work: ${r.reason ?? "no reason reported"}`; })}>Check now</button>
                     </li>

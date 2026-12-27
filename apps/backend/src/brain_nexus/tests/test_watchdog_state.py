@@ -116,6 +116,19 @@ def test_invalid_for_a_directory_an_oversized_or_a_corrupt_file(tmp_path, monkey
     assert out["status"] == "INVALID" and "could not be read" in out["reason"]
 
 
+def test_the_journal_of_a_long_time_is_still_read(tmp_path):
+    """The heartbeats are never deleted. After some weeks a working watchdog was called unreadable, and that is a critical alarm."""
+    path, store = _state(tmp_path)
+    with store.tx() as c:  # a hundred days of one service every 15 seconds
+        c.execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600000)"
+                  " INSERT INTO heartbeats (service_id, at_ms, source) SELECT 'backend-api', ? - i * 15000, 'probe' FROM n", (T0,))
+    assert path.stat().st_size > 32 * 1024 * 1024  # the old limit
+    began = time.perf_counter()
+    out = wr.read_watchdog_state(str(path), T0 + 10_000)
+    assert out["status"] == "OK" and out["services"][0]["last_heartbeat_at"] == "2027-01-15T08:00:00.000Z", out["reason"]
+    assert time.perf_counter() - began < 1  # through the index, not through every row
+
+
 def test_invalid_for_values_outside_the_allowlist_and_a_future_timestamp(tmp_path):
     path, _ = _state(tmp_path)
     with sqlite3.connect(path) as c:  # a tampered row: never passed through

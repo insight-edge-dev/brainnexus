@@ -462,6 +462,40 @@ class PieceContext(_M):
     missing: int = Field(description="how many measured videos are missing before a place is given")
 
 
+class WeakTest(_M):
+    """One planned comparison as the Learning Center takes it; a person adds what the other version is."""
+
+    account_id: str
+    brand_id: str
+    format: str
+    variable: Literal["opening", "picture", "title"]
+    metric: str
+    window_days: int
+    pieces_per_version: int
+    version_a: str
+    question: str
+
+
+class WeakFigure(_M):
+    """A figure far below the middle value, and the part of that version it speaks about (TR12-03). A reason for one test, never a cause."""
+
+    metric: str
+    value: float
+    median: float
+    of: int
+    part: Literal["opening", "picture", "title"]
+    part_label: str
+    version: int
+    version_sha256: str
+    words: str | None = Field(description="the title or the first sentence of this version; null: a picture, or not stored")
+    file_sha256: str | None
+    text: str
+    test: WeakTest
+    test_text: str
+    status: Literal["PROPOSED"]
+    applied: Literal[False]
+
+
 class PiecePerformanceItem(_M):
     job_id: str
     approval_id: str | None
@@ -480,6 +514,7 @@ class PiecePerformanceItem(_M):
     fetched_at: str | None
     age: FigureState | None
     context: list[PieceContext]
+    weak: WeakFigure | None = Field(description="null: no figure is weak, too few videos to say so, or a client account is reading")
 
 
 class FigureDifference(_M):

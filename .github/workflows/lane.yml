@@ -129,6 +129,12 @@ jobs:
           docker build -q -f apps/frontend/Dockerfile -t brain-nexus-frontend:lane .
       - name: The development sign-in is impossible in both images
         run: bash tools/ci/image_auth_check.sh brain-nexus-frontend:lane brain-nexus-backend:lane
+      - name: The backend image works on its own and holds no package that was taken out
+        if: ${{ !cancelled() }}
+        run: bash tools/ci/backend_image_smoke.sh brain-nexus-backend:lane
+      - name: Known weaknesses of both images
+        if: ${{ !cancelled() }}
+        run: bash tools/ci/image_scan.sh brain-nexus-backend:lane brain-nexus-frontend:lane
       - name: Sign-in of a server with a real Keycloak (disposable, throwaway secrets)
         if: ${{ !cancelled() }}
         run: bash tools/ci/idp_up_check.sh brain-nexus-backend:lane brain-nexus-frontend:lane
