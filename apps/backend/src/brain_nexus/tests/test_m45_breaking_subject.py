@@ -74,7 +74,10 @@ def test_a_breaking_subject_goes_through_every_check_to_the_decision_of_a_second
     early = ok(c.post("/sandbox/v1/production/runs", headers=H("author"), json={
         "brand_id": P.BA, "property_id": P.PA, "pipeline": "whatsapp", "topic": chance["topic"],
         "planned_date": (date.today() + timedelta(days=330)).isoformat()}), 202)
-    assert early["run_status"] == "COMPLETED_WITH_HOLDS" and any("no approved knowledge about this subject" in s["reason"] for s in early["stages"])
+    with db.scoped(T1, P.BA) as conn:  # what was taken for knowledge about it, should this ever fail
+        used = [tuple(r) for r in conn.execute(text("SELECT DISTINCT item_ref, title, source_label FROM knowledge_references WHERE execution_id::text = :e"), {"e": early["run_id"]})]
+    assert early["run_status"] == "COMPLETED_WITH_HOLDS", (used, [(s["key"], s["status"], s["reason"]) for s in early["stages"]])
+    assert any("no approved knowledge about this subject" in s["reason"] for s in early["stages"])
     assert item(c, f"pr-{early['run_id']}")["status"] != "awaiting_approval"
     for title, content in KNOWN:
         BrandMemory(db).add_knowledge(AUTHOR, P.BA, kind="knowledge", title=title, content=content, source_ref="exchange.pdf")

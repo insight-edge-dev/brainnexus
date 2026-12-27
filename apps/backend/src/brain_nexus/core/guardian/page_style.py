@@ -442,7 +442,8 @@ def colour(v: str) -> tuple[float, float, float, float]:
     v = v.strip().lower()
     if v == "transparent":
         return 0, 0, 0, 0
-    v = str(colormap.get(v, v))
+    named = colormap.get(v, v)  # Pillow replaces a name in this table by its three numbers once a picture was drawn with it
+    v = named if isinstance(named, str) else "#{:02x}{:02x}{:02x}".format(*named[:3])
     if (m := re.fullmatch(r"#([0-9a-f]{3,8})", v)) and len(m[1]) in (3, 4, 6, 8):
         h = m[1] if len(m[1]) > 4 else "".join(c * 2 for c in m[1])
         r, g, b, a = (int((h + "ff")[i:i + 2], 16) / 255 for i in (0, 2, 4, 6))

@@ -197,7 +197,7 @@ def test_the_attribution_report_reads_the_stored_results_itself(http, ready, adm
     n = lambda c, o: {"click": c, "qualified_visit": 0, "verified_outcome": o}  # noqa: E731
     want = {("report-real", "recorded"): n(2, 1), ("report-real", "manual"): n(1, 0), ("report-practice", "synthetic"): n(1, 1)}
     assert funnels(got) == want  # signed, by hand and practice stay apart, and what was taken back is no result
-    mine = {c["link_tag"]: c["confidence"] for c in got["report"]["attribution"]["claims"] if c["link_tag"].startswith("report-")}
+    mine = {c["link_tag"]: c["confidence"] for c in got["report"]["attribution"] if c["link_tag"].startswith("report-")}
     assert mine == {"report-real": "low", "report-practice": "none_synthetic"}
     assert kept not in json.dumps(got) and tried not in json.dumps(got)  # the report knows the journey, never the visit
     assert funnels(run()) == want  # a second report of the same time is neither empty nor counts anything twice
