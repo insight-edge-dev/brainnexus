@@ -1,6 +1,7 @@
-"""Posts of their own (Mission 45, C099 and C098): the overview of a week and a question to the audience.
+"""Posts of their own (Mission 45, C099, C098 and C096): the overview of a week, a question to the audience and the update of a day
+(its rules: ``core.day_digest``).
 
-Neither is a version of one piece, so both are ``native_versions`` without a source run (migration 0093), with the same numbered
+None is a version of one piece, so both are ``native_versions`` without a source run (migration 0093), with the same numbered
 revisions, passport and approval as every other version. Nothing is written by a model.
 
 The overview joins pieces that are published, confirmed and still public, with their links and a line each. It is looked at again
@@ -19,6 +20,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from brain_nexus.core import day_digest
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.content_items import ContentError
 from brain_nexus.core.piece_store import NATIVE_ID, PieceStore, approvals_of, uid
@@ -54,6 +56,13 @@ _PUSHES = re.compile(r"\b(?:do|does|is|are|would|wo|should)n['’]?t (?:you|it|t
 
 def own(n: dict[str, Any]) -> bool:
     return n["source_run_id"] is None
+
+
+def regulated(conn: Connection, tenant: str, brand: str) -> bool:
+    """The brand works on regulated subjects: a property says so, or one of its approvals did."""
+    return bool(conn.execute(text(
+        "SELECT EXISTS (SELECT 1 FROM properties WHERE tenant_id = :t AND brand_id = :b AND risk_class = 'REGULATED') OR EXISTS (SELECT 1"
+        " FROM approvals WHERE tenant_id = :t AND brand_id = :b AND (risk_class = 'regulated' OR level LIKE 'L4%'))"), {"t": tenant, "b": brand}).scalar())
 
 
 # ---- the question ----------------------------------------------------------------------------------------------------------
@@ -275,7 +284,13 @@ def live(conn: Connection, tenant: str, n: dict[str, Any]) -> Any:
     f, b = FORMATS[(n["platform"], n["format"])], n["body"]
     cid = f"nv-{n['native_id']}"
     dest = {"platform": f.platform, "format": f.key, "account_id": None, "channel_id": None}
-    if f.key == "poll":
+    gone = None
+    if f.key == day_digest.FORMAT:
+        settings, _ = profile(conn, tenant, n["brand_id"], n["property_id"], f.platform, f.key)
+        gone, links = day_digest.stopped(conn, tenant, n["brand_id"], b), {}
+        checks = day_digest.checks(conn, tenant, n, problems(f, b, settings), _links_refused(conn, tenant, n["brand_id"], b["text"], b["language"]), gone)
+        words, summary = {"text": b["text"], "day": b["day"]}, f"{len(b['text'].split())} words"
+    elif f.key == "poll":
         checks, links = _poll_checks(b, f.platform), {}
         words = {k: b.get(k) for k in ("poll_question", "poll_options", "poll_multiple", "poll_ends_on", "purpose")}
         summary = str(b["poll_question"])
@@ -283,19 +298,24 @@ def live(conn: Connection, tenant: str, n: dict[str, Any]) -> Any:
         settings, _ = profile(conn, tenant, n["brand_id"], n["property_id"], f.platform, f.key)
         checks, links = _overview_checks(conn, tenant, n, problems(f, b, settings))
         words, summary = {"text": b["text"], "week": b["week"]}, f"{len(b['text'].split())} words"
+    news = b.get("news") or []
+    said = [{k: e[k] for k in ("run_id", "signal_id", "claim", "seen_by", "observed_at", "expires_at")} for e in news]
+    leads = links or {p["url"]: p["purpose"] for p in b.get("pages") or [] if news}
     parts = [CP.component("words", words, summary, real=True, language=b["language"]), CP.component("title", None, "None"),
              CP.component("description", None, "None"), CP.component("metadata", None, "None"),
              CP.component("media", None, "None", files=[]), CP.component("thumbnail", None, "None", files=[]),
              CP.component("captions", None, "None", files=[]),
-             CP.component("sources", [e["content_id"] for e in b.get("entries") or []] or None, f"{len(links)} published piece(s)" if links else "Written by a person"),
-             CP.component("claims", None, "None"), CP.component("rights", None, "No file, so no rights are needed", files=[]),
+             CP.component("sources", [e["content_id"] for e in b.get("entries") or []] or sorted({x for e in news for x in e["seen_by"]}) or None,
+                          f"{len(links)} published piece(s)" if links else f"{len(news)} approved news item(s)" if news else "Written by a person"),
+             CP.component("claims", said or None, f"{len(said)} approved statement(s)" if said else "None"), CP.component("rights", None, "No file, so no rights are needed", files=[]),
              CP.component("ai_disclosure", b.get("ai"), b.get("ai") or "No AI wrote it"),
-             CP.component("cta", links or None, f"{len(links)} link(s)" if links else "None"), CP.component("destination", dest, f.label, **dest)]
+             CP.component("cta", leads or None, f"{len(leads)} link(s)" if leads else "None"), CP.component("destination", dest, f.label, **dest)]
     if n["withdrawn"]:
         checks = [*checks[:-1], CP.check("delivery", "fail", "This post was withdrawn.")]
     elif corrections.open_for(conn, tenant, n["brand_id"], cid):
         checks = [*checks[:-1], CP.check("delivery", "fail", "A correction is open for this post.")]
-    return CP.Live(cid, f.platform, f.key, n["brand_id"], n["property_id"], None, parts, checks)
+    return CP.Live(cid, f.platform, f.key, n["brand_id"], n["property_id"], None, parts, checks, ended=gone[0] if gone else None,
+                   ended_code=CP.TAKEN_BACK if gone and gone[1] else CP.ENDED)
 
 
 def origin(n: dict[str, Any]) -> str:
@@ -344,6 +364,7 @@ class OwnPosts(PieceStore):
             posts.append({**NativeVersions(self.db, self.settings)._one(conn, tid, n), "content_id": n["content_id"], "week": b.get("week"),
                           "intro": b.get("intro"), "closing": b.get("closing"), "purpose": b.get("purpose"), "poll_multiple": bool(b.get("poll_multiple")),
                           "poll_ends_on": b.get("poll_ends_on"), "pages": b.get("pages") or [],
+                          "day": b.get("day"), "news": b.get("news") or [],
                           "entries": [{k: e[k] for k in ("content_id", "title", "line", "link", "kind", "by_person")} for e in b.get("entries") or []]})
         why = self.may(p)
         found = published(conn, tid, brand)
@@ -352,6 +373,7 @@ class OwnPosts(PieceStore):
                             "language": x["language"], "day": x["day"].isoformat(), "blocked": "A correction is open for it." if x["correction"] else None}
                            for x in sorted(found.values(), key=lambda x: x["day"], reverse=True)],
                 "pages": useful_pages(conn, tid, brand), "most_pages": MAX_PAGES,
+                "news": day_digest.offered(conn, tid, brand), "today": day_digest.today(conn, tid, brand).isoformat(),
                 "poll_places": [{"platform": d.platform, "label": d.label, "available": (on := (d.platform, "poll") in FORMATS),
                                  "reason": None if on else "Questions are not made for this platform.", "several": on and d.platform != "youtube",
                                  "rules": rules_of(d.platform) if on else None} for d in DESCRIPTORS.values()],
@@ -407,6 +429,23 @@ class OwnPosts(PieceStore):
             self._store(conn, p, tid, brand, uuid.uuid4(), 1, "whatsapp", "roundup", body)
             return self._view(conn, p, tid, brand)
 
+    # ---- the update of a day
+    def _day_body(self, conn: Connection, tid: str, brand: str, day: str, d: dict[str, Any], but: Any = None) -> dict[str, Any]:
+        return day_digest.body(conn, tid, brand, day, **d, useful=useful_pages(conn, tid, brand), most_pages=MAX_PAGES, but=but)
+
+    def digest(self, p: Principal, brand_id: str, day: str, d: dict[str, Any]) -> dict[str, Any]:
+        self.require(p)
+        tid, brand = self.brand(p, brand_id)
+        with self.db.scoped(tid, brand) as conn:
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"digest:{tid}:{brand}"})
+            have = conn.execute(text("SELECT DISTINCT ON (native_id) body, withdrawn FROM native_versions WHERE tenant_id = :t AND brand_id = :b AND format = :f"
+                                     " ORDER BY native_id, revision DESC"), {"t": tid, "b": brand, "f": day_digest.FORMAT}).mappings().all()
+            body = self._day_body(conn, tid, brand, day, d)
+            if any(not r["withdrawn"] and (r["body"]["day"], r["body"]["language"]) == (day, body["language"]) for r in have):  # one a day: no flooding
+                raise ContentError(409, "VERSION_EXISTS", "There is an update of this day already. Change it below.")
+            self._store(conn, p, tid, brand, uuid.uuid4(), 1, "whatsapp", day_digest.FORMAT, body)
+            return self._view(conn, p, tid, brand)
+
     # ---- the question
     @staticmethod
     def _poll_body(d: dict[str, Any], platform: str) -> dict[str, Any]:
@@ -426,7 +465,7 @@ class OwnPosts(PieceStore):
             self._store(conn, p, tid, brand, uuid.uuid4(), 1, platform, "poll", body)
             return self._view(conn, p, tid, brand)
 
-    # ---- both
+    # ---- all
     def _store(self, conn: Connection, p: Principal, tid: str, brand: str, native_id: uuid.UUID, revision: int, platform: str, fmt: str, body: dict[str, Any],
                *, withdrawn: bool = False, note: str | None = None) -> None:
         from brain_nexus.core.content_passport import digest
@@ -454,7 +493,7 @@ class OwnPosts(PieceStore):
         return n
 
     def change(self, p: Principal, brand_id: str, native_id: str, revision: int, *, overview: dict[str, Any] | None = None,
-               question: dict[str, Any] | None = None) -> dict[str, Any]:
+               question: dict[str, Any] | None = None, digest: dict[str, Any] | None = None) -> dict[str, Any]:
         """A new revision. An approval of the one before ends."""
         from brain_nexus.core.native_versions import end_approvals
 
@@ -462,9 +501,13 @@ class OwnPosts(PieceStore):
         tid, brand = self.brand(p, brand_id)
         with self.db.scoped(tid, brand) as conn:
             n = self._have(conn, tid, brand, native_id, revision)
-            if (n["format"] == "poll") != (question is not None):
+            if {"poll": question, "roundup": overview, day_digest.FORMAT: digest}[n["format"]] is None:
                 raise ContentError(422, "VALIDATION_FAILED", "This is another kind of post.")
-            body = self._poll_body(question, n["platform"]) if question else self._week_body(conn, tid, brand, n["body"]["week"], **(overview or {}))
+            if digest is not None:  # two people at the same time: an item is told once
+                conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"digest:{tid}:{brand}"})
+                body = self._day_body(conn, tid, brand, n["body"]["day"], digest, n["native_id"])
+            else:
+                body = self._poll_body(question, n["platform"]) if question else self._week_body(conn, tid, brand, n["body"]["week"], **(overview or {}))
             if body == n["body"]:
                 raise ContentError(409, "NOTHING_CHANGED", "Nothing changed.")
             end_approvals(conn, tid, n, "CONTENT_CHANGED: a new revision of this post was written")
@@ -491,9 +534,7 @@ class OwnPosts(PieceStore):
         tid, brand = self.brand(p, brand_id)
         with self.db.scoped(tid, brand) as conn:
             n = self._have(conn, tid, brand, native_id, revision)
-            strict = conn.execute(text(
-                "SELECT EXISTS (SELECT 1 FROM properties WHERE tenant_id = :t AND brand_id = :b AND risk_class = 'REGULATED') OR EXISTS (SELECT 1"
-                " FROM approvals WHERE tenant_id = :t AND brand_id = :b AND (risk_class = 'regulated' OR level LIKE 'L4%'))"), {"t": tid, "b": brand}).scalar()
+            strict = regulated(conn, tid, brand)
             made = conn.execute(text(
                 "INSERT INTO approvals (approval_id, tenant_id, brand_id, subject_ref, asset_sha256, author_id, risk_class, level, decision, source,"
                 " synthetic) VALUES (:a, :t, :b, :s, :h, :by, :r, :l, 'PENDING', 'SYNTHETIC', true) ON CONFLICT DO NOTHING"),
@@ -505,4 +546,4 @@ class OwnPosts(PieceStore):
             return self._view(conn, p, tid, brand)
 
 
-__all__ = ["OwnPosts", "asks_personal", "compose", "draft", "for_job", "live", "origin", "own", "poll_problems", "published", "useful_pages"]
+__all__ = ["OwnPosts", "asks_personal", "compose", "draft", "for_job", "live", "origin", "own", "poll_problems", "published", "regulated", "useful_pages"]

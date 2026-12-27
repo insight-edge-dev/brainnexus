@@ -154,3 +154,13 @@ The backend image has no shell, no package manager and no coreutils, so `docker 
    - The sidecar sees the processes and the network of the target. It does **not** get the target's env files: never mount the secrets files into it.
    - Record the session in the incident log.
 4. **Rollback image.** `docs/operations/evaluations/backend-slim-trixie.Dockerfile` (Debian slim, with a shell) builds the previous image. It is a rollback and diagnosis path only. Its Trivy baseline is higher (51 HIGH vs 10).
+
+## 8. How long events are kept (Mission 45, T05 and PLAN-06)
+
+Nothing is set: the events of finished work are kept without end. A platform administrator records a number of days on *Guardian, Server
+and workers* and names who decided it. A first or a shorter duration counts after seven days and can be taken back until then; a longer
+one or "without end" counts at once. The checks of the core worker then remove once a day, in small parts, the technical trail of work
+that ended before the limit (`event_keeping_clear`, migration 0119): which step was taken, started, handed over and ended, and the states
+of picture, sound and film jobs. What always stays: the run with its results, decisions, routing, approvals, costs, orders to providers
+and the audit trail, which also gets a line with the counts. A client with a legal hold loses nothing. The pages of an old run show its
+results, but no longer when each step was taken. What was removed can come back only from a backup.
