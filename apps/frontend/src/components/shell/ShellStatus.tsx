@@ -1,12 +1,17 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ContextResponse, HealthResponse, PortalMe } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { setClientAudience } from "../../lib/audience";
 import { authApi, type SessionResult } from "../../lib/auth-client";
 import { healthApi, type WatchdogStateOut } from "../../lib/health-client";
+import { forgetWho, keepWho, keptWho } from "../../lib/kept";
+import { OUTSIDE_PAGES } from "../../lib/nav";
 import type { Optional } from "../../lib/optional";
+import { rolesText } from "../../lib/role-names";
+import { sessionDisplayName } from "../../lib/session-reader";
 import { incidentsText, onlyToClose } from "../../lib/watchdog-words";
 import { contentApi } from "../../lib/content-client";
 import { sandboxApi } from "../../lib/sandbox-client";
@@ -31,11 +36,27 @@ interface ShellStatusValue {
   watch: SandboxState<Watch>;
   /** The menu on a narrow screen, where it opens over the page (Mission 45). */
   menuOpen: boolean;
+  /** Only for drawing the header and the menu, never to decide what a page shows: whose they are, and whether that is still open. */
+  shown: Shown;
   setMenuOpen: (open: boolean) => void;
 }
 
+type Who = { name: string; role: string; portal: Pick<PortalMe, "portal" | "platform_role" | "client_role"> };
+/** `nobody`: a page for people without a session, and there is none. `who` may come from the page before until the server has answered. */
+export interface Shown { nobody: boolean; waiting: boolean; who: Who | null; portal: Who["portal"] | null }
+
 export type Watch = Optional<WatchdogStateOut> | null;
 const notAsked = async (): Promise<Watch> => null;
+
+const never = () => () => undefined;
+function readWho(raw: string | null): Who | null {
+  try {
+    const v = JSON.parse(raw ?? "null") as Partial<Who> | null;
+    return v && typeof v.name === "string" && typeof v.role === "string" && v.portal ? (v as Who) : null;
+  } catch {
+    return null;
+  }
+}
 
 const Ctx = createContext<ShellStatusValue | null>(null);
 const POLL_MS = 30_000;
@@ -64,8 +85,23 @@ export function ShellStatusProvider({ mode, dev, children }: { mode: ApiMode; de
     const t = window.setInterval(() => (refresh(), watchAgain()), POLL_MS);
     return () => window.clearInterval(t);
   }, [mode, refresh, watchAgain]);
+  const pathname = usePathname() ?? "/";
+  const session = auth.state.status === "ok" && auth.state.data?.state === "SIGNED_IN" ? auth.state.data.session : null;
+  const asking = (s: { status: string }) => s.status === "loading" || s.status === "idle";
+  const me = portal.state.status === "ok" ? portal.state.data : null;
+  useEffect(() => {
+    if (session && me) keepWho({ name: sessionDisplayName(session), role: rolesText(session.roles), portal: { portal: me.portal, platform_role: me.platform_role, client_role: me.client_role } });
+    else if (!asking(auth.state) && !session) forgetWho();
+  }, [session, me, auth.state]);
+  const kept = useSyncExternalStore(never, keptWho, () => null);
+  const shown = useMemo<Shown>(() => {
+    const nobody = mode === "connected-sandbox" && !!OUTSIDE_PAGES[pathname] && !session;
+    const before = mode === "connected-sandbox" && !nobody && (asking(auth.state) || session) ? readWho(kept) : null;
+    const waiting = mode === "connected-sandbox" && !nobody && asking(portal.state);
+    return { nobody, who: before, portal: nobody ? null : me ?? (waiting ? before?.portal ?? null : null), waiting: waiting && !before };
+  }, [mode, pathname, session, me, kept, auth.state, portal.state]);
   return (
-    <Ctx.Provider value={{ mode, dev, health: health.state, context: context.state, auth: auth.state, refreshAuth, portal: portal.state, watch: watch.state, menuOpen, setMenuOpen }}>
+    <Ctx.Provider value={{ shown, mode, dev, health: health.state, context: context.state, auth: auth.state, refreshAuth, portal: portal.state, watch: watch.state, menuOpen, setMenuOpen }}>
       {children}
     </Ctx.Provider>
   );

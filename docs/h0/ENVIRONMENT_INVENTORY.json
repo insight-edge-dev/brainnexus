@@ -10,8 +10,8 @@
       "reference/frozen_rc4": "extracted owner-approved inner RC4 archive (read-only, git-ignored)",
       "reference_runs/rc4-candidate": "Windows disposable regression candidate (git-ignored)",
       ".venv-reference": "Windows venv for reference verification only (jsonschema 4.26.0)",
-      "docs/h0": "H0 deliverables", "docs/tasks": "task packs", "docs/prompts": "developer AI prompts",
-      "docs/spec_analysis": "specification batch analyses", "infra/compose": "DRAFT local dev compose (not started)",
+      "docs/h0": "H0 deliverables", "docs/tasks": "task packs (kept privately)", "docs/prompts": "developer AI prompts",
+      "docs/spec_analysis": "notice only; the analyses are kept privately", "infra/compose": "DRAFT local dev compose (not started)",
       "tools/h0": "H0 generators, replay and Linux verification scripts"
     }
   },
@@ -52,7 +52,7 @@
   },
   "stack_resolution_check": {
     "method": "uv pip compile, --python-version 3.12, manylinux, --exclude-newer 2026-12-03 (dry run, nothing installed)",
-    "result": "83 packages resolved; key pins in docs/tasks/T01_TECHNOLOGY_LOCK.md"
+    "result": "83 packages resolved; key pins in the private task pack T01"
   },
   "build_bible_infrastructure_target_T13": {
     "required": "Three servers: CORE 12GB, DATA 32GB, MEDIA 64GB",

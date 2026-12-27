@@ -55,7 +55,7 @@ from brain_nexus.agents.central_brain.store import BrainStore
 from brain_nexus.agents.handoff.repository import HandoffStore
 from brain_nexus.config.settings import Settings
 from brain_nexus.connectors.provider_gateway import ProviderGateway
-from brain_nexus.core import brand_places, property_gate, takeover
+from brain_nexus.core import brand_places, engine_change, property_gate, resource_use, takeover
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Decision, Scope
 from brain_nexus.core.policy import PolicyStore
@@ -571,13 +571,14 @@ class CentralBrain:
                           step_id=step_id, role_id=step.role_id, capability_id=step.capability_id)
         inputs = self.build_inputs(plan, step_id, ctx, obj, prior, execution_id)
         scope = Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=row["property_id"])
+        meter = resource_use.Meter()  # Mission 45: what the role really used, kept with its step
         try:
             out = self.engine.execute(StepRequest(
                 execution_id=execution_id, correlation_id=row["correlation_id"], scope=scope, plan=plan, step=step,
                 inputs=inputs, attempt=attempt, worker_id=self.worker_id, inject=(inject or {}).get(step_id)))
         except StepFailure as f:
             times = {"started_at": started_at, "finished_at": _clock()}  # Mission 44: the real times of the attempt
-            payload: dict[str, Any] = {"attempt": attempt, "failure": f.failure.model_dump(mode="json"), **times}
+            payload: dict[str, Any] = {"attempt": attempt, "failure": f.failure.model_dump(mode="json"), "use": meter.read(), **times}
             view: dict[str, Any] = {"step_id": step_id, "role_id": step.role_id, "capability_id": step.capability_id,
                                     "status": "FAILED", "attempt": attempt, **times,
                                     "failure": f.failure.model_dump(mode="json")}
@@ -588,7 +589,7 @@ class CentralBrain:
                               step_id=step_id, role_id=step.role_id, capability_id=step.capability_id,
                               audit_type="brain.model_task.held" if detail else None)
             raise
-        r = out.result
+        r, use = out.result, meter.read()
         times = {"started_at": started_at, "finished_at": _clock()}
         view = {"step_id": step_id, "role_id": step.role_id, "capability_id": step.capability_id,
                 "status": r.status.value, "attempt": attempt, "warnings": list(r.warnings),
@@ -597,7 +598,7 @@ class CentralBrain:
                 "output": r.output, "created_at": r.model_dump(mode="json")["created_at"], **times}
         self.store.record(tenant_id, brand_id, execution_id, "step",
                           {"status": r.status.value, "attempt": attempt, "evidence": out.receipt.model_dump(mode="json"),
-                           "tools_used": list(out.tools_used), "warnings": list(r.warnings), **times},
+                           "tools_used": list(out.tools_used), "warnings": list(r.warnings), "use": use, **times},
                           step_view=view, step_id=step_id, role_id=step.role_id, capability_id=step.capability_id,
                           audit_type=f"brain.step.{r.status.value.lower()}")
         self.store.record(tenant_id, brand_id, execution_id, "handoff", out.handoff.model_dump(mode="json"),
@@ -649,7 +650,8 @@ class CentralBrain:
                     "approval_id": str(new["approval_id"]) if new.get("approval_id") else None}
         if plan.workflow_id in b6f_pipeline.WORKFLOWS:  # Batch 6 lane F: outputs by step; any hold/P0 -> HELD
             st, fields, detail = b6f_pipeline.finalize_b6f(self, row, plan, outputs)
-            reason = b6f_pipeline.PENDING_TEXT[plan.workflow_id] if st == "AWAITING_APPROVAL" else \
+            new_engine = (fields.get("result") or {}).get("engine_change")
+            reason = (new_engine or {}).get("text") or b6f_pipeline.PENDING_TEXT[plan.workflow_id] if st == "AWAITING_APPROVAL" else \
                 (fields.get("failure") or {}).get("message", st)
             new = self.store.transition(tenant_id, brand_id, execution_id, ExecutionStatus(st), reason=reason,
                                         fields=fields, detail=detail)
@@ -936,6 +938,8 @@ class CentralBrain:
             return
         if row.get("spec_workflow_id") in b6f_pipeline.WORKFLOWS:  # Batch 6 lane F: recorded only
             out = b6f_pipeline.on_b6f_decision(row, p.actor_id, decision)
+            if (done := engine_change.on_decision(self.db, self.settings, row, decision, p.actor_id)) is not None:  # Mission 45
+                out |= {"engine_change": done, "applied": done["applied"], "recorded_only": not done["applied"]}
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
                               {"approval_id": approval_id, "decision": decision, "b6f": out},
                               audit_type="brain.approval.recorded")

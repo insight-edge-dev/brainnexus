@@ -29,6 +29,7 @@ from brain_nexus.agents.central_brain.contracts import ContextItem, ExecutionCon
 from brain_nexus.agents.central_brain.intent import sanitize
 from brain_nexus.agents.central_brain.skills_analytics import chain_ok
 from brain_nexus.config import commercial_pending as cp
+from brain_nexus.core import engine_change
 
 if TYPE_CHECKING:
     from brain_nexus.agents.central_brain.service import CentralBrain
@@ -390,7 +391,12 @@ def finalize_b6f(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
              + (f"; first hold: {o['holds'][0][:160]}" if o["holds"] else "")  # Batch 7 lane E: actionable
              + (f"; first finding: {o['findings'][0][:160]}" if o["findings"] and not o["holds"] else "")
              for o in outs]
-    lines.append("Approve to accept this evidence; nothing is applied, billed, deployed, released or published."
+    # Mission 45: figures the server read itself may propose a cheaper engine; the text a person approves says so
+    change = None if holds or p0 else engine_change.proposed((((row.get("objective") or {}).get("b6f") or {}).get("w33") or {}), outs) \
+        if wf == "W33" else None
+    if change:
+        lines.append(change["text"])
+    lines.append(f"Approve to accept this evidence; nothing {'else ' if change else ''}is applied, billed, deployed, released or published."
                  if not (holds or "P0_OPEN" in statuses) else
                  "Held for an independent named human: resolve the holds above; nothing is applied, billed, "
                  "deployed, released or published.")
@@ -401,14 +407,15 @@ def finalize_b6f(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
               "approval_level": plan.approval.level, "independent_approval_required": True,
               "acceptance_evidence": False,
               "gates_pending": list(GATE_ORDER) + ["T48"] if wf == "W34" else list(GATE_ORDER) if wf == "W25" else [],
-              "findings": [], "claims": [], "applied": False, "published": False, "synthetic": True}
+              "findings": [], "claims": [], "applied": False, "published": False, "synthetic": True,
+              **({"engine_change": change} if change else {})}
     if p0 or holds:
         code = "P0_OPEN" if p0 else "PENDING_OWNER" if overall == "PENDING_OWNER" else "HUMAN_GATE_HELD"
         msg = ("P0 open: " + "; ".join(f for o in outs if o["status"] == "P0_OPEN" for f in o["findings"])) if p0 \
             else "held for an independent human: " + "; ".join(holds[:6])
         return "HELD", {"result": result, "failure": {"failure_class": "POLICY_HOLD", "code": code,
                                                       "message": msg[:1000]}}, {"status": overall}
-    approval_id = _insert_approval(brain, row, psha, f"{TITLES[wf]} {overall}", plan.approval.level)
+    approval_id = _insert_approval(brain, row, psha, change["title"] if change else f"{TITLES[wf]} {overall}", plan.approval.level)
     return "AWAITING_APPROVAL", {"approval_id": approval_id, "result": result}, {
         "approval_id": str(approval_id), "asset_sha256": psha, "status": overall}
 

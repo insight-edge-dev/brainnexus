@@ -47,12 +47,12 @@ test.describe("the menu at 390 px", () => {
 test.describe("what a client's people do not read", () => {
   test("pages about the installation are not opened and ask for nothing", async ({ page }) => {
     const log = await installM37(page, m41Gets("editor"));
-    for (const path of ["/providers", "/health", "/spend"]) {
+    for (const path of ["/providers", "/health", "/spend", "/platform/readiness", "/platform/guardian", "/platform/guardian/links", "/platform/guardian/queue", "/platform/guardian/renewals"]) {
       await page.goto(path);
       await expect(page.getByTestId("portal-guard"), path).toHaveAttribute("data-mode", "block");
       await expect(page.getByTestId("portal-guard")).toContainText("platform team");
     }
-    expect(log.calls.filter((c) => /^(providers|spend|watchdog)/.test(c.path))).toEqual([]);
+    expect(log.calls.filter((c) => /^(providers|spend|watchdog|guardian|platform|youtube|whatsapp|media\/workers)/.test(c.path))).toEqual([]);
   });
 
   test("the studio names a service by what it does; a Super Admin keeps the names", async ({ page }) => {
@@ -75,7 +75,7 @@ test.describe("what a client's people do not read", () => {
   test("the menu of a client is a short, fixed list", () => {
     const nav = portalNav("client");
     expect(nav.filter((g) => !g.folded).flatMap((g) => g.items).length).toBeLessThanOrEqual(20);
-    expect(nav.flatMap((g) => g.items).length).toBeLessThanOrEqual(60); // with the pages behind tabs (60: own plan and data; references and ratings; sources, guides and competitors; corrections, quality, search figures, selections; what steers a piece, how the work runs); what is read as a menu is the next line
+    expect(nav.flatMap((g) => g.items).length).toBeLessThanOrEqual(62); // with the pages behind tabs (62: Training Center and feedback; own plan and data; references and ratings; sources, guides and competitors; corrections, quality, search figures, selections; what steers a piece, how the work runs); what is read as a menu is the next line
     expect(joinMenu(nav).flatMap((g) => g.items).length).toBeLessThanOrEqual(26);
   });
 });

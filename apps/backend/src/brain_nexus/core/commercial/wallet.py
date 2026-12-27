@@ -12,16 +12,17 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, NoReturn
 
 from sqlalchemy import Connection, text
 
 from brain_nexus.agents.central_brain import credit_ledger as cl
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, require_platform_admin, row
-from brain_nexus.core.commercial.common import MICRO, PIPELINES, audit_both, known_client, now_utc, words
+from brain_nexus.core.commercial.common import MICRO, PIPELINES, WORK_UNITS, audit_both, known_client, now_utc, words
 
 _ORDER = {"expiry": 0, "grant": 1, "reserve": 2, "settle": 3, "release": 3, "adjustment": 4}
+PIECES = {**PIPELINES, **WORK_UNITS}
 KIND_TEXT = {"included": "credits of the plan", "trial": "credits of the trial", "promotional": "extra credits as a gift",
              "add_on": "credits bought in addition", "manual": "credits given by the platform"}
 
@@ -119,6 +120,11 @@ def hold(conn: Connection, tenant: str, brand: str, key: str, amount: int, actor
                    pipeline=pipeline, price_version=price_version)
     if r["decision"] in ("RESERVED", "DUPLICATE"):
         return r
+    refuse(conn, tenant, amount, r)
+
+
+def refuse(conn: Connection, tenant: str, amount: int, r: dict[str, Any]) -> NoReturn:
+    """Why the ledger did not hold the credits, in the words of a page."""
     if r["decision"] == "HELD_OVER_RESERVATION":
         raise ClientError(402, "CLIENT_CREDITS_USED_UP", "the client's credits are not enough for this piece",
                           {"needed": amount, "available": available(conn, tenant)})
@@ -144,7 +150,7 @@ def wallet_view(conn: Connection, tenant: str, *, since: datetime | None, limit:
     es = _entries(conn, tenant)
     holds = {str(r["reservation_id"]): dict(r) for r in conn.execute(text(
         "SELECT reservation_id, amount_microcredits, state, settled_microcredits, used_by_brand_id, pipeline, price_version,"
-        " work_kind, created_at, closed_at FROM credit_reservations WHERE tenant_id=:t AND brand_id IS NULL"),
+        " work_kind, parent_reservation_id, unit, quantity, created_at, closed_at FROM credit_reservations WHERE tenant_id=:t AND brand_id IS NULL"),
         {"t": tenant}).mappings()}
     seen = {k: h for k, h in holds.items() if brands is None or h["used_by_brand_id"] in brands}
     left = lots(es)
@@ -158,7 +164,7 @@ def wallet_view(conn: Connection, tenant: str, *, since: datetime | None, limit:
         return row({"entry_id": e["transaction_id"], "kind": e["kind"], "available_change": int(e["available_delta"]),
                     "held_change": int(e["reserved_delta"]), "used_change": int(e["consumed_delta"]), "reason": e["reason"],
                     "grant_kind": e["grant_kind"], "ends_at": e["expires_at"], "brand_id": h.get("used_by_brand_id"),
-                    "piece": PIPELINES.get(h.get("pipeline") or "", h.get("pipeline")), "price_version": h.get("price_version"),
+                    "piece": PIECES.get(h.get("pipeline") or "", h.get("pipeline")), "price_version": h.get("price_version"),
                     "hold_id": e["reservation_id"], "created_at": e["created_at"]})
 
     newest = sorted((e for e in es if brands is None or str(e["reservation_id"]) in seen), key=lambda e: (e["created_at"], _ORDER[e["kind"]]), reverse=True)[:limit]
@@ -168,7 +174,7 @@ def wallet_view(conn: Connection, tenant: str, *, since: datetime | None, limit:
             "ending": [row({"microcredits": x.left, "ends_at": x.ends, "kind": x.kind}) for x in
                        sorted((x for x in left if x.ends is not None and x.left > 0), key=lambda x: x.ends or now_utc())],
             "entries": [entry(e) for e in newest],
-            "holds": [row({**h, "piece": PIPELINES.get(h["pipeline"], h["pipeline"]), "refunded_microcredits": refunds.get(k, 0)})
+            "holds": [row({**h, "piece": PIECES.get(h["pipeline"], h["pipeline"]), "refunded_microcredits": refunds.get(k, 0)})
                       for k, h in sorted(seen.items(), key=lambda kv: kv[1]["created_at"], reverse=True)[:limit]],
             "balanced": cl.reconcile(w, es)["state"] == "BALANCED" and sum(x.left for x in left) == int(w["available_microcredits"])}
 
@@ -265,12 +271,14 @@ class WalletDesk:
             h = self._hold_row(conn, tenant, hold_id)
             if h["state"] != "RESERVED":
                 raise ClientError(409, "ALREADY_CLOSED", "these credits are not held any more")
+            from brain_nexus.core.commercial.work_credits import still_going
+
             key = h["idempotency_key"].removeprefix("run:")
             going = conn.execute(text(
                 "SELECT 1 FROM automation_runs WHERE tenant_id=:t AND idempotency_key=:k AND status IN ('queued', 'running',"
                 " 'awaiting_approval') UNION ALL SELECT 1 FROM brain_executions WHERE tenant_id=:t AND idempotency_key=:k AND"
                 " status IN ('RECEIVED', 'PLANNED', 'RUNNING', 'AWAITING_APPROVAL')"), {"t": tenant, "k": key}).first()
-            if going is not None:
+            if going is not None or still_going(conn, tenant, h["idempotency_key"]):
                 raise ClientError(409, "WORK_GOES_ON", "the piece is still being made or waits for approval; stop it first")
             r = cl.settle(conn, tenant, None, h["idempotency_key"], None, "cancelled", p.actor_id)
             if r["decision"] != "RELEASED":

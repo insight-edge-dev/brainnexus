@@ -1,11 +1,13 @@
 "use client";
 
 /** Balances of the providers, their errors, backups and the receivers of alerts (Mission 45, T20, T21, T24). For the Super Admin. */
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
-import type { BackupHealth, BalanceStatementList, ProviderErrorList, ProviderHealth, ProviderRunway, Receiver, ReceiverIn, ReceiverList, ServedModel } from "../../contracts/generated";
+import type { BackupHealth, BalanceStatementList, OpenOrder, OpenOrderList, ProviderErrorList, ProviderHealth, ProviderRunway, Receiver, ReceiverIn, ReceiverList, ServedModel, StudioCatalogueState } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import { amountFrom, balanceText, guardianApi, valueText } from "../../lib/guardian-ops-client";
 import type { ApiMode } from "../../lib/mode";
+import { studioApi } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
@@ -54,7 +56,9 @@ export function ProviderHealthView({ mode }: { mode: ApiMode }) {
           </Card>
         )}
       </SectionGate>
+      <ReadBalance mode={mode} onRead={r.retry} />
       {r.state.data ? <Models rows={r.state.data.models} /> : null}
+      <OpenOrders mode={mode} />
       <Errors mode={mode} />
       {stating ? <BalanceForm key={stating.provider_id} x={stating} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setStating(null))} onSend={(amount, name, at, proof) => void act.run(async () => { await guardianApi.balance({ provider_id: stating.provider_id, unit: stating.unit, amount, as_of: at, person_name: name, proof }); setStating(null); r.refresh(); return `Recorded for ${pname(stating.provider_id)}.`; })} /> : null}
     </GuardianFrame>
@@ -72,6 +76,33 @@ function Models({ rows }: { rows: ServedModel[] }) {
           <StateBadge state={x.state} label={FIT[x.state]} />
           <div className="grow"><div className="list-title">{pname(x.provider_id)} · ordered {x.ordered}</div><div className="list-sub" style={{ whiteSpace: "normal" }}>{x.served ? `The answer names ${x.served}` : "The answer names no model"} ({formatUtc(x.at)}).{x.state === "critical" ? " Test the model again before you rely on it. The emergency switch stops this provider." : ""}</div></div>
         </li>))}</ul> : <EmptyState icon="check" title="No order yet since this is recorded" />}
+    </Card>
+  );
+}
+
+/** The one balance a provider tells by itself. A person asks for it; nothing asks by a timer. */
+function ReadBalance({ mode, onRead }: { mode: ApiMode; onRead: () => void }) {
+  const s = useSandbox<StudioCatalogueState>(mode, studioApi.catalogue);
+  const act = useAction();
+  return (
+    <Card id="read-balance" title="Read a balance from the provider" sub="ElevenLabs tells the credits of its account when it is asked. For OpenAI and HeyGen a person states the balance above.">
+      <SectionGate state={s.state} retry={s.retry} what="The last reading" testId="read-balance-state" rows={1}>
+        {(d) => (
+          <div className="stack">
+            <p data-testid="read-balance-last">{d.credits ? <>ElevenLabs: last read {formatUtc(d.credits.read_at)}, {balanceText(d.credits.left, "credits")} left of {balanceText(d.credits.allowed, "credits")}.</> : "ElevenLabs: not read yet."}</p>
+            <div className="row">
+              <button type="button" className="btn btn-sm" data-testid="read-balance" disabled={act.busy || !d.switch.on} aria-describedby={d.switch.on ? undefined : "read-balance-why"} onClick={() => void act.run(async () => {
+                await studioApi.readCredits();
+                s.retry();
+                onRead();
+                return "The balance was read and stored.";
+              })}>{act.busy ? "Reading…" : "Read it now"}</button>
+              {d.switch.on ? null : <span id="read-balance-why" className="small muted" data-testid="read-balance-why">{d.switch.not_possible_here ?? <>Reading from the providers is switched off. A Super Admin switches it on in the <Link href="/avatar-studio/lists">Avatar & Voice Studio</Link>.</>}</span>}
+            </div>
+            <ActionStatus a={act} testId="read-balance" />
+          </div>
+        )}
+      </SectionGate>
     </Card>
   );
 }
@@ -100,6 +131,54 @@ function BalanceForm({ x, busy, error, onCancel, onSend }: { x: ProviderRunway; 
       <div className="field"><label htmlFor={`${id}-t`}>Seen at (UTC)</label><input id={`${id}-t`} type="datetime-local" className="input" value={at} onChange={(e) => setAt(e.target.value)} /></div>
       <div className="field"><label htmlFor={`${id}-n`}>Who read it</label><input id={`${id}-n`} className="input" value={name} maxLength={120} autoComplete="name" onChange={(e) => setName(e.target.value)} data-testid="balance-name" /></div>
       {error ? <ActionError error={error} testId="balance-dialog-error" /> : null}
+    </ReasonDialog>
+  );
+}
+
+const CHARGED = { yes: "The provider has charged it.", no: "The provider charged nothing.", unknown: "Nobody knows yet whether it was charged." };
+
+/** Orders whose outcome nobody knows: never sent again, their amount reserved, until the provider or a person with evidence says what happened. */
+function OpenOrders({ mode }: { mode: ApiMode }) {
+  const o = useSandbox<OpenOrderList>(mode, guardianApi.openOrders);
+  const act = useAction();
+  const [x, setX] = useState<OpenOrder | null>(null);
+  return (
+    <Card id="open-orders" title="Orders without a known outcome" sub="They are not sent again, and their amount stays reserved. The provider is asked where it can be; otherwise a person settles them with the bill.">
+      <ActionStatus a={act} testId="settle" />
+      <SectionGate state={o.state} retry={o.retry} what="The orders without a known outcome" testId="open-orders-state">
+        {(d) => d.items.length ? (
+          <ul className="list">{d.items.map((i) => (
+            <li key={i.request_id} className="list-row" data-testid="open-order" data-needs-person={i.needs_person} style={{ flexWrap: "wrap" }}>
+              <StateBadge state={i.needs_person ? "warning" : "unknown"} label={i.needs_person ? "Settle it" : "Still waiting"} />
+              <div className="grow" style={{ minWidth: 220 }}>
+                <div className="list-title">{pname(i.provider_id)} · {i.operation} · {i.client_name ?? i.tenant_id}{i.brand_name ? `, ${i.brand_name}` : ""}</div>
+                <div className="list-sub" style={{ whiteSpace: "normal" }}>Sent {formatUtc(i.sent_at)}. {i.why} {i.needs_person ? CHARGED[i.charged] : ""} Reserved: {balanceText(i.reserved_micro_usd, "usd_micro")}.{i.provider_ref ? <> Number at the provider: <code style={{ overflowWrap: "anywhere" }}>{i.provider_ref}</code></> : null}</div>
+              </div>
+              {i.needs_person && !i.you_may_settle ? <span className="small muted" data-testid="open-order-who">A billing approver of this client settles it.</span> : null}
+              {i.you_may_settle ? <button type="button" className="btn btn-sm" data-testid="open-order-settle" onClick={() => (act.reset(), setX(i))}>Settle…</button> : null}
+            </li>))}</ul>
+        ) : <EmptyState icon="check" title="Every order has a known outcome" />}
+      </SectionGate>
+      {x ? <SettleForm key={x.request_id} x={x} busy={act.busy} error={act.error} onCancel={() => (act.reset(), setX(null))} onSend={(charged, evidence) => void act.run(async () => { await guardianApi.settleOrder(x.request_id, { tenant_id: x.tenant_id, charged_usd: charged, evidence }); setX(null); o.refresh(); return charged ? "The cost is recorded." : "Recorded: nothing was charged. The amount is free again."; })} /> : null}
+    </Card>
+  );
+}
+
+function SettleForm({ x, busy, error, onCancel, onSend }: { x: OpenOrder; busy: boolean; error: unknown; onCancel: () => void; onSend: (charged: string | null, evidence: string) => void }) {
+  const id = useId();
+  const [paid, setPaid] = useState<"yes" | "no" | null>(null);
+  const [usd, setUsd] = useState("");
+  const good = /^[0-9]{1,6}(\.[0-9]{1,6})?$/.test(usd.trim()) && Number(usd) > 0;
+  return (
+    <ReasonDialog title={`Settle the order at ${pname(x.provider_id)}`} confirmLabel="Record it" minLength={5} reasonLabel="Evidence: where did you see it? (invoice, page of the account)" busy={busy} confirmDisabled={paid === null || (paid === "yes" && !good)} onCancel={onCancel} onConfirm={(why) => onSend(paid === "yes" ? usd.trim() : null, why)} testId="settle-dialog">
+      <p>Look in the account of the provider for an order sent {formatUtc(x.sent_at)}. This is recorded once and cannot be changed. Nothing is ordered or paid here.</p>
+      <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
+        <legend>Was it charged?</legend>
+        <label className="check-row"><input type="radio" name={`${id}-p`} checked={paid === "yes"} onChange={() => setPaid("yes")} data-testid="settle-yes" /> Yes</label>
+        <label className="check-row"><input type="radio" name={`${id}-p`} checked={paid === "no"} onChange={() => setPaid("no")} data-testid="settle-no" /> No, the account shows nothing for it</label>
+      </fieldset>
+      {paid === "yes" ? <div className="field"><label htmlFor={`${id}-u`}>Charged, in US dollars</label><input id={`${id}-u`} className="input" inputMode="decimal" value={usd} maxLength={13} onChange={(e) => setUsd(e.target.value)} data-testid="settle-usd" /></div> : null}
+      {error ? <ActionError error={error} testId="settle-error" /> : null}
     </ReasonDialog>
   );
 }
@@ -178,7 +257,7 @@ export function ReceiversView({ mode }: { mode: ApiMode }) {
                   <div className="grow" style={{ minWidth: 200 }}><div className="list-title">{r.name} · {r.kind === "telegram" ? "Telegram" : "Webhook"}</div><div className="list-sub" style={{ whiteSpace: "normal" }}>{r.min_severity === "critical" ? "Only what needs action now" : "Every warning"} · setting {r.secret_name}{r.last_delivery ? ` · last: ${r.last_delivery.result === "delivered" ? "delivered" : `not delivered (${r.last_delivery.code})`}${r.last_delivery.at ? `, ${formatUtc(r.last_delivery.at)}` : ""}${r.last_delivery.stand_in ? ", test network" : ""}` : " · nothing sent yet"}</div></div>
                   <button type="button" className="btn btn-sm" disabled={act.busy} onClick={() => void act.run(async () => { const x = await guardianApi.testReceiver(r.receiver_id); l.refresh(); if (x.result === "delivered") return `The test message arrived (${x.receipt}).`; throw new Error(x.code === "DELIVERY_OFF" ? "Not sent: sending is switched off on this server." : `Not delivered: ${x.code}.`); })}>Send a test</button>
                   <button type="button" className="btn btn-sm" disabled={act.busy} data-testid="receiver-switch" onClick={() => void change(r, !r.enabled)}>{r.enabled ? "Switch off" : "Switch on"}</button>
-                </li>))}</ul> : <EmptyState icon="bell" title="No receiver yet">Alerts are shown only in this application.</EmptyState>}
+                </li>))}</ul> : <EmptyState icon="alert" title="No receiver yet">Alerts are shown only in this application.</EmptyState>}
             </Card>
           </div>
         )}

@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import prompt_release
+from brain_nexus.agents.central_brain import prompt_release, prompt_trials
 from brain_nexus.agents.central_brain.context import ContextScopeError
 from brain_nexus.agents.central_brain.contracts import (
     ContextItem,
@@ -106,9 +106,10 @@ def releases_from_rows(rows: list[dict[str, Any]], decisions: dict[str, str],
 
 
 def resolve_active(baseline: RegisteredPrompt, releases: list[dict[str, Any]]) -> RegisteredPrompt:
-    """The active version: the newest APPROVED release (not rolled back), else the registry baseline."""
+    """The active version: the newest APPROVED release (not rolled back), else the registry baseline. A release that is or was
+    on trial (``prompt_trials``) counts only after its result was accepted."""
     for r in releases:  # newest first
-        if r.get("state") == "APPROVED" and prompt_sha(r["sections"]) == r["prompt_sha256"]:
+        if r.get("state") == "APPROVED" and r.get("trial") in (None, "accepted") and prompt_sha(r["sections"]) == r["prompt_sha256"]:
             return RegisteredPrompt(version_id=r["version_id"], role_id=baseline.role_id,
                                     capability_id=baseline.capability_id, sections=r["sections"],
                                     prompt_sha256=r["prompt_sha256"], registry_sha256=baseline.registry_sha256,
@@ -134,7 +135,8 @@ def load_releases(brain: CentralBrain, tenant: str, brand: str, role_id: str, ca
                     " AND execution_id = ANY(:ids) ORDER BY seq"), {"ids": eids}).all():
                 if (payload or {}).get("action") == ROLLBACK_ACTION:
                     rollbacks[str(e)] = payload
-    return releases_from_rows(rows, decisions, rollbacks, role_id, capability_id)
+        trials = prompt_trials.states(conn, [str(e) for e in eids])
+    return [{**r, "trial": (trials.get(r["execution_id"]) or {}).get("state")} for r in releases_from_rows(rows, decisions, rollbacks, role_id, capability_id)]
 
 
 # ---- context facts (prepare) -----------------------------------------------------------------------

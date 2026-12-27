@@ -87,7 +87,7 @@ test("palette: search, drag onto the canvas, connect by dragging, and a refusal 
   await expect(edges(page)).toHaveCount(6);
   await drag("quality_assurance_4", "sub_workflow_1");
   await expect(edges(page)).toHaveCount(7);
-  await expect(page.getByTestId("editor-message")).toContainText("Connected quality_assurance_4 → sub_workflow_1");
+  await expect(page.getByTestId("editor-message")).toContainText("Connected “Quality assurance” with “Start another automation”.");
 });
 
 test("a conditional branch is edited as rules and saved with the graph; groups and layout stay drawing only", async ({ page }) => {

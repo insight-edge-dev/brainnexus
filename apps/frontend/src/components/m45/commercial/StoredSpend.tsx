@@ -64,6 +64,11 @@ export function StoredSpendKpi({ s, label, testId }: { s: Stored; label: string;
   return <KpiCard label={label} value={<span data-state={t ? (nothingSpent(s) ? "ZERO" : "NONZERO") : "UNKNOWN"} data-testid={`${testId}-value`}>{value}</span>} note={note} icon="spend" tone={t && nothingSpent(s) ? "green" : "amber"} testId={testId} />;
 }
 
+/** The same figure within a sentence. */
+export function Spent({ s }: { s: Stored }) {
+  return <>{s.report ? (nothingSpent(s) ? "nothing" : amount(s.report.totals)) : s.state === "loading" ? "…" : "could not be read"}</>;
+}
+
 export function StoredSpend({ s }: { s: Stored }) {
   if (s.state === "elsewhere") return <RealFigures what="usage" />;
   if (s.state === "error")

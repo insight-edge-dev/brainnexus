@@ -79,21 +79,29 @@ function Next({ brand, d, done }: { brand: string; d: RatingNext; done: () => vo
         </span>
       </div>
       <div style={{ display: "grid", gap: "1.2rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 20rem), 1fr))", alignItems: "start" }}>
-        <Piece brand={brand} piece={d.piece} />
+        <Piece key={d.piece.report_id} brand={brand} piece={d.piece} />
         {d.may_rate ? <Form brand={brand} piece={d.piece} questions={d.questions} done={done} /> : <Notice>Rating needs a role in the team of this client.</Notice>}
       </div>
     </section>
   );
 }
 
+/** One part at a time, whole; a piece with several pictures is leafed through. */
 function Piece({ brand, piece }: { brand: string; piece: RatingPiece }) {
   const assets = productionAssets({ assets: piece.assets });
+  const [at, setAt] = useState(0);
   if (!assets.length) return <Notice tone="warn">The files of this piece cannot be shown.</Notice>;
+  const n = Math.min(at, assets.length - 1), a = assets[n];
   return (
-    <div role="group" aria-label="The piece" tabIndex={assets.length > 1 ? 0 : undefined} style={{ display: "grid", gap: "0.8rem", gridAutoFlow: "column", gridAutoColumns: assets.length > 1 ? "85%" : "100%", overflowX: "auto", minWidth: 0 }}>
-      {assets.map((a) => (
-        <AssetMedia key={`${a.sha}-${a.unitId}`} brand={brand} asset={a} maxHeight={520} />
-      ))}
+    <div role="group" aria-label="The piece" className="stack" style={{ minWidth: 0 }}>
+      <AssetMedia key={`${a.sha}-${a.unitId}`} brand={brand} asset={a} maxHeight={520} />
+      {assets.length > 1 ? (
+        <div className="row" style={{ justifyContent: "center" }}>
+          <button type="button" className="btn btn-sm" disabled={n === 0} onClick={() => setAt(n - 1)} data-testid="rating-before">Before</button>
+          <span role="status" data-testid="rating-part">{n + 1} of {assets.length}</span>
+          <button type="button" className="btn btn-sm" disabled={n === assets.length - 1} onClick={() => setAt(n + 1)} data-testid="rating-next">Next</button>
+        </div>
+      ) : null}
     </div>
   );
 }

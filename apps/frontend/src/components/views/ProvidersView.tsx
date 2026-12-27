@@ -13,6 +13,7 @@ import { providersApi, type ProviderHealthItem, type ProviderHealthList, type Pr
 import { MOCK_PROVIDERS } from "../../mock/providers";
 import { useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize } from "../../lib/format";
+import { providerName } from "../../lib/studio-client";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
@@ -67,7 +68,7 @@ function ProviderRow({ p }: { p: ProviderHealthItem }) {
   return (
     <tr data-testid="provider-row" data-provider={p.provider_id} data-kind={p.kind} data-enabled={String(p.enabled === true)}>
       <th scope="row">
-        <code>{p.provider_id}</code> {p.synthetic !== false ? <SyntheticLabel /> : null}
+        {providerName(p.provider_id)} {p.synthetic !== false ? <SyntheticLabel /> : null}
       </th>
       <td data-testid="provider-kind">{p.kind === "mock" ? "Simulated (test data)" : p.kind === "real" ? "Real (disabled)" : humanize(p.kind)}</td>
       <td data-testid="provider-decision">{p.decision ? humanize(p.decision) : "Unknown"}</td>

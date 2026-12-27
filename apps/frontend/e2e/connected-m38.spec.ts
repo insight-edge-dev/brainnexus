@@ -18,15 +18,18 @@ test.describe("Automation Studio: settings and accounts", () => {
   test("settings card: new fields save as a new draft version; mock-only providers; mandatory approval locked", async ({ page }) => {
     const log = await installM37(page, m38Gets(CTX_EDITOR), (c) => (c.method === "POST" && c.path === "automations/fx-auto-1/versions" ? { status: 201, body: automation({ latest_version: 3 }) } : undefined));
     await page.goto("/automations/fx-auto-1");
-    await expect(page.getByTestId("settings-summary")).toContainText("Whatsapp text");
+    await expect(page.getByTestId("settings-summary")).toContainText("WhatsApp text");
     await expect(page.getByTestId("settings-summary-instructions")).toHaveText("not set");
     await expect(page.getByTestId("settings-providers")).toContainText("simulated: paid work is switched off");
     await page.getByTestId("settings-edit").click();
     await page.getByTestId("settings-instructions").fill("Explain one savings idea in plain words.");
-    await page.getByTestId("settings-language").fill("EN!");
-    await expect(page.getByTestId("settings-errors")).toContainText("Language");
+    await expect(page.getByTestId("settings-language").locator("option")).toHaveText(["The language of the brand", "English", "Hindi"]); // a wrong one cannot be typed
+    await page.getByTestId("settings-topic").fill("ab");
+    await expect(page.getByTestId("settings-errors")).toContainText("Topic hint");
     await expect(page.getByTestId("settings-save")).toBeDisabled();
-    await page.getByTestId("settings-language").fill("hi");
+    await page.getByTestId("settings-topic").fill("");
+    await page.getByTestId("settings-language").selectOption("hi");
+    await expect(page.getByTestId("settings-creative")).toContainText("None is approved yet");
     await page.getByTestId("settings-audience").fill("first-time savers");
     await page.getByTestId("settings-provider-script").selectOption("openai");
     await expect(page.getByTestId("settings-provider-effective")).toHaveAttribute("data-real", "true");
@@ -309,10 +312,10 @@ test.describe("workflow editor (Mission 38)", () => {
     await flowEdge(page, "research_1", "script_generation_2").click({ force: true });
     await page.getByTestId("flow-disconnect").click();
     await expect(page.locator(".react-flow__edge")).toHaveCount(5);
-    await expect(page.getByTestId("editor-message")).toContainText("Removed the connection research_1 → script_generation_2");
+    await expect(page.getByTestId("editor-message")).toContainText("Removed the connection from “Research (approved sources)” to “Script generation”.");
     // Every validation issue is listed; a node issue selects its node.
     await expect(page.getByTestId("editor-issue")).toHaveCount(2);
-    await expect(page.locator('[data-testid="editor-issue"][data-code="CONTROL_BYPASSED"]')).toContainText("(workflow)");
+    await expect(page.locator('[data-testid="editor-issue"][data-code="CONTROL_BYPASSED"]')).toContainText("(whole workflow)");
     await page.getByTestId("editor-issue-node").click();
     await expect(page.getByTestId("node-panel")).toHaveAttribute("data-node", "script_generation_2");
     // Keyboard: C on research starts a connection, Enter on script completes it.

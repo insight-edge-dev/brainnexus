@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
-import type { BrandList, PipelineRunList, PipelineRunOut, PipelineRunResult, PipelineScheduleResult } from "../../contracts/generated";
+import type { BrandList, CalendarEntryList, PipelineRunList, PipelineRunOut, PipelineRunResult, PipelineScheduleResult } from "../../contracts/generated";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { MOCK_PIPELINE_RUNS } from "../../mock/operations";
 import { sandboxApi } from "../../lib/sandbox-client";
-import { useRetryAll } from "../../lib/use-sandbox";
+import { dayFromNow } from "../../lib/calendar-days";
+import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
-import { humanize, shortId } from "../../lib/format";
+import { humanize, platformLabel, shortId } from "../../lib/format";
 import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
@@ -133,7 +134,7 @@ function RunDetail({ r, brandId, offline, onDone }: { r: PipelineRunOut; brandId
         <ItemList
           testId="w06-gates"
           none="No steps planned."
-          items={r.steps.map((s) => `Step ${s.index} (${s.role_id}) ${humanize(s.status)}: ${s.gate}${s.note ? ` — ${s.note}` : ""}`)}
+          items={r.steps.map((s) => `Step ${s.index}, ${humanize(s.status)}: ${s.gate}${s.note ? ` — ${s.note}` : ""}`)}
         />
       </div>
       <SchedulePrepare brandId={brandId} run={r} offline={offline} onDone={onDone} />
@@ -144,19 +145,23 @@ function RunDetail({ r, brandId, offline, onDone }: { r: PipelineRunOut; brandId
 function PipelineForm({ brandId, offline, actorId, onDone }: { brandId: string; offline: boolean; actorId: string | null; onDone: () => void }) {
   const id = useId();
   const [entryId, setEntryId] = useState("");
+  const load = useCallback(() => (brandId && !offline ? sandboxApi.calendarEntries(brandId, dayFromNow(-14), dayFromNow(90)) : Promise.resolve<CalendarEntryList>({ counts: {}, items: [] })), [brandId, offline]);
+  const entries = useSandbox<CalendarEntryList>(offline ? "offline-demo" : "connected-sandbox", load);
+  // only these can be made: planned and approved, or sent back
+  const open = (entries.state.data?.items ?? []).filter((e) => e.status === "PLANNED" || e.status === "REJECTED").sort((a, b) => a.planned_date.localeCompare(b.planned_date));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PipelineRunResult | null>(null);
   const errors: string[] = [];
   if (!brandId) errors.push("Choose a brand first");
-  if (!/^[A-Za-z0-9_.-]+$/.test(entryId.trim())) errors.push("Calendar entry ID: copy it from the Content Calendar");
+  if (!open.some((e) => e.entry_id === entryId)) errors.push("Choose an entry of the calendar");
   const ready = !offline && errors.length === 0;
   async function submit() {
     setBusy(true);
     setError(null);
     setResult(null);
     try {
-      setResult(await sandboxApi.createPipelineRun({ brand_id: brandId, entry_id: entryId.trim() }, newKey()));
+      setResult(await sandboxApi.createPipelineRun({ brand_id: brandId, entry_id: entryId }, newKey()));
       onDone();
     } catch (e) {
       setError(errText(e));
@@ -177,8 +182,11 @@ function PipelineForm({ brandId, offline, actorId, onDone }: { brandId: string; 
       <div className="card-body stack">
         {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="field">
-          <label htmlFor={`${id}-entry`}>Calendar entry ID</label>
-          <input id={`${id}-entry`} className="input" maxLength={120} value={entryId} disabled={busy || offline} onChange={(e) => setEntryId(e.target.value)} data-testid="w06-entry" />
+          <label htmlFor={`${id}-entry`}>Calendar entry</label>
+          <select id={`${id}-entry`} className="select" value={open.some((e) => e.entry_id === entryId) ? entryId : ""} disabled={busy || offline || !open.length} onChange={(e) => setEntryId(e.target.value)} data-testid="w06-entry">
+            <option value="">{entries.state.status === "loading" ? "Loading entries…" : entries.state.status === "error" ? "The calendar could not be read" : open.length ? "Choose an entry" : "No planned entry from two weeks ago to 90 days ahead"}</option>
+            {open.map((e) => <option key={e.entry_id} value={e.entry_id}>{e.planned_date} · {platformLabel(e.platform)} · {e.topic}{e.status === "REJECTED" ? " (sent back)" : ""}</option>)}
+          </select>
         </div>
         {!offline && <FormErrors errors={errors} testId="w06-form-errors" />}
         <div className="btn-row">

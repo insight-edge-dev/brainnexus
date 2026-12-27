@@ -137,6 +137,11 @@ test("quiet hours: saved with the posting times of the channel, shown, and a ref
   await expect(table).toContainText("none"); // nothing was stored
   await page.getByTestId("config-quiet-from").fill("22:00");
   await page.getByTestId("config-quiet-to").fill("07:00");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `quiet hours at ${width}`).toBeLessThanOrEqual(1);
+    if (SHOTS) await page.locator(".card", { has: table }).screenshot({ path: `${SHOTS}/quiet-hours-${width}.png` });
+  }
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(table).toContainText("22:00–07:00");
   await expect(page.getByTestId("config-quiet-from")).toHaveCount(0);
@@ -243,7 +248,7 @@ test("every view fits every width, and works with the keyboard", async ({ page }
         expect(await page.locator(".week-grid").evaluate((e) => e.scrollWidth - e.clientWidth), `week at ${width}`).toBeLessThanOrEqual(1);
       if (width === 390) // the posting frequency: one card per channel, nothing cut off
         expect(await page.locator(".table-wrap", { has: page.getByTestId("calendar-config") }).evaluate((e) => e.scrollWidth - e.clientWidth), "posting frequency").toBeLessThanOrEqual(1);
-      if (SHOTS && [1920, 1366, 768, 390].includes(width)) await page.screenshot({ path: `${SHOTS}/calendar-${view}-${width}.png`, fullPage: true });
+      if (SHOTS && [1920, 1440, 1366, 768, 390].includes(width)) await page.screenshot({ path: `${SHOTS}/calendar-${view}-${width}.png`, fullPage: true });
     }
     await usable(page, `calendar, ${view}`);
   }
@@ -258,4 +263,23 @@ test("a piece that needs a person again stands under what needs attention, never
   const at = (key: string) => standOf({ status: "APPROVED", last_error: null, publication_progress: { key, label: key, text: key } });
   expect(["APPROVE_AGAIN", "PLAN_AGAIN", "UNKNOWN", "CORRECTING"].map(at)).toEqual(["problem", "problem", "problem", "problem"]);
   expect([at("WITHDRAWN"), at("CORRECTED"), at("PLANNED"), at("WAITING_FOR_RELEASE")]).toEqual(["cancelled", "out", "scheduled", "scheduled"]);
+});
+
+test("a piece planned outside the season of its subject says so; a subject nobody confirmed is not known", async ({ page }) => {
+  const of: Record<string, Record<string, unknown>> = {
+    "Topic fx-a": { state: "seasonal", from_day: "11-01", to_day: "01-06", in_season: true, text: "Seasonal, 1 November to 6 January. In season now.", basis: "person" },
+    "Topic fx-b": { state: "all_year", text: "Wanted all year.", basis: "figures" },
+  };
+  const log = await calendar(page, `?day=${DAY}&view=list`, CTX_EDITOR, (c) =>
+    c.path === "planning/seasons"
+      ? { body: { brand_id: "fx-brand-1", items: new URLSearchParams(c.search).getAll("subject").map((subject) => ({ subject, state: "not_known", from_day: null, to_day: null, in_season: null, text: "Not known.", source: null, basis: null, confirmed_at: null, waiting: false, ...of[subject] })) } }
+      : undefined);
+  const row = (id: string) => page.getByTestId("calendar-list").getByRole("listitem").filter({ hasText: `Topic ${id}` });
+  await expect(row("fx-a").getByTestId("season")).toHaveText("Season 1 Nov to 6 Jan Planned outside the season");
+  await expect(row("fx-b").getByTestId("season")).toHaveText("All year");
+  await expect(row("fx-c").getByTestId("season")).toHaveText("Season not known");
+  expect(new URLSearchParams(log.calls.filter((c) => c.path === "planning/seasons").at(-1)!.search).get("brand_id")).toBe("fx-brand-1");
+  await row("fx-b").getByTestId("calendar-entry").click();
+  await expect(page.getByTestId("calendar-detail").getByTestId("season")).toContainText("Wanted all year. Confirmed by a person, from recorded figures.");
+  await usable(page, "calendar with seasons");
 });

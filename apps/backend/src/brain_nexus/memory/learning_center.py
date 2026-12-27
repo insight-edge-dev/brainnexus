@@ -156,10 +156,10 @@ def _change_control(r: dict[str, Any]) -> dict[str, Any]:
     """Mission 41 lane H: the change-control state of one version, for people (labels, never decisions)."""
     st, ev, hold, rc = r.get("status"), r.get("evaluation") or {}, r.get("hold") or {}, r.get("recheck") or {}
     replay = ev.get("replay") or {}
-    nxt = {"PROPOSED": "sandbox replay (evaluate)",
-           "EVALUATED": ("independent human recheck (approve): never the proposer" if ev.get("passed") else
+    nxt = {"PROPOSED": "test it (evaluate)",
+           "EVALUATED": ("another person approves it, never the one who proposed it" if ev.get("passed") else
                          "a new proposal that corrects the payload, or reject"),
-           "APPROVED": "promotion (activate)", "ACTIVE": "live; a rollback restores the previous version",
+           "APPROVED": "put it in use (activate)", "ACTIVE": "live; a rollback restores the previous version",
            "HELD": "held (final): corrected only by a new proposal that references it"}.get(st, "history")
     return {"origin": r.get("origin") or "human", "replayed": bool(replay),
             "replay_sha256": ev.get("replay_sha256"),

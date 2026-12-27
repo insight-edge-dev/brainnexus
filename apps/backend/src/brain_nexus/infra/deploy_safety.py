@@ -37,6 +37,7 @@ class VerifiedBackup:
     dump_sha256: str
     files: int
     age_minutes: float
+    listed: frozenset[str] = frozenset()
 
 
 def _sha256(path: Path) -> str:
@@ -82,7 +83,7 @@ def verify_backup_dir(directory: str | Path, *, max_age_minutes: float | None = 
     age = ((now if now is not None else time.time()) - dump.stat().st_mtime) / 60.0
     if max_age_minutes is not None and age > max_age_minutes:
         raise BackupRefused(f"BACKUP_STALE: dump is {age:.0f} min old (limit {max_age_minutes:.0f} min)")
-    return VerifiedBackup(d, dump, listed[dump.name], len(listed), round(age, 1))
+    return VerifiedBackup(d, dump, listed[dump.name], len(listed), round(age, 1), frozenset(listed))
 
 
 def verify_linkage(rows: list[dict]) -> tuple[bool, str]:

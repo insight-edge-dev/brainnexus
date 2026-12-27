@@ -136,7 +136,7 @@ echo "rollback template: dry run valid (staging, production with approval ref, C
 # read literally, so a file that tries to run code, or names a development environment, is refused (exit 2).
 BK="$ROOT/infra/deploy/backup"
 sh -n "$ROOT/infra/deploy/topology/temporal-setup.sh"
-bash -n "$BK/backup.example.sh"; bash -n "$BK/restore_drill.example.sh"
+bash -n "$BK/backup.example.sh"; bash -n "$BK/consistent_dump.sh"; bash -n "$BK/restore_drill.example.sh"
 tr -d '\r' <"$BK/backup.env.example" >"$tmp/backup.env"
 bash "$BK/backup.example.sh" "$tmp/backup.env" >/dev/null
 bash "$BK/restore_drill.example.sh" "$tmp/backup.env" >/dev/null

@@ -243,7 +243,7 @@ function SourceRow({
               {open ? "Hide" : "Runs"}
             </button>
           </div>
-          {real ? <div className="cell-sub">Real collector: refused before any DNS lookup or connection (COLLECTOR_DISABLED).</div> : null}
+          {real ? <div className="cell-sub">Reading from the internet is switched off here: nothing is asked for.</div> : null}
         </td>
       </tr>
       {a.done || a.error ? (

@@ -28,6 +28,21 @@ async function open(page: Page, first: unknown, sum: unknown, answer: (c: Call) 
   return log;
 }
 
+test("a piece with several pictures is seen whole, one picture at a time", async ({ page }) => {
+  const pictures = ["a", "b", "c"].map((x, i) => ({ role: "final", asset_sha256: x.repeat(64), mime_type: "image/png", width: 1080, height: 1350, unit_id: `u0${i + 1}` }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, next(piece({ assets: pictures })), summary());
+  const box = page.getByTestId("rating-piece").getByRole("group", { name: "The piece" });
+  await expect(page.getByTestId("rating-part")).toHaveText("1 of 3");
+  await expect(page.getByTestId("rating-before")).toBeDisabled();
+  await page.getByTestId("rating-next").click();
+  await page.getByTestId("rating-next").click();
+  await expect(page.getByTestId("rating-part")).toHaveText("3 of 3");
+  await expect(page.getByTestId("rating-next")).toBeDisabled();
+  expect(await box.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  await usable(page, "/creative/ratings with several pictures");
+});
+
 test("a piece is rated without its score, once, and the next one follows", async ({ page }) => {
   let done = false;
   let refuse = true;

@@ -186,7 +186,7 @@ def editorial_brief(rt: StepRuntime, inp: BriefInput) -> HandlerResult:
     how = brand_voice.in_words(inp.voice)
     mt = run_model_task(rt, task, fallback=lambda: BriefModelOutput(
         brief=(f"Native {inp.platform} learning note: {best.title}. Angle: {best.angle}. Use only the "
-               f"{len(points)} approved brand-knowledge points; no market calls, prices or predictions.{how}"),
+               f"{len(points)} approved brand-knowledge points{'; no market calls, prices or predictions' if inp.financial else ''}.{how}"),
         key_claims=tuple(Claim(text=p.text, evidence_ids=(p.item_id,)) for p in points)))
     out = BriefOutput(
         ideas=tuple(ideas), ranking_criteria=WEIGHTS, selected_idea_id=best.idea_id,
@@ -662,3 +662,10 @@ if not {(i.role_id, i.capability_id) for i in S7_IMPLEMENTATIONS} <= SANDBOX_EXE
     raise RuntimeError("S7 placements must reuse authorized pairs only")
 IMPLEMENTATIONS = IMPLEMENTATIONS + S7_IMPLEMENTATIONS
 # end Mission 41 S7
+
+# Mission 45: A39 C128 (W18): the comparison of two calls to action by results on the client's own page
+# (skills_m45_action_test). It runs from the comparison itself (memory.experiments), not as a step of the default plan.
+from brain_nexus.agents.central_brain.skills_m45_action_test import M45_ACTION_TEST  # noqa: E402
+
+IMPLEMENTATIONS = IMPLEMENTATIONS + M45_ACTION_TEST
+SANDBOX_EXECUTION_POLICY = SANDBOX_EXECUTION_POLICY | frozenset((i.role_id, i.capability_id) for i in M45_ACTION_TEST)

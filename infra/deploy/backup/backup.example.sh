@@ -6,7 +6,8 @@
 # One run:
 #   1. pg_dump -Fc of the application DB and of each Temporal DB, each into its OWN directory with SHA256SUMS, i.e. the
 #      exact layout that `scripts/deploy_db.py migrate --backup-dir DIR` and `scripts/restore_verify.py --backup DIR`
-#      verify (exactly one *.dump + SHA256SUMS per directory);
+#      verify (exactly one *.dump + SHA256SUMS per directory), with expected_status.json: the rows and digests of the same
+#      moment, which the restore drill compares (consistent_dump.sh, installed beside this script);
 #   2. verify the checksums locally; copy the volumes of BN_BACKUP_VOLUMES (media, production runs);
 #   3. tar + encrypt the run with `age` to the owner-held PUBLIC recipient(s) (the private key stays offline);
 #   4. copy the encrypted archive off-host with `rclone` (remote configured on the host, credentials outside Git) and
@@ -65,19 +66,24 @@ fi
 command -v age >/dev/null && command -v rclone >/dev/null && command -v sha256sum >/dev/null \
   || { echo "backup: age, rclone and sha256sum are required (pinned versions; T01)" >&2; exit 2; }
 
-dump_db() { # db outfile
+LIB="${BN_BACKUP_LIB:-$(dirname "${BASH_SOURCE[0]}")/consistent_dump.sh}"
+[ -r "$LIB" ] || { echo "backup: $LIB is missing (infra/deploy/backup/consistent_dump.sh, beside this script)" >&2; exit 2; }
+# shellcheck source=consistent_dump.sh
+. "$LIB"
+pg_tool() { # psql|pg_dump args
+  local tool="$1"; shift
   case "$BN_BACKUP_PG_MODE" in
     bundled)
       # The bundled-db container of infra/deploy/compose.yml; credentials come from its own environment.
       docker exec -i "${BN_BACKUP_PG_CONTAINER:?bundled postgres container name}" \
-        sh -c 'pg_dump -U "$POSTGRES_USER" -d "$1" -Fc' _ "$1" >"$2" ;;
+        sh -c 'tool="$1"; shift; exec "$tool" -U "$POSTGRES_USER" "$@"' _ "$tool" "$@" ;;
     remote)
       # Managed/remote PostgreSQL: a dedicated backup role; libpq settings from an env file outside the repo
       # (PGHOST, PGPORT, PGUSER, PGPASSWORD or PGPASSFILE, PGSSLMODE=verify-full). Client image digest-pinned (T01).
       docker run --rm -i --network "${BN_BACKUP_PG_NETWORK:-host}" \
         --env-file "${BN_BACKUP_PG_ENV_FILE:?libpq env file for the backup role}" \
         "${BN_BACKUP_PG_CLIENT_IMAGE:?digest-pinned postgres:16 client image}" \
-        pg_dump -d "$1" -Fc >"$2" ;;
+        "$tool" "$@" ;;
     *) echo "backup: BN_BACKUP_PG_MODE must be bundled|remote" >&2; return 2 ;;
   esac
 }
@@ -86,9 +92,8 @@ mkdir -p "$run"
 for db in $BN_BACKUP_DATABASES; do
   case "$db" in *[!A-Za-z0-9_]*|"") echo "backup: invalid DB name $db" >&2; exit 2 ;; esac
   d="$run/$db"; mkdir -p "$d"
-  dump_db "$db" "$d/$db.dump"
-  [ -s "$d/$db.dump" ] || { echo "backup: empty dump for $db" >&2; exit 1; }
-  (cd "$d" && sha256sum "$db.dump" >SHA256SUMS && sha256sum -c --quiet SHA256SUMS)
+  consistent_dump "$db" "$d/$db.dump" "$d/expected_status.json" || { echo "backup: no dump, or no count of its rows, for $db" >&2; exit 1; }
+  (cd "$d" && sha256sum "$db.dump" expected_status.json >SHA256SUMS && sha256sum -c --quiet SHA256SUMS)
 done
 
 # Volumes (media, production runs): read only, by a throwaway container without a network. The databases
@@ -131,7 +136,7 @@ mv "$metric.tmp" "$metric"
 app_db="${BN_BACKUP_DATABASES%% *}"
 pm="$BN_BACKUP_ROOT/premigrate"; mkdir -p "$pm"
 install -d -o 10001 -g 10001 -m 0500 "$pm/$ts"
-install -p -o 10001 -g 10001 -m 0400 "$run/$app_db/$app_db.dump" "$run/$app_db/SHA256SUMS" "$pm/$ts/"
+install -p -o 10001 -g 10001 -m 0400 "$run/$app_db/$app_db.dump" "$run/$app_db/expected_status.json" "$run/$app_db/SHA256SUMS" "$pm/$ts/"
 (cd "$pm/$ts" && sha256sum -c --quiet SHA256SUMS)
 ln -sfn "$ts" "$pm/CURRENT.new" && mv -T "$pm/CURRENT.new" "$pm/CURRENT"
 

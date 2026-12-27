@@ -60,12 +60,12 @@ The full 52-task table is in `docs/h0/TASK_ALLOCATION.csv`. Every task is NOT_ST
 - [x] Clean official regression on POSIX — B-10 (934/934, AI-run; a human witness is still needed)
 
 ## Next (H2–8, after T00 sign-off), in dependency order
-1. T01 Technology lock (lockfiles, SBOM) — L00 — pack: `docs/tasks/T01_TECHNOLOGY_LOCK.md`
-2. T02 Repository & bootstrap (T02 modules, CI) — L00 — pack: `docs/tasks/T02_REPOSITORY_BOOTSTRAP.md`
+1. T01 Technology lock (lockfiles, SBOM) — L00 — pack `T01_TECHNOLOGY_LOCK` (private, see `docs/spec_analysis/README.md`)
+2. T02 Repository & bootstrap (T02 modules, CI) — L00 — pack `T02_REPOSITORY_BOOTSTRAP` (private)
 3. T49 Decision closure & migration — L00
 4. T22 Independent watchdog (skeleton) — L01
 5. T03 Agent handoff protocol — L02-A
-6. T04 Canonical API contracts (K01–K24; 52 `/v501` POST ops; representation ADR, B-25) — L00 — pack: `docs/tasks/T04_CANONICAL_API_CONTRACTS.md`. **Freeze before parallel work.**
+6. T04 Canonical API contracts (K01–K24; 52 `/v501` POST ops; representation ADR, B-25) — L00 — pack `T04_CANONICAL_API_CONTRACTS` (private). **Freeze before parallel work.**
 7. T05 Database & memory (RLS) / T06 Prompt execution — L02-A
 
 ## Later
@@ -73,13 +73,13 @@ Level-4+ tasks per `docs/h0/CRITICAL_PATH.md`; the synthetic WhatsApp vertical s
 
 ## Sandbox track (pre-T00, ADR-0021; not task completion)
 - [x] Backend foundation prototype (proto/backend-foundation, 169/169) · [x] Frontend prototype (proto/frontend-foundation, 39/39)
-- [x] Execution packs T03, T05, T06, T22, T42 (`docs/tasks/`) with Dev 1/Dev 2 prompts
+- [x] Execution packs T03, T05, T06, T22, T42 (private) with Dev 1/Dev 2 prompts
 - [ ] Dev 1: generate OpenAPI from the backend prototype → typed frontend client; T03 handoff prototype (Temporal-durable, ADR-0026)
 - [x] Dev 2: T22 watchdog **foundation** as a separate process (ADR-0024): `analytics/watchdog`, `./dev.sh watchdog`, 39 tests (incl. parametrized cases) with an out-of-process outage drill (2026-12-18, `08ccb10`). Frontend runs against the live backend (connected 12/12).
 - [ ] Fold the C-16…C-24 hardening items into ADR-0016 before the T04 freeze (L00)
 - [x] Single-root sandbox monorepo in `D:/BRAIN NEXUS` with persistent `bn_sandbox_dev` and isolated test DBs (2026-12-18, checkpoint #12)
 - [x] Laptop handoff pack: `docs/setup/LAPTOP_SETUP.md`, secret audit of all branches (no credentials found), `.gitignore` hardened (2026-12-18, checkpoint #14). Push is blocked until the repo is private.
-- [x] **Central Brain V1** in `apps/backend` (sandbox, 2026-12-18: `1eaa397`, `f8238a1`, `c2d11f6`; notes in `docs/progress/CENTRAL_BRAIN_V1.md`). Original scope: The scope comes from the spec's shared-runtime definition (`docs/spec_analysis/batch_F1_master_specification.md` §"shared runtime"): one engine that (1) loads a role manifest by ID/version from registry data, (2) deterministically validates tenant/brand/task/tool scope and the context passport, (3) acquires a bounded worker lease, (4) runs the configured tool or the zero-spend mock model through the provider gateway, (5) validates the result schema, (6) attaches a synthetic evidence receipt, and (7) routes to independent review (approval queue). It runs as a Temporal activity, with LangGraph only inside the activity. Required tests: cross-brand denial, unauthorized tool denial, unapproved paid call denial, schema-invalid result rejected, duplicate idempotency key never double-executes, synthetic evidence cannot satisfy a gate. Start: `./dev.sh up`; test: `./dev.sh test backend`.
+- [x] **Central Brain V1** in `apps/backend` (sandbox, 2026-12-18: `1eaa397`, `f8238a1`, `c2d11f6`; notes in `docs/progress/CENTRAL_BRAIN_V1.md`). Original scope: The scope comes from the spec's shared-runtime definition (private analysis, batch F1): one engine that (1) loads a role manifest by ID/version from registry data, (2) deterministically validates tenant/brand/task/tool scope and the context passport, (3) acquires a bounded worker lease, (4) runs the configured tool or the zero-spend mock model through the provider gateway, (5) validates the result schema, (6) attaches a synthetic evidence receipt, and (7) routes to independent review (approval queue). It runs as a Temporal activity, with LangGraph only inside the activity. Required tests: cross-brand denial, unauthorized tool denial, unapproved paid call denial, schema-invalid result rejected, duplicate idempotency key never double-executes, synthetic evidence cannot satisfy a gate. Start: `./dev.sh up`; test: `./dev.sh test backend`.
 - [ ] Next (sandbox): wire `analytics.watchdog.freeze.check` into the approval decision and publish gate (coordinate with the publishing owner, T22 pack); expose watchdog incidents read-only in the console health page
 - [ ] HUMAN: run a live outage drill of the dev watchdog (stop the backend > 30 s, then `./dev.sh watchdog ack|reset ID --actor "<your name>"`); the reset needs a named human, so the AI did not do it
 - [x] Second executable workflow: **W09 YouTube Shorts** (7 real handlers, 23 new tests; specs/manifests only, nothing rendered; 2026-12-19)

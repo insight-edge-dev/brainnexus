@@ -51,6 +51,21 @@ export function forget(key: string): void {
   store()?.removeItem(PREFIX + key);
 }
 
+/** Who was signed in on the page before: only so that the header and the menu need not wait for the answer. It opens nothing;
+ *  what a person may see and do is asked of the server every time. */
+const WHO = `${PREFIX}who`;
+export const keptWho = (): string | null => store()?.getItem(WHO) ?? null;
+export function keepWho(v: unknown): void {
+  try {
+    store()?.setItem(WHO, JSON.stringify(v));
+  } catch {
+    /* the header then waits for the answer */
+  }
+}
+export function forgetWho(): void {
+  store()?.removeItem(WHO);
+}
+
 export function forgetAll(): void {
   const s = store();
   for (const k of s ? Object.keys(s) : []) if (k.startsWith(PREFIX)) s?.removeItem(k);

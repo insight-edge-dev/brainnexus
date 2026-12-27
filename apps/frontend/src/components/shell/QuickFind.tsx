@@ -38,13 +38,13 @@ export function QuickFind() {
 }
 
 function FindDialog({ onClose }: { onClose: () => void }) {
-  const { mode, portal } = useShellStatus();
+  const { mode, shown } = useShellStatus();
   const router = useRouter();
   const ref = useRef<HTMLDialogElement>(null);
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
   const [found, setFound] = useState<{ q: string; hits: Hit[]; failed: boolean }>({ q: "", hits: [], failed: false });
-  const me = portal.status === "ok" ? portal.data : null;
+  const me = shown.portal;
   const kind = portalKind(me), view = viewOf(me);
   const admin = me?.platform_role === "platform_admin";
 
