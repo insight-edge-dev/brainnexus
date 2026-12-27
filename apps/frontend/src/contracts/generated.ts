@@ -372,6 +372,18 @@ export interface Agreement {
   "within_one_point": number;
 }
 
+export interface AllFeedback {
+  "brand_id": string;
+  "counts": Record<string, number>;
+  "items": FeedbackRow[];
+  "matching": number;
+  "more": boolean;
+  "open": number;
+  "team": boolean;
+  "tenant_id": string;
+  "total": number;
+}
+
 export interface Allowed {
   "allowed": boolean;
   "reason": string | null;
@@ -1867,6 +1879,71 @@ export interface CatalogWallet {
   "currency"?: string | null;
   "plan"?: string | null;
   "remaining_balance"?: number | null;
+}
+
+export interface CenterDocuments {
+  "archived": number;
+  "changed_at": string | null;
+  "expired": number;
+  "failed": number;
+  "in_use": number;
+  "not_ready": number;
+  "not_yet_valid": number;
+  "to_approve": number;
+}
+
+export interface CenterFeedback {
+  /** true: there is more than was counted here; the figures are 'at least' */
+  "more": boolean;
+  "open": number;
+  "total": number;
+}
+
+export interface CenterKnown {
+  "brand": number;
+  "category": number;
+  "client": number;
+  "learning": number;
+  "market": number;
+  "results": number;
+  "rules": number;
+  "voice": boolean;
+}
+
+export interface CenterLearning {
+  "applied": number;
+  "waiting": number;
+}
+
+export interface CenterPiece {
+  "execution_id": string;
+  "given": number;
+  "named": number;
+  "title": string | null;
+  "used_at": string;
+}
+
+export interface CenterQuestions {
+  "last_at": string | null;
+  "n": number;
+}
+
+export interface CenterReferences {
+  "approved": number;
+  "waiting": number;
+}
+
+export interface CenterSources {
+  "active": number;
+  "failing": number;
+  /** null: no source was ever read */
+  "last_read_at": string | null;
+  "paused": number;
+}
+
+export interface CenterWork {
+  "last_finished_at": string | null;
+  "running": number;
 }
 
 export interface CertificationRunCreate {
@@ -5826,6 +5903,13 @@ export interface FeedbackInstruction {
   "step": string;
 }
 
+export interface FeedbackLedTo {
+  "ref": string | null;
+  "state": "open" | "waiting" | "applied" | "closed" | "counted";
+  "text": string;
+  "to": string | null;
+}
+
 export interface FeedbackObservation {
   "at": string;
   "id": string;
@@ -5834,6 +5918,21 @@ export interface FeedbackObservation {
   "practice": boolean;
   "said": string;
   "version"?: number | null;
+}
+
+export interface FeedbackRow {
+  "about": "piece" | "reference" | "knowledge" | "instruction";
+  "at": string;
+  "id": string;
+  "kind": string;
+  "kind_text": string;
+  "led_to": FeedbackLedTo;
+  "practice": boolean;
+  "ref": string | null;
+  "said": string | null;
+  "subject": string | null;
+  "version": number | null;
+  "yours": boolean;
 }
 
 export interface FeedbackStep {
@@ -17345,6 +17444,25 @@ export interface TrackInfo {
   "height"?: number | null;
   "kind": "video" | "audio" | "other";
   "width"?: number | null;
+}
+
+export interface TrainingCenter {
+  "brand_id": string;
+  "client_knowledge_allowed": boolean;
+  "documents": CenterDocuments;
+  "feedback": CenterFeedback;
+  "instruction_drafts": number | null;
+  "known": CenterKnown | null;
+  "last_pieces": CenterPiece[];
+  "learning": CenterLearning | null;
+  "memory_waiting": number | null;
+  "questions_30_days": CenterQuestions;
+  "references": CenterReferences;
+  "sources": CenterSources;
+  /** false: a read-only account of the client; null figures are kept for the team */
+  "team": boolean;
+  "tenant_id": string;
+  "work": CenterWork;
 }
 
 export interface TransformBody {
