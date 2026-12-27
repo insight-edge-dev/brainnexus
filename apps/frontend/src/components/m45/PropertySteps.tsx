@@ -489,6 +489,7 @@ function Accounts({ tid, p, a, act, can, mode, tenantParam, actorId }: StepProps
             <Field id={`${id}-ac`} label="Account"><select id={`${id}-ac`} className="select" data-testid="route-account" value={accountId} onChange={(e) => { setAccountId(e.target.value); setWhat(""); }}><option value="">Choose</option>{usable.map((x) => <option key={x.account_id} value={x.account_id}>{x.display_name} ({x.platform})</option>)}</select></Field>
             <Field id={`${id}-w`} label="What it may do"><select id={`${id}-w`} className="select" data-testid="route-what" value={what} disabled={!account} onChange={(e) => setWhat(e.target.value)}><option value="">Choose</option>{choices.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></Field>
             <button type="submit" className="btn btn-primary" data-testid="route-add" disabled={!account || !what || a.busy}>Add</button>
+            {account && what ? null : <p className="field-hint" style={{ margin: 0, flexBasis: "100%" }}>Choose the account and what it may do first.</p>}
           </form>
         )
       ) : null}
@@ -530,7 +531,7 @@ function Switches({ tid, p, a, act, can, kept }: StepProps) {
         ))}
       </fieldset>
       {can ? (
-        <div><button type="button" className="btn btn-primary" data-testid="switch-save" disabled={!changed.length || a.busy} onClick={() => (live ? setAsking(true) : send("chosen while setting up"))}>{live ? "Change…" : "Save and continue"}</button></div>
+        <div><button type="button" className="btn btn-primary" data-testid="switch-save" disabled={!changed.length || a.busy} onClick={() => (live ? setAsking(true) : send("chosen while setting up"))}>{live ? "Change…" : "Save and continue"}</button>{changed.length ? null : <p className="field-hint" style={{ margin: "0.35rem 0 0" }}>{live ? "Switch a function on or off first." : "Nothing is changed here. To leave it so, open the last step above."}</p>}</div>
       ) : null}
       {asking ? (
         <ReasonDialog title="Change what this property does?" confirmLabel="Change" busy={a.busy} testId="switch-dialog" onCancel={() => setAsking(false)} onConfirm={(r) => { setAsking(false); send(r); }}>
@@ -579,19 +580,25 @@ function Start({ tid, p, d, a, act, can, goTo, actorId }: StepProps & { d: Prope
           <ul className="list small">
             {open.map((c) => {
               const s = STEPS.find((x) => (x.checks as readonly string[]).includes(c.key));
-              return <li key={c.key} className="list-row"><span><strong>{c.label}:</strong> {c.detail}</span>{s ? <button type="button" className="btn btn-sm" onClick={() => goTo(s.key)}>Go to this step</button> : null}</li>;
+              return <li key={c.key} className="list-row"><span className="grow"><strong>{c.label}:</strong> {c.detail}</span>{s ? <button type="button" className="btn btn-sm" aria-label={`Open step: ${s.label}`} onClick={() => goTo(s.key)}>Open step</button> : null}</li>;
             })}
           </ul>
         </div>
       ) : (
         <p data-testid="dry-ready" style={{ margin: 0 }}><strong>Everything needed is there.</strong></p>
       )}
-      <div className="table-wrap">
-        <table data-testid="dry-functions" className="compact">
-          <thead><tr><th scope="col">Function</th><th scope="col">Chosen</th><th scope="col">What would happen</th></tr></thead>
-          <tbody>{d.functions.map((f) => <tr key={f.function} data-function={f.function} data-run={f.would_run ? "yes" : "no"}><th scope="row">{f.label}</th><td>{f.wanted ? "yes" : "no"}</td><td>{p.status === "active" && f.would_run ? "Open for work now." : f.result}</td></tr>)}</tbody>
-        </table>
-      </div>
+      <ul className="list small" aria-label="What would happen with each function" data-testid="dry-functions">
+        {d.functions.map((f) => (
+          <li key={f.function} className="list-row" data-function={f.function} data-run={f.would_run ? "yes" : "no"}>
+            <span className="grow">
+              <strong>{f.label}</strong>
+              <br />
+              {p.status === "active" && f.would_run ? "Open for work now." : f.result}
+            </span>
+            <span className="muted">{f.wanted ? "chosen" : "not chosen"}</span>
+          </li>
+        ))}
+      </ul>
       {d.routes.length ? (
         <ul className="list small" data-testid="dry-routes">{d.routes.map((r) => <li key={r.route_id} className="list-row"><span>{ACTION[r.action]} · {r.account} · {FORMAT_TEXT[r.format] ?? r.format}</span><span className="muted">{r.result}</span></li>)}</ul>
       ) : null}

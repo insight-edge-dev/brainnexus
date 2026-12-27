@@ -120,10 +120,14 @@ test.describe("launching a client", () => {
     await expect(page.getByTestId("panel-accounts")).toBeVisible();
     await page.getByTestId("step-functions").click();
     for (const s of await page.getByRole("switch").all()) await expect(s).not.toBeChecked();
+    await expect(page.getByTestId("switch-save")).toBeDisabled();
+    await expect(page.getByText("Nothing is changed here. To leave it so, open the last step above.")).toBeVisible();
     await page.getByTestId("switch-content").check();
+    await expect(page.getByText("Nothing is changed here.")).toHaveCount(0);
     await page.getByTestId("switch-save").click();
 
     await expect(page.getByTestId("dry-ready")).toBeVisible();
+    await expect(page.getByTestId("dry-functions").locator('[data-function="content"]')).toContainText(/activation\.\s*chosen/);
     await expect(page.getByTestId("move-activate")).toHaveCount(0);
     await page.getByTestId("move-request").click();
     await page.getByTestId("move-dialog-reason").fill("ready for the start");

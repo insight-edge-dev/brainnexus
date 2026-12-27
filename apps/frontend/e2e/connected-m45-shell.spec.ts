@@ -660,6 +660,9 @@ test.describe("the header and the menu while the server has not answered yet", (
     await expect(page.getByText("Loading the menu")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeDisabled();
     await expect(page.getByTestId("command-home")).toHaveCount(0);
+    await page.goto("/spending"); // the path and the tabs of the known person stand there too, so nothing jumps later
+    await expect(page.getByTestId("trail")).toBeVisible();
+    await expect(page.getByTestId("page-tabs").getByRole("link", { name: "What is allowed" })).toHaveAttribute("aria-current", "page");
     go();
     await expect(page.getByTestId("shell-sign-out")).toBeEnabled();
   });
