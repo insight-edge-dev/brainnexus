@@ -16,6 +16,7 @@ import { roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { PiecePerformance } from "../m45/PiecePerformance";
 import { WeeklyCourse } from "../m45/WeeklyCourse";
+import { AppName } from "../shell/Look";
 import { EmptyState, Notice } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
 import { ActionStatus, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
@@ -256,7 +257,7 @@ function Snapshots({ items }: { items: YouTubeSnapshotView[] }) {
                 {s.period_start} → {s.period_end}
               </strong>{" "}
               · {s.superseded ? "replaced by a newer answer" : figureAge(s)} · {s.level}
-              {s.video_id ? ` ${s.title ? `“${s.title}”` : s.video_id}${s.job_id ? "" : " (not published by Brain Nexus)"}` : ""} · {humanize(s.source)}
+              {s.video_id ? ` ${s.title ? `“${s.title}”` : s.video_id}` : ""}{s.video_id && !s.job_id ? <> (not published by <AppName />)</> : null} · {humanize(s.source)}
               {s.synthetic ? <span className="badge badge-warn"> test data</span> : null}
               <span className="cell-sub">
                 {Object.entries(s.metrics as Record<string, unknown>)
