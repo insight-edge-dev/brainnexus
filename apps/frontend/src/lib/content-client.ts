@@ -228,10 +228,11 @@ export function contentPackageUrl(contentId: string, tenantId: string | null, ve
 }
 
 /** Detail page URL; a platform administrator's link names the client. */
-export function contentHref(contentId: string, tenantId: string | null, version?: number | null): string {
+export function contentHref(contentId: string, tenantId: string | null, version?: number | null, tab?: string): string {
   const p = new URLSearchParams();
   if (tenantId) p.set("tenant", tenantId);
   if (version) p.set("version", String(version));
+  if (tab) p.set("tab", tab);
   const s = p.toString();
   return `/content/${encodeURIComponent(contentId)}${s ? `?${s}` : ""}`;
 }

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -191,3 +191,20 @@ def test_context_handoffs_are_immutable_unique_and_tenant_scoped(client, admin_e
             "context_version": "a" * 64, "policy_version": 0, "passport": {}, "record": {}, "receipt": {},
             "feedback": {}, "approval_id": uuid.uuid4()}, actor="test", correlation_id="c")
     assert e.value.code == "TASK_ID_COLLISION"
+
+
+def test_a_handoff_runs_out_at_its_due_date_and_can_only_be_rejected_then(client, admin_engine):
+    """Mission 45 (T03): nobody has to mark it; the day ends at the brand's own midnight."""
+    e = _entry(client, f"{B5}-whatsapp-1", START + timedelta(days=3), "Risk per trade explained")
+    today = datetime.now(UTC).date()
+    late = _handoff(client, e["entry_id"], due_date=(today - timedelta(days=2)).isoformat())
+    good = _handoff(client, e["entry_id"], due_date=(today + timedelta(days=2)).isoformat(), purpose="Draft it once more")
+    shown = {x["task_id"]: x for x in client.get(f"{CTX}/handoffs", headers=H).json()["items"]}
+    assert shown[late["task_id"]]["expired"] is True and shown[good["task_id"]]["expired"] is False
+    r = _decide(client, late["approval_id"])
+    assert r.status_code == 409 and r.json()["error_code"] == "HANDOFF_EXPIRED", r.text
+    assert client.get(f"{CTX}/handoffs/{late['task_id']}", headers=H).json()["status"] == "PENDING_ACCEPTANCE"
+    assert _decide(client, late["approval_id"], "reject").status_code == 200
+    assert _decide(client, good["approval_id"]).status_code == 200
+    done = client.get(f"{CTX}/handoffs/{late['task_id']}", headers=H).json()
+    assert done["status"] == "REJECTED" and done["expired"] is False

@@ -95,7 +95,7 @@ export function KpiCard({
       </div>
       <div className="kpi-value">
         {value}
-        {unit && <small>{unit}</small>}
+        {unit && <> <small>{unit}</small></>}
       </div>
       {note && <div className="kpi-note">{note}</div>}
     </div>

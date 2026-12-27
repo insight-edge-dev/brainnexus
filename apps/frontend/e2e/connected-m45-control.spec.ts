@@ -39,7 +39,7 @@ const P = (n: number) => [
 ].slice(0, n);
 const PLATFORM = { ...w.node("platform", "instagram", "Instagram", "unknown", { silent: 1 }), accounts: 1 };
 const TOP = w.map({
-  advice: { headline: "Look at Fixture Client B first", may_go_on: false, text: "One piece failed there." }, children: [w.node("client", "fx-client-b", "Fixture Client B", "wrong", { wrong: 1 }), w.node("client", "fx-client-a", "Fixture Client A", "ok", { published: 2 })],
+  advice: { headline: "Look at Fixture Client B first", may_go_on: false, text: "One piece failed there." }, children: [w.node("client", "fx-client-b", "Fixture Client B", "wrong", { wrong: 1 }), w.node("client", "fx-client-a", "Fixture Client A", "ok", { published: 2 }), w.node("client", "fx-client-c", "Fixture Client C", "stopped", { wrong: 1 }, { standing: "suspended" })],
   counts: { ...w.zero, wrong: 1, published: 2 }, last_news: w.WT, platforms: [PLATFORM, { ...w.node("platform", "youtube", "YouTube"), accounts: null }], state: "wrong",
   alerts: { items: [w.mapAlert({ link: "/platform/guardian/providers", seen: true, title: "Fixture provider refuses orders" }), w.mapAlert({ kind: "incident", ref: "00000000-0000-4000-8000-000000000701", severity: "warning", state: "repaired", title: "Fixture images failed" })], serious: 1, total: 9 },
   money: { estimated_microcredits: null, real_requests: 2, requests_without_cost: 1, runs: 1, runs_without_estimate: 1, used_microcredits: 40_000 }, plan: [{ accepted: 1, approved: 1, brand_id: "fx-brand-a", brand_name: "Fixture Brand A", live: 0, planned: null, proposed: 2, staged: 1 }],
@@ -67,6 +67,7 @@ test("the platform page leads from all clients down to one piece and its orders,
   const log = await open(page, "admin", "/platform", {}, walk);
   const map = page.getByTestId("work-map");
   await expect(map.getByTestId("map-child").first()).toHaveAttribute("data-id", "fx-client-b"); // the one that needs somebody stands first
+  await expect(map.getByTestId("map-child").last()).toContainText("Suspended"); // takes no part: last, and never in order
   await expect(map.getByTestId("map-advice")).toHaveAttribute("data-go", "false");
   await expect(map.locator('[data-platform="instagram"]')).toContainText("Not known"); // unknown never looks good
   await expect(map.getByTestId("map-money")).toContainText("1 order(s) whose cost is not reported");
@@ -100,7 +101,7 @@ test("the platform page leads from all clients down to one piece and its orders,
 test("when the map cannot be read again it is old: nothing on it counts as current", async ({ page }) => {
   let down = false;
   await open(page, "admin", "/platform", {}, (c, r) => (c.path === "work/map" && down ? err(503, "SERVICE_UNAVAILABLE", "fixture outage") : walk(c, r)));
-  await expect(page.getByTestId("map-child")).toHaveCount(2);
+  await expect(page.getByTestId("map-child")).toHaveCount(3);
   down = true;
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page.getByTestId("map-lost")).toBeVisible();
@@ -227,8 +228,9 @@ test("while somebody else has the piece nobody is offered to change it", async (
 const CARD = "work/decisions/fx-approval-c1";
 test("a decision page shows evidence, options and the exact version; against the recommendation it asks why", async ({ page }) => {
   let state = "open";
-  const log = await open(page, "approver", "/approvals/fx-approval-c1", { "work/assignments": w.who("approval", "fx-approval-c1") }, (c) => {
+  const log = await open(page, "approver", "/approvals/fx-approval-c1", { "work/assignments": w.who("approval", "fx-approval-c1"), [`work/pieces/${CID}`]: w.piece() }, (c) => {
     if (c.path === CARD) return { body: w.decision(state === "open" ? { earlier: [{ approval_id: "fx-approval-c0", approved: true, at: w.WT, by: "Fixture Approver", counts: false, note: "The first words", same_piece: true, title: "Budgeting basics (fixture)" }] } : { state, decided_by: "Fixture Approver", options: [], recommendation: { because: [], headline: "Decided", option: null } }) };
+    if (c.path === `work/pieces/${CID}`) return { body: w.piece({ actions: { take: { allowed: false, reason: "Only an editor of the brand may do this." }, edit: w.yes, reassign: w.yes, hand_back: w.yes } }) };
     if (c.path === `content/items/${CID}/approve`) return (state = "approved"), { body: { approval_decision: "GO", approval_id: "fx-approval-c1", item: {} } };
     return undefined;
   });
@@ -240,6 +242,8 @@ test("a decision page shows evidence, options and the exact version; against the
   await expect(page.getByTestId("decision-option-approve_for_publication")).toContainText("It contains test material.");
   await expect(page.getByTestId("decision-past")).toContainText("no longer valid"); // an earlier approval never looks like one in force
   await expect(page.getByTestId("decision")).not.toContainText(CODES);
+  await expect(page.getByTestId("piece-take")).toBeDisabled(); // who may only decide reads why, and changes nothing
+  await expect(page.getByTestId("piece-take-reason")).toContainText("Only an editor");
   await fits(page, "decision");
   await page.getByTestId("decide-approve").click();
   const send = page.getByTestId("decision-dialog").getByRole("button", { name: "Approve" });
@@ -250,9 +254,29 @@ test("a decision page shows evidence, options and the exact version; against the
   expect(posts(log.calls, `content/items/${CID}/approve`)[0].body).toMatchObject({ asset_hash: "a".repeat(64), content_version: 1, expected_version: 1, for_publication: false, note: "I read the claims myself" });
 });
 
+test("an approval for publication is about the checks shown here: each open point is confirmed first", async ({ page }) => {
+  const passport = {
+    approval: null, can_record: false, changed: [], components: [], content_id: CID, finished: true, history: [], is_recorded: false, offers: [], passport_sha256: "b".repeat(64), publications: [], recorded_version: null, why_not: null,
+    checks: [{ key: "facts", label: "Facts", reasons: [], state: "pass" }, { key: "rights", label: "Rights", reasons: ["The music is licensed until March."], state: "open" }],
+  };
+  const options = [{ key: "approve_for_publication", label: "Approve for publication", effect: "A person may then plan a post.", undo: "A change makes it invalid.", allowed: true, reason: null }];
+  const log = await open(page, "approver", "/approvals/fx-approval-c1", { "work/assignments": w.who("approval", "fx-approval-c1"), [`content/items/${CID}/passport`]: passport }, (c) => {
+    if (c.path === CARD) return { body: w.decision({ options, recommendation: { because: [], headline: "Approve", option: "approve" } } as never) };
+    if (c.path === `content/items/${CID}/approve`) return { body: { approval_decision: "GO", approval_id: "fx-approval-c1", item: {} } };
+    return undefined;
+  });
+  await page.getByTestId("decide-approve_for_publication").click();
+  const send = page.getByTestId("decision-dialog").getByTestId("confirm-submit");
+  await expect(page.getByTestId("approval-checks")).toContainText("licensed until March");
+  await expect(send).toBeDisabled();
+  await page.getByTestId("approval-check-rights").check();
+  await send.click();
+  await expect.poll(() => posts(log.calls, `content/items/${CID}/approve`)[0]?.body).toMatchObject({ for_publication: true, passport_sha256: "b".repeat(64), confirmed_checks: ["rights"] });
+});
+
 test("a decision about an older version is refused and says so; a replaced request offers nothing", async ({ page }) => {
   let replaced = false;
-  await open(page, "approver", "/approvals/fx-approval-c1", { "work/assignments": w.who("approval", "fx-approval-c1") }, (c) => {
+  await open(page, "approver", "/approvals/fx-approval-c1", { "work/assignments": w.who("approval", "fx-approval-c1"), [`work/pieces/${CID}`]: w.piece() }, (c) => {
     if (c.path === CARD) return { body: w.decision(replaced ? { state: "superseded", state_reason: "Version 2 replaced it.", options: [], recommendation: { because: [], headline: "Nothing to decide here", option: null } } : {}) };
     if (c.path === `content/items/${CID}/reject`) return err(409, "CONTENT_VERSION_CONFLICT", "changed");
     return undefined;
@@ -347,6 +371,7 @@ test("the list of incidents and what happened over all clients, and opening one"
     "work/timeline": { days: 7, more: false, read_at: w.WT, items: [w.happened("incident", "opened", { title: "Fixture images fail" }), w.happened("alert", "opened", { severity: "critical", by_program: true, title: "Fixture disk is full" }), w.happened("stop", "stopped", { title: "tenant" })] },
   }, (c) => (c.path === "guardian/incidents" && c.method === "POST" ? { body: w.incident({ title: "A new fixture incident" }) } : undefined));
   await expect(page.getByTestId("incident-row")).toContainText("Work is stopped");
+  await expect(page.getByTestId("incident-row")).toContainText("Client Fixture Client A");
   await expect(page.getByTestId("timeline-entry")).toHaveCount(3);
   await page.getByTestId("timeline-part-alert").click();
   await expect(page.getByTestId("timeline-entry")).toHaveCount(1);

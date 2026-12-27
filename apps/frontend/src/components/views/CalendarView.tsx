@@ -13,9 +13,12 @@ import type {
   ChannelConfigItem,
   ChannelConfigList,
   ContextResponse,
+  FormatSettingView,
+  FormatSettingsView,
   PublicationJobList,
   PublicationJobView,
 } from "../../contracts/generated";
+import { FormatLimits, LimitNotice, limitAt } from "../m45/FormatLimits";
 import { MediaBadge } from "../m44/MediaBadge";
 import { addDays, monthDays, monthName, monthStart } from "../../lib/calendar-days";
 import { NO_FILTER, STANDS, VIEWS, ZONES, clockIn, matches, myZone, shownAt, writeAddress, type EntryFilter, type View, type Zone } from "../../lib/calendar-view";
@@ -36,6 +39,7 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { useLinkedVariant } from "../forms/VariantField";
 import { countText } from "../../lib/reported";
+import "../m45/calendar.css";
 
 /** Labels never suggest that anything was published: the furthest state is a *prepared* schedule. */
 export const ENTRY_STATUS_LABEL: Record<string, string> = {
@@ -557,7 +561,7 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
 }
 
 /** A publication without a calendar entry gets its new time here; one with an entry moves with its entry (the backend says so). */
-function MovePublication({ job, onDone }: { job: PublicationJobView; onDone: () => void }) {
+function MovePublication({ job, limits, onDone }: { job: PublicationJobView; limits: FormatSettingView[]; onDone: () => void }) {
   const id = useId();
   const [at, setAt] = useState(() => {
     const c = clockIn(job.not_before ?? new Date().toISOString(), myZone());
@@ -577,6 +581,7 @@ function MovePublication({ job, onDone }: { job: PublicationJobView; onDone: () 
       setBusy(false);
     }
   }
+  const full = at ? limitAt(limits, job, at) : null;
   return (
     <div className="stack" style={{ flexBasis: "100%" }} data-testid="move-publication">
       <div className="row" style={{ flexWrap: "wrap" }}>
@@ -584,15 +589,19 @@ function MovePublication({ job, onDone }: { job: PublicationJobView; onDone: () 
         <input id={id} className="input" style={{ width: "auto" }} type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
         <button type="button" className="btn btn-sm btn-primary" disabled={busy || !at} onClick={save}>{busy ? "Saving…" : "Save new time"}</button>
       </div>
+      {full ? <Notice tone="warn"><span data-testid="move-full">{full}</span></Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
     </div>
   );
 }
 
+/** Where a person has to act on the piece itself before anything can be posted. */
+const AGAIN: readonly string[] = ["APPROVE_AGAIN", "PLAN_AGAIN", "CORRECTING"];
+const nameOf = (j: PublicationJobView) => String(j.content.title ?? j.content.text ?? "").slice(0, 90) || humanize(j.format);
 const MOVABLE: readonly string[] = ["PENDING", "HELD", "FAILED_RETRYABLE"];
 
 /** Publications of the shown days, also those of pieces without a calendar entry, open and closed. A plan is not a publication. */
-function PlannedPublications({ brandId, from, to, period, block, onChanged }: { brandId: string; from: string; to: string; period: string; block: string | null; onChanged: () => void }) {
+function PlannedPublications({ brandId, from, to, period, block, limits, onChanged }: { brandId: string; from: string; to: string; period: string; block: string | null; limits: FormatSettingView[]; onChanged: () => void }) {
   const load = useCallback(() => (brandId ? publishingApi.jobs({ brand_id: brandId, limit: 500 }) : Promise.resolve({ items: [] })), [brandId]);
   const { state, refresh } = useSandbox<PublicationJobList>("connected-sandbox", load);
   const [open, setOpen] = useState<string | null>(null);
@@ -633,6 +642,7 @@ function PlannedPublications({ brandId, from, to, period, block, onChanged }: { 
       <div className="card-body stack">
         {state.error ? <Notice tone="warn">The publications could not be read. {errText(state.error)}</Notice> : null}
         {error ? <Notice tone="bad">{error}</Notice> : null}
+        <LimitNotice settings={limits} />
         {!state.data && !state.error ? <p className="small muted" role="status">Loading the publications…</p> : null}
         {state.data && !rows.length ? <p className="small muted" style={{ margin: 0 }}>There is no publication for this {period}.</p> : null}
         {rows.length ? (
@@ -640,7 +650,9 @@ function PlannedPublications({ brandId, from, to, period, block, onChanged }: { 
             {rows.map((j) => (
               <li key={j.job_id} className="list-row" style={{ flexWrap: "wrap" }} data-testid="calendar-publication">
                 <span style={{ flex: "1 1 14rem", minWidth: 0, overflowWrap: "anywhere" }}>
-                  {j.not_before ? formatUtc(j.not_before) : `no planned time, last change ${formatUtc(j.updated_at)}`} · {platformLabel(j.platform)} · {String(j.content.title ?? j.content.text ?? "").slice(0, 90) || humanize(j.format)}
+                  {j.not_before ? formatUtc(j.not_before) : `no planned time, last change ${formatUtc(j.updated_at)}`} · {platformLabel(j.platform)} ·{" "}
+                  {j.content_id ? <Link href={`/content/${j.content_id}`} data-testid="publication-piece">{nameOf(j)}</Link> : nameOf(j)}
+                  {j.progress && AGAIN.includes(j.progress.key) ? <span className="cell-sub" style={{ display: "block" }}>{j.progress.text}</span> : null}
                 </span>
                 <ProgressBadge p={j.progress} />
                 {MOVABLE.includes(j.state) ? (
@@ -649,7 +661,7 @@ function PlannedPublications({ brandId, from, to, period, block, onChanged }: { 
                     <button type="button" className="btn btn-sm btn-ghost" disabled={busy || !!block} title={block ?? undefined} onClick={() => setCancel(j)} data-testid="publication-cancel">Cancel</button>
                   </span>
                 ) : null}
-                {open === j.job_id ? <MovePublication job={j} onDone={done} /> : null}
+                {open === j.job_id ? <MovePublication job={j} limits={limits} onDone={done} /> : null}
               </li>
             ))}
           </ul>
@@ -671,6 +683,8 @@ export function shownRows(config: ChannelConfigList["items"], entries: CalendarE
   return used.length ? used : config.filter((c, i) => config.findIndex((x) => x.platform === c.platform) === i);
 }
 
+const WEEKDAY = new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" });
+
 function WeekGrid({ days, config, rows, selected, onSelect }: {
   days: string[];
   config: ChannelConfigItem[];
@@ -688,29 +702,29 @@ function WeekGrid({ days, config, rows, selected, onSelect }: {
     return m;
   }, [rows]);
   return (
-    <div className="table-wrap">
+    <div className="table-wrap week-grid">
       <table data-testid="calendar-grid">
         <caption className="sr-only">Calendar entries by channel and day</caption>
         <thead>
           <tr>
             <th scope="col">Channel</th>
-            {days.map((d) => <th scope="col" key={d} className="nowrap">{d}</th>)}
+            {days.map((d) => <th scope="col" key={d}>{d} <span className="cell-sub">{WEEKDAY.format(new Date(`${d}T00:00:00Z`))}</span></th>)}
           </tr>
         </thead>
         <tbody>
           {config.map((c) => (
             <tr key={c.channel_id} data-testid="calendar-channel-row" data-platform={c.platform}>
-              <th scope="row" className="nowrap">
+              <th scope="row">
                 <span className="row"><Icon name={c.platform === "youtube" ? "youtube" : "whatsapp"} size={14} /> {c.label ?? c.channel_id}</span>
               </th>
               {days.map((d) => (
-                <td key={d} style={{ verticalAlign: "top", minWidth: 120 }}>
+                <td key={d}>
                   {(byCell.get(`${c.channel_id}|${d}`) ?? []).map(({ entry: e, time }) => (
                     <button
                       key={e.entry_id}
                       type="button"
                       className={`btn btn-sm ${selected === e.entry_id ? "btn-primary" : "btn-ghost"}`}
-                      style={{ display: "block", width: "100%", minWidth: "10.5rem", textAlign: "left", whiteSpace: "normal", marginBottom: 4, opacity: ACTIVE.has(e.status) ? 1 : 0.55 }}
+                      style={{ opacity: ACTIVE.has(e.status) ? 1 : 0.55 }}
                       onClick={() => onSelect(e.entry_id)}
                       data-testid="calendar-entry"
                       data-status={e.status}
@@ -768,7 +782,9 @@ function ConnectedCalendar() {
   const entries = useSandbox<CalendarEntryList>("connected-sandbox", loadEntries);
   const config = useSandbox<ChannelConfigList>("connected-sandbox", loadConfig);
   const retryAll = useRetryAll(brands.retry, entries.retry, config.retry);
-  const refreshAll = useRetryAll(entries.refresh, config.refresh);
+  const loadLimits = useCallback(() => (brand ? publishingApi.formatSettings(brand, from, to) : Promise.resolve<FormatSettingsView>({ start: from, end: to, items: [] })), [brand, from, to]);
+  const limits = useSandbox<FormatSettingsView>("connected-sandbox", loadLimits);
+  const refreshAll = useRetryAll(entries.refresh, config.refresh, limits.refresh);
   const block = roleBlock(context.state.data?.roles, ROLE_REQUIREMENTS.calendarWriter);
 
   const failed = [brands, entries, config].find((s) => s.state.status === "error");
@@ -867,7 +883,8 @@ function ConnectedCalendar() {
         </section>
 
         {selected && <EntryDetail key={selected} entryId={selected} block={block} topics={topics} onChanged={refreshAll} onClose={() => setSelected(null)} />}
-        <PlannedPublications brandId={brand} from={from} to={to} period={month ? "month" : view === "week" ? "week" : "period"} block={block} onChanged={refreshAll} />
+        <PlannedPublications brandId={brand} from={from} to={to} period={month ? "month" : view === "week" ? "week" : "period"} block={block} limits={limits.state.data?.items ?? []} onChanged={refreshAll} />
+        <FormatLimits settings={limits.state.data?.items ?? null} error={limits.state.error ? errText(limits.state.error) : null} week={view === "week"} period={month ? "month" : view === "week" ? "week" : "period"} roles={context.state.data?.roles ?? null} onSaved={limits.refresh} />
         {block ? (
           <details className="card fold" data-testid="calendar-tools-closed">
             <summary>Plan pieces and set the times of the channels <span className="muted small">· {block}</span></summary>

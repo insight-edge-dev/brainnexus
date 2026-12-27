@@ -23,7 +23,7 @@ def text_of(s: dict[str, Any]) -> str:
     if s.get("post_text"):  # Mission 45: a person wrote the words that go out with the piece
         return "\n\n".join(x for x in (s["title"], s["post_text"], s.get("cta"), s.get("notice")) if x)
     return "\n\n".join([s["title"], s["hook"], s["key_message"], *(f"{p['heading']}. {p['text']}" for p in s["points"]),
-                        s["closing"], *([s["notice"]] if s.get("notice") else [])])
+                        s["closing"], *(s[k] for k in ("cta", "notice") if s.get(k))])
 
 
 def piece_sha(script_sha256: str, files: list[str]) -> str:
@@ -54,15 +54,38 @@ def description(s: dict[str, Any], chapters: list[tuple[int, str]]) -> str:
     if s.get("post_text"):  # Mission 45
         return "\n\n".join(x for x in (s["post_text"], s.get("cta"), s.get("notice"), ai) if x)
     rows = [f"{a // 60}:{a % 60:02d} {t}" for a, t in chapters] if len(chapters) >= 3 else [f"• {p['heading']}" for p in s["points"]]
-    return "\n\n".join(x for x in (s["key_message"], "\n".join(rows), s["closing"], s.get("notice"), ai) if x)
+    return "\n\n".join(x for x in (s["key_message"], "\n".join(rows), s["closing"], s.get("cta"), s.get("notice"), ai) if x)
 
 
 def outgoing(s: dict[str, Any], chapters: list[tuple[int, str]], *, video: bool) -> str:
-    """What a person edits: the text of the post without its title, the notice and the line about AI, which stay."""
+    """What a person edits: the text of the post without its title, its link, the notice and the line about AI."""
     if s.get("post_text"):
         return s["post_text"]
-    whole = description({**s, "notice": None}, chapters).rsplit("\n\n", 1)[0] if video else text_of({**s, "notice": None})
+    plain = {**s, "notice": None, "cta": None}
+    whole = description(plain, chapters).rsplit("\n\n", 1)[0] if video else text_of(plain)
     return whole if video else whole.removeprefix(s["title"]).strip()
+
+
+def _linked(ctx: Any, s: dict[str, Any], platform: str) -> dict[str, Any]:
+    """The words with the piece's own measured link, or with the reason why they have none, and their hash. It happens before
+    the words are stored: whoever approves them approves the link."""
+    from brain_nexus.agents.central_brain.production_package import _limits
+    from brain_nexus.publishing import measured_link
+
+    s = {k: v for k, v in s.items() if k not in ("cta", "link", "sha256")}  # words of an earlier try carry its link
+    with ctx.co.svc.db.scoped(ctx.p.scope.tenant_id, ctx.runner.brand_id) as conn:
+        got = measured_link.choose(conn, ctx.p.scope.tenant_id, ctx.runner.brand_id, platform=platform, topic=str(ctx.req["topic"]),
+                                   piece=ctx.runner.out_dir.name, language=str(s.get("language") or "en"),
+                                   property_id=ctx.runner.property_id)
+    if got["line"]:
+        new = {**s, "cta": got["line"]}
+        video = platform == "youtube"  # its chapters get their times later: up to eight characters each
+        size = len(description(new, [])) + 8 * len(s["points"]) if video else len(text_of(new))
+        if size > _limits()["youtube_description_max" if video else "whatsapp_text_max"]:
+            got = measured_link.none("TOO_LONG")
+        else:
+            s = new
+    return {**s, "link": {k: got[k] for k in ("code", "text", "page")}, "sha256": hashlib.sha256(text_of(s).encode()).hexdigest()}
 
 
 def unused(ctx: Any, facts: list[dict[str, str]], *, format_key: str, language: str,
@@ -105,7 +128,7 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
                     "knowledge on it", {"asset": "script"})
     said = brand_voice.lines_for_model(brand_voice.of_execution(ctx.st["full"]))  # Mission 45: tone, audience, wishes
     if (old := unused(ctx, facts, format_key=format_key, language=language, said=said)) is not None:
-        s, run = {**old[0], "first_run": old[0].get("first_run") or old[1]}, old[1]  # its design follows from the first try
+        s, run = _linked(ctx, {**old[0], "first_run": old[0].get("first_run") or old[1]}, platform), old[1]  # its design follows from the first try
         prov = {"kind": "real", "provider_id": "openai", "model_id": s.get("model_id"), "synthetic": False, "ai_generated": True,
                 "written_for_run": run, "note": "written and paid for in an earlier try of this piece; not ordered again"}
         return _take(ctx, rec, s, prov, f"script of the earlier try {run[:8]}, not ordered again: ")
@@ -130,8 +153,7 @@ def write(ctx: Any, rec: Any, *, format_key: str, platform: str, language: str) 
          **({"client_said": said} if said else {})}
     if is_financial(ctx.st["full"]):  # the notice the engine puts on every page of a financial piece belongs to its words
         s["notice"] = FINANCE_DISCLAIMER
-    s["sha256"] = hashlib.sha256(text_of(s).encode()).hexdigest()
-    return _take(ctx, rec, s, prov, "")
+    return _take(ctx, rec, _linked(ctx, s, platform), prov, "")
 
 
 def _take(ctx: Any, rec: Any, s: dict[str, Any], prov: dict[str, Any], head: str) -> dict[str, Any]:

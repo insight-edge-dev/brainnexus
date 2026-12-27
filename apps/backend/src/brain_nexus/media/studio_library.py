@@ -25,6 +25,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_client_admin,
                                       require_platform_admin, row, target_tenant)
+from brain_nexus.core.separation import is_same_person
 from brain_nexus.core.taxonomy import audit_both, audit_event, uuid_or_422
 from brain_nexus.media import provider_accounts as pa
 from brain_nexus.media import studio_minors as minors
@@ -540,7 +541,7 @@ class Library:
                 raise ClientError(404, "NOT_FOUND", "right not found")
             if r["status"] != ("APPROVED" if decision == "REVOKED" else "REQUESTED"):
                 raise ClientError(409, "ALREADY_DECIDED", f"this right is {r['status'].lower()}")
-            if decision == "APPROVED" and r["requested_by"] == p.actor_id and r["subject"] not in LICENSED:
+            if decision == "APPROVED" and r["subject"] not in LICENSED and is_same_person(conn, t, p, r["requested_by"]):
                 raise ClientError(403, "SECOND_PERSON_REQUIRED", "the likeness or voice of a person needs a second person's "
                                   "approval")
             conn.execute(text("UPDATE studio_rights SET status=:s, decided_by=:w, decided_at=clock_timestamp(), decision_note=:n"

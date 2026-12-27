@@ -2,7 +2,8 @@
 # BRAIN NEXUS — root development commands (LOCAL SANDBOX ONLY; no paid APIs, no live publishing).
 #
 # Everyday
-#   ./dev.sh up                        infra (if needed) + migrate + watchdog :8090 + backend :8000 + frontend :3100. NEVER resets data
+#   ./dev.sh up                        infra (if needed) + migrate + watchdog :8090 + workers :8091/:8092 + backend :8000 + frontend :3100.
+#                                      NEVER resets data. BN_UP_WORKERS=0 leaves the workers out (then no checks, imports or schedules run)
 #   ./dev.sh stop                      stop the watchdog/backend/frontend this script started (infra keeps running)
 #   ./dev.sh health                    infra containers, backend, frontend, BFF, Temporal UI
 #   ./dev.sh status                    health + sandbox database status (revision, counts, audit chain)
@@ -18,13 +19,14 @@
 #   ./dev.sh workers start generation      real provider orders, development only (off by default: BN_GENERATION_WORKER_ENABLED=1; :8094)
 #                                      opt-in distributed dev mode: BN_TEMPORAL_DISPATCH=queue ./dev.sh up
 #   ./dev.sh idp up|stop|status|env [--export|--check]|seed   dev-only loopback OIDC provider (.run/idp.env auto-loaded)
-#   ./dev.sh setup                     install backend (.venv via uv) and frontend (node_modules) from lockfiles
+#   ./dev.sh setup [backend|frontend]  install backend (.venv via uv) and frontend (node_modules) from lockfiles
 #   ./dev.sh worktree setup [MAIN]     lane worktree: backend .venv + frontend node_modules junction to the main checkout
 #   ./dev.sh selftest                  offline self-test of dev.sh helpers (IdP env parser, worker env, dispatch mode)
 # Persistent sandbox database (bn_sandbox_dev)
 #   ./dev.sh sandbox init              first-time setup: local secrets, roles, DB, migrations, idempotent seed
 #   ./dev.sh sandbox migrate|status|backup|guard-check
 #   ./dev.sh sandbox restore-check     restores the newest backup into a throwaway container, compares it, keeps the result
+#   ./dev.sh sandbox restore TS --confirm bn_sandbox_dev   puts a backup back; the present database is KEPT under another name
 #   ./dev.sh sandbox reset             DESTRUCTIVE: interactive confirmation, backup first, backend must be stopped
 # Tests (never touch bn_sandbox_dev; backend tests use a throwaway Postgres container)
 #   ./dev.sh test [backend|contracts|frontend|integration|security|migrations|all]
@@ -53,7 +55,7 @@ BACKUP_DIR="$LOCAL_DIR/backups"
 PRODUCTION_RUNS_DIR="${BN_PRODUCTION_RUNS_DIR:-$LOCAL_DIR/production-runs}"
 SANDBOX_DB="bn_sandbox_dev"
 COMPOSE_FILE="$ROOT/infra/compose/compose.dev.yml"
-PG_CONTAINER="brain-nexus-dev-postgres-1"
+PG_CONTAINER="${BN_PG_CONTAINER:-brain-nexus-dev-postgres-1}"  # override: verification against throwaway clusters only
 # Pinned to the same digest as infra/compose/compose.dev.yml (postgres service).
 PG_IMAGE="pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
 CI_PG_NAME="bn-ci-pg-$$"
@@ -236,12 +238,34 @@ find_uv() {
   die "uv not found: tried \$BN_UV, uv on PATH, uv.exe in ~/.local/bin, ~/.cargo/bin, WinGet links and Python Scripts folders, and python3/python/py -m uv. Install uv (https://docs.astral.sh/uv/) or set BN_UV=/path/to/uv"
 }
 
-cmd_setup() {
-  find_uv
-  say "backend: uv sync --frozen (uv: ${UV[*]})"
-  (cd "$BACKEND" && { "${UV[@]}" sync --frozen --offline 2>/dev/null || "${UV[@]}" sync --frozen --system-certs; })
+cmd_setup() { # [backend|frontend|all]
+  case "${1:-all}" in backend|frontend|all) ;; *) die "usage: ./dev.sh setup [backend|frontend]" ;; esac
+  if [ "${1:-all}" != frontend ]; then
+    find_uv
+    say "backend: uv sync --frozen (uv: ${UV[*]})"
+    (cd "$BACKEND" && { "${UV[@]}" sync --frozen --offline 2>/dev/null || "${UV[@]}" sync --frozen --system-certs; })
+  fi
+  [ "${1:-all}" != backend ] || return 0
   say "frontend: npm ci"
   (cd "$FRONTEND" && NODE_OPTIONS="${NODE_OPTIONS:---use-system-ca}" npm ci --prefer-offline --no-audit --no-fund)
+}
+
+# Mission 45: after an update the installed packages may be older than the code. Names what is missing before anything starts.
+backend_packages() {
+  local out; out="$("$(py)" -I -c '
+import sys, tomllib
+from importlib.metadata import PackageNotFoundError, version
+bad = []
+for d in tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"]:
+    name, _, want = d.split(";")[0].strip().partition("==")
+    try:
+        have = version(name.split("[")[0])
+    except PackageNotFoundError:
+        have = "missing"
+    if want and have != want.strip():
+        bad.append(name + " (" + have + ")")
+print(", ".join(bad))' "$BACKEND/pyproject.toml" | tr -d '\r')"
+  [ -z "$out" ] || die "Python packages do not fit this version: $out. Run ./dev.sh setup backend"
 }
 
 compose() { docker compose -f "$COMPOSE_FILE" --env-file "$(compose_env)" "$@"; }
@@ -375,10 +399,12 @@ cmd_watchdog() {
 cmd_up() {
   if infra_ready; then say "infra already running (not recreated)"; else say "starting infra"; cmd_infra up; fi
   [ -f "$SANDBOX_ENV" ] || die "first run: ./dev.sh sandbox init (creates local secrets and the persistent DB)"
+  backend_packages
   sandbox_db migrate
   cmd_watchdog start
-  # Mission 38 lane H: opt-in distributed mode. Default (inprocess) is unchanged: no worker processes are started.
-  if [ "$(dispatch_mode)" = queue ]; then cmd_workers start all; fi
+  # Mission 45: schedules, the checks of the Guardian and imports of knowledge run in the core worker, media jobs in the media
+  # worker, in both dispatch modes. Without them the pages can only say that nothing is measured.
+  if [ "${BN_UP_WORKERS:-1}" != 0 ] || [ "$(dispatch_mode)" = queue ]; then cmd_workers start all; fi
   cmd_backend
   cmd_frontend
   cmd_health
@@ -534,6 +560,32 @@ backup_sandbox() { # -> prints backup dir
   echo "$dir"
 }
 
+# Mission 45: puts a backup back WITHOUT deleting anything: the present database keeps its data under another name, the state file is
+# kept next to it, and the media folders are not touched (files are only ever added there).
+restore_sandbox() { # TS --confirm bn_sandbox_dev
+  local ts="${1:-}" dir aside user keep f p
+  [ "${2:-}" = --confirm ] && [ "${3:-}" = "$SANDBOX_DB" ] || die "usage: ./dev.sh sandbox restore TS --confirm $SANDBOX_DB (TS: a folder in .local/backups, newest: $(cat "$BACKUP_DIR/LATEST" 2>/dev/null))"
+  case "$ts" in ''|*[!0-9TZ]*) die "not the name of a backup: $ts" ;; esac
+  dir="$BACKUP_DIR/$ts"; [ -s "$dir/$SANDBOX_DB.dump" ] || die "no backup in $dir"
+  (cd "$dir" && sha256sum -c --quiet SHA256SUMS) || die "the backup is damaged; nothing changed"
+  for p in "$BACKEND_PORT" "$WORKER_CORE_PORT" "$WORKER_PUBLISHER_PORT" "$WORKER_GENERATION_PORT"; do
+    port_busy "$p" && die "something still runs on :$p; nothing changed (./dev.sh stop)"; done
+  aside="$(sandbox_db set-aside | tail -n 1 | tr -d '\r')" || die "the present database was not set aside; nothing changed"
+  case "$aside" in "${SANDBOX_DB}"_kept_*) ;; *) die "the present database was not set aside; nothing changed" ;; esac
+  say "the present database is kept as $aside"
+  user="$(grep '^POSTGRES_USER=' "$(compose_env)" | cut -d= -f2 | tr -d '\r')"
+  if ! sandbox_db create >/dev/null || ! MSYS_NO_PATHCONV=1 docker exec -i "$PG_CONTAINER" pg_restore -U "$user" -d "$SANDBOX_DB" --exit-on-error <"$dir/$SANDBOX_DB.dump"; then
+    sandbox_db put-back "$aside" && die "the backup could not be put back; the database is what it was before"
+    die "the backup could not be put back; the data is safe in $aside: ./dev.sh sandbox-db put-back $aside"
+  fi
+  if [ -f "$dir/sandbox_state.json" ]; then
+    keep="${STATE_FILE%.json}.${aside#"${SANDBOX_DB}"_}.json"
+    [ ! -f "$STATE_FILE" ] || cp -p "$STATE_FILE" "$keep"
+    cp -p "$dir/sandbox_state.json" "$STATE_FILE"
+  fi
+  say "backup $ts is back in $SANDBOX_DB; nothing was deleted (back again: ./dev.sh sandbox-db put-back $aside)"
+}
+
 cmd_sandbox() {
   case "${1:-}" in
     init)
@@ -548,6 +600,7 @@ cmd_sandbox() {
       [ -f "$BACKUP_DIR/LATEST" ] || die "no backup yet: ./dev.sh sandbox backup"
       with_backend_env "$(py)" scripts/restore_verify.py --latest --record ;;
     backup) local d; d="$(backup_sandbox)"; say "backup written to ${d#"$ROOT"/}" ;;
+    restore) shift; restore_sandbox "$@" ;;
     reset)
       [ -t 0 ] || die "reset needs an interactive terminal (explicit confirmation)"
       port_busy "$BACKEND_PORT" && die "stop the backend first (./dev.sh stop)"
@@ -558,7 +611,7 @@ cmd_sandbox() {
       [ -f "$STATE_FILE" ] && mv "$STATE_FILE" "$d/sandbox_state.reset-moved.json"
       BN_SANDBOX_RESET_CONFIRMED="$ans" sandbox_db reset --confirm "$ans" ;;
     --yes) die "'sandbox --yes' was removed: it reset data. Use ./dev.sh up (keeps data) or ./dev.sh sandbox reset." ;;
-    *) die "usage: ./dev.sh sandbox init|migrate|status|backup|restore-check|guard-check|reset" ;;
+    *) die "usage: ./dev.sh sandbox init|migrate|status|backup|restore-check|restore|guard-check|reset" ;;
   esac
 }
 
@@ -730,7 +783,7 @@ write_idp_env() { # print-env output -> .run/idp.env (atomic, 0600)
 # owner's development authorization (./dev.sh activate-benchmark). Give the API the same switch, so that it queues real runs
 # while the worker is away. Health :8094.
 # Opt-in distributed dev mode: BN_TEMPORAL_DISPATCH=queue ./dev.sh up   (starts both workers before the backend;
-# the default `inprocess` mode starts no worker and is unchanged).
+# `up` starts both workers in the default `inprocess` mode too: schedules, checks and imports run there; BN_UP_WORKERS=0 leaves them out).
 dispatch_mode() {
   local m; m="$(printf '%s' "${BN_TEMPORAL_DISPATCH:-inprocess}" | tr '[:upper:]' '[:lower:]')"
   case "$m" in inprocess|queue) printf '%s' "$m" ;; *) die "BN_TEMPORAL_DISPATCH must be inprocess or queue (got '$m')" ;; esac
@@ -965,7 +1018,7 @@ cmd_selftest() {
   local q; q="$(shell_quote 'a'"'"'b $(x) "c" [1]')"
   [ "$(bash -c "printf '%s' $q")" = 'a'"'"'b $(x) "c" [1]' ] && ok "shell_quote round-trips" || bad "shell_quote"
   # 3. dispatch mode parsing
-  [ "$(BN_TEMPORAL_DISPATCH= dispatch_mode)" = inprocess ] && ok "default dispatch mode is inprocess (up unchanged)" || bad "default dispatch mode"
+  [ "$(BN_TEMPORAL_DISPATCH= dispatch_mode)" = inprocess ] && ok "default dispatch mode is inprocess" || bad "default dispatch mode"
   [ "$(BN_TEMPORAL_DISPATCH=QUEUE dispatch_mode)" = queue ] && ok "BN_TEMPORAL_DISPATCH=queue opt-in" || bad "queue opt-in"
   ( BN_TEMPORAL_DISPATCH=bogus dispatch_mode ) >/dev/null 2>&1 && bad "accepted a bogus dispatch mode" || ok "refuses a bogus dispatch mode"
   # 4. worker environments carry no credential and media gets no DB/audit setting
@@ -1016,6 +1069,16 @@ cmd_selftest() {
     out="$(SANDBOX_ENV="$t/sandbox.env" BN_COMPOSE_ENV_FILE="$t/compose.env" BN_MEDIA_STORE_DIR="$t" with_backend_env env | grep -E '^(PYTHONPATH|BN_[A-Z_]+)=/' | cut -d= -f1 | tr '\n' ' ' || true)"
     [ -z "$out" ] && ok "interactive commands get Windows paths (settings file, media, runs)" || bad "untranslated paths reach an interactive command: $out"
   fi
+  # Mission 45: packages older than the code are named; `up` checks them before it migrates and starts the workers in every mode
+  mkdir -p "$t/be"; printf '[project]\ndependencies = ["psycopg[binary]==0.0.1", "bn-not-there==1.0", "loose>=1"]\n' >"$t/be/pyproject.toml"
+  out="$( ( BACKEND="$t/be"; py() { local b="$ROOT/apps/backend/.venv"; [ -x "$b/Scripts/python.exe" ] && echo "$b/Scripts/python.exe" || echo "$b/bin/python"; }; backend_packages ) 2>&1 || true)"
+  case "$out" in *"psycopg[binary] ("*"bn-not-there (missing)"*"setup backend"*) ok "packages that do not fit the code are named" ;; *) bad "packages that do not fit were not named: $out" ;; esac
+  ( backend_packages ) >/dev/null 2>&1 && ok "the installed packages fit the code" || bad "the installed packages do not fit the code: ./dev.sh setup backend"
+  out="$(declare -f cmd_up | tr '\n' ' ')"
+  case "$out" in *backend_packages*"sandbox_db migrate"*"cmd_workers start all"*cmd_backend*) ok "up: packages, migration, workers, then the server" ;; *) bad "up does not start in the right order" ;; esac
+  # a backup goes back only with the name of the database and a real backup; both refusals come before anything is touched
+  ( restore_sandbox 20260101T000000Z ) >/dev/null 2>&1 && bad "restore without the confirmation" || ok "restore asks for the name of the database"
+  ( BACKUP_DIR="$t/none"; restore_sandbox 20260101T000000Z --confirm "$SANDBOX_DB" ) >/dev/null 2>&1 && bad "restore from a backup that is not there" || ok "restore refuses a backup that is not there"
   # 5. port check sees non-HTTP listeners as busy only when something listens: a closed high port is free
   port_busy 1 && bad "port 1 reported busy" || ok "closed port reported free"
   [ "$fails" -eq 0 ] || die "selftest: $fails failure(s)"
@@ -1349,7 +1412,7 @@ fi
 
 case "${1:-help}" in
   up) cmd_up ;;
-  setup) cmd_setup ;;
+  setup) shift; cmd_setup "$@" ;;
   infra) shift; cmd_infra "$@" ;;
   sandbox) shift; cmd_sandbox "$@" ;;
   backend) cmd_backend ;;

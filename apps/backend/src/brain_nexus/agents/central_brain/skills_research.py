@@ -43,6 +43,7 @@ from datetime import timedelta
 from statistics import median
 from typing import Any, Literal
 
+from brain_nexus.agents.central_brain.research_history import covers, region_key, with_history
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
@@ -347,6 +348,7 @@ class ValidatedRecord(SkillModel):
     synthetic: bool
     evidence_ref: str
     usable: bool
+    region: str | None = None
 
 
 class Coverage(SkillModel):
@@ -398,11 +400,12 @@ def validated_records(rt: StepRuntime, inp: ValidateInput) -> HandlerResult:
                 record_id=rid, source_id=m.source_id, kind=str(r["kind"]), metric=str(r["metric"]),
                 value=r.get("value"), unit=str(r["unit"]), period_start_at=r["period_start_at"],
                 period_end_at=r["period_end_at"], status=status, reasons=tuple(reasons),  # type: ignore[arg-type]
-                synthetic=bool(r.get("synthetic")), evidence_ref=str(r["evidence_ref"]), usable=status == "VALID"))
-        groups: dict[tuple[str, str, str], list[int]] = {}
+                synthetic=bool(r.get("synthetic")), evidence_ref=str(r["evidence_ref"]), usable=status == "VALID",
+                region=r.get("region")))
+        groups: dict[tuple[str, ...], list[int]] = {}
         for i, x in enumerate(mine):
             if x.status == "VALID":
-                groups.setdefault((x.metric, x.period_start_at, x.period_end_at), []).append(i)
+                groups.setdefault((x.metric, x.period_start_at, x.period_end_at, region_key(x.region)), []).append(i)
         for idxs in groups.values():
             if len({mine[i].value for i in idxs}) > 1:
                 for i in idxs:
@@ -483,6 +486,14 @@ class BaselineInput(SkillModel):
     validated: ValidatedRecords
     registry: EvidenceRegistry
     route_to_w04: tuple[str, ...]
+    history: tuple[ValidatedRecord, ...] = ()  # Mission 45: approved entries of earlier runs of this brand
+
+    def counted(self) -> tuple[tuple[ValidatedRecord, ...], int]:
+        """The entries the calculation rests on, and how many of them come from earlier runs."""
+        eligible = {*self.registry.searchable_after_approval, *self.registry.synthetic_labelled}
+        own = tuple(x for x in self.validated.records if x.record_id in eligible)
+        both = with_history(own, self.history, self.windows.demand_start_at, self.windows.demand_end_at)
+        return both, len(both) - len(own)
 
 
 class Baseline(SkillModel):
@@ -495,6 +506,8 @@ class Baseline(SkillModel):
     minimum: float | None
     maximum: float | None
     evidence_class: Literal["recorded", "synthetic"]
+    covers: str = ""  # Mission 45: a day, a week, a month; figures of different lengths have their own baseline
+    region: str | None = None
 
 
 class ResearchBrief(SkillModel):
@@ -511,18 +524,22 @@ class ResearchBrief(SkillModel):
 def demand_baseline(rt: StepRuntime, inp: BaselineInput) -> HandlerResult:
     rt.use_tool("normalizer")
     rt.use_tool("source register")
-    eligible = set(inp.registry.searchable_after_approval) | set(inp.registry.synthetic_labelled)
-    groups: dict[tuple[str, str, str, bool], list[float]] = {}
-    for x in inp.validated.records:
-        if x.kind == "demand" and x.record_id in eligible and x.value is not None:
-            groups.setdefault((x.source_id, x.metric, x.unit, x.synthetic), []).append(x.value)
+    counted, earlier = inp.counted()
+    groups: dict[tuple[str, str, str, bool, str, str], list[float]] = {}
+    said: dict[str, str | None] = {}  # a region as it was first written
+    for x in counted:
+        if x.kind == "demand" and x.value is not None:
+            said.setdefault(region_key(x.region), x.region)
+            groups.setdefault((x.source_id, x.metric, x.unit, x.synthetic, covers(x.period_start_at, x.period_end_at), region_key(x.region)),
+                              []).append(x.value)
     bases = []
-    for (src, metric, unit, syn), vals in sorted(groups.items()):
+    for (src, metric, unit, syn, span, region), vals in sorted(groups.items()):
         ok = len(vals) >= MIN_BASELINE_PERIODS
         bases.append(Baseline(source_id=src, metric=metric, unit=unit, periods=len(vals),
                               status="BASELINE" if ok else "INSUFFICIENT_HISTORY",
                               median=round(median(vals), 4) if ok else None, minimum=min(vals) if ok else None,
-                              maximum=max(vals) if ok else None, evidence_class="synthetic" if syn else "recorded"))
+                              maximum=max(vals) if ok else None, evidence_class="synthetic" if syn else "recorded",
+                              covers=span, region=said[region]))
     real = [b for b in bases if b.evidence_class == "recorded"]
     status = "RECORDED" if real else "SYNTHETIC_ONLY" if bases else "NO_USABLE_RECORDS"
     gaps = tuple(f"{c.source_id}/{c.window_kind}: {c.status}" for c in inp.validated.coverage
@@ -533,6 +550,8 @@ def demand_baseline(rt: StepRuntime, inp: BaselineInput) -> HandlerResult:
           f"{len([b for b in bases if b.status == 'INSUFFICIENT_HISTORY'])} with insufficient history (null, never "
           "estimated); no historical metric was inferred from today's counters.",
           "Day 1 is not held for missing backfill: coverage gaps are recorded and routed to W04 manual evidence."]
+    if earlier:
+        st.append(f"{earlier} approved figure(s) of earlier runs of this brand are counted as well.")
     if status == "SYNTHETIC_ONLY":
         st.insert(0, "SYNTHETIC ONLY: every baseline is synthetic test data, not a recorded measurement.")
     if status == "NO_USABLE_RECORDS":
@@ -552,6 +571,7 @@ class SignalsInput(SkillModel):
     sources: tuple[SourceIn, ...]
     signals: tuple[dict[str, Any], ...]
     seen_signal_ids: tuple[str, ...] = ()
+    earlier: tuple[dict[str, Any], ...] = ()  # Mission 45: signals approved runs of this brand accepted
 
 
 class Candidate(SkillModel):

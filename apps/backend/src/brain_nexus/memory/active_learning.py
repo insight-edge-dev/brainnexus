@@ -33,6 +33,10 @@ HIGHER_IS_BETTER = frozenset({
 BASIS = {
     "synthetic_observations": "rests on synthetic numbers (sandbox): shown as such, never evidence",
     "recorded_observations": "rests on recorded observations of an approved report",
+    "results_seen": "rests on visits and results of published pieces that were seen together, not on a comparison",
+    "people_feedback": "rests on what people said about earlier pieces of this brand",
+    "practice_feedback": "rests on what people said about practice pieces only",
+    "planned_comparison": "rests on a planned comparison of published pieces of this brand",
     "human_judgement": "a person's proposal, approved by another person; no measurement cited"}
 
 
@@ -44,6 +48,12 @@ def _basis(payload: dict[str, Any]) -> str:
     src = payload.get("source") or {}
     if not src:
         return "human_judgement"
+    if src.get("kind") == "results" and not src.get("evidence_synthetic_only", True):  # Mission 45
+        return "results_seen"
+    if src.get("kind") == "feedback":  # Mission 45: a correction, a wish or a rejection with its reason
+        return "practice_feedback" if src.get("evidence_synthetic_only") else "people_feedback"
+    if src.get("kind") == "experiment":
+        return "planned_comparison"
     return "synthetic_observations" if src.get("evidence_synthetic_only", True) else "recorded_observations"
 
 
@@ -95,7 +105,7 @@ def active(db: Any, tenant: str, brand: str, language: str | None = None) -> dic
         out["records"].append({
             "ref": ref, "proposal_id": str(r["proposal_id"]), "version": r["version"], "target_key": r["target_key"],
             "language": body.get("language"), "uses": list(dict.fromkeys(uses)), "basis": basis, "basis_label": BASIS[basis],
-            "synthetic": basis == "synthetic_observations", "approved_by": r["approved_by"],
+            "synthetic": basis in ("synthetic_observations", "practice_feedback"), "approved_by": r["approved_by"],
             "rationale": (r["rationale"] or "")[:300]})
     return out if out["source"] else None
 

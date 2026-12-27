@@ -119,6 +119,7 @@ import type {
 } from "../contracts/generated";
 import { validateWire } from "../contracts/validate";
 import { clientPath } from "./client-read";
+import { openBrandHeader } from "./open-brand";
 
 export class SandboxApiError extends Error {
   constructor(
@@ -151,7 +152,7 @@ export async function sandboxGet<T>(path: string, fetchImpl: typeof fetch = fetc
   try {
     res = await fetchImpl(`/api/sandbox/${clientPath(path)}`, {
       method: "GET",
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json", ...openBrandHeader() },
       cache: "no-store",
     });
   } catch {
@@ -257,7 +258,7 @@ export async function sandboxPatch<T>(path: string, body: unknown, fetchImpl: ty
 
 async function sandboxSend<T>(method: "POST" | "PUT" | "PATCH", path: string, body: unknown, idempotencyKey: string | null, fetchImpl: typeof fetch): Promise<T> {
   let res: Response;
-  const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json" };
+  const headers: Record<string, string> = { accept: "application/json", "content-type": "application/json", ...openBrandHeader() };
   if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
   try {
     res = await fetchImpl(`/api/sandbox/${clientPath(path)}`, {
@@ -312,6 +313,8 @@ function idSegment(id: string): string {
   if (!SAFE_ID.test(id)) throw new SandboxApiError("Invalid identifier.", 400, "VALIDATION_FAILED", null, false);
   return id;
 }
+
+const promptScope = (brandId: string, tenant?: string | null) => new URLSearchParams({ brand_id: brandId, ...(tenant ? { tenant_id: tenant } : {}) });
 
 export const sandboxApi = {
   systemHealth: () => sandboxGet<HealthResponse>("system/health"),
@@ -385,13 +388,13 @@ export const sandboxApi = {
   createThinkTankSession: (body: ThinkTankCreate, idempotencyKey: string) =>
     sandboxPost<ThinkTankResult>("think-tank/sessions", body, idempotencyKey),
   // W21 prompt optimization (a release pending a human; never promoted automatically)
-  promptOptimizations: (brandId: string) =>
-    sandboxGet<PromptOptimizationList>(`prompts/optimizations?${new URLSearchParams({ brand_id: brandId })}`),
-  promptTargets: (brandId: string) => sandboxGet<PromptTargetList>(`prompts/targets?${new URLSearchParams({ brand_id: brandId })}`),
-  promptRegistry: (brandId: string, roleId: string, capabilityId: string) =>
-    sandboxGet<PromptRegistryOut>(`prompts/registry?${new URLSearchParams({ brand_id: brandId, role_id: roleId, capability_id: capabilityId })}`),
-  rollbackPromptRelease: (brandId: string, executionId: string, body: PromptRollbackCreate, idempotencyKey: string) =>
-    sandboxPost<PromptRollbackResult>(`prompts/releases/${idSegment(executionId)}/rollback?${new URLSearchParams({ brand_id: brandId })}`, body, idempotencyKey),
+  // `tenant`: only an administrator of the platform names the client (Mission 45)
+  promptOptimizations: (brandId: string, tenant?: string | null) => sandboxGet<PromptOptimizationList>(`prompts/optimizations?${promptScope(brandId, tenant)}`),
+  promptTargets: (brandId: string, tenant?: string | null) => sandboxGet<PromptTargetList>(`prompts/targets?${promptScope(brandId, tenant)}`),
+  promptRegistry: (brandId: string, roleId: string, capabilityId: string, tenant?: string | null) =>
+    sandboxGet<PromptRegistryOut>(`prompts/registry?${promptScope(brandId, tenant)}&${new URLSearchParams({ role_id: roleId, capability_id: capabilityId })}`),
+  rollbackPromptRelease: (brandId: string, executionId: string, body: PromptRollbackCreate, idempotencyKey: string, tenant?: string | null) =>
+    sandboxPost<PromptRollbackResult>(`prompts/releases/${idSegment(executionId)}/rollback?${promptScope(brandId, tenant)}`, body, idempotencyKey),
   // W22 Agent Factory (proposals only: nothing becomes executable, the registry never changes)
   factoryRoles: () => sandboxGet<FactoryRolesOut>("factory/roles"),
   factoryProposals: (brandId: string) => sandboxGet<AgentFactoryList>(`factory/proposals?${new URLSearchParams({ brand_id: brandId })}`),
