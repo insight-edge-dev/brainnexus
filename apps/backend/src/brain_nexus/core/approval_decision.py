@@ -295,6 +295,12 @@ def state(conn: Connection, row: dict[str, Any], *, at: datetime | None = None,
 
 
 # ---- signer eligibility ---------------------------------------------------------------------------------------
+def is_decider(p: Principal) -> bool:
+    """May this account decide about pieces at all (Mission 45)? For what a page offers; every decision is checked again,
+    and nobody decides about a piece of their own."""
+    return bool(p.roles & DECIDER_ROLES) and not is_client(p) and not is_workload(p)
+
+
 def check_signer(p: Principal, *, human_required: bool, roles: frozenset[str] = DECIDER_ROLES) -> None:
     """Shared rule for every human approval: never a client, never a workload, the right role, human if required."""
     if is_client(p):

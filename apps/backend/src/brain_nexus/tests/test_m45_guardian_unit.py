@@ -295,3 +295,27 @@ def test_a_restore_check_leaves_its_result_good_or_bad(tmp_path):
     assert not list((tmp_path / "restore_checks").glob("*.tmp"))
     with pytest.raises(SystemExit):  # a check of any other folder, or of counts only, is no record
         rv.main(["--backup", str(tmp_path), "--record"])
+
+
+def test_the_launch_run_takes_the_restore_from_its_record_and_not_from_what_is_typed(tmp_path, monkeypatch):
+    from brain_nexus.agents.central_brain import b6f_pipeline as W25
+    from brain_nexus.core.guardian import backups as B
+
+    typed = [{"drill_id": "said", "kind": "backup_restore", "result": "PASS"}, {"drill_id": "alert", "kind": "alert", "result": "PASS"}]
+    monkeypatch.setattr(W25, "_val", lambda ctx, key, default=None: ctx.get(key, default))
+
+    def drills() -> dict[str, str]:
+        got = W25.w25_step_inputs(3, {"w25_restore": {"drill": W25.restore_drill()}}, {"drills": typed}, {}, "", {}, None)["drills"]
+        return {x["kind"]: x["result"] for x in got} | {"n": len(got)}
+
+    monkeypatch.delenv(B.METRICS_ENV, raising=False)
+    monkeypatch.setenv(B.DIR_ENV, str(tmp_path))
+    assert W25.restore_drill() is None and drills()["n"] == 2  # no record here: only what a person stated
+    rv = restore_script()
+    rv.write_record(tmp_path, "20261227T010000Z", 0.0, verified=False, problems=["the restored database has no tables"])
+    assert drills() == {"backup_restore": "FAIL", "alert": "PASS", "n": 2}
+    for f in (tmp_path / "restore_checks").iterdir():
+        f.unlink()
+    good = rv.write_record(tmp_path, "20261227T010000Z", 0.0, verified=True, problems=[])
+    assert drills()["backup_restore"] == "PASS" and good.stem in W25.restore_drill()["ref"]
+    assert W25.restore_drill(datetime.now(timezone.utc) + timedelta(days=9))["result"] == "NOT_RUN"  # too old to count

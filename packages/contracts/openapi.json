@@ -16791,6 +16791,9 @@
             "title": "Days",
             "type": "integer"
           },
+          "deciding": {
+            "$ref": "#/components/schemas/Deciding"
+          },
           "decisions": {
             "items": {
               "$ref": "#/components/schemas/WaitingDecision"
@@ -16854,6 +16857,7 @@
           "brands_total",
           "decisions",
           "decisions_total",
+          "deciding",
           "truncated",
           "clients"
         ],
@@ -19799,6 +19803,11 @@
             "title": "Live Publishing",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "media_kind": {
             "anyOf": [
               {
@@ -20463,6 +20472,11 @@
               }
             ],
             "title": "Language"
+          },
+          "may_decide": {
+            "default": false,
+            "title": "May Decide",
+            "type": "boolean"
           },
           "media_kind": {
             "anyOf": [
@@ -30463,6 +30477,44 @@
           "kind"
         ],
         "title": "DataUseIn",
+        "type": "object"
+      },
+      "Deciding": {
+        "additionalProperties": false,
+        "description": "Who may decide about the pieces that wait for an approval.",
+        "properties": {
+          "may_decide": {
+            "description": "the caller's account may decide; never about a piece they made themselves",
+            "title": "May Decide",
+            "type": "boolean"
+          },
+          "people": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "people of the client's team with one of these roles; null: not told here",
+            "title": "People"
+          },
+          "roles": {
+            "description": "the roles that may decide",
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "may_decide",
+          "roles",
+          "people"
+        ],
+        "title": "Deciding",
         "type": "object"
       },
       "DecisionAdvice": {
@@ -78397,6 +78449,10 @@
             "title": "Activate",
             "type": "boolean"
           },
+          "confirm_switches": {
+            "title": "Confirm Switches",
+            "type": "boolean"
+          },
           "decide_destination": {
             "title": "Decide Destination",
             "type": "boolean"
@@ -78418,6 +78474,7 @@
           "edit",
           "request",
           "activate",
+          "confirm_switches",
           "propose_destination",
           "decide_destination"
         ],
@@ -78606,6 +78663,16 @@
             "title": "Status",
             "type": "string"
           },
+          "switch_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwitchRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "switches": {
             "additionalProperties": {
               "type": "boolean"
@@ -78674,6 +78741,7 @@
           "destinations",
           "routes",
           "history",
+          "switch_request",
           "may"
         ],
         "title": "PropertyOut",
@@ -80167,6 +80235,13 @@
       },
       "ProviderHealth": {
         "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ServedModel"
+            },
+            "title": "Models",
+            "type": "array"
+          },
           "runway": {
             "items": {
               "$ref": "#/components/schemas/ProviderRunway"
@@ -80176,7 +80251,8 @@
           }
         },
         "required": [
-          "runway"
+          "runway",
+          "models"
         ],
         "title": "ProviderHealth",
         "type": "object"
@@ -85696,6 +85772,98 @@
           "may_decide"
         ],
         "title": "ReferencesOut",
+        "type": "object"
+      },
+      "RefusedRequest": {
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "aimed_client": {
+            "description": "empty: the request named no client that exists",
+            "title": "Aimed Client",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "first_at": {
+            "title": "First At",
+            "type": "string"
+          },
+          "last_at": {
+            "title": "Last At",
+            "type": "string"
+          },
+          "most_in_a_quarter": {
+            "title": "Most In A Quarter",
+            "type": "integer"
+          },
+          "person_tenant": {
+            "description": "the client this person belongs to",
+            "title": "Person Tenant",
+            "type": "string"
+          },
+          "refused": {
+            "title": "Refused",
+            "type": "integer"
+          },
+          "route": {
+            "description": "the pattern of the address, without any id",
+            "title": "Route",
+            "type": "string"
+          },
+          "sort": {
+            "description": "outside: data of others; power: a right this person does not have",
+            "enum": [
+              "outside",
+              "power"
+            ],
+            "title": "Sort",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_tenant",
+          "actor_id",
+          "aimed_client",
+          "sort",
+          "refused",
+          "most_in_a_quarter",
+          "first_at",
+          "last_at",
+          "code",
+          "route"
+        ],
+        "title": "RefusedRequest",
+        "type": "object"
+      },
+      "RefusedRequestList": {
+        "properties": {
+          "hours": {
+            "title": "Hours",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedRequest"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "warn_from": {
+            "title": "Warn From",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hours",
+          "warn_from",
+          "items"
+        ],
+        "title": "RefusedRequestList",
         "type": "object"
       },
       "RegistryEntryCreate": {
@@ -95251,6 +95419,63 @@
           }
         },
         "title": "SeoDiagnosticsRunCreate",
+        "type": "object"
+      },
+      "ServedModel": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "ordered": {
+            "title": "Ordered",
+            "type": "string"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "served": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: the answer names no model",
+            "title": "Served"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "warning",
+              "critical",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "ordered",
+          "served",
+          "state",
+          "request_id",
+          "tenant_id",
+          "at"
+        ],
+        "title": "ServedModel",
         "type": "object"
       },
       "ServerRequest": {
@@ -107515,6 +107740,77 @@
         "title": "SweepOut",
         "type": "object"
       },
+      "SwitchDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "confirm",
+              "return"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version",
+          "decision",
+          "reason"
+        ],
+        "title": "SwitchDecisionIn",
+        "type": "object"
+      },
+      "SwitchRequest": {
+        "properties": {
+          "asked_at": {
+            "title": "Asked At",
+            "type": "string"
+          },
+          "asked_by": {
+            "title": "Asked By",
+            "type": "string"
+          },
+          "functions": {
+            "items": {
+              "enum": [
+                "research",
+                "content",
+                "publishing",
+                "analytics",
+                "seo",
+                "website",
+                "cta"
+              ],
+              "type": "string"
+            },
+            "title": "Functions",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "functions",
+          "reason",
+          "asked_by",
+          "asked_at"
+        ],
+        "title": "SwitchRequest",
+        "type": "object"
+      },
       "SwitchesIn": {
         "additionalProperties": false,
         "properties": {
@@ -114438,6 +114734,11 @@
             "title": "Level",
             "type": "string"
           },
+          "may_decide": {
+            "description": "it waits for an approval and the caller may give it",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "since": {
             "anyOf": [
               {
@@ -114476,7 +114777,8 @@
           "brand_name",
           "level",
           "since",
-          "test_fixture"
+          "test_fixture",
+          "may_decide"
         ],
         "title": "WaitingDecision",
         "type": "object"
@@ -122884,6 +123186,16 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "newest_first",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Newest First",
+              "type": "boolean"
             }
           },
           {
@@ -145086,6 +145398,144 @@
           }
         },
         "summary": "Set Switches",
+        "tags": [
+          "properties"
+        ]
+      }
+    },
+    "/sandbox/v1/clients/{tenant_id}/properties/{property_id}/switches/decision": {
+      "post": {
+        "description": "Another administrator confirms or returns the request to switch functions of an active property on.",
+        "operationId": "decide_switches_sandbox_v1_clients__tenant_id__properties__property_id__switches_decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request (malformed input, constraint violation)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated (missing or invalid token)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (insufficient permissions or scope)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (idempotency key reuse, state violation)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed (contract schema mismatch)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service unavailable (dependency down or degraded)"
+          }
+        },
+        "summary": "Decide Switches",
         "tags": [
           "properties"
         ]
@@ -169803,6 +170253,137 @@
           }
         },
         "summary": "Guardian Receiver Test",
+        "tags": [
+          "guardian"
+        ]
+      }
+    },
+    "/sandbox/v1/guardian/refused-requests": {
+      "get": {
+        "operationId": "guardian_refused_requests_sandbox_v1_guardian_refused_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 720,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusedRequestList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Guardian Refused Requests",
         "tags": [
           "guardian"
         ]
@@ -210689,6 +211270,26 @@
             }
           },
           {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -210747,6 +211348,26 @@
               ],
               "title": "Registry",
               "type": "string"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
             }
           },
           {
@@ -210829,6 +211450,26 @@
             "schema": {
               "title": "Entry Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
             }
           },
           {

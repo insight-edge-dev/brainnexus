@@ -14,12 +14,13 @@ import hashlib
 import json
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.publishing.registries.store import RegistryError, RegistryStore
 from brain_nexus.publishing.registries.uses import uses
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
@@ -86,7 +87,7 @@ class RegistryEntryList(BaseModel):
 
 
 def build_registry_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/registries")
+    r = APIRouter(prefix="/sandbox/v1/registries", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
     store = RegistryStore(svc.db)
 
     def brand_of(p: Principal, brand_id: str | None) -> str:

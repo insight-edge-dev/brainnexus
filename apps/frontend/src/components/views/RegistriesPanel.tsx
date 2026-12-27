@@ -14,6 +14,7 @@ import { EMPTY_REGISTRY_DRAFT, REGISTRIES, REGISTRY_STATUS_TEXT, registriesApi, 
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, shortId } from "../../lib/format";
+import { OwnRecordsOnly, useClientRead } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
@@ -251,7 +252,8 @@ export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: str
   const roles = useActorRoles(mode);
   const actorId = useActor(mode);
   const authorBlock = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor);
-  const reviewerBlock = roleBlock(roles, ROLE_REQUIREMENTS.registryReviewer);
+  const reading = useClientRead();
+  const reviewerBlock = reading ? "Only the client's own team decides here." : roleBlock(roles, ROLE_REQUIREMENTS.registryReviewer);
   return (
     <section className="card" data-testid="registries-panel">
       <div className="card-head">
@@ -273,7 +275,9 @@ export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: str
         ) : (
           <ConnectedEntries key={`${registry}-${brandId}-${nonce}`} registry={registry} brandId={brandId} actorId={actorId} reviewerBlock={reviewerBlock} />
         )}
-        <EntryForm key={`${registry}-${brandId}`} registry={registry} brandId={brandId} offline={offline} authorBlock={authorBlock} onDone={() => setNonce((n) => n + 1)} />
+        <OwnRecordsOnly>
+          <EntryForm key={`${registry}-${brandId}`} registry={registry} brandId={brandId} offline={offline} authorBlock={authorBlock} onDone={() => setNonce((n) => n + 1)} />
+        </OwnRecordsOnly>
       </div>
     </section>
   );
