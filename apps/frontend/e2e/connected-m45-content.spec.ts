@@ -30,7 +30,11 @@ const derived = (o: Partial<DerivedView> = {}): DerivedView => ({
 const passport: PassportView = {
   approval: { approval_id: "fx-approval-c1", confirmed: [], decision: "GO", for_publication: true, passport_version: 1, state: "covers", stopped_by: null, voided_because: null },
   can_record: false, changed: [], checks: [{ key: "facts", label: "Facts", reasons: [], state: "pass" }],
-  components: [{ key: "words", label: "Words", present: true, sha256: H, summary: "Three steps", detail: {} }], content_id: CID, finished: true, history: [], is_recorded: true, offers: [], passport_sha256: H,
+  components: [
+    { key: "words", label: "Words", present: true, sha256: H, summary: "Three steps", detail: {} },
+    // the verdicts are counted under their own names, as the backend sends them for every piece with a checked statement
+    { key: "claims", label: "Statements", present: true, sha256: H, summary: "1 backed by approved knowledge", detail: { verdicts: { SUPPORTED: 1 }, claims: [{ claim_id: "fx-claim", verdict: "SUPPORTED", sources: ["fx-source"] }] } },
+  ], content_id: CID, finished: true, history: [], is_recorded: true, offers: [], passport_sha256: H,
   publications: ["exact", "other", "practice"].map((job_id) => ({ job_id, at: T, exact: job_id !== "other", has_receipt: true, platform: "youtube", platform_ref: "x", practice: job_id === "practice", state: "PUBLISHED" })),
   recorded_version: 1, why_not: null,
 };
@@ -110,6 +114,9 @@ test("whole points make a Short; accepting it leads to one content request", asy
 
 test("only the receipt of exactly the approved version counts as published", async ({ page }) => {
   await open(page, /Passport/, {});
+  await expect(page.getByTestId("passport-checks")).toBeVisible();
+  await page.getByTestId("passport-proof").locator("summary").click();
+  await expect(page.getByTestId("passport-claim")).toContainText("supported (1 source)");
   const rows = page.getByTestId("passport-publications").getByRole("listitem");
   await expect(rows.nth(0)).toContainText("confirmed by the platform");
   await usable(page, "a piece, passport");

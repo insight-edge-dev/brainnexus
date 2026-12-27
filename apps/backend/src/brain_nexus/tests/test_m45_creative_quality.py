@@ -481,6 +481,37 @@ def test_drawn_objects_stand_beside_a_presenter_but_never_beside_photographs(mon
     assert not ED._only_drawn(b, media)
 
 
+def test_a_presenter_is_seen_for_every_word_of_the_ending_and_the_card_comes_after():
+    b = brief()
+    u = b.units[-1]
+    got = (D.Shot("a", "wide", 0.0, 1.9, head=u.headline), D.Shot("b", "type", 1.9, 3.94, head="Save this for later."))
+    say = lambda ask, end: (D.Say("The", 0.2, 0.5), D.Say("guess.", 1.5, 2.4), D.Say("Save", ask, ask + 0.2), D.Say("this", ask + 0.2, ask + 0.4),  # noqa: E731
+                            D.Say("for", ask + 0.4, ask + 0.6), D.Say("later.", ask + 0.6, end))
+    face, card = ED.with_card(got, u, 6.5, "Save this for later.", face=say(2.9, 3.9))  # too short for a cut: one framing
+    assert (face.kind, face.end_s, card.kind, card.start_s, card.end_s) == ("wide", 3.94, "type", 3.94, 6.5) and card.head == "Save this for later."
+    long = (got[0], replace(got[1], end_s=4.6))
+    face, words, card = ED.with_card(long, u, 6.5, "Save this for later.", face=say(2.9, 4.5))
+    assert (face.kind, words.kind, card.kind) == ("wide", "close", "type") and not words.head and len({face.key, words.key, card.key}) == 3
+    assert (face.end_s, words.start_s, words.end_s, card.start_s) == (2.9, 2.9, 4.6, 4.6)
+    assert [s.kind for s in ED.with_card(got, u, 6.5, "Save this for later.")] == ["wide", "type"]  # nobody is there to be seen
+
+
+def test_a_label_knows_how_much_of_the_thing_it_covers():
+    s = SimpleNamespace(placed=[{"el": "artwork", "subject": {"x": 100, "y": 100, "w": 200, "h": 100}}, {"el": "presenter"}])
+    assert ST._covers(s, 0, 0, 90, 90) == 0 and ST._covers(s, 100, 100, 100, 50) == 0.25
+    assert ST._covers(SimpleNamespace(placed=[]), 0, 0, 90, 90) == 0
+
+
+@pytest.mark.parametrize(("name", "shown"), [("Northlight", ("kicker", "brand")), ("Northlight Foreign Exchange School", ("brand",))])
+def test_every_word_of_a_wide_cover_can_be_read_on_a_phone(name, shown):
+    s = replace(_page(name), width=1280, height=720, kicker="Risk per trade", headline="Decide the size first", badge="", counter="",
+                safe={"top_px": 40, "bottom_px": 40, "left_px": 50, "right_px": 50}, shot=None, environ=None, area=None)
+    html = ST._cover_wide(s, ST.Still("thumbnail", "cover", "finance_education", True, "a"))
+    for el in shown:  # beside a long name the topic's tag is left off instead of getting small
+        found = re.search(rf'data-el="{el}"[^>]*?font-size:([\d.]+)px', html)
+        assert found and float(found[1]) * QM.PHONE_W / 1280 >= QM.PHONE_COVER_PX, el
+
+
 def test_the_lit_line_of_a_place_runs_below_a_diagram_and_its_light_has_no_hard_edge():
     for w, h in ((1080, 1920), (1080, 1350), (1920, 1080)):
         svg = ST.environment("finance_education", DARK, w, h, True, 3, True, "level")

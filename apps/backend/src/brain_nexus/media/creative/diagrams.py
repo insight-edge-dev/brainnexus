@@ -806,9 +806,9 @@ def _risk_budget(s: _Stage) -> None:
     else:
         cols, rows = (20, 5) if s.wide else (10, 10)
         gx, gy = 0.0, L * 1.5
-        # the words take what they need, the hundred parts the rest; in a low box the parts come first
-        said_px = s.fit(said, s.w * 0.74, min(170 * u, H * 0.17) if s.wide else 170 * u, 1)[1]
-        gw, gh = s.w, H - gy - max(L * 2.6, said_px * 1.25 + L * 1.75) - 16 * u
+        # the words take what they need, the hundred parts the rest; in a low box all words stand in one row
+        said_px = s.fit(said, s.w * (0.38 if s.wide else 0.74), min(170 * u, H * 0.17) if s.wide else 170 * u, 1)[1]
+        gw, gh = s.w, H - gy - (said_px * 1.25 + 40 * u if s.wide else max(L * 2.6, said_px * 1.25 + L * 1.75) + 16 * u)
     g = 10 * u
     cw, ch = (gw - 2 * s.pad - g * (cols - 1)) / cols, (gh - g * (rows - 1)) / rows
     s.add(_up(0.0, 0.08, s.label(s.pad, L * 0.62, s.word("account", m=_num(balance)), gw - 2 * s.pad, L, s.ink, "start")))
@@ -846,6 +846,12 @@ def _risk_budget(s: _Stage) -> None:
         if yl - ya > 30 * u:
             s.add(_path(f"M{_n(max(x for x, _ in pts) + cw * 0.7)} {_n(yl)} H{_n(x0 + 70 * u)} V{_n(ya)}", s.acc, 7 * u, at=(0.65, 0.73)),
                   _fade(0.71, 0.75, _circ(x0 + 70 * u, ya, 11 * u, s.acc)))
+    elif s.wide:
+        yn, x0 = H - said_px * 0.62, s.pad + text_width(said, said_px) + 36 * u
+        px = s.fit(part, s.w - s.pad - x0, L * 1.1, 1)[1]
+        s.add(_path(f"M{_n(mx)} {_n(gy + gh + 10 * u)} V{_n(yn - max(px, said_px * 0.6) * 0.62)}", s.acc, 7 * u, at=(0.65, 0.73)),
+              _up(0.70, 0.80, s.label(s.pad, yn, said, s.w * 0.4, said_px, s.acc_ink, "start", weight=800)),
+              _up(0.84, 0.93, s.label(s.w - s.pad, yn, part, s.w - s.pad - x0, px, s.ink, "end")))
     else:
         y1 = gy + gh
         room = mx - 60 * u - s.pad

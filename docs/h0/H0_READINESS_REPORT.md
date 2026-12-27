@@ -19,7 +19,7 @@ Prepared 2026-12-17 by an AI coding agent for L00/L06 review (session 2 update).
 | Registry counts | 627 (574+53), 52 tasks (44+8), 185 tickets, 65 agents, 185 capabilities, 34 workflows, 24 contracts, 504 role mappings, 46 UI criteria; **all match** | SPEC_COUNTS_VERIFIED.json |
 | Client scope | 840 WA (168 motion) + 180 Shorts + 24 long-form = 1,044; matches | CLIENT_SCOPE_MAPPING.json |
 | Production sequence | T19 → T47 → T50 → T51, T48 later | DEPENDENCY_GRAPH.json |
-| OpenAPI V501 | 52 paths, 52 operations, all POST `/v501/<verb>`; no component schemas, no typed errors | docs/tasks/T04 item 4 |
+| OpenAPI V501 | 52 paths, 52 operations, all POST `/v501/<verb>`; no component schemas, no typed errors | private task pack T04, item 4 |
 
 ## 2. Environment (workstation, development only)
 WSL2 (kernel 6.18.58.1) + Ubuntu 26.04.1 at `D:\WSL\Ubuntu` · Docker Desktop 4.103.0 / Engine 29.10.2 / Compose v5.8.1, hello-world PASS · Python 3.12.10 (python.org, user scope; 3.15.3 untouched) · uv 0.13.17 · Node 26.15.0 on Windows, official Node v22.23.5 for Linux verification · ffmpeg 8.0.1 in Ubuntu. Local stack draft `infra/compose/compose.dev.yml` (Postgres16+pgvector, Temporal dev server, Garage) is validated and **not started**, with all ports bound to 127.0.0.1. Details: ENVIRONMENT_INVENTORY.json.
@@ -33,7 +33,7 @@ WSL2 (kernel 6.18.58.1) + Ubuntu 26.04.1 at `D:\WSL\Ubuntu` · Docker Desktop 4.
 
 ## 4. Deliverables index
 docs/h0: RELEASE_VERIFICATION.md · ENVIRONMENT_INVENTORY.json · TEAM_ALLOCATION.csv · TASK_ALLOCATION.csv · TICKET_MAPPING.csv · REQUIREMENTS_TRACEABILITY.json · REQUIREMENTS_APPLICABILITY.json (unsigned) · DEPENDENCY_GRAPH.json · CRITICAL_PATH.md · CAPACITY_ASSESSMENT.md · ARCHITECTURE_ASSESSMENT.md · CLIENT_SCOPE_MAPPING.json · INTEGRATION_READINESS.md · BLOCKERS_REGISTER.csv (26 rows, 23 open) · COMMUNICATION_STATUS.md · RECOVERY_ASSESSMENT.md · MISSION_72_EXECUTION_PLAN.md · REVIEW_STATUS.md · SPEC_INVENTORY.csv + SPEC_COVERAGE.json · evidence/.
-docs/tasks: T01_TECHNOLOGY_LOCK.md · T02_REPOSITORY_BOOTSTRAP.md · T04_CANONICAL_API_CONTRACTS.md. docs/prompts: DEVELOPER_1_PROMPTS.md · DEVELOPER_2_PROMPTS.md. docs/spec_analysis: batches A (contracts/API), B (runtime core), C (client/growth/UI), D (gates/evidence/tests).
+Private task packs: T01_TECHNOLOGY_LOCK.md · T02_REPOSITORY_BOOTSTRAP.md · T04_CANONICAL_API_CONTRACTS.md. docs/prompts: DEVELOPER_1_PROMPTS.md · DEVELOPER_2_PROMPTS.md. Private analysis (`docs/spec_analysis/README.md`): batches A (contracts/API), B (runtime core), C (client/growth/UI), D (gates/evidence/tests).
 
 ## 5. Key findings requiring human decision
 1. **Independent review gap (B-04):** two developers cannot satisfy the distinct-reviewer rules (second L06 reviewer, separate T50 approver). The RC3 review and RC4 disposition were also AI-performed, so IR-01…IR-09 remain pending independent re-review (COV-03).

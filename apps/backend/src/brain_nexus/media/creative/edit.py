@@ -79,7 +79,7 @@ def takes(brief: StructuredCreativeBrief, sb: Any, counts: list[int], fps: int, 
         card = v is not None and sc is sb.scenes[-1] and length - ends >= CARD_LEAST_S
         got = D.direct(u, ends if card else length, say, has, rhythm=rhythm)
         if card:
-            got = with_card(got, u, length, brief.messaging.cta)
+            got = with_card(got, u, length, brief.messaging.cta, face=say if has.presenter else ())
         at = [0, *(round(s.start_s * fps) for s in got[1:]), nf]
         out.append([Take(u, s, a, b, lead, say) for s, a, b in zip(got, at, at[1:], strict=False) if b > a])
     before = None
@@ -93,10 +93,25 @@ def takes(brief: StructuredCreativeBrief, sb: Any, counts: list[int], fps: int, 
     return out
 
 
-def with_card(got: tuple[D.Shot, ...], u: ContentUnit, length: float, cta: str) -> tuple[D.Shot, ...]:
+ASK_LEAST_S = 1.4  # a shorter cut to another framing would only flash by
+
+
+def with_card(got: tuple[D.Shot, ...], u: ContentUnit, length: float, cta: str, *, face: tuple[D.Say, ...] = ()) -> tuple[D.Shot, ...]:
     """The closing card stands until the end: the scene's own last page of type, else one of its own after the last word,
-    with what to do next (or the point of the piece) and the brand's name."""
+    with what to do next (or the point of the piece) and the brand's name. ``face``: the words of a
+    presenter, who is seen for every one of them; the last request gets the other framing when it is long enough for a cut.
+    The card follows when they are done."""
     last = got[-1]
+    if last.kind == "type" and not last.running and face:
+        ask = next((w.start_s for w in face if (r := D.said(face, last.head)) is not None and w.start_s >= r[0] - 0.01), last.start_s)
+        before, start = got[-2] if len(got) > 1 else None, max(ask, last.start_s)
+        card = replace(last, start_s=last.end_s, end_s=length, spoken_head=False)
+        if before is not None and before.kind in D.FACE and last.end_s - start < ASK_LEAST_S and last.end_s - before.start_s <= D.FACE_WORDS_S + 0.08:
+            return (*got[:-2], replace(before, end_s=last.end_s), card)
+        start = start if last.end_s - start >= ASK_LEAST_S and before is not None and start - before.start_s <= D.FACE_WORDS_S else last.start_s
+        spoken = replace(last, kind="wide" if before is not None and before.kind == "close" else "close", head="", highlight="", label="", look=0, start_s=start)
+        lead = (*got[:-2], replace(before, end_s=start)) if before is not None else ()
+        return (*lead, spoken, replace(card, key="abcdefghijklmnopqrstuvwxyz"[len(got) % 26]))
     if last.kind == "type" and not last.running:
         return (*got[:-1], replace(last, end_s=length))
     shown = {s.head.rstrip(".") for s in got if s.head}
@@ -864,6 +879,8 @@ def _line_said(t: Take, sc: Any, fps: int) -> list[int] | None:
     k = next((i for i, w in enumerate(t.say) if got is not None and abs(w.start_s - got[0]) < 0.01), 0)
     if got is not None and k and t.say[k - 1].text.endswith(":") and (k == 1 or t.say[k - 2].text[-1:] in ".?!।"):
         got = (t.say[k - 1].start_s, got[1])  # nor is "Fact:"
+    if got is not None and t.shot.kind == "type" and got[1] <= t.first / fps + 0.02 and not t.shot.spoken_head:
+        return None  # it was said before this page came: the words had their captions
     if got is not None and _line_only(t, fps):
         return [sc.start_ms + round(max(got[0], t.first / fps - 0.7) * 1000), sc.start_ms + round(max(got[1], t.end / fps) * 1000)]
     first = t.first / fps
