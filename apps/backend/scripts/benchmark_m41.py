@@ -12,6 +12,9 @@
          (--avatar-id, --narration-voice-id for English, --hindi-voice-id). ``--retake D10=1`` asks for one paid
          replacement of a piece a person rejected. The backend then checks EVERY activation record,
          approved cap and remaining budget before anything is submitted and refuses with every code otherwise.
+  clip   --tenant T --brand B --film BRIEF --scene u02 --operator-id ID --confirm-spend --max-microcredits N
+         HUMAN ONLY, printed by ``activate-benchmark --missing-clip``: one missing presenter clip, ordered once, and the
+         film composed again from stored files. A clip that is there already is used without an order.
   status --tenant T --brand B [--run-id ID] [--evidence] [--allow-persistent-sandbox]
          the brand's benchmark runs, or one run (+ its per-deliverable evidence).
 
@@ -33,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 EXIT_OK, EXIT_HELD, EXIT_REFUSED = 0, 1, 2
 B = "/sandbox/v1/benchmark"
@@ -247,6 +251,12 @@ def cmd_status(a: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_clip(a: argparse.Namespace) -> int:
+    import missing_clip
+
+    return missing_clip.order(a, sys.modules[__name__])
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -254,12 +264,19 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--stage", choices=("smoke", "full", "first"), default="smoke")
     pl.add_argument("--mode", choices=("live", "mock"), default="live")
     pl.add_argument("--brand", default=None)
-    for name in ("run", "status"):
+    for name in ("run", "status", "clip"):
         s = sub.add_parser(name)
         s.add_argument("--tenant", required=True)
         s.add_argument("--brand", required=True)
         s.add_argument("--property", default=None)
         s.add_argument("--allow-persistent-sandbox", action="store_true")
+        if name == "clip":
+            s.add_argument("--film", required=True)
+            s.add_argument("--scene", required=True)
+            s.add_argument("--operator-id", default=None)
+            s.add_argument("--confirm-spend", action="store_true")
+            s.add_argument("--max-microcredits", type=int, default=None)
+            continue
         if name == "status":
             s.add_argument("--run-id", default=None)
             s.add_argument("--evidence", action="store_true")
@@ -284,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if getattr(a, "stage", None) == "first":  # the old name of the smoke stage
         a.stage = "smoke"
-    return {"plan": cmd_plan, "run": cmd_run, "status": cmd_status}[a.cmd](a)
+    return {"plan": cmd_plan, "run": cmd_run, "status": cmd_status, "clip": cmd_clip}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -26,9 +26,9 @@ export function period(days: number, now = new Date()): { start: string; end: st
 }
 
 /** Which earlier events of a visit, recorded by hand, can get the next step. */
-export function openVisits(events: ConversionEventRow[], journey: string, kind: "conversion" | "reversal"): ConversionEventRow[] {
+export function openVisits(events: ConversionEventRow[], journey: string, kind: "qualified" | "conversion" | "reversal"): ConversionEventRow[] {
   const own = events.filter((e) => e.journey === journey && e.recorded_via === "person");
-  const before = kind === "conversion" ? "click" : "conversion";
+  const before = kind === "reversal" ? "conversion" : "click";
   return own.filter((e) => e.kind === before && !own.some((x) => x.visit === e.visit && x.kind === kind));
 }
 
@@ -47,6 +47,9 @@ registerErrorText({
   SOURCE_BELONGS_ELSEWHERE: "This account of the provider belongs to another brand.",
   JOURNEY_EXPIRED: "The journey has ended.",
   JOURNEY_NOT_REGISTERED: "No approved journey has this name.",
+  DEFINITION_MISSING: "Nobody has recorded and approved what a qualified visit is.",
+  DEFINITION_CHANGED: "The definition of a qualified visit has changed. Load the page again.",
+  EVENT_CONFLICT: "This event was recorded before with other content.",
   ALREADY_COUNTED: "This visit already has this step. Nothing was counted twice.",
   MIXED_SOURCES: "The other steps of this visit came from the website.",
   EVENT_TIME: "The time must be after the publication, not in the future and at most 30 days ago.",

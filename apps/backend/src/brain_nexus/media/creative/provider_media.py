@@ -502,6 +502,26 @@ def _clip_facts(i: ProviderInput, data: bytes) -> tuple[int, int, int]:
     return int(info.duration_ms or 0), info.width, info.height
 
 
+def presented(brief: Any, inputs: Iterable[Any] | None) -> Any:
+    """The brief with the presenter also in the scenes for which a clip was bought later (``media.benchmark.missing_clip``):
+    a scene of a presenter film with both its own voice and a clip of the presenter speaking it. Only what is composed
+    changes; the stored brief, its name and its digest stay as they are. A clip without the scene's voice stays refused."""
+    from brain_nexus.media.creative.formats import FORMATS
+
+    fmt = FORMATS.get(brief.format_key)
+    if brief.format_kind != "video" or fmt is None or fmt.presenter == "none":
+        return brief
+    have: dict[str, set[str]] = {}
+    for i in inputs or ():
+        role, unit = (i.get("role"), i.get("unit_id")) if isinstance(i, dict) else (i.role, i.unit_id)
+        have.setdefault(role, set()).add(unit or "")
+    more = have.get("presenter", set()) & have.get("narration", set())
+    if not any(u.unit_id in more and not u.presenter for u in brief.units):
+        return brief
+    return brief.model_copy(update={"units": type(brief.units)(
+        u.model_copy(update={"presenter": True}) if u.unit_id in more else u for u in brief.units)})
+
+
 def load(ctx: Any, brief: Any, inputs: Iterable[Any] | None) -> ProviderMedia:
     """Read and re-verify the authorized inputs on the worker that renders them (scope, hash, provenance, type)."""
     items = tuple(i if isinstance(i, ProviderInput) else ProviderInput.model_validate(i) for i in inputs or ())
@@ -548,4 +568,4 @@ def load(ctx: Any, brief: Any, inputs: Iterable[Any] | None) -> ProviderMedia:
 
 
 __all__ = ["Artwork", "UnitArtwork", "View", "ProviderInput", "ProviderMedia", "ProviderMediaRefused", "WPS_RANGE", "authorize", "available",
-           "check_provenance", "find_receipt", "image_tones", "load"]
+           "check_provenance", "find_receipt", "image_tones", "load", "presented"]

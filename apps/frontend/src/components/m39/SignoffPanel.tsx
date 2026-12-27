@@ -20,6 +20,7 @@ import { roleBlock } from "../../lib/roles";
 import { absentReason } from "../../lib/optional";
 
 const REVISE = { anyOf: ["brand_editor", "publisher", "tenant_admin"], what: "Recording a content revision" };
+const ASK = { anyOf: ["brand_editor", "publisher", "tenant_admin", "sandbox_approver", "financial_reviewer"], what: "Asking for the financial review" };
 const SHA = /^[0-9a-f]{64}$/;
 
 /** An older backend without the sign-off route answers a plain 404: shown as unavailable, not as an error. */
@@ -102,7 +103,7 @@ function Body({ v, roles, revision, onRevised }: { v: SignoffView; roles: string
       </dl>
       {r?.missing?.length ? (
         <p className="small" data-testid="signoffs-missing">
-          Still needed: {r.missing.join("; ")}.
+          Still needed: {r.missing.join("; ").replace("financial_reviewer", "financial reviewer")}.
         </p>
       ) : null}
       {r?.legacy_single_record ? <p className="small muted">This approval was decided before sign-off records existed: its recorded approver counts as one sign-off.</p> : null}
@@ -154,7 +155,53 @@ function Body({ v, roles, revision, onRevised }: { v: SignoffView; roles: string
           </table>
         </div>
       )}
+      {r?.publication_missing?.length && v.decision === "PENDING" && !r.financial_review_required ? (
+        <p className="small" data-testid="signoffs-publication">For a publication this also needs {r.publication_missing.join("; ")}.</p>
+      ) : null}
+      {r?.publication_missing?.length && v.decision === "GO" ? <MissingReview v={v} needs={r.publication_missing} roles={roles} act={revision} onAsked={onRevised} /> : null}
       <Revision v={v} roles={roles} act={revision} onRevised={onRevised} />
+    </div>
+  );
+}
+
+/** Regulated content that was approved without its financial review: it can never be released like this (Mission 45). */
+function MissingReview({ v, needs, roles, act, onAsked }: { v: SignoffView; needs: string[]; roles: string[] | null; act: Action; onAsked: () => void }) {
+  const [open, setOpen] = useState(false);
+  const block = roleBlock(roles, ASK);
+  return (
+    <div className="stack" style={{ gap: "0.5rem" }} data-testid="missing-review">
+      <Notice tone="warn">This is regulated content. It cannot be released without {needs.join("; ")}. You can ask for it without making the piece again.</Notice>
+      <div className="row">
+        <button type="button" className="btn btn-sm" data-testid="missing-review-open" disabled={!!block || act.busy || typeof v.content_version !== "number"} onClick={() => setOpen(true)}>
+          Ask for the financial review
+        </button>
+      </div>
+      <RoleNote reason={block} testId="missing-review-role-note" />
+      {open ? (
+        <ReasonDialog
+          title="Ask for the financial review?"
+          confirmLabel="Ask for the review"
+          busy={act.busy}
+          minLength={5}
+          testId="missing-review-dialog"
+          onCancel={() => setOpen(false)}
+          onConfirm={(reason) =>
+            void act
+              .run(async () => {
+                const x = await signoffsApi.askFinancial(v.approval_id, { expected_content_version: v.content_version as number, reason });
+                return x.signatures_kept
+                  ? "The approval is open again and waits for a financial reviewer. Signatures already given count while they last."
+                  : "The approval is open again. It was a rehearsal, so everybody signs again, a financial reviewer too.";
+              })
+              .then(() => {
+                setOpen(false);
+                onAsked();
+              })
+          }
+        >
+          <p>The piece stays exactly as it is. Until the financial reviewer has signed, it is not approved.</p>
+        </ReasonDialog>
+      ) : null}
     </div>
   );
 }

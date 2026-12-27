@@ -13,6 +13,7 @@
 | ``POST /sandbox/v1/invitations/accept/complete`` | the invitee, with the IdP code + the invitation token |
 | ``GET  /sandbox/v1/approvals/{approval_id}/signoffs`` | internal principals in scope |
 | ``POST /sandbox/v1/approvals/{approval_id}/revision`` | ``brand_editor`` / ``publisher`` / ``tenant_admin`` (Idempotency-Key) |
+| ``POST /sandbox/v1/approvals/{approval_id}/financial-review`` | a person of the team who makes or approves content (Idempotency-Key) |
 """
 
 from __future__ import annotations
@@ -188,6 +189,7 @@ class SignoffRequirement(_Out):
     satisfied: bool
     missing: list[str]
     legacy_single_record: bool
+    publication_missing: list[str] = Field(description="who else has to sign before it can be approved for publication or released")
 
 
 class PublishAuthorizationView(_Out):
@@ -214,6 +216,20 @@ class RevisionOut(_Out):
     previous_decision: str
     voided_signoffs: int
     previous_content_version: int
+    synthetic: Literal[True]
+
+
+class FinancialReviewIn(_In):
+    expected_content_version: int = Field(ge=1)
+    reason: str = Field(min_length=5, max_length=400)
+
+
+class FinancialReviewOut(_Out):
+    approval_id: str
+    decision: Literal["PENDING"]
+    previous_decision: Literal["GO"]
+    content_version: int
+    signatures_kept: bool = Field(description="signatures for a publication still count; those of a rehearsal ended")
     synthetic: Literal[True]
 
 
@@ -396,6 +412,34 @@ def build_access_routers(svc: Any) -> list[APIRouter]:
             out = {**out, "synthetic": True}
             svc._save_idem(p, "approval_revision", key.strip(), body_hash, 200, out)
             return JSONResponse(status_code=200, content=out)
+
+    @ap.post("/{approval_id}/financial-review", response_model=FinancialReviewOut)
+    def financial_review(approval_id: str, body: FinancialReviewIn, request: Request, authorization: str | None = Header(default=None)):
+        """Open an approved piece again because the financial review of its regulated content is missing. Approves nothing."""
+        from brain_nexus.core import audit
+        from brain_nexus.core.contracts import EventStatus
+        from brain_nexus.sandbox.passport_router import posted
+
+        p = svc.principal(authorization)
+
+        def ask() -> dict[str, Any]:
+            try:
+                with svc.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+                    row = _approval(conn, p, approval_id, lock=True)
+                    out = AD.ask_financial(conn, p, row, expected_version=body.expected_content_version, reason=body.reason,
+                                           regulated_slugs=svc.settings.regulated_properties)
+                    env = audit.audit_envelope(
+                        tenant_id=row["tenant_id"], brand_id=row["brand_id"], property_id=row["property_id"], actor_id=p.actor_id,
+                        event_type="approval.financial_review_asked", task_id=approval_id,
+                        correlation_id=f"approval-financial:{approval_id}",
+                        idempotency_key=f"approval-financial:{approval_id}:{request.headers['Idempotency-Key'].strip()}",
+                        payload_ref=f"approval:{approval_id}", status=EventStatus.accepted)
+                    audit.append(conn, svc.settings.audit_hmac_key, svc.settings.audit_key_id, env, {**out, "reason": body.reason, "synthetic": True})
+            except AD.DecisionRefused as e:
+                raise SandboxError(e.status, e.code, e.message, details=e.details) from None
+            return {**out, "synthetic": True}
+
+        return posted(svc, p, request, body, FinancialReviewOut, ask)
 
     return [cl, inv, ap]
 

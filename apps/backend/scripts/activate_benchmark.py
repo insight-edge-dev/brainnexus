@@ -6,6 +6,8 @@
   ./dev.sh activate-benchmark --previews        offline: a local page with the pictures (.local/presenter-previews.html)
       --root PATH   with one of these three, from a worktree: use the .env and the .local folder of the main project
   ./dev.sh activate-benchmark --check    read only, offline: what is still missing, and what the stage can cost
+  ./dev.sh activate-benchmark --missing-clip FILM --scene u02 --most-usd 0.90 [--show]
+                                         HUMAN ONLY (--show: reads only): one missing presenter clip (scripts/missing_clip.py)
   ./dev.sh activate-benchmark --stop     anyone: stop all paid orders of this client now
   ./dev.sh activate-benchmark            HUMAN ONLY: record every decision, in order, each with a typed sentence
 
@@ -154,8 +156,9 @@ def most_line(a: dict[str, Any]) -> str:
             + (f". Our own estimate stands in for the missing price of: {', '.join(unsure)}" if unsure else ""))
 
 
-def problems(a: dict[str, Any], environ: Any, *, today: date | None = None) -> list[str]:
-    """Everything that is still missing or wrong, in plain words. Reads no database and sends nothing."""
+def problems(a: dict[str, Any], environ: Any, *, today: date | None = None, stage_order: bool = True) -> list[str]:
+    """Everything that is still missing or wrong, in plain words. Reads no database and sends nothing. ``stage_order``:
+    a whole stage is ordered; one missing clip is held against the wallet by its own price."""
     from brain_nexus.connectors import activation_b91 as act
     from brain_nexus.core.redaction import scan
     from brain_nexus.media.video_tasks import recorder_is_ai
@@ -233,13 +236,13 @@ def problems(a: dict[str, Any], environ: Any, *, today: date | None = None) -> l
     if not isinstance(days, (int, float)) or isinstance(days, bool) or not 0 < days <= 7:
         out.append("approval_valid_days: 1 to 7")
     out += [f".env: {k} is not set" for ks in KEYS.values() for k in ks if not environ.get(k)]
-    out += account_problems(a, environ, prices)
-    if not out:
+    out += account_problems(a, environ, prices, stage_order=stage_order)
+    if not out and stage_order:
         out += [f"the plan does not fit: {c['detail']}" for c in plan_of(a)["conflicts"]]
     return out
 
 
-def account_problems(a: dict[str, Any], environ: Any, prices: dict[str, int]) -> list[str]:
+def account_problems(a: dict[str, Any], environ: Any, prices: dict[str, int], *, stage_order: bool = True) -> list[str]:
     """The plans, voices and prices the accounts named when a person last read them, against the answers in the file."""
     from brain_nexus.media import provider_accounts as pa
     from brain_nexus.media.benchmark import costs
@@ -260,7 +263,7 @@ def account_problems(a: dict[str, Any], environ: Any, prices: dict[str, int]) ->
             out.append(f"prices.{HEYGEN[engine][3]}: HeyGen calculated USD {got[0]:.4g} a second in your account, which is more "
                        "than the price in the file")
     h = facts.heygen
-    if h is not None and h.balance is not None and a.get("stage") in NEEDED:
+    if stage_order and h is not None and h.balance is not None and a.get("stage") in NEEDED:
         most = next((x["max_microcredits"] for x in plan_of(a)["by_provider"] if x["provider_id"] == "heygen"), 0)
         if h.balance * 1_000_000 < most:
             out.append(f"accounts (heygen): the balance of {h.balance:g} {(h.currency or 'usd').upper()} does not cover this "
@@ -1177,8 +1180,14 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
     ap.add_argument("--stop", action="store_true", help="anyone, at any time: stop all paid orders of this client now")
     ap.add_argument("--presenters", action="store_true", help="offline: the recommended presenters from the last reading")
     ap.add_argument("--previews", action="store_true", help="offline: a local page with the pictures from the last reading")
+    ap.add_argument("--missing-clip", metavar="FILM", help="human only: one missing presenter clip for this finished film (its brief id)")
+    ap.add_argument("--scene", metavar="u02", help="with --missing-clip: the scene that gets the presenter")
+    ap.add_argument("--most-usd", metavar="0.90", help="with --missing-clip: your limit for the order; never more than USD 1.00")
+    ap.add_argument("--show", action="store_true", help="with --missing-clip: only show scene, seconds, prices and wallet")
     ap.add_argument("--root", type=Path, help="with a reading command, from a worktree: the folder of the main project")
     args = ap.parse_args(argv)
+    if bool(args.missing_clip) != bool(args.scene) or (not args.missing_clip and (args.most_usd or args.show)):
+        ap.error("--missing-clip and --scene go together; --most-usd and --show only go with them")
     if args.root is not None and not (args.read_accounts or args.presenters or args.previews):
         ap.error("--root only goes with --read-accounts, --presenters or --previews")
     if args.root is not None and not (args.root / ".env").is_file():
@@ -1255,7 +1264,7 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
         if wrong:
             cli.emit({"event": "refused", "codes": ["RETAKE_NOT_ALLOWED"], "reasons": [wrong], "network_calls": 0})
             return EXIT_REFUSED
-    missing = problems(a, io["environ"])
+    missing = problems(a, io["environ"], stage_order=not args.missing_clip)
     if args.check:
         if a.get("stage") in NEEDED:
             print("\n".join(table(a, plan_of(a)) if not missing else [most_line(a)]), file=io["stdout"])
@@ -1263,7 +1272,7 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
               "The file is complete. Next: ./dev.sh activate-benchmark", file=io["stdout"])
         cli.emit({"event": "benchmark-activation-check", "ready": not missing, "missing": missing, "network_calls": 0})
         return EXIT_REFUSED if missing else EXIT_OK
-    if (why := cli.human_guard(io["stdin"], io["stdout"], io["environ"])) is not None:
+    if not args.show and (why := cli.human_guard(io["stdin"], io["stdout"], io["environ"])) is not None:
         return cli._refused(why)
     if missing:
         cli.emit({"event": "refused", "codes": ["APPROVAL_FILE_INCOMPLETE"], "missing": missing, "network_calls": 0})
@@ -1274,6 +1283,10 @@ def main(argv: list[str] | None = None, *, io: dict[str, Any] | None = None) -> 
     from brain_nexus.connectors.staging_usage import StagingUsageError
 
     try:
+        if args.missing_clip:
+            import missing_clip
+
+            return missing_clip.authorize(a, io, film=args.missing_clip, scene=args.scene, typed_limit=args.most_usd, show=args.show)
         return run(a, io) if a["mode"] == "staging" else run_development(a, io)
     except (ActivationError, StagingUsageError) as e:
         cli.emit({"event": "refused", "codes": [e.code], "reasons": [e.message], "network_calls": 0})
