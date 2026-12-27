@@ -14,23 +14,25 @@ import { ToneBadge } from "../m41ld/common";
 import { DataTable } from "../ui/kit";
 import { EmptyState } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
+import { EngineChanges } from "./EngineChanges";
 
 const people = (x: EngineLine) =>
   x.reviewed ? `${x.approved} approved, ${x.sent_back} sent back, ${x.rejected} rejected` : x.pieces ? "nobody has decided yet" : "not part of a piece";
 
-export function EngineResults({ mode, brand, tenant, platform }: { mode: ApiMode; brand: string; tenant: string | null; platform: boolean }) {
+export function EngineResults({ mode, brand, tenant, platform, roles }: { mode: ApiMode; brand: string; tenant: string | null; platform: boolean; roles: readonly string[] | null }) {
   const load = useCallback(() => engineResults(brand, tenant), [brand, tenant]);
   const res = useSandbox<Results>(mode, load);
   return (
     <section className="card card-pad stack" data-testid="engine-results" aria-label="What the engines delivered">
       <h2 style={{ margin: 0 }}>What the engines delivered</h2>
       <p className="small muted" style={{ margin: 0 }}>
-        Counted from the stored orders of this brand. Nothing is switched by itself: a person chooses the engine, and every choice can be taken back.
+        Counted from the stored orders of this brand. Nothing is switched by itself: people decide, and every choice can be taken back.
         {platform ? <> <Link href="/platform/provider-selection">Choose the engines</Link></> : null}
       </p>
       <ResourceGate resources={[res]} header={null} loadingLabel="Counting the orders…" rows={2}>
         {() => (
-          <DataTable<EngineLine>
+          <>
+            <DataTable<EngineLine>
             caption="What the engines delivered"
             rows={(res.state.data as Results).lines}
             rowKey={(x) => `${x.provider_id}|${x.model_id}|${x.operation}|${x.practice}`}
@@ -46,6 +48,8 @@ export function EngineResults({ mode, brand, tenant, platform }: { mode: ApiMode
               { id: "v", head: "Comparison", cell: (x) => x.note, wide: true },
             ]}
           />
+          <EngineChanges d={res.state.data as Results} brand={brand} own={tenant === null} roles={roles} onChanged={res.refresh} />
+          </>
         )}
       </ResourceGate>
     </section>

@@ -19,6 +19,7 @@ import type {
   PublicationJobView,
 } from "../../contracts/generated";
 import { FormatLimits, LimitNotice, limitAt } from "../m45/FormatLimits";
+import { PlanningEntries } from "../m45/PlanningEntries";
 import { MediaBadge } from "../m44/MediaBadge";
 import { addDays, monthDays, monthName, monthStart } from "../../lib/calendar-days";
 import { NO_FILTER, STANDS, VIEWS, ZONES, clockIn, matches, myZone, shownAt, writeAddress, type EntryFilter, type View, type Zone } from "../../lib/calendar-view";
@@ -522,9 +523,9 @@ function ConfigPanel({ brandId, config, block, onSaved }: { brandId: string; con
                 </th>
                 <td data-label="Timezone">{c.timezone}</td>
                 <td data-label="Posts / week" className="num">{c.posts_per_week}</td>
-                <td data-label="Slots" className="mono" style={{ overflowWrap: "normal" }}>{c.slots.join(", ")}</td>
+                <td data-label="Slots" style={{ overflowWrap: "normal" }}><span className="mono">{c.slots.join(", ")}</span></td>
                 <td data-label="Min gap" className="num">{c.min_gap_minutes} min</td>
-                <td data-label="Quiet hours" className="mono" style={{ overflowWrap: "normal" }}>{c.quiet_from && c.quiet_to ? `${c.quiet_from}–${c.quiet_to}` : "none"}</td>
+                <td data-label="Quiet hours" style={{ overflowWrap: "normal" }}>{c.quiet_from && c.quiet_to ? <span className="mono">{`${c.quiet_from}–${c.quiet_to}`}</span> : "none"}</td>
                 <td data-label="Source">{c.source === "configured" ? `configured by ${c.updated_by}` : "usual values"}</td>
                 <td className="data-table-open"><button type="button" className="btn btn-sm btn-ghost" disabled={!!block} title={block ?? undefined} onClick={() => edit(c)}>Edit</button></td>
               </tr>
@@ -715,7 +716,7 @@ function WeekGrid({ days, config, rows, selected, onSelect }: {
   }, [rows]);
   return (
     <div className="table-wrap week-grid">
-      <table data-testid="calendar-grid">
+      <table data-testid="calendar-grid" style={{ minWidth: 960 }}>
         <caption className="sr-only">Calendar entries by channel and day</caption>
         <thead>
           <tr>
@@ -897,6 +898,7 @@ function ConnectedCalendar() {
         {selected && <EntryDetail key={selected} entryId={selected} block={block} topics={topics} onChanged={refreshAll} onClose={() => setSelected(null)} />}
         <PlannedPublications brandId={brand} from={from} to={to} period={month ? "month" : view === "week" ? "week" : "period"} block={block} limits={limits.state.data?.items ?? []} onChanged={refreshAll} />
         <FormatLimits settings={limits.state.data?.items ?? null} error={limits.state.error ? errText(limits.state.error) : null} week={view === "week"} period={month ? "month" : view === "week" ? "week" : "period"} roles={context.state.data?.roles ?? null} onSaved={limits.refresh} />
+        {brand ? <PlanningEntries key={brand} tenant={known.find((b) => b.brand_id === brand)?.tenant_id ?? null} brand={brand} /> : null}
         {block ? (
           <details className="card fold" data-testid="calendar-tools-closed">
             <summary>Plan pieces and set the times of the channels <span className="muted small">· {block}</span></summary>

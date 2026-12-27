@@ -254,6 +254,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.experiments_router import build_experiments_router
 
     app.include_router(build_experiments_router(sandbox))  # /sandbox/v1/learning/experiments
+    from brain_nexus.sandbox.planning_router import build_planning_router
+
+    app.include_router(build_planning_router(sandbox))  # /sandbox/v1/planning
     app.include_router(build_intelligence_use_router(sandbox))  # agents/knowledge, executions/*/contexts, learning/insights, prompts/drafts
     app.include_router(build_work_registry_router(sandbox))  # work-registry: workflows, agents, abilities, tools
     # ---- Mission 41 Lane C (operator-approved beyond RC4): /sandbox/v1/creative/lab ----
@@ -285,6 +288,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.passport_router import build_passport_router
 
     app.include_router(build_passport_router(sandbox))  # /sandbox/v1/content/items/{id}/passport|related|native, corrections, /quality
+    from brain_nexus.sandbox.claim_path_router import build_claim_path_router
+
+    app.include_router(build_claim_path_router(sandbox))  # /sandbox/v1/content/items/{id}/path
     from brain_nexus.sandbox.search_router import build_search_router
 
     app.include_router(build_search_router(sandbox))  # /sandbox/v1/search-figures, /client-studio/selections
@@ -317,6 +323,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_intelligence_ops_router(sandbox))  # imports, retry, quarantine, source health, insights
     from brain_nexus.sandbox.library_router import build_library_router  # Mission 45
     app.include_router(build_library_router(sandbox))  # what people feed: jobs, library, versions, archive
+    from brain_nexus.sandbox.training_center_router import build_training_center_router
+    app.include_router(build_training_center_router(sandbox))  # the overview of all of it, and all feedback of people
     from brain_nexus.sandbox.knowledge_playground import build_playground_router
     app.include_router(build_playground_router(sandbox))  # a question to the knowledge, stored without its text
     from brain_nexus.sandbox.competitor_book import build_competitor_book_router

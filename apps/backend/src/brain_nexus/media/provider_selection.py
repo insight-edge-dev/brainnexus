@@ -154,7 +154,6 @@ class ClientChoices:
             expected_version: int, account_id: str | None = None, automation_id: str | None = None) -> dict[str, Any]:
         t, b = self._scope(p, tenant_id, brand_id)
         require_client_admin(p, t)
-        at = {"account_id": account_id, "automation_id": automation_id}
         sel = pp.resolve_safe(b or "", automation_id, tenant_id=t, db=self.db, account_id=account_id)[0]
         with self.db.scoped(t, b) as conn:
             may = open_options(conn, t, pp.in_reach(sel.client_may, sel.avatar, sel.voices))
@@ -168,20 +167,27 @@ class ClientChoices:
             if (r["version"] if r else 0) != expected_version:
                 raise ClientError(409, "VERSION_CONFLICT", "the settings changed since you opened them",
                                   {"current_version": r["version"] if r else 0})
-            cid = str(r["choice_id"]) if r else str(uuid.uuid4())
-            conn.execute(text(
-                "UPDATE client_provider_choices SET choice=CAST(:c AS jsonb), updated_by=:w WHERE choice_id=CAST(:i AS uuid)"
-                if r else "INSERT INTO client_provider_choices (choice_id, tenant_id, brand_id, account_id, automation_id,"
-                          " choice, updated_by) VALUES (CAST(:i AS uuid), :t, :b, :account_id, :automation_id,"
-                          " CAST(:c AS jsonb), :w)"),
-                {"i": cid, "c": json.dumps(new, sort_keys=True), "w": p.actor_id, "t": t, "b": b, **at})
-            same = SimpleNamespace(scoped=lambda *_a: nullcontext(conn))  # reads what this transaction wrote
-            now = pp.resolve_safe(b or "", automation_id, tenant_id=t, db=same, account_id=account_id)[0]
-            if any(in_use(now, k) != v for k, v in new.items()):
-                raise ClientError(422, "SELECTION_INCOHERENT", "these options do not work together")
-            audit_event(conn, self.settings, tenant=t, actor=p.actor_id, event_type="provider_choice.updated", ref=cid,
-                        detail={"brand_id": b, **at, "choice": new, "from_version": expected_version})
+            self.write(conn, p.actor_id, t, b, r, new, account_id=account_id, automation_id=automation_id)
         return self.get(p, tenant_id=t, brand_id=b)
+
+    def write(self, conn: Connection, actor: str, t: str, b: str | None, r: Any, new: dict[str, str], *,
+              account_id: str | None = None, automation_id: str | None = None, why: dict[str, Any] | None = None) -> None:
+        """Store ``new`` in the place of the locked record ``r`` (None: there is none yet). Who may do it and which options are
+        open is checked before; here only that the options work together."""
+        at = {"account_id": account_id, "automation_id": automation_id}
+        cid = str(r["choice_id"]) if r else str(uuid.uuid4())
+        conn.execute(text(
+            "UPDATE client_provider_choices SET choice=CAST(:c AS jsonb), updated_by=:w WHERE choice_id=CAST(:i AS uuid)"
+            if r else "INSERT INTO client_provider_choices (choice_id, tenant_id, brand_id, account_id, automation_id,"
+                      " choice, updated_by) VALUES (CAST(:i AS uuid), :t, :b, :account_id, :automation_id,"
+                      " CAST(:c AS jsonb), :w)"),
+            {"i": cid, "c": json.dumps(new, sort_keys=True), "w": actor, "t": t, "b": b, **at})
+        same = SimpleNamespace(scoped=lambda *_a: nullcontext(conn))  # reads what this transaction wrote
+        now = pp.resolve_safe(b or "", automation_id, tenant_id=t, db=same, account_id=account_id)[0]
+        if any(in_use(now, k) != v for k, v in new.items()):
+            raise ClientError(422, "SELECTION_INCOHERENT", "these options do not work together")
+        audit_event(conn, self.settings, tenant=t, actor=actor, event_type="provider_choice.updated", ref=cid,
+                    detail={"brand_id": b, **at, "choice": new, "from_version": r["version"] if r else 0, **(why or {})})
 
     def _scope(self, p: Principal, tenant_id: str | None, brand_id: str | None) -> tuple[str, str | None]:
         t = target_tenant(p, tenant_id)
