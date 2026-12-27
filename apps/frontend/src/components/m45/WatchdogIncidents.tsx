@@ -10,6 +10,7 @@ import type { IncidentAckList, WatchdogFreezeOut, WatchdogIncidentOut } from "..
 import { formatUtc, humanize } from "../../lib/format";
 import { healthApi } from "../../lib/health-client";
 import { partName } from "../../lib/part-names";
+import { WATCHDOG_MEANS } from "../../lib/watchdog-words";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { Icon } from "../ui/Icon";
@@ -72,7 +73,7 @@ export function WatchdogIncidents({ incidents, freezes, canAcknowledge }: { inci
               <p style={{ margin: "6px 0" }}>
                 The watchdog is a separate program, so that it still works when this app does not. The app can read it but not change it. Once the service works again, a person with access to the server closes the incident there:
               </p>
-              <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>python -m brain_nexus.analytics.watchdog reset INCIDENT --actor &quot;Full Name&quot; --reason &quot;…&quot; --state FILE{"\n"}./dev.sh watchdog reset INCIDENT --actor &quot;Full Name&quot; --reason &quot;…&quot;   (development computer)</pre>
+              <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }} data-testid="incident-commands">python -m brain_nexus.analytics.watchdog reset INCIDENT --actor &quot;Full Name&quot; --reason &quot;…&quot; --state FILE{"\n"}./dev.sh watchdog reset INCIDENT --actor &quot;Full Name&quot; --reason &quot;…&quot;   (development computer)</pre>
               <p style={{ margin: "6px 0 0" }}>INCIDENT is {incidents.map((i) => i.incident_id).join(" or ")}.</p>
             </details>
           ) : (
@@ -85,7 +86,7 @@ export function WatchdogIncidents({ incidents, freezes, canAcknowledge }: { inci
       {freezes.length > 0 ? (
         <Notice tone="warn" icon="lock">
           <span data-testid="watchdog-freezes">
-            While an incident is open, the watchdog recommends to wait with publishing, planning and approvals ({freezes.map((f) => `${f.scope} since ${formatUtc(f.frozen_at)}`).join("; ")}), and the AI brain does not suggest to resume failed work. Nothing in the app is switched off by it.
+            {WATCHDOG_MEANS}
           </span>
         </Notice>
       ) : null}
