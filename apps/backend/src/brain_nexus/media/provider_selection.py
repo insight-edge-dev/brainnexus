@@ -226,7 +226,7 @@ class ProviderSelections:
                 "choices": {"text": ["openai", "mock"], "narration": ["elevenlabs", "heygen", "openai", "mock", "none"],
                             "presenter": ["heygen", "mock", "none"],
                             "presenter_audio": ["provider_tts", "external_audio_lipsync", "assembly"],
-                            **{k: list(pp.OPTIONS[k]) for k in ("presenter_engine", "broll", "motion", "quality")}},
+                            **{k: list(pp.OPTIONS[k]) for k in ("script", "presenter_engine", "pictures", "broll", "motion", "quality")}},
                 "client_options": {k: list(v) for k, v in pp.OPTIONS.items()},
                 "capabilities": [dict(c) for c in CAPABILITIES]}
 

@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.publishing import channel_growth, next_steps, result_origin
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -191,7 +192,7 @@ class ChannelGrowth(_M):
 
 
 def build_growth_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1", tags=["growth"])
+    r = APIRouter(prefix="/sandbox/v1", tags=["growth"], dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def where(authorization: str | None, brand_id: str | None) -> tuple[str, str]:
         p = svc.principal(authorization)

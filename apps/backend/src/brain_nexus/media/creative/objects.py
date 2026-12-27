@@ -198,6 +198,13 @@ def _bookmark(c: Ink) -> str:
             + path("M392 400l78 80 150-168", stroke=c.paper, sw=50))
 
 
+def _warning(c: Ink) -> str:
+    """A road sign that warns: what this scene shows goes wrong."""
+    tri = "M500 190L826 754H174Z"
+    return (_halo(c, 400) + shadow(500, 330, c) + path(tri, c.acc, c.acc, 96) + path("M500 142A48 48 0 0 1 541.6 166L867.6 730A48 48 0 0 1 826 802H500Z", c.acc_d, extra='fill-opacity="0.45"')
+            + path("M500 262L752 706H248Z", "none", c.paper, 20) + path("M500 420V560", stroke=c.paper, sw=64) + circ(500, 650, 36, c.paper))
+
+
 def _send(c: Ink) -> str:
     """A paper plane on its way: pass it on."""
     return (_halo(c, 410) + path("M60 800C200 860 330 800 330 690S200 560 170 660 300 780 420 640", stroke=c.sec, sw=15, extra='stroke-dasharray="4 36"')
@@ -208,7 +215,7 @@ def _send(c: Ink) -> str:
 SCENES: dict[str, Callable[[Ink], str]] = {
     **{k: v for k, v in ill.SCENES.items() if k not in ill.DIAGRAMS},
     "window": _window, "tap": _tap, "contract": _contract, "drives": _drives, "night": _night, "phone": _phone, "clock": _clock, "lock": _lock, "books": _books,
-    "table": _table, "people": _people, "safe": _safe, "restore": _restore, "task": _task, "lamp": _lamp, "bookmark": _bookmark, "send": _send}
+    "table": _table, "people": _people, "safe": _safe, "restore": _restore, "task": _task, "lamp": _lamp, "bookmark": _bookmark, "send": _send, "warning": _warning}
 
 # a scene's own words -> its object, most specific first; what stands here goes before the lists of ``illustration``
 _WORDS: tuple[tuple[str, str], ...] = (
@@ -223,6 +230,9 @@ _WORDS: tuple[tuple[str, str], ...] = (
     (r"one question|\bask\b|\bquestions?\b|decid|सवाल|पूछ", "chat"), (r"\btest yourself\b|\bstud(y|ies)\b|revis|\bexam|\bbooks?\b|\bread(ing)?\b|पढ़|किताब|परीक्षा", "books"),
     (r"\brisks?\b|\bprotect\w*|\bloss(es)?\b|जोखिम|नुकसान", "shield"), (r"automat|by itself|on its own", "gears"), (r"\blist\b|सूची", "checklist"))
 _OWN = tuple((re.compile(p, re.I), s) for p, s in _WORDS)
+# a scene that tells what goes wrong never shows a tick, whatever its name says
+_WRONG = re.compile(r"\b(mov|push|drag|widen|shift|remov|cancel|delet|ignor|skip)(e|es|ing)?\b.{0,24}\b(stop|limit|rule|plan|check|backup|warning)s?\b.{0,60}\b(rais|increas|add|cost|los|risk|beyond|wors)\w*"
+                    r"|\b(rais|increas)\w+ the risk\b|\b(common|costly|classic|biggest) mistakes?\b|\bgoes wrong\b", re.I)
 _CLOSING = {"save": "bookmark", "share": "send"}
 _TRADE = {"goods": ("shop", "shrinking_basket", "baskets", "one_basket"), "table": ("loaf", "oven", "bowl", "starter", "plate"), "lanes": ("dumbbell", "mat"), "city": ("home_key",),
           "markets": ("leaky_tank", "jar", "shrinking_basket", "boat", "steady", "baskets", "one_basket", "umbrella", "growth"), "shelter": ("umbrella",)}  # pictures of money or of a trade
@@ -242,6 +252,9 @@ def for_piece(texts: list[tuple[str, str]], topic: str, family: str) -> list[str
     order = tuple(dict.fromkeys((n - 1, *range(1, n - 1), 0)))  # the last line and the points name things; the cover takes its subject once they have theirs
     for i in order:
         name, says = texts[i]
+        if 0 < i < n - 1 and _WRONG.search(says) and "warning" not in out.values():
+            out[i] = "warning"
+            continue
         about = _all(says, family) if 0 < i < n - 1 else _all(topic, family)[:1] if i == 0 else []
         if got := next((x for x in (*_all(name, family), *about) if x not in (out.get(i - 1), out.get(i + 1))), ""):
             out[i] = got
@@ -296,7 +309,7 @@ BOXES: dict[str, tuple[float, float, float, float]] = {
     "shield": (0.06, 0.11, 0.93, 0.86), "shop": (0.15, 0.24, 0.9, 0.86), "shrinking_basket": (0.02, 0.5, 0.99, 0.86), "signpost": (0.18, 0.13, 0.83, 0.92),
     "stairs": (0.09, 0.11, 0.97, 0.86), "starter": (0.28, 0.2, 0.72, 0.87), "steady": (0.13, 0.33, 0.87, 0.86), "summit": (0.12, 0.06, 1.08, 0.86),
     "table": (0.05, 0.24, 0.95, 0.88), "tap": (0.11, 0.12, 0.89, 0.86), "target": (0.15, 0.1, 0.92, 0.88), "task": (0.11, 0.17, 0.89, 0.86),
-    "umbrella": (0.02, 0.03, 0.99, 0.86), "window": (0.1, 0.06, 0.91, 0.88)}
+    "umbrella": (0.02, 0.03, 0.99, 0.86), "warning": (0.12, 0.13, 0.88, 0.86), "window": (0.1, 0.06, 0.91, 0.88)}
 # the right edge of what must stay whole when the camera goes closer, for drawings that say what they are before their end
 FOCUS = {"window": 0.78, "tap": 0.76, "circuit": 0.74, "boat": 0.8, "summit": 0.8, "shield": 0.8, "globe": 0.8}
 NEAR = 1.5  # how much closer the second look goes, as far as what matters in the drawing stays whole

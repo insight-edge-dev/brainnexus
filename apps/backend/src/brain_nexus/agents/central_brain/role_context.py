@@ -228,7 +228,23 @@ def keep_stage(ai: Any, stage: str, task_kind: str, ctx: dict[str, Any] | None, 
                     prompt={"template": f"{p.template_id}@{p.template_version}", "template_sha256": p.template_sha256, "prompt_sha256": p.prompt_sha256,
                             "release": (res.record.prompt_version or {}).get("version_id"), "answered_by": p.answer_source})
     if keep(ai.gateway.db, ai.scope.tenant_id, ai.scope.brand_id, str(ai.run_id), step, body, cap):
-        record(ai.gateway.db, ai.scope.tenant_id, ai.scope.brand_id, str(ai.run_id), references(ctx, body, step=step, capability_id=cap, purpose="role_context"))
+        record(ai.gateway.db, ai.scope.tenant_id, ai.scope.brand_id, str(ai.run_id), [
+            *references(ctx, body, step=step, capability_id=cap, purpose="role_context"),
+            *_own_references(ai.gateway.db, ai.scope.tenant_id, ai.scope.brand_id, body, res.output.model_dump(mode="json"), step, cap)])
+
+
+def _own_references(db: Any, tenant: str, brand: str, body: dict[str, Any], output: Any, step: str, capability_id: str | None) -> list[dict[str, Any]]:
+    """The brand's own notes a stage was given, recorded like those of a plan step (``category_knowledge.candidates``): without
+    them the page names fewer sources than the passport."""
+    if not body["own"]:
+        return []
+    blob = json.dumps(output, default=str, ensure_ascii=False)
+    with db.scoped(tenant, brand) as conn:
+        rows = conn.execute(text("SELECT item_id::text AS ref, title, source_ref FROM memory_items WHERE tenant_id = :t AND brand_id = :b"
+                                 " AND item_id::text = ANY(:i) ORDER BY 1"), {"t": tenant, "b": brand, "i": body["own"]}).mappings().all()
+    return [{"item_ref": r["ref"], "item_id": r["ref"], "level": "brand", "title": r["title"], "source_label": r["source_ref"], "source_kind": "memory_items",
+             "permission_basis": "brand_owned", "claim_support": True, "synthetic": True, "step_id": step, "role_id": body["role_id"],
+             "capability_id": capability_id, "purpose": "role_context", "usage": "cited" if f'"{r["ref"]}"' in blob else "provided"} for r in rows]
 
 
 def facts_for(run: Any, role_id: str = "A15", most: int = 4) -> list[dict[str, str]]:
@@ -278,23 +294,18 @@ def passport(ctx: dict[str, Any], *, task: str, output: Any, prompt: dict[str, A
 
 def keep(db: Any, tenant: str, brand: str, run_id: str, step: str, body: dict[str, Any], capability_id: str | None = None) -> bool:
     """One row per task; the same content twice is one row. A run that is not stored (a test without a run) keeps nothing."""
-    with db.scoped(tenant, brand) as conn:
-        if not _run_exists(conn, run_id):
-            return False
-        n = conn.execute(text(
-            "INSERT INTO run_contexts (context_id, tenant_id, brand_id, execution_id, step_id, role_id, capability_id, body, body_sha256) VALUES"
-            " (:i, :t, :b, CAST(:e AS uuid), :s, :r, :c, CAST(:j AS jsonb), :h) ON CONFLICT (execution_id, step_id, body_sha256) DO NOTHING"),
-            {"i": uuid.uuid4(), "t": tenant, "b": brand, "e": run_id, "s": step[:64], "r": body["role_id"], "c": capability_id,
-             "j": json.dumps(body, default=str), "h": sha(body)}).rowcount
-    return bool(n)
-
-
-def _run_exists(conn: Any, run_id: str) -> bool:
     try:
         uuid.UUID(str(run_id))
     except ValueError:
         return False
-    return conn.execute(text("SELECT 1 FROM brain_executions WHERE execution_id = CAST(:e AS uuid)"), {"e": run_id}).first() is not None
+    with db.scoped(tenant, brand) as conn:  # the run is asked for in the same statement
+        n = conn.execute(text(
+            "INSERT INTO run_contexts (context_id, tenant_id, brand_id, execution_id, step_id, role_id, capability_id, body, body_sha256) SELECT"
+            " CAST(:i AS uuid), :t, :b, execution_id, :s, :r, CAST(:c AS text), CAST(:j AS jsonb), :h FROM brain_executions"
+            " WHERE execution_id = CAST(:e AS uuid) ON CONFLICT (execution_id, step_id, body_sha256) DO NOTHING"),
+            {"i": uuid.uuid4(), "t": tenant, "b": brand, "e": run_id, "s": step[:64], "r": body["role_id"], "c": capability_id,
+             "j": json.dumps(body, default=str), "h": sha(body)}).rowcount
+    return bool(n)
 
 
 def references(ctx: dict[str, Any], body: dict[str, Any], *, step: str, capability_id: str | None, purpose: str) -> list[dict[str, Any]]:

@@ -13,6 +13,7 @@ Without a subscription and without a wallet of the client a run works with test 
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import text
@@ -24,9 +25,11 @@ from brain_nexus.core.commercial import subscriptions
 from brain_nexus.core.commercial import work_credits as wc
 from brain_nexus.core.commercial.brand_limits import left
 from brain_nexus.core.commercial.common import WORK_UNITS, now_utc
+from brain_nexus.core.contracts import format_utc
 
 PRICE_ELSEWHERE = ("the price of a client's credits is entered by a platform administrator under Prices and approved by another one;"
                    " a run of the ledger cannot change it")
+USE_DAYS = 30  # the average use is that of the last days, or of the time since the first credits when that is shorter
 OP_TEXT = {"RESERVED": "held", "DUPLICATE": "was held before", "SETTLED": "used", "RELEASED": "came back"}
 
 
@@ -66,6 +69,51 @@ def snapshot(db: Any, tenant: str, brand: str, op_keys: list[str]) -> dict[str, 
         return {"wallet": {k: int(w[k]) for k in cl.BALANCE_COLS} if w else None, "price_version": version, "charges": charges, "stop": stop,
                 "room": left(conn, tenant, brand), "own": own, "open": [o.as_dict() for o in hr.look(conn, tenant, brand, now_utc())],
                 "reconciliation": cl.reconciliation(conn, tenant, None)}
+
+
+# ---- how long the credits last (W27) -----------------------------------------------------------------------------------------------
+def health_of(*, free: int, used: int, days: float, stop: str | None, balanced: bool, more_at: datetime | None, now: datetime,
+              low_days: float) -> dict[str, Any]:
+    """The state of a client's credits in words, without an amount: a person of one brand reads it too. ``more_at``: when the plan
+    gives credits again."""
+    left_days = round(free * days / used, 1) if used > 0 else None
+    out_before_more = left_days is not None and (more_at is None or now + timedelta(days=left_days) < more_at)
+    if stop:
+        status, why = "STOPPED", stop
+    elif not balanced:
+        status, why = "UNBALANCED", "the wallet and its entries do not agree: a person has to look at it"
+    elif free <= 0:
+        status, why = "NO_CREDITS", "no free credits are left: no new piece can start"
+    elif out_before_more and left_days is not None and left_days < low_days:
+        status, why = "LOW", f"at the use of the last days the free credits last {left_days} more days, and no new ones come before that"
+    else:
+        status = "GREEN"
+        why = "no credits were used lately" if left_days is None else (
+            f"at the use of the last days the free credits last {left_days} more days" + ("" if out_before_more else ", and new ones come before that"))
+    return {"status": status, "why": why, "days_left": left_days, "more_at": format_utc(more_at) if more_at else None}
+
+
+def health(db: Any, tenant: str, low_days: float, now: datetime | None = None) -> dict[str, Any] | None:
+    """``None``: the client has neither a subscription nor credits of its own (its brands work with test credits)."""
+    now = now or now_utc()
+    with db.scoped(tenant) as conn:
+        stop = None
+        try:
+            sub = subscriptions.allowed(conn, tenant, now)
+        except ClientError as e:
+            sub, stop = None, e.message
+        w = cl.get_wallet(conn, tenant, None)
+        if sub is None and stop is None:
+            return None if w is None else {"status": "GREEN", "why": "the client works without a subscription: no piece needs credits",
+                                           "days_left": None, "more_at": None}
+        r = conn.execute(text("SELECT coalesce(sum(consumed_delta) FILTER (WHERE created_at > :s), 0) AS used, min(created_at) AS first FROM"
+                              " credit_ledger_entries WHERE tenant_id=:t AND brand_id IS NULL"),
+                         {"t": tenant, "s": now - timedelta(days=USE_DAYS)}).one()
+        days = min(float(USE_DAYS), max(1.0, (now - r.first).total_seconds() / 86400)) if r.first else 1.0
+        gives = sub is not None and not sub["ends_at_period_end"] and int(sub["terms"].get(f"credits_{sub['billing_period']}_microcredits") or 0) > 0
+        return health_of(free=int(w["available_microcredits"]) if w else 0, used=int(r.used), days=days, stop=stop,
+                         balanced=cl.reconciliation(conn, tenant, None)["state"] != "DISCREPANCY",
+                         more_at=sub["period_end"] if gives and sub is not None else None, now=now, low_days=low_days)
 
 
 # ---- the plan (pure) -----------------------------------------------------------------------------------------------------------
@@ -229,4 +277,4 @@ def decided(db: Any, row: dict[str, Any], actor: str, go: bool) -> list[dict[str
     return out
 
 
-__all__ = ["PRICE_ELSEWHERE", "base_of", "decided", "plan_closes", "plan_holds", "snapshot", "write"]
+__all__ = ["PRICE_ELSEWHERE", "base_of", "decided", "health", "health_of", "plan_closes", "plan_holds", "snapshot", "write"]

@@ -749,9 +749,9 @@ export const ERROR_TEXT: Record<string, string> = {
   CONCURRENCY_LIMIT: "The client's concurrent-run limit is reached. Wait for a run to finish.",
   PLATFORM_DISABLED: "This platform is disabled by the client scope; it cannot be connected or published to.",
   WEBSITE_SCOPE_PENDING: "Website scope is pending an owner decision; it stays held.",
-  SECRET_REFUSED: "That field looks like a credential. Store a vault:// reference only, never a raw token.",
-  CREDENTIAL_REF_INVALID: "The credential must be a vault:// reference.",
-  CREDENTIAL_REF_REQUIRED: "Set a vault:// credential reference before this transition.",
+  SECRET_REFUSED: "That field looks like a password or key. Enter only the place where it is kept, never the key itself.",
+  CREDENTIAL_REF_INVALID: "The place of the key does not have the right form. It looks like vault://clients/name/channel.",
+  CREDENTIAL_REF_REQUIRED: "First enter the place where the key of this account is kept.",
   MANDATORY_CONTROL_MISSING: "Financial claim validation, quality assurance and independent human approval are mandatory and cannot be removed.",
   PLATFORM_ADMIN_REQUIRED: "This needs a platform administrator.",
   PLATFORM_SCOPE_REQUIRED: "Platform administration needs a tenant-wide membership in the platform operator tenant.",
@@ -882,6 +882,9 @@ export const CLIENT_TRANSITIONS: Record<string, readonly ("active" | "suspended"
   archived: [],
 };
 export const ACCOUNT_STATUSES = ["draft", "pending_authorization", "connected_synthetic", "disabled", "archived"] as const;
+const ACCOUNT_STATUS_WORDS: Record<string, string> = { draft: "Draft", pending_authorization: "Waits for its owner", connected_synthetic: "Connected for testing", suspended: "Suspended", disabled: "Suspended", archived: "Archived" };
+/** The state of an account in the words the client reads too (ClientChannels). A connection for testing is never called connected. */
+export const accountStatusLabel = (s: string): string => ACCOUNT_STATUS_WORDS[s] ?? humanize(s);
 /** Mirrors publishing/accounts.py TRANSITIONS (display only; the backend refuses anything else). */
 export const ACCOUNT_TRANSITIONS: Record<string, readonly string[]> = {
   draft: ["pending_authorization", "disabled", "archived"],

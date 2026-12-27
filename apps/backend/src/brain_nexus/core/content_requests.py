@@ -50,6 +50,10 @@ def _human(p: Principal) -> None:
 StartAutomation = Callable[[Principal, str, str, str, str, "str | None", str, str], str]
 
 
+def _content_id(kind: str, run_id: str) -> str:
+    return f"{'pr' if kind == 'production' else 'ar'}-{run_id}"
+
+
 class ContentRequests:
     def __init__(self, center: ContentCenter, start_automation: StartAutomation | None = None):
         self.center, self.db, self.start_automation = center, center.db, start_automation
@@ -87,6 +91,7 @@ class ContentRequests:
     # ---- views -------------------------------------------------------------------------------------------------
     def _views(self, p: Principal, tid: str, client: str | None, brands: dict[str, str], rows: list[dict[str, Any]]
                ) -> list[dict[str, Any]]:
+        rows = self._with_running(tid, rows)
         ids = [r["content_id"] for r in rows if r["content_id"]]
         items = self.center.summaries(p, tid, ids) if ids else {}
         own = not is_platform_admin(p) and not is_client(p) and p.human
@@ -115,6 +120,15 @@ class ContentRequests:
                 "can_cancel": open_ and r["requested_by"] == p.actor_id,
                 "created_at": format_utc(r["created_at"]), "updated_at": format_utc(r["updated_at"])})
         return out
+
+    def _with_running(self, tid: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Without a worker the acceptance is stored only when its piece is made: until then the piece already under way is named."""
+        if not any(r["state"] == "SUBMITTED" and r["accept_via"] is not None for r in rows):
+            return rows
+        with self.db.scoped(tid) as conn:
+            runs = {r["request_id"]: self._started(conn, tid, r["request_id"]) for r in rows
+                    if r["state"] == "SUBMITTED" and r["accept_via"] is not None}
+        return [{**r, "content_id": _content_id(*run)} if (run := runs.get(r["request_id"])) else r for r in rows]
 
     def view(self, p: Principal, request_id: str) -> dict[str, Any]:
         tid = p.scope.tenant_id
@@ -164,6 +178,7 @@ class ContentRequests:
         (tid, brand), = self.center.scopes(p, tenant_id)
         with self.db.scoped(tid) as conn:
             row = self._row(conn, p, request_id, tid=tid, brand=brand)
+        row = self._with_running(tid, [row])[0]
         if row["content_id"]:
             return {**self.center.lifecycle(p, row["content_id"], tenant_id=tid if is_platform_admin(p) else None),
                     "item_id": f"rq-{row['request_id']}", "request_id": str(row["request_id"])}
@@ -232,7 +247,6 @@ class ContentRequests:
     def _close(self, p: Principal, row: dict[str, Any], state: str, *, note: str | None = None,
                run: tuple[str, str] | None = None) -> None:
         kind, run_id = run or (None, None)
-        prefix = "pr" if kind == "production" else "ar"
         with self.db.scoped(p.scope.tenant_id) as conn:
             done = conn.execute(text(
                 "UPDATE client_content_requests SET state = :s, decided_by = :by, decided_human = :h,"
@@ -242,7 +256,7 @@ class ContentRequests:
                 f" OR updated_at < clock_timestamp() - {CLAIM})"),
                 {"s": state, "by": p.actor_id[:200], "h": bool(p.human), "n": note,
                  "prod": run_id if kind == "production" else None, "auto": run_id if kind == "automation" else None,
-                 "c": f"{prefix}-{run_id}" if run_id else None, "t": p.scope.tenant_id, "r": row["request_id"]}).rowcount
+                 "c": _content_id(*run) if run else None, "t": p.scope.tenant_id, "r": row["request_id"]}).rowcount
         if done != 1:
             raise ContentError(409, "REQUEST_ANSWERED", "the content request was answered in the meantime")
 

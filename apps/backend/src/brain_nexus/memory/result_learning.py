@@ -1,6 +1,6 @@
 """From the visits and results of published pieces to a learning proposal (Mission 45; PROPOSED, beyond RC4).
 
-A fixed rule reads what the registered journeys counted (``visit_events``) and says which piece stands out. It never
+A fixed rule reads what the registered journeys counted (``counted_visits``) and says which piece stands out. It never
 writes or applies anything by itself: a person turns a finding into a proposal, and the Learning Center does the rest
 (evaluation, approval by a second person, activation, the way back). Views are no part of it.
 
@@ -40,8 +40,8 @@ def _pieces(conn: Connection, tenant: str, brand: str) -> list[dict[str, Any]]:
     return [dict(r) for r in conn.execute(text(
         "SELECT e.job_id::text AS job_id, j.platform, CASE WHEN e.synthetic THEN 'practice' WHEN e.recorded_via = 'person' THEN 'by_hand' ELSE"
         " 'reported' END AS how, count(*) FILTER (WHERE e.kind = 'click') AS visits, count(*) FILTER (WHERE e.kind = 'conversion' AND NOT"
-        " EXISTS (SELECT 1 FROM visit_events x WHERE x.takes_back = e.event_id)) AS results, max(r.run_id) AS run_id, max(r.topic) AS topic"
-        " FROM visit_events e JOIN publication_jobs j ON j.job_id = e.job_id LEFT JOIN LATERAL (SELECT b.execution_id::text AS run_id,"
+        " EXISTS (SELECT 1 FROM counted_visits x WHERE x.takes_back = e.event_id)) AS results, max(r.run_id) AS run_id, max(r.topic) AS topic"
+        " FROM counted_visits e JOIN publication_jobs j ON j.job_id = e.job_id LEFT JOIN LATERAL (SELECT b.execution_id::text AS run_id,"
         " coalesce(b.result->'state'->>'selected_topic', b.objective->>'topic') AS topic FROM brain_executions b WHERE b.tenant_id = :t AND"
         " b.brand_id = :b AND b.objective->>'kind' = 'production_run_b9c' AND b.result->'state'->>'approval_id' = j.approval_id::text"
         " ORDER BY b.created_at DESC LIMIT 1) r ON true WHERE e.tenant_id = :t AND e.brand_id = :b GROUP BY 1, 2, 3 ORDER BY 2, 3, 1"),

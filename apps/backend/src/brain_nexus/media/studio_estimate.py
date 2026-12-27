@@ -103,7 +103,7 @@ def estimate(sel: pp.ProviderPipeline, ask: Ask, *, rates: Mapping[tuple[str, st
                       "highest_microcredits": None if hi is None else hi * (units + extra) * count})
 
     if pictures:
-        add("artwork", "Pictures", "openai_image", "openai", 1, pictures, ["pictures come from the selected provider"])
+        add("artwork", "Pictures", sel.pictures, sel.artwork if sel.artwork != "mock" else "openai", 1, pictures, ["pictures come from the selected provider"])
     if speaks and sel.narration not in ("none", "mock"):
         c = pr.choose(pr.Ask("narration", ask.content_format, ask.language), sel)
         # HeyGen's and OpenAI's speech have no price on record here

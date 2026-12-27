@@ -34,6 +34,7 @@ from brain_nexus.core.contracts import format_utc
 log = logging.getLogger(__name__)
 RECORDER = "system:provider-gateway"
 OUTCOME = {"SUCCEEDED": "SUCCEEDED", "FAILED_NOT_CHARGED": "FAILED", "UNCERTAIN": "INCOMPLETE", "RECONCILED": "SUCCEEDED"}
+PRICED = ("SUCCEEDED", "RECONCILED")  # what was delivered is known: only then can a recorded rate price it
 UNIT = {"speech": "character", "video": "second"}  # everything else is reported in tokens
 ORDER_COLS = ("request_id, tenant_id, brand_id, provider_id, operation, model_id, idempotency_key, correlation_id, reservation_id,"
               " state, charge_status, attempts, error_kind, input_units, output_units, cost_microcredits, credits_used, synthetic,"
@@ -227,10 +228,12 @@ def lock_prices(conn: Connection, *found: dict[str, Any]) -> None:
     todo = []
     for o in found:
         klass, kinds = cost(o, staging.get(o["idempotency_key"]))[0], have.get(str(o["request_id"]), set())
-        # an order that is still on its way has no figures to price yet; it gets its lock when it has ended
-        by_rate = klass in ("estimated", "unknown") and "RATE" not in kinds and o["state"] in OUTCOME
-        if klass not in ("simulated", "not_charged") and ("FX" not in kinds or by_rate):
-            todo.append((o, by_rate, "FX" not in kinds))
+        # A lock is final. An order on its way, or with an outcome nobody knows, has no final figures yet: it gets the rate when it
+        # has them. The exchange rate is that of the day it went out: one that has not gone out has no such day yet.
+        by_rate = klass in ("estimated", "unknown") and "RATE" not in kinds and o["state"] in PRICED
+        need_fx = "FX" not in kinds and (o.get("started_at") is not None or o["state"] in OUTCOME)
+        if klass not in ("simulated", "not_charged") and (need_fx or by_rate):
+            todo.append((o, by_rate, need_fx))
     if not todo:
         return
     with as_operator(conn):

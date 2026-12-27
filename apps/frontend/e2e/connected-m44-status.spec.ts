@@ -119,7 +119,7 @@ test("approvals and the published list: a rehearsal is named so and never reads 
 test("media library: badge on every file, download name, both filters", async ({ page }) => {
   const asset = (sha: string, media_status: unknown) => ({
     asset_id: `fx-${sha.slice(0, 4)}`, asset_role: "final_video", brand_id: "fx-brand-a", byte_size: 1024, content: null, created_at: T, duration_ms: null, expired_by_date: false, expires_at: T, final_deliverable: true, height: 1080,
-    in_use: false, in_use_reason: null, kind: "image", label: "Fixture file", license_status: "OWNED", media_status, mime_type: "image/png", on_hold: false, registered_by: "x", retention_days: 30, rights_status: "CLEARED",
+    in_use: false, in_use_reason: null, kind: "image", label: "Fixture file", license_status: "OWNED", made_for: null, media_status, mime_type: "image/png", on_hold: false, registered_by: "x", retention_days: 30, rights_status: "CLEARED",
     sha256: sha, source: "GENERATED", state: "ACTIVE", synthetic: false, tier: "WORKING", upload: null, width: 1080,
   });
   const size = { files: 2, bytes: 2048 };

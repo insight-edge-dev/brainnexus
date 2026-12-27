@@ -14,8 +14,11 @@ import { SectionGate } from "../m41/common";
 import { Icon } from "../ui/Icon";
 import "./storyboard.css";
 
-export function StoryboardPanel({ mode, contentId, tenant, version, video, second, onSeek }: { mode: ApiMode; contentId: string; tenant: string | null; version: number; video: boolean; second: number | null; onSeek: (seconds: number) => void }) {
-  const load = useCallback(() => contentApi.storyboard(contentId, tenant, version), [contentId, tenant, version]);
+export function StoryboardPanel({ mode, contentId, tenant, version, stamp, video, second, onSeek }: { mode: ApiMode; contentId: string; tenant: string | null; version: number; stamp: string; video: boolean; second: number | null; onSeek: (seconds: number) => void }) {
+  const load = useCallback(() => {
+    void stamp; // the piece changed: a page opened while it was being made finds the storyboard when there is one
+    return contentApi.storyboard(contentId, tenant, version);
+  }, [contentId, tenant, version, stamp]);
   const got = useSandbox<ContentStoryboard>(mode, load);
   return (
     <SectionGate state={got.state} retry={got.retry} what="Storyboard" testId="storyboard-state" rows={2}>

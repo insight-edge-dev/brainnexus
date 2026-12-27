@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import Connection, text
@@ -25,6 +26,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.agents.central_brain.run_recovery import may_decide
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, target_tenant
+from brain_nexus.core.contracts import Scope
 
 # words of the gateway for "the provider did not answer or refused for the moment". A refused key, an empty account, a refused
 # text and an unclear charge are something else: waiting does not help there.
@@ -32,11 +34,14 @@ DOWN = re.compile(r"\b(CIRCUIT_OPEN|RETRIES_EXHAUSTED|DEADLINE_EXCEEDED|CONCURRE
 PART = {"artwork": "picture", "narration": "voice", "presenter": "presenter clip", "b_roll": "background scene",
         "motion": "motion graphic", "script": "script"}
 # setting of the studio that names another engine for a part; a part that is missing here has no second engine
-SETTING = {"narration": "narration"}
+SETTING = {"script": "script", "narration": "narration", "artwork": "pictures", "b_roll": "broll"}
 CHECK = {"VOICE_CONSENT_MISSING": "right", "CLIENT_PRICES_NOT_CONFIRMED": "price", "CLIENT_PRICES_CHANGED": "price"}
-CHECKS = {"engine": "the Super Admin has opened this engine for the client", "right": "a recorded right covers the voice for this brand",
+CHECKS = {"engine": "the Super Admin has opened this engine for the client", "right": "a recorded right covers the voice for this brand, or the part needs none",
           "account": "the provider's account allows commercial use", "price": "the price is confirmed",
           "money": "the client's own money for this provider is approved"}
+# our own rules ask no provider: what they need is approved knowledge
+OWN_CHECKS = {"engine": CHECKS["engine"], "words": "whole approved sentences of the brand fill this format",
+              "price": "it costs nothing and uses no provider's account"}
 ACCOUNT = re.compile(r"^(ACCOUNT_|PLAN_|PAID_PLAN_|WALLET_|BALANCE_)")
 MONEY = re.compile(r"^(CLIENT_|OWNER_)")
 
@@ -66,6 +71,7 @@ def read(row: Mapping[str, Any]) -> dict[str, Any] | None:
             k = PART.get(i["role"], i["role"])
             kept[k] = kept.get(k, 0) + 1
     return {"provider_id": first["provider_id"], "role": first["role"], "code": first["code"],
+            "words_only": bool(row["objective"].get("text_only")),
             "held": [{k: h[k] for k in ("part", "unit_id", "provider_id")} | {"because": "unavailable" if h["code"] else "not_ordered"}
                      for h in held],
             "kept": [{"part": k, "count": n} for k, n in kept.items()]}
@@ -74,7 +80,7 @@ def read(row: Mapping[str, Any]) -> dict[str, Any] | None:
 def piece(row: Mapping[str, Any], engine: str | None = None, role: str | None = None) -> dict[str, Any]:
     """The same piece as the body of a new paid start (``PaidPiece``), with another engine for one part."""
     o = row["objective"]
-    out = {k: o[k] for k in ("brand_id", "property_id", "pipeline", "topic", "language", "studio", "design") if o.get(k)}
+    out = {k: o[k] for k in ("brand_id", "property_id", "pipeline", "topic", "language", "studio", "design", "text_only") if o.get(k)}
     if engine is not None:
         s = {k: v for k, v in (out.get("studio") or {}).items() if k != "selection_id"}  # the kept choice names the old voice
         out["studio"] = {**s, "preferences": {**(s.get("preferences") or {}), SETTING[str(role)]: engine}}
@@ -82,10 +88,13 @@ def piece(row: Mapping[str, Any], engine: str | None = None, role: str | None = 
 
 
 def _others(found: Mapping[str, Any]) -> list[Any]:
-    """The other engines that can make this part at all, of a provider that is not the one that is away."""
+    """The other engines that can make this part at all, of a provider that is not the one that is away. A piece of words only
+    has no settings of its own and nothing to pay without the model, so it waits."""
     from brain_nexus.media.provider_routing import ENGINES
 
-    return [e for e in ENGINES if e.role == found["role"] and e.role in SETTING and e.provider_id not in ("local", found["provider_id"])]
+    away = (found["provider_id"],) if found["role"] == "script" else ("local", found["provider_id"])
+    return [] if found.get("words_only") else [
+        e for e in ENGINES if e.role == found["role"] and e.role in SETTING and e.provider_id not in away]
 
 
 def _last(conn: Connection, run_id: str) -> dict[str, Any] | None:
@@ -117,7 +126,7 @@ def view(conn: Connection, p: Principal, row: Mapping[str, Any]) -> dict[str, An
                          {"t": row["tenant_id"], "p": found["provider_id"], "at": row["updated_at"]}).scalar()
     last = _last(conn, str(row["execution_id"]))
     chosen = last["engine"] if last and last["choice"] == "other_engine" else None
-    return {**{k: v for k, v in found.items() if k != "role"}, "provider": NAMES.get(found["provider_id"], found["provider_id"]),
+    return {**{k: v for k, v in found.items() if k not in ("role", "words_only")}, "provider": NAMES.get(found["provider_id"], found["provider_id"]),
             "since": row["updated_at"], "answered_since": again, "may_decide": may_decide(p), "decision": last,
             "others": [{"engine": e.key, "label": e.label, "provider_id": e.provider_id} for e in _others(found)],
             "piece": piece(row, chosen, found["role"]) if last else None}
@@ -156,10 +165,27 @@ class ProviderHold:
                 # what has nothing to do with this engine (the starter's role, a worker that is off) is said by the offer itself
                 if kind and m["provider_id"] in (None, provider) and not (kind == "money" and m["provider_id"] is None):
                     bad.setdefault(kind, []).append(m["detail"])
-        order = list(CHECKS)
+            if engine == "own_script" and (no := self._own_words(p, row, body)):
+                bad["words"] = [no]
+        what = OWN_CHECKS if provider == "local" else CHECKS
+        order = list(what)
         if "engine" in bad and len(bad) == 1:  # nothing else was looked at
             order = ["engine"]
-        return [{"check": k, "ok": k not in bad, "detail": "; ".join(bad[k])[:400] if k in bad else CHECKS[k]} for k in order]
+        return [{"check": k, "ok": k not in bad, "detail": "; ".join(bad[k])[:400] if k in bad else what[k]} for k in order]
+
+    def _own_words(self, p: Principal, row: Mapping[str, Any], body: Any) -> str | None:
+        """Would our own rules find enough approved sentences for this piece? The reason when they would not."""
+        from brain_nexus.agents.central_brain import production_b9c as pb
+        from brain_nexus.agents.central_brain.intelligence import own_script
+
+        who = replace(p, scope=Scope(tenant_id=row["tenant_id"], brand_id=row["brand_id"], property_id=None))
+        rows = pb._knowledge(self.svc, who, row["brand_id"], body.topic, body.language or "en")
+        try:
+            own_script.write({"topic": body.topic[:200], "format": self.spending._format(body), "language": body.language or "en",
+                              "knowledge": [{k: r[k] for k in ("item_id", "text")} for r in rows]})
+        except ValueError as e:
+            return str(e) if isinstance(e, own_script.NotEnough) else "nothing approved is known about this topic"
+        return None
 
     def decide(self, p: Principal, tenant_id: str | None, run_id: str, choice: str, engine: str | None) -> dict[str, Any]:
         row = self._row(p, tenant_id, run_id)

@@ -31,6 +31,8 @@ const HINT: Record<string, string> = {
   narration: "Who turns the script into speech.",
   presenter: "Who makes the presenter video.",
   presenter_audio: "Where the presenter's sound comes from.",
+  script: "Who writes the script. Our own rules are for when OpenAI is away: approved sentences only, plainer and free.",
+  pictures: "Who makes the pictures. The second one is for when the first is away; it needs a confirmed price.",
   broll: "Supporting pictures and clips.",
   motion: "Titles, charts and moving graphics.",
   quality: "A higher level costs more.",
@@ -39,7 +41,7 @@ const GROUPS = [
   { title: "Presenter and voice", keys: ["mode", "avatar", "voice_en", "voice_hi"] },
   { title: "How the voice speaks", keys: ["pace", "delivery"] },
   { title: "How speech and presenter are made", keys: ["narration", "speech_model", "presenter", "presenter_engine", "presenter_audio"] },
-  { title: "Pictures, graphics and quality", keys: ["broll", "motion", "quality"] },
+  { title: "Script, pictures and quality", keys: ["script", "pictures", "broll", "motion", "quality"] },
 ];
 
 const valueText = (s: StudioSetting): string => (s.key in PEOPLE_SETTINGS ? (s.value_name ?? (s.value ? "somebody who is not in the stored list" : "Nobody named")) : optionText(s.value));

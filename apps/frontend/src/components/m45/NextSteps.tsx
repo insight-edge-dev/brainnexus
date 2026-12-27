@@ -13,6 +13,7 @@ import { accountsApi, type AccountRow } from "../../lib/multiclient-client";
 import { registriesApi, stepsApi } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
+import { useClientRead } from "../ClientReadGate";
 import { newKey, useActorRoles } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { RegistryReview } from "./RegistryReview";
@@ -36,6 +37,7 @@ function Steps({ brandId }: { brandId: string }) {
   const load = useCallback(() => stepsApi.view(brandId), [brandId]);
   const { state, refresh } = useSandbox<View>("connected-sandbox", load);
   const roles = useActorRoles("connected-sandbox");
+  const reading = useClientRead();
   const [edit, setEdit] = useState<string | null>(null);
   const block = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor);
   const v = state.data;
@@ -55,14 +57,14 @@ function Steps({ brandId }: { brandId: string }) {
           ))}
         </ul>
       ) : null}
-      <RoleNote reason={block} testId="next-steps-role" />
+      {reading ? null : <RoleNote reason={block} testId="next-steps-role" />}
       <ul className="list" style={{ margin: 0, padding: 0 }}>
         {v.pieces.map((x) => {
           const e = x.entry;
           return (
             <li key={x.content_id} className="list-row" data-testid="next-step" data-piece={x.content_id} data-status={e?.status ?? "NONE"} style={{ display: "block" }}>
               <div className="stack" style={{ gap: 4, overflowWrap: "anywhere" }}>
-                <strong><Link href={contentHref(x.content_id, null)}>{x.title}</Link> {e ? <span className={`badge ${STATE[e.status][0]}`}>{STATE[e.status][1]}</span> : null}</strong>
+                <strong><Link href={contentHref(x.content_id, reading?.tenant_id ?? null)}>{x.title}</Link> {e ? <span className={`badge ${STATE[e.status][0]}`}>{STATE[e.status][1]}</span> : null}</strong>
                 <span className="small muted">{platformLabel(x.platform)}{x.says ? ` · its last sentence: ${x.says}` : ""}</span>
                 {e ? (
                   <>
@@ -72,7 +74,7 @@ function Steps({ brandId }: { brandId: string }) {
                 ) : <span className="small muted">Nobody has written down yet what this piece asks for.</span>}
                 <span className="small">{x.figures ? figures(x.figures) : <span className="muted">Not measured: no counted journey starts at this piece.</span>}</span>
                 {e?.status === "PENDING_REVIEW" ? <RegistryReview registry="next_step" brandId={brandId} entry={e} roles={roles} onDone={refresh} testId="next-step" /> : null}
-                {block ? null : edit === x.content_id ? (
+                {reading || block ? null : edit === x.content_id ? (
                   <Form brandId={brandId} x={x} v={v} onClose={() => setEdit(null)} onDone={() => { setEdit(null); refresh(); }} />
                 ) : (
                   <div className="btn-row"><button type="button" className="btn btn-sm" onClick={() => setEdit(x.content_id)} data-testid="next-step-edit">{e ? "Change" : "Write it down"}</button></div>

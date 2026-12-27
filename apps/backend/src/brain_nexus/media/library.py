@@ -22,7 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.infra.db import Database
-from brain_nexus.media import asset_content, asset_roles, asset_usage, deliverables, media_status
+from brain_nexus.media import asset_content, asset_roles, asset_scope, asset_usage, deliverables, media_status
 from brain_nexus.media.lifecycle import LifecycleError, MediaAssetRegistry, _iso
 from brain_nexus.media.store import AssetNotFound
 
@@ -49,7 +49,7 @@ class MediaLibrary:
     # ---- the list ------------------------------------------------------------------------------------------------
     def list(self, tenant: str, brand: str, *, kind: str | None = None, state: str | None = None, tier: str | None = None,
              final: bool | None = None, held: bool | None = None, origin: str | None = None, release: str | None = None,
-             q: str | None = None, sort: str = "newest",
+             q: str | None = None, sort: str = "newest", property_id: str | None = None, unnamed: bool | None = None,
              limit: int = 25, offset: int = 0) -> dict[str, Any]:
         where, args = ["true"], {"t": tenant, "b": brand}
         if kind:
@@ -62,6 +62,11 @@ class MediaLibrary:
             where.append(_MANAGED if tier == "MANAGED" else f"NOT ({_MANAGED})")
         if final is not None:
             where.append(_FINAL if final else f"NOT {_FINAL}")
+        if property_id:
+            where.append("x.made_for->>'property_id' = :prop")
+            args["prop"] = property_id
+        if unnamed is not None:
+            where.append(f"x.made_for IS {'' if unnamed else 'NOT '}NULL")
         if held is not None:
             where.append("x.on_hold" if held else "NOT x.on_hold")
         if q:
@@ -97,7 +102,7 @@ class MediaLibrary:
               content: dict[str, Any] | None = None, status: dict[str, Any] | None = None) -> dict[str, Any]:
         keep = ("asset_id", "sha256", "brand_id", "mime_type", "byte_size", "width", "height", "duration_ms", "label",
                 "source", "license_status", "synthetic", "rights_status", "retention_days", "expires_at",
-                "expired_by_date", "state", "registered_by", "created_at", "asset_role", "on_hold")
+                "expired_by_date", "state", "registered_by", "created_at", "asset_role", "on_hold", "made_for")
         return {**{k: a[k] for k in keep}, "kind": a["kind"] if a["kind"] in KINDS else "document", "tier": _tier(a),
                 "final_deliverable": asset_roles.is_final(a["asset_role"]), "in_use": bool(used),
                 "in_use_reason": used[0]["reason"] if used else None, "upload": task, "content": content, "media_status": status}
@@ -111,8 +116,8 @@ class MediaLibrary:
         for b, name in brands:
             with self.db.scoped(tenant, b) as conn:
                 rows = conn.execute(text(
-                    f"SELECT {_MANAGED} AS managed, {_KIND} AS kind, {_STATE} AS state, x.on_hold AS held, count(*) AS n,"
-                    f" sum(x.byte_size) AS bytes {_BASE} GROUP BY 1, 2, 3, 4"), {"t": tenant, "b": b}).mappings().all()
+                    f"SELECT {_MANAGED} AS managed, {_KIND} AS kind, {_STATE} AS state, x.on_hold AS held, x.made_for IS NULL AS unnamed, count(*) AS n,"
+                    f" sum(x.byte_size) AS bytes {_BASE} GROUP BY 1, 2, 3, 4, 5"), {"t": tenant, "b": b}).mappings().all()
                 cld = usage_summary(conn, tenant, b)
                 tasks = dict(conn.execute(text("SELECT state, count(*) FROM media_upload_tasks WHERE tenant_id=:t AND"
                                                " brand_id=:b GROUP BY state"), {"t": tenant, "b": b}).all())
@@ -131,7 +136,7 @@ class MediaLibrary:
                         "by_state": [{"state": s, **part([r for r in rows if r["state"] == s])}
                                      for s in ("ACTIVE", "SOFT_DELETED", "EXPIRED", "PURGE_PENDING", "PURGED")
                                      if any(r["state"] == s for r in rows)],
-                        "on_hold": int(sum(r["n"] for r in rows if r["held"])),
+                        "on_hold": int(sum(r["n"] for r in rows if r["held"])), "unnamed": int(sum(r["n"] for r in live if r["unnamed"])),
                         "uploads_open": int(sum(tasks.get(s, 0) for s in ("QUEUED", "FAILED", "UNCERTAIN"))),
                         "uploads_failed": int(tasks.get("FAILED", 0) + tasks.get("UNCERTAIN", 0)),
                         "managed_usage": cld if recorded else None})
@@ -186,13 +191,27 @@ class MediaLibrary:
             content = asset_content.content_of(conn, tenant, brand, [sha]).get(sha)
             kind = media_status.of(conn, tenant, brand, [sha]).get(sha)
             made_by = asset_content.execution_of(conn, tenant, brand, sha, content)
+            places = [{"property_id": r[0], "name": r[1]} for r in conn.execute(text("SELECT property_id, coalesce(name, slug) FROM properties WHERE tenant_id=:t AND"
+                                                                                     " brand_id=:b AND status <> 'archived' ORDER BY 2, 1"), {"t": tenant, "b": brand})]
         known = {x["sha256"] for x in made_from}
-        return {**self._item(a, used, deliverables._view(task) if task else None, content, kind), "made_by": made_by,
+        return {**self._item(a, used, deliverables._view(task) if task else None, content, kind), "made_by": made_by, "properties": places,
                 "provenance": a["provenance"],
                 "storage_object": a["storage_object"], "used_by": used, "holds": holds,
                 "history": self.registry.history(tenant, brand, sha), "made_from": made_from, "made_into": made_into,
                 "made_from_unregistered": sorted(set(parents) - known), "versions": versions, "rights": {
                     k: eff[k] for k in ("status", "uses", "expires_at", "reasons")}}
+
+    def name(self, tenant: str, brand: str, sha: str, property_id: str | None, *, actor_id: str, actor_human: bool) -> None:
+        """A person says for which page or channel the file is; ``None``: for the whole brand."""
+        if not actor_human:
+            raise LifecycleError(403, "HUMAN_REQUIRED", "a person says for what a file is")
+        a = self.registry.get(tenant, brand, sha)
+        if a is None:
+            raise LifecycleError(404, "NOT_FOUND", "asset is not registered in this brand")
+        with self.db.scoped(tenant, brand) as conn:
+            if property_id is not None and not asset_scope.is_open(conn, tenant, brand, property_id):
+                raise LifecycleError(404, "PROPERTY_NOT_FOUND", "this brand has no such page or channel")
+            asset_scope.name(conn, tenant, brand, a["asset_id"], property_id, by=actor_id)
 
     def shown_to_clients(self, tenant: str, brand: str, run_id: str) -> bool:
         """The sandbox test of a workflow draft is internal work (Mission 44)."""

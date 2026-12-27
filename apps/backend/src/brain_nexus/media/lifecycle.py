@@ -28,7 +28,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.infra.db import Database
-from brain_nexus.media import asset_roles, asset_usage
+from brain_nexus.media import asset_roles, asset_scope, asset_usage
 from brain_nexus.media.rights import rights_decision
 from brain_nexus.media.store import StoredAsset
 
@@ -62,7 +62,8 @@ class MediaAssetRegistry:
     def register(self, tenant_id: str, brand_id: str, rec: StoredAsset, *, backend: Backend,
                  storage_key: str, actor_id: str, actor_human: bool, use: str = "any",
                  retention_days: int = DEFAULT_RETENTION_DAYS, now: datetime | None = None,
-                 storage_object: dict[str, Any] | None = None, asset_role: str | None = None) -> dict[str, Any]:
+                 storage_object: dict[str, Any] | None = None, asset_role: str | None = None, run: str | None = None) -> dict[str, Any]:
+        """``run``: the production run that asked for the file (or its correlation id); it says for which property the file is."""
         if not 1 <= retention_days <= 3650:
             raise LifecycleError(422, "VALIDATION_FAILED", "retention_days must be 1..3650")
         existing = self.get(tenant_id, brand_id, rec.sha256)
@@ -71,6 +72,10 @@ class MediaAssetRegistry:
                 with self.db.scoped(tenant_id, brand_id) as conn:
                     self._storage_object(conn, uuid.UUID(existing["asset_id"]), tenant_id, brand_id, rec.sha256,
                                          storage_object, actor_id)
+                existing = self.get(tenant_id, brand_id, rec.sha256) or existing
+            if existing["made_for"] is None:  # stored before anybody could say for what
+                with self.db.scoped(tenant_id, brand_id) as conn:
+                    asset_scope.settle(conn, tenant_id, brand_id, existing["asset_id"], existing["provenance"], run=run)
                 existing = self.get(tenant_id, brand_id, rec.sha256) or existing
             return {**existing, "duplicate": True}
         now = now or datetime.now(timezone.utc)
@@ -98,6 +103,7 @@ class MediaAssetRegistry:
             if row is not None and row[0] == aid:
                 self._event(conn, aid, tenant_id, brand_id, "REGISTERED", "ACTIVE", actor_id, actor_human,
                             "stored and registered")
+                asset_scope.settle(conn, tenant_id, brand_id, aid, prov.model_dump(mode="json"), run=run)
             if row is not None and storage_object is not None:
                 self._storage_object(conn, row[0], tenant_id, brand_id, rec.sha256, storage_object, actor_id)
         out = self.get(tenant_id, brand_id, rec.sha256)
@@ -135,7 +141,7 @@ class MediaAssetRegistry:
         " 'format', o.format, 'synthetic', o.synthetic) FROM media_storage_objects o WHERE o.asset_id = a.asset_id"
         " ORDER BY o.created_at LIMIT 1) AS storage_object,"
         " coalesce((SELECT h.action = 'PLACE' FROM media_asset_holds h WHERE h.asset_id = a.asset_id"
-        " ORDER BY h.seq DESC LIMIT 1), false) AS on_hold FROM media_assets a")
+        " ORDER BY h.seq DESC LIMIT 1), false) AS on_hold, " + asset_scope.COLUMN + " AS made_for FROM media_assets a")
 
     @staticmethod
     def _view(r: Any, now: datetime | None = None) -> dict[str, Any]:
@@ -151,7 +157,7 @@ class MediaAssetRegistry:
                 "expired_by_date": exp is not None and exp <= now, "state": r["state"] or "ACTIVE",
                 "registered_by": r["registered_by"], "registered_human": bool(r["registered_human"]),
                 "created_at": _iso(r["created_at"]), "storage_object": r["storage_object"],
-                "asset_role": r["asset_role"], "on_hold": bool(r["on_hold"])}
+                "asset_role": r["asset_role"], "on_hold": bool(r["on_hold"]), "made_for": r["made_for"]}
 
     def get(self, tenant_id: str, brand_id: str, sha: str) -> dict[str, Any] | None:
         with self.db.scoped(tenant_id, brand_id) as conn:

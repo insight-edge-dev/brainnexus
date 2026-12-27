@@ -136,8 +136,8 @@ class CentralBrain:
         self.handoffs = HandoffStore(self.db, self.settings)
 
     # ---- helpers ----------------------------------------------------------------------------------
-    def _row(self, tenant_id: str, brand_id: str, execution_id: str) -> dict[str, Any]:
-        row = self.store.get(tenant_id, brand_id, execution_id)
+    def _row(self, tenant_id: str, brand_id: str, execution_id: str, *, events: bool = True) -> dict[str, Any]:
+        row = self.store.get(tenant_id, brand_id, execution_id, events=events)
         if row is None:
             raise StepFailure(FailureClass.SCOPE_DENIED, None, "execution not found in this scope")
         return row
@@ -192,15 +192,14 @@ class CentralBrain:
                                         reason="plan failed validation",
                                         fields={"failure": {"failure_class": "PLAN_INVALID", "errors": list(v.errors)}})
             return self._prepared(row)
-        for s in plan.steps:
-            self.store.record(tenant_id, brand_id, execution_id, "routing", s.routing.model_dump(mode="json"),
-                              step_id=s.step_id, role_id=s.role_id, capability_id=s.capability_id)
-        row = self.store.transition(
+        row = self.store.transition(  # Mission 46: the routing of every step and the plan are one record, not one each
             tenant_id, brand_id, execution_id, ExecutionStatus.PLANNED,
             reason=f"plan {plan.workflow_id} validated ({len(plan.steps)} steps)",
             fields={"normalized": obj.model_dump(mode="json"), "context": ctx.model_dump(mode="json"),
                     "plan": plan.model_dump(mode="json"), "spec_workflow_id": plan.workflow_id},
-            detail={"plan_sha256": plan.plan_sha256, "missing_context": list(ctx.missing)})
+            detail={"plan_sha256": plan.plan_sha256, "missing_context": list(ctx.missing)},
+            first=[("routing", s.routing.model_dump(mode="json"),
+                    {"step_id": s.step_id, "role_id": s.role_id, "capability_id": s.capability_id}) for s in plan.steps])
         return self._prepared(row)
 
     @staticmethod
@@ -531,21 +530,21 @@ class CentralBrain:
                 "SELECT kind, payload, created_at FROM brain_execution_events WHERE execution_id = CAST(:e AS uuid)"
                 " AND step_id = :s AND kind = ANY(:k) ORDER BY seq"),
                 {"e": execution_id, "s": step_id, "k": list(step_leases.KINDS)}).mappings()]
-        now = datetime.now(timezone.utc)
-        before = step_leases.lease(rows, timeout_s=0, run_status="RUNNING", now=now)
-        mine = before.state in ("held", "expired") and not before.began and before.taken_at is not None and (
-            before.attempt, before.worker_id) == (attempt, self.worker_id)
-        if mine and now - before.taken_at < step_leases.RENEW_AFTER:
-            return
-        said: dict[str, Any] = {"attempt": attempt, "worker_id": self.worker_id, "at": _clock()}
-        after = step_leases.lease([*rows, {"kind": "step_leased", "payload": said}], timeout_s=0, run_status="RUNNING", now=now)
-        if len(after.lost) > len(before.lost):
-            said["lost"] = after.lost[-1]
-        self.store.record(tenant_id, brand_id, execution_id, "step_leased", said, step_id=step_id)
+            now = datetime.now(timezone.utc)
+            before = step_leases.lease(rows, timeout_s=0, run_status="RUNNING", now=now)
+            mine = before.state in ("held", "expired") and not before.began and before.taken_at is not None and (
+                before.attempt, before.worker_id) == (attempt, self.worker_id)
+            if mine and now - before.taken_at < step_leases.RENEW_AFTER:
+                return
+            said: dict[str, Any] = {"attempt": attempt, "worker_id": self.worker_id, "at": _clock()}
+            after = step_leases.lease([*rows, {"kind": "step_leased", "payload": said}], timeout_s=0, run_status="RUNNING", now=now)
+            if len(after.lost) > len(before.lost):
+                said["lost"] = after.lost[-1]
+            self.store.note(conn, execution_id, "step_leased", said, step_id=step_id)
 
     def execute_step(self, execution_id: str, tenant_id: str, brand_id: str, step_id: str, plan_sha256: str,
                      prior: dict[str, dict[str, Any]], attempt: int, inject: dict | None = None) -> dict[str, Any]:
-        row = self._row(tenant_id, brand_id, execution_id)
+        row = self._row(tenant_id, brand_id, execution_id, events=False)
         token = wording.LANGUAGE.set((row.get("objective") or {}).get("language"))  # Mission 44: the wording of this step
         try:
             return self._execute_step_of(row, execution_id, tenant_id, brand_id, step_id, plan_sha256, prior, attempt,
@@ -610,9 +609,8 @@ class CentralBrain:
                           {"status": r.status.value, "attempt": attempt, "evidence": out.receipt.model_dump(mode="json"),
                            "tools_used": list(out.tools_used), "warnings": list(r.warnings), "use": use, **times},
                           step_view=view, step_id=step_id, role_id=step.role_id, capability_id=step.capability_id,
-                          audit_type=f"brain.step.{r.status.value.lower()}")
-        self.store.record(tenant_id, brand_id, execution_id, "handoff", out.handoff.model_dump(mode="json"),
-                          step_id=step_id, role_id=step.role_id, capability_id=step.capability_id)
+                          audit_type=f"brain.step.{r.status.value.lower()}",
+                          then=("handoff", out.handoff.model_dump(mode="json")))
         return {"status": r.status.value, "output": r.output, "warnings": list(r.warnings),
                 "evidence_id": r.evidence_ids[0]}
 

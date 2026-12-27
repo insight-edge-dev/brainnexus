@@ -175,6 +175,26 @@ def test_w32_cross_tenant_leak_is_p0_and_held(reg):
     assert st == "HELD" and fields["failure"]["code"] == "P0_OPEN" and brain.inserts == []
 
 
+def _seen(step, state="GOOD"):
+    return {"step": step, "what": f"question {step}", "state": state, "text": "an answer"}
+
+
+@pytest.mark.parametrize("wf", ["W31", "W32"])
+def test_what_the_server_read_is_judged_and_never_typed(reg, wf):
+    for states, expected, code in ((("GOOD",) * 3, "SANDBOX_CALCULATED", None), (("GOOD", "UNKNOWN", "PROBLEM"), "NOT_GREEN", None),
+                                   (("GOOD", "URGENT", "GOOD"), "P0_OPEN", "P0_OPEN")):
+        data = {"from_records": True, "recorded": [_seen(i, s) for i, s in enumerate(states, 1)]}
+        _, _, st, fields, brain = _run(reg, wf, data)
+        assert fields["result"]["status"] == expected and bool(brain.inserts) is (code is None)
+        assert (st, (fields.get("failure") or {}).get("code")) == ("HELD" if code else "AWAITING_APPROVAL", code)
+    _, _, st, fields, _ = _run(reg, wf, {"from_records": True, "recorded": [_seen(1), _seen(3)]})  # a step without an answer is not green
+    assert st == "HELD" and "nothing was read" in fields["failure"]["message"]
+    with pytest.raises(ValidationError):
+        B6FParams.model_validate({"workflow": wf, wf.lower(): {**DATA[wf], "recorded": [_seen(1)]}})
+    with pytest.raises(ValidationError):
+        B6FParams.model_validate({"workflow": "W32", "w32": {}})
+
+
 def test_w33_actor_scope_is_the_authenticated_scope(reg):
     data = {**DATA["W33"], "actions": [{"action_id": "x1", "target_brand_id": "brand-other"}]}
     _, prior, _, _, _ = _run(reg, "W33", data)

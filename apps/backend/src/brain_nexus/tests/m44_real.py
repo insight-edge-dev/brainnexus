@@ -18,6 +18,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from brain_nexus.connectors.provider_types import Operation
+from brain_nexus.media.creative import stamp
 from brain_nexus.tests import m44_media as M
 
 SCENES = (
@@ -141,7 +142,7 @@ class Fakes:
 
         class Adapter(real):  # type: ignore[misc,valid-type]
             def __init__(self, *a: Any, **kw: Any):
-                super().__init__(*a, **({**kw, "sleeper": lambda _s: None} if provider == "heygen" else kw))
+                super().__init__(*a, **({**kw, "sleeper": lambda _s: None} if provider in ("heygen", "elevenlabs") else kw))
 
             def execute(self, request: Any, *, timeout_s: float, cancel: Any = None) -> Any:
                 outer.seen.append((provider, request))
@@ -202,6 +203,19 @@ class Fakes:
     def _answer(self, method: str, url: str, headers: Any, body: bytes | None) -> tuple[dict[str, str], bytes]:
         u, n = urlsplit(url), len(self.http)
         js = lambda x: ({"content-type": "application/json"}, json.dumps({"data": x}).encode())  # noqa: E731
+        if u.hostname == "storage.googleapis.com":  # a finished picture of ElevenLabs lies there; it needs no key
+            assert not headers.get("xi-api-key")
+            return {}, self.files[url]
+        if u.hostname == "api.elevenlabs.io" and u.path.startswith("/v1/flows/image"):  # the second engine: stamped in the picture itself
+            if method == "POST":
+                told, k = json.loads(body or b"{}"), 100 + n
+                size = {"1:1": (1024, 1024), "2:3": (1024, 1536), "3:2": (1536, 1024)}[told["aspect_ratio"]]
+                self.files[f"https://storage.googleapis.com/made/gen{n}"] = stamp.burn(
+                    M.photo(4 * k + k % 4, size, subject=("plant", "jar", "umbrella", "blocks")[k % 4]))
+                return {"content-type": "application/json"}, json.dumps({"id": f"gen{n}", "status": "pending"}).encode()
+            gen = u.path.rsplit("/", 1)[1]
+            return {"content-type": "application/json"}, json.dumps({
+                "id": gen, "status": "completed", "content_url": f"https://storage.googleapis.com/made/{gen}", "content_mime_type": "image/png"}).encode()
         if u.hostname == "api.elevenlabs.io":
             assert method == "POST" and u.path.startswith("/v1/text-to-speech/") and headers.get("xi-api-key")
             said = json.loads(body or b"{}")
