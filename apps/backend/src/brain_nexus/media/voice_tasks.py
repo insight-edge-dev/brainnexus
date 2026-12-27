@@ -326,6 +326,11 @@ class VoiceCache:
         except ValueError:
             return None
 
+    def voices_of(self, tenant_id: str, brand_id: str, sha256: str) -> set[str]:
+        """The voices that speak in this stored audio."""
+        return {str(e["voice_id"]) for e in self._read(tenant_id, brand_id).values()
+                if isinstance(e, dict) and e.get("asset_sha256") == sha256 and e.get("voice_id")}
+
     def put(self, tenant_id: str, brand_id: str, entry: CacheEntry) -> None:
         if entry.synthetic:
             return  # a synthetic/mock answer is never cached as a reusable voice
