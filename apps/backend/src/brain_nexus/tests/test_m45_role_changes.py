@@ -192,6 +192,31 @@ def test_work_was_moved_then_a_run_is_finished_first_then_the_role_is_retired_an
             c.execute(text("DELETE FROM brain_executions WHERE execution_id = :e"), {"e": run})
 
 
+def test_two_accounts_of_one_person_are_not_two_administrators(env, fresh, db, settings, admin_engine, after):
+    _, w = env
+    one, two = w.p("padmin1"), w.p("padmin2")
+    roles = RC.RoleChanges(db, settings, after)
+    cid = roles.ask(one, OLD, NEW, WHY)["changes"][0]["change_id"]
+    assert roles.view(two)["changes"][0]["asked_by_me"] is False
+    with admin_engine.begin() as c:  # the same person, first with one account and now with another
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        uid = c.execute(text("INSERT INTO users (issuer, subject) VALUES ('https://idp.m45roles.test', :s) RETURNING user_id"), {"s": str(uuid.uuid4())}).scalar()
+        for a, active in ((one, False), (two, True)):
+            c.execute(text("INSERT INTO tenant_memberships (user_id, tenant_id, brand_id, actor_id, roles, kind, created_by, active, revoked_at) VALUES"
+                           " (:u, :t, NULL, :a, ARRAY['platform_admin'], 'internal', 'test', :on, CASE WHEN :on THEN NULL ELSE now() END)"),
+                      {"u": uid, "t": S.OP, "a": a.actor_id, "on": active})
+    try:
+        assert roles.view(two)["changes"][0]["asked_by_me"] is True
+        with pytest.raises(ClientError) as e:
+            roles.end(two, cid, "confirmed", "the work was moved")
+        assert e.value.code == "SECOND_ADMIN_REQUIRED" and after.retired_roles == frozenset()
+    finally:
+        with admin_engine.begin() as c:
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            c.execute(text("DELETE FROM tenant_memberships WHERE user_id = :u"), {"u": uid})
+            c.execute(text("DELETE FROM users WHERE user_id = :u"), {"u": uid})
+
+
 def test_the_database_keeps_the_rules_and_the_way_back(env, fresh, db, settings, admin_engine, after):
     _, w = env
     one = w.p("padmin1")
