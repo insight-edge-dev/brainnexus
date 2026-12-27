@@ -1,10 +1,11 @@
 """FM-7 security hardening (DB-free): external tracing refused, MFA policy cannot be weakened when deployed,
-no BRAIN NEXUS code path reaches the vulnerable orjson (PYSEC-2026-4403..4406), deployment templates complete and
+the vulnerable orjson (PYSEC-2026-4403..4406) is not installed, deployment templates complete and
 value-free, container hardening and pinning."""
 
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import re
 import secrets
@@ -94,8 +95,24 @@ def test_deployed_mfa_strips_privileged_roles_without_mfa_claim():
     assert {"tenant_admin", "sandbox_approver", "billing_approver"} <= DEFAULT_PRIVILEGED_ROLES
 
 
-# ---- orjson advisories: no BRAIN NEXUS code reaches orjson / the LangGraph remote client ------------------
-_FORBIDDEN_IMPORTS = ("orjson", "langgraph_sdk", "langsmith", "langgraph.pregel.remote")
+# ---- orjson advisories: it is not installed; no BRAIN NEXUS code reaches its replacement / the LangGraph remote client ----
+def test_orjson_is_neither_locked_nor_installed_and_the_graph_library_works_without_it():
+    lock = (REPO / "apps" / "backend" / "uv.lock").read_text(encoding="utf-8")
+    assert re.findall(r'^name = "(orjson|meteorjson)"$', lock, re.M) == ["meteorjson"]
+    assert importlib.util.find_spec("orjson") is None
+    import langgraph_sdk
+    import meteorjson
+    from langgraph.graph import END, START, StateGraph
+
+    assert langgraph_sdk and meteorjson.loads(meteorjson.dumps({"a": [1, "\u0915"]})) == {"a": [1, "\u0915"]}
+    g = StateGraph(dict)
+    g.add_node("one", lambda s: {"n": s["n"] + 1})
+    g.add_edge(START, "one")
+    g.add_edge("one", END)
+    assert g.compile().invoke({"n": 1}) == {"n": 2}
+
+
+_FORBIDDEN_IMPORTS = ("orjson", "meteorjson", "langgraph_sdk", "langsmith", "langgraph.pregel.remote")
 
 
 def test_no_project_module_imports_orjson_or_remote_clients():
