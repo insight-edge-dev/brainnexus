@@ -73,6 +73,17 @@ def test_a_difference_is_a_question_with_its_numbers_and_never_a_cause():
     assert PF.differences([{**x, "metrics": {**x["metrics"], "views": None}} for x in xs]) == []
 
 
+def test_a_difference_found_among_many_looks_is_said_to_be_weak():
+    late = AT.replace(hour=19)
+    xs = [video(100 + i, at=late) for i in range(5)] + [video(10 + i) for i in range(5)]
+    (d,) = PF.differences(xs)
+    assert d["confidence"] == "firm" and "cause is still open" in d["confidence_text"] and "chance" not in d
+    chance = PF.by_chance([100, 101, 102, 103, 104], [10, 11, 12, 13, 14])
+    assert 0.01 < chance < 0.02 and PF.by_chance([3] * 6, [3] * 6) == 1.0
+    assert [PF.how_sure(chance, n)["confidence"] for n in (1, 4, 5)] == ["firm", "firm", "weak"]
+    assert "one of 5 looks" in PF.how_sure(chance, 5)["confidence_text"]
+
+
 # ---- stored figures --------------------------------------------------------------------------------------------------------
 @pytest.fixture
 def channel(env, admin_engine):  # noqa: F811
@@ -123,6 +134,31 @@ def test_every_video_is_measured_over_its_own_first_days(channel):
         with pytest.raises(YouTubeError) as e:
             of.view(p, account, days)
         assert e.value.code == "VALIDATION_FAILED"
+
+
+def test_the_next_step_belongs_to_the_active_person_who_looks_after_the_channel(channel, admin_engine):
+    account, actor = channel["account"], "m45pf-asha"
+
+    def put(sql: str, **a) -> None:
+        with admin_engine.begin() as c:
+            c.execute(text(sql), {"t": T1, "a": account, "p": actor, "b": R.B, **a})
+
+    look = lambda who_: channel["of"].view(who_, account, 7)["next_person"]  # noqa: E731
+    put("UPDATE social_accounts SET owner_actor_id=NULL WHERE account_id=:a")
+    assert look(who("publisher"))["actor_id"] is None and "Name the person" in look(who("publisher"))["text"]
+    put("INSERT INTO client_team_members (tenant_id, actor_id, display_name, roles, brand_id, created_by, updated_by) VALUES (:t, :p, 'Asha',"
+        " ARRAY['brand_editor'], :b, 'm45pf', 'm45pf')")
+    try:
+        put("UPDATE social_accounts SET owner_actor_id=:p WHERE account_id=:a")
+        n = look(who("publisher"))
+        assert (n["actor_id"], n["name"]) == (actor, "Asha") and n["text"].startswith("plans a comparison")
+        put("UPDATE client_team_members SET status='disabled', version=version+1 WHERE tenant_id=:t AND actor_id=:p")
+        assert look(who("publisher"))["actor_id"] is None  # who has left has no next step
+    finally:
+        put("UPDATE social_accounts SET owner_actor_id=NULL WHERE account_id=:a")
+        with admin_engine.begin() as c:  # a member is never deleted; this one was made up for the test
+            c.execute(text("SET LOCAL session_replication_role = replica"))
+            c.execute(text("DELETE FROM client_team_members WHERE tenant_id=:t AND actor_id=:p"), {"t": T1, "p": actor})
 
 
 def test_a_corrected_answer_replaces_the_one_before(channel, env):  # noqa: F811

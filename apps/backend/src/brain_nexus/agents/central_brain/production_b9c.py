@@ -55,6 +55,7 @@ from brain_nexus.agents.central_brain.model_tasks import ModelTaskCancelled, Mod
 from brain_nexus.agents.central_brain.production_b9c_ai import ORIGIN, StageAI
 from brain_nexus.agents.central_brain.production_b9c_dispatch import STAGE, AsgiClient, CallerApi
 from brain_nexus.agents.central_brain.production_package import build_package, pipeline_view, stage_cost
+from brain_nexus.agents.central_brain.skills_analytics import beyond_reporting
 from brain_nexus.connectors import client_spend
 from brain_nexus.core import brand_words, content_strategy, property_gate, work_control
 from brain_nexus.media.provider_pipeline import PipelineOverride
@@ -652,8 +653,9 @@ def _run_stage(ctx: "_Ctx", s: _Stage, st: dict[str, Any], reuse_hold: str | Non
             s.status = "HELD"
             s.reason = (("MODEL_TASK_CANCELLED: " if cancelled else "MODEL_TASK_HELD: ") + str(e.reason))[:600]
             rec.evidence["model_task"] = {**e.record(), "cancelled": cancelled}
-        except ApiError as e:
-            s.status, s.reason = "FAILED", str(e)
+        except ApiError as e:  # Mission 45: a function switched off while the run was under way is a hold, not a defect
+            off = next((c for c in property_gate.CODES if f" {c}: " in str(e)), None)
+            s.status, s.reason = ("HELD", str(e)[str(e).index(off):]) if off else ("FAILED", str(e))
         except Exception as e:  # noqa: BLE001 - a defect in one stage is recorded, never hidden
             s.status, s.reason = "FAILED", f"STAGE_ERROR {type(e).__name__}: {str(e)[:300]}"
         prov = prov or rec.evidence.pop("_provenance", None) or {}
@@ -1020,16 +1022,19 @@ class ProductionCoordinator:
         return self.store.get(row["tenant_id"], row["brand_id"], str(row["execution_id"])) or row
 
     def _orders_as(self, p: Any, row: dict[str, Any], req: dict[str, Any]) -> Any:
-        """A worker orders the words of a real run in the name of the person who started it, as it does the media."""
+        """Who orders the words. A worker does it for a real run in the name of the person who started it, as it does the
+        media. Everybody orders within the piece: a sign-in for the whole brand or client is narrowed to the brand and the
+        property of the piece, because the gateway wants the exact scope. Another brand or property stays as it is and is
+        refused there."""
         from brain_nexus.core.approval_decision import is_workload
         from brain_nexus.media import generation as gen
 
         if req.get("ai_mode") != "real" or not is_workload(p):
-            return p
+            return _within(p, row)
         try:
             return gen.starter_of_run(self.svc.db, self.svc.settings, row["tenant_id"], row["brand_id"], str(row["execution_id"]))
         except gen.GenerationRefused:
-            return p  # the gate refuses a workload: the run says so
+            return _within(p, row)  # the gate refuses a workload: the run says so
 
     def _run_stages(self, row: dict[str, Any], res: dict[str, Any], stages: list[_Stage], st: dict[str, Any], ai: StageAI,
                     ctx: "_Ctx", reuse_hold: str | None, waits: dict[str, tuple[str, ...]]) -> dict[str, Any] | None:
@@ -1377,6 +1382,15 @@ def activity(stages: list[dict[str, Any]], res: dict[str, Any], obj: dict[str, A
     }
 
 
+def _within(p: Any, row: dict[str, Any]) -> Any:
+    """The principal narrowed to the piece. It only fills what the sign-in leaves open and never moves it anywhere else."""
+    from dataclasses import replace
+
+    s, want = p.scope, _scope(p, row)
+    inside = s.tenant_id == want.tenant_id and s.brand_id in (None, want.brand_id) and s.property_id in (None, want.property_id)
+    return replace(p, scope=want) if inside else p
+
+
 def _scope(p: Any, row: dict[str, Any]) -> Any:
     from brain_nexus.core.contracts import Scope
 
@@ -1505,7 +1519,8 @@ class _Ctx:
                 self.co.svc, self.p, self.runner.brand_id,
                 "" if self.req.get("topic_source") == "knowledge" and not self.st.get("selected_topic")
                 else str(self.req["topic"]), self.req.get("language"))
-            self.st["knowledge"] += role_context.facts_for(self)  # Mission 45: approved industry and client knowledge
+            self.st["knowledge"] = role_context.nearest_first(  # Mission 45: approved industry and client knowledge
+                [*self.st["knowledge"], *role_context.facts_for(self)], str(self.req["topic"]))
         return self.st["knowledge"]
 
     def _is_real(self) -> bool:
@@ -2396,7 +2411,7 @@ class _Ctx:
                    "failure": f"{w.get('failure_code')}: {w.get('failure_message')}",
                    "synthetic_observations": sum(1 for o in obs if o["synthetic"]),
                    # Final mission fm-3-brain: compact metric points for the stage-19 optimization task.
-                   "metrics": _metric_points(obs)}
+                   "metrics": _metric_points(beyond_reporting(obs))}
             self.st["w16"] = w16
             self.runner._art(self.st, rec, "performance.json", w)
         rec.evidence = dict(w16)

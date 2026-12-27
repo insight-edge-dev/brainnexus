@@ -40,7 +40,7 @@ const HELD_MEANING: Record<string, string> = {
   CONFLICTING_EVIDENCE: "The places say different things, so it waits until somebody clears it up. Nothing is stated as fact.",
   PENDING_EVIDENCE: "Only one place says so. It waits until a person names a second, different place.",
   NO_CANDIDATE_SIGNAL: "The observation is too old or incomplete, so nothing was kept.",
-  TRADE_CALL_REFUSED: "It reads like a call to buy or sell. That is never used, so nothing was kept. Write what people ask about instead.",
+  TRADE_CALL_REFUSED: "It reads like a call to buy or sell. That is never used, so nothing was kept. This check is strict on purpose and sometimes refuses an ordinary sentence: then say it without the words for buying, selling and prices. Write what people ask about instead.",
 };
 
 const DECIDED: Record<string, string> = { PENDING: "Waits for a second person", GO: "Approved", REJECTED: "Not approved", REVOKED: "Approval taken back" };
@@ -271,13 +271,14 @@ function SignalsReport({ report }: { report: Record<string, unknown> }) {
         testId="w03-dossiers"
         caption="Which places confirm it and which say otherwise"
         none="Nothing was checked."
-        head={["Subject", "Confirmed", "Places that say so", "Places that say otherwise", "Next"]}
+        head={["Subject", "Confirmed", "Places that say so", "Came in through", "Places that say otherwise", "Next"]}
         rows={asArr(report.dossiers).map((d) => [
           topicOf(d.signal_id),
           <span key="st" data-testid="dossier-status" data-state={txt(d.status)}>
             {humanize(txt(d.status))} <Syn v={d.synthetic} />
           </span>,
           Array.isArray(d.supporting_sources) ? d.supporting_sources.join(", ") || "—" : "—",
+          <span key="in" data-testid="dossier-came-through">{[...new Set(asArr(d.source_refs).map((r) => txt(r.source_id)))].join(", ") || "—"}</span>,
           Array.isArray(d.contradicting) ? d.contradicting.join(", ") || "—" : "—",
           humanize(txt(d.next_action)),
         ])}

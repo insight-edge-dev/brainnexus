@@ -18,6 +18,9 @@ import { providersApi } from "../../lib/providers-client";
 import { pollMs, usePoll } from "../../lib/use-poll";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useChosen, usePeriod } from "../../lib/view-choice";
+import { waitingLabel, whoDecides } from "../../lib/who-decides";
+import { WATCHDOG_MEANS, onlyToClose } from "../../lib/watchdog-words";
+import { workApi } from "../../lib/work-client";
 import { changeOf } from "../../lib/trend";
 import { SectionGate } from "../m41/common";
 import { ContentOverviewPanel } from "../m41/ContentOverviewPanel";
@@ -46,8 +49,9 @@ export const channelsOf = (list: ChannelNow[]): Channel[] => list.map((c) => ({
   note: countLine([[c.active, "running"], [c.stuck, "stopped"], [c.made, "made"]]) || (c.accounts ? "nothing running" : "no account"),
 }));
 
+const MINE = { title: "Waits for your decision", action: "Review and decide" };
 const DECIDE: Record<string, { title: string; action: string }> = {
-  awaiting_approval: { title: "Waits for your decision", action: "Review and decide" },
+  awaiting_approval: { title: "Waits for an approver", action: "Look at it" },
   revision_required: { title: "Was sent back", action: "See what to change" },
   failed: { title: "Stopped with an error", action: "See what happened" },
   held: { title: "Is on hold", action: "See why" },
@@ -63,12 +67,13 @@ function Decisions({ d, admin, all }: { d: CommandOverviewOut; admin: boolean; a
       <div className="card-body">
         {d.decisions.length === 0 ? <p className="muted">No piece waits for a decision and none has stopped.</p> : d.decisions.slice(0, 4).map((w: WaitingDecision) => (
           <PriorityItem key={`${w.tenant_id}-${w.content_id}`} testId="decision-item" level={w.level} title={w.title} state={w.test_fixture ? "Test piece" : undefined}
-            actions={<Link className={`btn btn-sm ${w.status === "awaiting_approval" ? "btn-primary" : ""}`} href={contentHref(w.content_id, admin ? w.tenant_id : null)}>{DECIDE[w.status]?.action ?? "Open"}</Link>}>
-            {DECIDE[w.status]?.title ?? "Waits"}
+            actions={<Link className={`btn btn-sm ${w.may_decide ? "btn-primary" : ""}`} href={contentHref(w.content_id, admin ? w.tenant_id : null)}>{(w.may_decide ? MINE : DECIDE[w.status])?.action ?? "Open"}</Link>}>
+            {(w.may_decide ? MINE : DECIDE[w.status])?.title ?? "Waits"}
             {w.since ? <span title={formatUtc(w.since)}> · {relativeTime(w.since)}</span> : null}
             {[admin ? w.client_name : null, w.brand_name].filter(Boolean).map((x) => ` · ${x}`)}
           </PriorityItem>
         ))}
+        {!d.deciding.may_decide && d.now.waiting ? <p className="small muted" data-testid="who-decides">{whoDecides(d.deciding, admin ? "the client's team" : "your team")}</p> : null}
       </div>
     </section>
   );
@@ -124,14 +129,16 @@ function Pulse({ d, admin, href }: { d: CommandOverviewOut; admin: boolean; href
   const services = useSandbox(LIVE, admin ? providersApi.health : nothing);
   const checks = useSandbox(LIVE, admin ? loadChecks : nothing);
   const w = watch.data?.available && watch.data.data.status === "OK" ? watch.data.data : null;
-  const open = w?.open_incidents?.length ?? 0, stops = w?.active_freezes?.length ?? 0;
+  const open = w?.open_incidents ?? [];
+  const stopped = useSandbox(LIVE, workApi.stops);
+  const st = stopped.state.data, stops = st ? st.active.length + st.on_the_server.length : 0;
   const loading = watch.status === "loading";
   const tiles: Tile[] = [
     { id: "oldest", href: href(["awaiting_approval"]), tone: d.oldest_waiting_at ? "warn" : "ok", value: d.oldest_waiting_at ? relativeTime(d.oldest_waiting_at) : "Nothing waits", what: d.oldest_waiting_at ? "the oldest open decision" : "for a decision", title: d.oldest_waiting_at ? formatUtc(d.oldest_waiting_at) : undefined },
     { id: "silent", href: href(MAKING), tone: d.now.silent ? "warn" : "ok", value: String(d.now.silent), what: "in production without news for a day" },
     { id: "manual", href: "/automations", tone: d.now.manual ? "warn" : "idle", value: String(d.now.manual), what: d.now.manual === 1 ? "brand in a person's hands" : "brands in a person's hands" },
-    { id: "incidents", href: "/health", tone: w ? (open ? "warn" : "ok") : "idle", value: loading ? "Checking…" : w ? (open ? `${open} open` : "None open") : "Not known", what: w ? "incidents, as the watchdog reports" : "incidents: the watchdog gives no current state" },
-    { id: "stops", href: "/health", tone: w ? (stops ? "bad" : "ok") : "idle", value: loading ? "Checking…" : w ? (stops ? String(stops) : "None") : "Not known", what: "stops in force" },
+    { id: "incidents", href: "/health", tone: w ? (open.length ? (onlyToClose(open) ? "warn" : "bad") : "ok") : "idle", value: loading ? "Checking…" : w ? (open.length ? `${open.length} ${onlyToClose(open) ? "to close" : "open"}` : "None open") : "Not known", what: w ? "incidents, as the watchdog reports" : "incidents: the watchdog gives no current state", title: open.length ? WATCHDOG_MEANS : undefined },
+    { id: "stops", href: admin ? "/platform#stops" : "/automations", tone: st ? (stops ? "bad" : "ok") : "idle", value: stopped.state.status === "loading" ? "Checking…" : st ? (stops ? String(stops) : "None") : "Not known", what: "stops of work by a person" },
   ];
   if (admin) {
     const p = services.state.data?.available ? services.state.data.data.items.filter((x) => x.kind === "real") : null;
@@ -178,7 +185,7 @@ export function CommandHome({ view, admin }: { view: "owner" | "team"; admin: bo
       ),
       strip: (
         <PulseStrip key="strip" testId="pulse-strip" href="/operations" link="Live work" items={[
-          { value: d.now.running, label: "running" }, { value: d.now.waiting, label: "to decide", warn: true }, { value: d.now.scheduled, label: "planned" }, { value: d.now.stuck, label: "stopped", warn: true },
+          { value: d.now.running, label: "running" }, { value: d.now.waiting, label: waitingLabel(d.deciding), warn: d.deciding.may_decide }, { value: d.now.scheduled, label: "planned" }, { value: d.now.stuck, label: "stopped", warn: true },
         ]} />
       ),
       trend: (
