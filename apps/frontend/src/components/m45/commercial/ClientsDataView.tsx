@@ -11,6 +11,7 @@ import { ActionError } from "../../m37/common";
 import { LoadingState, Notice, StatusBadge } from "../../ui/primitives";
 import { RequestTable, Rules } from "./DataRequests";
 import { AskDialog, Card, CommercialPage, DataTable, PERSON, REASON } from "./kit";
+import { MessagesDesk } from "./Messages";
 
 type Asking = { what: "decide" | "carry"; c: ClientData; r: PrivacyRequest } | { what: "hold"; c: ClientData } | { what: "lift"; c: ClientData; hold: string };
 
@@ -91,6 +92,7 @@ export function ClientsDataView({ mode }: { mode: ApiMode }) {
                 }))}
               />
             </Card>
+            <MessagesDesk mode={mode} />
             <Card title="What a deletion does">
               <Rules rules={r.rules} notReached={r.not_reached} />
             </Card>

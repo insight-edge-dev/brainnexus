@@ -155,6 +155,7 @@ function TranslationForm({ d, have, language, busy, run, onClose, contentId }: {
   const id = useId();
   const here = d.lines.map((l) => l.text).join(" ").toLowerCase();
   const known = (d.word_lists[language] ?? []).filter((t) => here.includes(t.source.toLowerCase())); // the word list of the brand, as far as this piece uses it
+  const guide = d.guides.find((g) => g.language === language);
   const [words, setWords] = useState<Record<string, string>>(have?.body.words ?? {});
   const [terms, setTerms] = useState<DerivedTerm[]>(have?.body.terms ?? known);
   const [translator, setTranslator] = useState(have?.body.translator ?? "");
@@ -168,6 +169,7 @@ function TranslationForm({ d, have, language, busy, run, onClose, contentId }: {
         run(() => passportApi.translate(contentId, { language, words: Object.fromEntries(d.lines.map((l) => [l.key, words[l.key] ?? ""])), terms: used, translator: translator.trim() }), "Stored. Look below whether something is still missing.");
       }}
     >
+      {guide ? <p className="small" style={{ margin: 0 }} data-testid="translation-guide"><strong>Guide {guide.name}</strong>: {guide.text}</p> : null}
       {d.lines.map((l) => (
         <div key={l.key} className="field">
           <label htmlFor={`${id}-${l.key}`}>{l.label}: <span className="muted" lang={d.language}>{l.text}</span></label>

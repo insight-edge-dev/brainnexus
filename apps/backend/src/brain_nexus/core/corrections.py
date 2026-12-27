@@ -143,6 +143,11 @@ class Corrections(PieceStore):
             if not n["withdrawn"]:
                 add("native", f"nv-{n['native_id']}", f"The version for {n['platform'].capitalize()}: {(n['body'] or {}).get('title') or n['format']}",
                     "remake" if remedy == "correct" else "look", platform=n["platform"])
+        for i, week in conn.execute(text(  # an overview of a week names this piece with its link
+                "SELECT native_id, body->>'week' FROM (SELECT DISTINCT ON (native_id) native_id, body, withdrawn FROM native_versions WHERE tenant_id = :t"
+                " AND brand_id = :b AND format = 'roundup' ORDER BY native_id, revision DESC) x WHERE NOT withdrawn AND body->'entries' @>"
+                " jsonb_build_array(jsonb_build_object('content_id', CAST(:c AS text)))"), {"t": tid, "b": brand, "c": cid}).all():
+            add("related", f"nv-{i}", f"The overview of the week from {week} names this piece", "look")
         titles = {x["content_id"]: x["title"] for x in self._titles(conn, tid, brand)}
         for c in conn.execute(text("SELECT from_content FROM content_relations WHERE tenant_id = :t AND to_content = :c AND state = 'accepted'"),
                               {"t": tid, "c": cid}).scalars():

@@ -385,8 +385,8 @@ class WorkMap:
                  "cost_microcredits": o["cost_microcredits"] if costs else None,
                  "reserved_microcredits": o["reserved_microcredits"] if costs else None} for o in orders]
         return {**self._out(path, [], total, None, stop, broken is None, [], troubles, admin=admin), "piece": {
-            "content_id": cid, "status": it["status"], "status_label": it["status_label"], "reason": it["status_reason"],
-            "required_action": it["required_action"], "broken": broken, "version": it["version"], "approval_id": None if is_client(p) else
+            "content_id": cid, "status": it["status"], "status_label": it["status_label"], "reason": it["reason_text"],
+            "required_action": it["next_step"], "broken": broken, "version": it["version"], "approval_id": None if is_client(p) else
             it["approval_id"], "steps": steps, "requests": None if self._outside(p) else asks, "costs_visible": costs,
             "people": people, "execution": it["links"]["execution"]}}
 
