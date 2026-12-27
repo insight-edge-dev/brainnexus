@@ -70,6 +70,7 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
   );
 }
 
+const RIGHT: Record<string, string> = { owner_export: "Your own export", platform_entitlement: "Allowed by the platform", synthetic_fixture: "Practice data", none: "No right was given" };
 const CAME_AS: Record<string, string> = { manual_import: "Your own export", synthetic_fixture: "Practice data" };
 
 const MAY: Record<string, string> = { OWNER_EXPORT: "Yes, it is yours", SYNTHETIC: "For practice only" };
@@ -191,10 +192,11 @@ function BackfillReport({ report }: { report: Record<string, unknown> }) {
           testId="w02-sources-table"
           caption="Each source, whether it was accepted, and why"
           none="No sources recorded."
-          head={["Source", "Came as", "Accepted", "Why"]}
+          head={["Source", "Came as", "Right to use it", "Accepted", "Why"]}
           rows={asArr(report.sources).map((s) => [
             txt(s.source_id),
             CAME_AS[txt(s.connector_id)] ?? humanize(txt(s.connector_id)),
+            s.authorization_ref ? `${RIGHT[txt(s.authorization)] ?? humanize(txt(s.authorization))}: ${txt(s.authorization_ref)}` : s.synthetic ? "Practice data" : "—",
             <span key="st" data-testid="source-status" data-state={txt(s.status)}>
               {humanize(txt(s.status))} <Syn v={s.synthetic} />
             </span>,
@@ -206,7 +208,7 @@ function BackfillReport({ report }: { report: Record<string, unknown> }) {
           testId="w02-coverage"
           caption="Time covered by each source. A period without a figure is Missing, never 0"
           none="Nothing is covered yet."
-          head={["Source", "About", "Covered", "Periods with a figure", "Months"]}
+          head={["Source", "About", "Covered", "Periods with a figure", "Months", "No figure for"]}
           rows={asArr(report.coverage).map((c) => [
             txt(c.source_id),
             c.window_kind === "content" ? "Our own content" : "What people look for",
@@ -216,6 +218,7 @@ function BackfillReport({ report }: { report: Record<string, unknown> }) {
             </span>,
             <Count key="p" v={c.periods_usable} testId={typeof c.periods_usable === "number" ? "coverage-periods" : undefined} />,
             <Count key="m" v={c.months_covered} testId={typeof c.months_covered === "number" ? "coverage-months" : undefined} />,
+            <span key="g" data-testid="coverage-missing">{Array.isArray(c.missing) ? asArr(c.missing).map((m) => `${txt(m.start_at).slice(0, 10)} until before ${txt(m.end_at).slice(0, 10)}`).join(", ") || "Nothing is missing" : "Not reported"}</span>,
           ])}
         />
         <h3>Every figure</h3>
@@ -223,10 +226,12 @@ function BackfillReport({ report }: { report: Record<string, unknown> }) {
           testId="w02-records-table"
           caption="Every figure and whether it counts"
           none="No figures."
-          head={["Figure", "From", "Value", "Counts", "Where to look it up"]}
+          head={["Figure", "From", "Until before", "Read on", "Value", "Counts", "Where to look it up"]}
           rows={asArr(report.records).map((x) => [
-            `${humanize(txt(x.metric))}${x.region ? `, ${txt(x.region)}` : ""}`,
+            `${humanize(txt(x.metric))}, ${x.kind === "content" ? "our own content" : "what people look for"}${x.region ? `, ${txt(x.region)}` : ""}`,
             txt(x.period_start_at).slice(0, 10),
+            txt(x.period_end_at).slice(0, 10),
+            x.observed_at ? txt(x.observed_at).slice(0, 10) : "Not reported",
             typeof x.value === "number" ? (
               `${x.value}${x.unit === "percent" ? " %" : ""}`
             ) : (

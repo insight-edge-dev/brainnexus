@@ -44,6 +44,7 @@ from brain_nexus.core import engine_change, monitoring_records
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.commercial import commercial_records
+from brain_nexus.core.service_names import Told
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 READ = {"W33": monitoring_records.read, **commercial_records.READ}
@@ -93,6 +94,7 @@ class B6FStepSummary(BaseModel):
     findings: list[str] = []
     holds: list[str] = []
     checks: list[str] = Field(default=[], description="what the server read from the records and found good (W31 and W32 from_records)")
+    compared: list[Told] = Field(default=[], description="W33 from_records: every engine that was compared, and why it is not put forward")
 
 
 class B6FRunResult(BaseModel):
@@ -132,7 +134,8 @@ def run_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, 
     wf = view.get("spec_workflow_id") or ((view.get("objective") or {}).get("b6f") or {}).get("workflow")
     steps = [{"step": o.get("step"), "capability_id": o.get("capability_id"), "status": o.get("status"),
               "findings": list(o.get("findings") or [])[:20], "holds": list(o.get("holds") or []),
-              "checks": [f"{r['what']}: {r['text']}" for r in o.get("rows") or [] if r.get("state") == "GOOD" and "what" in r]}
+              "checks": [f"{r['what']}: {r['text']}" for r in o.get("rows") or [] if r.get("state") == "GOOD" and "what" in r],
+              "compared": [r["text"] for r in o.get("rows") or [] if "comparison_id" in r]}
              for o in res.get("steps") or []]
     return {"execution_id": view["execution_id"], "status": view["status"],
             "spec_workflow_id": view.get("spec_workflow_id"), "workflow": wf, "approval_id": view.get("approval_id"),
