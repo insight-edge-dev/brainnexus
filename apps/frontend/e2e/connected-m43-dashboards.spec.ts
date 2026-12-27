@@ -242,6 +242,23 @@ test.describe("content requests", () => {
     expect(log.calls.filter((c) => c.path === "automations").map((c) => [q(c).get("brand_id"), q(c).get("status")])).toContainEqual(["fx-brand-a", "active"]);
   });
 
+  test("the answer to an acceptance is lost on its way: the page finds the started piece by itself", async ({ page }) => {
+    let rows = [request({ language: "en", format: "static" })];
+    await installM37(page, m41Gets("editor"), (c) => {
+      if (c.path === "content/requests") return { body: listOf(rows) };
+      if (c.path === "content/requests/fx-req-1/accept") {
+        rows = [request({ ...ACCEPTED, language: "en", format: "static" })];
+        return { status: 504, body: { error_code: "UPSTREAM_TIMEOUT", message: "no answer in time", correlation_id: "fx-corr", retryable: true } };
+      }
+      return undefined;
+    });
+    await page.goto("/content/requests");
+    await page.getByTestId("request-accept").click();
+    await page.getByTestId("confirm-submit").click();
+    await expect(page.getByRole("link", { name: "Open the content" })).toHaveAttribute("href", `/content/${CID}`);
+    await expect(page.getByTestId("request-accept")).toHaveCount(0);
+  });
+
   test("a request made for real: the highest cost is shown, and only exactly that amount is confirmed", async ({ page }) => {
     let rows = [request({ language: "en", format: "static" })];
     const log = await installM37(page, m41Gets("editor"), (c) => {

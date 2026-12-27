@@ -234,7 +234,7 @@ function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentR
   const paid = useMemo(() => contentRequestsApi.paid(r.request_id, r.topic), [r.request_id, r.topic]);
   const busyStart = r.starting || starting;
   const producing = isProducing(r.content_status);
-  usePoll(onFollow, 5_000, r.starting || producing);
+  usePoll(onFollow, 5_000, busyStart || producing);
   // a production takes minutes: it is queued at once and the request itself says what happens
   const accept = async (automationId: string | null) => {
     setAsk(null);
@@ -249,6 +249,7 @@ function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentR
     });
     setAsk(null);
     if (ok) onChanged();
+    else onFollow(); // a lost answer is no refusal: the production may have started, and only the stored request knows
   };
   return (
     <li className="card" data-testid="request-row" data-request-id={r.request_id} data-state={r.state}>

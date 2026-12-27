@@ -68,7 +68,7 @@ from brain_nexus.connectors.provider_types import (
 from brain_nexus.connectors.speech_models import DOCUMENTED, USABLE
 
 PROVIDER_ID = "elevenlabs"
-SUPPORTED = frozenset({Operation.SPEECH})
+SUPPORTED = frozenset({Operation.SPEECH, Operation.IMAGE, Operation.VIDEO})  # pictures and clips: ``elevenlabs_flows``, off as shipped
 DEFAULT_BASE_URL = "https://api.elevenlabs.io"
 # Documented regional / data-residency base URLs (convert page). Anything else is refused.
 BASE_URLS = frozenset({"https://api.elevenlabs.io", "https://api.us.elevenlabs.io",
@@ -666,8 +666,9 @@ class ElevenLabsAdapter:
     def __init__(self, config: ElevenLabsAdapterConfig | None = None, *, client: ElevenLabsClient | None = None,
                  asset_sink: AssetSink | None = None, environ: Mapping[str, str] | None = None,
                  synthetic: bool = False, clock: Callable[[], float] | None = None,
-                 asset_store: MockAssetStore | None = None):
+                 asset_store: MockAssetStore | None = None, sleeper: Callable[[float], None] | None = None):
         self.config = config or ElevenLabsAdapterConfig()
+        self._sleep = sleeper or time.sleep
         self.provider_id = self.config.provider_id
         self.synthetic = synthetic
         self.client = client or ElevenLabsClient(self.config, environ=environ)
@@ -699,10 +700,15 @@ class ElevenLabsAdapter:
     def _execute(self, request: ProviderRequest, *, timeout_s: float, cancel: CancelToken) -> ProviderResponse:
         if not self.config.enabled:
             raise ProviderError(ErrorKind.PROVIDER_DISABLED, "elevenlabs adapter is disabled")
-        if request.operation is not Operation.SPEECH:
+        if request.operation not in SUPPORTED:
             raise ProviderError(ErrorKind.UNSUPPORTED, f"elevenlabs does not support {request.operation.value}")
         if not self.client.configured:
             raise ProviderError(ErrorKind.AUTHENTICATION, "elevenlabs API key is not configured")
+        if request.operation is not Operation.SPEECH:
+            from brain_nexus.connectors.adapters import elevenlabs_flows as flows
+
+            return flows.execute(self.client, request, self._sink, timeout_s=timeout_s, cancel=cancel, synthetic=self.synthetic, clock=self._clock,
+                                 sleep=self._sleep)
         path, body, fmt = build_tts(request, self.config)
         if cancel.cancelled:
             raise ProviderError(ErrorKind.CANCELLED, "cancelled before send")

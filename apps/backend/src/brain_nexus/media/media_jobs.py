@@ -38,8 +38,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 from sqlalchemy import text
+
+from brain_nexus.media.creative.film_cut import Cut
 
 JOB_TYPES: tuple[str, ...] = ("video_render", "audio_voiceover", "subtitles", "image_static", "carousel",
                               "presenter_timeline", "presenter_clip", "media_validation", "content_package",
@@ -239,6 +241,12 @@ class DeliveryTranscodeParams(_P):
     """Mission 39 lane F: ``render.delivery.transcode_delivery`` of a stored MP4."""
     asset_sha256: str = Field(pattern=_SHA)
     profile_id: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,40}$")
+    cut: Cut | None = None  # Mission 45: a Short out of this film instead of another file format (``creative.film_cut``)
+
+    @model_serializer(mode="wrap")
+    def _as_before(self, dump: Any) -> dict[str, Any]:
+        """The parameters are the fingerprint of a job: without a cut they stay what they were."""
+        return {k: v for k, v in dump(self).items() if k != "cut" or v is not None}
 
 
 _LAYER = Literal["background", "artwork", "surface", "chart", "typography"]
