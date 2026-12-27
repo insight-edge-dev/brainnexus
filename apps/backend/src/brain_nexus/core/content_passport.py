@@ -35,7 +35,8 @@ CHECKS = {"facts": "Facts", "words": "Words and quality", "picture": "Picture an
           "platform": "Fits the platform", "rules": "Rules and rights", "delivery": "Ready to hand over"}
 ABSENT = hashlib.sha256(b"null").hexdigest()
 CHANGED = "PASSPORT_CHANGED"
-ENDED = "NEWS_RAN_OUT"
+ENDED, TAKEN_BACK = "NEWS_RAN_OUT", "NEWS_TAKEN_BACK"
+LISTEN = "Listen to it from start to end: are names, figures and special terms said clearly and correctly? If not, ask for a new version."
 # these findings of the render only repeat what the rights decisions say today, and those are asked live
 RIGHTS_FINDINGS = ("R-MANIFEST", "R-ARTWORK")
 REPEATED = {"design_quality", "render_qa"}
@@ -68,7 +69,8 @@ class Live:
     components: list[dict[str, Any]]
     checks: list[dict[str, Any]] = field(default_factory=list)
     offers: list[str] = field(default_factory=list)  # what a new version could use; the recorded one does not change by it
-    ended: str | None = None  # the news it reports ran out: it may not go out any more, also with an approval
+    ended: str | None = None  # the news it reports ran out or is not approved any more: it may not go out, also with an approval
+    ended_code: str = ENDED
 
     @property
     def sha256(self) -> str:
@@ -143,7 +145,7 @@ class _Run:
     state: dict[str, Any]
     stages: dict[str, dict[str, Any]]
     script: dict[str, Any] | None
-    real_words: bool
+    real_words: bool  # written for this piece from approved knowledge, by the model or by our own rules
     design: dict[str, Any]
     files: list[dict[str, Any]]  # every file of the run: sha256, role, mime_type
 
@@ -164,7 +166,7 @@ def _read(row: dict[str, Any]) -> _Run:
             files.setdefault(str(sha), {"sha256": str(sha), "role": m.get("role"), "mime_type": m.get("mime_type")})
     script = state.get("script") if isinstance(state.get("script"), dict) else None
     said = (stages.get("script_generation") or {}).get("provenance") or {}
-    return _Run(row, state, stages, script, bool(script) and said.get("kind") == "real", design, list(files.values()))
+    return _Run(row, state, stages, script, bool(script) and said.get("kind") in ("real", "local"), design, list(files.values()))
 
 
 def _words(run: _Run, link_line: str | None) -> dict[str, Any]:
@@ -275,8 +277,9 @@ def of_run(conn: Connection, tenant: str, row: dict[str, Any], *, bound: dict[st
                   link["label"] if link["to"] else "The last sentence of the piece" if closing else "None",
                   to=link["to"], link=link["link"], line=line, by_hand=by_hand, closing=closing),
         component("destination", dest, f"{platform.capitalize()}, {fmt}", **dest)]
+    back = signal_piece.taken_back(conn, tenant, brand, _obj(row["objective"]))
     live = Live(cid, platform, fmt, brand, row["property_id"], str(row["execution_id"]), parts, offers=offers,
-                ended=signal_piece.ended(_obj(row["objective"])))
+                ended=back or signal_piece.ended(_obj(row["objective"])), ended_code=TAKEN_BACK if back else ENDED)
     live.checks = _checks(conn, tenant, run, live, w, rights, regulated)
     return live
 
@@ -338,7 +341,8 @@ def _checks(conn: Connection, tenant: str, run: _Run, live: Live, w: dict[str, A
     else:
         out.append(check("words", limit["state"], *limit["reasons"]))
 
-    # picture and sound
+    # picture and sound. Level and timing are measured; whether a name or a figure is said right, only a person hears
+    speaks = part["voice"]["present"] or part["captions"]["present"]
     if not part["media"]["present"] and run.state.get("text_only") is True:
         out.append(check("picture", "pass", "This piece is text only."))
     elif not part["media"]["present"]:
@@ -346,7 +350,9 @@ def _checks(conn: Connection, tenant: str, run: _Run, live: Live, w: dict[str, A
     elif holds:
         out.append(check("picture", "fail", *(h.split(": ", 1)[-1] for h in holds)))
     elif "holds" not in run.design:
-        out.append(check("picture", "open", "No automatic picture check is recorded. Look at the piece yourself."))
+        out.append(check("picture", "open", "No automatic picture check is recorded. Look at the piece yourself.", *([LISTEN] if speaks else [])))
+    elif speaks:
+        out.append(check("picture", "open", LISTEN))
     else:
         out.append(check("picture", "pass", "The automatic picture and sound checks found nothing."))
 
@@ -565,9 +571,9 @@ def stopped(conn: Connection, row: dict[str, Any], regulated: frozenset[str] = f
         if have is None:
             return None
         live = of_approval(conn, row, have=have, regulated=regulated)
-        return CHANGED if live is None or live.sha256 != have["passport_sha256"] else ENDED if live.ended else None
+        return CHANGED if live is None or live.sha256 != have["passport_sha256"] else live.ended_code if live.ended else None
 
 
 __all__ = ["ABSENT", "CHANGED", "CHECKS", "ENDED", "LABELS", "Live", "before_decision", "bound", "brand_claim", "check", "component",
            "content_id_of", "differences", "digest", "history", "judged", "latest", "of_approval", "of_run", "piece_key", "record", "run_of_approval",
-           "run_of_id", "seal", "stopped"]
+           "run_of_id", "seal", "stopped", "TAKEN_BACK"]

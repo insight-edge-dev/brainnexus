@@ -260,6 +260,12 @@ def released(x, job: str, prop: str, settings, db, admin_engine) -> dict:
         assert checked["result"] == "healthy", checked  # the post carries the page with its tags; the check is about the page
         x.told("LINK: the release was refused until the page behind the link was checked; a stand-in for the network answered",
                page=PAGE, result=checked["result"])
+        no = call("poster", "POST", f"/whatsapp/jobs/{job}/release", {"channel_url": CHANNEL, "reason": "the first post"}, 409)
+        assert no["error_code"] == "PAGE_NOT_LOOKED_AT", no
+        read = next(l for l in call(f"{b}:editor", "GET", "/guardian/links")["items"] if l["url"] == PAGE)["content"]
+        registered(x, "page_look", PAGE, {"looked_on": datetime.now(timezone.utc).date().isoformat(), "page_sha256": read["look_sha256"], "device": "A made up phone",
+                                          "notice": "seen", "touch": "easy", "form": "no_form", "thanks": "no_form"})
+        x.told("PAGE: refused until a person looked at the page on a phone and another one approved that; the look is made up", refused_with=no["error_code"])
         rid = call("poster", "POST", f"/whatsapp/jobs/{job}/release", {"channel_url": CHANNEL, "reason": "the first post"}, 201)["release_id"]
         call("checker", "POST", f"/whatsapp/releases/{rid}/review", {**seen, **MR.EV, "reason": "reviewed"})
         call("go", "POST", f"/whatsapp/releases/{rid}/go", {**seen, **MR.EV, "reason": "GO for one post"})

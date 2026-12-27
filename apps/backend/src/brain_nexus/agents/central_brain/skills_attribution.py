@@ -52,7 +52,7 @@ class Event(SkillModel):
     event_id: str
     kind: Literal["click", "qualified_visit", "verified_outcome"]
     occurred_at: str
-    source: Literal["manual_evidence", "synthetic"]
+    source: Literal["manual_evidence", "synthetic", "signed_report"]
     evidence_ref: str
     synthetic: bool
     consent: Literal["granted", "withdrawn", "not_recorded"]
@@ -134,7 +134,7 @@ class EventFact(SkillModel):
     fact_id: str
     event: Event
     period: Literal["current", "comparison"]
-    evidence_class: Literal["manual", "synthetic"]
+    evidence_class: Literal["manual", "synthetic", "recorded"]
     unlinked: bool
 
 
@@ -218,7 +218,7 @@ def funnel_records(rt: StepRuntime, inp: FunnelInput) -> HandlerResult:
                 observed_at=w.end_at, definition_version=1, record_id=f"funnel:{per}:{origin}:{tag}", segment=f"{origin}/{tag}/{ev}",
                 evidence_ref=";".join(refs)[:200] or "no events recorded for this stage"))
     native = tuple({"observation_id": o.observation_id, "platform": o.platform, "metric": o.metric, "value": o.value,
-                    "source": o.source, "kept_separate": True} for o in inp.native_observations)
+                    "source": o.source, "region": o.region, "kept_separate": True} for o in inp.native_observations)
     res = seal(FunnelRecords, {"funnels": tuple(funnels), "facts": tuple(facts), "native_context": native,
                                "separation": "native observations are listed as context only and never merged "
                                              "into first-party funnel counts", "prior_sha256": inp.events.sha256})

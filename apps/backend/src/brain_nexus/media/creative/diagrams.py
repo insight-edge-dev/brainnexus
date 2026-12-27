@@ -59,6 +59,7 @@ def _of(*keys: str) -> dict[str, float]:
 WORDS: dict[str, tuple[str, str]] = {
     "illustrative": ("Illustrative", "केवल उदाहरण"),
     "entry": ("Entry", "एंट्री"), "stop": ("Stop-loss", "स्टॉप-लॉस"), "zone": ("Planned loss", "तय नुकसान"),
+    "closed": ("Trade closed", "ट्रेड बंद"), "without": ("Without a stop-loss", "स्टॉप-लॉस के बिना"),
     "last_low": ("Last low", "पिछला लो"), "zone_of": ("Planned loss: {m}", "तय नुकसान: {m}"),
     "unit_value": ("{n} units × {v} = position of {m}", "{n} यूनिट × {v} = {m} की पोज़िशन"),
     "exit": ("Exit", "एग्ज़िट"), "tight": ("Tight stop", "पास का स्टॉप"), "wide": ("Wide stop", "दूर का स्टॉप"),
@@ -506,7 +507,50 @@ def _ring(s: _Stage, x: float, y: float, r: float, a: float) -> str:
     return _pop(a, a + 0.06, _circ(x, y, r, s.base, 'fill-opacity="0.35"') + _circ(x, y, r, "none", f'stroke="{s.ink}" stroke-width="{_n(5 * s.u)}"'))
 
 
+# the price after the entry, as shares of the way across and of the planned loss (minus: above the entry), up to the stop-loss;
+# and where it would have gone on to without one
+_FALL = ((0, 0), (.14, -.42), (.27, -.10), (.41, -.62), (.56, .04), (.68, -.12), (.83, .58), (1, 1))
+_ON = ((0, 1), (.30, 1.34), (.48, 1.22), (.76, 1.72), (1, 1.95))
+
+
+def _stop_order(s: _Stage) -> None:
+    """The other side of the same picture: what the order does. The price reaches the level, the trade is closed there and
+    the loss ends; the broken line shows where it would have gone on."""
+    keep, u = s.mark(), s.u
+    size = s.L * (1.0 if s.thumb else 1.12)
+    names = [s.word("entry"), s.word("stop"), s.word("without")]
+    gutter = min(s.w * 0.36, max(*(s.tag_w(t, size) for t in names[:2]), text_width(max(names[2].split(), key=len), size) + 12 * u) + 18 * u)
+    top, bot = 10 * u, s.h - 12 * u
+    ye = top + (bot - top) * 0.30
+    ys = min(ye + (bot - top) * 0.36, s.h - size * 3.45)  # below it: its name plate and two lines of words
+    if ys - ye < size * 1.75:
+        raise DiagramError("the box is too low: the lines would touch")
+    x0, end = s.pad, s.w - 8 * u
+    xc = x0 + (end - gutter - x0) * 0.70  # the moment the order closes the trade
+    s.backdrop(grid=5, y0=top + 20 * u, y1=s.h - keep)
+
+    def at(p: tuple[float, float], a: float, b: float) -> tuple[float, float]:
+        return a + p[0] * (b - a), ye + p[1] * ((ys - ye) if p[1] > 0 else min(ys - ye, (ye - top - 8 * u) / 0.62))
+
+    zone = s.grad("zn", [(0, s.acc, 0.08), (1, s.acc, 0.58 if s.dark else 0.42)])
+    s.add(s.wipe("zw", x0, ye, xc - x0, ys - ye, 0.26, 0.62, _rect(x0, ye, xc - x0, ys - ye, zone)))
+    s.add(_path(f"M{_n(x0)} {_n(ye)} H{_n(end)}", s.ink, 6 * u, at=(0.02, 0.12)), _path(f"M{_n(x0)} {_n(ys)} H{_n(end)}", s.acc, 10 * u, at=(0.10, 0.22)))
+    s.add(_up(0.06, 0.14, s.tag(s.w - 4 * u, ye, names[0], size, room=gutter - 6 * u)),
+          _up(0.16, 0.24, s.tag(s.w - 4 * u, ys, names[1], size, accent=True, room=gutter - 6 * u)))
+    xw = end - gutter + 4 * u
+    on = _path(_smooth([at(p, xc, xw) for p in _ON]), s.warn, 8 * u, extra=f'stroke-dasharray="{_n(6 * u)} {_n(20 * u)}"')
+    s.add(s.wipe("on", xc, ys, xw - xc + 10 * u, s.h - ys, 0.74, 0.92, on))
+    s.add(_path(_smooth([at(p, x0, xc) for p in _FALL]), s.ink, 12 * u, at=(0.24, 0.62)))
+    r = 24 * u
+    s.add(_breathe(_pop(0.60, 0.68, s.glow(xc, ys, r * 3.4, r * 3.4, s.acc_l, 0.7) + _circ(xc, ys, r, s.base) + _circ(xc, ys, r * 0.6, s.acc)
+                        + _circ(xc, ys, r, "none", f'stroke="{s.ink}" stroke-width="{_n(6 * u)}"')), 0.10))
+    s.add(_fade(0.64, 0.72, s.tag(xc - r * 0.4, ys + r + size * 0.98, s.word("closed"), size, room=xc - x0 - r)))
+    s.add(_fade(0.84, 0.92, s.label(xw + 22 * u, min(max(ys + (bot - ys) * 0.62, ys + size * 2.25), s.h - size * 1.2), names[2], gutter - 26 * u, size, s.warn_ink, "start", 2)))
+
+
 def _candles_stop(s: _Stage) -> None:
+    if s.p.get("side") == "order":
+        return _stop_order(s)
     keep = s.mark()
     top, bot = 10 * s.u, s.h - keep
     entry, stop, low_at, lo, hi = 0.62, 0.17, _PATH[_LOW][3], 0.09, 0.88
@@ -1524,6 +1568,7 @@ def _few(t: str) -> int:
 
 
 # a bar, a ring or a curve states amounts: none of them is drawn for a sentence that gives none, whatever stands under it
+OTHER_SIDE = {"candles_stop": "order"}  # a second picture of the same kind in one piece shows what comes next, not the same again
 FIGURED = frozenset({"compare_bars", "growth_curve", "share_ring"})
 _AMOUNT = re.compile(r"\d|\b(half|third|quarter|fifth|tenth|twice|double|triple|two|three|four|five|six|seven|eight|nine|ten|twenty)\b|प्रतिशत|फीसदी|आधा|दोगुन|एक तिहाई|एक चौथाई", re.I)
 _LESS = re.compile(r"\b(less|fewer|cheaper|smaller|lower|shorter|slower|half (?:as|the))\b", re.I)
@@ -1645,4 +1690,4 @@ def render(kind: str, palette: Palette, w: int, h: int, *, unit_px: float, dark:
     return ChartRender(svg=s.done(), kind=f"diagram:{kind}", series=[kind], end_labels=list(dict.fromkeys(s.ends)))
 
 
-__all__ = ["Diagram", "DiagramError", "KINDS", "fits", "halves", "is_trading", "params_for", "pick", "ranked", "render", "text_width"]
+__all__ = ["Diagram", "DiagramError", "KINDS", "OTHER_SIDE", "fits", "halves", "is_trading", "params_for", "pick", "ranked", "render", "text_width"]

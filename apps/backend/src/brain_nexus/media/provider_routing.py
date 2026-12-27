@@ -26,6 +26,8 @@ class Engine:
 
 
 ENGINES: tuple[Engine, ...] = (
+    Engine("openai_text", "script", "openai", "script_writing", ("en", "hi"), label="OpenAI script"),
+    Engine("own_script", "script", "local", None, ("en", "hi"), label="our own script rules"),
     Engine("openai_image", "artwork", "openai", None, label="OpenAI picture"),
     Engine("elevenlabs_image", "artwork", "elevenlabs", None, label="ElevenLabs picture"),
     Engine("elevenlabs", "narration", "elevenlabs", None, ("en", "hi"), label="ElevenLabs voice"),
@@ -66,6 +68,8 @@ class Choice:
 
 def _wanted(ask: Ask, sel: Any) -> tuple[list[str], bool, str]:
     """(engines in order, is it a named choice, why)."""
+    if ask.role == "script":
+        return [sel.script], True, "the writer of the script is chosen in the settings"
     if ask.role == "artwork":
         return [sel.pictures], True, "pictures come from the selected picture provider"
     if ask.role == "narration":

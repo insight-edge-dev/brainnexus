@@ -113,7 +113,7 @@ def clear(c, sha: str, asset_id: uuid.UUID, tenant: str, brand: str, uses) -> No
 
 def finished(engine, title: str = "Position size in three steps", *, pipeline: str = "static", brand: str = A, prop: str | None = PROP,
              tenant: str = T1, script: dict | None = None, real: bool = True, verdicts: dict | None = None, holds=(), missing=(),
-             uses=("whatsapp", "youtube"), topic: str | None = None, maker: str = "m45c-maker", draft=(), compliance="PASS") -> dict[str, Any]:
+             uses=("whatsapp", "youtube"), topic: str | None = None, maker: str = "m45c-maker", draft=(), compliance="PASS", voice: bool = False) -> dict[str, Any]:
     """A piece that waits for its approval. ``real=False``: a practice run without words of its own."""
     s = (script or words(title)) if real else None
     video = pipeline in ("shorts", "longform")
@@ -123,7 +123,9 @@ def finished(engine, title: str = "Position size in three steps", *, pipeline: s
     eid, aid = uuid.uuid4(), uuid.uuid4()
     sha = piece_sha(s["sha256"], [main]) if s else hashlib.sha256(eid.bytes).hexdigest()
     media = [{"asset_sha256": main, "mime_type": "video/mp4" if video else "image/png", "role": "video" if video else "static_creative", "synthetic": not real},
-             *([{"asset_sha256": cover, "mime_type": "image/png", "role": "thumbnail_9x16", "synthetic": not real}] if cover else [])]
+             *([{"asset_sha256": cover, "mime_type": "image/png", "role": "thumbnail_9x16", "synthetic": not real}] if cover else []),
+             *([{"asset_sha256": asset(engine, brand=brand, tenant=tenant, uses=uses, synthetic=not real, mime="audio/wav", ms=40_000),
+                 "mime_type": "audio/wav", "role": "voiceover", "synthetic": not real}] if voice else [])]
     evidence = {"evidence_matching": {"report_sha256": hashlib.sha256(sha.encode()).hexdigest(), "verdicts": verdicts or {"SUPPORTED": 3},
                                       "claims": [{"claim_id": "c1", "verdict": "SUPPORTED", "sources": ["k1"]}]},
                 "video_composition": {"design": {"main_sha256": [main], "holds": list(holds), "media_origin": "REAL_AI_GENERATED" if real else "TEST_FIXTURE"}}}

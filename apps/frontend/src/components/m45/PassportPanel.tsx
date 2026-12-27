@@ -81,6 +81,7 @@ const APPROVAL: Record<PassportApproval["state"], string> = {
 const STOPPED: Record<string, string> = {
   CORRECTION_OPEN: "A correction is open, so nothing goes out.",
   PASSPORT_CHANGED: "The piece is not the approved one any more.",
+  NEWS_TAKEN_BACK: "The approval of the news it reports was taken back, so it does not go out.",
   NEWS_RAN_OUT: "The news it reports ran out, so it does not go out.",
 };
 

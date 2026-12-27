@@ -33,7 +33,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit, brand_words, language_guides
+from brain_nexus.core import audit, brand_words, language_guides, limit_refusals
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
@@ -629,7 +629,7 @@ class ClientStore:
     def add_brand(self, p: Principal, tenant_id: str, body: dict[str, Any]) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
         require_client_admin(p, tid)
-        with self.db.scoped(tid) as conn:
+        with limit_refusals.noted(self.db, self.settings, tid, None, p.actor_id, "max_brands"), self.db.scoped(tid) as conn:
             t = self._tenant(conn, tid)
             if t["status"] == "archived":
                 raise ClientError(409, "CLIENT_ARCHIVED", "an archived client cannot add brands")

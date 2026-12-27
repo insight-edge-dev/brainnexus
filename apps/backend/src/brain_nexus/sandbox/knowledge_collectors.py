@@ -556,8 +556,9 @@ def default_egress(db: Any) -> EgressFetcher | None:
     if not egress_enabled():
         return None
     from brain_nexus.connectors.egress import db_kill_switch, load_policies
+    from brain_nexus.core.connector_records import asker
 
-    return EgressFetcher(load_policies(), kill_switch=db_kill_switch(db), rate_limiter=_LIMITER)
+    return EgressFetcher(load_policies(), kill_switch=db_kill_switch(db), rate_limiter=_LIMITER, record=asker(db))
 
 
 def backoff(failures: int) -> timedelta:
