@@ -29,7 +29,8 @@ from brain_nexus.publishing.gate import PublishGate
 from brain_nexus.publishing.registries.store import RegistryStore
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.m44_support import GUARDIAN
-from brain_nexus.tests.test_m45_guardian_unit import PAGE, Page, public
+from brain_nexus.tests.test_m45_guardian_unit import PAGE, Page, public, restore_script
+from brain_nexus.tests.wire import wire_errors
 from brain_nexus.workflows.automation import places as PL
 from brain_nexus.workflows.automation.store import AutomationStore
 
@@ -58,6 +59,7 @@ def people(*clients: str) -> None:
 
 people(A, B)
 G = "/sandbox/v1/guardian"
+PAGES = (f"{G}/",)
 
 
 def H(key: str) -> dict[str, str]:
@@ -80,7 +82,10 @@ def c(db, settings, tmp_path_factory, admin_engine):
 
 def ok(r, code=200):
     assert r.status_code == code, f"{r.status_code} {r.text[:600]}"
-    return r.json()
+    out = r.json()
+    if any(p in str(r.request.url) for p in PAGES):  # the page refuses an answer that is not in the agreed form
+        assert wire_errors(out) == []
+    return out
 
 
 def no(r, status: int, code: str):
@@ -649,6 +654,35 @@ def test_an_alert_leaves_only_when_it_is_switched_on_and_leaves_a_receipt(c, wor
 def test_connections_are_shown_to_their_own_client(c, world):
     assert ok(c.get(f"{G}/connections", headers=H(f"{A}:admin")))["items"] == []
     no(c.get(f"{G}/connections", headers=H(f"{B}:admin"), params={"tenant_id": A}), 403, "SCOPE_DENIED")
+
+
+# ---- backups: the page reads what the scripts really leave (found on the running application on Dec 27) --------------------
+def test_the_page_of_backups_reads_the_records_of_the_scripts(c, world, monkeypatch, tmp_path):
+    assert ok(c.get(f"{G}/backups", headers=H("one")))  # whatever this computer has
+    now = datetime.now(timezone.utc)
+    ident, bad = ((now - timedelta(hours=h)).strftime("%Y%m%dT%H%M%SZ") for h in (2, 5))
+    (tmp_path / ident).mkdir()
+    (tmp_path / ident / "brain_nexus.dump").write_bytes(b"dump")
+    (tmp_path / ident / "SHA256SUMS").write_bytes(f"{hashlib.sha256(b'dump').hexdigest()}  brain_nexus.dump\n".encode())
+    (tmp_path / "LATEST").write_bytes(f"{ident}\n".encode())
+    (tmp_path / f"INVALID-{bad}").mkdir()
+    rec = restore_script().write_record(tmp_path, ident, 0.0, verified=True, problems=[])
+    monkeypatch.setenv("BN_BACKUP_DIR", str(tmp_path))
+    monkeypatch.delenv("BN_BACKUP_METRICS_DIR", raising=False)
+    out = ok(c.get(f"{G}/backups", headers=H("one")))
+
+    def wire(name: str) -> str:
+        return datetime.strptime(name, "%Y%m%dT%H%M%SZ").strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+    assert (out["backup_at"], out["failed_at"], out["restore_at"]) == (wire(ident), wire(bad), wire(rec.stem))
+    assert out["answers"]["backup_age"]["state"] == "ok"
+    metrics = tmp_path / "metrics"
+    metrics.mkdir()
+    (metrics / "brain_nexus_backup.prom").write_text(
+        f"brain_nexus_backup_last_success_timestamp_seconds {(now - timedelta(hours=1)).timestamp()}\n", encoding="utf-8")
+    monkeypatch.setenv("BN_BACKUP_METRICS_DIR", str(metrics))
+    out = ok(c.get(f"{G}/backups", headers=H("one")))
+    assert (out["backup_where"], out["backup_at"][:16]) == ("away from the server", (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"))
 
 
 # ---- the evidence runs W27 and W28 read what is stored (V4C01, V4C04, V4C06 to V4C09) --------------------------------------

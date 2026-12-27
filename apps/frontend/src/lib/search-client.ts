@@ -17,7 +17,10 @@ export const searchApi = {
 };
 
 export const clientSelectionApi = {
-  view: (tenant_id: string | null) => sandboxGet<ClientSelectionView>(`client-studio/selections${qs({ tenant_id: tenant_id ?? undefined })}`),
+  view: (tenant_id: string | null) => {
+    const query = qs({ tenant_id: tenant_id ?? undefined });
+    return sandboxGet<ClientSelectionView>(`client-studio/selections${query}`);
+  },
   add: (text: string) => sandboxPost<ClientSelectionView>("client-studio/selections", { text }, key()),
   decide: (id: string, accept: boolean, note: string) => sandboxPost<ClientSelectionView>(`client-studio/selections/${encodeURIComponent(id)}/decision`, { accept, note }, key()),
 };
