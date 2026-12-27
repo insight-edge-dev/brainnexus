@@ -33,7 +33,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit, brand_words
+from brain_nexus.core import audit, brand_words, language_guides
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
@@ -66,6 +66,7 @@ HEX_COLOUR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 BRAND_SETTINGS_KEYS = frozenset({"approval_policy", "language", "tone", "timezone", "audience", "brand_voice",
                                  "content_pillars",
                                  "words",  # Mission 45: the brand's word list (core.brand_words)
+                                 "language_guides",  # Mission 45: per language and region (core.language_guides)
                                  "monthly_budget_microcredits",  # Mission 40 PB: brand budget (run guard)
                                  *LOOK_KEYS})
 MAX_BRAND_BUDGET = 10**15
@@ -200,9 +201,9 @@ def check_brand_settings(settings: dict[str, Any]) -> dict[str, Any]:
             if not (isinstance(v, list) and len(v) <= 20 and all(isinstance(x, str) and 1 <= len(x) <= 80
                                                                    for x in v)):
                 raise ClientError(422, "VALIDATION_FAILED", "content_pillars must be up to 20 short strings")
-        elif k == "words":
+        elif k in ("words", "language_guides"):
             try:
-                v = brand_words.clean(v) or None
+                v = (brand_words if k == "words" else language_guides).clean(v) or None
             except ValueError as e:
                 raise ClientError(422, "VALIDATION_FAILED", str(e)) from None
         elif k == "monthly_budget_microcredits":  # Mission 40 PB: whole microcredits (a digit string is accepted)

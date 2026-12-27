@@ -1,5 +1,5 @@
 """Mission 45 (PROPOSED): what each piece asks its reader to do, with the counted clicks and results beside it, and how the channels of a brand
-develop. Read only; the entries are written through ``/sandbox/v1/registries``. Nothing is published."""
+develop, and its playlists. Read only; the entries are written through ``/sandbox/v1/registries``. Nothing is published."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 
 from brain_nexus.core.client_read import client_scope
-from brain_nexus.publishing import channel_growth, next_steps, result_origin
+from brain_nexus.publishing import channel_growth, next_steps, platform_rules, playlists, result_origin
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 Purpose = Literal["none", "resource", "comparison", "inquiry", "registration", "follow"]
@@ -137,6 +137,7 @@ class GrowthAccount(_M):
     last_day: str | None
     audience: AudienceEntry | None
     withdrawn: AudienceWithdrawn | None
+    rules: str | None = None  # why the official rules of the platform hold every real post, or nothing
     automatic: list[AutomaticFormat]
 
 
@@ -184,11 +185,118 @@ class ResultOrigins(_M):
     found_later: list[FoundLater]
 
 
+class RulesSeen(_M):
+    """What our AI saw on the page. Without a day nobody could read it."""
+
+    platform: str
+    topic: Literal["content", "tools"]
+    source_url: str
+    looked_on: str | None
+    sha256: str | None
+    read: str
+    follows: str | None
+    looked_by: str
+    reviewed_by: str | None
+
+
+class RulesValue(_M):
+    source_url: str
+    looked_on: str
+    until: str
+    sha256: str
+    follows: str
+    applies_to: str | None = None
+
+
+class RulesRecord(_M):
+    entry_id: str
+    status: Literal["ACTIVE", "PENDING_REVIEW", "REJECTED"]
+    value: RulesValue
+    recorded_by: str
+    recorded_at: str
+    reviewed_by: str | None
+    reviewed_at: str | None
+
+
+class RulesItem(_M):
+    platform: str
+    platform_label: str
+    in_use: bool
+    topic: Literal["content", "tools"]
+    topic_label: str
+    subject_key: str
+    hosts: list[str]
+    seen: RulesSeen | None
+    record: RulesRecord | None
+    hold: Literal["PLATFORM_RULES_UNKNOWN", "PLATFORM_RULES_TOO_OLD", "PLATFORM_RULES_CHANGED"] | None
+    why: str | None
+
+
+class PlatformRules(_M):
+    """The official rules of each platform (G46-01): who looked, on which day, and what follows for us."""
+
+    brand_id: str
+    max_days: int
+    items: list[RulesItem]
+
+
 class ChannelGrowth(_M):
     brand_id: str
     accounts: list[GrowthAccount]
     channels: list[GrowthChannel]
     invitations: list[Invitation]
+
+
+class PlaylistVideo(_M):
+    job_id: str
+    account_id: str
+    title: str
+    practice: bool
+    active: bool
+    why_not: str | None
+    content_id: str | None
+    link: str | None
+
+
+class PlaylistAccount(_M):
+    account_id: str
+    name: str
+
+
+class Playlist(_M):
+    """``in_force``: approved, and at least two of its videos are still active."""
+
+    key: str
+    entry_id: str
+    status: Literal["ACTIVE", "PENDING_REVIEW", "REJECTED"]
+    author_id: str
+    created_at: str
+    decided_by: str | None
+    title: str
+    about: str
+    account_id: str
+    videos: list[PlaylistVideo]
+    practice: bool
+    active_videos: int
+    in_force: bool
+
+
+class PlaylistSuggestion(_M):
+    account_id: str
+    practice: bool
+    title: str
+    why: str
+    videos: list[str]
+
+
+class Playlists(_M):
+    brand_id: str
+    accounts: list[PlaylistAccount]
+    videos: list[PlaylistVideo]
+    playlists: list[Playlist]
+    suggestions: list[PlaylistSuggestion]
+    smallest: int
+    largest: int
 
 
 def build_growth_router(svc: SandboxService) -> APIRouter:
@@ -210,9 +318,18 @@ def build_growth_router(svc: SandboxService) -> APIRouter:
     def steps(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         return next_steps.view(svc.db, *where(authorization, brand_id))
 
+    @r.get("/platform-rules", response_model=PlatformRules)
+    def rules(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return platform_rules.view(svc.db, *where(authorization, brand_id))
+
     @r.get("/result-origins", response_model=ResultOrigins)
     def origins(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         return result_origin.view(svc.db, *where(authorization, brand_id))
+
+    @r.get("/playlists", response_model=Playlists)
+    def kept_playlists(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Nothing is read from or made at YouTube."""
+        return playlists.view(svc.db, *where(authorization, brand_id))
 
     @r.get("/channel-growth", response_model=ChannelGrowth)
     def growth(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:

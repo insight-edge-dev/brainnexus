@@ -19,9 +19,11 @@ const base = {
   version: 0, review: null, earlier: [],
 };
 const later = { ...base, ...figures(null, null, 0), days: 30, due_on: "2027-01-09", period_end: "2027-01-08", state: "running", step: "not_yet", state_text: "These days are not over yet." };
+const ROOM = { hours: 72, places: 2, running: 0, waiting: 0, came_in: 6, finished: 6, failed: 0, late: 0, hours_per_piece: 0.5, state: "room" };
 const VIEW = {
+  capacity: ROOM,
   brand_id: "fx-brand-1", days: [7, 30], items: [later, base], practice: true, waiting: 1, may_write: true, why_not: null, people: [{ actor_id: "fx-asha", name: "Asha" }],
-  next_steps: [{ key: "go_on", label: "Go on as planned" }, { key: "compare", label: "Plan a comparison" }],
+  next_steps: [{ key: "go_on", label: "Go on as planned" }, { key: "compare", label: "Plan a comparison" }, { key: "more", label: "Make more pieces like this" }],
 };
 const REVIEW = {
   version: 1, figures: figures(140, 100, 1), limits: base.limits, finding: "It was watched longer than the one before it.", next_step: "compare", next_label: "Plan a comparison", next_text: "Compare two openings.",
@@ -66,6 +68,23 @@ test("the figures stand beside the starting figures with their limits, and a per
   await due.getByTestId("look-back-save").click();
   await expect(due.getByTestId("look-back-review")).toContainText("Plan a comparison. Compare two openings. (Asha, until 2026-12-30)");
   expect(posts(log.calls, "analytics/look-back")[0].body).toMatchObject({ brand_id: "fx-brand-1", job_id: JOB, days: 7, expected_version: 0, next_step: "compare", person: "fx-asha", do_by: "2026-12-30" });
+});
+
+test("more pieces can be planned only while the measured work leaves room", async ({ page }) => {
+  await open(page, CTX_EDITOR, { ...VIEW, capacity: { ...ROOM, waiting: 3, late: 1, state: "full" } });
+  await expect(page.getByTestId("look-back-capacity")).toContainText("Room for more pieces: no.");
+  await expect(page.getByTestId("look-back-capacity")).toContainText("3 wait, 1 were begun late");
+  await page.getByTestId("look-back-open").click();
+  await expect(page.getByRole("option", { name: "Make more pieces like this" })).toBeDisabled();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await open(page, CTX_EDITOR, { ...VIEW, capacity: { ...ROOM, finished: 0, came_in: 0, hours_per_piece: null, state: "not_measured" } });
+  await expect(page.getByTestId("look-back-capacity")).toContainText("not known");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  const step = { ...REVIEW, next_step: "more", next_label: "Make more pieces like this", figures: { ...REVIEW.figures, capacity: ROOM } };
+  await open(page, CTX_EDITOR, { ...VIEW, items: [{ ...base, step: "written", version: 1, review: step }] });
+  await expect(page.getByTestId("look-back-review")).toContainText("Room for more pieces: yes. In the last 72 hours 6 came in and 6 were made");
+  await page.getByTestId("look-back-open").click();
+  await expect(page.getByRole("option", { name: "Make more pieces like this" })).toBeEnabled();
 });
 
 test("a client account does not see it, and the page fits a phone", async ({ page }) => {

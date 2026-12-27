@@ -44,6 +44,7 @@ from brain_nexus.core import owner_toggles as ot  # Mission 41 lane H (QA501-Q03
 from brain_nexus.core.authz import AuthError, Principal, authorize_scope
 from brain_nexus.core.contracts import Decision, EventStatus, ProviderResult, Scope
 from brain_nexus.core.guardian import inventory as renewals
+from brain_nexus.core.guardian import plans
 from brain_nexus.core.guardian import served_models as sm
 from brain_nexus.infra.db import Database
 
@@ -130,6 +131,8 @@ DEFAULT_REGISTRY: dict[str, ProviderSpec] = {
     "elevenlabs": ProviderSpec("elevenlabs", "real", "SCOPE_AFTER_APPROVAL", None, None),
 }
 APPROVED_DECISIONS = {"APPROVED"}
+STOPPED = {"ran_out": "the plan or key of this provider ran out and its renewal is not recorded",
+           "plan_changed": "the plan of this provider changed: its orders wait until a person tested the right again"}
 
 
 @dataclass
@@ -212,6 +215,8 @@ class ProviderGateway:
         ).first()
         if row is None and self._is_real(provider_id) and renewals.blocked(conn, tenant_id, None, provider=provider_id):
             return f"ran_out:{provider_id}"  # Mission 45 (T25): its plan or key ran out and no renewal is recorded
+        if row is None and self._is_real(provider_id) and plans.waits(conn, provider_id):
+            return f"plan_changed:{provider_id}"  # Mission 45 (V4C08): nobody tested yet whether the new plan allows our orders
         return f"{row[0]}:{row[1]}" if row else None
 
     def _approved_cap(self, conn: Connection, tenant_id: str, provider_id: str) -> int:
@@ -827,7 +832,7 @@ class ProviderGateway:
                 # 2. kill switches
                 if k := self._killed(conn, scope.tenant_id, request.provider_id):
                     return self._refuse(p, request, "KILL_SWITCH", ErrorKind.PROVIDER_DISABLED,
-                                        "a kill switch is active", conn, switch=k)
+                                        STOPPED.get(k.partition(":")[0], "a kill switch is active"), conn, switch=k)
                 # Batch 6 lane A: staging-evaluation emergency shutdown denies every real request immediately
                 if not mock and (sd := su.shutdown_active(conn, scope.tenant_id, self._env())):
                     return self._refuse(p, request, "STAGING_SHUTDOWN", ErrorKind.PROVIDER_DISABLED,

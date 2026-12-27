@@ -114,6 +114,8 @@ class ContentItemSummary(_Out):
     status_label: str
     status_reason: str
     required_action: str | None
+    reason_text: str | None = None  # the reason in words, without a code: what the pages show
+    next_step: str | None = None
     stalled: bool
     version: int
     versions_count: int
@@ -217,6 +219,7 @@ class ContentVersion(_Out):
     status: ContentStatus
     status_label: str
     status_reason: str
+    reason_text: str | None = None
     created_at: str | None
     production_run_id: str | None
     automation_run_id: str | None
@@ -689,6 +692,8 @@ class ContentItemDetail(ContentItemSummary):
     selected_status_label: str
     selected_status_reason: str
     selected_required_action: str | None
+    selected_reason_text: str | None = None
+    selected_next_step: str | None = None
     versions: list[ContentVersion]
     timeline: list[ContentPhase]
     assets: list[ContentAsset]

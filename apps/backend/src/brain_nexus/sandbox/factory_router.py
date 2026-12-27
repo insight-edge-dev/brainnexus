@@ -35,6 +35,7 @@ from brain_nexus.agents.central_brain.skills_factory import (
     SCALE_UP_AT,
     W22_GATES,
 )
+from brain_nexus.core import role_changes
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import brand_places_router
@@ -99,6 +100,7 @@ def build_factory_router(svc: SandboxService) -> APIRouter:
     def get_roles(department: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         svc.principal(authorization)
         reg = svc.brain.registry
+        role_changes.apply(svc.db, reg)
         roles = []
         for rid in sorted(reg.agents):
             a = reg.agents[rid]
