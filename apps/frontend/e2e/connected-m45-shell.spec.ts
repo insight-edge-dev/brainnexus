@@ -429,6 +429,7 @@ test.describe("the shell", () => {
     await page.goto(`/content/${CID}`);
     await expect(page.getByTestId("trail")).toContainText("Fixture Brand A");
     await expect(page.getByTestId("trail").locator('[data-level="platform"]')).toContainText("Instagram");
+    await expect(page.getByTestId("trail").locator('[aria-current="page"]')).toHaveAttribute("data-level", "task"); // the piece itself, after the list it belongs to
     await page.getByTestId("trail-back").click();
     await expect(page).toHaveURL(/\/content$/);
   });
@@ -660,6 +661,9 @@ test.describe("the header and the menu while the server has not answered yet", (
     await expect(page.getByText("Loading the menu")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeDisabled();
     await expect(page.getByTestId("command-home")).toHaveCount(0);
+    await page.goto("/spending"); // the path and the tabs of the known person stand there too, so nothing jumps later
+    await expect(page.getByTestId("trail")).toBeVisible();
+    await expect(page.getByTestId("page-tabs").getByRole("link", { name: "What is allowed" })).toHaveAttribute("aria-current", "page");
     go();
     await expect(page.getByTestId("shell-sign-out")).toBeEnabled();
   });

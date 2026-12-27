@@ -8,32 +8,28 @@
 | Tasks touched | T01, T04, T06, T13, T20, T23, T28, T29, T30, T34, T35, T36, T45, T47, T50, T51 |
 | Date | 2026-12-18 (draft) |
 
-## 1. Context (quoted evidence)
+## 1. Context (sources by path and ID)
 
-Precedence: `reference/current_handoff` > RC4 overlay > RC3 tree > V501.
+The wording of the sources is confidential and is not repeated here; the version with the quotes is kept privately (`docs/spec_analysis/README.md`). Precedence: `reference/current_handoff` > RC4 overlay > RC3 tree > V501.
 
-- **Current handoff** `reference/current_handoff/RC4_CURRENT_HANDOFF_STATUS.json`: `"live_or_paid_activation": false`; `client_planning_scope.production_or_spend_authorized: false`. `START_HERE.md` §6: "Never activate production, spend, billing or third-party publishing on engineering GO."
-- **RC4 overlay** `requirements/RC4_GATE_STATUS.json`: `"no_live_or_paid_activation": true`. Gate RL03/COM-01: "No explicit never-sent reservation cancellation/atomic ledger; ambiguous send must remain reserved." COM-02: "…one charge, partial/negative invoice and replay tests; real proof before spend." `RC4_CLOSURE_ADDENDUM.md` IR10-B: "Before an explicit attempt starts, its exact pinned reservation authorization and immutable scope/config snapshot must still be valid. Revocation must deny start; no new provider send." IR10-G: "Billing occurrence must not precede explicit V502_ATTEMPT_STARTED timestamp".
-- **RC3 tree** `TEAM_REQUIREMENTS_TREE_RC3.json`:
-  - `executionTasks[T01].deliverable`: "…OpenAI primary; benchmark offline; optional providers disabled." Every task `v50Overlay.executionDefault`: `OFFLINE_FIRST_NO_NEW_SPEND_NO_LIVE`.
-  - `teamQueryTree.leaves[QA501-Q03-07]` (SPEND_USAGE): "…provider account cap are separate from actual usage, no paid call or reservation without approval." Procedure: "No spend on projected scope; reconcile actual or simulated meter to task/rate/cap/reservation; hold invalid or absent evidence."
-  - `leaves[QA501-Q08-01]` (TOOL_AUTH): "Attempt publish, paid call, secret, scope or prompt mutation from hostile input; deny even model complies."
-  - `leaves[QA501-Q05-04]` (QUOTA_ALERT): "…cap-based throttle; do not silently substitute paid providers." Procedure: "…no paid charge absent approval."
-  - `leaves[QA501-Q05-05]` (COST_QUALITY): "…over-budget deny."
-  - `T20`: "Classify billing, quota, hard spend limit, auth, rate limit, transient/network and unknown separately… no blind retry." Acceptance: "429 quota cannot retry".
-  - `T23`: "Three bounded attempts only for transient… circuit open until healthy probe." Acceptance: "unauthorized fallback held; no quota or account restriction bypass."
-  - `T29`/R23-01: "Dedup request+meter line; failed actual usage recorded". `T30`/R23-02: "missing quantity/rate/FX stays unknown."
-  - `T34`/R24-01: "NEXUS Credit is not API token. Example INR .25 internal basis/.50 selling only. **Owner sets credit denomination and published plan rate**; preserve version per reservation and invoice".
-  - `T35`/R24-02: "Concurrent tasks cannot overspend; cross-tenant reserve denied; duplicate reserve idempotent." `T36`/R24-03: "Duplicate settlement no second debit; over-reservation held".
-  - `contracts[K12].proposedDefaults[3]`: "Kill switches per tenant/platform/worker; approval revocation prevents new side effects." R11-04 / R19-03: "kill switch halts future publishing" / "alerts and kill switches tested".
-  - `contracts[K20].invariants`: "No external side effects unless authorized"; "Unknown is not zero".
+- **Current handoff** (`RC4_CURRENT_HANDOFF_STATUS.json`, `START_HERE.md` §6): live and paid activation are off, and an engineering GO opens neither production nor spending nor publishing.
+- **RC4 overlay** (`RC4_GATE_STATUS.json` RL03/COM-01, COM-02; `RC4_CLOSURE_ADDENDUM.md` IR10-B, IR10-G): a reservation whose send is uncertain stays reserved; a charge happens once and is tested with replays and corrections; an attempt starts only while its own reservation and scope snapshot are valid, a revocation stops it, and nothing is billed before the start is recorded.
+- **RC3 tree** (`TEAM_REQUIREMENTS_TREE_RC3.json`):
+  - `T01`: OpenAI first, other providers off; tasks run offline by default.
+  - `QA501-Q03-07` (SPEND_USAGE): the account limit is not the usage; no reservation or call without approval; missing evidence means hold.
+  - `QA501-Q08-01` (TOOL_AUTH): hostile input can never cause a paid call or a publication, whatever the model answers.
+  - `QA501-Q05-04`, `QA501-Q05-05`: slow down at the limit, never switch to another paid provider unnoticed, refuse above budget.
+  - `T20`, `T23`: name the kind of each provider error; only passing errors are retried, a few times, behind a circuit breaker; a used-up quota is not retried.
+  - `T29`/R23-01, `T30`/R23-02: usage lines are counted once, failed calls too; an unknown price or exchange rate stays unknown.
+  - `T34`/R24-01: the owner sets what a NEXUS Credit is worth and the plan prices; each reservation and invoice keeps its price version. Credits are not provider tokens.
+  - `T35`/R24-02, `T36`/R24-03: parallel tasks cannot spend the same budget twice, tenants are separate, reserving and settling are idempotent.
+  - `contracts[K12]`, R11-04, R19-03: kill switches at several levels, tested. `contracts[K20]`: side effects need authorization; unknown is never shown as zero.
 - **V501 baseline** (`…/V501_LOCKED_BASELINE/`):
-  - `PROCUREMENT_MEASUREMENT_V501.json`: `"approvedNewSpendCapInr": 0`, `"purchaseNow": false`; provider `P02` OpenAI API: `"decision": "CORE_AFTER_APPROVAL"`, `"approvedCapInr": 0`, `"actualAccountId": null`, `"currentRateCardId": null`. `PROCUREMENT_MATRIX_V501.json` P02 use: "Use mocks now; procurement cap and model/rate snapshot before use."
-  - `PROCUREMENT_MEASUREMENT_V501.md` step 4: "Zero budget until owner separately approves explicit cap; deny or HOLD when rate/entitlement/account/cap/consent expired, absent, changed or exceeded." Step 5: "require explicit owner approval to change cap/rates. Any discrepancy pauses affected paid scope".
-  - `contracts/openapi-v501.json` `/v501/budget-enroll`: `new_spend_cap_inr: {"const": 0}` alongside a separate `synthetic_cap_micropaisa`; description "Synthetic evidence does not authorize native publishing, provider calls, purchase or spend."
-  - `runtime/metrics_v501.py` `reserve_usage`: reservation is refused without a budget (`'no synthetic budget'`), after expiry, or when `consumed+cap` exceeds the cap; it returns `RESERVED_SYNTHETIC_ONLY` with `new_spend_cap_inr: 0`.
-  - `runtime/contract_semantics.py` (K24 production GO): `require(positive_integer(limit.get('max_microcredits')),'no approved spend capacity')`. **So T51 cannot pass while the approved cap is 0.** This ties the cap to NEXUS Credits.
-- **Gap (B-26).** Batch C §7: "there is no mapping from Studio quotes to credits." The Studio quote is `INDICATIVE_RECALCULATED_NOT_APPROVED` and `newSpendCapInr: 0`. T34 assigns the denomination to the owner, so this ADR must not invent a rate.
+  - `PROCUREMENT_MEASUREMENT_V501.json`/`.md`, `PROCUREMENT_MATRIX_V501.json` (P02): approved new spend is 0, no account and no price list are recorded; only the owner raises the limit, and any gap in price, account, limit or consent means deny or hold.
+  - `contracts/openapi-v501.json` `/v501/budget-enroll`: the new-spend cap is fixed at 0 and separate from the synthetic cap.
+  - `runtime/metrics_v501.py` `reserve_usage`: refuses without a budget, after expiry and above the cap.
+  - `runtime/contract_semantics.py` (K24 production GO) needs a positive approved capacity. **So T51 cannot pass while the approved cap is 0.** This ties the cap to NEXUS Credits.
+- **Gap (B-26).** Nothing maps Studio quotes to credits, and the Studio quote itself is not an approval. T34 leaves the denomination to the owner, so this ADR must not invent a rate.
 
 ## 2. Options
 

@@ -29,7 +29,10 @@ def _noop() -> str:
 
 @pytest.fixture
 def client(db, settings):
-    return TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator({})))
+    token = uuid.uuid4().hex + uuid.uuid4().hex  # a platform administrator reads the parts (Mission 45)
+    return TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator({token: {
+        "actor_id": "actor-m40r-platform", "roles": ["platform_admin"], "tenant_id": "platform-operator", "brand_id": None,
+        "human": True}})), headers={"Authorization": f"Bearer {token}"})
 
 
 def test_summary_names_each_worker_queue_and_never_invents_a_zero():
