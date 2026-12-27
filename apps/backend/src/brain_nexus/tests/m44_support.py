@@ -20,7 +20,7 @@ CONTENT = ("content_passport_approvals", "content_passports", "content_relations
 
 GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "guardian_receivers",
             "guardian_incident_events", "guardian_incidents", "guardian_balances", "guardian_destination_checks", "guardian_asset_blocks", "guardian_asset_events", "guardian_assets", "guardian_measurements",
-            "guardian_alert_events", "guardian_alerts")  # Mission 45
+            "guardian_alert_events", "guardian_alerts", "provider_plan_waits", "provider_plan_records")  # Mission 45
 PLANS = ("prompt_trial_pieces", "prompt_trial_events", "prompt_trials", "prompt_model_tests", "brand_planning_decisions", "brand_planning_entries")  # Mission 45, 0088
 RELEASES = ("release_events", "release_decisions", "release_records")
 
