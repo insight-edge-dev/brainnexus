@@ -6300,6 +6300,15 @@
             "title": "Checks",
             "type": "array"
           },
+          "compared": {
+            "default": [],
+            "description": "W33 from_records: every engine that was compared, and why it is not put forward",
+            "items": {
+              "type": "string"
+            },
+            "title": "Compared",
+            "type": "array"
+          },
           "findings": {
             "default": [],
             "items": {
@@ -36669,6 +36678,12 @@
             "title": "Label",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "note": {
             "anyOf": [
               {
@@ -36718,6 +36733,26 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -38447,6 +38482,17 @@
             "title": "Setting",
             "type": "string"
           },
+          "since": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SinceChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only for the change that is in force"
+          },
           "taken_back": {
             "anyOf": [
               {
@@ -38510,6 +38556,46 @@
           "detail"
         ],
         "title": "EngineCheck",
+        "type": "object"
+      },
+      "EngineComparison": {
+        "additionalProperties": false,
+        "description": "Mission 45 (T46): one engine beside the one in use, from stored orders and the decisions of people.",
+        "properties": {
+          "comparison_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Comparison Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "not_open",
+              "fewer_approved",
+              "not_cheaper",
+              "not_measured",
+              "not_enough_runs",
+              "nothing_to_compare",
+              "tried_and_worse",
+              "worse_since_the_change"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "comparison_id",
+          "state",
+          "text"
+        ],
+        "title": "EngineComparison",
         "type": "object"
       },
       "EngineLine": {
@@ -38707,7 +38793,8 @@
             "enum": [
               "ready",
               "not_open",
-              "fewer_approved"
+              "fewer_approved",
+              "tried_and_worse"
             ],
             "title": "State",
             "type": "string"
@@ -38715,6 +38802,29 @@
           "to_value": {
             "title": "To Value",
             "type": "string"
+          },
+          "usual_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usual After Ms"
+          },
+          "usual_before_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the usual time from the order to the file",
+            "title": "Usual Before Ms"
           }
         },
         "required": [
@@ -38730,7 +38840,9 @@
           "approved_before_pct",
           "approved_after_pct",
           "reviewed_before",
-          "reviewed_after"
+          "reviewed_after",
+          "usual_before_ms",
+          "usual_after_ms"
         ],
         "title": "EngineOption",
         "type": "object"
@@ -54729,6 +54841,12 @@
             "title": "Kind",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "missing": {
             "items": {
               "type": "string"
@@ -54769,6 +54887,26 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -56197,6 +56335,12 @@
             "title": "Lineage",
             "type": "array"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "node_id": {
             "anyOf": [
               {
@@ -56402,6 +56546,26 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -68373,6 +68537,15 @@
             },
             "maxItems": 50,
             "title": "Candidates",
+            "type": "array"
+          },
+          "compared": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EngineComparison"
+            },
+            "maxItems": 50,
+            "title": "Compared",
             "type": "array"
           },
           "decision_actions": {
@@ -93280,6 +93453,12 @@
           "may": {
             "$ref": "#/components/schemas/PropertyMay"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -93410,6 +93589,26 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -93756,6 +93955,12 @@
             "title": "Format",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "mode": {
             "enum": [
               "off",
@@ -93784,6 +93989,26 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -116387,6 +116612,59 @@
         "title": "SignupState",
         "type": "object"
       },
+      "SinceChange": {
+        "description": "What people decided about the pieces ordered after the change, beside the engine used before.",
+        "properties": {
+          "approved_before_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Before Pct"
+          },
+          "approved_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Pct"
+          },
+          "reviewed": {
+            "title": "Reviewed",
+            "type": "integer"
+          },
+          "reviewed_before": {
+            "title": "Reviewed Before",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "not_enough_runs",
+              "as_good",
+              "fewer_approved"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reviewed",
+          "approved_pct",
+          "reviewed_before",
+          "approved_before_pct"
+        ],
+        "title": "SinceChange",
+        "type": "object"
+      },
       "SlideLayout": {
         "additionalProperties": false,
         "properties": {
@@ -124789,6 +125067,12 @@
             "title": "Languages",
             "type": "array"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "person_id": {
             "title": "Person Id",
             "type": "string"
@@ -124832,6 +125116,26 @@
             },
             "title": "Voice Ids",
             "type": "array"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [

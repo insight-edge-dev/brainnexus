@@ -298,7 +298,7 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
             </thead>
             <tbody>
               {versions.map((v) => {
-                const self = !!scope.actorId && v.created_by === scope.actorId;
+                const self = v.why_not === "OWN_WORK";
                 return (
                   <tr key={v.version} data-testid="ver-row" data-version={v.version} data-state={v.state}>
                     <th scope="row" title={`Fingerprint ${shortId(v.definition_sha256, 12)}`}>v{v.version}</th>
@@ -341,14 +341,15 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
                             type="button"
                             className="btn btn-sm btn-success"
                             data-testid="ver-approve"
-                            disabled={!!approver || self || act.busy}
+                            disabled={!v.may_decide || act.busy}
                             title={self ? ERROR_TEXT.SELF_APPROVAL : approver ?? undefined}
                             onClick={() => setApproving(v.version)}
                           >
                             Approve
                           </button>
                         ) : null}
-                        {v.state === "VALIDATED" && self ? (
+                        {v.why_not === "ROLE" && !approver ? <span className="small muted" data-testid="ver-role">An approver of this client approves it.</span> : null}
+                        {self ? (
                           <span className="small muted" data-testid="ver-self">
                             You authored this version: an independent approver must approve it.
                           </span>
