@@ -222,6 +222,8 @@ export interface AttributionDraft {
   compEnd: string;
   events: Row[];
   note: string;
+  /** Mission 45: the server reads the brand's stored visits and results itself; no typed event is sent. */
+  fromRecords?: boolean;
 }
 
 export function attributionErrors(d: AttributionDraft): string[] {
@@ -230,8 +232,9 @@ export function attributionErrors(d: AttributionDraft): string[] {
   if (!(W17_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Why now: choose one of the list");
   out.push(...windowErrors("Reporting window", d.start, d.end));
   out.push(...windowErrors("Comparison window", d.compStart, d.compEnd, false));
-  if (d.events.length > 200) out.push("Events: at most 200");
-  d.events.forEach((r, i) => {
+  const typed = d.fromRecords ? [] : d.events;
+  if (typed.length > 200) out.push("Events: at most 200");
+  typed.forEach((r, i) => {
     out.push(
       ...new RowCheck(r, `Event ${i + 1}`)
         .pattern("event_id", "event id", ANALYTICS_ID)
@@ -258,7 +261,8 @@ export function attributionBody(d: AttributionDraft): AnalyticsAttributionCreate
     window_end_at: d.end.trim(),
     comparison_window_start_at: d.compStart.trim() || null,
     comparison_window_end_at: d.compEnd.trim() || null,
-    events: d.events.map((r) => ({
+    ...(d.fromRecords ? { from_records: true } : {}),
+    events: (d.fromRecords ? [] : d.events).map((r) => ({
       event_id: str(r, "event_id"),
       kind: str(r, "kind"),
       occurred_at: str(r, "occurred_at"),

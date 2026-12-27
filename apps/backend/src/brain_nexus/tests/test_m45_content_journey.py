@@ -118,7 +118,7 @@ def walk(tmp_path, built, worker):
             _until(lambda: _answers(url), "the page server", 90)
             seen = subprocess.run([shutil.which("npx"), "playwright", "test", "-c", "playwright.integration.config.ts", spec], cwd=FRONTEND,
                                   env={**os.environ, "BN_E2E_BASE_URL": url, "BN_ENV": "test", **more}, capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", timeout=1000, stdin=subprocess.DEVNULL)
+                                  encoding="utf-8", errors="replace", timeout=1800 if os.environ.get("BN_JOURNEY_PICTURES") else 1000, stdin=subprocess.DEVNULL)
             if seen.returncode or "1 passed" not in seen.stdout:  # pytest shortens the text of an assertion
                 page = "".join(p.read_text(encoding="utf-8")[-9000:] for p in (FRONTEND / "test-results").glob(f"{spec.split('.')[0]}*/error-context.md"))
                 pytest.fail(f"{seen.stdout[-6000:]}{seen.stderr[-1500:]}\nworker: {problems}\nthe page: {page}", pytrace=False)

@@ -2671,6 +2671,12 @@
             "title": "Events",
             "type": "array"
           },
+          "from_records": {
+            "default": false,
+            "description": "Mission 45: the server reads the stored visits and results of the brand in both windows itself; send no events and no observations then",
+            "title": "From Records",
+            "type": "boolean"
+          },
           "note": {
             "anyOf": [
               {
@@ -3090,6 +3096,11 @@
               }
             ],
             "title": "Failure Message"
+          },
+          "from_records": {
+            "default": false,
+            "title": "From Records",
+            "type": "boolean"
           },
           "insufficient_evidence": {
             "anyOf": [
@@ -5063,6 +5074,15 @@
             ],
             "title": "Note"
           },
+          "others": {
+            "description": "the assignments about the same subject this page showed",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Others",
+            "type": "array"
+          },
           "ref": {
             "maxLength": 160,
             "minLength": 1,
@@ -5081,6 +5101,22 @@
             ],
             "description": "the open assignment this page showed; null: none",
             "title": "Replaces"
+          },
+          "same": {
+            "anyOf": [
+              {
+                "enum": [
+                  "together",
+                  "separate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when somebody else has work about the same subject: this person gets all of it, or two people do it and the note says why",
+            "title": "Same"
           }
         },
         "required": [
@@ -5147,6 +5183,14 @@
           "ref": {
             "title": "Ref",
             "type": "string"
+          },
+          "same_subject": {
+            "description": "other open work of this kind and brand about the same subject, on any channel",
+            "items": {
+              "$ref": "#/components/schemas/SameSubject"
+            },
+            "title": "Same Subject",
+            "type": "array"
           }
         },
         "required": [
@@ -5154,7 +5198,8 @@
           "ref",
           "current",
           "history",
-          "people"
+          "people",
+          "same_subject"
         ],
         "title": "AssignmentView",
         "type": "object"
@@ -36743,14 +36788,16 @@
             "title": "Own Before"
           },
           "saving_pct": {
-            "description": "how much less one order cost, in percent",
+            "description": "how much less one order (of a moving scene: one second) cost, in percent",
             "title": "Saving Pct",
             "type": "integer"
           },
           "setting": {
             "enum": [
               "narration",
-              "speech_model"
+              "speech_model",
+              "pictures",
+              "broll"
             ],
             "title": "Setting",
             "type": "string"
@@ -36797,7 +36844,8 @@
               "right",
               "account",
               "price",
-              "money"
+              "money",
+              "words"
             ],
             "title": "Check",
             "type": "string"
@@ -36978,6 +37026,15 @@
             "title": "Id",
             "type": "string"
           },
+          "per": {
+            "description": "what the two charges below are for",
+            "enum": [
+              "order",
+              "second"
+            ],
+            "title": "Per",
+            "type": "string"
+          },
           "reviewed_after": {
             "title": "Reviewed After",
             "type": "integer"
@@ -36987,14 +37044,16 @@
             "type": "integer"
           },
           "saving_pct": {
-            "description": "how much less one order cost, in percent",
+            "description": "how much less one order (of a moving scene: one second) cost, in percent",
             "title": "Saving Pct",
             "type": "integer"
           },
           "setting": {
             "enum": [
               "narration",
-              "speech_model"
+              "speech_model",
+              "pictures",
+              "broll"
             ],
             "title": "Setting",
             "type": "string"
@@ -37020,6 +37079,7 @@
           "to_value",
           "saving_pct",
           "state",
+          "per",
           "charged_before_microcredits",
           "charged_after_microcredits",
           "approved_before_pct",
@@ -74713,6 +74773,21 @@
             ],
             "title": "Quality"
           },
+          "script": {
+            "anyOf": [
+              {
+                "enum": [
+                  "openai_text",
+                  "own_script"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script"
+          },
           "speech_model": {
             "anyOf": [
               {
@@ -92247,6 +92322,21 @@
             ],
             "title": "Quality"
           },
+          "script": {
+            "anyOf": [
+              {
+                "enum": [
+                  "openai_text",
+                  "own_script"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script"
+          },
           "speech_model": {
             "anyOf": [
               {
@@ -92999,6 +93089,18 @@
               }
             ],
             "title": "Quality"
+          },
+          "script": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script"
           },
           "speech_model": {
             "anyOf": [
@@ -94070,6 +94172,10 @@
             "title": "Quality",
             "type": "string"
           },
+          "script": {
+            "title": "Script",
+            "type": "string"
+          },
           "speech_model": {
             "anyOf": [
               {
@@ -94099,6 +94205,7 @@
           "presenter",
           "presenter_audio",
           "presenter_engine",
+          "script",
           "pictures",
           "broll",
           "motion",
@@ -107990,6 +108097,51 @@
         "title": "RunTotals",
         "type": "object"
       },
+      "SameSubject": {
+        "properties": {
+          "assignee": {
+            "title": "Assignee",
+            "type": "string"
+          },
+          "assignee_name": {
+            "title": "Assignee Name",
+            "type": "string"
+          },
+          "assignment_id": {
+            "title": "Assignment Id",
+            "type": "string"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignment_id",
+          "ref",
+          "subject",
+          "assignee",
+          "assignee_name",
+          "due_at"
+        ],
+        "title": "SameSubject",
+        "type": "object"
+      },
       "Say": {
         "additionalProperties": false,
         "properties": {
@@ -119158,6 +119310,18 @@
               }
             ],
             "title": "Quality"
+          },
+          "script": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script"
           },
           "speech_model": {
             "anyOf": [
@@ -131066,6 +131230,16 @@
             "title": "Allocation Basis",
             "type": "array"
           },
+          "basis_from": {
+            "default": "supplied",
+            "description": "Mission 45: stored_size: the server measures the stored files of every brand itself; send no weights then",
+            "enum": [
+              "supplied",
+              "stored_size"
+            ],
+            "title": "Basis From",
+            "type": "string"
+          },
           "brand_id": {
             "anyOf": [
               {
@@ -131189,6 +131363,33 @@
               }
             ],
             "title": "Allocation Balanced"
+          },
+          "allocation_basis_from": {
+            "anyOf": [
+              {
+                "enum": [
+                  "supplied",
+                  "stored_size"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: nothing was shared",
+            "title": "Allocation Basis From"
+          },
+          "allocation_basis_measured_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Basis Measured At"
           },
           "allocation_decision": {
             "anyOf": [
@@ -131493,6 +131694,76 @@
           "weight"
         ],
         "title": "UsageShareOut",
+        "type": "object"
+      },
+      "UsageStoredSizeBrand": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "brand_name": {
+            "title": "Brand Name",
+            "type": "string"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "share_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "share of everything the client stores; null: nothing is stored",
+            "title": "Share Percent"
+          }
+        },
+        "required": [
+          "brand_id",
+          "brand_name",
+          "files",
+          "bytes",
+          "share_percent"
+        ],
+        "title": "UsageStoredSizeBrand",
+        "type": "object"
+      },
+      "UsageStoredSizeOut": {
+        "additionalProperties": false,
+        "description": "What each brand of the client stores now: a basis W29 can share a cost by.",
+        "properties": {
+          "brands": {
+            "items": {
+              "$ref": "#/components/schemas/UsageStoredSizeBrand"
+            },
+            "title": "Brands",
+            "type": "array"
+          },
+          "measured_at": {
+            "title": "Measured At",
+            "type": "string"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "measured_at",
+          "total_bytes",
+          "brands"
+        ],
+        "title": "UsageStoredSizeOut",
         "type": "object"
       },
       "UsefulPage": {
@@ -250699,6 +250970,72 @@
         "tags": [
           "overview"
         ]
+      }
+    },
+    "/sandbox/v1/usage/basis/stored-size": {
+      "get": {
+        "operationId": "stored_size_basis_sandbox_v1_usage_basis_stored_size_get",
+        "parameters": [
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageStoredSizeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stored Size Basis"
       }
     },
     "/sandbox/v1/usage/controls": {

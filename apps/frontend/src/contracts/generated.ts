@@ -458,6 +458,8 @@ export interface AnalyticsAttributionCreate {
   "comparison_window_end_at"?: string | null;
   "comparison_window_start_at"?: string | null;
   "events"?: (Record<string, unknown>)[];
+  /** Mission 45: the server reads the stored visits and results of the brand in both windows itself; send no events and no observations then */
+  "from_records"?: boolean;
   "note"?: string | null;
   "observations"?: (Record<string, unknown>)[];
   "trigger"?: "authorized_click" | "journey_event" | "qualified_visit" | "verified_outcome";
@@ -511,6 +513,7 @@ export interface AnalyticsRunResult {
   "execution_id": string;
   "failure_code"?: string | null;
   "failure_message"?: string | null;
+  "from_records"?: boolean;
   "insufficient_evidence"?: boolean | null;
   "kind"?: string | null;
   "payload"?: string | null;
@@ -791,9 +794,13 @@ export interface AssignIn {
   "due_at"?: UtcTimestamp | null;
   "kind": "approval" | "incident" | "alert" | "hold" | "task";
   "note"?: string | null;
+  /** the assignments about the same subject this page showed */
+  "others"?: string[];
   "ref": string;
   /** the open assignment this page showed; null: none */
   "replaces"?: string | null;
+  /** when somebody else has work about the same subject: this person gets all of it, or two people do it and the note says why */
+  "same"?: "together" | "separate" | null;
 }
 
 export interface AssignmentList {
@@ -806,6 +813,8 @@ export interface AssignmentView {
   "kind": "approval" | "incident" | "alert" | "hold" | "task";
   "people": WorkPerson[];
   "ref": string;
+  /** other open work of this kind and brand about the same subject, on any channel */
+  "same_subject": SameSubject[];
 }
 
 export interface AudienceEntry {
@@ -5759,16 +5768,16 @@ export interface EngineChange {
   "from_value": string;
   "id": string;
   "own_before"?: string | null;
-  /** how much less one order cost, in percent */
+  /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
-  "setting": "narration" | "speech_model";
+  "setting": "narration" | "speech_model" | "pictures" | "broll";
   "taken_back"?: TakenBack | null;
   "to_value": string;
   "why": string;
 }
 
 export interface EngineCheck {
-  "check": "engine" | "right" | "account" | "price" | "money";
+  "check": "engine" | "right" | "account" | "price" | "money" | "words";
   "detail": string;
   "ok": boolean;
 }
@@ -5803,11 +5812,13 @@ export interface EngineOption {
   "charged_before_microcredits": number;
   "from_value": string;
   "id": string;
+  /** what the two charges below are for */
+  "per": "order" | "second";
   "reviewed_after": number;
   "reviewed_before": number;
-  /** how much less one order cost, in percent */
+  /** how much less one order (of a moving scene: one second) cost, in percent */
   "saving_pct": number;
-  "setting": "narration" | "speech_model";
+  "setting": "narration" | "speech_model" | "pictures" | "broll";
   "state": "ready" | "not_open" | "fewer_approved";
   "to_value": string;
 }
@@ -11772,6 +11783,7 @@ export interface PipelineOverride {
   "presenter_audio"?: "provider_tts" | "external_audio_lipsync" | "assembly" | null;
   "presenter_engine"?: "auto" | "avatar_6" | "avatar_3" | null;
   "quality"?: "economy" | "standard" | "premium" | null;
+  "script"?: "openai_text" | "own_script" | null;
   "speech_model"?: string | null;
   "text"?: "openai" | "mock" | null;
   "voices"?: Record<string, string>;
@@ -14592,6 +14604,7 @@ export interface ProviderChoice {
   "presenter_audio"?: "provider_tts" | "external_audio_lipsync" | "assembly" | null;
   "presenter_engine"?: "auto" | "avatar_6" | "avatar_3" | null;
   "quality"?: "economy" | "standard" | "premium" | null;
+  "script"?: "openai_text" | "own_script" | null;
   /** ElevenLabs model id */
   "speech_model"?: string | null;
   "text"?: "openai" | "mock" | null;
@@ -14711,6 +14724,7 @@ export interface ProviderOptionsChoice {
   "presenter"?: string | null;
   "presenter_engine"?: string | null;
   "quality"?: string | null;
+  "script"?: string | null;
   "speech_model"?: string | null;
   "voice_en"?: string | null;
   "voice_hi"?: string | null;
@@ -14867,6 +14881,7 @@ export interface ProviderSelectionPreview {
   "presenter_engine": string;
   "problem": string | null;
   "quality": string;
+  "script": string;
   "speech_model": string | null;
   "text": string;
   "voices": Record<string, string>;
@@ -17123,6 +17138,15 @@ export interface RunTotals {
   "without_cost": number;
 }
 
+export interface SameSubject {
+  "assignee": string;
+  "assignee_name": string;
+  "assignment_id": string;
+  "due_at": string | null;
+  "ref": string;
+  "subject": string;
+}
+
 export interface Say {
   "spoken": string;
   "written": string;
@@ -18892,6 +18916,7 @@ export interface StudioChanges {
   "presenter_audio"?: string | null;
   "presenter_engine"?: string | null;
   "quality"?: string | null;
+  "script"?: string | null;
   "speech_model"?: string | null;
   "voice_en"?: string | null;
   "voice_hi"?: string | null;
@@ -20792,6 +20817,8 @@ export interface UsageRecordOut {
 
 export interface UsageRunCreate {
   "allocation_basis"?: UsageAllocationWeight[];
+  /** Mission 45: stored_size: the server measures the stored files of every brand itself; send no weights then */
+  "basis_from"?: "supplied" | "stored_size";
   "brand_id"?: string | null;
   "period_end": string;
   "period_start": string;
@@ -20809,6 +20836,9 @@ export interface UsageRunList {
 
 export interface UsageRunResult {
   "allocation_balanced"?: boolean | null;
+  /** null: nothing was shared */
+  "allocation_basis_from"?: "supplied" | "stored_size" | null;
+  "allocation_basis_measured_at"?: string | null;
   "allocation_decision"?: string | null;
   "approval_decision"?: string | null;
   "approval_id": string | null;
@@ -20844,6 +20874,21 @@ export interface UsageShareOut {
   "brand_id": string;
   "share_inr": string;
   "weight": string;
+}
+
+export interface UsageStoredSizeBrand {
+  "brand_id": string;
+  "brand_name": string;
+  "bytes": number;
+  "files": number;
+  /** share of everything the client stores; null: nothing is stored */
+  "share_percent": number | null;
+}
+
+export interface UsageStoredSizeOut {
+  "brands": UsageStoredSizeBrand[];
+  "measured_at": string;
+  "total_bytes": number;
 }
 
 export interface UsefulPage {

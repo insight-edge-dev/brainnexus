@@ -9,6 +9,7 @@ import { installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { MOCK_ARTICLE_RULES } from "../src/mock/operations";
 import { MOCK_EVIDENCE_DEFINITIONS } from "../src/mock/data";
 import { MOCK_RESEARCH_CONNECTORS } from "../src/mock/research";
+import { MOCK_USAGE_CONTROLS } from "../src/mock/usage";
 import { attributionBody, eventRow, metricsBody, obsRow } from "../src/lib/analytics-client";
 
 const RUN = "a47f506c-69a3-46cb-ac1c-5bf5a795c41e";
@@ -150,4 +151,58 @@ test("pure helpers: an analytics body names its variant only when one was chosen
   expect("variant" in metricsBody(m) || "variant" in attributionBody({ ...a, variant: "" })).toBe(false);
   expect(metricsBody({ ...m, variant: "first_party_interaction_facts" }).variant).toBe("first_party_interaction_facts");
   expect(attributionBody({ ...a, variant: "funnel_metric_definitions" }).variant).toBe("funnel_metric_definitions");
+});
+
+test("attribution: the stored visits and results are used without typing them, and nothing typed is sent beside them", async ({ page }) => {
+  const log = await install(page);
+  await page.goto("/analytics");
+  await page.getByText("Enter visits and enquiries by hand").click();
+  await page.getByTestId("w17-events").locator('input[data-field="link_tag"]').first().fill("BAD TAG");
+  await expect(page.getByTestId("w17-submit")).toBeDisabled();
+  await page.getByTestId("w17-from-records").check();
+  await expect(page.getByTestId("w17-events")).toHaveCount(0);
+  await expect(page.getByTestId("w17-form-errors")).toHaveCount(0); // a typed event that is not sent blocks nothing
+  await page.getByTestId("w17-submit").click();
+  await expect(page.getByTestId("w17-result")).toBeVisible();
+  const sent = log.calls.filter((c) => c.method === "POST");
+  expect(sent.map((c) => c.path)).toEqual(["analytics/attribution"]);
+  expect(sent[0].body).toMatchObject({ brand_id: BRAND, from_records: true, events: [] });
+  await page.getByTestId("w17-from-records").uncheck();
+  await expect(page.getByTestId("w17-events")).toBeVisible(); // what was typed is still there
+  await expect(page.getByTestId("w17-form-errors")).toContainText("link tag has an invalid format");
+});
+
+const SIZES = { measured_at: "2026-12-28T01:00:00.000Z", total_bytes: 4_000_000, brands: [
+  { brand_id: BRAND, brand_name: "Fixture Brand A", files: 12, bytes: 3_000_000, share_percent: 75 },
+  { brand_id: "fx-brand-b", brand_name: "Fixture Brand B", files: 2, bytes: 1_000_000, share_percent: 25 },
+] };
+const usage = { "usage/controls": MOCK_USAGE_CONTROLS, "usage/rate-cards": EMPTY, "usage/records": EMPTY, "usage/runs": EMPTY };
+
+test("usage: a common cost can be shared by what each brand stores; the figures are shown and no weight is sent", async ({ page }) => {
+  const log = await installM37(page, { ...gets(), ...usage, "usage/basis/stored-size": SIZES }, (c) =>
+    c.method === "POST" ? { status: 202, body: { execution_id: RUN, status: "AWAITING_APPROVAL", approval_id: APPROVAL, spec_workflow_id: "W29", synthetic: true } } : undefined);
+  await page.goto("/usage");
+  const form = page.getByTestId("w29-run-form");
+  await expect(form.getByTestId("w29-weights")).toBeVisible();
+  expect(log.calls.filter((c) => c.path === "usage/basis/stored-size")).toHaveLength(0); // nothing is measured before somebody asks
+  await form.getByTestId("w29-stored-size").check();
+  await expect(form.getByTestId("w29-stored-row")).toHaveCount(2);
+  await expect(form.getByTestId("w29-stored-row").first()).toContainText("Fixture Brand A");
+  await expect(form.getByTestId("w29-stored-row").first()).toContainText("75%");
+  await expect(form.getByTestId("w29-weights")).toHaveCount(0);
+  await form.getByTestId("w29-run-submit").click();
+  await expect(form.getByTestId("w29-run-result")).toBeVisible();
+  const sent = log.calls.filter((c) => c.method === "POST");
+  expect(sent.map((c) => c.path)).toEqual(["usage/runs"]);
+  expect(sent[0].body).toMatchObject({ brand_id: BRAND, basis_from: "stored_size", allocation_basis: [] });
+});
+
+test("usage: a person of one brand is told why the stored sizes are not shown", async ({ page }) => {
+  await installM37(page, { ...gets(), ...usage }, (c) =>
+    c.path === "usage/basis/stored-size" ? { status: 403, body: { error_code: "SCOPE_DENIED", message: "sharing by stored size needs a person of the whole client: it shows what every brand stores", correlation_id: "fx", details: {} } } : undefined);
+  await page.goto("/usage");
+  const form = page.getByTestId("w29-run-form");
+  await form.getByTestId("w29-stored-size").check();
+  await expect(form).toContainText("needs a person of the whole client");
+  await expect(form.getByTestId("w29-stored-row")).toHaveCount(0);
 });

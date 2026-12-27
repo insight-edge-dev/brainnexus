@@ -7,8 +7,8 @@
  * tops up or activates anything; W30 moves synthetic test credits only and every run waits for a named human. A fresh
  * Idempotency-Key per submission. Offline the fields stay editable so validation can be checked; submit is disabled.
  */
-import { useId, useState } from "react";
-import type { CreditRunResult, UsageRecordOut, UsageRunResult } from "../../contracts/generated";
+import { useEffect, useId, useState } from "react";
+import type { CreditRunResult, UsageRecordOut, UsageRunResult, UsageStoredSizeOut } from "../../contracts/generated";
 import {
   CREDIT_TRIGGERS,
   OP_FIELDS,
@@ -21,6 +21,7 @@ import {
   creditRunErrors,
   opRow,
   priceRow,
+  usageApi,
   usageRecordBody,
   usageRecordErrors,
   usageRunBody,
@@ -28,7 +29,8 @@ import {
   usageWriteApi,
   weightRow,
 } from "../../lib/usage-client";
-import { humanize } from "../../lib/format";
+import { formatUtc, humanize } from "../../lib/format";
+import { bytesText } from "../../lib/media-library-client";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
@@ -166,6 +168,50 @@ function monthStart(later: number): string {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + later, 1)).toISOString();
 }
 
+/** What each brand of the client stores now, as the server measures it; the run measures it again itself. */
+function StoredSizes() {
+  const [sizes, setSizes] = useState<UsageStoredSizeOut | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let on = true;
+    usageApi.storedSizes().then(
+      (x) => on && setSizes(x),
+      (e) => on && setError(errText(e)),
+    );
+    return () => {
+      on = false;
+    };
+  }, []);
+  if (error) return <Notice tone="warn">{error}</Notice>;
+  if (!sizes) return <p className="small muted">Measuring what each brand stores…</p>;
+  if (!sizes.total_bytes) return <p className="small muted" data-testid="w29-stored-empty">No brand of this client stores a file, so there is nothing to share a cost by.</p>;
+  return (
+    <div className="table-wrap">
+      <table data-testid="w29-stored">
+        <caption>What each brand stores now ({formatUtc(sizes.measured_at)}). The run measures it again.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Brand</th>
+            <th scope="col" className="num">Files</th>
+            <th scope="col" className="num">Stored</th>
+            <th scope="col" className="num">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sizes.brands.map((b) => (
+            <tr key={b.brand_id} data-testid="w29-stored-row">
+              <th scope="row">{b.brand_name}</th>
+              <td className="num">{b.files}</td>
+              <td className="num">{bytesText(b.bytes)}</td>
+              <td className="num">{b.share_percent === null ? "—" : `${b.share_percent}%`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function UsageRunForm({ brandId, offline, actorId, onDone }: FormProps) {
   const id = useId();
   const [trigger, setTrigger] = useState<string>("authorized_request");
@@ -174,8 +220,9 @@ export function UsageRunForm({ brandId, offline, actorId, onDone }: FormProps) {
   const [traceTaskId, setTraceTaskId] = useState("");
   const [traceExecutionId, setTraceExecutionId] = useState("");
   const [weights, setWeights] = useState<Row[]>([]);
+  const [storedSize, setStoredSize] = useState(false);
   const s = useSubmit(usageWriteApi.submitUsageRun, onDone);
-  const draft = { brandId, trigger, start, end, traceTaskId, traceExecutionId, weights };
+  const draft = { brandId, trigger, start, end, traceTaskId, traceExecutionId, weights, storedSize };
   const errors = usageRunErrors(draft);
   const r: UsageRunResult | null = s.result;
   return (
@@ -195,7 +242,14 @@ export function UsageRunForm({ brandId, offline, actorId, onDone }: FormProps) {
           <Field id={`${id}-tt`} label="Trace task id (optional)" value={traceTaskId} onChange={setTraceTaskId} />
           <Field id={`${id}-te`} label="Trace execution id (optional)" value={traceExecutionId} onChange={setTraceExecutionId} maxLength={64} />
         </div>
-        <RowEditor title="Shared-usage allocation basis (optional)" noun="Weight" fields={WEIGHT_FIELDS} rows={weights} onChange={setWeights} makeRow={weightRow} max={20} testId="w29-weights" />
+        <label className="row small" style={{ gap: "0.35rem" }}>
+          <input type="checkbox" checked={storedSize} disabled={offline} onChange={(e) => setStoredSize(e.target.checked)} data-testid="w29-stored-size" /> Share the common cost by what each brand stores
+        </label>
+        {storedSize ? (
+          <StoredSizes />
+        ) : (
+          <RowEditor title="Shared-usage allocation basis (optional)" noun="Weight" fields={WEIGHT_FIELDS} rows={weights} onChange={setWeights} makeRow={weightRow} max={20} testId="w29-weights" />
+        )}
         <FormErrors errors={errors} testId="w29-run-form-errors" />
         <RequesterNotice actorId={actorId} />
         <div className="btn-row">

@@ -67,7 +67,7 @@ def beyond_reporting(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 MAX_PER_CHANNEL = 60  # sandbox rate limit per channel and run (the contract caps a run at 200 observations)
-EVIDENCE_CLASS = {"recorded_export": "recorded", "manual_evidence": "manual", "synthetic": "synthetic"}
+EVIDENCE_CLASS = {"recorded_export": "recorded", "signed_report": "recorded", "manual_evidence": "manual", "synthetic": "synthetic"}
 W16_GATES = ("Restricted Telegram figures serve reports only and get no AI score, unless permission exists.", "Requests are limited, unreadable data is set aside, and gaps are not filled with "
                                 "zero.",
              "Native, own, calculated and estimated figures stay apart; unsupported ones are left out.",

@@ -52,7 +52,7 @@ class Event(SkillModel):
     event_id: str
     kind: Literal["click", "qualified_visit", "verified_outcome"]
     occurred_at: str
-    source: Literal["manual_evidence", "synthetic"]
+    source: Literal["manual_evidence", "synthetic", "signed_report"]
     evidence_ref: str
     synthetic: bool
     consent: Literal["granted", "withdrawn", "not_recorded"]
@@ -134,7 +134,7 @@ class EventFact(SkillModel):
     fact_id: str
     event: Event
     period: Literal["current", "comparison"]
-    evidence_class: Literal["manual", "synthetic"]
+    evidence_class: Literal["manual", "synthetic", "recorded"]
     unlinked: bool
 
 

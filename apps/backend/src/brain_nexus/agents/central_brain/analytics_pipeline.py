@@ -199,7 +199,9 @@ def w17_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
         return {"scope": scope, "as_of": as_of, "window": window, "comparison": comp,
                 "events": list(req.get("events") or [])}
     if idx == 2:
-        return {"scope": scope, "as_of": as_of, "acceptance": by[1], "seen_event_ids": _seen(ctx, execution_id)}
+        # a stored event is one record: reading it again for another report counts nothing twice (Mission 45)
+        return {"scope": scope, "as_of": as_of, "acceptance": by[1],
+                "seen_event_ids": [] if req.get("from_records") else _seen(ctx, execution_id)}
     if idx == 3:
         return {"scope": scope, "window": window, "comparison": comp, "events": by[2],
                 "native_observations": list(req.get("observations") or [])}
