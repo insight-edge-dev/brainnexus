@@ -41,7 +41,7 @@ def set_up(c, w: S.World, cid: str, nodes: dict, root: str, niche: str, facts) -
     ok(c.post(f"{C}/{cid}/brands/{b}/knowledge-grants", headers=admin,
               json={"node_id": node, "reason": "own notes"}), 201)
     for i, (title, content) in enumerate(facts):
-        iid = ok(c.post(f"{C}/{cid}/client-intelligence", headers=admin, json={
+        iid = ok(c.post(f"{C}/{cid}/client-intelligence", headers=admin, json={"ai_use": "allowed",
             "title": title, "content": content, "node_id": node, "source_label": "synthetic notes", "synthetic": True}),
             201)["item_id"]
         ok(c.post(f"{C}/{cid}/client-intelligence/{iid}/review", headers=w.h(f"{cid}:admin2"),

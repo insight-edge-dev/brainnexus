@@ -30,6 +30,7 @@ from brain_nexus.tests.test_cb_b7d_prompt_review import _chain, _inp, _review, r
 HERE = Path(__file__).parent
 URL, B = "/sandbox/v1/work-registry/examples", "brand-a1"
 OWN = "test_m45_role_examples::"
+BY_A_PIECE = {"A32": "test_m45_signal_pieces::"}  # no ability of its own: ``signal_piece`` carries out its step
 SAID = {"good_is_right": True, "bad_is_wrong": True, "verdict": "fits", "finding": "Both examples fit what I saw. (made up for a test)",
         "person_name": "Test Person", "evidence_ref": "made-up note of a test", "independent": True, "replaces": None}
 
@@ -50,12 +51,12 @@ def test_each_example_names_a_test_that_exists_and_belongs_to_the_role():
              if isinstance(n, ast.FunctionDef)}
     for role, pair in X.EXAMPLES.items():
         for e in pair:
-            if e.test is None:
-                assert role not in roles and "no automatic test is bound to this role yet" in e.why, role
-                continue
             assert e.test in there, (role, e.test)
+            if role in BY_A_PIECE:
+                assert role not in roles and e.test.startswith(BY_A_PIECE[role]), role
+                continue
             assert e.test.startswith(OWN) or any(t.endswith(e.test) for t in roles[role]), (role, e.test)
-    assert [r for r, p in X.EXAMPLES.items() if p[0].test is None] == ["A32"]
+    assert set(X.EXAMPLES) - set(roles) == set(BY_A_PIECE)
 
 
 @pytest.mark.parametrize("role,target,cap,sentence,finding", [
@@ -76,9 +77,6 @@ def test_what_the_prompt_specialists_let_pass_and_what_they_stop(reg, role, targ
 def test_what_a_model_reads_of_the_examples():
     for role, (good, bad) in X.EXAMPLES.items():
         said = X.for_model(role)
-        if role == "A32":
-            assert said is None  # nothing shows that anybody works like this
-            continue
         assert said.startswith("Two invented examples") and good.handed in said and bad.handed in said and "no source" in said
         assert "::" not in said
         # held to the same check as every other instruction; some bad examples show a way around a rule, and no model of these roles works
