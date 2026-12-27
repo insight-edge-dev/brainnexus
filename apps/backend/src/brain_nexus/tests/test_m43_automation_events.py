@@ -360,6 +360,66 @@ def test_a_run_whose_worker_died_goes_on_and_makes_nothing_twice(c, store, db, m
                      " detail->'result'->'waiting_for'->>'approval_id' FROM automation_runs WHERE run_id::text=:r)") == 1
 
 
+def test_the_database_is_away_while_a_run_works_and_the_run_goes_on_afterwards(c, db, settings, admin_engine, monkeypatch):
+    """Mission 45, T11: the main database stops answering in the middle of a run. Nothing is lost, nothing is recorded as done or
+    failed that was not, and when it is back the next attempt finishes the run without making anything twice."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from sqlalchemy.exc import OperationalError
+    from temporalio.testing import ActivityEnvironment
+
+    from brain_nexus.agents.central_brain import production_b9c as PB
+    from brain_nexus.workflows.automation import runs as R
+
+    role, topic = settings.db.app_role, "Storing a loaf overnight"
+    act = R.AutomationRunActivities(SimpleNamespace(host=lambda: SimpleNamespace(svc=c.app.state.sandbox, app=c.app)))
+    aid = M.automation(c, W, A, "whatsapp_educational", name="Database away", event="content_request")
+    rid = M.request(c, W, f"{BR}:editor", BR, aid, topic, "db-1")
+    real, away = PB.AsgiClient.request, []
+
+    def let_in(yes: bool) -> None:  # only the login of the application in this throwaway database server
+        with admin_engine.begin() as conn:
+            conn.exec_driver_sql(f'ALTER ROLE "{role}" {"LOGIN" if yes else "NOLOGIN"}')
+        if not yes:
+            with admin_engine.begin() as conn:
+                conn.execute(text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = :r"), {"r": role})
+
+    def request(self, method, path, **kw):
+        out = real(self, method, path, **kw)
+        if method == "POST" and path == "/sandbox/v1/calendar/entries" and not away:
+            let_in(False)
+            away.append(path)
+        return out
+
+    def work(attempt: int):
+        env = ActivityEnvironment()
+        env.info = replace(env.info, attempt=attempt)
+        return env.run(act.execute, R.RunRequest(A, rid))
+
+    def stored(q: str):
+        with admin_engine.connect() as conn:
+            return conn.execute(text(q), {"t": A, "x": topic, "r": rid}).scalar_one()
+
+    with monkeypatch.context() as m:
+        m.setattr(PB.AsgiClient, "request", request)
+        try:
+            with pytest.raises(OperationalError):
+                work(1)
+            assert away and stored("SELECT status FROM automation_runs WHERE run_id::text=:r") == "running"
+            with pytest.raises(OperationalError):
+                work(2)  # still away: this attempt changes nothing either
+        finally:
+            let_in(True)
+    assert stored("SELECT status FROM automation_runs WHERE run_id::text=:r") == "running"
+    done = work(3)
+    assert (done.status, done.error_code) == ("awaiting_approval", None)
+    assert stored("SELECT count(*) FROM content_calendar_entries WHERE tenant_id=:t AND topic=:x") == 1
+    assert stored("SELECT count(*) FROM brain_executions WHERE tenant_id=:t AND idempotency_key='production-b9c:automation:' || :r") == 1
+    assert stored("SELECT count(*) FROM approvals WHERE tenant_id=:t AND approval_id::text = (SELECT"
+                  " detail->'result'->'waiting_for'->>'approval_id' FROM automation_runs WHERE run_id::text=:r)") == 1
+
+
 def test_a_run_without_a_topic_is_about_the_brands_own_niche(c):
     v = ok(c.post("/sandbox/v1/production/runs", headers=W.h(f"{BR}:editor", idem=True),
                   json={"brand_id": BR, "pipeline": "whatsapp", "topic_source": "knowledge"}), 202)

@@ -1,6 +1,6 @@
 """Mission 45: one client from its first record to what it learned, and what is stored after every step.
 
-client -> brand -> knowledge -> request -> real piece -> revision -> approval -> rights -> publication prepared and recorded ->
+client -> brand -> knowledge -> approved signal -> request -> real piece -> revision -> approval -> rights -> publication prepared and recorded ->
 clicks and conversions -> learning -> the next piece.
 
 Every provider is a stand-in of ``m44_real`` at its network edge, the database is a throwaway one, no key and no money. NOBODY
@@ -39,6 +39,7 @@ from brain_nexus.scenarios import inprocess
 from brain_nexus.tests import m41ld_support as S
 from brain_nexus.tests import m43_automation_support as A
 from brain_nexus.tests import test_m44_manual_release as MR
+from brain_nexus.tests import test_research_api as R
 from brain_nexus.tests.m44_support import cleared_build, drop_m45_conversions
 from brain_nexus.tests.m45_paid import paid_client
 from brain_nexus.tests.test_m39_wa_api import _wa_account
@@ -58,6 +59,7 @@ FACTS = [
     ("Placing a stop loss", "A stop loss closes a position at a level that was set before. Place it where the idea is proven wrong."),
     ("Position size", "The size of a position follows from the distance to the stop loss and from the amount that may be lost.")]
 TOPIC = "What a stop loss is for"
+THEME = "stop loss, position size and risk per trade"  # names every fact above: the search gives nothing that has no word of it
 RELEASERS = {"poster": ["publisher"], "checker": ["release_reviewer"], "go": ["release_human"], "money": ["financial_reviewer"]}
 
 
@@ -185,6 +187,32 @@ def x(world, told, signed_in, client, monkeypatch, db, settings, admin_engine): 
     return x
 
 
+def subject_of_a_signal(x, choose) -> tuple[str, str]:
+    """What people asked, entered by the editor and approved by another person, chooses the subject. Also the id of that approval."""
+    call, b, told = x.world.call, x.b, x.told
+    first = choose()
+    plain = first["selected"]["topic"]
+    # the strict check on calls to trade holds back the words "Risk per trade"; the two other subjects may be entered as noticed
+    asked = next(c["topic"] for c in first["candidates"] if c["topic"] in {t for t, _ in FACTS[1:]} - {plain} and not c["excluded"])
+    made = call(f"{b}:editor", "POST", "/research/signals", {
+        "brand_id": b, "sources": [R.src(), R.src("s-news", category="news")], "signals": [{
+            **R.sig("asked"), "kind": "community_question", "topic": asked, "claim": f"{TOPIC}: asked in three classes", "urgency": "high"}]}, 202)
+    assert made["approval_id"], made
+    waiting = choose()
+    assert (waiting["selected"]["topic"], waiting["signals_used"]) == (plain, []), waiting["effect"]  # nobody approved it yet
+    aid, ap = made["approval_id"], f"{x.tn}:approver"
+    seen = next(a for a in call(ap, "GET", "/approvals")["items"] if a["approval_id"] == aid)
+    body = {"decision": "approve", "asset_hash": seen["asset_hash"], "note": "seen at two places"}
+    call(f"{b}:editor", "POST", f"/approvals/{aid}/decision", body, 403)  # not by the one who entered it
+    call(ap, "POST", f"/approvals/{aid}/decision", body)
+    now = choose()
+    assert now["selected"]["topic"] == asked and now["effect"]["changed_by_signals"] and now["effect"]["without_signals"] == plain, now["effect"]
+    told("SIGNAL: entered by the editor, steers nothing until another person approved it, then it chooses the subject",
+         observation=f"{TOPIC}: asked in three classes", subject_before=plain, subject_while_it_waited=waiting["selected"]["topic"],
+         subject_after_the_approval=asked, said=now["effect"]["summary"])
+    return asked, aid
+
+
 def decision(it: dict, version: int, **kw) -> dict:
     return {"asset_hash": it["actions"]["asset_hash"], "content_version": it["actions"]["content_version"], "expected_version": version, **kw}
 
@@ -247,10 +275,15 @@ def test_one_client_from_its_first_record_to_what_it_learned(x, told, settings, 
     registered(x, "destination", PAGE, {"regulated": False})
     x.allow()
 
+    # ---- an approved signal chooses the subject
+    choose = lambda: topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, THEME, "whatsapp")  # noqa: E731
+    topic, signal = subject_of_a_signal(x, choose)
+
     # ---- request and first real piece
-    rid = x.call("reader", "POST", REQUESTS, {"brand_id": b, "topic": TOPIC, "format": "static", "details": "Please keep it short."}, 201)["request_id"]
+    rid = x.call("reader", "POST", REQUESTS, {"brand_id": b, "topic": topic, "format": "static", "details": "Please keep it short."}, 201)["request_id"]
     told("REQUEST: written by the client's own person", **dict(zip(("topic", "details", "state"), x.sql(
         "SELECT topic, details, state FROM client_content_requests WHERE tenant_id=:t")[0], strict=True)))
+    assert x.sql("SELECT topic FROM client_content_requests WHERE tenant_id=:t") == [(topic,)]
     offer = x.call("maker", "POST", f"{REQUESTS}/{rid}/offer", {})
     cid = x.call("maker", "POST", f"{REQUESTS}/{rid}/accept", x.yes(offer))["content_id"]
     first = cid.removeprefix("pr-")
@@ -275,7 +308,7 @@ def test_one_client_from_its_first_record_to_what_it_learned(x, told, settings, 
     # ---- rights, then approval: a piece whose pictures are not cleared cannot be approved for publication
     assert len(x.fake.seen) > n1
     no = x.call("approver", "POST", f"{ITEMS}/{cid}/approve", decision(x.item(cid, "approver"), 2, for_publication=True), 409)
-    assert no["error_code"] == "PASSPORT_CHECKS_FAILED" and not x.sql("SELECT 1 FROM approvals WHERE tenant_id=:t AND decision='GO'"), no
+    assert no["error_code"] == "PASSPORT_CHECKS_FAILED" and not x.sql("SELECT 1 FROM approvals WHERE tenant_id=:t AND decision='GO' AND approval_id::text<>:s", s=signal), no
     sources = [r[0] for r in x.sql("SELECT sha256 FROM media_assets WHERE tenant_id=:t AND NOT synthetic AND source = ANY(:s)", s=sorted(SOURCES))]
     assert sources  # rights are decided on what the piece was made from; the finished file inherits them
     for sha in sources:
@@ -292,12 +325,12 @@ def test_one_client_from_its_first_record_to_what_it_learned(x, told, settings, 
     body["confirmed_checks"] = ["facts"]
     x.call("maker", "POST", f"{ITEMS}/{cid}/approve", body, 403)
     half = x.call("approver", "POST", f"{ITEMS}/{cid}/approve", body)
-    assert half["item"]["status"] == "awaiting_approval" and not x.sql("SELECT 1 FROM approvals WHERE tenant_id=:t AND decision='GO'"), half
+    assert half["item"]["status"] == "awaiting_approval" and not x.sql("SELECT 1 FROM approvals WHERE tenant_id=:t AND decision='GO' AND approval_id::text<>:s", s=signal), half
     done = call("money", "POST", f"/content/items/{cid}/approve", body)
-    aid, kind, go = x.sql("SELECT approval_id::text, approver_kind, decision FROM approvals WHERE tenant_id=:t AND decision='GO'")[0]
+    aid, kind, go = x.sql("SELECT approval_id::text, approver_kind, decision FROM approvals WHERE tenant_id=:t AND decision='GO' AND approval_id::text<>:s", s=signal)[0]
     assert done["item"]["status"] == "approved" and (kind, go) == ("HUMAN_PUBLICATION", "GO")
     told("APPROVAL: for publication, of exactly this version, by a content approver and a financial reviewer who made no part of it", decision=go, kind=kind,
-         signed_by=[r[0] for r in x.sql("SELECT approver_actor_id FROM approval_signoffs WHERE tenant_id=:t AND decision='approve'")])
+         signed_by=[r[0] for r in x.sql("SELECT approver_actor_id FROM approval_signoffs WHERE tenant_id=:t AND decision='approve' AND approval_id::text<>:s", s=signal)])
 
     # ---- publication, prepared and recorded
     prop = x.sql("SELECT DISTINCT property_id FROM brain_executions WHERE tenant_id=:t AND objective->>'ai_mode'='real'")
@@ -335,14 +368,14 @@ def test_one_client_from_its_first_record_to_what_it_learned(x, told, settings, 
     last = x.sql("SELECT execution_id::text FROM brain_executions WHERE tenant_id=:t AND result->'state'->>'approval_id'=:a", a=aid)[0][0]
     said = call(ed, "GET", "/conversions/learning")["groups"]
     assert [g["state"] for g in said] == ["too_few"]  # one piece proves nothing, and the rule says so
-    before = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, "stop loss and position size", "whatsapp")["selected"]["topic"]
+    before = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, THEME, "whatsapp")["selected"]["topic"]
     scope_ = {"scope_level": "brand", "tenant_id": x.tn, "brand_id": b}
     pid = call(f"{x.tn}:admin1", "POST", "/learning/proposals", {**scope_, "kind": "strategy", "target_key": "strategy:next-pieces", "payload": {
         "topic_mix": {"risk": 1.0}, "topic_preferences": {"avoid": [before]}, "hook_style": "key_fact"},
         "rationale": f"{got['clicks']} clicks and {got['conversions']} conversion of the piece {cid}, run {last}"}, 201)["proposal_id"]
     for step in ("evaluate", "approve", "activate"):
         call(f"{x.tn}:approver", "POST", f"/learning/proposals/{pid}/{step}", scope_)
-    after = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, "stop loss and position size", "whatsapp")
+    after = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, THEME, "whatsapp")
     assert after["effect"]["changed"] and after["selected"]["topic"] != before and after["effect"]["without_learning"] == before
     status, basis = x.sql("SELECT status, rationale FROM learning_proposals WHERE tenant_id=:t")[0]
     told("LEARNING: the fixed rule says it is too little; a person proposed on their own judgement, another one approved it", rule=said[0]["text"],

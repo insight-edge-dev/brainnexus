@@ -250,6 +250,7 @@ def test_the_reason_of_a_hold_is_in_words_for_people():
             assert code not in why and "HTTP" not in why and "raw" not in why and nxt, (lead, why)
     assert clear("claim c1 unsupported; claim c2 unsupported", None)[0].startswith("2 statements")
     assert clear("copy checks failing: ['too_long', 'no_source']", None)[0] == "The check of the words found: too long, no source."
+    assert clear("expectation failed: raw words", "regenerate")[0].startswith("The run checked its own result")
     # an unknown reason is not hidden, and an unknown action is not replaced
     assert clear("the opening is too long", "ask the author") == ("The opening is too long", "ask the author")
     assert clear("HTTP 500 SOMETHING_NEW: the disk is full", None) == ("The disk is full", None)

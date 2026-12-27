@@ -7,6 +7,7 @@ import { setClientAudience } from "../../lib/audience";
 import { authApi, type SessionResult } from "../../lib/auth-client";
 import { healthApi, type WatchdogStateOut } from "../../lib/health-client";
 import type { Optional } from "../../lib/optional";
+import { incidentsText, onlyToClose } from "../../lib/watchdog-words";
 import { contentApi } from "../../lib/content-client";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox, type SandboxState } from "../../lib/use-sandbox";
@@ -86,8 +87,6 @@ export function summarizeHealth(mode: ApiMode, h: SandboxState<HealthResponse>):
   return h.data.status === "ok" ? { tone: "ok", label: "Services answer" } : { tone: "warn", label: "Partly working" };
 }
 
-const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-
 /**
  * The one state of the whole system: the worst that is known. "All services work" needs a watchdog that is awake and
  * reports nothing; without one the element says so and is never green for the platform's team.
@@ -98,8 +97,7 @@ export function wholeState(mode: ApiMode, h: SandboxState<HealthResponse>, team:
   if (safetyDiffers) return { tone: "bad", label: "Safety setting differs" };
   if (!team || mode === "offline-demo") return services;
   const w = watch.data?.available && watch.data.data.status === "OK" ? watch.data.data : null;
-  if (w?.active_freezes?.length) return { tone: "bad", label: n(w.active_freezes.length, "stop in force", "stops in force") };
-  if (w?.open_incidents?.length) return { tone: "warn", label: n(w.open_incidents.length, "open incident", "open incidents") };
+  if (w?.open_incidents?.length) return { tone: onlyToClose(w.open_incidents) ? "warn" : "bad", label: incidentsText(w.open_incidents) };
   if (services.tone !== "ok") return services;
   if (watch.status === "loading") return { tone: "idle", label: "Checking…" };
   return w ? { tone: "ok", label: "All services work" } : { tone: "idle", label: "Services answer, not watched" };

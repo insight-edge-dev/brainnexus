@@ -63,7 +63,8 @@ _RESERVED_ROLES = {"public", "postgres", "current_user", "session_user", "curren
 
 def _docker(*args: str, stdin=None, check=True, text=True) -> subprocess.CompletedProcess:
     env = dict(os.environ, MSYS_NO_PATHCONV="1")
-    return subprocess.run(["docker", *args], stdin=stdin, capture_output=True, text=text, check=check, env=env)
+    # the database speaks UTF-8; the computer's own encoding (cp1252 on Windows) would make a sound audit chain look changed
+    return subprocess.run(["docker", *args], stdin=stdin, capture_output=True, encoding="utf-8" if text else None, check=check, env=env)
 
 
 def _psql(name: str, sql: str, db: str = RESTORE_DB) -> str:
