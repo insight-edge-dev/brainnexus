@@ -33,10 +33,12 @@ from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillMode
 CREDIT_DEFINITION = {"unit": "microcredit", "credits_per_unit": "1 credit = 1000000 microcredits",
                      "monetary_value": None, "monetary_value_status": "NONE: sandbox test unit, not money",
                      "commercial": False, "synthetic": True}
-W30_GATES = ("Price change applies prospectively; no negative/undefined rate; gross spread is not net profit.",
-             "Concurrent tasks cannot overspend; cross-tenant reserve denied; duplicate reserve idempotent.",
-             "Duplicate settlement no second debit; over-reservation held; declined charge not counted.",
-             "Unauthorized client cannot read supplier cost; price change audit and rollback evidence.")
+W30_GATES = ("A new price counts from now on and is never negative or empty; the margin is not called profit.",
+             "Parallel tasks stay within the balance, clients are separate, and a repeated reservation counts "
+             "once.",
+             "A repeated settlement charges nothing more, what was reserved too much is held, and a refused "
+             "charge does not count.",
+             "Clients do not see supplier costs; a price change is logged and can be taken back.")
 
 
 def _sha(obj: Any) -> str:
