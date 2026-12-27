@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * Where all the work is (Mission 45, UI 17/18): one path from all clients down to one piece, its steps and the orders at the
- * providers. The place stands in the address, so back, forward and a link work. Everything shown was read from stored work at
+ * Where all the work is (Mission 45, UI 17/18): one path from all clients, or one subject, down to one piece, its steps and the
+ * orders at the providers, with the twelve kinds of demand beside it. The place stands in the address, so back, forward and a link work. Everything shown was read from stored work at
  * the time named; when the page cannot read again, it says so and nothing counts as current any more.
  */
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
-import type { MapNode, MapPlatform, WorkMapOut } from "../../contracts/generated";
+import type { MapNode, MapPlatform, MapStream, WorkMapOut } from "../../contracts/generated";
 import { contentHref } from "../../lib/content-client";
 import { usdText } from "../../lib/executions-client";
 import { humanize, relativeTime } from "../../lib/format";
@@ -102,6 +102,8 @@ function Level({ d, old, lost, place, go }: { d: WorkMapOut; old: boolean; lost:
       {!d.complete && !d.piece ? <Notice tone="warn">The list of the work is still being put together. Until then nothing here counts as complete.</Notice> : null}
       {d.platforms.length ? <Orbit nodes={d.platforms} centre={here.label} state={d.state} old={lost} current={place.platform} onOpen={(n) => go(placeAt(d.path.filter((s) => s.level !== "platform"), n))} /> : null}
       {d.piece ? <Piece d={d} admin={admin} /> : <Children d={d} old={lost} go={go} />}
+      {d.subjects?.length ? <Nodes rows={d.subjects} title="Subjects" note="the same work by the main subject of each brand" name="map-subject" old={lost} open={(n) => go(placeAt(d.path, n))} /> : null}
+      {d.streams?.length ? <Streams rows={d.streams} old={lost} /> : null}
       {d.plan?.length ? <Plan rows={d.plan} /> : null}
       {d.basis?.length ? <Basis rows={d.basis} old={lost} /> : null}
       {d.money ? <Money m={d.money} /> : null}
@@ -173,10 +175,15 @@ function Orbit({ nodes, centre, state, old, current, onOpen }: { nodes: MapPlatf
 function Children({ d, old, go }: { d: WorkMapOut; old: boolean; go: (p: Place) => void }) {
   if (!d.below) return null;
   if (!d.children.length) return <EmptyState title={`No ${LEVELS_WORD[d.below].toLowerCase()} here yet`} testId="map-empty">What is made or connected appears here by itself.</EmptyState>;
+  return <Nodes rows={d.children} title={LEVELS_WORD[d.below]} note="the ones that need you first" name="map-child" list="map-children" old={old} open={(c) => go(placeAt(d.path, c))} />;
+}
+
+/** One line per place, each a way further down. */
+function Nodes({ rows, title, note, name, list, old, open }: { rows: MapNode[]; title: string; note: string; name: string; list?: string; old: boolean; open: (n: MapNode) => void }) {
   return (
-    <div className="table-wrap" tabIndex={0} role="region" aria-label={LEVELS_WORD[d.below]}>
-      <table data-testid="map-children">
-        <caption>{LEVELS_WORD[d.below]} · the ones that need you first</caption>
+    <div className="table-wrap" tabIndex={0} role="region" aria-label={title}>
+      <table data-testid={list ?? `${name}s`}>
+        <caption>{title} · {note}</caption>
         <thead>
           <tr>
             <th scope="col">Name</th>
@@ -186,10 +193,10 @@ function Children({ d, old, go }: { d: WorkMapOut; old: boolean; go: (p: Place) 
           </tr>
         </thead>
         <tbody>
-          {d.children.map((c) => (
-            <tr key={c.id} data-testid="map-child" data-id={c.id} data-state={c.state}>
+          {rows.map((c) => (
+            <tr key={c.id} data-testid={name} data-id={c.id} data-state={c.state}>
               <th scope="row">
-                <button type="button" className="map-name" onClick={() => go(placeAt(d.path, c))} data-testid="map-open">
+                <button type="button" className="map-name" onClick={() => open(c)} data-testid={name === "map-child" ? "map-open" : `${name}-open`}>
                   {c.label}
                 </button>
               </th>
@@ -200,6 +207,36 @@ function Children({ d, old, go }: { d: WorkMapOut; old: boolean; go: (p: Place) 
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+const REACHED = { reported: "reported by the website", by_hand: "recorded by a person", practice: "practice, not real" } as const;
+
+/** The twelve kinds of demand, each from the opportunity to what a piece reached. What nobody reported is said with its reason. */
+function Streams({ rows, old }: { rows: MapStream[]; old: boolean }) {
+  return (
+    <div className="stack" style={{ gap: "0.4rem" }} data-testid="map-streams" data-old={old}>
+      <h3 style={{ margin: 0 }}>Kinds of demand</h3>
+      <div className="table-wrap" tabIndex={0} role="region" aria-label="Kinds of demand">
+        <table>
+          <thead><tr><th scope="col">Kind</th><th scope="col" className="num">Open opportunities</th><th scope="col" className="num">Pieces</th><th scope="col" className="num">Published</th><th scope="col">Visits and results</th></tr></thead>
+          <tbody>
+            {rows.map((s) => (
+              <tr key={s.key} data-testid="map-stream" data-key={s.key} data-reported={s.figures !== null}>
+                <th scope="row">{s.label}<div className="small muted" style={{ fontWeight: 400 }}>{s.meaning}</div></th>
+                <td className="num">{s.found ? s.open : "none found"}{s.found > s.open ? <div className="small muted">{s.found - s.open} ran out</div> : null}{s.practice ? <div className="small muted">{s.practice} from test material</div> : null}</td>
+                <td className="num">{s.found ? s.pieces : "none"}</td>
+                <td className="num">{s.found ? s.published : "none"}</td>
+                <td className="small">
+                  {s.figures?.map((f) => <div key={f.how}>{f.visits} {f.visits === 1 ? "visit" : "visits"}, {f.results} {f.results === 1 ? "result" : "results"} <span className="muted">({REACHED[f.how]})</span></div>) ?? <><strong>Not reported.</strong> <span className="muted">{s.why}</span></>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="small muted" style={{ margin: 0 }}>A piece counts for a kind when it is about the same subject as an opportunity research has found for the brand.</p>
     </div>
   );
 }

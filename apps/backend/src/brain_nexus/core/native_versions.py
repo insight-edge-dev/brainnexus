@@ -297,7 +297,7 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
         CP.component("ai_disclosure", ai, ai or "The text has no note that it was made with AI"),
         CP.component("cta", {"link": link} if link else {"related": by_hand} if by_hand else None, link or (related_note(by_hand) if by_hand else "None"), link=link),
         CP.component("destination", dest, f.label, **dest)]
-    out = CP.Live(f"nv-{n['native_id']}", f.platform, f.key, brand, n["property_id"], str(n["source_run_id"]), parts, ended=piece.ended)
+    out = CP.Live(f"nv-{n['native_id']}", f.platform, f.key, brand, n["property_id"], str(n["source_run_id"]), parts, ended=piece.ended, ended_code=piece.ended_code)
     was = {c["key"]: c for c in piece.checks}
     settings, _ = profile(conn, tenant, brand, n["property_id"], f.platform, f.key)
     made = adapt(f, src, settings, body.get("link_line"))

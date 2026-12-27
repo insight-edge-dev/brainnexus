@@ -56,7 +56,7 @@ const GETS: Record<string, unknown> = {
   "guardian/refused-requests": { hours: 24, warn_from: 5, items: [REFUSED] },
   "guardian/endings": { items: [ENDED], waiting: [WAITS], sweep: { ...PASS(), at: null, running: false } },
   "guardian/queue": { items: [QUEUED], running: 0, waiting: 1, limits: { places: 4, kept_for_urgent: 1 } },
-  "guardian/backups": { backup_at: null, backup_where: null, failed_at: null, restore_at: null, restore_problems: [], answers: { backup_age: answer("unknown", null, "No backup found."), restore_check: answer("unknown", null, "Never checked."), restore_time: answer("unknown", null, "Not measured."), backup_away: answer("unknown", null, "Not known.") } },
+  "guardian/backups": { away: { key: null, destination: null, sending: false, copies: [], problem: null }, backup_at: null, backup_where: null, failed_at: null, restore_at: null, restore_problems: [], answers: { backup_age: answer("unknown", null, "No backup found."), restore_check: answer("unknown", null, "Never checked."), restore_time: answer("unknown", null, "Not measured."), backup_away: answer("unknown", null, "Not known.") } },
   "studio/catalogue": CATALOGUE,
   "guardian/receivers": { delivery_enabled: false, items: [RECEIVER] },
 };
@@ -422,6 +422,25 @@ test("backups: nothing found is not known, never good", async ({ page }) => {
   await open(page, "/platform/guardian/backups");
   for (const s of await page.getByTestId("backup-answer").all()) await expect(s).toHaveAttribute("data-state", "unknown");
   await expect(page.getByTestId("guardian-backups")).toContainText("No backup found.");
+  await expect(page.getByTestId("copies-missing")).toContainText("a public key, an approved destination");
+});
+
+test("backups: an encrypted copy says where it lies, who approved that, and that nobody has opened it yet", async ({ page }) => {
+  const away = {
+    key: { keys: [`age1${"q".repeat(58)}`], recorded_by: "Fixture Owner", recorded_at: T }, sending: false, problem: null,
+    destination: { n: 2, kind: "s3", address: "https://store.fixture.example/copies", region: "eu-central-1", keep_days: 90, approved_by: "Fixture Owner", approved_at: T, reason: "Fixture reason" },
+    copies: [{ name: "20261228T010203Z", sha256: "0".repeat(64), bytes: 1_200_000_000, holds: [{ file: "brain_nexus.dump", bytes: 1_100_000_000 }], revision: null, made_at: T, sent_at: T, sent_to: 2, keep_until: T, looked_at: T, found: false, returned_at: null, returned_ok: null }],
+  };
+  await open(page, "/platform/guardian/backups", CTX_ADMIN, { "guardian/backups": { ...(GETS["guardian/backups"] as object), away } });
+  await expect(page.getByTestId("copies-missing")).toContainText("the switch for sending");
+  const copy = page.getByTestId("backup-copy");
+  await expect(copy).toContainText("1.20 GB");
+  await expect(copy).toContainText("Not found, or changed");
+  await expect(copy).toContainText("Nobody has opened it again yet.");
+  await expect(page.getByTestId("guardian-copies-away")).toContainText("approved by Fixture Owner");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await copy.locator("summary").click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 });
 
 test("a changed plan holds the orders until a person tested the right with two answers and a name", async ({ page }) => {

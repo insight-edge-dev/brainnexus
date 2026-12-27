@@ -116,7 +116,18 @@ def signed_in(monkeypatch, admin_engine):
 
 
 @pytest.fixture
-def world(db, settings, admin_engine, tmp_path, monkeypatch):
+def own_niche(admin_engine):
+    """The shared knowledge that other files of the run left in this niche is away meanwhile. It is approved and may be read by every
+    client of the niche, so a left-over text about the same subject would, rightly, be a candidate for this client's subject too."""
+    with admin_engine.begin() as c:
+        left = list(c.execute(text("UPDATE shared_knowledge_items SET status='quarantined' WHERE status='active' RETURNING item_id")).scalars())
+    yield
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE shared_knowledge_items SET status='active' WHERE item_id = ANY(:i)"), {"i": left})
+
+
+@pytest.fixture
+def world(db, settings, admin_engine, tmp_path, monkeypatch, own_niche):
     """The people of two clients, and a program that answers them. The clients do not exist yet."""
     for k in ("BN_PRODUCTION_RUNS_DIR", "BN_MEDIA_STORE_DIR"):
         monkeypatch.setenv(k, str(tmp_path / k.lower()))
@@ -375,7 +386,9 @@ def test_one_client_from_its_first_record_to_what_it_learned(x, told, settings, 
     last = x.sql("SELECT execution_id::text FROM brain_executions WHERE tenant_id=:t AND result->'state'->>'approval_id'=:a", a=aid)[0][0]
     said = call(ed, "GET", "/conversions/learning")["groups"]
     assert [g["state"] for g in said] == ["too_few"]  # one piece proves nothing, and the rule says so
-    before = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, THEME, "whatsapp")["selected"]["topic"]
+    now = topic_choice.choose(db, settings, x.world.w.p(ed), x.tn, b, THEME, "whatsapp")
+    assert now["selected"], (now["reason"], [(c["topic"], c["excluded"]) for c in now["candidates"]])
+    before = now["selected"]["topic"]
     scope_ = {"scope_level": "brand", "tenant_id": x.tn, "brand_id": b}
     pid = call(f"{x.tn}:admin1", "POST", "/learning/proposals", {**scope_, "kind": "strategy", "target_key": "strategy:next-pieces", "payload": {
         "topic_mix": {"risk": 1.0}, "topic_preferences": {"avoid": [before]}, "hook_style": "key_fact"},

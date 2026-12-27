@@ -51,6 +51,8 @@ export const SIGNAL_KINDS = ["search_spike", "news_event", "community_question",
 export const LEVELS = ["low", "medium", "high"] as const;
 export const STANCES = ["supports", "contradicts"] as const;
 
+export const AI_USE = ["unknown", "allowed", "refused"] as const;
+
 export const SOURCE_FIELDS = [
   { key: "source_id", label: "Source id", kind: "text", maxLength: 80 },
   { key: "category", label: "Category", kind: "select", options: SOURCE_CATEGORIES },
@@ -58,6 +60,7 @@ export const SOURCE_FIELDS = [
   { key: "method", label: "Method", kind: "select", options: FORM_METHODS },
   { key: "authorization", label: "Authorization basis (claim)", kind: "select", options: FORM_AUTHORIZATIONS },
   { key: "authorization_ref", label: "Authorization reference", kind: "text", maxLength: 200, hint: "optional" },
+  { key: "ai_use", label: "May AI read it", kind: "select", options: AI_USE, hint: "without \"allowed\" the source is not taken; test data needs no answer" },
   { key: "simulate", label: "Simulated fetch outcome", kind: "select", options: SIMULATE },
 ] as const;
 
@@ -93,7 +96,7 @@ export const SIGNAL_FIELDS = [
 ] as const;
 
 export function sourceRow(i: number): Row {
-  return { source_id: `src-synthetic-${i + 1}`, category: "manual_research", connector_id: "synthetic_fixture", method: "export", authorization: "synthetic_fixture", authorization_ref: "", simulate: "ok" };
+  return { source_id: `src-synthetic-${i + 1}`, category: "manual_research", connector_id: "synthetic_fixture", method: "export", authorization: "synthetic_fixture", authorization_ref: "", ai_use: "unknown", simulate: "ok" };
 }
 export function recordRow(i: number): Row {
   return {
@@ -141,6 +144,7 @@ function sourceErrors(rows: Row[]): string[] {
       .oneOf("method", "method", FORM_METHODS)
       .oneOf("authorization", "authorization", FORM_AUTHORIZATIONS)
       .len("authorization_ref", "authorization reference", 3, 200, false)
+      .oneOf("ai_use", "may AI read it", AI_USE)
       .oneOf("simulate", "simulated outcome", SIMULATE);
     out.push(...c.errors);
   });
@@ -225,6 +229,7 @@ function sourceBody(r: Row): Record<string, unknown> {
     method: str(r, "method"),
     authorization: str(r, "authorization"),
     authorization_ref: str(r, "authorization_ref") || null,
+    ai_use: str(r, "ai_use"),
     simulate: str(r, "simulate"),
   };
 }

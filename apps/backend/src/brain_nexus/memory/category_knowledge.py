@@ -41,6 +41,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
+from brain_nexus.core import ai_use
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (ClientError, claim, is_platform_admin, operator_tenant, require_client_admin,
                                       require_platform_admin, row)
@@ -261,6 +262,7 @@ class KnowledgeStore:
         basis = body.get("permission_basis") or "client_supplied"
         if basis not in PERMISSION_BASES:
             raise ClientError(422, "VALIDATION_FAILED", "permission_basis must be one of " + ", ".join(PERMISSION_BASES))
+        said = ai_use.stated(p, body.get("ai_use"), body.get("ai_use_note"))
         quarantined = _instruction_like(f"{title}\n{content}")
         v, dim = self._vec(f"{title}\n{content}")
         with self.db.scoped(tenant_id) as conn:
@@ -274,10 +276,11 @@ class KnowledgeStore:
                     iid = str(conn.execute(text(
                         "INSERT INTO client_intelligence_items (tenant_id, node_id, title, content, content_sha256,"
                         " origin, source_label, permission_basis, external_ref, published_at, expires_at, status,"
-                        " quarantine_reason, synthetic, created_by, embedding, space_id, dim, embedding_synthetic)"
+                        " quarantine_reason, synthetic, created_by, embedding, space_id, dim, embedding_synthetic,"
+                        f" {ai_use.COLUMNS})"
                         " VALUES (:t, :n, :ti, :c, :h, 'human', :sl, :pb, :er, :pub, :exp, :st, :qr, :syn, :a,"
-                        " CAST(:v AS vector), :sp, :dim, true) RETURNING item_id"),
-                        {"t": tenant_id, "n": node, "ti": title, "c": content, "h": _sha(f"{title}\n{content}"),
+                        f" CAST(:v AS vector), :sp, :dim, true, {ai_use.VALUES}) RETURNING item_id"),
+                        {**said, "t": tenant_id, "n": node, "ti": title, "c": content, "h": _sha(f"{title}\n{content}"),
                          "sl": (body.get("source_label") or "client team").strip()[:200], "pb": basis,
                          "er": body.get("external_ref"), "pub": _ts(body.get("published_at")),
                          "exp": _ts(body.get("expires_at")), "st": "quarantined" if quarantined else "active",
@@ -636,8 +639,12 @@ class KnowledgeStore:
                 raise ClientError(409, "INVALID_STATE", f"promotion is {pr['status']}")
             shared_id = None
             if decision == "approve":
-                syn = conn.execute(text("SELECT synthetic FROM client_intelligence_items WHERE item_id=:i"),
-                                   {"i": pr["client_item_id"]}).scalar()
+                own = conn.execute(text(f"SELECT i.synthetic, {ai_use.KNOWLEDGE} FROM client_intelligence_items i WHERE i.item_id=:i"),
+                                   {"i": pr["client_item_id"]}).first()
+                if own is None or not own[1]:
+                    raise ClientError(409, "AI_USE_NOT_ALLOWED", "nobody at the client recorded that AI may read this; first that, then the "
+                                      "platform may use it")
+                syn, said = own[0], ai_use.stated(p, "allowed", "the client allowed it and agreed to share it")
                 v, dim = self._vec(f"{pr['title']}\n{pr['content']}")
                 claim(conn, op, platform=True)
                 index = node_index(conn)
@@ -648,10 +655,11 @@ class KnowledgeStore:
                         shared_id = str(conn.execute(text(
                             "INSERT INTO shared_knowledge_items (tenant_id, node_id, title, content, content_sha256,"
                             " source_kind, promotion_id, source_label, permission_basis, review_state, reviewed_by,"
-                            " reviewed_at, synthetic, created_by, embedding, space_id, dim, embedding_synthetic)"
+                            " reviewed_at, synthetic, created_by, embedding, space_id, dim, embedding_synthetic,"
+                            f" {ai_use.COLUMNS})"
                             " VALUES (:t, :n, :ti, :c, :h, 'promotion', :p, :sl, 'client_supplied', 'approved', :a,"
-                            " now(), :syn, :a, CAST(:v AS vector), :sp, :dim, true) RETURNING item_id"),
-                            {"t": op, "n": pr["node_id"], "ti": pr["title"], "c": pr["content"],
+                            f" now(), :syn, :a, CAST(:v AS vector), :sp, :dim, true, {ai_use.VALUES}) RETURNING item_id"),
+                            {**said, "t": op, "n": pr["node_id"], "ti": pr["title"], "c": pr["content"],
                              "h": pr["content_sha256"], "p": pid, "sl": SHARED_PROMOTION_LABEL, "a": p.actor_id,
                              "syn": bool(syn), "v": v, "sp": self.embedder.embedder_id, "dim": dim}).scalar_one())
                 except IntegrityError:
@@ -691,7 +699,8 @@ TRUST = ("low", "normal", "high")
 _ENTRY = "i.entry_id, i.entry_version, i.section, i.agents, i.trust, i.valid_from, i.purpose"
 _LIVE = ("i.tenant_id=:t AND i.status='active' AND i.purpose <> 'guide' AND (i.expires_at IS NULL OR i.expires_at > :now)"
          " AND (i.valid_from IS NULL OR i.valid_from <= :now)")
-FILTERS = {"agent": "(cardinality(i.agents) = 0 OR CAST(:role AS text) = ANY(i.agents))",
+FILTERS = {"ai_use": ai_use.KNOWLEDGE,  # always on: without a recorded permission AI does not read it (TR15-01)
+           "agent": "(cardinality(i.agents) = 0 OR CAST(:role AS text) = ANY(i.agents))",
            "trust": "i.trust = ANY(CAST(:trusts AS text[]))",
            "age": "coalesce(i.published_at, i.collected_at) >= CAST(:oldest AS timestamptz)",
            "category": "(i.node_id IS NULL OR i.node_id = ANY(CAST(:near AS uuid[])))"}
@@ -731,14 +740,14 @@ class KnowledgeComposer:
         live = _LIVE
         trusts = list(TRUST[TRUST.index(min_trust):]) if min_trust else list(TRUST)
         oldest = now - timedelta(days=max_age_days) if max_age_days else None
-        asked_for = [n for n, on in (("agent", agent_role), ("trust", min_trust), ("age", max_age_days),
+        asked_for = [n for n, on in (("ai_use", True), ("agent", agent_role), ("trust", min_trust), ("age", max_age_days),
                                      ("category", node_id)) if on]
         narrow = "".join(f" AND {FILTERS[n]}" for n in asked_for)
         given: dict[str, Any] = {"role": agent_role, "trusts": trusts, "oldest": oldest}
-        left_out = dict.fromkeys(("agent", "trust", "age", "category"), 0)
+        left_out = dict.fromkeys(("ai_use", "agent", "trust", "age", "category"), 0)
 
         def held_back(conn: Connection, table: str, ids: list[str], tenant: str) -> None:
-            if not asked_for or not ids:
+            if not ids:
                 return
             counts = conn.execute(text("SELECT " + ", ".join(f"count(*) FILTER (WHERE NOT {FILTERS[n]})" for n in asked_for)
                                        + f" FROM {table} i WHERE i.tenant_id=:t AND i.item_id = ANY(CAST(:ids AS uuid[]))"),
@@ -758,7 +767,9 @@ class KnowledgeComposer:
                     raise ClientError(404, "NOT_FOUND", "category not found")
                 given["near"] = sorted(set(lineage(index, node_id)) | subtree(index, node_id))
             allowed = authorized_set(index, authorized_roots(conn, tenant_id))
-            selected = brand_selected_nodes(conn, index, tenant_id, brand_id)
+            selected = brand_selected_nodes(conn, index, tenant_id, brand_id, allowed)
+            guide_areas = subject_guides.areas(index, allowed, selected)
+            guide_rows = subject_guides.stored(conn, "client", tenant_id, guide_areas, now, agent_role) if "client" in levels else []
             grants = [row(r) for r in conn.execute(text(
                 "SELECT grant_id, node_id FROM brand_knowledge_grants WHERE tenant_id=:t AND brand_id=:b"
                 " AND status='active'"), {"t": tenant_id, "b": brand_id}).mappings()]
@@ -800,6 +811,7 @@ class KnowledgeComposer:
                     f"{_NOT_DUPLICATE.format(table='shared_knowledge_items')} ORDER BY {_FIRST}, distance, i.item_id LIMIT :n"),
                     {**given, "first": first, "q": q, "t": operator_tenant(), "nodes": sorted(scope_nodes), "sp": self.embedder.embedder_id,
                      "dim": dim, "now": now, "n": per + len(first)}).mappings()]
+                guide_rows += subject_guides.stored(conn, "shared", operator_tenant(), guide_areas, now, agent_role)
         # 3. brand memory (unchanged semantics)
         brand_items: list[dict[str, Any]] = []
         if "brand" in levels:
@@ -807,7 +819,7 @@ class KnowledgeComposer:
 
             brand_items = MemoryIntelligence(self.db, self.settings).search(bp, brand_id, query, k=min(per, 50),
                                                                               meaning=meaning)
-        guides = subject_guides.in_force(self.db, tenant_id, brand_id, now=now, agent_role=agent_role, levels=levels)
+        guides = subject_guides.in_order(guide_rows, index, guide_areas, brand_id)
 
         def usable(x: dict[str, Any]) -> bool:
             """Not taken back, and not older than the guide of its subject area allows."""
