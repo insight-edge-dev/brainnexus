@@ -14,9 +14,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.agents.central_brain import production_b9c as pb
+from brain_nexus.core import approval_decision as AD
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.contracts import Scope
-from brain_nexus.core.piece_control import check
+from brain_nexus.core.piece_control import check, held_by
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests.conftest import T1, T2
 from brain_nexus.workflows.automation import places as PL
@@ -220,6 +221,13 @@ def test_passing_on_and_stopping(c, db):
     refused(take(c, cid), 409, "PIECE_ENDED")
     refused(c.post(f"/sandbox/v1/approvals/{now['approval_id']}/decision", headers=H("approver"), json={
         "decision": "approve", "asset_hash": now["approval"]["asset_hash"]}), 409, "APPROVAL_REVOKED")
+    # the list of runs, the run itself and the cockpit do not call it "held": nobody has to do anything with it
+    rid = now["production_run_id"]
+    page = ok(c.get("/sandbox/v1/executions", headers=H("author"), params={"q": rid, "include_children": True}))
+    assert [x["state"] for x in page["items"] if x["id"] == rid] == ["cancelled"]
+    assert ok(c.get(f"/sandbox/v1/executions/production/{rid}/graph", headers=H("author")))["state"] == "cancelled"
+    cards = ok(c.get("/sandbox/v1/cockpit/snapshot", headers=H("author")))["decision_cards"]
+    assert rid not in str(cards)
 
 
 def queue(admin_engine, topic, n=1):
@@ -304,6 +312,30 @@ def test_a_waiting_run_is_taken_over_and_stopped_and_holds_up_nobody(c, db, sett
                      {"r": uuid.UUID(second)})
 
 
+def test_an_open_incident_of_the_watchdog_refuses_no_approval_and_no_release_asks_it(c, tmp_path, monkeypatch):
+    """The pages say that the watchdog switches nothing off (watchdog-words.ts). If this test has to change, so do they."""
+    from pathlib import Path
+
+    import brain_nexus
+    from brain_nexus.analytics.watchdog import freeze
+    from brain_nexus.analytics.watchdog.store import WatchdogStore
+
+    path = tmp_path / "wd.sqlite"
+    store = WatchdogStore(path)
+    with store.tx() as conn:
+        conn.execute("INSERT INTO incidents (incident_id, dedup_key, service_id, scope, kind, severity, owner_role, status,"
+                     " opened_at_ms) VALUES ('inc-m45', 'k', 'api', 'global', 'ABSENT', 'SEV1', 'ops', 'OPEN', 1)")
+        freeze.open_freeze(store, conn, scope="global", incident_id="inc-m45", at_ms=2)
+    monkeypatch.setenv("BN_WATCHDOG_STATE", str(path))
+    assert freeze.check(store, f"{T1}/{BA}", "approval_decision").allowed is False  # what the watchdog itself would advise
+    now = item(c, make(c, 409, "Keeping calm while the page is watched"))
+    assert ok(approve(c, now))["item"]["status"] == "approved"
+    root = Path(brain_nexus.__file__).parent
+    asks = [f.name for d in ("publishing", "core", "workflows") for f in (root / d).rglob("*.py")
+            if "watchdog.freeze" in (t := f.read_text(encoding="utf-8")) or "watchdog import freeze" in t]
+    assert asks == [], "a part that approves, plans or releases asks the watchdog now"
+
+
 def test_a_decision_is_given_to_a_person_until_a_time(c):
     cid = make(c, 405, "Stop orders in plain words")
     aid = item(c, cid)["approval_id"]
@@ -371,6 +403,35 @@ def test_the_database_keeps_the_fence(c, db, admin_engine):
             conn.execute(text(sql), {"c": cid})
     with db.scoped(T2) as conn:
         assert conn.execute(text("SELECT count(*) FROM piece_takeovers")).scalar_one() == 0
+
+
+def test_the_rights_of_a_whole_page_are_those_of_each_approval(c, db, admin_engine):
+    """The list reads every source once; the decision reads one approval. Both name the same people."""
+    cid = make(c, 408, "Two readings of one rule")
+    ok(take(c, cid))
+    ok(edit(c, cid, body="Write the plan down before you begin."))
+    held = str(item(c, cid)["approval_id"])
+    with admin_engine.connect() as conn:
+        user = conn.execute(text("INSERT INTO users (issuer, subject) VALUES ('m45p-test', :s) RETURNING user_id"), {"s": uuid.uuid4().hex}).scalar_one()
+        conn.execute(text("INSERT INTO tenant_memberships (user_id, tenant_id, actor_id, roles, kind, created_by) VALUES"
+                          " (:u, :t, 'm45p-editor', ARRAY['brand_editor'], 'internal', 'm45p')"), {"u": user, "t": T1})
+        rows = [dict(r) for r in conn.execute(text("SELECT * FROM approvals WHERE tenant_id=:t"), {"t": T1}).mappings()]
+        each = {str(r["approval_id"]): AD.forbidden_keys(conn, r, AD._run_for(conn, T1, str(r["approval_id"]))) for r in rows}
+        assert AD._forbidden_all(conn, T1, rows) == each
+        assert {f"user:{user}", "actor:m45p-editor", "actor:m45p-author"} <= each[held]
+        for who in ("approver", "editor"):
+            p = Principal(actor_id=SPECS[who]["actor_id"], roles=frozenset(SPECS[who]["roles"]), human=True, scope=Scope(tenant_id=T1, brand_id=None, property_id=None))
+            said = AD.why_not_all(conn, p, T1, rows)
+            assert said[held] == "TAKEN_OVER"
+            for r in rows:
+                a = str(r["approval_id"])
+                assert (said[a] == "TAKEN_OVER") is (held_by(conn, T1, approval_id=a) is not None)
+                assert said[a] == "TAKEN_OVER" or (said[a] == "OWN_WORK") is bool({AD.human_key(conn, T1, p.actor_id), f"actor:{p.actor_id}"} & each[a])
+        conn.rollback()
+    ok(back(c, cid))
+    for who, why in (("approver", None), ("editor", "OWN_WORK"), ("author", "ROLE")):
+        got = ok(c.get("/sandbox/v1/approvals?limit=100&order=newest", headers=H(who)))["items"]
+        assert next(i for i in got if i["approval_id"] == held)["why_not"] == why
 
 
 # ---- the decision card --------------------------------------------------------------------------------------------------

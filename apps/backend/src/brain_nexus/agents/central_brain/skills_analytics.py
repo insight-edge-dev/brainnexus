@@ -58,6 +58,13 @@ CANONICAL_UNIT = {"count": "count", "duration": "seconds", "proportion": "percen
 AUTHORIZED_STATES = frozenset({"PLANNING_SCOPE_LIVE_OFF"})
 FIRST_PARTY_PLATFORM = "website"
 REPORTING_ONLY_PLATFORMS = frozenset({"telegram"})  # "Telegram restricted metrics reporting-only"
+
+
+def beyond_reporting(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The figures that may leave the report: into a recommendation, a comparison or the context of an AI step."""
+    return [r for r in rows if str(r.get("platform") or "").strip().lower() not in REPORTING_ONLY_PLATFORMS]
+
+
 MAX_PER_CHANNEL = 60  # sandbox rate limit per channel and run (the contract caps a run at 200 observations)
 EVIDENCE_CLASS = {"recorded_export": "recorded", "manual_evidence": "manual", "synthetic": "synthetic"}
 W16_GATES = ("Telegram restricted metrics reporting-only unless applicable permission; no platform-derived AI score "

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
 from brain_nexus.sandbox.intelligence_ops_router import guarded
+from brain_nexus.sandbox.models import Deciding
 
 
 class _Out(BaseModel):
@@ -81,6 +82,7 @@ class WaitingDecision(_Out):
     level: Literal["high", "normal"]
     since: str | None
     test_fixture: bool
+    may_decide: bool = Field(description="it waits for an approval and the caller may give it")
 
 
 class CommandOverviewOut(_Out):
@@ -99,6 +101,7 @@ class CommandOverviewOut(_Out):
     brands_total: int
     decisions: list[WaitingDecision]
     decisions_total: int
+    deciding: Deciding
     truncated: bool
     clients: int
 

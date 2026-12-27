@@ -220,6 +220,14 @@ class ApprovalCounts(ResponseModel):
     working_steps: int
 
 
+class Deciding(ResponseModel):
+    """Who may decide about the pieces that wait for an approval."""
+
+    may_decide: bool = Field(description="the caller's account may decide; never about a piece they made themselves")
+    roles: list[str] = Field(description="the roles that may decide")
+    people: int | None = Field(description="people of the client's team with one of these roles; null: not told here")
+
+
 class ApprovalItem(ResponseModel):
     approval_id: str
     brand_id: str | None
@@ -243,12 +251,15 @@ class ApprovalItem(ResponseModel):
     group: Literal["content", "draft", "working_step"] | None = None  # Mission 44, with the two below
     display_title: str | None = None
     about: ApprovalAbout | None = None
+    # Mission 45: why the caller cannot decide about an open approval (``approval_decision.why_not``); null: they may
+    why_not: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = "ROLE"
     synthetic: Literal[True] = True
 
 
 class ApprovalList(Page):
     items: list[ApprovalItem]
     counts: ApprovalCounts | None = None
+    deciding: Deciding
     synthetic: Literal[True] = True
 
 
@@ -501,6 +512,8 @@ class ChannelConfigUpdate(RequestModel):
     posts_per_week: int = Field(ge=0, le=21)
     slots: list[str] = Field(min_length=1, max_length=6)
     min_gap_minutes: int = Field(default=60, ge=0, le=1440)
+    quiet_from: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="on the clock of the channel; nothing is posted from here")
+    quiet_to: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="until here; may be on the next day")
 
 
 class ChannelConfigItem(ResponseModel):
@@ -511,6 +524,8 @@ class ChannelConfigItem(ResponseModel):
     posts_per_week: int
     slots: list[str]
     min_gap_minutes: int
+    quiet_from: str | None
+    quiet_to: str | None
     source: Literal["configured", "sandbox_default"]
     updated_by: str | None
 

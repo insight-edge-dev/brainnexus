@@ -404,7 +404,7 @@ CALLER = contextvars.ContextVar("caller", default=None)
 def stages_run(db, ctx, knowledge=False):
     co, stages = StageCo(db), [pb._Stage(i, k, n) for i, k, n in pb.STAGES]
     CALLER.set("runner-1")
-    waiting = co._run_stages({"tenant_id": T1}, {}, stages, ctx.st, None, ctx, None, pb.stage_waits(knowledge))
+    waiting = co._run_stages({"tenant_id": T1, "brand_id": B1, "execution_id": uuid.uuid4()}, {}, stages, ctx.st, None, ctx, None, pb.stage_waits(knowledge))
     return co, {s.key: s for s in stages}, waiting
 
 

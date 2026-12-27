@@ -20,6 +20,7 @@ import { approvalDecision, configuredApprover } from "../../lib/policy";
 import { APPROVAL_QUEUE } from "../../mock/data";
 import { formatUtc, humanize, parseSubject, platformLabel, shortId } from "../../lib/format";
 import { NOT_REPORTED } from "../../lib/reported";
+import { whoCan } from "../../lib/who-decides";
 import { decisionHref } from "../../lib/work-client";
 import { contentApi, contentHref, contentMediaUrl } from "../../lib/content-client";
 import { executionHref } from "../../lib/executions-client";
@@ -167,12 +168,19 @@ function newKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function blockReason(item: ApiApproval, canDecide: boolean): string | null {
+/** Why the server would refuse this person; it says so with the list and checks it again when they decide. */
+const WHY_NOT: Record<string, string> = {
+  ROLE: "Your account cannot decide about this",
+  OWN_WORK: "You made this or asked for it: another approver decides about it",
+  TAKEN_OVER: "A person has taken over this piece; it is decided after it was handed back",
+  SIGNED: "You have signed this version; another person is still needed",
+};
+
+function blockReason(item: ApiApproval): string | null {
   if (item.kind === "signal") return "HOLD — buy/sell signal content is not approvable";
   if (item.decision === "REVOKED") return `Withdrawn${item.revoked_reason ? `: ${item.revoked_reason.split(": ").slice(1).join(": ") || item.revoked_reason}` : ""}. A new version has its own request`;
   if (item.decision !== "PENDING") return `Already ${item.decision === "GO" ? (item.approver_kind === "HUMAN_PUBLICATION" ? "approved for publication" : "approved in the rehearsal") : "rejected"}`;
-  if (item.viewer_is_author === true) return "You submitted this item: an independent named approver must decide it (self-approval refused, R16-02)";
-  if (!canDecide) return "Your account cannot decide approvals: it needs the role Approver";
+  if (item.why_not !== null) return WHY_NOT[item.why_not ?? "ROLE"] ?? WHY_NOT.ROLE;
   if (!item.asset_hash) return "The content of this version is not stored, so nobody can decide about it";
   return null;
 }
@@ -358,7 +366,7 @@ function ConnectedApprovals() {
   }
 
   const items = approvals.state.data.items;
-  const canDecide = ctx.state.data.roles.includes("sandbox_approver");
+  const deciding = approvals.state.data.deciding;
   const byApproval = new Map<string, ContentRequestOut>();
   for (const r of requests.state.data.items) if (r.approval?.approval_id) byApproval.set(r.approval.approval_id, r);
   const c = approvals.state.data.counts;
@@ -380,7 +388,7 @@ function ConnectedApprovals() {
         <Notice tone="info" icon="user">
           <span data-testid="approver-status">
             May you decide?{" "}
-            <strong>{canDecide ? "yes, you have the role Approver" : "no, your account does not have the role Approver"}</strong>. The person who made a piece cannot approve it.
+            <strong>{deciding.may_decide ? "Yes." : "No."}</strong> {deciding.may_decide ? "Nobody can approve a piece they made or asked for." : whoCan(deciding, "your team")}
           </span>
         </Notice>
         <ApproverMfaNotice />
@@ -460,7 +468,7 @@ function ConnectedApprovals() {
                   </thead>
                   <tbody>
                     {shown.map((item) => {
-                      const reason = blockReason(item, canDecide);
+                      const reason = blockReason(item);
                       const reasonId = `reason-${item.approval_id}`;
                       const req = byApproval.get(item.approval_id);
                       return (

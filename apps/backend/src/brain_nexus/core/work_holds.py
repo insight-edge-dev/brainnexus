@@ -8,9 +8,10 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import Connection, text
 
 from brain_nexus.core import content_index
+from brain_nexus.core.access_scope import whole_client
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, operator_tenant
 from brain_nexus.core.work_people import open_for
@@ -41,6 +42,8 @@ def clear(reason: str, action: str | None) -> tuple[str, str | None]:
     if claims:
         return (f"{claims} statements in the text have no approved source." if claims > 1 else "A statement in the text has no approved source.",
                 "add an approved source or change the words, then ask for a new version")
+    if re.match(r"expectation failed: ", said, re.I):
+        return "The run checked its own result, the check failed, and it stopped.", nxt
     c = _CHECKS.match(said)
     if c:
         found = ", ".join(x.replace("_", " ") for x in re.findall(r"'([^']+)'", c[2])) or "a fault"
@@ -61,18 +64,32 @@ def holds(db: Any, settings: Any, p: Principal, tenant_id: str | None = None, br
     if admin:
         store._audit_platform_read(p, "platform.holds.viewed", {"client": tenant_id})
     out, complete, total, now = [], True, 0, datetime.now(timezone.utc)
+    w = ("tenant_id=:t AND status = ANY(:s) AND (CAST(:b AS text) IS NULL OR brand_id=:b) AND (CAST(:p AS text) IS NULL"
+         " OR property_id IS NULL OR property_id=:p)")
+
+    def look(conn: Connection, tid: str) -> tuple[list[Any], dict[str, dict[str, Any]], str | None]:
+        rows = list(conn.execute(text(f"SELECT content_id, updated_at, count(*) OVER () AS n FROM content_index WHERE {w}"
+                                      " ORDER BY updated_at LIMIT :n"),
+                                 {"t": tid, "b": brand, "s": list(WHY), "n": LIMIT, "p": None if admin else p.scope.property_id}))
+        if not rows:
+            return [], {}, None
+        name = conn.execute(text("SELECT coalesce(display_name, name) FROM tenants WHERE tenant_id=:t"), {"t": tid}).scalar()
+        return rows, open_for(conn, tid, "hold", [r.content_id for r in rows]), name
+
     for tid in tenants:
-        complete = content_index.refresh(center, tid) and complete
         with db.scoped(tid) as conn:
-            a = {"t": tid, "b": brand, "s": list(WHY), "n": LIMIT, "p": None if admin else p.scope.property_id}
-            w = ("tenant_id=:t AND status = ANY(:s) AND (CAST(:b AS text) IS NULL OR brand_id=:b) AND (CAST(:p AS text) IS NULL"
-                 " OR property_id IS NULL OR property_id=:p)")
-            total += conn.execute(text(f"SELECT count(*) FROM content_index WHERE {w}"), a).scalar_one()
-            since = dict(conn.execute(text(f"SELECT content_id, updated_at FROM content_index WHERE {w} ORDER BY updated_at"
-                                           " LIMIT :n"), a).all())
-            who = open_for(conn, tid, "hold", list(since))
-            name = conn.execute(text("SELECT coalesce(display_name, name) FROM tenants WHERE tenant_id=:t"), {"t": tid}).scalar()
-        found = center.summaries(p, tid, list(since), brand=brand) if since else {}
+            seen = None if content_index.pending(conn, tid) else look(conn, tid)
+        if seen is None:
+            with whole_client():  # the index of a client is kept as a whole; what is shown is limited when it is read
+                complete = content_index.refresh(center, tid) and complete
+            with db.scoped(tid) as conn:
+                seen = look(conn, tid)
+        rows, who, name = seen
+        if not rows:
+            continue
+        total += rows[0].n
+        since = {r.content_id: r.updated_at for r in rows}
+        found = center.standing(p, tid, list(since), brand=brand)  # not the files and costs: this list shows none
         for cid, at in since.items():
             it = found.get(cid)
             if it is None or it["status"] not in WHY:

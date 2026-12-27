@@ -17,10 +17,12 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.core import content_index
+from brain_nexus.core.approval_decision import is_decider
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
 from brain_nexus.core.content_items import STATUS_LABELS, ContentCenter
 from brain_nexus.core.contracts import format_utc
+from brain_nexus.core.work_people import deciding
 
 DAYS = (1, 7, 30)
 MAKING = ("researching", "planning", "generating", "rendering", "quality_review")
@@ -67,6 +69,16 @@ class CommandOverview:
                                 {"t": tid, "b": brand_id}).first():
                 raise ClientError(404, "NOT_FOUND", "brand not found")
         return [(tid, brand_id)]
+
+    def _deciding(self, p: Principal, scopes: list[tuple[str, str | None]], shown: list[dict[str, Any]]) -> dict[str, Any]:
+        """Whether the caller may decide (each shown piece by the rule of its own page), and how many of the team can."""
+        may = is_decider(p) and not is_platform_admin(p)
+        mine = [d for d in shown if d["status"] == "awaiting_approval"] if may else []
+        tid, brand = scopes[0] if len(scopes) == 1 else (None, None)
+        now = self.center.summaries(p, tid, [d["content_id"] for d in mine], brand=brand) if mine and tid else {}
+        for d in shown:
+            d["may_decide"] = bool(now.get(d["content_id"], {}).get("may_decide"))
+        return deciding(self.db, p, tid, brand, may=may)
 
     def read(self, p: Principal, *, days: int = 7, tenant_id: str | None = None, brand_id: str | None = None,
              now: datetime | None = None) -> dict[str, Any]:
@@ -171,7 +183,7 @@ class CommandOverview:
                 "oldest_waiting_at": _iso(min(oldest, default=None)),
                 "channels": [{"platform": k, **v} for k, v in channels.items()],
                 "brands": brands[:TOP], "brands_total": len(brands), "decisions": decisions[:TOP],
-                "decisions_total": tot["stuck"] + tot["waiting"], "truncated": truncated,
+                "deciding": self._deciding(p, scopes, decisions[:TOP]), "decisions_total": tot["stuck"] + tot["waiting"], "truncated": truncated,
                 "clients": len({t for t, _ in scopes})}
 
     # ---- the universe: one level at a time ----------------------------------------------------------------------
