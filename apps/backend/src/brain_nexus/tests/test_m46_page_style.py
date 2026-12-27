@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 
 import pytest
+from PIL.ImageColor import getrgb
 
 from brain_nexus.core.guardian import destinations as DE
 from brain_nexus.core.guardian import page_content as PC
@@ -65,6 +66,14 @@ def test_the_words_may_stand_in_several_parts_and_places():
     assert found("", split) == "visible" and found(".i{display:none}", split) == "hidden"
     twice = f'<p class="one">{NOTICE}</p><p class="two">{NOTICE}</p>'
     assert found(".one{display:none}", twice) == "visible" and found(".one,.two{display:none}", twice) == "hidden" and found(".one{display:none}.two{font-size:6px}", twice) == "unknown"
+
+
+def test_a_named_colour_is_known_also_after_a_picture_was_drawn_with_it():
+    before = PS.colour("rebeccapurple")
+    assert getrgb("rebeccapurple") == getrgb("#663399")  # this changes the table of names both share
+    assert PS.colour("rebeccapurple") == before == PS.colour("#663399")
+    getrgb("white")
+    assert found(".note{color:white}") == "hidden" and found("footer{background:white}.note{color:#333}") == "visible"
 
 
 def test_what_the_page_says_without_a_sheet():

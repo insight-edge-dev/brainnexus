@@ -30,7 +30,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, row
 from brain_nexus.core.place_names import other_place
 from brain_nexus.core.redaction import secret_kinds
-from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, own_accounts
 from brain_nexus.core.taxonomy import audit_event
 from brain_nexus.memory import revocation, withdrawals
 from brain_nexus.memory.embeddings import sha256
@@ -127,19 +127,21 @@ def state(kind: str, decisions: list[dict[str, Any]], expires_at: datetime | Non
     return "waiting_for_second_review" if kind == "regulated" and "expert_confirmed" not in names else "in_use"
 
 
-def options(now_state: str, p: Principal, author: str, decisions: list[dict[str, Any]]) -> list[str]:
-    """What this person may do with the claim now (the same rules as ``decide``; the database checks them once more)."""
+def options(now_state: str, p: Principal, author: str, decisions: list[dict[str, Any]], own: frozenset[str] | None = None) -> list[str]:
+    """What this person may do with the claim now (the same rules as ``decide``; the database checks them once more).
+    ``own``: the accounts among the author and the deciders that are this person."""
+    own = frozenset({p.actor_id}) if own is None else own
     if not p.human or is_client(p) or now_state in ("withdrawn", "rejected"):
         return []
     who = {d["decision"]: d["actor_id"] for d in decisions}
-    mine, editor = is_self_decision(author, p.actor_id), EDITOR_ROLE in p.roles
+    mine, editor = author in own, EDITOR_ROLE in p.roles
     out = []
     if editor and not mine:
         if now_state == "waiting_for_review":
             out += ["supported", "rejected"]
-        if now_state == "waiting_for_second_review" and who.get("supported") != p.actor_id:
+        if now_state == "waiting_for_second_review" and who.get("supported") not in own:
             out += ["expert_confirmed", "rejected"]
-        if now_state == "challenged" and who.get("challenged") != p.actor_id:
+        if now_state == "challenged" and who.get("challenged") not in own:
             out.append("upheld")
     if now_state == "in_use":
         out.append("challenged")
@@ -204,7 +206,7 @@ class Claims:
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
             c = self._read(conn, p, brand_id, claim_id)
             if decision not in c["options"]:
-                raise self._refusal(c, p, decision)
+                raise self._refusal(c, p, decision, own_accounts(conn, p.scope.tenant_id, p, [c["submitted_by"], *(d["actor_id"] for d in c["decisions"])]))
             step_before = {"expert_confirmed": "supported", "rejected": "supported", "upheld": "challenged"}.get(decision)
             others = [d["actor_id"] for d in c["decisions"] if d["decision"] == step_before]
             if decision in ("supported", "expert_confirmed", "rejected", "upheld") and is_same_person(
@@ -240,15 +242,15 @@ class Claims:
         return out
 
     @staticmethod
-    def _refusal(c: dict[str, Any], p: Principal, decision: str) -> ClientError:
+    def _refusal(c: dict[str, Any], p: Principal, decision: str, own: frozenset[str]) -> ClientError:
         if not p.human or is_client(p):
             return ClientError(403, "HUMAN_REQUIRED", "a claim is decided by a person of the team")
         if decision != "challenged" and EDITOR_ROLE not in p.roles:
             return ClientError(403, "FORBIDDEN", "deciding about a claim needs the brand editor role")
-        if decision in ("supported", "expert_confirmed", "rejected", "upheld") and is_self_decision(c["submitted_by"], p.actor_id):
+        if decision in ("supported", "expert_confirmed", "rejected", "upheld") and c["submitted_by"] in own:
             return ClientError(403, SELF_APPROVAL, "the author of a claim cannot decide about it")
         before = {"expert_confirmed": "supported", "upheld": "challenged"}.get(decision)
-        if before and any(d["decision"] == before and d["actor_id"] == p.actor_id for d in c["decisions"]):
+        if before and any(d["decision"] == before and d["actor_id"] in own for d in c["decisions"]):
             return ClientError(403, SELF_APPROVAL, "this step needs another person than the one before")
         return ClientError(409, "INVALID_STATE", "this is not possible in the present state of the claim")
 
@@ -274,8 +276,9 @@ class Claims:
                 " ORDER BY decided_at, decision_id"), {"i": c["claim_id"]}).mappings()]
             s = state(c["kind"], ds, c["expires_at"], now)
             out.append({**{k: v for k, v in row(c).items() if k not in ("tenant_id", "statement_sha256")}, "state": s,
-                        "decisions": ds, "options": options(s, p, c["submitted_by"], ds)})
-        return out
+                        "decisions": ds})
+        own = own_accounts(conn, p.scope.tenant_id, p, {x for c in out for x in (c["submitted_by"], *(d["actor_id"] for d in c["decisions"]))})
+        return [{**c, "options": options(c["state"], p, c["submitted_by"], c["decisions"], own)} for c in out]
 
     def list(self, p: Principal, brand_id: str) -> list[dict[str, Any]]:
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
