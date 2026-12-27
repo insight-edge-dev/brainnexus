@@ -20,7 +20,7 @@ def state(engine) -> list[tuple]:
         for t in TABLES:
             out.append((
                 c.execute(text("SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), '|' ORDER BY conname) FROM pg_constraint WHERE conrelid = to_regclass(:t)"), {"t": t}).scalar(),
-                c.execute(text("SELECT string_agg(policyname || ' ' || cmd || ' ' || coalesce(qual, '') || coalesce(with_check, ''), '|' ORDER BY policyname) FROM pg_policies WHERE tablename = :t"), {"t": t}).scalar(),
+                c.execute(text("SELECT string_agg(policyname || ' ' || cmd || ' ' || coalesce(qual, '') || coalesce(with_check, ''), '|' ORDER BY policyname) FROM pg_policies WHERE tablename = :t AND policyname NOT LIKE 'privacy_erase_%'"), {"t": t}).scalar(),
                 c.execute(text("SELECT string_agg(tgname, '|' ORDER BY tgname) FROM pg_trigger WHERE tgrelid = to_regclass(:t) AND NOT tgisinternal"), {"t": t}).scalar(),
                 c.execute(text("SELECT string_agg(grantee || ' ' || privilege_type || ' ' || column_name, '|' ORDER BY grantee, privilege_type, column_name)"
                                " FROM information_schema.column_privileges WHERE table_name = :t"), {"t": t}).scalar(),

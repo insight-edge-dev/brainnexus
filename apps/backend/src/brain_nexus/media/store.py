@@ -141,10 +141,14 @@ class LocalAssetStore:
     def delete(self, tenant_id: str, brand_id: str, sha: str) -> bool:
         obj, meta = self._paths(tenant_id, brand_id, sha)
         found = obj.exists() or meta.exists()
-        for p in (meta, obj):
+        for p in (obj, meta):  # the content first: while it cannot be removed, its record says so
             if p.exists():
                 p.unlink()
         return found
+
+    def left(self, tenant_id: str, brand_id: str, sha: str) -> bool:
+        """Is anything of this file still on the disk?"""
+        return any(p.exists() for p in self._paths(tenant_id, brand_id, sha))
 
     def cleanup_partials(self, tenant_id: str, brand_id: str) -> int:
         """Recovery: remove in-flight temp files and orphan objects without metadata. Returns the count removed."""
