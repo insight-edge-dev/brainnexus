@@ -23,6 +23,7 @@ from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, row
+from brain_nexus.core.separation import is_same_person
 from brain_nexus.core.taxonomy import audit_event, uuid_or_422
 from brain_nexus.memory.learning_center import APPROVER_ROLES, PROPOSER_ROLES
 from brain_nexus.publishing.calendar import topic_key
@@ -216,7 +217,7 @@ class BrandPlanning:
             raise ClientError(403, "APPROVER_REQUIRED", "approving needs a person who may approve")
         return tenant, brand
 
-    def _view(self, r: dict[str, Any], p: Principal) -> dict[str, Any]:
+    def _view(self, r: dict[str, Any], own: bool) -> dict[str, Any]:
         state, today = _state(r["decided"]), self.clock().date()
         coming = near(r, today) if r["kind"] == "event" else None
         return {**{k: r[k] for k in ("kind", "title", "language", "dates", "lead_days", "all_year", "from_day", "to_day", "intent", "place", "source", "remark", "basis", "created_by",
@@ -225,7 +226,7 @@ class BrandPlanning:
                 "decided_by": (r["last"] or {}).get("by"), "decided_at": (r["last"] or {}).get("at"), "note": (r["last"] or {}).get("note"),
                 "now": state == "approved" and (coming is not None or r["kind"] == "word" or (r["kind"] == "season" and (r["all_year"] or in_season(
                     r["from_day"], r["to_day"], today)))),
-                "own": r["created_by"] == p.actor_id}
+                "own": own}
 
     def view(self, p: Principal, brand_id: str, tenant_id: str | None = None) -> dict[str, Any]:
         tenant, brand = self._scope(p, tenant_id, brand_id)
@@ -233,7 +234,8 @@ class BrandPlanning:
             raise ClientError(403, "FORBIDDEN", "only the team of the platform plans here")
         with self.db.scoped(tenant, brand) as conn:
             rows = [row(r) for r in conn.execute(text(_SELECT + " ORDER BY e.created_at DESC LIMIT 500"), {"t": tenant, "b": brand}).mappings()]
-        return {"tenant_id": tenant, "brand_id": brand, "items": [self._view(r, p) for r in rows],
+            mine = {a: is_same_person(conn, tenant, p, a) for a in {r["created_by"] for r in rows}}
+        return {"tenant_id": tenant, "brand_id": brand, "items": [self._view(r, mine[r["created_by"]]) for r in rows],
                 "can_write": p.human and bool(p.roles & PROPOSER_ROLES or is_platform_admin(p)), "can_approve": p.human and bool(p.roles & APPROVER_ROLES or is_platform_admin(p))}
 
     def seasons(self, p: Principal, brand_id: str, subjects: list[str], tenant_id: str | None = None) -> dict[str, Any]:
@@ -294,7 +296,7 @@ class BrandPlanning:
         r = conn.execute(text(_SELECT + " AND e.entry_id = CAST(:i AS uuid)"), {"t": tenant, "b": brand, "i": entry_id}).mappings().first()
         if r is None:
             raise ClientError(404, "NOT_FOUND", "entry not found")
-        return self._view(row(r), p)
+        return self._view(row(r), is_same_person(conn, tenant, p, r["created_by"]))
 
     def decide(self, p: Principal, entry_id: str, b: dict[str, Any]) -> dict[str, Any]:
         """``approved`` and ``rejected`` need a person who may approve, and not the one who wrote it; ``withdrawn`` an editor."""

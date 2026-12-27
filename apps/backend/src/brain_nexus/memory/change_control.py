@@ -44,6 +44,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.core.contracts import format_utc
+from brain_nexus.memory import revocation
 
 SELF_HEAL_ACTOR = "system:self-heal"
 STALE = "STALE_BASE"
@@ -122,12 +123,14 @@ def lineage_checks(conn: Any, tenant: str, brand: str | None, lineage: list[dict
         elif kind in SYSTEM_KINDS:
             verdict["reason"] = "system record (no external input)"
         elif kind == "memory_item":
-            r = conn.execute(text("SELECT trust FROM memory_items WHERE item_id=:i AND tenant_id=:t AND"
-                                  " brand_id IS NOT DISTINCT FROM :b"), {"i": rid, "t": tenant, "b": brand}).first()
+            r = conn.execute(text(f"SELECT m.trust, {revocation.item_not_tombstoned('m')} FROM memory_items m WHERE m.item_id=:i AND"
+                                  " m.tenant_id=:t AND m.brand_id IS NOT DISTINCT FROM :b"), {"i": rid, "t": tenant, "b": brand}).first()
             if r is None:
                 hold(UNRESOLVED, "memory item not found in this scope")
             elif r[0] != "trusted":
                 hold(POISONED, f"memory item is {r[0]}")
+            elif not r[1]:
+                hold(POISONED, "memory item was withdrawn")
         elif kind == "client_intelligence_item":
             r = conn.execute(text("SELECT status, review_state, origin FROM client_intelligence_items WHERE item_id=:i"
                                   " AND tenant_id=:t"), {"i": rid, "t": tenant}).first()
@@ -135,6 +138,8 @@ def lineage_checks(conn: Any, tenant: str, brand: str | None, lineage: list[dict
                 hold(UNRESOLVED, "client intelligence item not found in this scope")
             elif r[0] in ("quarantined", "revoked") or r[1] == "rejected":
                 hold(POISONED, f"client intelligence item is {r[0]} / {r[1]}")
+            elif brand and str(rid) in revocation.withdrawn_items(conn, brand):
+                hold(POISONED, "client intelligence item was withdrawn")
             elif r[2] == "collected" and r[1] != "approved":
                 hold(POISONED, "collected input that no human has reviewed (untrusted)")
         elif kind == "memory_proposal":

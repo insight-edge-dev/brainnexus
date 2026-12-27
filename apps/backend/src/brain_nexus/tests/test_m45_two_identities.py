@@ -46,7 +46,7 @@ SAID = {GENERIC: {},
         EXACT: {"tone": "Formal and precise", "audience": "Teachers of a baking class", "color_primary": "#7A1F3D", "color_accent": "#1D7A8A"}}
 IDENTITY = {GENERIC: {"description": "Open baking notes", "audience": "Anybody who bakes", "disclosure": "Run by the test client."},
             WARM: {"description": "Baking for families", "audience": "Parents", "tone": "warm"},
-            EXACT: {"description": "Baking for classes", "audience": "Teachers", "tone": "precise"}}
+            EXACT: {"description": "Baking for classes", "audience": "Teachers", "tone": "formal and precise"}}
 DUE = (datetime.now(timezone.utc) + timedelta(days=40)).date().isoformat()
 GOALS = {b: [{"metric": m, "target": n, "unit": u, "days": 30, "owner": f"{b}-approver", "due_on": DUE}]
          for b, m, n, u in ((GENERIC, "readers", 100, "people"), (WARM, "recipe letters", 20, "sign-ups"), (EXACT, "class places", 8, "bookings"))}
@@ -171,7 +171,9 @@ def _framing(d: dict) -> list[str]:
 
 
 def test_t002_the_same_subject_is_said_in_each_brands_own_voice(drafts):
-    assert drafts[GENERIC]["voice"] is None  # nothing was said for it, so nothing is made up
+    page = drafts[GENERIC]["voice"]  # only its page says whom it is for; nothing else was said, so nothing is made up
+    assert (page["settings"], page["sources"]) == ({"audience": IDENTITY[GENERIC]["audience"]}, {"audience": bv.PAGE})
+    assert page["voice"] == bv.HouseVoice().model_dump(mode="json") and page["wishes"] == page["not_followed"] == []
     how = {b: drafts[b]["voice"]["voice"] for b in (WARM, EXACT)}
     assert (how[WARM]["manner"], how[WARM]["audience"]) == ("friendly", "parents")
     assert (how[EXACT]["manner"], how[EXACT]["audience"]) == ("formal", "teachers")

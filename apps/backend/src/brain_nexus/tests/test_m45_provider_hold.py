@@ -15,7 +15,7 @@ def item(role, status, reason="", unit=None, provider="elevenlabs"):
 
 
 def row(items=(), *, status="HELD", mode="real", s6=None):
-    return {"status": status, "tenant_id": "t", "execution_id": "e", "updated_at": datetime.now(timezone.utc),
+    return {"status": status, "tenant_id": "t", "brand_id": "b", "execution_id": "e", "updated_at": datetime.now(timezone.utc),
             "objective": {"ai_mode": mode, "brand_id": "b", "pipeline": "shorts", "topic": "Risk", "language": "en",
                           "studio": {"selection_id": "0" * 36, "category": "finance"}},
             "result": {"state": {"script": {"title": "x"}} if items else {}, "stages": [
@@ -52,6 +52,21 @@ def test_the_script_can_be_the_missing_part_and_our_own_rules_are_the_second_wri
     r = row(s6=s6)
     r["objective"] |= {"text_only": True}  # words only: no settings of its own, and nothing to pay without the model
     assert ph._others(ph.read(r)) == [] and ph.piece(r)["text_only"] is True
+
+
+def test_the_people_of_a_voice_that_is_paid_for_stay(monkeypatch):
+    from brain_nexus.media import studio_choice
+
+    s = {"selection_id": "7" * 36, "status": "OVERRIDDEN", "simulated": False}
+    monkeypatch.setattr(studio_choice, "selection_of", lambda *_a: s)
+    paid, down = item("narration", "READY", unit="u1"), item("narration", "FAILED", "CIRCUIT_OPEN", "u2")
+    assert ph.people_of(None, row([paid, down])) == ph.people_of(None, row([paid, item("presenter", "FAILED", "PROVIDER_FAILED")])) == "7" * 36
+    # nothing of a voice or a clip is paid for, it is no real piece, or it is finished: the choice is free
+    for free in (row([MADE, down]), row([paid, down], mode="mock"), row([paid], status="AWAITING_APPROVAL")):
+        assert ph.people_of(None, free) is None
+    for other in ({"simulated": True}, {"status": "PROPOSED"}):
+        monkeypatch.setattr(studio_choice, "selection_of", lambda *_a, other=other: {**s, **other})
+        assert ph.people_of(None, row([paid, down])) is None
 
 
 def test_the_new_piece_is_the_same_one_and_another_engine_drops_the_old_choice():

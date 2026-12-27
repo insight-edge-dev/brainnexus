@@ -45,6 +45,7 @@ FORMATS: dict[tuple[str, str], Format] = {(f.platform, f.key): f for f in (
     Format("whatsapp", "link", "WhatsApp update with a link", ("text",), "link", NO_API),
     Format("whatsapp", "poll", "WhatsApp poll", ("poll_question", "poll_options"), note=NO_API),
     Format("whatsapp", "roundup", "WhatsApp weekly overview", ("text",), note=NO_API, own=True),
+    Format("whatsapp", "digest", "WhatsApp update of a day", ("text",), note=NO_API, own=True),
     Format("youtube", "short", "YouTube Short", ("title", "description", "tags"), "vertical_video"),
     Format("youtube", "long_video", "YouTube video", ("title", "description", "tags"), "wide_video"),
     Format("youtube", "community", "YouTube community post", ("text",), note=NO_API),
