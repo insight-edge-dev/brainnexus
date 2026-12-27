@@ -3,7 +3,7 @@
 A = developer-level technical (decided now and recorded) · B = mandatory engineering governance · C = client/business · D = production activation.
 B, C and D keep their approval requirements, and independent work continues around them.
 
-**Basis for working before T00:** the T00 fallback in `TEAM_REQUIREMENTS_TREE_RC3.md` reads "Start sandbox without credentials; do not enable live side effects." T01 and T02 list T00 as a predecessor, and their acceptance needs "exact actual signed scope, command, independent reviewer and artifact proof". So sandbox preparation is permitted, but formal task completion is not (ADR-0021).
+**Basis for working before T00:** the T00 fallback in `TEAM_REQUIREMENTS_TREE_RC3.md` allows a sandbox without credentials and without live side effects. T01 and T02 list T00 as a predecessor, and their acceptance needs "exact actual signed scope, command, independent reviewer and artifact proof". So sandbox preparation is permitted, but formal task completion is not (ADR-0021).
 
 ## A: decided by the supervising developer (PROVISIONAL-DEV, in `DECISIONS.md`)
 | Item | Decision |
@@ -47,4 +47,4 @@ B-06 staging/production servers (paid) · any spend cap > 0 · live publishing �
 ## Added after the task packs (2026-12-18)
 A: ADR-0024 (watchdog process, synthetic notification sink), ADR-0025 (Scope `niche_id`, role on the actor), ADR-0026 (T03 durability via Temporal; no SQLite).
 B: query-leaf accountability differs from the task-owning lane (QA501-Q09-04 → L06 for T22; QA501-Q06-01 → L03 for T06); assigning named lane leads must respect this.
-B (from spec batch E1): 155 of 185 build tickets have no lane in the reference (all map to T04–T08), and L00 must assign them. BUILD-V4C28 omits T44/T45 (a T47 dependency); BUILD-V4C17 has no QA leaves. Hardening items C-16…C-24 (string caps, ID limits, fence minimum, three money units) are proposed in `docs/spec_analysis/batch_E1_registries_contracts.md` for the T04 freeze.
+B (from spec batch E1): 155 of 185 build tickets have no lane in the reference (all map to T04–T08), and L00 must assign them. BUILD-V4C28 omits T44/T45 (a T47 dependency); BUILD-V4C17 has no QA leaves. Hardening items C-16…C-24 (string caps, ID limits, fence minimum, three money units) are proposed in the private analysis, batch E1, for the T04 freeze.

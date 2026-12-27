@@ -26,12 +26,12 @@ W03 (P1):
 | 4 | A11 Opportunity Intelligence | C015 Opportunity scoring (pinned) | Opportunity with rationale and expiry |
 | 5 | A03 Orchestration | O03 (W03 variant) | Queued opportunity with SLA and dependencies |
 
-Gates (spec wording, each enforced and tested): no unauthorized automated rank checks, scraping or paid connector
-assumption; 12-24 months demand + 30-90 days content is a target, not a hard gate; retries bounded and
-delayed/unavailable/failed never zero, no secret in logs; never infer historical metrics from today's post counters;
-Telegram restricted data stays in an isolated reporting-only layer; Day 1 is never held solely for missing backfill;
-polling targets only by actual entitlement; no unverified claim dispatched as fact; only aggregate/consented
-signals, no sensitive profiling; no auto-publish or unsupported ranking claim; risk overrides urgency.
+Gates (each enforced and tested): rankings are not checked or scraped without permission, and no paid source is taken
+for granted; history of 12-24 months for demand and 30-90 days for content is wished for, not required; retries have a
+limit, a late or failed value is never written as zero, and logs hold no secret; counters of today say nothing about
+the past; restricted Telegram data is only used in its own reporting layer; missing history alone does not stop Day 1;
+polling follows the real entitlement; an unchecked claim is not passed on as fact; signals are grouped or consented
+and nobody is profiled; nothing publishes itself or claims a ranking without proof; risk comes before urgency.
 Exceptions: unauthorized/incomplete source -> stop the connector / mark a gap and route to W04; conflicting
 evidence -> hold for clarification; unavailable connector -> W04; expired trend -> revalidate or archive.
 """
@@ -180,7 +180,7 @@ def source_authorization(rt: StepRuntime, inp: AuthInput) -> HandlerResult:
         "gaps": sum(1 for r in rows if r.status in ("GAP", "REVOKED")),
         "refused": sum(1 for r in rows if r.status == "REFUSED"),
         "route_to_w04": tuple(r.source_id for r in rows if r.route_to == "W04"),
-        "rules": ("No unauthorized automated rank checks, scraping or paid connector assumption.",)})
+        "rules": ("No automatic rank checks, scraping or paid connectors that nobody permitted.",)})
     return HandlerResult(ResultStatus.COMPLETED, out, (), 1.0)
 
 

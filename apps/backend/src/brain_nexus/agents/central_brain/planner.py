@@ -60,6 +60,7 @@ from brain_nexus.agents.central_brain.contracts import (
 )
 from brain_nexus.agents.central_brain.registry import CentralRegistry
 from brain_nexus.core.contracts import Decision
+from brain_nexus.prompt_registry.snapshot import same_registry
 
 PLATFORM_LABELS = {"whatsapp": {"WhatsApp Channels", "WhatsApp"}, "youtube": {"YouTube"}, "portfolio": set(),
                    "policy": set(), "context": set(), "prompt": set(), "security": set(), "factory": set(),
@@ -182,7 +183,7 @@ STEP_ACTIONS = {  # W12 step actions (official wording, shortened) used for disp
     ("W11", 3): "Verified copy: factual QA of every claim; compliance-sensitive statements held",
     ("W11", 4): "Search-ready metadata: title/description from verified copy; no stuffing or misleading schema",
     ("W11", 5): "Technical acceptance (specification only): URL/canonical checked; live-site checks NOT_RUN",
-    ("W11", 6): "Distribution proposal: website disabled (scope pending); no duplicate spam or gated bait",
+    ("W11", 6): "Distribution proposal: website disabled (scope pending); one post per place, and nothing behind a lure",
     ("W11", 7): "Approval record: compliance re-check; regulated needs a qualified human; nothing published",
 }
 PLATFORM_LABELS["onboarding"] = set()  # W01 universe and brand onboarding
@@ -711,7 +712,7 @@ def validate_plan(plan: ExecutionPlan, registry: CentralRegistry) -> ValidationR
         errors.append("plan spend must be mock-only with real cap 0")
     if not plan.approval.required:
         errors.append("human approval is mandatory")
-    if plan.registry_sha256 != registry.sha256:
+    if not same_registry(plan.registry_sha256, registry.sha256):
         errors.append("plan was built against a different registry snapshot")
     if plan.plan_sha256 is not None and plan.plan_sha256 != plan_digest(plan):
         errors.append("plan digest mismatch (tampered or stale plan)")

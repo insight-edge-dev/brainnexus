@@ -6,7 +6,7 @@
     "decision queue",
     "portfolio metrics"
    ],
-   "authority": "L3 decisions within approved strategy and budgets; cannot override L4 human or compliance holds",
+   "authority": "L3 decides inside the approved strategy and budget; people (L4) and compliance holds come first",
    "department": "Executive & Orchestration",
    "dependencies": [
     "A02",
@@ -44,7 +44,7 @@
     "scenario calculator",
     "approved plan registry"
    ],
-   "authority": "L1 propose and revise drafts; material strategy changes require L3/L4 approval",
+   "authority": "L1 plans and revises drafts; a real change of strategy goes to L3 or L4",
    "department": "Executive & Orchestration",
    "dependencies": [
     "A01",
@@ -78,7 +78,7 @@
     "workflow state",
     "agent capability registry"
    ],
-   "authority": "L2 routine assignment and cancellation within policy; no external publish approval or permission expansion",
+   "authority": "L2 hands out and cancels routine tasks; never publishes and never widens permissions",
    "department": "Executive & Orchestration",
    "dependencies": [
     "A01",
@@ -126,7 +126,7 @@
     "decision register",
     "review requests"
    ],
-   "authority": "L1 recommendation only; cannot approve own packet or risk exception",
+   "authority": "L1 recommends; its own papers and risk exceptions are decided by someone else",
    "department": "Executive & Orchestration",
    "dependencies": [
     "A01",
@@ -165,7 +165,7 @@
     "source register",
     "normalizer"
    ],
-   "authority": "L1 collect permitted data and recommend; no publishing or unauthorized collection",
+   "authority": "L1 collects allowed data and recommends; nothing else is collected, nothing is published",
    "department": "Research & Data Intelligence",
    "dependencies": [
     "A09",
@@ -202,7 +202,7 @@
     "event deduplication",
     "expiry scheduler"
    ],
-   "authority": "L1 monitor and recommend; no automatic publication or unapproved data access",
+   "authority": "L1 watches and recommends; publishes nothing and opens no new data access",
    "department": "Research & Data Intelligence",
    "dependencies": [
     "A05",
@@ -236,7 +236,7 @@
     "permitted public reference retrieval",
     "coverage classifier"
    ],
-   "authority": "L1 analyze permitted references; no unauthorized scraping, cloning or deceptive engagement",
+   "authority": "L1 studies allowed examples; no copying, no unpermitted scraping, no fake engagement",
    "department": "Research & Data Intelligence",
    "dependencies": [
     "A09",
@@ -265,7 +265,7 @@
     "feedback classifier",
     "anonymizer"
    ],
-   "authority": "L1 analyze authorized aggregated signals; no private profile enrichment",
+   "authority": "L1 reads permitted group figures; never builds profiles of single persons",
    "department": "Research & Data Intelligence",
    "dependencies": [
     "A09",
@@ -297,7 +297,7 @@
     "conflict registry",
     "primary-source retrieval"
    ],
-   "authority": "L1 independently reject invalid evidence; compliance holds via A41; no publication",
+   "authority": "L1 rejects bad evidence independently; compliance holds go to A41; publishes nothing",
    "department": "Research & Data Intelligence",
    "dependencies": [
     "A05",
@@ -339,7 +339,7 @@
     "approved metrics",
     "experiment request queue"
    ],
-   "authority": "L2 bounded portfolio allocation under approved goals; major changes require L3",
+   "authority": "L2 divides the portfolio within approved goals; large changes go to L3",
    "department": "Growth & Content Strategy",
    "dependencies": [
     "A01",
@@ -374,7 +374,7 @@
     "expiry registry",
     "capacity snapshot"
    ],
-   "authority": "L1 scoring and recommendations; execution priority approval by A10/A01",
+   "authority": "L1 scores and recommends; A10 or A01 sets the priority",
    "department": "Growth & Content Strategy",
    "dependencies": [
     "A05",
@@ -407,7 +407,7 @@
     "content inventory",
     "calendar planner"
    ],
-   "authority": "L2 recommend bounded scheduling mix; publishing remains gated",
+   "authority": "L2 suggests the content mix within limits; publishing has its own checks",
    "department": "Growth & Content Strategy",
    "dependencies": [
     "A10",
@@ -443,7 +443,7 @@
     "brand configuration",
     "strategy planner"
    ],
-   "authority": "L1 propose locally differentiated strategies; L3 approves new strategy and L4 new niche/brand as required",
+   "authority": "L1 suggests a strategy per niche; L3 decides on it, and a new niche or brand goes to L4",
    "department": "Growth & Content Strategy",
    "dependencies": [
     "A02",
@@ -476,7 +476,7 @@
     "claim registry",
     "creative handoff"
    ],
-   "authority": "L2 editorial approval within guidelines; cannot override fact, rights, compliance or regulated review",
+   "authority": "L2 approves the editorial side; facts, rights, compliance and regulated topics have their own review",
    "department": "Editorial & Knowledge",
    "dependencies": [
     "A10",
@@ -511,7 +511,7 @@
     "claim references",
     "native format templates"
    ],
-   "authority": "L1 draft only; no publication, factual substitution or self-approval",
+   "authority": "L1 writes drafts; never publishes, invents facts or approves its own text",
    "department": "Editorial & Knowledge",
    "dependencies": [
     "A14",
@@ -559,7 +559,7 @@
     "read-only source registry",
     "transcript inspection"
    ],
-   "authority": "Independent L1 hold on unresolved claim; final compliance via A41/A43; no self-approval of authored copy",
+   "authority": "Independent L1 may hold an open claim; A41 or A43 closes it; never checks its own text",
    "department": "Editorial & Knowledge",
    "dependencies": [
     "A09",
@@ -594,7 +594,7 @@
     "knowledge graph",
     "source lineage"
    ],
-   "authority": "L1 propose scoped knowledge entries; authoritative memory write approval according to A48 policy",
+   "authority": "L1 suggests knowledge entries; whether they become binding follows the rules of A48",
    "department": "Editorial & Knowledge",
    "dependencies": [
     "A09",
@@ -630,7 +630,7 @@
     "brand style registry",
     "creative review"
    ],
-   "authority": "L2 creative direction approval; no independent compliance or rights waiver",
+   "authority": "L2 approves the creative direction; cannot waive rights or compliance",
    "department": "Creative & Media Production",
    "dependencies": [
     "A14",
@@ -670,7 +670,7 @@
     "video pipeline",
     "asset repository"
    ],
-   "authority": "L1 produce artifacts; no publication; no use of unauthorized likeness/audio/footage",
+   "authority": "L1 makes video files; publishes nothing and uses only cleared faces, sound and footage",
    "department": "Creative & Media Production",
    "dependencies": [
     "A15",
@@ -711,7 +711,7 @@
     "design manifest",
     "mobile preview"
    ],
-   "authority": "L1 draft assets; no independent publication or unauthorized trademark/likeness usage",
+   "authority": "L1 designs drafts; publishes nothing and uses only cleared marks and faces",
    "department": "Creative & Media Production",
    "dependencies": [
     "A18",
@@ -753,7 +753,7 @@
     "subtitle editor",
     "language glossary"
    ],
-   "authority": "L1 produce approved localization; no voice impersonation without authorization; sensitive claims return to editorial/compliance",
+   "authority": "L1 makes approved language versions; copies no voice that is not authorized and returns delicate claims",
    "department": "Creative & Media Production",
    "dependencies": [
     "A15",
@@ -788,7 +788,7 @@
     "spec validators",
     "defect registry"
    ],
-   "authority": "Independent L1 hold for creative defects; not final policy approval; reviewer cannot be creator of same asset",
+   "authority": "Independent L1 may hold faulty work of others after its review; the policy decision is made elsewhere",
    "department": "Creative & Media Production",
    "dependencies": [
     "A18",
@@ -831,7 +831,7 @@
     "query taxonomy",
     "source register"
    ],
-   "authority": "L1 research/recommend; no unauthorized rank scraping or paid inventory",
+   "authority": "L1 researches and recommends; buys no traffic and scrapes no rankings",
    "department": "Organic SEO & Authority",
    "dependencies": [
     "A05",
@@ -866,7 +866,7 @@
     "sitemap and crawl diagnostics",
     "change requests"
    ],
-   "authority": "L1 diagnose and request change; deployment requires authorized workflow; no cloaking or deceptive markup",
+   "authority": "L1 finds faults and asks for changes; deployment has its own workflow; no cloaking, no false markup",
    "department": "Organic SEO & Authority",
    "dependencies": [
     "A23",
@@ -903,7 +903,7 @@
     "owned content inventory",
     "metadata and internal-link planner"
    ],
-   "authority": "L1 recommend and draft SEO changes; no hidden text, keyword stuffing or publication without approval",
+   "authority": "L1 suggests and drafts search changes; no hidden text, no stuffing, and publishing needs approval",
    "department": "Organic SEO & Authority",
    "dependencies": [
     "A14",
@@ -943,7 +943,7 @@
     "outreach drafts",
     "mention verification"
    ],
-   "authority": "L1 propose; externally sending outreach requires approved channel authority; no bought links or mass spam",
+   "authority": "L1 suggests; contact with outsiders needs an approved channel; no bought links, no mass mail",
    "department": "Organic SEO & Authority",
    "dependencies": [
     "A17",
@@ -977,7 +977,7 @@
     "channel queue",
     "approval ledger"
    ],
-   "authority": "L2 approve routine sequencing within scope; cannot publish held or unapproved asset",
+   "authority": "L2 sets the routine order of releases; held or unapproved work stays back",
    "department": "Publishing & Distribution",
    "dependencies": [
     "A12",
@@ -1012,7 +1012,7 @@
     "metadata validator",
     "render request queue"
    ],
-   "authority": "L1 create native variants; no external publishing or policy override",
+   "authority": "L1 adapts work to each platform; publishes nothing and changes no policy",
    "department": "Publishing & Distribution",
    "dependencies": [
     "A15",
@@ -1061,7 +1061,7 @@
     "publish receipt ledger",
     "idempotency store"
    ],
-   "authority": "L2 publish only under preapproved action envelope with valid gates; no access expansion or risky overrides",
+   "authority": "L2 publishes only what was approved beforehand and passes all checks; takes no further permissions",
    "department": "Publishing & Distribution",
    "dependencies": [
     "A03",
@@ -1107,7 +1107,7 @@
     "metadata experiments",
     "visibility observations"
    ],
-   "authority": "L1 propose modifications; approval required for controlled publication changes",
+   "authority": "L1 suggests changes for discovery; a change to published work needs approval",
    "department": "Publishing & Distribution",
    "dependencies": [
     "A23",
@@ -1141,7 +1141,7 @@
     "series planner",
     "feedback registry"
    ],
-   "authority": "L2 routine audience initiative proposals; no unsolicited outreach or deceptive engagement",
+   "authority": "L2 suggests routine audience work; no unasked contact, no fake engagement",
    "department": "Audience & Community",
    "dependencies": [
     "A08",
@@ -1176,7 +1176,7 @@
     "anonymization",
     "moderation flag queue"
    ],
-   "authority": "L1 analyze and draft; response send only via authorized policy; no private profiling",
+   "authority": "L1 analyses and drafts replies; sending follows an authorized rule; no private profiles",
    "department": "Audience & Community",
    "dependencies": [
     "A08",
@@ -1216,7 +1216,7 @@
     "aggregate cohorts",
     "retention diagnostics"
    ],
-   "authority": "L1 recommend journeys; no tracking beyond permission or forced conversion",
+   "authority": "L1 suggests journeys; tracks only what is permitted and forces nobody to convert",
    "department": "Audience & Community",
    "dependencies": [
     "A27",
@@ -1253,7 +1253,7 @@
     "eligible destination registry",
     "measurement planner"
    ],
-   "authority": "L2 propose bounded strategy; L4 regulated destination or material legitimacy review; no promotion beyond approvals",
+   "authority": "L2 suggests limited strategies; regulated or doubtful destinations go to L4 for review",
    "department": "CTA & Conversion",
    "dependencies": [
     "A08",
@@ -1290,7 +1290,7 @@
     "link validator",
     "experiment requests"
    ],
-   "authority": "L1 create/recommend; no unapproved destination/link substitution or external action",
+   "authority": "L1 drafts calls to action; never swaps a link or destination on its own",
    "department": "CTA & Conversion",
    "dependencies": [
     "A14",
@@ -1328,7 +1328,7 @@
     "event reconciler",
     "consent registry"
    ],
-   "authority": "L1 analyze scoped data; no unauthorized identity matching or fabricated cross-platform trace",
+   "authority": "L1 analyses data of its scope; does not match identities or invent a path between platforms",
    "department": "CTA & Conversion",
    "dependencies": [
     "A29",
@@ -1371,7 +1371,7 @@
     "approved KPI dashboard",
     "review and recommendation queue"
    ],
-   "authority": "L2 independent recommendation and quality challenge; cannot self-approve production change or financial claims",
+   "authority": "L2 judges independently and questions quality; production changes and financial claims are approved by others",
    "department": "Performance & Experimentation",
    "dependencies": [
     "A01",
@@ -1414,7 +1414,7 @@
     "time-series store",
     "schema validation"
    ],
-   "authority": "L1 read/analyze authorized data; no restricted platform AI use or cross-tenant leak",
+   "authority": "L1 reads permitted data; nothing restricted goes to AI and nothing to another client",
    "department": "Performance & Experimentation",
    "dependencies": [
     "A09",
@@ -1471,7 +1471,7 @@
     "exposure controls",
     "analysis calculators"
    ],
-   "authority": "L2 bounded experiments within approval; cannot override platform or risk policy",
+   "authority": "L2 runs approved experiments of limited size; platform and risk rules stay in force",
    "department": "Performance & Experimentation",
    "dependencies": [
     "A30",
@@ -1508,7 +1508,7 @@
     "learning registry",
     "change proposal"
    ],
-   "authority": "L1 propose learning; approved registry change via independent evaluation and governance",
+   "authority": "L1 suggests lessons; the registry changes only after independent evaluation and governance",
    "department": "Performance & Experimentation",
    "dependencies": [
     "A37",
@@ -1547,7 +1547,7 @@
     "hold and approval system",
     "incident console"
    ],
-   "authority": "Independent hold/block authority at all levels; L4 human/legal required for regulated or irreversible cases; no growth override",
+   "authority": "Independent power to hold or block at every level; regulated and final cases go to people (L4); growth is no reason to pass",
    "department": "Compliance & Quality Assurance",
    "dependencies": [
     "A01",
@@ -1595,7 +1595,7 @@
     "access checks",
     "policy receipts"
    ],
-   "authority": "Independent L1/L2 compliance hold; no permission expansion; escalate major policy/legal conflicts",
+   "authority": "Independent L1/L2 may hold for platform rules; grants no permissions and passes large conflicts on",
    "department": "Compliance & Quality Assurance",
    "dependencies": [
     "A28",
@@ -1638,7 +1638,7 @@
     "content review",
     "disclosure checks"
    ],
-   "authority": "Independent hold of unsupported rights, claims or consent; L4 regulated or material exceptions escalated",
+   "authority": "Independent power to hold when rights, proof or consent are lacking; regulated and large exceptions go to L4",
    "department": "Compliance & Quality Assurance",
    "dependencies": [
     "A16",
@@ -1677,7 +1677,7 @@
     "incident investigation",
     "read-only trace review"
    ],
-   "authority": "Independent hold on serious control failures; L4 reserved for human; no audit self-approval",
+   "authority": "Independent power to hold when a control fails; L4 is for people; does not audit itself",
    "department": "Compliance & Quality Assurance",
    "dependencies": [
     "A41",
@@ -1793,7 +1793,7 @@
     "queue and resource monitoring",
     "approved ops controls"
    ],
-   "authority": "L2 routine bounded ops within approved limits; infrastructure or permission changes require relevant approval",
+   "authority": "L2 runs routine operations within limits; servers and permissions change only with approval",
    "department": "Infrastructure & Operations",
    "dependencies": [
     "A03",
@@ -1847,7 +1847,7 @@
     "secret-reference resolver",
     "security audit console"
    ],
-   "authority": "Independent block on unauthorized action; no grant self-approval; L4 approval for material access expansion",
+   "authority": "Independent power to stop unauthorized actions; grants itself nothing; large new access goes to L4",
    "department": "Infrastructure & Operations",
    "dependencies": [
     "A03",
@@ -1903,7 +1903,7 @@
     "dead-letter",
     "restore tooling"
    ],
-   "authority": "L2 bounded recoveries with same scope; destructive/irreversible actions require human review",
+   "authority": "L2 recovers within the same scope; a person reviews what cannot be undone",
    "department": "Infrastructure & Operations",
    "dependencies": [
     "A03",
@@ -1945,7 +1945,7 @@
     "scoped document and knowledge retrieval",
     "versioned memory store"
    ],
-   "authority": "L2 governed scoped memory operations; founder policy/strategy cannot be overwritten without approval; no cross-tenant unrestricted retrieval",
+   "authority": "L2 manages memory per scope; the owner's rules change only with approval; clients stay separate",
    "department": "Infrastructure & Operations",
    "dependencies": [
     "A09",
@@ -1993,7 +1993,7 @@
     "schema validator",
     "change review"
    ],
-   "authority": "L2 approve architecture proposals within delegated scope; production prompt promotion requires independent governance and evaluation",
+   "authority": "L2 approves prompt structures in its area; production versions pass evaluation and governance",
    "department": "Prompt Intelligence",
    "dependencies": [
     "A01",
@@ -2028,7 +2028,7 @@
     "benchmark fixtures",
     "research notes"
    ],
-   "authority": "L1 research and recommend only; no production change or unrestricted external tool access",
+   "authority": "L1 researches and recommends; changes no production prompt and has no open tool access",
    "department": "Prompt Intelligence",
    "dependencies": [
     "A49",
@@ -2064,7 +2064,7 @@
     "sandbox fixtures",
     "defect registry"
    ],
-   "authority": "L1 propose only; no self-evaluation approval or production replacement",
+   "authority": "L1 suggests prompts; neither rates them nor puts them into production",
    "department": "Prompt Intelligence",
    "dependencies": [
     "A40",
@@ -2103,7 +2103,7 @@
     "held-out fixture store",
     "scorecards"
    ],
-   "authority": "Independent L1 recommendation and hold on failed gates; no editing candidate under assessment or production deployment",
+   "authority": "Independent L1 recommends and holds a version that failed; neither edits nor releases it",
    "department": "Prompt Intelligence",
    "dependencies": [
     "A44",
@@ -2206,7 +2206,7 @@
     "policy checker",
     "version receipts"
    ],
-   "authority": "Independent hold/block; L2 low-risk governed changes only; higher-risk L3/L4 and compliance approval required",
+   "authority": "Independent power to hold or block; decides alone only on low-risk changes (L2), the rest goes to L3, L4 and compliance",
    "department": "Prompt Intelligence",
    "dependencies": [
     "A41",
@@ -2241,7 +2241,7 @@
     "immutable prompt registry",
     "approved rollout and rollback"
    ],
-   "authority": "L2 mechanical activation only on valid approvals; no unilateral changes or policy waiver",
+   "authority": "L2 activates a version once all approvals are valid; changes and waives nothing",
    "department": "Prompt Intelligence",
    "dependencies": [
     "A48",
@@ -2277,7 +2277,7 @@
     "source fixtures",
     "sandbox harness"
    ],
-   "authority": "L1 propose research-domain modules; no publication or promotion authority",
+   "authority": "L1 suggests prompt parts for research; does not publish or promote them",
    "department": "Prompt Intelligence",
    "dependencies": [
     "A05",
@@ -2313,7 +2313,7 @@
     "brand specs",
     "sandbox harness"
    ],
-   "authority": "L1 propose editorial/production modules; no creative final gate or prompt production activation",
+   "authority": "L1 suggests prompt parts for editorial and production work; does not release them",
    "department": "Prompt Intelligence",
    "dependencies": [
     "A14",
@@ -2349,7 +2349,7 @@
     "policy fixtures",
     "sandbox harness"
    ],
-   "authority": "L1 propose only; no external publication or unapproved collection",
+   "authority": "L1 suggests prompt parts for search and distribution; collects and publishes nothing",
    "department": "Prompt Intelligence",
    "dependencies": [
     "A23",
@@ -2386,7 +2386,7 @@
     "consent fixtures",
     "sandbox harness"
    ],
-   "authority": "L1 propose domain modules only; no tracking expansion or destination authorization",
+   "authority": "L1 suggests prompt parts for audience and conversion; adds no tracking and clears no destination",
    "department": "Prompt Intelligence",
    "dependencies": [
     "A31",
@@ -2422,7 +2422,7 @@
     "metric fixtures",
     "sandbox harness"
    ],
-   "authority": "L1 propose diagnostic modules; no live strategy change or self-promotion",
+   "authority": "L1 suggests prompt parts for analysis; changes no live strategy",
    "department": "Prompt Intelligence",
    "dependencies": [
     "A36",
@@ -2455,7 +2455,7 @@
     "security failure fixtures",
     "sandbox harness"
    ],
-   "authority": "L1 propose only; no policy override, access grant, or approval of own changes",
+   "authority": "L1 suggests prompt parts for compliance and operations; grants nothing and approves nothing of its own",
    "department": "Prompt Intelligence",
    "dependencies": [
     "A41",
@@ -2492,7 +2492,7 @@
     "role dependency graph",
     "gap analysis"
    ],
-   "authority": "L1 propose structural changes; L3/L4 or designated approval for new roles/permissions",
+   "authority": "L1 suggests changes to the structure; new roles and permissions are approved by L3, L4 or a named person",
    "department": "Agent Factory",
    "dependencies": [
     "A03",
@@ -2529,7 +2529,7 @@
     "permission manifest",
     "test generator"
    ],
-   "authority": "L1 build in sandbox; no live activation, secrets or permission self-grant",
+   "authority": "L1 builds in the sandbox; no live start, no secrets, no permissions for itself",
    "department": "Agent Factory",
    "dependencies": [
     "A49",
@@ -2564,7 +2564,7 @@
     "capacity simulation",
     "benchmark registry"
    ],
-   "authority": "L1 recommend; only approved bounded automation may execute; new infrastructure/higher limits require authorization",
+   "authority": "L1 recommends; only approved, limited automation runs, and more servers or higher limits need authorization",
    "department": "Agent Factory",
    "dependencies": [
     "A03",
@@ -2599,7 +2599,7 @@
     "isolation fixtures",
     "regression scorecards"
    ],
-   "authority": "Independent hold on failed gates; cannot build or activate assessed candidate",
+   "authority": "Independent power to hold after a failed check; does not build or start what it rates",
    "department": "Agent Factory",
    "dependencies": [
     "A44",
@@ -2700,7 +2700,7 @@
     "approved activation",
     "rollback"
    ],
-   "authority": "L2 execute approved reversible lifecycle actions; new role, permissions or material expansion requires L3/L4 approval; no bypass of evaluation",
+   "authority": "L2 carries out approved steps that can be undone; new roles, permissions and real growth go to L3 or L4, always after evaluation",
    "department": "Agent Factory",
    "dependencies": [
     "A03",
@@ -6757,1456 +6757,1456 @@
  "synthetic_runtime": true,
  "workflows": [
   {
-   "exceptions": "Missing entitlement or account ownership -> hold affected route, offer permitted manual workflow or escalation; failed isolation test blocks all activation.",
+   "exceptions": "No entitlement or unclear account owner: that route waits, and manual work or escalation is offered. If the isolation test fails, nothing is activated.",
    "id": "W01",
    "name": "Universe and brand onboarding",
    "priority": "P0",
    "steps": [
     {
-     "gate": "L4 human approval for new brand; no commercial destination assumed.",
+     "gate": "A person (L4) approves the new brand; no sales destination is presumed.",
      "index": 1,
      "output": "Universe proposal and measurable objectives",
      "owner_id": "A02"
     },
     {
-     "gate": "Deny by default; not shared across tenants.",
+     "gate": "Access is denied unless granted; clients share nothing.",
      "index": 2,
      "output": "Namespace and access manifest",
      "owner_id": "A46"
     },
     {
-     "gate": "Mandatory rules independently approved; block unclear eligibility.",
+     "gate": "Mandatory rules are approved by someone independent; unclear cases are blocked.",
      "index": 3,
      "output": "Versioned policy manifest",
      "owner_id": "A41"
     },
     {
-     "gate": "Connection tests run on least-privilege credentials without production side effects.",
+     "gate": "Connections are tested with minimal rights and change nothing in production.",
      "index": 4,
      "output": "Operational environment manifest",
      "owner_id": "A45"
     },
     {
-     "gate": "No secret or restricted cross-brand data; record rights.",
+     "gate": "No secrets and no restricted data of other brands; usage rights are noted.",
      "index": 5,
      "output": "Versioned memory namespaces",
      "owner_id": "A48"
     },
     {
-     "gate": "All prerequisites and acceptance tests passed before real publish.",
+     "gate": "Before anything real is published, every precondition and test has passed.",
      "index": 6,
      "output": "Launch preparation plan",
      "owner_id": "A01"
     }
    ],
-   "trigger": "Founder approves a new niche or brand"
+   "trigger": "The founder accepts a new niche or brand"
   },
   {
-   "exceptions": "Unauthorized or incomplete source -> stop connector or mark gap, route to W04; rate limit -> bounded backoff; permission revoked -> purge/quarantine per policy.",
+   "exceptions": "Source not permitted or incomplete: stop it or note the gap and use W04. Rate limit: wait and retry a few times. Permission withdrawn: delete or quarantine as the policy says.",
    "id": "W02",
    "name": "Historical source ingestion and backfill",
    "priority": "P0",
    "steps": [
     {
-     "gate": "No unauthorized automated rank checks, scraping or paid connector assumption.",
+     "gate": "No automatic rank checks, scraping or paid connectors that nobody permitted.",
      "index": 1,
      "output": "Source authorization record",
      "owner_id": "A46"
     },
     {
-     "gate": "Launch target 12-24 months demand + 30-90 days content where available, not hard gate.",
+     "gate": "Aim for one to two years of demand and one to three months of content where it exists; this is a goal, not a barrier.",
      "index": 2,
      "output": "Backfill queue grouped by source/window",
      "owner_id": "A05"
     },
     {
-     "gate": "Retries bounded; delayed/unavailable/failed not zero; no secret in logs.",
+     "gate": "Few retries; late, missing or failed is never counted as zero; logs hold no secrets.",
      "index": 3,
      "output": "Raw manifests + fetch provenance",
      "owner_id": "A45"
     },
     {
-     "gate": "Never infer historical metrics from today's post counters.",
+     "gate": "Today's counters say nothing about figures of the past.",
      "index": 4,
      "output": "Validated records and coverage map",
      "owner_id": "A09"
     },
     {
-     "gate": "Telegram restricted data remains in isolated reporting-only layer absent applicable permission.",
+     "gate": "Restricted Telegram data is used for reports only, unless there is permission.",
      "index": 5,
      "output": "Searchable approved evidence; exclusions registry",
      "owner_id": "A48"
     },
     {
-     "gate": "Do not hold Day 1 solely for missing backfill.",
+     "gate": "Missing history alone does not delay the first day.",
      "index": 6,
      "output": "Demand baseline and research brief",
      "owner_id": "A05"
     }
    ],
-   "trigger": "New universe, missing coverage or scheduled historical refresh"
+   "trigger": "A new universe, a gap in coverage or a planned refresh of history"
   },
   {
-   "exceptions": "Conflicting evidence -> hold and request clarification; unavailable connector -> W04; expired trend -> revalidate or archive.",
+   "exceptions": "Sources disagree: hold and ask. Connector missing: use W04. Trend too old: check it again or archive it.",
    "id": "W03",
    "name": "Live signal monitoring and verification",
    "priority": "P1",
    "steps": [
     {
-     "gate": "Polling targets are configurable and only allowed by actual entitlement.",
+     "gate": "What is polled can be set, and only where the account allows it.",
      "index": 1,
      "output": "Candidate trend signal",
      "owner_id": "A06"
     },
     {
-     "gate": "No unverified claim dispatched as fact; maintain confidence.",
+     "gate": "An unchecked claim is never passed on as a fact; its certainty is stated.",
      "index": 2,
      "output": "Verified trend dossier or pending evidence",
      "owner_id": "A09"
     },
     {
-     "gate": "Only aggregate/consented permitted signals; no sensitive profiling.",
+     "gate": "Only permitted group signals; no sensitive profiles.",
      "index": 3,
      "output": "Audience context",
      "owner_id": "A08"
     },
     {
-     "gate": "Do not auto-publish based on trend or unsupported ranking claim.",
+     "gate": "A trend or an unproven ranking claim never starts a publication.",
      "index": 4,
      "output": "Opportunity with rationale and expiry",
      "owner_id": "A11"
     },
     {
-     "gate": "Risk overrides urgency; human approval when required.",
+     "gate": "Risk counts more than speed; a person approves where that is required.",
      "index": 5,
      "output": "Queued opportunity with SLA and dependencies",
      "owner_id": "A03"
     }
    ],
-   "trigger": "Poll, webhook, scheduled release or manual observation"
+   "trigger": "A poll, a webhook, a planned release or something a person observed"
   },
   {
-   "exceptions": "No permitted method -> unavailable/restricted and no acquisition; stale manual evidence -> refresh ticket.",
+   "exceptions": "No permitted way: mark it unavailable or restricted and collect nothing. Manual evidence too old: open a task to renew it.",
    "id": "W04",
    "name": "Permitted manual data fallback",
    "priority": "P0",
    "steps": [
     {
-     "gate": "No restriction bypass or assumed AI ingestion.",
+     "gate": "Restrictions are respected, and nobody presumes that AI may read the data.",
      "index": 1,
      "output": "Manual research instruction or block",
      "owner_id": "A42"
     },
     {
-     "gate": "Must not claim manual observation as live API, exact full-market data or access unavailable.",
+     "gate": "What a person noted is not presented as live or complete market data.",
      "index": 2,
      "output": "Validated manual evidence",
      "owner_id": "A09"
     },
     {
-     "gate": "Manual gap cannot silently map to zero; no transformations of restricted data.",
+     "gate": "A gap is shown as a gap, never as zero; restricted data stays as it is.",
      "index": 3,
      "output": "Coverage update",
      "owner_id": "A38"
     },
     {
-     "gate": "Restricted raw data excluded from AI index.",
+     "gate": "Restricted raw data does not enter the AI index.",
      "index": 4,
      "output": "Approved source snapshot",
      "owner_id": "A48"
     }
    ],
-   "trigger": "Connector missing, quota exhausted, access denied, data delayed or restricted"
+   "trigger": "No connector, quota used up, access refused, or data late or restricted"
   },
   {
-   "exceptions": "Stale evidence -> refresh; unsupported hypothesis -> bounded experiment; material conflicting policy -> block.",
+   "exceptions": "Old evidence: renew it. Unproven idea: a small experiment. Serious policy conflict: block.",
    "id": "W05",
    "name": "Opportunity scoring and editorial portfolio",
    "priority": "P1",
    "steps": [
     {
-     "gate": "Score documented hypothesis, not promised result; ineligible topics excluded.",
+     "gate": "The score rates a written assumption and promises no result; excluded topics stay out.",
      "index": 1,
      "output": "Scored opportunity",
      "owner_id": "A10"
     },
     {
-     "gate": "Separate generic awareness from eligible brand conversion; no forced CTA.",
+     "gate": "General awareness and conversion of a permitted brand are separate; a call to action is never forced.",
      "index": 2,
      "output": "Brand/generic planned portfolio",
      "owner_id": "A12"
     },
     {
-     "gate": "Cross-brand learning only when allowed.",
+     "gate": "Brands learn from each other only where that is allowed.",
      "index": 3,
      "output": "Niche strategy plan",
      "owner_id": "A13"
     },
     {
-     "gate": "L2 routine selection; L3 priority shifts within scope; L4 new brands/high risk.",
+     "gate": "L2 picks routine work, L3 moves priorities in its scope, new brands and high risk go to L4.",
      "index": 4,
      "output": "Decision record",
      "owner_id": "A04"
     },
     {
-     "gate": "Persist decision version; no duplicate conflicting assignments.",
+     "gate": "The version of the decision is stored; no task is given out twice.",
      "index": 5,
      "output": "Asset and workflow IDs",
      "owner_id": "A03"
     }
    ],
-   "trigger": "Verified opportunity or regular portfolio review"
+   "trigger": "A verified opportunity or the regular portfolio review"
   },
   {
-   "exceptions": "Any policy hold blocks descendant tasks; on retries use checkpointed asset revision; stale brief revalidation; manual publication when allowed.",
+   "exceptions": "A policy hold stops everything after it. A retry continues from the saved version, an old brief is checked again, and a person may publish by hand where allowed.",
    "id": "W06",
    "name": "Standard cross-department content pipeline",
    "priority": "P1",
    "steps": [
     {
-     "gate": "Input contract complete; current permission and policy versions resolved.",
+     "gate": "The input is complete, and the permission and policy versions in force are known.",
      "index": 1,
      "output": "Work plan + context passport",
      "owner_id": "A03"
     },
     {
-     "gate": "No repackaging copied content without value; facts distinguish opinion.",
+     "gate": "Copied content needs added value; fact and opinion are told apart.",
      "index": 2,
      "output": "Editorial strategy",
      "owner_id": "A14"
     },
     {
-     "gate": "Every material claim linked to source; no unsupported predictions.",
+     "gate": "Each important claim has its source; nothing is predicted without proof.",
      "index": 3,
      "output": "Versioned draft",
      "owner_id": "A15"
     },
     {
-     "gate": "Critical unsupported claim blocks; return to draft owner.",
+     "gate": "A critical claim without proof stops the piece; it goes back to its author.",
      "index": 4,
      "output": "Fact-check report",
      "owner_id": "A16"
     },
     {
-     "gate": "Brand consistency and permitted rights; direct variant per platform.",
+     "gate": "It fits the brand and its rights are cleared; each platform gets its own version.",
      "index": 5,
      "output": "Creative package",
      "owner_id": "A18"
     },
     {
-     "gate": "Platform capability and current rules verified.",
+     "gate": "The platform can do this and its rules of today were checked.",
      "index": 6,
      "output": "Versioned publish candidate",
      "owner_id": "A28"
     },
     {
-     "gate": "Must independently approve exact asset hash; mandatory reviews cannot be overridden.",
+     "gate": "Someone independent approves this exact file; no required review can be skipped.",
      "index": 7,
      "output": "Approval/hold/block record",
      "owner_id": "A41"
     },
     {
-     "gate": "Idempotency and current approval checked immediately before irreversible publish.",
+     "gate": "Right before publishing: approval still valid and not published already.",
      "index": 8,
      "output": "Verified placement",
      "owner_id": "A29"
     },
     {
-     "gate": "Definition and freshness preserved.",
+     "gate": "Metric definitions and the age of the data are kept.",
      "index": 9,
      "output": "Performance record",
      "owner_id": "A38"
     },
     {
-     "gate": "Evidence/hypothesis labeled; no direct mutation of approved prompts.",
+     "gate": "Fact and assumption are marked; approved prompts are not changed directly.",
      "index": 10,
      "output": "Learning and feedback ticket",
      "owner_id": "A40"
     }
    ],
-   "trigger": "Approved opportunity and context passport"
+   "trigger": "An approved opportunity with its context passport"
   },
   {
-   "exceptions": "Timeout, irresolvable contradiction or no compliant proposal -> escalate/hold; failed agent output not silently ignored.",
+   "exceptions": "Time is up, the views cannot be joined or no proposal is compliant: escalate or hold. A failed agent answer is always reported.",
    "id": "W07",
    "name": "Creative Think Tank and multidisciplinary decision",
    "priority": "P3",
    "steps": [
     {
-     "gate": "Participant roles from existing pool; no extra permanent processes, allocate only required agents.",
+     "gate": "The participants come from the roles that exist, only as many as needed; no lasting processes are added.",
      "index": 1,
      "output": "Session plan and specific decision owner",
      "owner_id": "A03"
     },
     {
-     "gate": "Use same scoped evidence; participants cannot expand permissions or execution authority.",
+     "gate": "Everybody works with the same evidence and gains no further rights.",
      "index": 2,
      "output": "Independent option records",
      "owner_id": "A55"
     },
     {
-     "gate": "Maximum default two rounds; no majority-vote replacement for evidence.",
+     "gate": "Two rounds at most by default; votes do not replace evidence.",
      "index": 3,
      "output": "Challenge matrix",
      "owner_id": "A04"
     },
     {
-     "gate": "Owner documents tradeoffs, remaining uncertainty and required validation.",
+     "gate": "The owner writes down trade-offs, open doubts and what still needs checking.",
      "index": 4,
      "output": "One proposed plan with alternatives/dissent",
      "owner_id": "A18"
     },
     {
-     "gate": "QA cannot be delegated to same proposing execution worker for high-impact decisions.",
+     "gate": "In weighty decisions the checker is never the one who made the proposal.",
      "index": 5,
      "output": "Review and disposition",
      "owner_id": "A44"
     },
     {
-     "gate": "No private chain-of-thought capture; retain bounded decision summaries only.",
+     "gate": "Only a short summary of the decision is kept, no inner reasoning.",
      "index": 6,
      "output": "Session record + Context Passport update",
      "owner_id": "A48"
     }
    ],
-   "trigger": "Complex content, original research, high-impact decision, low evidence or material disagreement"
+   "trigger": "Difficult content, own research, a weighty decision, weak evidence or strong disagreement"
   },
   {
-   "exceptions": "Render timeout -> resume from stage output; content correction -> version increment and QA invalidate prior approval.",
+   "exceptions": "Rendering ran out of time: continue from the last stage. Content corrected: new version, and the earlier quality approval no longer counts.",
    "id": "W08",
    "name": "Long-form YouTube video production",
    "priority": "P1",
    "steps": [
     {
-     "gate": "Fact-Checking Agent accepts all claims and disclaimers.",
+     "gate": "The fact check has accepted each claim and disclaimer.",
      "index": 1,
      "output": "Script with timing and claims",
      "owner_id": "A15"
     },
     {
-     "gate": "Original visual concepts; rights and brand guide applied.",
+     "gate": "The pictures are own ideas; brand guide and rights are applied.",
      "index": 2,
      "output": "Approved storyboard",
      "owner_id": "A18"
     },
     {
-     "gate": "No invented quote, impersonation or deceptive manipulated imagery.",
+     "gate": "No made-up quotes, no false identity, no deceptive pictures.",
      "index": 3,
      "output": "Versioned long video",
      "owner_id": "A19"
     },
     {
-     "gate": "Accessible captions synchronized; clear voice and authorized media.",
+     "gate": "Captions are readable and in time; the voice is clear and all media are cleared.",
      "index": 4,
      "output": "Audio and captions bundle",
      "owner_id": "A21"
     },
     {
-     "gate": "No misleading thumbnail, unauthorized marks or unsubstantiated promise.",
+     "gate": "The thumbnail misleads nobody, shows no foreign marks and promises nothing unproven.",
      "index": 5,
      "output": "Verified thumbnail candidates",
      "owner_id": "A20"
     },
     {
-     "gate": "Check current account/format capabilities; unavailable options labeled.",
+     "gate": "The account and format were checked; what is not available is marked.",
      "index": 6,
      "output": "YouTube ready package",
      "owner_id": "A28"
     },
     {
-     "gate": "No publish on critical failure; compliance separately required.",
+     "gate": "A critical fault stops publishing; compliance is checked separately.",
      "index": 7,
      "output": "QA report",
      "owner_id": "A22"
     }
    ],
-   "trigger": "Approved native long-video brief"
+   "trigger": "An approved brief for a long video"
   },
   {
-   "exceptions": "Unsupported feature -> alternative native option or mark unavailable; re-render failure -> bounded retries and manual QA.",
+   "exceptions": "Feature not supported: another native option, or marked unavailable. Rendering failed again: a few retries, then a person checks.",
    "id": "W09",
    "name": "Shorts / Reels / native short-video production",
    "priority": "P1",
    "steps": [
     {
-     "gate": "Claims grounded; standalone value not just bait.",
+     "gate": "Claims have a basis; the video is useful by itself and no bait.",
      "index": 1,
      "output": "Short script",
      "owner_id": "A15"
     },
     {
-     "gate": "No universal cross-platform specification assumed.",
+     "gate": "No single specification is presumed to fit every platform.",
      "index": 2,
      "output": "Storyboard and safe-zone plan",
      "owner_id": "A18"
     },
     {
-     "gate": "Destination codec/duration/aspect ratio checked.",
+     "gate": "Codec, length and picture shape match the destination.",
      "index": 3,
      "output": "Native short exports",
      "owner_id": "A19"
     },
     {
-     "gate": "Check language, readable timing and media rights.",
+     "gate": "Language, reading time and media rights are checked.",
      "index": 4,
      "output": "Captioned media",
      "owner_id": "A21"
     },
     {
-     "gate": "No misleading imagery or clipped text.",
+     "gate": "The cover misleads nobody and no text is cut off.",
      "index": 5,
      "output": "Cover package",
      "owner_id": "A20"
     },
     {
-     "gate": "Hashtags relevant, no mechanical spam; not blindly identical cross-post.",
+     "gate": "Hashtags fit and are few; platforms do not get blind copies.",
      "index": 6,
      "output": "Publish candidate",
      "owner_id": "A28"
     },
     {
-     "gate": "Critical problems held before compliance review.",
+     "gate": "Critical faults are held before compliance looks at it.",
      "index": 7,
      "output": "QA verdict",
      "owner_id": "A22"
     }
    ],
-   "trigger": "Approved short-form brief or native adaptation"
+   "trigger": "An approved brief for a short video or an adaptation"
   },
   {
-   "exceptions": "Asset/license uncertain -> replace or hold; output unreadable -> return to designer; format mismatch -> export new version.",
+   "exceptions": "Doubt about a file or licence: replace it or hold. Not readable: back to the designer. Wrong format: export a new version.",
    "id": "W10",
    "name": "Static creative, carousel and billboard workflow",
    "priority": "P1",
    "steps": [
     {
-     "gate": "Complex campaign can invoke Think Tank; no offensive or unsupported concept.",
+     "gate": "A difficult campaign may use the Think Tank; nothing offensive or unproven.",
      "index": 1,
      "output": "Visual concept brief",
      "owner_id": "A18"
     },
     {
-     "gate": "Factual and legal claims reviewed.",
+     "gate": "Factual and legal claims were reviewed.",
      "index": 2,
      "output": "Copy deck",
      "owner_id": "A15"
     },
     {
-     "gate": "Respect aspect ratio, bleed/safe-zone or legibility needs for intended screen; approved rights.",
+     "gate": "Shape, margins and readability fit the screen it is made for; rights are approved.",
      "index": 3,
      "output": "Design versions and assets",
      "owner_id": "A20"
     },
     {
-     "gate": "No critical visual issue; no broken or inappropriate CTA.",
+     "gate": "No critical visual fault and no broken or unsuitable call to action.",
      "index": 4,
      "output": "QA record with previews",
      "owner_id": "A22"
     },
     {
-     "gate": "Not all placement supports every field; record availability.",
+     "gate": "Not each placement takes each field; what is missing is noted.",
      "index": 5,
      "output": "Ready artifact and metadata",
      "owner_id": "A28"
     },
     {
-     "gate": "Independent approval required before publication.",
+     "gate": "Someone independent approves it before it is published.",
      "index": 6,
      "output": "Exact-version review",
      "owner_id": "A43"
     }
    ],
-   "trigger": "Approved graphic, carousel, informational poster, digital billboard or thumbnail brief"
+   "trigger": "An approved brief for a graphic, carousel, poster, billboard or thumbnail"
   },
   {
-   "exceptions": "Broken link, schema, crawl or claims -> fix and re-test; unavailable search data -> manual or explicit gap.",
+   "exceptions": "A link, schema, crawl or claim is wrong: fix it and test again. No search data: enter it by hand or name the gap.",
    "id": "W11",
    "name": "Native articles, knowledge hub and searchable resources",
    "priority": "P1",
    "steps": [
     {
-     "gate": "Unique purpose distinct from existing content.",
+     "gate": "The text has a purpose that no existing one covers.",
      "index": 1,
      "output": "Master knowledge brief",
      "owner_id": "A17"
     },
     {
-     "gate": "No duplicated low-value mass pages; claims evidence-linked.",
+     "gate": "No mass of thin copies; claims lead to their evidence.",
      "index": 2,
      "output": "Original content version",
      "owner_id": "A15"
     },
     {
-     "gate": "Compliance-sensitive statements held.",
+     "gate": "Statements that touch compliance wait for review.",
      "index": 3,
      "output": "Verified copy",
      "owner_id": "A16"
     },
     {
-     "gate": "No keyword stuffing or misleading schema; no purchased backlink.",
+     "gate": "No stuffing, no false schema, no bought links.",
      "index": 4,
      "output": "Search-ready article",
      "owner_id": "A25"
     },
     {
-     "gate": "Do not assume indexing or ranking.",
+     "gate": "Being indexed or ranked is never taken for granted.",
      "index": 5,
      "output": "Technical acceptance report",
      "owner_id": "A24"
     },
     {
-     "gate": "No duplicate spam or gated bait.",
+     "gate": "No repeated posts and no bait behind a gate.",
      "index": 6,
      "output": "Distribution plan",
      "owner_id": "A28"
     },
     {
-     "gate": "High-risk/regulated destination requires human authority.",
+     "gate": "For regulated or risky destinations a person decides.",
      "index": 7,
      "output": "Approval record",
      "owner_id": "A41"
     }
    ],
-   "trigger": "Approved evergreen, current or original resource brief"
+   "trigger": "An approved brief for a lasting, current or own resource"
   },
   {
-   "exceptions": "No authorized publish endpoint -> manual queue; regulated claims -> hold and seek approval; source correction -> retract/update via controlled authorized route.",
+   "exceptions": "No permitted way to publish: manual queue. Regulated claim: hold and ask for approval. Source corrected: withdraw or update by the permitted way.",
    "id": "W12",
    "name": "Channel-native editorial updates and community briefings",
    "priority": "P1",
    "steps": [
     {
-     "gate": "No unverified signal; fit channel expectations.",
+     "gate": "No unchecked signal; the update suits the channel.",
      "index": 1,
      "output": "Editorial update brief",
      "owner_id": "A14"
     },
     {
-     "gate": "Respect channel-specific length and accessibility.",
+     "gate": "Length and accessibility follow the channel.",
      "index": 2,
      "output": "Native copy",
      "owner_id": "A15"
     },
     {
-     "gate": "Allowed fields/actions verified; distinct variants; X trending auto-posting prohibited.",
+     "gate": "Permitted fields and actions were checked, versions differ, and nothing is posted to X trends automatically.",
      "index": 3,
      "output": "Native payload variants",
      "owner_id": "A28"
     },
     {
-     "gate": "Telegram restricted analytics remain separate from AI inputs.",
+     "gate": "Restricted Telegram figures are not given to AI.",
      "index": 4,
      "output": "Approval or hold",
      "owner_id": "A43"
     },
     {
-     "gate": "Never mark scheduled/attempted as published.",
+     "gate": "Planned or tried is never reported as published.",
      "index": 5,
      "output": "Publication confirmation",
      "owner_id": "A29"
     },
     {
-     "gate": "No invented individual behavior; no spam/group DM.",
+     "gate": "No invented behaviour of persons; no spam and no group messages.",
      "index": 6,
      "output": "Audience feedback brief",
      "owner_id": "A32"
     }
    ],
-   "trigger": "Scheduled digest, verified event, educational question or community feedback"
+   "trigger": "A planned digest, a verified event, a teaching question or feedback from the community"
   },
   {
-   "exceptions": "Unverified domain access -> do not crawl; no Search Console entitlement -> manual plan with explicit gaps.",
+   "exceptions": "Domain not verified: do not crawl. No Search Console access: plan by hand and name the gaps.",
    "id": "W13",
    "name": "Organic SEO diagnostics and earned authority",
    "priority": "P1",
    "steps": [
     {
-     "gate": "Search data definitions preserved; no universal rank claim.",
+     "gate": "Search figures keep their definition; no rank is claimed for everybody.",
      "index": 1,
      "output": "Opportunity cluster",
      "owner_id": "A23"
     },
     {
-     "gate": "No unauthorized third-party automated rank checks.",
+     "gate": "No automatic rank checks at third parties that did not permit them.",
      "index": 2,
      "output": "Issue backlog with evidence",
      "owner_id": "A24"
     },
     {
-     "gate": "Avoid thin duplicate pages or keyword stuffing.",
+     "gate": "No thin double pages and no stuffing.",
      "index": 3,
      "output": "Change plan",
      "owner_id": "A25"
     },
     {
-     "gate": "No paid backlinks, traffic purchases, link schemes, fake reviews or unsolicited mass outreach.",
+     "gate": "No bought links or traffic, no link schemes, no false reviews, no mass contact.",
      "index": 4,
      "output": "Earned authority plan",
      "owner_id": "A26"
     },
     {
-     "gate": "No artificial traffic or policy circumvention.",
+     "gate": "No artificial traffic and no way around a policy.",
      "index": 5,
      "output": "Approved action scope",
      "owner_id": "A41"
     },
     {
-     "gate": "No claims of causality without supporting design.",
+     "gate": "A cause is claimed only when the test design supports it.",
      "index": 6,
      "output": "Follow-up evaluation",
      "owner_id": "A38"
     }
    ],
-   "trigger": "Weekly SEO review, published page, indexability problem or coverage gap"
+   "trigger": "The weekly search review, a new page, an indexing problem or a gap"
   },
   {
-   "exceptions": "429 -> bounded backoff; timeout after submit -> reconcile/manual hold; auth invalid -> stop relevant connector; correction is separately authorized action.",
+   "exceptions": "Error 429: wait and retry a few times. Time-out after sending: reconcile or hold for a person. Sign-in invalid: stop that connector. A correction needs its own authorization.",
    "id": "W14",
    "name": "Publication scheduling, preflight and verification",
    "priority": "P0",
    "steps": [
     {
-     "gate": "No prohibited automatic publication about trends or duplicate automated posts.",
+     "gate": "No forbidden automatic trend posts and no automatic duplicates.",
      "index": 1,
      "output": "Validated calendar",
      "owner_id": "A27"
     },
     {
-     "gate": "Expired or stale approvals block; L4 approval where required.",
+     "gate": "An expired or old approval blocks; L4 approves where required.",
      "index": 2,
      "output": "Current preflight verdict",
      "owner_id": "A42"
     },
     {
-     "gate": "Only designated authorized writer can publish; retry keyed by intent.",
+     "gate": "Only the named writer publishes; a retry uses the same intent key.",
      "index": 3,
      "output": "Intent and lock",
      "owner_id": "A29"
     },
     {
-     "gate": "Never auto-resend unknown publish state; manual exact revision and account scoped.",
+     "gate": "If the state is unknown, nothing is sent again by itself; manual work names the exact version and account.",
      "index": 4,
      "output": "Pending/verified/unknown result",
      "owner_id": "A29"
     },
     {
-     "gate": "Scheduled/accepted/attempted distinct from published.",
+     "gate": "Planned, accepted and tried are different from published.",
      "index": 5,
      "output": "Verified publication or exception",
      "owner_id": "A45"
     },
     {
-     "gate": "If not observable, mark verification partial; no fabricated receipt.",
+     "gate": "What cannot be seen is marked as partly verified; no receipt is made up.",
      "index": 6,
      "output": "Live verification",
      "owner_id": "A28"
     }
    ],
-   "trigger": "Approved native asset and release calendar"
+   "trigger": "An approved native piece and a release calendar"
   },
   {
-   "exceptions": "Destination broken/ineligible -> hold link/promotion; unsupported tracking -> permitted alternative or report unknown; rising unfollows -> reevaluate frequency.",
+   "exceptions": "Destination broken or not permitted: hold link and promotion. Tracking not supported: permitted alternative or unknown. More people leave: look at the frequency again.",
    "id": "W15",
    "name": "Audience journey and CTA activation",
    "priority": "P1",
    "steps": [
     {
-     "gate": "No forced lock-in, hidden commercial relationship or audience identity inference.",
+     "gate": "Nobody is locked in, commercial ties are open, and identities are not guessed.",
      "index": 1,
      "output": "Journey map",
      "owner_id": "A33"
     },
     {
-     "gate": "Match informational vs commercial intent.",
+     "gate": "The call to action fits the purpose, to inform or to sell.",
      "index": 2,
      "output": "CTA intent record",
      "owner_id": "A34"
     },
     {
-     "gate": "No deceptive promises or aggressive CTA unrelated to asset.",
+     "gate": "No false promise and no pushy call to action that does not fit the piece.",
      "index": 3,
      "output": "CTA/destination QA pack",
      "owner_id": "A35"
     },
     {
-     "gate": "Human approval required for regulated destination; no promotion until verified.",
+     "gate": "A person approves a regulated destination; it is not promoted before it is verified.",
      "index": 4,
      "output": "Approved CTA version",
      "owner_id": "A41"
     },
     {
-     "gate": "No persistent cross-platform identity assumptions or unauthorized tracking.",
+     "gate": "No lasting identity across platforms and no tracking nobody permitted.",
      "index": 5,
      "output": "Measurement plan",
      "owner_id": "A36"
     },
     {
-     "gate": "Follow platform link rules; no CTA if not justified.",
+     "gate": "Platform rules for links apply; without a good reason there is no call to action.",
      "index": 6,
      "output": "Verified route and CTA reference",
      "owner_id": "A29"
     },
     {
-     "gate": "Missing tracking remains unknown, no causation without evidence.",
+     "gate": "Missing tracking stays unknown; no cause is named that is not proven.",
      "index": 7,
      "output": "Funnel evidence",
      "owner_id": "A38"
     }
    ],
-   "trigger": "Approved resource, published placement or new journey experiment"
+   "trigger": "An approved resource, a published placement or a new journey test"
   },
   {
-   "exceptions": "Unavailable/private/not exposed -> explicit status; corrected provider data -> append revised record, retain lineage subject to retention; unauthorized -> quarantine.",
+   "exceptions": "Not available, private or not shown: say so. Provider corrects data: add a new record and keep the old one as long as retention allows. Not permitted: quarantine.",
    "id": "W16",
    "name": "Native metrics collection and data quality",
    "priority": "P0",
    "steps": [
     {
-     "gate": "Telegram restricted metrics reporting-only unless applicable permission; no platform-derived AI score unless allowed.",
+     "gate": "Restricted Telegram figures serve reports only and get no AI score, unless permission exists.",
      "index": 1,
      "output": "Metric entitlement matrix",
      "owner_id": "A42"
     },
     {
-     "gate": "Rate-limited; parser errors quarantined; no zero-fill missing.",
+     "gate": "Requests are limited, unreadable data is set aside, and gaps are not filled with zero.",
      "index": 2,
      "output": "Raw observations with source IDs",
      "owner_id": "A45"
     },
     {
-     "gate": "Keep native, first-party, calculated and estimated separate; no unsupported metrics.",
+     "gate": "Native, own, calculated and estimated figures stay apart; unsupported ones are left out.",
      "index": 3,
      "output": "Versioned metric fact",
      "owner_id": "A38"
     },
     {
-     "gate": "Correct source or annotate; do not silently coerce missing/unknown.",
+     "gate": "Correct the source or add a note; a missing value is never changed quietly.",
      "index": 4,
      "output": "Data quality verdict",
      "owner_id": "A09"
     },
     {
-     "gate": "Restricted records isolated from AI memory; revoked data not retrieved.",
+     "gate": "AI memory gets no restricted records, and withdrawn data is no longer read.",
      "index": 5,
      "output": "Metric snapshots and lineage",
      "owner_id": "A48"
     },
     {
-     "gate": "No universal rank or unique reach from summed follower totals.",
+     "gate": "No overall rank, and follower numbers are not added up to a reach.",
      "index": 6,
      "output": "Platform-native reporting view",
      "owner_id": "A37"
     }
    ],
-   "trigger": "Scheduled platform/account cadence, first-party event or authorized manual import"
+   "trigger": "The planned time of an account, an own event or a permitted manual import"
   },
   {
-   "exceptions": "Missing ID -> quarantine or explicitly unlinked; replays -> ignored with audit; consent withdrawn -> deletion / processing stop per policy.",
+   "exceptions": "No ID: quarantine or mark as not linked. Repeated event: ignored and logged. Consent withdrawn: delete and stop processing as the policy says.",
    "id": "W17",
    "name": "First-party attribution and conversion reporting",
    "priority": "P0",
    "steps": [
     {
-     "gate": "No sensitive identity inference or unauthorized tracking.",
+     "gate": "No guessing of sensitive identity and no tracking nobody permitted.",
      "index": 1,
      "output": "Accepted or rejected events",
      "owner_id": "A36"
     },
     {
-     "gate": "No double-count on repeated event ID.",
+     "gate": "An event ID counts once.",
      "index": 2,
      "output": "Event fact + rejection log",
      "owner_id": "A45"
     },
     {
-     "gate": "Keep native observations separate from first-party events.",
+     "gate": "Platform figures and own events are kept apart.",
      "index": 3,
      "output": "Funnel records",
      "owner_id": "A38"
     },
     {
-     "gate": "Correlation alone does not prove causality; do not invent identity across platforms.",
+     "gate": "Occurring together is no proof of a cause; identities across platforms are not invented.",
      "index": 4,
      "output": "Attribution record",
      "owner_id": "A36"
     },
     {
-     "gate": "No cost/contribution or financial metrics; compare like periods with freshness.",
+     "gate": "No cost or financial figures; only similar periods are compared, with the age of the data.",
      "index": 5,
      "output": "Outcome report",
      "owner_id": "A37"
     }
    ],
-   "trigger": "Authorized click, journey event, qualified visit or verified outcome"
+   "trigger": "A permitted click, a journey event, a qualified visit or a verified result"
   },
   {
-   "exceptions": "Compliance harm -> stop; instrumentation mismatch -> suspend interpretation; insufficient observations -> continue within predeclared window or inconclusive.",
+   "exceptions": "Compliance harm: stop. Measurement does not fit: draw no conclusion. Too few observations: go on within the planned time or call it inconclusive.",
    "id": "W18",
    "name": "Performance diagnostics and controlled optimization",
    "priority": "P2",
    "steps": [
     {
-     "gate": "Incomplete/changed measurement -> instrument audit before strategic conclusion.",
+     "gate": "If the measurement changed or has gaps, check it before drawing conclusions.",
      "index": 1,
      "output": "Diagnosed signal with data status",
      "owner_id": "A38"
     },
     {
-     "gate": "No simplistic cause claim from one metric.",
+     "gate": "One metric alone explains no cause.",
      "index": 2,
      "output": "Prioritized diagnostic hypotheses",
      "owner_id": "A37"
     },
     {
-     "gate": "Respect L1-L4 thresholds and independent compliance hold.",
+     "gate": "The levels L1 to L4 and the compliance hold apply.",
      "index": 3,
      "output": "Recommendation and alternatives",
      "owner_id": "A04"
     },
     {
-     "gate": "No simultaneous changes that invalidate interpretation; use platform permitted features only.",
+     "gate": "Nothing else changes during a test, and it uses only features the platform permits.",
      "index": 4,
      "output": "Approved bounded experiment plan",
      "owner_id": "A39"
     },
     {
-     "gate": "No unapproved manipulation or traffic purchase.",
+     "gate": "No unapproved manipulation and no bought traffic.",
      "index": 5,
      "output": "Versioned experimental variants",
      "owner_id": "A35"
     },
     {
-     "gate": "Small samples and delayed data marked inconclusive; no untested rule promotion.",
+     "gate": "Small samples and late data are inconclusive; an untested rule is not adopted.",
      "index": 6,
      "output": "Validated or inconclusive experiment record",
      "owner_id": "A40"
     },
     {
-     "gate": "No cross-brand use without approval and permitted scope.",
+     "gate": "Other brands use it only with approval and inside their scope.",
      "index": 7,
      "output": "Procedural memory update",
      "owner_id": "A48"
     }
    ],
-   "trigger": "Metric anomaly, cohort review, missed objective, trend opportunity or completed content cycle"
+   "trigger": "An unusual metric, a cohort review, a missed goal, a trend or the end of a content cycle"
   },
   {
-   "exceptions": "Stale/disconnected -> visibly stale with last seen time; no connected backend -> demonstration-only with non-operative controls.",
+   "exceptions": "Old or disconnected: show that and the time of the last contact. No backend: demonstration only, controls switched off.",
    "id": "W19",
    "name": "Decision cockpit and scoped reporting",
    "priority": "P1",
    "steps": [
     {
-     "gate": "Founder internal, team authorized assigned work, clients only permitted brand views; no browser-only security.",
+     "gate": "The server decides what each audience sees: the founder internal data, the team its assigned work, a client its permitted brands.",
      "index": 1,
      "output": "Allowed query scope",
      "owner_id": "A46"
     },
     {
-     "gate": "No artificial universal ranking or missing values disguised as zero.",
+     "gate": "No made-up overall ranking; a missing value is not shown as zero.",
      "index": 2,
      "output": "Scoped measure view",
      "owner_id": "A38"
     },
     {
-     "gate": "Require versioned approval, hold or escalation; no cosmetic simulated approval as real.",
+     "gate": "A decision is a versioned approval, hold or escalation; a simulated one is never shown as real.",
      "index": 3,
      "output": "Decision cards",
      "owner_id": "A04"
     },
     {
-     "gate": "Disconnected or sample stream clearly labeled; never fabricate live nodes.",
+     "gate": "A sample or disconnected stream says so; live nodes are not made up.",
      "index": 4,
      "output": "Verified activity stream",
      "owner_id": "A45"
     },
     {
-     "gate": "Client sees approved subset; no confidential rationale across brands.",
+     "gate": "Clients see what was approved for them and no internal reasons of other brands.",
      "index": 5,
      "output": "Approved reporting view",
      "owner_id": "A37"
     }
    ],
-   "trigger": "New event insight, approval request, routine reporting window or authenticated user review"
+   "trigger": "A new insight, an approval request, the time of a report or a signed-in user"
   },
   {
-   "exceptions": "Missing or revoked evidence -> block or revalidate; conflicting memoranda -> conflict ticket; expired records excluded.",
+   "exceptions": "Evidence missing or withdrawn: block or check again. Notes disagree: open a conflict ticket. Expired records are left out.",
    "id": "W20",
    "name": "Unified memory retrieval and context handoff",
    "priority": "P0",
    "steps": [
     {
-     "gate": "No unrestricted cross-tenant access; secrets excluded; restricted platform data excluded from AI use.",
+     "gate": "Clients stay separate, secrets are left out, and AI gets no restricted platform data.",
      "index": 1,
      "output": "Context Passport with source IDs and versions",
      "owner_id": "A48"
     },
     {
-     "gate": "Deny by default; no agent access expansion.",
+     "gate": "Access is denied unless granted; no agent gains rights.",
      "index": 2,
      "output": "Authorized context envelope",
      "owner_id": "A46"
     },
     {
-     "gate": "Do not depend on chat transcript or transient context alone.",
+     "gate": "The task is recorded for good and does not rely on a chat.",
      "index": 3,
      "output": "Durable task record",
      "owner_id": "A03"
     },
     {
-     "gate": "Missing context/stale requirement -> reject and route to originating owner.",
+     "gate": "Context missing or requirement outdated: refuse and return it to its owner.",
      "index": 4,
      "output": "Signed handoff receipt",
      "owner_id": "A03"
     },
     {
-     "gate": "Hypothesis vs fact and accepted vs rejected separated; approved decisions not overwritten silently.",
+     "gate": "Fact and assumption, accepted and rejected are told apart; an approved decision is never replaced quietly.",
      "index": 5,
      "output": "Memory feedback record",
      "owner_id": "A48"
     }
    ],
-   "trigger": "New task, inter-department transfer, approved decision, or changed source/policy"
+   "trigger": "A new task, a handover between departments, an approved decision or a changed source or policy"
   },
   {
-   "exceptions": "Test failure -> reject; inconclusive -> additional bounded evaluation; live regression -> rollback and quarantine candidate.",
+   "exceptions": "Test failed: reject. Inconclusive: a limited further test. Worse in use: go back and quarantine the candidate.",
    "id": "W21",
    "name": "Prompt optimization and controlled promotion",
    "priority": "P3",
    "steps": [
     {
-     "gate": "Use permitted/evaluation data; no prompt changes to circumvent restrictions.",
+     "gate": "Only permitted test data; a prompt change never serves to get around a restriction.",
      "index": 1,
      "output": "Hypothesis and challenger draft",
      "owner_id": "A50"
     },
     {
-     "gate": "Do not modify active production prompt in place.",
+     "gate": "The active prompt is not edited where it is in use.",
      "index": 2,
      "output": "Challenger candidate",
      "owner_id": "A51"
     },
     {
-     "gate": "Evaluator cannot be same producing worker; require predeclared minimum evidence and no compliance regression.",
+     "gate": "The evaluator did not make the candidate; the evidence needed is set beforehand, and compliance must not get worse.",
      "index": 3,
      "output": "Independent comparison",
      "owner_id": "A52"
     },
     {
-     "gate": "Material policy/permission or high-risk change -> human approval.",
+     "gate": "A person approves changes with high risk or to policy and rights.",
      "index": 4,
      "output": "Approval/hold decision",
      "owner_id": "A53"
     },
     {
-     "gate": "Atomic promotion; rollback trigger set; no auto-promotion solely on score.",
+     "gate": "The switch happens in one step with a rollback trigger; a good score alone releases nothing.",
      "index": 5,
      "output": "Versioned release",
      "owner_id": "A54"
     },
     {
-     "gate": "Immediate rollback for critical safety/reliability regression.",
+     "gate": "A critical loss of safety or reliability is rolled back at once.",
      "index": 6,
      "output": "Post-release evaluation",
      "owner_id": "A40"
     }
    ],
-   "trigger": "Quality regression, new task capability, drift or scheduled R&D review"
+   "trigger": "Quality fell, a task needs a new ability, results drift or a planned review is due"
   },
   {
-   "exceptions": "Short spike -> queue and monitor; quota/RAM exhausted -> backpressure; failed scenario -> refuse production activation.",
+   "exceptions": "Short peak: queue and watch. Quota or memory used up: slow the intake. Test scenario failed: no production start.",
    "id": "W22",
    "name": "Agent Factory and capacity scaling",
    "priority": "P3",
    "steps": [
     {
-     "gate": "No count-based scaling without evidence; account quotas honored.",
+     "gate": "More workers only with measured evidence and within the account quotas.",
      "index": 1,
      "output": "Capacity diagnosis",
      "owner_id": "A63"
     },
     {
-     "gate": "Prefer reuse; role definitions != running processes.",
+     "gate": "Reuse comes first; a role is not a running process.",
      "index": 2,
      "output": "Expansion proposal + alternatives",
      "owner_id": "A61"
     },
     {
-     "gate": "No secret embedding or privilege escalation.",
+     "gate": "No built-in secrets and no additional rights.",
      "index": 3,
      "output": "Versioned agent candidate",
      "owner_id": "A62"
     },
     {
-     "gate": "No production credentials, side effects or unsafe publishing.",
+     "gate": "No production access, no outside effects, no unsafe publishing.",
      "index": 4,
      "output": "Independent evaluation report",
      "owner_id": "A64"
     },
     {
-     "gate": "Scale-up/down hysteresis; cool-down; hard concurrency and quotas; human approval for new role / expanded authority.",
+     "gate": "Growing and shrinking wait between steps and stay under fixed limits; a person approves a new role or wider authority.",
      "index": 5,
      "output": "Deployment and scaling record",
      "owner_id": "A65"
     },
     {
-     "gate": "No indefinite worker spawning; no unbounded budget or unconstrained recursive creation.",
+     "gate": "Workers and budgets have an upper limit, and agents do not create agents endlessly.",
      "index": 6,
      "output": "Capacity and stability report",
      "owner_id": "A45"
     }
    ],
-   "trigger": "Persistent backlog/deadline breach, capability gap, worker failure or explicit expansion request"
+   "trigger": "Lasting backlog or missed deadlines, a missing ability, a failed worker or a direct request"
   },
   {
-   "exceptions": "Unauthorized attempt -> deny/log; expired token -> pause connector; suspected breach -> contain and escalate.",
+   "exceptions": "Unauthorized try: deny and log. Token expired: pause the connector. Suspected break-in: contain it and escalate.",
    "id": "W23",
    "name": "Security isolation and credentials lifecycle",
    "priority": "P0",
    "steps": [
     {
-     "gate": "No plaintext tokens in prompts, logs, exports or browser storage; independent approval for privilege expansion.",
+     "gate": "Tokens never appear in prompts, logs, exports or the browser; someone independent approves more rights.",
      "index": 1,
      "output": "Access grant and audit record",
      "owner_id": "A46"
     },
     {
-     "gate": "No token copied to other brands or used outside connector.",
+     "gate": "A token stays with its brand and its connector.",
      "index": 2,
      "output": "Credential status and health event",
      "owner_id": "A45"
     },
     {
-     "gate": "Any leakage blocks production.",
+     "gate": "Any leak stops production.",
      "index": 3,
      "output": "Isolation verdict",
      "owner_id": "A44"
     },
     {
-     "gate": "No credentials in incident messages; affected action paused.",
+     "gate": "Incident messages hold no credentials; the affected action is paused.",
      "index": 4,
      "output": "Incident and containment plan",
      "owner_id": "A47"
     },
     {
-     "gate": "Do not remove security controls to restore availability.",
+     "gate": "Security controls stay on, even when that delays recovery.",
      "index": 5,
      "output": "Recovery review",
      "owner_id": "A46"
     }
    ],
-   "trigger": "Tenant onboarding, connector credential rotation, access change or suspected leak"
+   "trigger": "A new client, a credential to renew, changed access or a suspected leak"
   },
   {
-   "exceptions": "Permanent/unauthorized -> block; ambiguous side effect -> reconcile/manual; storage failure -> pause new writes, restore with integrity check.",
+   "exceptions": "Not permitted or permanent: block. Unclear outside effect: reconcile or ask a person. Storage failed: pause writing and restore with an integrity check.",
    "id": "W24",
    "name": "Durable event processing and failure recovery",
    "priority": "P0",
    "steps": [
     {
-     "gate": "Atomic/idempotent transition; duplicate event is no-op with audit.",
+     "gate": "Each change happens completely or not at all; a repeated event only leaves a log entry.",
      "index": 1,
      "output": "Processing claim + trace",
      "owner_id": "A45"
     },
     {
-     "gate": "No out-of-order transition; predecessor and approval gates enforced.",
+     "gate": "Steps keep their order; the step before and its approvals are complete.",
      "index": 2,
      "output": "Stage checkpoint and follow-up event",
      "owner_id": "A03"
     },
     {
-     "gate": "Bounded exponential backoff with jitter for transient only; repeated failure to dead-letter.",
+     "gate": "Only passing errors are retried, with growing random pauses; after that the job is set aside.",
      "index": 3,
      "output": "Recovery disposition",
      "owner_id": "A47"
     },
     {
-     "gate": "Never blind retry irreversible action.",
+     "gate": "What cannot be undone is never retried blindly.",
      "index": 4,
      "output": "Reconciled state or unknown-side-effect hold",
      "owner_id": "A29"
     },
     {
-     "gate": "No replay of unapproved changes; manual edits audited.",
+     "gate": "Unapproved changes are not repeated; edits by hand are logged.",
      "index": 5,
      "output": "Resumed workflow or rollback plan",
      "owner_id": "A47"
     },
     {
-     "gate": "High-impact recovery approved; no silent resume after systemic failure.",
+     "gate": "Large recoveries are approved; after a general failure nothing restarts quietly.",
      "index": 6,
      "output": "Incident report and corrective action",
      "owner_id": "A44"
     }
    ],
-   "trigger": "Worker failure, lost heartbeat, timeout, connector error, service restart or corrupted job"
+   "trigger": "A worker or connector failed, a heartbeat or time limit was missed, a service restarted or a job is damaged"
   },
   {
-   "exceptions": "Any P0 critical failure -> no-go; optional feature gap isolated and documented; unknown connector permission -> manual or unavailable; real incidents trigger W24.",
+   "exceptions": "A critical P0 fault: no start. Optional gap: isolate and note it. Connector right unknown: manual or unavailable. A real incident starts W24.",
    "id": "W25",
    "name": "Launch gate and production readiness",
    "priority": "P0",
    "steps": [
     {
-     "gate": "Unowned/unvalidated critical capability blocks relevant launch lane.",
+     "gate": "A critical ability that nobody owns or tested keeps its launch lane closed.",
      "index": 1,
      "output": "Coverage matrix + gaps",
      "owner_id": "A44"
     },
     {
-     "gate": "No critical failure tolerated.",
+     "gate": "Not one critical failure is accepted.",
      "index": 2,
      "output": "Security test report",
      "owner_id": "A46"
     },
     {
-     "gate": "Use sandboxes/test accounts; no real side effect from synthetic test.",
+     "gate": "Test accounts and sandboxes only; a test has no real effect.",
      "index": 3,
      "output": "Recovery evidence",
      "owner_id": "A47"
     },
     {
-     "gate": "No invented values; incomplete sources documented and fallback configured.",
+     "gate": "No made-up values; incomplete sources are noted and have a fallback.",
      "index": 4,
      "output": "Metric integrity report",
      "owner_id": "A37"
     },
     {
-     "gate": "Independent veto; no production rights assumed.",
+     "gate": "Compliance may refuse independently; production rights are not presumed.",
      "index": 5,
      "output": "Compliance readiness decision",
      "owner_id": "A41"
     },
     {
-     "gate": "Human approval recorded for production; experimental scope explicit.",
+     "gate": "The approval of a person is recorded, and the experimental part is named.",
      "index": 6,
      "output": "Go/no-go decision request",
      "owner_id": "A01"
     },
     {
-     "gate": "Expand only after exit criteria validated; no claim of guaranteed traffic.",
+     "gate": "It grows only after the exit criteria are met; traffic is not guaranteed.",
      "index": 7,
      "output": "Canary and release record",
      "owner_id": "A45"
     }
    ],
-   "trigger": "Before enabling real accounts, new tenant, new feature or major model/policy release"
+   "trigger": "Before real accounts, a new client, a new feature or a large model or policy change"
   },
   {
-   "exceptions": "Unknown rule -> hold affected capability and ask human; expired rights -> remove from production candidate; legal obligations to delete honored.",
+   "exceptions": "Rule unknown: hold that ability and ask a person. Rights expired: take it out of production. Legal duties to delete are met.",
    "id": "W26",
    "name": "Policy and rights change management",
    "priority": "P0",
    "steps": [
     {
-     "gate": "Do not invent updated entitlement.",
+     "gate": "A new right is never presumed.",
      "index": 1,
      "output": "Change impact record",
      "owner_id": "A42"
     },
     {
-     "gate": "Revoke stale approvals when required.",
+     "gate": "Approvals that no longer fit are withdrawn.",
      "index": 2,
      "output": "Asset impact list",
      "owner_id": "A43"
     },
     {
-     "gate": "Growth/CEO cannot override mandatory veto.",
+     "gate": "Neither growth nor the CEO role can lift a mandatory veto.",
      "index": 3,
      "output": "Versioned policy disposition",
      "owner_id": "A41"
     },
     {
-     "gate": "Restricted data not leaked during migration.",
+     "gate": "No restricted data leaks during the move.",
      "index": 4,
      "output": "Scoped access change",
      "owner_id": "A46"
     },
     {
-     "gate": "Exact asset and policy versions required.",
+     "gate": "The versions of the piece and of the policy are named exactly.",
      "index": 5,
      "output": "Updated queue and audit",
      "owner_id": "A29"
     },
     {
-     "gate": "No obsolete guidance retrieved as current.",
+     "gate": "Outdated guidance is no longer given out as current.",
      "index": 6,
      "output": "Memory update and lineage",
      "owner_id": "A48"
     }
    ],
-   "trigger": "Platform rule/entitlement change, content license expiration, jurisdiction shift, manual policy review"
+   "trigger": "A platform rule or right changed, a licence ends, the jurisdiction changes or a policy is reviewed"
   },
   {
-   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "exceptions": "Unknown, denied or unclear: the affected lane waits, the owner is told and the facts are reconciled. No blind retry and no payment promise.",
    "id": "W27",
    "name": "NEXUS Guardian & Business Continuity",
    "priority": "P0",
    "steps": [
     {
-     "gate": "429 quota cannot retry; rate-limit honors Retry-After; ambiguous acceptance never duplicates.",
+     "gate": "A used-up quota is not retried, waiting times of the provider are kept, and an unclear acceptance is not sent twice.",
      "index": 1,
      "output": "Provider error classification evidence record",
      "owner_id": "A47"
     },
     {
-     "gate": "Stale/unknown balance not green; low runway alerts; payment failure isolated; no unauthorized recharge.",
+     "gate": "An old or unknown balance is not shown as good; a low one raises an alert, and nobody tops up unasked.",
      "index": 2,
      "output": "Credit runway and billing health evidence record",
      "owner_id": "A45"
     },
     {
-     "gate": "Total primary outage still detected by independent watchdog; missed ack escalates; duplicate incident suppressed.",
+     "gate": "The watchdog notices even a complete outage, escalates when nobody answers and reports an incident once.",
      "index": 3,
      "output": "Independent watchdog and incident fanout evidence record",
      "owner_id": "A47"
     },
     {
-     "gate": "Outage degrades affected lanes; unauthorized fallback held; no quota or account restriction bypass.",
+     "gate": "An outage affects only its lanes; a replacement needs permission, and account limits stay in force.",
      "index": 4,
      "output": "Provider failover and safe recovery evidence record",
      "owner_id": "A03"
     },
     {
-     "gate": "Recover from host loss without duplicate external effects; verify restore and recovery receipt; P0 if unverified.",
+     "gate": "After the loss of a host nothing happens twice outside; restores are verified, otherwise it is a P0.",
      "index": 5,
      "output": "Backup, disaster recovery and security incidents evidence record",
      "owner_id": "A47"
     }
    ],
-   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+   "trigger": "A planned or requested event about health, use or lifecycle"
   },
   {
-   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "exceptions": "Unknown, denied or unclear: the affected lane waits, the owner is told and the facts are reconciled. No blind retry and no payment promise.",
    "id": "W28",
    "name": "Digital Asset & Provider Lifecycle",
    "priority": "P0",
    "steps": [
     {
-     "gate": "Expired asset blocked, unknown status flagged; notice persists until renewal evidence.",
+     "gate": "What expired is blocked, what is unknown is marked, and the notice stays until renewal is proven.",
      "index": 1,
      "output": "Digital asset and renewal inventory evidence record",
      "owner_id": "A45"
     },
     {
-     "gate": "Expired/invalid certificate or DNS failure alerts; unhealthy CTA destination blocks new publishing.",
+     "gate": "Certificate and DNS faults raise an alert; a sick destination stops new publications.",
      "index": 2,
      "output": "TLS, DNS and endpoint availability evidence record",
      "owner_id": "A45"
     },
     {
-     "gate": "Revoked/expired credentials halt lane; no privilege expansion; no silent model downgrade.",
+     "gate": "Withdrawn or expired credentials stop their lane; rights do not grow and a weaker model is never used unnoticed.",
      "index": 3,
      "output": "Credential, permission and subscription lifecycle evidence record",
      "owner_id": "A46"
     },
     {
-     "gate": "Overload isolated; stale data distinguished from true zero; no false green.",
+     "gate": "Overload stays local; old data and a true zero look different, and nothing is green by mistake.",
      "index": 4,
      "output": "Capacity and silent failures evidence record",
      "owner_id": "A63"
     }
    ],
-   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+   "trigger": "A planned or requested event about health, use or lifecycle"
   },
   {
-   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "exceptions": "Unknown, denied or unclear: the affected lane waits, the owner is told and the facts are reconciled. No blind retry and no payment promise.",
    "id": "W29",
    "name": "Universal Usage Metering & Cost DNA",
    "priority": "P0",
    "steps": [
     {
-     "gate": "Dedup request+meter line; failed actual usage recorded; trace to task and asset.",
+     "gate": "Each usage line counts once, failed calls too, and leads to its task and piece.",
      "index": 1,
      "output": "Raw provider usage capture evidence record",
      "owner_id": "A38"
     },
     {
-     "gate": "Rate change never rewrites historical entries; missing quantity/rate/FX stays unknown.",
+     "gate": "A new price does not change old entries; without quantity, price or exchange rate the cost is unknown.",
      "index": 2,
      "output": "Versioned rate and INR conversion evidence record",
      "owner_id": "A38"
     },
     {
-     "gate": "Video trace totals reconcile to unique request lines; failed or incomplete records visible; no zero for unknown.",
+     "gate": "The total of a video matches its single usage lines; failed and unknown parts are shown, not counted as zero.",
      "index": 3,
      "output": "Task and content cost DNA evidence record",
      "owner_id": "A36"
     },
     {
-     "gate": "No double-charge across brands; sum allocated shares equals source total; unauthorized data never shared.",
+     "gate": "Brands do not pay twice, the shares add up to the total, and nobody sees data of others.",
      "index": 4,
      "output": "Shared-resource allocation evidence record",
      "owner_id": "A38"
     },
     {
-     "gate": "Duplicate invoice ignored; correction retains old entries; discrepancy routed to billing owner.",
+     "gate": "A repeated invoice is ignored, a correction keeps the old entry, and differences go to the billing owner.",
      "index": 5,
      "output": "Provider invoice reconciliation evidence record",
      "owner_id": "A44"
     }
    ],
-   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+   "trigger": "A planned or requested event about health, use or lifecycle"
   },
   {
-   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "exceptions": "Unknown, denied or unclear: the affected lane waits, the owner is told and the facts are reconciled. No blind retry and no payment promise.",
    "id": "W30",
    "name": "NEXUS Credit Ledger & Pricing Engine",
    "priority": "P0",
    "steps": [
     {
-     "gate": "Price change applies prospectively; no negative/undefined rate; gross spread is not net profit.",
+     "gate": "A new price counts from now on and is never negative or empty; the margin is not called profit.",
      "index": 1,
      "output": "Universal credit definition and price book evidence record",
      "owner_id": "A01"
     },
     {
-     "gate": "Concurrent tasks cannot overspend; cross-tenant reserve denied; duplicate reserve idempotent.",
+     "gate": "Parallel tasks stay within the balance, clients are separate, and a repeated reservation counts once.",
      "index": 2,
      "output": "Atomic credit wallet and reservations evidence record",
      "owner_id": "A45"
     },
     {
-     "gate": "Duplicate settlement no second debit; over-reservation held; declined charge not counted.",
+     "gate": "A repeated settlement charges nothing more, what was reserved too much is held, and a refused charge does not count.",
      "index": 3,
      "output": "Settlement, cancellation and adjustment evidence record",
      "owner_id": "A45"
     },
     {
-     "gate": "Unauthorized client cannot read supplier cost; price change audit and rollback evidence.",
+     "gate": "Clients do not see supplier costs; a price change is logged and can be taken back.",
      "index": 4,
      "output": "Commercial privacy and pricing review evidence record",
      "owner_id": "A44"
     }
    ],
-   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+   "trigger": "A planned or requested event about health, use or lifecycle"
   },
   {
-   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "exceptions": "Unknown, denied or unclear: the affected lane waits, the owner is told and the facts are reconciled. No blind retry and no payment promise.",
    "id": "W31",
    "name": "Subscription & Entitlement Architecture",
    "priority": "P0",
    "steps": [
     {
-     "gate": "Plan cap enforced per server request; expired plan cannot create billable task except approved grace.",
+     "gate": "The server checks the plan limit at each request; an expired plan starts no paid task, except in an approved grace period.",
      "index": 1,
      "output": "Subscription and plan entitlements evidence record",
      "owner_id": "A02"
     },
     {
-     "gate": "Unsigned/duplicate webhook rejected; pending payment cannot mint credit; replay safe.",
+     "gate": "Webhooks that are unsigned or repeated are refused, and an open payment gives no credit.",
      "index": 2,
      "output": "Payment gateway and webhook boundary evidence record",
      "owner_id": "A45"
     },
     {
-     "gate": "Historical invoice immutable; downgrade/expiry behavior deterministic; customer cannot see another invoice.",
+     "gate": "Old invoices do not change, plan changes follow fixed rules, and each customer sees only the own invoices.",
      "index": 3,
      "output": "Invoice, credits and lifecycle state evidence record",
      "owner_id": "A44"
     }
    ],
-   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+   "trigger": "A planned or requested event about health, use or lifecycle"
   },
   {
-   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "exceptions": "Unknown, denied or unclear: the affected lane waits, the owner is told and the facts are reconciled. No blind retry and no payment promise.",
    "id": "W32",
    "name": "Multi-Tenant Self-Service SaaS Platform",
    "priority": "P0",
    "steps": [
     {
-     "gate": "New niche configuration not code rewrite; restricted or unverified lane held; no auto-publish.",
+     "gate": "A new niche is configuration and no new code; unverified lanes wait and nothing publishes itself.",
      "index": 1,
      "output": "Configuration-driven self-service onboarding evidence record",
      "owner_id": "A02"
     },
     {
-     "gate": "Cross-client and subset direct API/export/SSE denied; revocation immediate; one client exhaustion does not halt others.",
+     "gate": "Reading, exporting or streaming data of others is denied, withdrawal counts at once, and one busy client does not stop the rest.",
      "index": 2,
      "output": "Tenant isolation and resource fairness evidence record",
      "owner_id": "A46"
     },
     {
-     "gate": "No cross-client export; deletion verifiable subject to retention/legal holds; provider rights checked.",
+     "gate": "Exports hold only the own data; deletion can be proven, within retention duties and provider rights.",
      "index": 3,
      "output": "Privacy lifecycle and product portability evidence record",
      "owner_id": "A46"
     }
    ],
-   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+   "trigger": "A planned or requested event about health, use or lifecycle"
   },
   {
-   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "exceptions": "Unknown, denied or unclear: the affected lane waits, the owner is told and the facts are reconciled. No blind retry and no payment promise.",
    "id": "W33",
    "name": "Multiverse Monitoring V4",
    "priority": "P0",
    "steps": [
     {
-     "gate": "Unknown metrics not green; private data never in public Bible; action gated by auth and exact scope.",
+     "gate": "An unknown metric is not green, private data stays private, and each action needs sign-in and the exact scope.",
      "index": 1,
      "output": "Guardian and commercial founder cockpit evidence record",
      "owner_id": "A04"
     },
     {
-     "gate": "Client not exposed supplier costs/other brands; aggregation scoped before fetch; real decision actions audited.",
+     "gate": "Clients see neither supplier costs nor other brands; data is limited before it is read, and decisions are logged.",
      "index": 2,
      "output": "Client and team operational views evidence record",
      "owner_id": "A37"
     },
     {
-     "gate": "Candidate passes independent regression before promotion; failed experiment reverted.",
+     "gate": "A candidate passes an independent regression first; a failed test is taken back.",
      "index": 3,
      "output": "Consumption efficiency and quality optimization evidence record",
      "owner_id": "A40"
     }
    ],
-   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+   "trigger": "A planned or requested event about health, use or lifecycle"
   },
   {
-   "exceptions": "Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial commitment.",
+   "exceptions": "Unknown, denied or unclear: the affected lane waits, the owner is told and the facts are reconciled. No blind retry and no payment promise.",
    "id": "W34",
    "name": "Final Engineering Execution & Certification",
    "priority": "P0",
    "steps": [
     {
-     "gate": "Every inherited decision mapped, no orphan IDs, no silent changes, rollback tested.",
+     "gate": "Each earlier decision has its place, no ID is left alone, nothing changed unnoticed, and the rollback was tested.",
      "index": 1,
      "output": "T49 evidence",
      "owner_id": "A03"
     },
     {
-     "gate": "Independent evidence, release SHA and rollback plan; no live label or release authorization.",
+     "gate": "Independent evidence with release SHA and rollback plan; this step labels nothing live and releases nothing.",
      "index": 2,
      "output": "T19 evidence",
      "owner_id": "A44"
     },
     {
-     "gate": "All applicable pre-canary P0s have actual staging evidence; hold failing or unverifiable lane; forward to T50 for human authorization.",
+     "gate": "All P0 checks that apply have real staging evidence; what fails waits, and a person decides at T50.",
      "index": 3,
      "output": "T47 evidence",
      "owner_id": "A44"
     },
     {
-     "gate": "Actual approval before action; capture native receipt or hold; no duplicate retry.",
+     "gate": "First the approval, then the action; the native receipt is kept, or it holds, and nothing is sent twice.",
      "index": 4,
      "output": "T50 evidence",
      "owner_id": "A44"
     },
     {
-     "gate": "Actual receipts, approved scopes, LIVE/DRAFT/HELD per brand, rollback and assigned on-call. No unsupported lanes live.",
+     "gate": "Each brand has receipts, scope, state (LIVE, DRAFT or HELD), rollback and a person on call; unsupported lanes are not live.",
      "index": 5,
      "output": "T51 evidence",
      "owner_id": "A44"
     },
     {
-     "gate": "No public billing before all commercial gates; only authorized client scope.",
+     "gate": "Public billing starts after all commercial gates and only for the authorized clients.",
      "index": 6,
      "output": "T48 evidence",
      "owner_id": "A44"
     }
    ],
-   "trigger": "Relevant scheduled health/usage/lifecycle event or authorized request"
+   "trigger": "A planned or requested event about health, use or lifecycle"
   }
  ]
 }

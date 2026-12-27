@@ -12,13 +12,24 @@ Differences from the official run (record these with any evidence produced):
 It never edits the frozen reference. The disposable candidate is temporarily given the same two
 injected test files as the official script and they are removed afterwards.
 
+The logs hold what the reference's own programs print, so they stay private: <log_dir> under .local/.
+
 Usage: python replay_rc4_stages.py <frozen_rc4_root> <prepared_candidate> <log_dir>
 """
 import json, os, shutil, subprocess, sys, time
 from pathlib import Path
 
+def private_out(path):
+    """The result describes the confidential reference: it may only be written to .local/ or outside this repository."""
+    root, p = Path(__file__).resolve().parents[2], Path(path).resolve()
+    if p.is_relative_to(root) and not p.is_relative_to(root / ".local"):
+        raise SystemExit("refused: this describes the confidential reference; write it under .local/ (git-ignored)")
+    return p
+
+
 def main():
     frozen, cand, logdir = (Path(a).resolve() for a in sys.argv[1:4])
+    private_out(logdir)
     overlay = frozen / "RC4_CORRECTIVE_OVERLAY"
     here = frozen / "RC3_LOCKED_HANDOFF" / "RC3_CORRECTIVE_OVERLAY"
     rc2 = frozen / "RC3_LOCKED_HANDOFF" / "RC2_LOCKED_HANDOFF"

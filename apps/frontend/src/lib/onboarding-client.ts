@@ -158,7 +158,7 @@ export const ONBOARDING_ERROR_TEXT: Record<string, string> = {
   CONTENT_CHANGED: "The content changed after signing: earlier sign-offs no longer count.",
   ASSET_HASH_MISMATCH: "The asset hash does not match the approved content.",
   APPROVAL_FENCED: "A manual takeover fenced this approval.",
-  APPROVAL_NOT_GO: "The approval is not GO yet.",
+  APPROVAL_NOT_GO: "It is not approved yet.",
   INDEPENDENT_APPROVAL_INCOMPLETE: "Not enough independent sign-offs for the policy.",
   APPROVAL_FINAL: "This approval is final.",
   CONTENT_UNCHANGED: "That is the current asset hash: a revision needs new content.",

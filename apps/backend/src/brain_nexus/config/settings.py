@@ -69,8 +69,12 @@ SettingsError = ConfigError
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1", "0.0.0.0"})
 TRUTHY = frozenset({"1", "true", "on", "yes"})
 # Present in a deployed environment => refuse to start (development/test-only mechanisms).
-FORBIDDEN_WHEN_DEPLOYED = ("BN_PROTO_DEV_TOKENS", "BN_TEST_PG_DISPOSABLE", "BN_COMPOSE_ENV_FILE",
-                           "BN_SANDBOX_RESET_CONFIRMED")
+DEV_SIGN_IN = ("BN_PROTO_DEV_TOKENS", "BN_SANDBOX_TOKEN", "BN_SANDBOX_APPROVER_TOKEN", "BN_SANDBOX_DEMO_TOKEN",
+               "BN_SANDBOX_API_TOKEN", "BN_SANDBOX_API_PRINCIPALS")
+FORBIDDEN_WHEN_DEPLOYED = (*DEV_SIGN_IN, "BN_TEST_PG_DISPOSABLE", "BN_COMPOSE_ENV_FILE", "BN_SANDBOX_RESET_CONFIRMED")
+# The other direction (Mission 45): names that only a server's configuration has. Together with BN_ENV=development or
+# test they mean that BN_ENV is wrong, so nothing starts; the development sign-in never runs beside a server's database.
+ONLY_WHEN_DEPLOYED = ("BN_DB_NAME", "BN_DB_OWNER_ROLE", "BN_DB_APP_ROLE")
 # Must be injected explicitly in staging and production (no defaults apply there).
 REQUIRED_WHEN_DEPLOYED = ("BN_PG_HOST", "BN_PG_PORT", "BN_DB_NAME", "BN_DB_OWNER_ROLE", "BN_DB_APP_ROLE",
                           "BN_PROTO_APP_PASSWORD", "BN_PROTO_AUDIT_HMAC_KEY", "BN_PROTO_AUDIT_KEY_ID",
@@ -148,10 +152,22 @@ def _deployed_checks(src: ConfigSources) -> None:
             raise SettingsError("production is on HOLD: BN_PROVIDER_REAL_ENABLED must be 0")
 
 
+def _local_checks(src: ConfigSources) -> None:
+    """Development and test: this computer's own database only, and no setting of a server."""
+    mixed = [k for k in ONLY_WHEN_DEPLOYED if src.present(k)]
+    if mixed:
+        raise SettingsError(f"BN_ENV={src.env} beside settings of a server ({', '.join(mixed)}): refused, "
+                            "correct BN_ENV or remove them")
+    if (src.get("BN_PG_HOST") or "127.0.0.1").strip("[]").lower() not in LOOPBACK:
+        raise SettingsError(f"BN_ENV={src.env} uses a database on this computer only: BN_PG_HOST names another one")
+
+
 def load_runtime_config(sources: ConfigSources | None = None) -> RuntimeConfig:
     src = sources or bootstrap_environment()
     if src.deployed:
         _deployed_checks(src)
+    else:
+        _local_checks(src)
     rc = RuntimeConfig(
         env=src.env,
         temporal_target=src.get("BN_TEMPORAL_TARGET", "127.0.0.1:7233"),
