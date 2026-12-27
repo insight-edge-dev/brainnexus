@@ -21,7 +21,7 @@ const STEPS: Record<string, { person?: { kind: Kind; field: string; what: string
   select_voice: { person: { kind: "voice", field: "voice_id", what: "Voice" }, engine: { field: "speech_model", label: "Speech model", setting: "speech_model", options: ["automatic", "eleven_multilingual_v2", "eleven_v4", "eleven_v3", "eleven_flash_v2_5", "eleven_flash_v2"] } },
   generate_narration: { engine: { field: "engine", label: "Who speaks the script", setting: "narration", options: ["elevenlabs", "openai", "heygen", "none"] }, cost: 2_000 },
   generate_presenter_video: { engine: { field: "engine", label: "Presenter engine", setting: "presenter_engine", options: ["auto", "avatar_6", "avatar_3"] }, cost: 50_000 },
-  generate_b_roll: { engine: { field: "engine", label: "Clips and pictures", setting: "broll", options: ["picture", "auto", "video_1"] }, cost: 2_000 },
+  generate_b_roll: { engine: { field: "engine", label: "Clips and pictures", setting: "broll", options: ["picture", "auto", "video_1", "elevenlabs_clip"] }, cost: 2_000 },
   generate_motion_graphics: { engine: { field: "engine", label: "Moving graphics", setting: "motion", options: ["own", "auto", "hyperframes"] }, cost: 2_000 },
 };
 export const hasStepSettings = (type: string): boolean => type in STEPS;

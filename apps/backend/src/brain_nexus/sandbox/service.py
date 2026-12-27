@@ -1030,7 +1030,12 @@ class SandboxService:
     def brain_list(self, p: Principal) -> list[dict[str, Any]]:
         rows = self.brain.store.list(p.scope.tenant_id, p.scope.brand_id)
         # a line of the list, not the whole record: fifty records with everything inside were megabytes; GET .../{id} has it all
-        return [{**self.brain.view(r, include_events=False), "context": None, "plan": None, "steps": [], "result": None} for r in rows]
+        def line(r: dict[str, Any]) -> dict[str, Any]:
+            v = self.brain.view(r, include_events=False)
+            name = (v["plan"] or {}).get("workflow_name")
+            return {**v, "context": None, "plan": {"workflow_name": name} if name else None, "steps": [], "result": None}
+
+        return [line(r) for r in rows]
 
     def brain_get(self, p: Principal, execution_id: str) -> dict[str, Any]:
         row = self.brain.store.get(p.scope.tenant_id, p.scope.brand_id, execution_id)

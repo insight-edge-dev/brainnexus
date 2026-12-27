@@ -18,7 +18,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeBar, ScopeOnNotFound, useAction, useWorkspaceScope, type WorkspaceScope } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { ScopeRequired } from "../ScopeRequired";
-import { EmptyState, Notice, PageHeader } from "../ui/primitives";
+import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { CodeField, MissingList } from "./parts";
 import "../avatar-studio/studio.css";
 
@@ -45,6 +45,7 @@ function Connected({ mode }: { mode: ApiMode }) {
     <div className="stack" data-testid="spending">
       <Header />
       {scope.ctx.state.error ? <SectionGate state={scope.ctx.state} retry={scope.ctx.retry} what="Your account" testId="spending-account">{() => null}</SectionGate> : null}
+      {!known && !scope.ctx.state.error ? <LoadingState label="Loading the spending approvals…" rows={3} /> : null}
       {known && scope.admin && !scope.tenantParam ? <ScopeRequired missing="client" /> : null}
       {known && viewer ? <RoleNote reason="Only the client's own team and the Super Admin see the spending of a client." testId="spending-viewer" /> : null}
       {known && !viewer && (!scope.admin || scope.tenantParam) ? (

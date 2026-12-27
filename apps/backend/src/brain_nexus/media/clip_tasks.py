@@ -223,24 +223,24 @@ def bound_s(seconds: int, increment: int) -> int:
 
 
 def _request(n: ClipNeed, *, kind: str, purpose: str, text: str, tenant_id: str, brand_id: str, correlation_id: str,
-             run_id: str | None, increment: int, variant: int, extra: Mapping[str, Any]) -> PreparedTask:
+             run_id: str | None, increment: int, variant: int, extra: Mapping[str, Any], provider_id: str = "heygen") -> PreparedTask:
     bound = bound_s(n.seconds, increment)
     opts = {"clip_kind": kind, "purpose": purpose, "aspect_ratio": n.aspect_ratio, "seconds": n.seconds,
             "max_duration_s": bound, "media_purpose": n.role, **extra}
     # the billing step changes the bound, never the clip: it is no part of the key
-    spec = hashlib.sha256(json.dumps({"t": tenant_id, "b": brand_id, "x": text, "v": variant,
+    spec = hashlib.sha256(json.dumps({"t": tenant_id, "b": brand_id, "x": text, "v": variant, **({} if provider_id == "heygen" else {"p": provider_id}),
                                       "o": {k: v for k, v in opts.items() if k != "max_duration_s"}},
                                      sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return PreparedTask(task_id=n.need_id.replace(":", "-"), status="PREPARED",
                         reason=f"request prepared (bound {bound}s)", spec_sha256=spec, request=ProviderRequest(
                             idempotency_key=f"media:video:{spec[:40]}", correlation_id=correlation_id,
-                            tenant_id=tenant_id, brand_id=brand_id, provider_id="heygen", operation=Operation.VIDEO,
+                            tenant_id=tenant_id, brand_id=brand_id, provider_id=provider_id, operation=Operation.VIDEO,
                             input_texts=(text,), max_output_units=bound, options=opts, run_id=run_id))
 
 
-def prepare_clip(n: ClipNeed, *, increment: int, variant: int = 0, **about: Any
+def prepare_clip(n: ClipNeed, *, increment: int, variant: int = 0, provider_id: str = "heygen", **about: Any
                  ) -> tuple[PreparedTask, Composition | None]:
-    """``about``: tenant_id, brand_id, correlation_id, run_id."""
+    """``about``: tenant_id, brand_id, correlation_id, run_id. ``provider_id``: who makes a generated scene; a composition is HeyGen's."""
     def held(why: str) -> tuple[PreparedTask, None]:
         return PreparedTask(task_id=n.need_id.replace(":", "-"), status="HELD", reason=why), None
 
@@ -248,7 +248,7 @@ def prepare_clip(n: ClipNeed, *, increment: int, variant: int = 0, **about: Any
         if not VIDEO_1_SECONDS[0] <= n.seconds <= VIDEO_1_SECONDS[1]:
             return held(f"CLIP_LENGTH: a generated scene runs {VIDEO_1_SECONDS[0]} to {VIDEO_1_SECONDS[1]} seconds")
         return _request(n, kind="generated", purpose="generated_clip", text=n.text.strip() + SCENE_RULES,
-                        increment=increment, variant=variant, extra={}, **about), None
+                        increment=increment, variant=variant, extra={}, provider_id=provider_id, **about), None
     assert n.story is not None
     if (bad := unproved(n.story)):
         return held("FIGURE_WITHOUT_EVIDENCE: " + ", ".join(bad[:6]) + " is not in the approved evidence")
