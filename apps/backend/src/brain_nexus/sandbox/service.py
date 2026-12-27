@@ -26,7 +26,7 @@ from brain_nexus.core import approval_subjects
 from brain_nexus.core.access_scope import ASKED, READING, whole_client
 from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, Principal, require_role
 from brain_nexus.core.build_info import running_build
-from brain_nexus.core.clients import BRAND_REQUIRED, is_client_person
+from brain_nexus.core.clients import BRAND_REQUIRED, is_platform_admin, operator_tenant
 from brain_nexus.core.contracts import EventStatus, Scope, format_utc, utc_now_ms
 from brain_nexus.core.separation import SELF_APPROVAL, SELF_APPROVAL_MESSAGE, is_self_decision, separation_state
 from brain_nexus.infra.db import Database
@@ -87,9 +87,13 @@ class SandboxError(Exception):
         self.details = details
 
 
-def platform_only(p: Principal, why: str) -> Principal:
-    """Mission 45: what the installation itself is made of is not for the people of a client (their own data stays theirs)."""
-    if is_client_person(p):
+def platform_only(p: Principal, why: str = "this is about the installation itself and is kept by the platform team", *,
+                  also: str | None = None) -> Principal:
+    """Mission 45: what the installation itself is made of (its accounts, credentials, addresses, limits, workers, incidents) is
+    for the administrators of the platform; a person's own data stays theirs. Everybody else is refused here, in the server,
+    before anything is read. ``also="tools"``: a development token too, which is not a person; ``also="team"``: that, and
+    whoever is signed in for the platform itself."""
+    if not (is_platform_admin(p) or (also and p.session_id is None) or (also == "team" and p.scope.tenant_id == operator_tenant())):
         raise SandboxError(403, "PLATFORM_ONLY", why)
     return p
 
@@ -768,20 +772,30 @@ class SandboxService:
                 })
         return out
 
-    def content_requests(self, p: Principal) -> list[dict[str, Any]]:
-        out = []
-        for r in self.state.all("request", p.scope.tenant_id, p.scope.brand_id):
-            if p.scope.brand_id is not None and r["brand_id"] != p.scope.brand_id:
-                continue
-            if not self._granted(p, r["brand_id"], r["property_id"]):
-                continue
-            out.append({k: v for k, v in r.items() if k not in {"tenant_id"}})
-        return out
+    DECIDED = {"GO": "APPROVED", "REJECTED": "REJECTED", "REVOKED": "WITHDRAWN"}
+
+    def content_requests(self, p: Principal, limit: int, offset: int) -> dict[str, Any]:
+        """Lines of a list; ``content_request`` has the draft and everything else of one."""
+        lines, total = self.state.request_lines(p.scope.tenant_id, p.scope.brand_id, p.brands, p.properties, limit, offset)
+        items = []
+        for r in lines:
+            decided = self.DECIDED.get(r.pop("decision") or "")
+            items.append({**r, "engine": r["engine"] or "sandbox_workflow",
+                          "status": decided if decided and r["status"] == "APPROVAL_PENDING" else r["status"]})
+        return {"items": items, "total": total, "next_cursor": str(offset + limit) if offset + limit < total else None, "synthetic": True}
 
     def content_request(self, p: Principal, request_id: str) -> dict[str, Any]:
         rec = self._record(p, "request", request_id, "content request")
         self._require_scope(p, rec["tenant_id"], rec["brand_id"], rec["property_id"])
-        return {k: v for k, v in rec.items() if k not in {"tenant_id"}}
+        out = {k: v for k, v in rec.items() if k not in {"tenant_id"}}
+        if out.get("approval"):  # the record keeps the moment of the order; a person may have decided since
+            with self.db.scoped(rec["tenant_id"], rec["brand_id"]) as conn:
+                now = conn.execute(text("SELECT decision FROM approvals WHERE approval_id = CAST(:a AS uuid)"), {"a": out["approval"]["approval_id"]}).scalar()
+            if (decided := self.DECIDED.get(now or "")) is not None:
+                out["approval"] = {**out["approval"], "status": decided}
+                if out["status"] == "APPROVAL_PENDING":
+                    out["status"] = decided
+        return out
 
     def require_client_executable(self, tenant_id: str, brand_id: str | None = None, *, new_work: bool = True) -> None:
         """Mission 37: a suspended / archived / onboarding client starts no new execution (history stays readable)."""
@@ -1030,13 +1044,21 @@ class SandboxService:
     def brain_list(self, p: Principal) -> list[dict[str, Any]]:
         rows = self.brain.store.list(p.scope.tenant_id, p.scope.brand_id)
         # a line of the list, not the whole record: fifty records with everything inside were megabytes; GET .../{id} has it all
-        return [{**self.brain.view(r, include_events=False), "context": None, "plan": None, "steps": [], "result": None} for r in rows]
+        def line(r: dict[str, Any]) -> dict[str, Any]:
+            v = self.brain.view(r, include_events=False)
+            name = (v["plan"] or {}).get("workflow_name")
+            return {**v, "context": None, "plan": {"workflow_name": name} if name else None, "steps": [], "result": None}
+
+        return [line(r) for r in rows]
 
     def brain_get(self, p: Principal, execution_id: str) -> dict[str, Any]:
         row = self.brain.store.get(p.scope.tenant_id, p.scope.brand_id, execution_id)
         if row is None:
             raise SandboxError(404, "NOT_FOUND", "execution not found")
-        return self.brain.view(row)
+        v = self.brain.view(row)
+        if isinstance(v["result"], dict):  # what a run keeps to be resumed is its own business: large, and no page reads it
+            v["result"] = {k: x for k, x in v["result"].items() if k != "state"}
+        return v
 
     def _run_workflow(self, p: Principal, body: ContentRequestCreate, workflow_id: str,
                       idem_key: str, request_sha256: str | None = None) -> dict[str, Any]:

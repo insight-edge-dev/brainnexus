@@ -1,6 +1,6 @@
 """Sandbox implementations for W01 "Universe and brand onboarding".
 
-Trigger (spec): founder approves a new niche or brand. Six steps in the spec's order:
+Trigger: a new brand or niche has the founder's approval. Six steps in the spec's order:
 
 | Step | Role | Capability | Output (spec wording) |
 |---|---|---|---|
@@ -44,14 +44,14 @@ from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillMode
 from brain_nexus.agents.central_brain.skills_security import RLS_TABLES, fingerprint, ref_scope_problems
 from brain_nexus.core.redaction import scan, secret_kinds
 
-W01_GATES = ("L4 human approval for new brand; no commercial destination assumed.",
-             "Deny by default; not shared across tenants.",
-             "Mandatory rules independently approved; block unclear eligibility.",
-             "Connection tests run on least-privilege credentials without production side effects.",
-             "No secret or restricted cross-brand data; record rights.",
-             "All prerequisites and acceptance tests passed before real publish.")
-W01_EXCEPTIONS = ("Missing entitlement or account ownership -> hold affected route, offer permitted manual workflow "
-                  "or escalation; failed isolation test blocks all activation.")
+W01_GATES = ("A person (L4) approves the new brand; no sales destination is presumed.",
+             "Access is denied unless granted; clients share nothing.",
+             "Mandatory rules are approved by someone independent; unclear cases are blocked.",
+             "Connections are tested with minimal rights and change nothing in production.",
+             "No secrets and no restricted data of other brands; usage rights are noted.",
+             "Before anything real is published, every precondition and test has passed.")
+W01_EXCEPTIONS = ("No entitlement or unclear account owner: that route waits, and manual work or escalation is "
+                  "offered. If the isolation test fails, nothing is activated.")
 PLANNING_OPERATIONS = ("read_metadata", "prepare_drafts", "prepare_schedule")  # never publish / account_admin
 MANUAL_ALTERNATIVE = ("permitted manual workflow (W04 manual evidence or a manual handoff by the account owner) "
                       "or escalation to the brand admin")

@@ -20,8 +20,8 @@ def code(bad):
 
 
 def stored(kind, at=NOW - HOUR, via="callback", job=JOB, provider="site", account="shop.example"):
-    return {"event_id": f"id-{kind}", "provider_event": f"key-{kind}", "occurred_at": at, "recorded_via": via, "job_id": job,
-            "provider": provider, "provider_account": account}
+    return {"event_id": f"id-{kind}", "report_key": f"key-{kind}", "occurred_at": at, "recorded_via": via, "job_id": job,
+            "provider": provider, "account_name": account}
 
 
 def visit(*kinds, **kw):

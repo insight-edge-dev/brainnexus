@@ -31,7 +31,7 @@ from brain_nexus.media.media_status import MediaStatus
 from brain_nexus.media.benchmark import LABEL
 from brain_nexus.media.benchmark.definition import BenchmarkDefinition
 from brain_nexus.media.benchmark.runner import BenchmarkError, BenchmarkRunCreate, BenchmarkRunner
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import SandboxError, SandboxService, platform_only
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 RUN_ID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -382,7 +382,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
         from brain_nexus.connectors import activation_b91 as act
         from brain_nexus.media.benchmark import readiness as rd
 
-        p = svc.principal(authorization)
+        p = platform_only(svc.principal(authorization), also="team")
         t = p.scope.tenant_id
         overlay: dict[str, dict[str, bool]] = {}
         with svc.db.scoped(t) as conn:

@@ -39,14 +39,17 @@ class Page(ResponseModel):
 
 
 class HealthResponse(ResponseModel):
+    """Mission 45: the single services and their workers are named to a platform administrator only; for everybody else they
+    are null and ``status`` alone says whether the application works."""
+
     status: Literal["ok", "degraded"]
     service: str
     synthetic: Literal[True] = True
     checked_at: UtcTimestamp
-    database: str
-    temporal: str
-    objectstore: str
-    worker_heartbeat: str
+    database: str | None
+    temporal: str | None
+    objectstore: str | None
+    worker_heartbeat: str | None
     watchdog_last_seen: str | None
     production: Literal["HOLD"] = "HOLD"
     live_publishing: Literal[False] = False
@@ -161,8 +164,25 @@ class ContentRequestOut(ResponseModel):
     synthetic: Literal[True] = True
 
 
+class ContentRequestLine(ResponseModel):
+    """One order in the list of the studio. Its draft, steps and checks are read with the order itself."""
+    request_id: str
+    status: str
+    brand_id: str
+    property_id: str | None
+    platform: str
+    channel_id: str
+    subject: str
+    format: str
+    engine: Literal["sandbox_workflow", "central_brain"]
+    approval_id: str | None
+    created_at: UtcTimestamp
+    synthetic: Literal[True] = True
+
+
 class ContentRequestList(Page):
-    items: list[ContentRequestOut]
+    items: list[ContentRequestLine]
+    total: int  # of the orders this account may see
     synthetic: Literal[True] = True
 
 
@@ -1158,6 +1178,7 @@ class PromptRollbackResult(ResponseModel):
     actor_id: str
     reason: str
     at: str
+    held: int = Field(description="pieces written with this version whose approval ended because they are not published yet")
     synthetic: Literal[True] = True
 
 
@@ -2412,7 +2433,9 @@ class CreditPriceChangeCreate(RequestModel):
 class CreditOperationCreate(RequestModel):
     op: Literal["grant", "reserve", "settle", "release"]
     op_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")]
-    amount_microcredits: Annotated[int, Field(ge=0, le=10**12)] | None = None
+    amount_microcredits: Annotated[int, Field(ge=0, le=10**12)] | None = None  # test credits only
+    unit: Annotated[str, Field(pattern=r"^[a-z][a-z_]{1,39}$")] | None = None  # credits of a client: the kind of work
+    quantity: Annotated[int, Field(ge=1, le=100_000)] | None = None  # how many are held, or were made
     reservation_op_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")] | None = None
     outcome: Literal["accepted", "declined", "cancelled"] | None = None
     spend_reservation_id: Annotated[str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")] | None = None
@@ -2420,8 +2443,8 @@ class CreditOperationCreate(RequestModel):
 
 
 class CreditRunCreate(RequestModel):
-    """One W30 run (synthetic test credits only). Every run ends pending a named independent human (pricing
-    review); no price activates automatically and nothing is billed, collected, invoiced or bought."""
+    """One W30 run. A client with credits of its own: over its wallet, at the approved price; otherwise over test credits. Every run
+    ends pending a named independent human; no price activates automatically and nothing is billed, collected, invoiced or bought."""
 
     brand_id: str | None = None
     trigger: Literal["scheduled_reconciliation", "usage_event", "price_change_request", "authorized_request"] = \
@@ -2447,6 +2470,7 @@ class CreditRunResult(ResponseModel):
     review_decision: str | None = None
     findings: list[dict[str, str]] = []
     reconciliation_state: str | None = None
+    wallet_of: Literal["client", "test"] = "test"
     created_at: str | None = None
     activated: Literal[False] = False
     billed: Literal[False] = False
@@ -2459,8 +2483,31 @@ class CreditRunList(ResponseModel):
     synthetic: Literal[True] = True
 
 
+class CreditWorkPriceOut(ResponseModel):
+    unit: str
+    name: str
+    microcredits: int | None = None  # None: no approved price, it cannot be held or ordered
+
+
+class CreditOpenHoldOut(ResponseModel):
+    hold_id: str
+    piece: str
+    quantity: int | None = None
+    amount_microcredits: int
+    says: Literal["GOES_ON", "MADE", "NOT_MADE", "UNKNOWN"]
+    used_microcredits: int
+    why: str
+
+
 class CreditWalletOut(ResponseModel):
+    """``wallet_of`` client: the credits of the client itself; the next run writes them. test: the test credits of the brand."""
+
     brand_id: str
+    wallet_of: Literal["client", "test"] = "test"
+    stop: str | None = None
+    price_version: int | None = None
+    work: list[CreditWorkPriceOut] = []
+    open_holds: list[CreditOpenHoldOut] = []
     wallet_exists: bool
     granted_microcredits: int | None = None
     available_microcredits: int | None = None

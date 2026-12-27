@@ -702,11 +702,19 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         entries = [{"avatar_id": c.avatar_id, "subject": c.subject, "voice_ids": list(c.voice_ids),
                     "allowed_uses": list(c.allowed_uses), "expires_on": c.expires_on.isoformat(),
                     "in_force": c.expires_on >= today, "covers_brand": b in c.brands} for c in cons.values()]
+        # Mission 45: whose presenters other brands have, names of settings and decisions of the platform stay with it
+        whole = is_platform_admin(p)
+        if not whole:
+            entries = [e for e in entries if e["covers_brand"]]
         blockers = []
         if not real:
-            blockers.append("REAL_EXECUTION_DISABLED: BN_PROVIDER_REAL_ENABLED is not 1 (paid execution OFF)")
+            blockers.append("REAL_EXECUTION_DISABLED: BN_PROVIDER_REAL_ENABLED is not 1 (paid execution OFF)" if whole else
+                            "REAL_EXECUTION_DISABLED: real orders are switched off")
         if decision not in ("APPROVED",):
-            blockers.append(f"PROVIDER_NOT_APPROVED: heygen registry decision {decision or 'unknown'} (P06)")
+            blockers.append(f"PROVIDER_NOT_APPROVED: heygen registry decision {decision or 'unknown'} (P06)" if whole else
+                            "PROVIDER_NOT_APPROVED: the platform has not approved this service yet")
+        if not whole:
+            decision = None
         if not rate_ok:
             blockers.append("COST_UNKNOWN: no owner-verified per-second heygen rate (PENDING_OWNER)")
         if not any(e["in_force"] and e["covers_brand"] for e in entries):
