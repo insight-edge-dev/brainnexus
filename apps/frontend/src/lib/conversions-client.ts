@@ -38,6 +38,7 @@ export function newVisit(): string {
 }
 
 registerErrorText({
+  PATH_NOT_ALLOWED: "The consent does not cover which pages a visit opens.",
   VISIT_OPTED_OUT: "This visit asked not to be measured. Nothing about it is stored any more.",
   DESTINATION_NOT_REGISTERED: "The page is not registered and approved for this brand.",
   LINK_NOT_IN_PIECE: "The published text does not link to this page.",
