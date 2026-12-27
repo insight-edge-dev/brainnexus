@@ -77,14 +77,30 @@ def read(row: Mapping[str, Any]) -> dict[str, Any] | None:
             "kept": [{"part": k, "count": n} for k, n in kept.items()]}
 
 
-def piece(row: Mapping[str, Any], engine: str | None = None, role: str | None = None) -> dict[str, Any]:
-    """The same piece as the body of a new paid start (``PaidPiece``), with another engine for one part."""
+def piece(row: Mapping[str, Any], engine: str | None = None, role: str | None = None, people: str | None = None) -> dict[str, Any]:
+    """The same piece as the body of a new paid start (``PaidPiece``), with another engine for one part. ``people``: the choice of
+    presenter and voice the run was made with (``people_of``), so that the voices and clips it paid for are the ones of this piece."""
     o = row["objective"]
     out = {k: o[k] for k in ("brand_id", "property_id", "pipeline", "topic", "language", "studio", "design", "text_only") if o.get(k)}
+    if people is not None:
+        out["studio"] = {**(out.get("studio") or {}), "selection_id": people}
     if engine is not None:
-        s = {k: v for k, v in (out.get("studio") or {}).items() if k != "selection_id"}  # the kept choice names the old voice
+        s = {k: v for k, v in (out.get("studio") or {}).items() if k != "selection_id" or role != "narration"}  # it names the old voice
         out["studio"] = {**s, "preferences": {**(s.get("preferences") or {}), SETTING[str(role)]: engine}}
     return out
+
+
+def people_of(conn: Connection, row: Mapping[str, Any]) -> str | None:
+    """The choice of presenter and voice of an unfinished real run that has paid for one of its voices or clips, also when it was made
+    automatically or changed by a person after the start. Made anew it could come out differently, and they would be ordered again."""
+    from brain_nexus.media.studio_choice import selection_of
+
+    items = ((_stage(row, 14).get("evidence") or {}).get("real_media") or {}).get("items") or []
+    if row["status"] not in ("HELD", "FAILED") or (row.get("objective") or {}).get("ai_mode") != "real" or not any(
+            i.get("role") in ("narration", "presenter") and i.get("status") == "READY" for i in items):
+        return None
+    s = selection_of(conn, str(row["tenant_id"]), str(row["brand_id"]), str(row["execution_id"]))
+    return str(s["selection_id"]) if s and s["status"] in ("CHOSEN", "OVERRIDDEN") and not s["simulated"] else None
 
 
 def _others(found: Mapping[str, Any]) -> list[Any]:
@@ -105,12 +121,14 @@ def _last(conn: Connection, run_id: str) -> dict[str, Any] | None:
 
 
 def other_choices(conn: Connection, row: Mapping[str, Any]) -> dict[str, Any]:
-    """What a person decided for the next try of this piece: the studio wishes with the other engine, or nothing."""
+    """What the next try of a piece takes along: the presenter and voice it has paid for, and the other engine a person decided for."""
     found = read(row)
     last = _last(conn, str(row["execution_id"])) if found else None
-    if not last or last["choice"] != "other_engine":
+    other = last["engine"] if last and last["choice"] == "other_engine" else None
+    people = people_of(conn, row)
+    if other is None and people is None:
         return {}
-    return {"studio": piece(row, last["engine"], found["role"])["studio"]}  # type: ignore[index]
+    return {"studio": piece(row, other, found["role"] if found else None, people)["studio"]}
 
 
 def view(conn: Connection, p: Principal, row: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -129,7 +147,7 @@ def view(conn: Connection, p: Principal, row: Mapping[str, Any]) -> dict[str, An
     return {**{k: v for k, v in found.items() if k not in ("role", "words_only")}, "provider": NAMES.get(found["provider_id"], found["provider_id"]),
             "since": row["updated_at"], "answered_since": again, "may_decide": may_decide(p), "decision": last,
             "others": [{"engine": e.key, "label": e.label, "provider_id": e.provider_id} for e in _others(found)],
-            "piece": piece(row, chosen, found["role"]) if last else None}
+            "piece": piece(row, chosen, found["role"], people_of(conn, row)) if last else None}
 
 
 class ProviderHold:
@@ -152,7 +170,9 @@ class ProviderHold:
         from brain_nexus.agents.central_brain.production_b9c import ProductionRunCreate
         from brain_nexus.media import provider_pipeline as pp
 
-        body = ProductionRunCreate.model_validate({**piece(row, engine, role), "ai_mode": "real", "ai_scope": "script"})
+        with self.svc.db.scoped(row["tenant_id"], row["brand_id"]) as conn:
+            people = people_of(conn, row)
+        body = ProductionRunCreate.model_validate({**piece(row, engine, role, people), "ai_mode": "real", "ai_scope": "script"})
         s = body.studio
         sel, why = pp.resolve_safe(body.brand_id, None, tenant_id=row["tenant_id"], db=self.svc.db, language=body.language or "en",
                                    content_type=body.pipeline, account_id=s.account_id if s else None, steps=s.preferences if s else None)
@@ -211,4 +231,4 @@ class ProviderHold:
             return view(conn, p, row)  # type: ignore[return-value]
 
 
-__all__ = ["CHECKS", "ProviderHold", "other_choices", "piece", "read", "view"]
+__all__ = ["CHECKS", "ProviderHold", "other_choices", "people_of", "piece", "read", "view"]

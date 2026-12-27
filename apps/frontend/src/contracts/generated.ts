@@ -1619,6 +1619,141 @@ export interface BriefReviewRequest {
   "note"?: string;
 }
 
+export interface Broadcast {
+  /** this person may say that it is prepared, or give it back */
+  "can_decide": boolean;
+  "changed_at": string;
+  "changed_by": string;
+  "checks": BroadcastCheck[];
+  /** it was called prepared and nothing is missing now */
+  "holds": boolean;
+  "language": string;
+  "last_step": "content" | "check" | "prepared" | "back" | "withdrawn";
+  "minutes": number;
+  "moderator": string;
+  "note": string | null;
+  "notice": string | null;
+  "place": string;
+  "plan_id": string;
+  "problems": string[];
+  /** never published */
+  "purpose": string;
+  "replacement": BroadcastSpare | null;
+  "revision": number;
+  "rules": string;
+  "segments": BroadcastPartOut[];
+  "sha256": string;
+  "starts_at": string;
+  "state": "draft" | "prepared" | "withdrawn";
+  "title": string;
+  /** why this person cannot say now that it is prepared */
+  "why_not_prepared": string | null;
+}
+
+export interface BroadcastChangeIn {
+  "brand_id": string;
+  "language"?: "en" | "hi";
+  "moderator": string;
+  /** said at the beginning */
+  "notice"?: string | null;
+  "place": string;
+  "purpose": string;
+  /** an approved video that is shown when the broadcast fails */
+  "replacement"?: string | null;
+  "revision": number;
+  /** what the moderator answers, removes and passes on */
+  "rules": string;
+  "segments": BroadcastPart[];
+  "starts_at": UtcTimestamp;
+  "title": string;
+}
+
+export interface BroadcastCheck {
+  "at": string | null;
+  "by": string | null;
+  "done": boolean;
+  "key": string;
+  "label": string;
+  "note": string | null;
+}
+
+export interface BroadcastCheckIn {
+  "brand_id": string;
+  "done": boolean;
+  "key": string;
+  /** what was looked at and what was seen; needed when it is done */
+  "note"?: string | null;
+  "revision": number;
+}
+
+export interface BroadcastDecisionIn {
+  "brand_id": string;
+  "note": string;
+  /** false: it is given back with a reason */
+  "prepared": boolean;
+  "revision": number;
+  /** the content that was read */
+  "sha256": string;
+}
+
+export interface BroadcastIn {
+  "brand_id": string;
+  "language"?: "en" | "hi";
+  "moderator": string;
+  /** said at the beginning */
+  "notice"?: string | null;
+  "place": string;
+  "purpose": string;
+  /** an approved video that is shown when the broadcast fails */
+  "replacement"?: string | null;
+  /** what the moderator answers, removes and passes on */
+  "rules": string;
+  "segments": BroadcastPart[];
+  "starts_at": UtcTimestamp;
+  "title": string;
+}
+
+export interface BroadcastPart {
+  /** what the speaker reads or keeps to */
+  "card": string;
+  "minutes": number;
+  /** where the figures of this part come from */
+  "source"?: string | null;
+  "speaker": string;
+  "title": string;
+}
+
+export interface BroadcastPartOut {
+  "card": string;
+  "from_minute": number;
+  "minutes": number;
+  "source": string | null;
+  "speaker": string;
+  "title": string;
+}
+
+export interface BroadcastRecording {
+  "blocked": string | null;
+  "content_id": string;
+  "seconds": number | null;
+  "title": string;
+}
+
+export interface BroadcastSpare {
+  "content_id": string;
+  "title": string;
+}
+
+export interface BroadcastsView {
+  "brand_id": string;
+  "can_change": boolean;
+  "can_check": boolean;
+  "plans": Broadcast[];
+  /** approved videos of the brand, newest first */
+  "recordings": BroadcastRecording[];
+  "why_not": string | null;
+}
+
 export interface BudgetAllow {
   /** absent: every brand of the client */
   "brand_id"?: string | null;

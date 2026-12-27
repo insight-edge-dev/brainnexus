@@ -1360,7 +1360,7 @@ def build_content_router(svc: Any) -> APIRouter:
         tenant, o = d.tid, dict(src["objective"] or {})
         if real and (row := svc.brain.store.get(tenant, src["brand_id"], str(src["execution_id"]))) is not None:
             with svc.db.scoped(tenant, src["brand_id"]) as conn:
-                o |= provider_hold.other_choices(conn, row)  # T23: a provider was away and a person chose another engine
+                o |= provider_hold.other_choices(conn, row)  # T23: the people of voices that are paid for, and the other engine a person chose while a provider was away
         o["wishes"] = _asked_for(d, src, said)
         topic = (src["state"] or {}).get("selected_topic") or o.get("topic")
         keep = ("automation_id", "language", "narration_language", "narration_voice_id", "studio", "design", "wishes", "text_only", "from_signal")

@@ -16,7 +16,7 @@ STUDIO = ("studio_selections", "studio_favourites", "studio_rights", "studio_col
           "studio_collections")
 M45 = ("client_spend_ledger", "client_paid_run_ends", "client_paid_runs", "client_spend_approvals", "paid_start_codes")
 DEVELOPMENT = ("development_ledger", "development_shutdowns", "development_authorizations")
-CONTENT = ("content_passport_approvals", "content_passports", "content_relations", "content_correction_items", "content_corrections",
+CONTENT = ("broadcast_plans", "content_passport_approvals", "content_passports", "content_relations", "content_correction_items", "content_corrections",
            "delivery_profiles", "native_versions", "quality_ratings", "quality_examples", "quality_thresholds", "content_feedback", "content_derived", "quality_rubrics",
            "search_observations", "search_runs", "search_connectors", "studio_receipts")  # Mission 45, migration 0070
 

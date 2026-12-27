@@ -10,8 +10,10 @@ import pytest
 from brain_nexus.agents.central_brain import production_design as pd
 from brain_nexus.connectors.provider_types import ErrorKind, Operation, ProviderError
 from brain_nexus.media import client_spending as CS
+from brain_nexus.media import provider_hold as ph
 from brain_nexus.media import provider_pipeline as pp
 from brain_nexus.media import studio_library as sl
+from brain_nexus.media.studio_choice import Studio
 from brain_nexus.tests.m45_paid import paid_client
 from brain_nexus.tests.test_m41_le_benchmark_live_db import (  # noqa: F401 - fixtures
     AVATAR, PVOICE, _no_network, fakes, inputs, live_gw, people, rows, scope)
@@ -27,13 +29,11 @@ def away(provider, request, _n):
         raise ProviderError(ErrorKind.CONNECT_TIMEOUT, "no connection")
 
 
-@pytest.fixture
-def held(client, monkeypatch, db, settings):  # noqa: F811
-    """A client whose real short stopped because ElevenLabs was away."""
+def stopped(client, monkeypatch, db, settings, rule):  # noqa: F811
     x = paid_client(client, monkeypatch, db, settings, "hold")
     for p in ("openai", "elevenlabs", "heygen"):
         x.allow(p, 5_000_000)
-    x.fake.rule = away
+    x.fake.rule = rule
     x.body = x.piece("D09")
     x.rid = x.pay(x.body)["run_id"]
     x.work(x.rid)
@@ -41,6 +41,51 @@ def held(client, monkeypatch, db, settings):  # noqa: F811
     x.graph = lambda k="maker", status=200: x.call(k, "GET", f"{EX}/{x.rid}/graph", status=status)
     x.choose = lambda body, k="maker", status=200, rid=None: x.call(k, "POST", f"{EX}/{rid or x.rid}/provider-choice", body, status)
     return x
+
+
+@pytest.fixture
+def held(client, monkeypatch, db, settings):  # noqa: F811
+    """A client whose real short stopped because ElevenLabs was away."""
+    return stopped(client, monkeypatch, db, settings, away)
+
+
+def stop(*_a, **_kw):  # everything is ordered; drawing the film is another test's subject
+    raise pd.Declined("TEST_ENDS_HERE", "enough")
+
+
+@needs_renderer
+def test_the_next_try_speaks_with_the_choice_of_the_stopped_run_and_buys_no_voice_twice(client, monkeypatch, db, settings, admin_engine):  # noqa: F811
+    """The pace of the brand is changed between the two tries. The voices that are kept have the old one: they stay in the piece, so
+    the rest is ordered in the same way and nothing is paid for a second time."""
+    said: list[str] = []
+
+    def after_the_first(provider, request, n):
+        if provider == "elevenlabs":
+            if said and request.idempotency_key not in said:
+                away(provider, request, n)
+            said.append(request.idempotency_key)
+
+    x = stopped(client, monkeypatch, db, settings, after_the_first)
+    assert len(set(said)) == 1 and {"part": "voice", "count": 1} in x.graph()["provider_hold"]["kept"]
+    first = Studio(db, settings).of_run(x.tn, x.b, x.rid)
+    d = x.choose({"choice": "wait"})
+    merge = pp.merge
+    monkeypatch.setattr(pp, "merge", lambda *a, **kw: merge(*a, **kw).model_copy(update={"pace": "slower"}))
+    call, seen = pd._call, len(x.fake.seen)
+    monkeypatch.setattr(pd, "_call", lambda ctx, path, *a, **kw: stop() if path.endswith("/productions") else call(ctx, path, *a, **kw))
+    again = x.pay({k: v for k, v in d["piece"].items() if v is not None})
+    x.work(again["run_id"])
+    new = [r.idempotency_key for p, r in x.fake.seen[seen:] if p == "elevenlabs"]
+    paid = rows(admin_engine, "SELECT count(*) FROM provider_requests WHERE tenant_id=:t AND provider_id='elevenlabs' AND state='SUCCEEDED'", t=x.tn)
+    used = rows(admin_engine, "SELECT count(*) FROM provider_request_links WHERE tenant_id=:t AND execution_id=:e AND role='narration' AND"
+                              " asset_sha256 IS NOT NULL", t=x.tn, e=again["run_id"])
+    assert new and said[0] not in new and paid == used == [(len(new) + 1,)]  # each voice of the piece once
+    assert d["piece"]["studio"]["selection_id"] == first["selection_id"]
+    with db.scoped(x.tn, x.b) as conn:  # the next version of the piece takes the same way
+        row = x.svc.brain.store.get(x.tn, x.b, x.rid)
+        assert ph.other_choices(conn, row)["studio"]["selection_id"] == first["selection_id"]
+        assert "selection_id" not in ph.piece(row, "heygen", "narration", first["selection_id"])["studio"]  # another voice
+        assert ph.piece(row, "elevenlabs_image", "artwork", first["selection_id"])["studio"]["selection_id"] == first["selection_id"]
 
 
 @needs_renderer
@@ -61,9 +106,6 @@ def test_wait_then_the_next_try_orders_only_what_is_missing(held, monkeypatch, a
     assert (d["decision"]["choice"], d["decision"]["by"]) == ("wait", f"maker-{x.tn}")
     seen = [r.idempotency_key for _p, r in x.fake.seen]
     paid = {r.idempotency_key for p, r in x.fake.seen if p == "openai"}
-
-    def stop(*_a, **_kw):  # everything is ordered; drawing the film is another test's subject
-        raise pd.Declined("TEST_ENDS_HERE", "enough")
 
     call = pd._call
     monkeypatch.setattr(pd, "_call", lambda ctx, path, *a, **kw: stop() if path.endswith("/productions") else call(ctx, path, *a, **kw))

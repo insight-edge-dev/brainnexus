@@ -5,6 +5,9 @@
 import type {
   ClaimPathView,
   ApprovalDecisionRequest,
+  BroadcastChangeIn,
+  BroadcastIn,
+  BroadcastsView,
   CalibrationView,
   CorrectionIn,
   CorrectionItemIn,
@@ -82,6 +85,16 @@ export const postsApi = {
   changeQuestion: (id: string, body: PollChangeIn) => sandboxPost<OwnPostsView>(`content/posts/question/${encodeURIComponent(id)}`, body, key()),
   ask: (id: string, brand_id: string, revision: number) => sandboxPost<OwnPostsView>(`content/posts/${encodeURIComponent(id)}/ask`, { brand_id, revision }, key()),
   withdraw: (id: string, brand_id: string, revision: number, note: string) => sandboxPost<OwnPostsView>(`content/posts/${encodeURIComponent(id)}/withdraw`, { brand_id, revision, note }, key()),
+};
+
+/** The preparation of a live broadcast. A person goes live; nothing here starts one. */
+export const broadcastsApi = {
+  view: (brand_id: string, tenant_id: string | null) => sandboxGet<BroadcastsView>(`content/posts/broadcasts${qs({ brand_id, tenant_id: tenant_id ?? undefined })}`),
+  make: (body: BroadcastIn) => sandboxPost<BroadcastsView>("content/posts/broadcasts", body, key()),
+  change: (id: string, body: BroadcastChangeIn) => sandboxPost<BroadcastsView>(`content/posts/broadcasts/${encodeURIComponent(id)}`, body, key()),
+  check: (id: string, body: { brand_id: string; revision: number; key: string; done: boolean; note: string | null }) => sandboxPost<BroadcastsView>(`content/posts/broadcasts/${encodeURIComponent(id)}/check`, body, key()),
+  decide: (id: string, body: { brand_id: string; revision: number; sha256: string; prepared: boolean; note: string }) => sandboxPost<BroadcastsView>(`content/posts/broadcasts/${encodeURIComponent(id)}/decision`, body, key()),
+  withdraw: (id: string, brand_id: string, revision: number, note: string) => sandboxPost<BroadcastsView>(`content/posts/broadcasts/${encodeURIComponent(id)}/withdraw`, { brand_id, revision, note }, key()),
 };
 
 export const qualityApi = {
