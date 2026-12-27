@@ -376,6 +376,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.webhooks_router import build_webhooks_router  # home lane B: signed provider webhooks
     app.include_router(build_webhooks_router(sandbox))  # home lane B: /sandbox/v1/webhooks (HMAC, durable dedup)
     from brain_nexus.sandbox.conversions_router import build_conversions_router  # Mission 45
+    from brain_nexus.sandbox.growth_router import build_growth_router  # Mission 45
+    app.include_router(build_growth_router(sandbox))  # /sandbox/v1/next-steps
     app.include_router(build_conversions_router(sandbox))  # /sandbox/v1/conversions + …/webhooks/conversions (HMAC)
     from brain_nexus.sandbox.publishing_router import build_publishing_routers  # Mission 39 lane YT
     for _r in build_publishing_routers(sandbox):  # /sandbox/v1/publishing (engine) + /sandbox/v1/youtube

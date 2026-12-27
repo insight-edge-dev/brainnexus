@@ -763,6 +763,26 @@ export interface AssignmentView {
   "ref": string;
 }
 
+export interface AudienceEntry {
+  "author_id": string;
+  "created_at": string;
+  "entry_id": string;
+  "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
+  "value": AudienceValue;
+}
+
+export interface AudienceValue {
+  "looked_at": string;
+  "seen_on": string;
+  "until": string;
+}
+
+export interface AudienceWithdrawn {
+  "at": string;
+  "by": string;
+  "note": string | null;
+}
+
 export interface AudioClearanceBody {
   "assets"?: ClearanceItem[];
   "brand_id"?: string | null;
@@ -821,6 +841,11 @@ export interface AuthorizedNode {
   "updated_at"?: string | null;
   "updated_by"?: string | null;
   "version": number;
+}
+
+export interface AutomaticFormat {
+  "format": string;
+  "missing": ("TIMES" | "DAY" | "AUDIENCE")[];
 }
 
 export interface AutomationCreate {
@@ -2041,6 +2066,13 @@ export interface ChannelConfigUpdate {
   "quiet_to"?: string | null;
   "slots": string[];
   "timezone": string;
+}
+
+export interface ChannelGrowth {
+  "accounts": GrowthAccount[];
+  "brand_id": string;
+  "channels": GrowthChannel[];
+  "invitations": Invitation[];
 }
 
 export interface ChannelItem {
@@ -4056,11 +4088,20 @@ export interface CorrectionOut {
   "property_id": string | null;
   "remedy": "correct" | "withdraw";
   "state": "open" | "closed";
+  "times": CorrectionTimes;
   /** was approved and not sent when the mistake was found: each needs a new approval, also after the correction is closed */
   "waiting": CorrectionWaiting[];
   "what_is_right": string | null;
   "what_is_wrong": string;
   "why_not": string | null;
+}
+
+export interface CorrectionTimes {
+  /** until a person saw the last public place gone or changed; null: not yet, or nothing was public */
+  "minutes_public_after": number | null;
+  "minutes_until_closed": number | null;
+  "public_places": number;
+  "seen_changed": number;
 }
 
 export interface CorrectionWaiting {
@@ -6193,8 +6234,13 @@ export interface FeedbackWish {
 
 export interface FigureDefinition {
   "counts": string;
+  "denominator"?: string | null;
   "label": string;
+  "numerator"?: string | null;
+  "permission"?: string | null;
+  "refresh"?: string | null;
   "source_url": string;
+  "split_by"?: string | null;
   "unit": string;
   "window": string | null;
 }
@@ -6318,6 +6364,12 @@ export interface FormatsOut {
   "formats": (Record<string, unknown>)[];
   "refused": (Record<string, string>)[];
   "synthetic"?: boolean;
+}
+
+export interface FoundLater {
+  "job_id": string;
+  "piece": string | null;
+  "results": number;
 }
 
 export interface FreshnessCount {
@@ -6587,6 +6639,32 @@ export interface GraphPosition {
   "y": number;
 }
 
+export interface GrowthAccount {
+  "account_id": string;
+  "audience": AudienceEntry | null;
+  "automatic": AutomaticFormat[];
+  "counts_until": string | null;
+  "name": string;
+  "platform": string;
+  "withdrawn": AudienceWithdrawn | null;
+}
+
+export interface GrowthChannel {
+  "channel_id": string;
+  "label": string | null;
+  "platform": string;
+  "series": GrowthSeries[];
+  "unknown": string[];
+}
+
+export interface GrowthPoint {
+  "end_at": string;
+  "reason": string | null;
+  "run_id": string;
+  "start_at": string;
+  "value": number | null;
+}
+
 export interface GrowthReport {
   "active_clients": number;
   "applications": Applications;
@@ -6598,6 +6676,19 @@ export interface GrowthReport {
   "shared_costs": ReportedCost[];
   "start": string;
   "subscription_events": Record<string, number>;
+}
+
+export interface GrowthSeries {
+  "change": number | null;
+  "channel_id": string;
+  "days": number | null;
+  "kind": string;
+  "metric": string;
+  "platform": string;
+  "points": GrowthPoint[];
+  "practice": boolean;
+  "stands": boolean;
+  "unit": string;
 }
 
 export interface GscRow {
@@ -7196,6 +7287,17 @@ export interface IntelligenceDashboard {
   "source_health"?: (Record<string, unknown>)[];
   "synthetic_items"?: number;
   "top_topics"?: (Record<string, unknown>)[];
+}
+
+export interface Invitation {
+  "account_id": string;
+  "content_id": string;
+  "destination": string;
+  "figures": StepFigures[] | null;
+  "platform": "whatsapp" | "youtube";
+  "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
+  "title": string;
+  "words": string;
 }
 
 export interface InvitationCreated {
@@ -9747,6 +9849,14 @@ export interface NextPlan {
   "plan_name": string | null;
 }
 
+export interface NextSteps {
+  "brand_id": string;
+  "groups": StepGroup[];
+  "pieces": StepPiece[];
+  "places": StepWord[];
+  "purposes": StepWord[];
+}
+
 export interface NicheSelection {
   "is_primary": boolean;
   "node"?: TaxonomyNodeOut | null;
@@ -10105,6 +10215,24 @@ export interface OrderOut {
   "tries": number;
   "workflow_id": string | null;
   "workflow_name": string | null;
+}
+
+export interface OriginPiece {
+  "job_id": string;
+  "platform": string;
+  "title": string;
+  "went_out_at": string | null;
+}
+
+export interface OriginWord {
+  "author_id": string;
+  "basis": string;
+  "created_at": string;
+  "entry_id": string;
+  "job_id": string;
+  "piece": string | null;
+  "result_id": string;
+  "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
 }
 
 export interface OtherEngine {
@@ -14197,7 +14325,7 @@ export interface RegistryEntryView {
   "entry_sha256": string;
   "note"?: string | null;
   "published"?: false;
-  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public";
+  "registry": "consent" | "destination" | "link_rule" | "callback_source" | "journey" | "metric" | "visit_rule" | "made_public" | "next_step" | "discovery" | "audience" | "origin";
   "review"?: RegistryReviewView | null;
   "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED" | "REVOCATION" | "SUPERSEDED" | "SYNTHETIC_NOT_COUNTED";
   "subject_key": string;
@@ -14943,6 +15071,13 @@ export interface ResultLearningView {
   "rule": string;
 }
 
+export interface ResultOrigins {
+  "brand_id": string;
+  "found_later": FoundLater[];
+  "pieces": OriginPiece[];
+  "words": OriginWord[];
+}
+
 export interface ResultProposal {
   "proposal_id": string;
   "status": string;
@@ -14953,6 +15088,15 @@ export interface ResultProposeIn {
   "how": "reported" | "by_hand" | "practice";
   "job_id": string;
   "note"?: string | null;
+}
+
+export interface RetentionPoint {
+  /** elapsed part of the video, 0 to 1 */
+  "at": number;
+  /** relativeRetentionPerformance beside videos of similar length on YouTube */
+  "beside_others": number | null;
+  /** audienceWatchRatio; above 1 when a part is watched again */
+  "watching": number | null;
 }
 
 export interface RetentionPolicy {
@@ -16608,6 +16752,28 @@ export interface StepDecision {
   "selected_because": string[];
 }
 
+export interface StepEntry {
+  "author_id": string;
+  "created_at": string;
+  "entry_id": string;
+  "status": "ACTIVE" | "PENDING_REVIEW" | "REJECTED";
+  "value": StepValue;
+}
+
+export interface StepFigures {
+  "clicks": number;
+  "how": "reported" | "by_hand";
+  "results": number;
+}
+
+export interface StepGroup {
+  "figures": StepFigures[];
+  "label": string;
+  "measured": number;
+  "pieces": number;
+  "purpose": "none" | "resource" | "comparison" | "inquiry" | "registration" | "follow";
+}
+
 export interface StepItem {
   "agent_role": string;
   "error_code"?: string | null;
@@ -16615,6 +16781,16 @@ export interface StepItem {
   "started_at"?: UtcTimestamp | null;
   "status": string;
   "step": string;
+}
+
+export interface StepPiece {
+  "content_id": string;
+  "entry": StepEntry | null;
+  "figures": StepFigures[] | null;
+  "format": string | null;
+  "platform": "whatsapp" | "youtube";
+  "says": string | null;
+  "title": string;
 }
 
 export interface StepProvider {
@@ -16648,6 +16824,22 @@ export interface StepSource {
   "source": string | null;
   "status": string | null;
   "trust": string | null;
+}
+
+export interface StepValue {
+  "account_id"?: string | null;
+  "destination"?: string | null;
+  "need": string;
+  "notice"?: string | null;
+  "purpose": "none" | "resource" | "comparison" | "inquiry" | "registration" | "follow";
+  "step"?: string | null;
+  "where"?: "text" | "description" | "spoken" | null;
+  "words"?: string | null;
+}
+
+export interface StepWord {
+  "key": string;
+  "label": string;
 }
 
 export interface StopAffected {
@@ -18438,6 +18630,19 @@ export interface TrackInfo {
   "width"?: number | null;
 }
 
+export interface TrafficSource {
+  /** the platform's own figure; never the same as views */
+  "engaged_views": number | null;
+  "label": string;
+  /** middle value of comparable videos; null: too few of them */
+  "middle_share": number | null;
+  "minutes": number | null;
+  /** part of the reported views of this video */
+  "share": number | null;
+  "source": string;
+  "views": number | null;
+}
+
 export interface TrainingCenter {
   "brand_id": string;
   "client_knowledge_allowed": boolean;
@@ -18925,6 +19130,48 @@ export interface VideoRef {
   "upload_date"?: string | null;
   "video_id": string;
   "visible_on_page"?: boolean | null;
+}
+
+export interface VideoRetention {
+  "fetched_at": string | null;
+  "points": RetentionPoint[];
+  "state": "not_fetched" | "not_reported" | "reported";
+}
+
+export interface VideoTraffic {
+  "compared_with": number;
+  "fetched_at": string | null;
+  /** how many comparable videos are missing before a comparison is shown */
+  "missing": number;
+  "question": ViewingQuestion | null;
+  "sources": TrafficSource[];
+  "state": "not_fetched" | "not_reported" | "reported";
+}
+
+export interface VideoViewing {
+  "account_id": string;
+  "days": number;
+  "format": string;
+  "job_id": string;
+  "over": boolean;
+  "period_end": string;
+  "period_start": string;
+  "retention": VideoRetention;
+  "state_text": string | null;
+  "synthetic": boolean;
+  "title": string | null;
+  "traffic": VideoTraffic;
+}
+
+export interface VideoViewingBody {
+  "days"?: number;
+  "job_id": string;
+}
+
+export interface ViewingQuestion {
+  "more": boolean;
+  "source": string;
+  "text": string;
 }
 
 export interface VisitDefinition {

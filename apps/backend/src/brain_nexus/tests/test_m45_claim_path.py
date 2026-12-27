@@ -27,7 +27,7 @@ def c(db, settings, tmp_path_factory, admin_engine):
         yield client
     with admin_engine.begin() as x:
         x.execute(text("SET LOCAL session_replication_role = replica"))
-        for t in ("conversion_events", "youtube_analytics_snapshots", "content_revisions", "knowledge_references", "brand_claim_decisions", "brand_claims"):
+        for t in ("visit_events", "youtube_analytics_snapshots", "content_revisions", "knowledge_references", "brand_claim_decisions", "brand_claims"):
             x.execute(text(f"DELETE FROM {t} WHERE brand_id = :b"), {"b": S.A})
     S.wipe(admin_engine)
 
@@ -81,8 +81,8 @@ def test_the_whole_path_of_one_piece(c, admin_engine):
             h=hashlib.sha256(f"{n}".encode()).hexdigest(), s=syn, r=rev)
     ids = [uuid.uuid4() for _ in range(4)]
     for n, (kind, back) in enumerate((("click", None), ("conversion", None), ("conversion", None), ("reversal", ids[1]))):
-        put(admin_engine, "INSERT INTO conversion_events (event_id, tenant_id, brand_id, journey, journey_entry_id, job_id, destination, consent_ref, recorded_via, provider,"
-                          " provider_account, provider_event, visit, kind, reverses, occurred_at, synthetic, recorded_by, body_sha256) VALUES (:i, :t, :b, 'm45c-link', :e, :j,"
+        put(admin_engine, "INSERT INTO visit_events (event_id, tenant_id, brand_id, journey, journey_entry_id, job_id, destination, consent_entry, recorded_via, provider,"
+                          " account_name, report_key, visit, kind, takes_back, occurred_at, synthetic, recorded_by, body_sha256) VALUES (:i, :t, :b, 'm45c-link', :e, :j,"
                           " 'https://shop.example/', 'c-1', 'callback', 'm45c', 'm45c', :n, :n, :k, :r, now(), false, 'm45c', :h)",
             i=ids[n], t=T1, b=S.A, e=uuid.UUID(int=8), j=ref["job"], n=f"m45c-visit-{n}", k=kind, r=back, h="c" * 64)
 

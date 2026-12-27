@@ -254,10 +254,16 @@ def downgradable(admin_engine):
         c.execute(text("DELETE FROM brain_execution_events WHERE kind = 'step_leased'"))  # 0051 checks every row on the way up
         for t in ("shared_knowledge_items", "client_intelligence_items"):  # 0079 checks every row on the way down
             c.execute(text(f"DELETE FROM {t} WHERE entry_id IS NOT NULL"))
+        for t in ("owner_toggle_events", "media_upload_tasks", "media_asset_holds", "client_content_requests", "creative_dna_profiles",  # 0044, 0045, 0048
+                  "creative_qc_reports", "media_storage_objects"):  # 0044, 0041
+            c.execute(text(f"DELETE FROM {t}"))
+        c.execute(text("DELETE FROM learning_proposals WHERE status = 'HELD' OR origin = 'self_heal' OR corrects_proposal_id IS NOT NULL"))  # 0045
+        c.execute(text("DELETE FROM media_jobs WHERE job_type = 'creative_render'"))  # 0044
+        c.execute(text("DELETE FROM media_asset_events WHERE event = 'PURGED' OR state_after = 'PURGED'"))  # 0041
+        c.execute(text("DELETE FROM media_assets WHERE backend = 'cloudinary'"))
         c.execute(text("DELETE FROM content_revisions WHERE kind = 'manual_edit'"))
         c.execute(text("DELETE FROM semantic_vectors WHERE NOT synthetic"))
         c.execute(text("UPDATE provider_requests SET credits_reserved = NULL WHERE credits_reserved IS NOT NULL"))
-        c.execute(text("DELETE FROM provider_selection_versions WHERE rule_id IN"
-                       " (SELECT rule_id FROM provider_selection_rules WHERE account_id IS NOT NULL)"))
-        c.execute(text("DELETE FROM provider_selection_rules WHERE account_id IS NOT NULL"))
+        for t in ("provider_selection_versions", "provider_selection_rules"):  # 0049
+            c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM provider_activation_records WHERE kind = 'BILLING_APPROVE' AND max_microcredits > 5000000"))

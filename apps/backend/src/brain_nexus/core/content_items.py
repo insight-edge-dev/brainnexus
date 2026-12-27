@@ -48,7 +48,7 @@ from brain_nexus.publishing.progress import WORDS as PROGRESS
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0091_work_credits"
+SCHEMA_REVISION = "0094_result_names"
 
 
 def run_root(key: str) -> str:
@@ -295,11 +295,11 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
                 "a person looks at the publication job"
         s17 = by.get(17)
         if s17 and s17[1] == "PASS" and f.schedule_state == "PREPARED":
-            return "scheduled", "a schedule intent is prepared; live publishing is OFF, so nothing is published", None
+            return "scheduled", "its time is set; publishing is switched off, so nothing goes out", None
         if s17 and s17[1] in ("HELD", "BLOCKED"):
             return "held", s17[2] or "scheduling preparation is held", "a human resolves the hold"
         if f.schedule_state in ("CANCELLED", "SUPERSEDED"):
-            return "approved", f"approved; the schedule intent was {f.schedule_state.lower()}", None
+            return "approved", f"approved; its publishing time was {f.schedule_state.lower()}", None
         if f.test:
             return "approved", "approved in a test run: a test ends here, nothing is scheduled or published", None
         if f.edited:

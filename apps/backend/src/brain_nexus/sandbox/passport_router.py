@@ -193,6 +193,14 @@ class CorrectionWaiting(_Out):
     state: Literal["waiting", "approved_again", "refused"]
 
 
+class CorrectionTimes(_Out):
+    """How long it took from the record of the mistake. Everything not sent yet stops in the same step, so that takes no time of its own."""
+    public_places: int
+    seen_changed: int
+    minutes_public_after: int | None = Field(description="until a person saw the last public place gone or changed; null: not yet, or nothing was public")
+    minutes_until_closed: int | None
+
+
 class CorrectionOut(_Out):
     correction_id: str
     brand_id: str
@@ -213,6 +221,7 @@ class CorrectionOut(_Out):
     items: list[CorrectionItem]
     open_items: int
     waiting: list[CorrectionWaiting] = Field(description="was approved and not sent when the mistake was found: each needs a new approval, also after the correction is closed")
+    times: CorrectionTimes
     can_act: bool
     why_not: str | None
     close_blocked: str | None
