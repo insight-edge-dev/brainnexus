@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
-import type { BrandLimitList, ClientsData, CostReport, CostSum, GrowthReport, InvoiceList, InvoiceOut, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
+import type { BrandLimitList, ClientsCommercial, ClientsData, CostReport, CostSum, GrowthReport, InvoiceList, InvoiceOut, MyPlan, OperationReport, OrderOut, PlansWithTerms, PriceVersion, PriceVersions, SignupOffer, SignupQueue, SubscriptionOut, SupplierInvoices, WalletOut } from "../src/contracts/generated";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { portalMe } from "./fixtures/m41-backend";
 import { MOCK_USAGE_CONTROLS } from "../src/mock/usage";
@@ -233,10 +233,11 @@ const PAPER: InvoiceOut = {
 
 test("credits given by hand: a repeat after a lost answer carries the same key, and the page shows the stored balance", async ({ page }) => {
   let tries = 0;
-  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/clients/${CLIENT}/subscription`]: { subscription: SUB, history: [] }, [`${P}/clients/${CLIENT}/credits`]: wallet(54), [`${P}/clients/${CLIENT}/brand-limits`]: LIMITS, [`${P}/clients/${CLIENT}/invoices`]: { items: [] } satisfies InvoiceList }, (c) =>
+  const log = await installM37(page, { ...m37Gets(CTX_ADMIN), [`${P}/clients`]: { items: [{ tenant_id: CLIENT, name: "Fixture client", client_status: "active", state: "active", plan_name: "Example plan", period_end: LATER, works: true, available_microcredits: 54 * M, held_microcredits: 6 * M, used_this_period_microcredits: 0, draft_documents: 0, unpaid_documents: 0 }] } satisfies ClientsCommercial, [`${P}/clients/${CLIENT}/subscription`]: { subscription: SUB, history: [] }, [`${P}/clients/${CLIENT}/credits`]: wallet(54), [`${P}/clients/${CLIENT}/brand-limits`]: LIMITS, [`${P}/clients/${CLIENT}/invoices`]: { items: [] } satisfies InvoiceList }, (c) =>
     c.path.endsWith("/credits/give") ? (++tries === 1 ? err(503, "UNAVAILABLE", "Not reachable at the moment.") : { body: wallet(64) }) : undefined,
   );
   await page.goto(`/platform/commercial/clients/${CLIENT}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Plan and credits of Fixture client");
   await expect(page.getByTestId("switched-off")).toBeVisible();
   await expect(page.getByTestId("credits-free")).toContainText("54");
   await page.getByTestId("credits-give").click();

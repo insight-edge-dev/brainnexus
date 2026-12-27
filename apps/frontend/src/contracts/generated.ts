@@ -12920,6 +12920,7 @@ export interface PropertyDryRun {
   "checks": PropertyCheck[];
   "client_active": boolean;
   "functions": DryRunFunction[];
+  "open_points"?: string[];
   "property_id": string;
   "ready": boolean;
   "routes": DryRunRoute[];
@@ -12937,7 +12938,9 @@ export interface PropertyEvent {
 
 export interface PropertyGoal {
   "days": number;
+  "due_on"?: string | null;
   "metric": string;
+  "owner"?: string | null;
   "target": number;
   "unit": string;
 }
@@ -14337,6 +14340,7 @@ export interface ReleaseIn {
 
 export interface ReleaseMissing {
   "code": string;
+  "href"?: string | null;
   "text": string;
 }
 
