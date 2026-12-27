@@ -227,11 +227,12 @@ _GUARDED = ("member_access_grants", "property_events", "platform_admin_requests"
 def downgradable(admin_engine):
     """The shared throwaway database without the rows that other test modules left behind and that the guards of the later
     migrations refuse to drop. For the round trips of older migrations: each proves its own guard, not those of the others."""
-    from brain_nexus.tests.m44_support import CONTENT, GUARDIAN, RELEASES
+    from brain_nexus.tests.m44_support import CONTENT, GUARDIAN, RELEASES, drop_publishing_facts
 
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))  # append-only triggers, this transaction only
         drop_commercial_rows(c)
+        drop_publishing_facts(c)  # 0086
         # 0070: every approval of a piece records its passport; 0084: settings of a channel and what a figure means
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
         c.execute(text("DELETE FROM registry_entries WHERE registry = 'metric'"))

@@ -12031,6 +12031,28 @@
             "title": "Posts Per Week",
             "type": "integer"
           },
+          "quiet_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet From"
+          },
+          "quiet_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet To"
+          },
           "slots": {
             "items": {
               "type": "string"
@@ -12070,6 +12092,8 @@
           "posts_per_week",
           "slots",
           "min_gap_minutes",
+          "quiet_from",
+          "quiet_to",
           "source",
           "updated_by"
         ],
@@ -12114,6 +12138,32 @@
             "minimum": 0.0,
             "title": "Posts Per Week",
             "type": "integer"
+          },
+          "quiet_from": {
+            "anyOf": [
+              {
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "on the clock of the channel; nothing is posted from here",
+            "title": "Quiet From"
+          },
+          "quiet_to": {
+            "anyOf": [
+              {
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "until here; may be on the next day",
+            "title": "Quiet To"
           },
           "slots": {
             "items": {
@@ -24305,10 +24355,19 @@
           "kind": {
             "enum": [
               "click",
+              "qualified",
               "conversion",
               "reversal"
             ],
             "title": "Kind",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "known",
+              "unknown"
+            ],
+            "title": "Origin",
             "type": "string"
           },
           "practice": {
@@ -24321,7 +24380,8 @@
           "kind",
           "counted",
           "duplicate",
-          "practice"
+          "practice",
+          "origin"
         ],
         "title": "ConversionAck",
         "type": "object"
@@ -24342,6 +24402,20 @@
             ],
             "title": "Brand Id"
           },
+          "definition": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a qualified visit names the definition in force",
+            "title": "Definition"
+          },
           "evidence_ref": {
             "maxLength": 300,
             "minLength": 3,
@@ -24349,14 +24423,23 @@
             "type": "string"
           },
           "journey": {
-            "maxLength": 60,
-            "minLength": 3,
-            "title": "Journey",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "empty: a result of which nobody knows the piece",
+            "title": "Journey"
           },
           "kind": {
             "enum": [
               "click",
+              "qualified",
               "conversion",
               "reversal"
             ],
@@ -24382,15 +24465,20 @@
             "title": "Reverses"
           },
           "visit": {
-            "maxLength": 64,
-            "minLength": 8,
-            "title": "Visit",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit"
           }
         },
         "required": [
-          "journey",
-          "visit",
           "kind",
           "occurred_at",
           "evidence_ref"
@@ -24423,6 +24511,7 @@
           "kind": {
             "enum": [
               "click",
+              "qualified",
               "conversion",
               "reversal"
             ],
@@ -24551,6 +24640,13 @@
             "title": "Practice",
             "type": "boolean"
           },
+          "qualified": {
+            "items": {
+              "$ref": "#/components/schemas/QualifiedVisits"
+            },
+            "title": "Qualified",
+            "type": "array"
+          },
           "source": {
             "anyOf": [
               {
@@ -24585,6 +24681,7 @@
           "expires_on",
           "practice",
           "stopped",
+          "qualified",
           "figures"
         ],
         "title": "ConversionJourney",
@@ -24596,6 +24693,13 @@
           "brand_id": {
             "title": "Brand Id",
             "type": "string"
+          },
+          "definitions": {
+            "items": {
+              "$ref": "#/components/schemas/VisitDefinition"
+            },
+            "title": "Definitions",
+            "type": "array"
           },
           "end": {
             "title": "End",
@@ -24640,6 +24744,9 @@
             },
             "title": "Totals",
             "type": "array"
+          },
+          "unknown": {
+            "$ref": "#/components/schemas/UnknownResults"
           }
         },
         "required": [
@@ -24648,6 +24755,8 @@
           "end",
           "journeys",
           "sources",
+          "definitions",
+          "unknown",
           "events",
           "totals",
           "forecast",
@@ -82697,6 +82806,36 @@
         "title": "PurposeRouteOut",
         "type": "object"
       },
+      "QualifiedVisits": {
+        "additionalProperties": false,
+        "description": "Visits counted under one definition. Two definitions are never added.",
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "how": {
+            "enum": [
+              "reported",
+              "by_hand",
+              "practice"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "visits": {
+            "title": "Visits",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "how",
+          "definition",
+          "visits"
+        ],
+        "title": "QualifiedVisits",
+        "type": "object"
+      },
       "QualityCheck": {
         "additionalProperties": false,
         "properties": {
@@ -85849,7 +85988,8 @@
               "link_rule",
               "callback_source",
               "journey",
-              "metric"
+              "metric",
+              "visit_rule"
             ],
             "title": "Registry",
             "type": "string"
@@ -112000,6 +112140,101 @@
         "title": "UniversePart",
         "type": "object"
       },
+      "UnknownResult": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Ref"
+          },
+          "occurred_at": {
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "recorded_via": {
+            "enum": [
+              "callback",
+              "person"
+            ],
+            "title": "Recorded Via",
+            "type": "string"
+          },
+          "reported_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported As"
+          },
+          "result_id": {
+            "title": "Result Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "taken_back": {
+            "title": "Taken Back",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "result_id",
+          "recorded_via",
+          "source",
+          "reported_as",
+          "occurred_at",
+          "evidence_ref",
+          "taken_back"
+        ],
+        "title": "UnknownResult",
+        "type": "object"
+      },
+      "UnknownResults": {
+        "additionalProperties": false,
+        "description": "Results whose piece nobody knows. They are in no other figure.",
+        "properties": {
+          "by_hand": {
+            "title": "By Hand",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UnknownResult"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "reported": {
+            "title": "Reported",
+            "type": "integer"
+          },
+          "taken_back": {
+            "title": "Taken Back",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reported",
+          "by_hand",
+          "taken_back",
+          "items"
+        ],
+        "title": "UnknownResults",
+        "type": "object"
+      },
       "UploadedAssetResponse": {
         "additionalProperties": false,
         "properties": {
@@ -114165,6 +114400,40 @@
           "video_id"
         ],
         "title": "VideoRef",
+        "type": "object"
+      },
+      "VisitDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "in_force": {
+            "title": "In Force",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition",
+          "label",
+          "meaning",
+          "recorded_at",
+          "in_force"
+        ],
+        "title": "VisitDefinition",
         "type": "object"
       },
       "VoiceChoice": {
@@ -210640,7 +210909,8 @@
                 "link_rule",
                 "callback_source",
                 "journey",
-                "metric"
+                "metric",
+                "visit_rule"
               ],
               "title": "Registry",
               "type": "string"
@@ -210743,7 +211013,8 @@
                 "link_rule",
                 "callback_source",
                 "journey",
-                "metric"
+                "metric",
+                "visit_rule"
               ],
               "title": "Registry",
               "type": "string"
@@ -210816,7 +211087,8 @@
                 "link_rule",
                 "callback_source",
                 "journey",
-                "metric"
+                "metric",
+                "visit_rule"
               ],
               "title": "Registry",
               "type": "string"

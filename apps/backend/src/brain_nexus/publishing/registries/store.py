@@ -25,8 +25,8 @@ from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.separation import is_same_person
 from brain_nexus.infra.db import Database
 
-Registry = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric"]
-REGISTRIES: tuple[str, ...] = ("consent", "destination", "link_rule", "callback_source", "journey", "metric")
+Registry = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric", "visit_rule"]
+REGISTRIES: tuple[str, ...] = ("consent", "destination", "link_rule", "callback_source", "journey", "metric", "visit_rule")
 AUTHOR_ROLES = frozenset({"brand_editor", "publisher"})
 REVIEWER_ROLE = "sandbox_approver"
 PLATFORM_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -64,6 +64,8 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         raise RegistryError(422, "VALIDATION_FAILED", "a name has 3-60 small letters, digits and hyphens")
     elif registry == "metric" and not _figure(subject_key):
         raise RegistryError(422, "VALIDATION_FAILED", "name a figure this system stores, for example youtube:views")
+    elif registry == "visit_rule" and subject_key != "qualified-visit":
+        raise RegistryError(422, "VALIDATION_FAILED", "the only definition here is qualified-visit")
     if action == "REVOKE":
         if value:
             raise RegistryError(422, "VALIDATION_FAILED", "a revocation carries no value")
@@ -71,7 +73,7 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
     allowed = {"consent": {"basis", "purpose"}, "destination": {"regulated", "purpose"}, "link_rule": {"links_allowed"},
                "callback_source": {"provider", "provider_account", "destination", "key_ref"},
                "journey": {"name", "job_id", "destination", "source", "consent", "expires_on"},
-               "metric": {"label", "unit", "counts", "window", "source_url"}}[registry]
+               "metric": {"label", "unit", "counts", "window", "source_url"}, "visit_rule": {"label", "meaning"}}[registry]
     extra = set(value) - allowed
     if extra:
         raise RegistryError(422, "VALIDATION_FAILED", f"unknown value field(s) {sorted(extra)}")
@@ -79,6 +81,11 @@ def validate(registry: str, subject_key: str, action: str, value: dict[str, Any]
         return _measured(registry, value)
     if registry == "metric":
         return _meaning(subject_key, value)
+    if registry == "visit_rule":  # what the website counts as a qualified visit; every approved entry is a version of its own
+        for field, low, high in (("label", 2, 60), ("meaning", 10, 300)):
+            if not isinstance(value.get(field), str) or not low <= len(value[field].strip()) <= high:
+                raise RegistryError(422, "VALIDATION_FAILED", f"{field} has {low} to {high} characters")
+        return {k: value[k].strip() for k in ("label", "meaning")}
     if registry == "consent":
         out = {k: value.get(k) for k in ("basis", "purpose")}
         if not all(isinstance(v, str) and 3 <= len(v.strip()) <= 200 for v in out.values()):
