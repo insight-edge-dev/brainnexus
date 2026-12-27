@@ -119,6 +119,18 @@ class AdjustmentOut(BaseModel):
     decided_at: str
 
 
+class BesideThePrice(BaseModel):
+    """What the invoices of one provider name beside the price. No rate of a tax is assumed: null is "not named", not zero."""
+
+    provider_id: str
+    currency: str
+    invoices: int
+    tax_micro: int | None
+    fee_micro: int | None
+    without_tax: int = Field(description="invoices that name no tax, or not its amount")
+    without_fee: int
+
+
 class CostReport(BaseModel):
     start: str
     end: str
@@ -130,6 +142,70 @@ class CostReport(BaseModel):
     order_count: int | None
     pieces: PiecesOut
     adjustments: list[AdjustmentOut]
+    beside_the_price: list[BesideThePrice] = Field(description="taxes and payment fees of real invoices; in no total of this report")
+
+
+class ReportedCost(BaseModel):
+    """A shared cost that counts and touches the period; its amount is the whole one, not cut to the days."""
+
+    cost_id: str
+    name: str
+    category: str
+    purpose: Literal["OPERATION", "GROWTH"] | None
+    currency: str
+    amount_micro: int
+    tax_micro: int | None
+    fee_micro: int | None
+    period_start: str
+    period_end: str
+    example: bool
+
+
+class OperationClient(BaseModel):
+    tenant_id: str
+    client_name: str
+    costs: CostSum
+    pieces: int
+    pieces_delivered: int
+    credits_used_microcredits: int
+
+
+class OperationReport(BaseModel):
+    """What running the business cost and delivered. It holds no figure of the report about growth."""
+
+    start: str
+    end: str
+    costs: CostSum
+    without_a_purpose: CostSum = Field(description="orders that name neither a piece nor an agent; in no other sum")
+    clients: list[OperationClient]
+    shared_costs: list[ReportedCost]
+    beside_the_price: list[BesideThePrice]
+
+
+class DepartmentCost(BaseModel):
+    department: str
+    costs: CostSum
+
+
+class Applications(BaseModel):
+    waiting: int
+    approved: int
+    refused: int
+
+
+class GrowthReport(BaseModel):
+    """What was done to grow, and what came of it. It holds no figure of the report about operation."""
+
+    start: str
+    end: str
+    costs: CostSum
+    departments: list[DepartmentCost]
+    shared_costs: list[ReportedCost]
+    active_clients: int
+    new_clients: int
+    running_subscriptions: int
+    subscription_events: dict[str, int]
+    applications: Applications
 
 
 class EngineRow(BaseModel):
@@ -164,7 +240,33 @@ class EngineReport(BaseModel):
     items: list[EngineWork]
 
 
+class Second(BaseModel):
+    """Whether another named administrator approved an entry. Without it the entry does not count."""
+
+    kind: Literal["CREDIT_PRICE", "PLAN_TERMS", "SUPPLIER_RATE", "EXCHANGE_RATE", "SHARED_COST"]
+    ref: str
+    state: Literal["not_needed", "waiting", "approved", "refused"] = Field(description="not_needed: entered before a second person was asked")
+    own: bool = Field(description="the person who looks entered it, and so can never decide")
+    person_name: str | None
+    reason: str | None
+    decided_by: str | None
+    decided_at: str | None
+
+
+class SecondIn(_In):
+    kind: Literal["CREDIT_PRICE", "PLAN_TERMS", "SUPPLIER_RATE", "EXCHANGE_RATE", "SHARED_COST"]
+    ref: str = Field(min_length=1, max_length=200)
+    outcome: Literal["APPROVED", "REFUSED"]
+    person_name: str = Person
+    reason: str = Reason
+
+
+Stated = Literal["NOT_INCLUDED", "INCLUDED", "NOT_KNOWN"]
+
+
 class RateCard(BaseModel):
+    taxes: Stated | None = Field(description="whether the rate has taxes in it; null: nobody said")
+    fees: Stated | None = Field(description="whether the rate has payment fees in it; null: nobody said")
     rate_card_id: str
     provider_id: str
     meter: str
@@ -178,6 +280,7 @@ class RateCard(BaseModel):
     created_at: str
     example: bool
     in_force: bool
+    second: Second
 
 
 class FxRate(BaseModel):
@@ -190,6 +293,7 @@ class FxRate(BaseModel):
     created_at: str
     example: bool
     in_force: bool
+    second: Second
 
 
 class Meter(BaseModel):
@@ -213,6 +317,8 @@ class RateIn(_In):
     effective_from: datetime
     source_ref: str = Field(min_length=3, max_length=300)
     example: bool
+    taxes: Stated = "NOT_KNOWN"
+    fees: Stated = "NOT_KNOWN"
     expected_version: int = Field(ge=0)
 
 
@@ -247,10 +353,15 @@ class SharedCost(BaseModel):
     example: bool
     replaces: str | None
     replaced: bool
+    tax_micro: int | None = Field(description="beside the amount, never in it; null: not named")
+    fee_micro: int | None = Field(description="payment fees beside the amount; null: not named")
+    purpose: Literal["OPERATION", "GROWTH"] | None = Field(description="the report it belongs to; null: nobody said")
     reason: str
     recorded_by: str
     recorded_at: str
     shares: list[ShareOut]
+    second: Second
+    correction_waits: bool = Field(description="a correction of this cost waits for a second person; until then this one counts")
 
 
 class ClientRef(BaseModel):
@@ -281,10 +392,17 @@ class SharedCostIn(_In):
     source_ref: str = Field(min_length=3, max_length=300)
     example: bool
     replaces: str | None = Field(default=None, max_length=64)
+    tax_micro: int | None = Field(default=None, ge=0, le=10**15, description="as the document names it; null: it names none")
+    fee_micro: int | None = Field(default=None, ge=0, le=10**15)
+    purpose: Literal["OPERATION", "GROWTH"] | None = None
     reason: str = Reason
 
 
+Charge = Literal["PRICE", "TAX", "PAYMENT_FEE"]
+
+
 class SupplierInvoiceLine(BaseModel):
+    charge: Charge | None = Field(description="null: nobody said; it is compared like a price")
     line_id: str
     revision: int
     meter: str
@@ -301,6 +419,9 @@ class SupplierInvoice(BaseModel):
     period_end: str
     example: bool
     revision: int
+    price_micro: int | None
+    tax_micro: int | None = Field(description="null: the invoice names no tax, or not its amount")
+    fee_micro: int | None
     case_id: str | None = Field(description="the newest comparison of all invoices of this provider and period")
     lines: list[SupplierInvoiceLine]
 
@@ -352,6 +473,7 @@ class SupplierLineIn(_In):
     meter: str = Field(pattern=r"^[a-z][a-z_]{1,40}$")
     quantity: Decimal | None = Field(default=None, ge=0, max_digits=24, decimal_places=6)
     amount: Decimal | None = Field(default=None, max_digits=18, decimal_places=6, description="negative: the provider gives it back")
+    charge: Charge = "PRICE"
 
 
 class SupplierInvoiceIn(_In):
@@ -392,6 +514,7 @@ class PriceVersion(BaseModel):
     recorded_by: str
     recorded_at: str
     in_force: bool
+    second: Second
 
 
 class PriceVersions(BaseModel):
@@ -421,6 +544,7 @@ class PlanVersion(BaseModel):
     reason: str
     recorded_by: str
     recorded_at: str
+    second: Second
 
 
 class PlanWithTerms(BaseModel):
@@ -695,6 +819,31 @@ class CreditPrice(BaseModel):
     currency: str
     micropaisa: int
     status: Literal["EXAMPLE", "OWNER_SET"]
+
+
+class BrandLimit(BaseModel):
+    """The credits of the client that one brand may use in this month (India)."""
+
+    brand_id: str
+    brand_name: str
+    month_microcredits: int | None = Field(description="null: no limit of its own; the brand shares the client's credits")
+    used_microcredits: int = Field(description="used, and held for pieces in work, by pieces that were started this month")
+    left_microcredits: int | None
+    version: int = Field(description="0: never set")
+    reason: str | None
+    changed_by: str | None
+    changed_at: str | None
+
+
+class BrandLimitList(BaseModel):
+    items: list[BrandLimit]
+    may_change: bool
+
+
+class BrandLimitIn(_In):
+    month_microcredits: int | None = Field(ge=0, le=10**15, description="null: take the limit away; 0: nothing may start")
+    reason: str = Reason
+    expected_version: int = Field(ge=0)
 
 
 class MyPlan(SubscriptionView):

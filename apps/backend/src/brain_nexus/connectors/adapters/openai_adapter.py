@@ -151,6 +151,11 @@ def _safe(value: Any) -> str | None:
     return s if s is not None and _SAFE_TOKEN.match(s) else None
 
 
+def _model(resp: Any) -> str | None:
+    """The model the answer names itself."""
+    return _safe(getattr(resp, "model", None))
+
+
 def parse_retry_after(headers: Any) -> float | None:
     """Seconds to wait from ``retry-after-ms`` / ``retry-after`` (seconds or HTTP date); clamped to [0, 3600]."""
     from brain_nexus.connectors.adapters.openai_errors import parse_retry_after as _p
@@ -426,7 +431,7 @@ class OpenAIAdapter:
             return ProviderResponse(
                 idempotency_key=request.idempotency_key, provider_id=self.provider_id, model_id=request.model_id,
                 operation=request.operation, output_text=None if structured else text, output_json=output_json,
-                usage=usage, provider_request_ref=ref, latency_ms=latency_ms, synthetic=False)
+                usage=usage, provider_request_ref=ref, latency_ms=latency_ms, served_model=_model(resp), synthetic=False)
 
         return call, finish
 
@@ -468,7 +473,7 @@ class OpenAIAdapter:
             return ProviderResponse(
                 idempotency_key=request.idempotency_key, provider_id=self.provider_id, model_id=request.model_id,
                 operation=request.operation, embeddings=tuple(vectors), usage=usage, provider_request_ref=ref,
-                latency_ms=latency_ms, synthetic=False)
+                latency_ms=latency_ms, served_model=_model(resp), synthetic=False)
 
         return call, finish
 

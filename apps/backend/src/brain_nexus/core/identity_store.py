@@ -138,6 +138,13 @@ class DbMembershipStore:
                            kind=r["kind"], human=r["human"], membership_id=str(r["membership_id"]),
                            user_id=str(r["user_id"])) for r in rows]
 
+    def brand_names(self, tenant_id: str, brand_ids: list[str]) -> dict[str, str]:
+        """Names of brands the caller has already shown to be the person's own (Mission 45)."""
+        with self.db.engine.begin() as conn:
+            _scope(conn, tenant_id)
+            return {r[0]: r[1] for r in conn.execute(text(
+                "SELECT brand_id, name FROM brands WHERE tenant_id=:t AND brand_id = ANY(:b)"), {"t": tenant_id, "b": brand_ids})}
+
     def grant(self, *, issuer: str, subject: str, actor_id: str, tenant_id: str, brand_id: str | None,
               property_id: str | None, roles: Iterable[str], kind: str = "internal", human: bool = True,
               created_by: str) -> Membership:

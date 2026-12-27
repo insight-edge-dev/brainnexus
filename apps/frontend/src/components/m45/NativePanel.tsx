@@ -169,7 +169,7 @@ function Version({ v, contentId, brandId, can, a, act }: { v: NativeVersion; con
             confirmDisabled={stops.length > 0 || look.some((c) => !confirmed.includes(c.key))}
             onCancel={close}
             testId="native-approve-dialog"
-            onConfirm={() => act(() => passportApi.decide(ap!.approval_id, decision(true, null)), "Approved for publication. Nothing was sent.", close)}
+            onConfirm={() => act(() => passportApi.decide(ap!.approval_id, decision(true, null)), (r) => ((r as { decision?: string }).decision === "PENDING" ? "Your signature is recorded. The approval is not complete yet: another person has to sign as well. The approvals page names who is missing." : "Approved for publication. Nothing was sent."), close)}
           >
             <p className="small">You approve exactly these words and files, revision {v.revision}. Any change needs a new approval.</p>
             <ApprovalChecks checks={v.checks} confirmed={confirmed} onChange={setConfirmed} />
@@ -256,7 +256,7 @@ function SettingsForm({ f, busy, hasPlace, onSave, onCancel }: { f: NativeFormat
   );
 }
 
-type Act = (fn: () => Promise<unknown>, done: string, after?: () => void) => void;
+type Act = (fn: () => Promise<unknown>, done: string | ((answer: unknown) => string), after?: () => void) => void;
 
 export function NativePanel({ mode, contentId, brandId, tenant }: { mode: ApiMode; contentId: string; brandId: string | null; tenant: string | null }) {
   const load = useCallback(() => passportApi.native(contentId, tenant), [contentId, tenant]);
@@ -266,9 +266,9 @@ export function NativePanel({ mode, contentId, brandId, tenant }: { mode: ApiMod
   const act: Act = (fn, done, after) =>
     void a
       .run(async () => {
-        await fn();
+        const answer = await fn();
         s.refresh();
-        return done;
+        return typeof done === "string" ? done : done(answer);
       })
       .then((ok) => {
         if (ok) after?.();
