@@ -471,6 +471,22 @@ class SandboxService:
             approval_subjects.groups(conn, p.scope.tenant_id, out)  # Mission 44: what each one is about
         return out
 
+    def approval_rights(self, p: Principal, items: list[dict[str, Any]]) -> dict[str, Any]:
+        """Mission 45: for each approval of a page, whether the caller may decide it, by the rules of the decision itself."""
+        from brain_nexus.core.approval_decision import is_decider, why_not_all
+        from brain_nexus.core.work_people import deciding
+
+        tid, may = p.scope.tenant_id, is_decider(p)
+        with self.db.scoped(tid, p.scope.brand_id) as conn:
+            rows = [dict(r) for r in conn.execute(text(
+                "SELECT approval_id, tenant_id, brand_id, subject_ref, author_id, content_version FROM approvals"
+                " WHERE tenant_id = :t AND approval_id = ANY(:a)"),
+                {"t": tid, "a": [uuid.UUID(i["approval_id"]) for i in items if i["decision"] == "PENDING"]}).mappings()]
+            why = why_not_all(conn, p, tid, rows)
+        for i in items:  # an approval decided or withdrawn since the list was read is closed
+            i["why_not"] = why.get(i["approval_id"], "CLOSED") if i["decision"] == "PENDING" else "CLOSED"
+        return deciding(self.db, p, tid, p.scope.brand_id, may=may)
+
     def approval_previews(self, p: Principal, items: list[dict[str, Any]]) -> None:
         from brain_nexus.core.content_items import ContentCenter
 

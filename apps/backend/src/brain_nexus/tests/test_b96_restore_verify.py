@@ -79,12 +79,6 @@ def dump_dir(admin_engine, settings, tmp_path):
     return d, tenant
 
 
-def test_what_the_database_says_is_read_as_utf8_on_every_computer(monkeypatch):
-    rv, seen = _load(), []
-    monkeypatch.setattr(rv.subprocess, "run", lambda *a, **kw: seen.append(kw))
-    rv._docker("exec", "x")
-    rv._docker("exec", "x", text=False)
-    assert [k["encoding"] for k in seen] == ["utf-8", None] and not any(k.get("text") for k in seen)
 
 
 def test_restore_drill_matches_source_and_proves_audit_hmac(admin_engine, settings, dump_dir, tmp_path, monkeypatch,

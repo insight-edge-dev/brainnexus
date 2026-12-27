@@ -275,6 +275,29 @@ test("the start page offers a decision only to a person who may take it, and say
   await expect(who).toContainText("nobody approves a piece of their own");
 });
 
+test("the page of approvals offers a decision only where the server would take it, and says why not", async ({ page }) => {
+  const who = page.getByTestId("approver-status"), row = page.getByTestId("approval-row").first(), approve = row.getByTestId("approve-button");
+  const base = m41Gets("editor"), list = base.approvals as { items: Record<string, unknown>[] };
+  const answer = (may: boolean, why: string | null) => ({ ...base, approvals: { ...list, next_cursor: null, deciding: { may_decide: may, people: 2, roles: ["sandbox_approver", "financial_reviewer"] }, items: [{ ...list.items[0], why_not: why }] } });
+  const show = async (may: boolean, why: string | null) => {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await installM37(page, answer(may, why));
+    await page.goto("/approvals");
+  };
+  await show(false, "ROLE"); // the role names of the account play no part: all three have the same ones here
+  await expect(who).toContainText("No. A person with the role Approver or Financial reviewer can. 2 people in your team have it.");
+  await expect(approve).toBeDisabled();
+  await expect(row).toContainText("Your account cannot decide about this");
+  await show(true, null);
+  await expect(who).toContainText("Yes. Nobody can approve a piece they made or asked for.");
+  await expect(approve).toBeEnabled();
+  await expect(row.getByTestId("reject-button")).toBeEnabled();
+  await show(true, "OWN_WORK");
+  await expect(who).toContainText("Yes.");
+  await expect(approve).toBeDisabled();
+  await expect(row).toContainText("another approver decides about it");
+});
+
 test("a client reviews from the list; the mark of a test piece stands once; a planned piece names its time and zone", async ({ page }) => {
   const base = m41Gets("editor");
   const items = (base["content/items"] as { items: Record<string, unknown>[] }).items;

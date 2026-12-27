@@ -25,7 +25,8 @@ from brain_nexus.connectors.provider_types import Operation, ProviderResponse, R
 from brain_nexus.core.clients import ClientError
 from brain_nexus.memory import search, semantic
 from brain_nexus.memory.brand_memory import BrandMemory, about, rank_by_topic
-from brain_nexus.memory.category_knowledge import KnowledgeComposer
+from brain_nexus.memory.category_knowledge import CategoryKnowledgeAdapter, KnowledgeComposer
+from brain_nexus.memory.find import find_knowledge
 from brain_nexus.scenarios import inprocess
 from brain_nexus.tests import m41ld_support as S
 from brain_nexus.tests import m43_automation_support as A
@@ -179,7 +180,18 @@ def test_the_page_finds_the_item_says_why_and_how_it_searched(c):
         assert right & {i["title"] for i in out["items"] if i["found_by"]}, (q, [(i["title"], i["relevance"]) for i in out["items"]])
         assert out["search"] == {"mode": "words", "code": "NOT_CONFIGURED", "reason": "no model for meaning is chosen",
                                  "space_id": None, "test_vectors": False}
-    assert compose(c, QUESTIONS[0][0], TWO)["items"] == []  # the other client has none of it
+    # the other client has none of it; what other tests left in the shared knowledge shares no word with the question
+    assert not {t for t, _ in FACTS} & {i["title"] for i in compose(c, QUESTIONS[0][0], TWO)["items"]}
+
+
+def test_what_neither_a_word_nor_the_meaning_found_is_not_shown_and_not_given_to_a_piece(c, db, settings):
+    q = "zwetschgen quarkauflauf"  # nothing of the knowledge speaks about it
+    out = compose(c, q)
+    assert out["items"] == []
+    seen = find_knowledge(db, settings, W.p(f"{ONE}-one:editor"), ONE, f"{ONE}-one", q, levels=("shared", "client"))
+    assert seen["items"] == [] and seen["left_out"]["unrelated"] > 0  # it says how many were set aside
+    got = CategoryKnowledgeAdapter(db, settings).context_value(W.p(f"{ONE}-one:editor"), f"{ONE}-one", topic=q, keywords=(), objective_text=q)
+    assert got["items"] == []
 
 
 def test_the_platform_changes_the_words_and_nobody_else(c, db):

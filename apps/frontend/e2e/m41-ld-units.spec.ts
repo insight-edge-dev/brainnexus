@@ -18,6 +18,7 @@ import {
   filterNodes,
   flattenTree,
   groupReferences,
+  joinUses,
   knowledgeFreshnessText,
   knowledgeFreshnessTone,
   knowledgeRunSummary,
@@ -238,6 +239,11 @@ test.describe("knowledge levels and references", () => {
     const refs = [ref("brand", "cited", "Starter care"), ref("shared", "cited", null), ref("client", "provided", "Note")];
     expect(groupReferences(refs).map((g) => g.level)).toEqual(["shared", "client", "brand"]);
     expect(groupReferences([])).toEqual([]);
+    const again = [refs[0], { ...refs[0], step_id: "s2", purpose: "script" }, { ...refs[0], step_id: "s2", usage: "provided" }];
+    expect(joinUses(again).map((r) => [r.usage, r.purposes, r.steps])).toEqual([
+      ["cited", ["topic_selection", "script"], 2],
+      ["provided", ["topic_selection"], 1],
+    ]);
     expect(referenceTitle(refs[1])).toBe("Shared item · Food & Drink › Baking");
     expect(referenceTitle({ ...refs[0], title: null })).toBe("Brand memory item · Fixture");
     expect(referenceTitle(refs[2])).toBe("Note");
@@ -348,7 +354,7 @@ test.describe("navigation (delimited Lane D group)", () => {
   test("one Category Intelligence group; longest prefix stays correct", () => {
     const g = NAV_GROUPS.filter((x) => x.label === "Category Intelligence");
     expect(g).toHaveLength(1);
-    expect(g[0].items.map((i) => i.href)).toEqual(["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/feed", "/platform/library", "/platform/sources", "/platform/guides", "/platform/knowledge", "/workspace/niches", "/workspace/strategy", "/platform/strategies", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/intelligence/competitors", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/agents", "/intelligence/work", "/intelligence/brain", "/learning"]);
+    expect(g[0].items.map((i) => i.href)).toEqual(["/platform/taxonomy", "/platform/taxonomy/authorizations", "/platform/feed", "/platform/library", "/platform/sources", "/platform/guides", "/platform/knowledge", "/workspace/niches", "/workspace/strategy", "/platform/strategies", "/intelligence/center", "/intelligence/feed", "/intelligence/library", "/intelligence/sources", "/intelligence/guides", "/intelligence/competitors", "/intelligence/playground", "/intelligence/knowledge", "/intelligence/claims", "/intelligence/withdrawn", "/intelligence/why", "/intelligence/agents", "/intelligence/work", "/intelligence/brain", "/intelligence/feedback", "/learning"]);
     expect(findNav("/platform/taxonomy/authorizations")?.entry.href).toBe("/platform/taxonomy/authorizations");
     expect(findNav("/platform/taxonomy")?.entry.href).toBe("/platform/taxonomy");
     expect(findNav("/platform")?.entry.href).toBe("/platform");

@@ -217,7 +217,7 @@ def test_another_brand_sees_and_counts_nothing(http, ready, db):
     entry(http, "destination", PAGE, {"regulated": False}, brand="2")
     r = entry(http, "callback_source", "stolen", {"provider": "own-website", "provider_account": "shop.example", "destination": PAGE,
                                                  "key_ref": KEY_REF}, brand="2", code=409)
-    assert r["error_code"] == "SOURCE_BELONGS_ELSEWHERE"
+    assert r["error_code"] == "ACCOUNT_OF_ANOTHER_BRAND"
     with db.scoped(T1, B2) as conn:
         assert conn.execute(text("SELECT count(*) FROM conversion_events")).scalar() == 0
         assert conn.execute(text("SELECT count(*) FROM callback_accounts WHERE provider_account='shop.example'")).scalar() == 0

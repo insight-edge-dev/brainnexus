@@ -13,7 +13,9 @@ Opt-in per run (``topic_source = "knowledge"``); by default the requested topic 
   thing. A component without data is ``None`` and does not count; synthetic numbers are never scored.
 * Demand also comes from signals about the same thing that two sources support and a person approved (Mission 45), until
   they run out.
-* ``effect`` says what the choice would have been without the brand's learning, its measured results or these signals.
+* What a person planned and another one approved (Mission 45, ``memory.brand_planning``): an event that is near, a search word,
+  and a season, count for the topics they name. An entry nobody approved, and a subject without one, change nothing.
+* ``effect`` says what the choice would have been without the brand's learning, its measured results, these signals or plans.
 * Excluded, with the reason: a topic the brand already planned (same words, or a near duplicate), a topic an approved
   strategy avoids, and a title the pipeline's cover cannot hold.
 * No model decides here, and no learning changes itself: a strategy counts only after its human approval and activation.
@@ -32,14 +34,15 @@ from sqlalchemy import text
 from brain_nexus.agents.central_brain import research_history, wording
 from brain_nexus.core import content_strategy
 from brain_nexus.core.clients import ClientError
-from brain_nexus.memory import active_learning, category_insights, enrichment, search, semantic
+from brain_nexus.memory import active_learning, brand_planning, category_insights, enrichment, search, semantic
 from brain_nexus.memory.category_knowledge import FRESHNESS_SCORE, KnowledgeComposer
 from brain_nexus.memory.embeddings import SyntheticHashingEmbedder, cosine_distance
 from brain_nexus.publishing.calendar import topic_key
 
-VERSION = "m44-topic-choice-v2"
-WEIGHTS = {"relevance": 0.3, "freshness": 0.1, "demand": 0.25, "novelty": 0.15, "strategy": 0.2, "performance": 0.2}
+VERSION = "m45-topic-choice-v3"
+WEIGHTS = {"relevance": 0.3, "freshness": 0.1, "demand": 0.25, "novelty": 0.15, "strategy": 0.2, "performance": 0.2, "calendar": 0.2, "search_words": 0.1}
 LEARNED = ("strategy", "performance")
+PLANNED = ("calendar", "search_words")
 HISTORY_LIMIT = 300
 SAME_TOPIC_OVERLAP = 0.75  # share of the shorter topic's words found in the other one
 SAME_SUBJECT_OVERLAP = 0.25  # share of words, beyond what every measured piece shares, that makes results comparable
@@ -179,6 +182,12 @@ def _signals_about(signals: list[dict[str, Any]], topic: str, slugs: list[str]) 
     return out
 
 
+def _planned(plans: list[dict[str, Any]]) -> dict[str, float | None]:
+    """An event that is near speaks for the topic, whatever its season; a subject out of season has the lower value."""
+    dated = [x["counts"] for x in plans if x["kind"] != "word" and x["counts"] is not None]
+    return {"calendar": max(dated, default=None), "search_words": 1.0 if any(x["kind"] == "word" for x in plans) else None}
+
+
 def _without(c: dict[str, Any], without: tuple[str, ...]) -> float:
     """The score as it would be without some of what the brand knows; "signals" takes back what they did to the demand."""
     comp = {**c["components"], "demand": c["demand_without_signals"]} if "signals" in without else c["components"]
@@ -215,7 +224,11 @@ def _effect(ranked: list[dict[str, Any]], pick: dict[str, Any] | None, strategy:
     if any(c["signals"] for c in ranked):
         parts.append(f"approved signals {'changed' if chosen != no_signals else 'did not change'} the topic"
                      + (f" (without them: '{no_signals}')" if chosen != no_signals else ""))
-    return {"changed": changed, "changed_by_signals": chosen != no_signals, "without_signals": no_signals, "without_learning_and_results": plain, "without_learning": no_strategy,
+    no_plans = winner(PLANNED)
+    if any(c.get("plans") for c in ranked):
+        parts.append(f"the approved calendar and search words {'changed' if chosen != no_plans else 'did not change'} the topic"
+                     + (f" (without them: '{no_plans}')" if chosen != no_plans else ""))
+    return {"changed_by_plans": chosen != no_plans, "without_plans": no_plans, "changed": changed, "changed_by_signals": chosen != no_signals, "without_signals": no_signals, "without_learning_and_results": plain, "without_learning": no_strategy,
             "without_measured_results": no_results,
             "summary": "; ".join(parts) or "no approved learning and no comparable measured result exists for this brand yet"}
 
@@ -248,6 +261,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
     results = active_learning.measured(db, tenant, brand, exclude_run=run_id)
     signals = research_history.wanted_now(research_history.approved_runs(db, tenant, brand, "W03"),
                                           now.isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+    plans = brand_planning.approved(db, tenant, brand, language)
     topics_of = {it["item_ref"]: [str(x) for x in it.get("topics") or []] for it in items}
     emb = SyntheticHashingEmbedder()
     past_vec = [(t, emb.vector(t)) for t in past]
@@ -271,7 +285,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
         comp = {"relevance": round(max(0.0, min(1.0, float(rel))), 4), "freshness": FRESHNESS_SCORE[it["freshness"]]
                 if it["freshness"] != "unknown" else None, "demand": round(want, 4) if want is not None else None,
                 "novelty": None if nearest is None else round(max(0.0, min(1.0, nearest)), 4), "strategy": fit,
-                "performance": reached}
+                "performance": reached, **_planned(planned := brand_planning.for_topic(plans, topic, tuple(slugs), now.date()))}
         score = _score(comp)
         why = ("a competitor's title is never the brand's topic" if it["item_ref"] in rivals else
                f"already planned: '{clash}'" if clash else AVOIDED if avoided else
@@ -279,7 +293,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
                f"score below {min_score}" if score < min_score else None)
         out[topic_key(topic)] = {"topic": topic, "item_ref": it["item_ref"], "item_id": it["item_id"],
                                  "level": it["level"], "score": score, "components": comp, "excluded": why,
-                                 "signals": about[:5], "demand_without_signals": round(plain_want, 4) if plain_want is not None else None,
+                                 "plans": planned[:5], "signals": about[:5], "demand_without_signals": round(plain_want, 4) if plain_want is not None else None,
                                  "measured_pieces": [{k: x[k] for k in ("run_id", "report_id", "topic", "metrics", "score")}
                                                      for x in pieces[:5]], "topics": slugs[:12], "provenance": it["provenance"],
                                  "synthetic": bool(it.get("synthetic", True)),
@@ -289,7 +303,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
     effect = _effect(ranked, pick, strategy, results, min_score, pipeline)
     reason = (f"'{pick['topic']}' scored {pick['score']} from {pick['level']} knowledge "
               f"({', '.join(f'{k} {v}' for k, v in pick['components'].items() if v is not None)})"
-              + (f"; {effect['summary']}" if strategy or results["pieces"] or signals else "") if pick else
+              + (f"; {effect['summary']}" if strategy or results["pieces"] or signals or plans else "") if pick else
               "no approved knowledge item qualifies as a topic" if ranked else
               "the brand may read no approved knowledge for this theme")
     return {"version": VERSION, "search": found["search"], "theme": theme, "language": language, "selected": pick, "reason": reason, "candidates": ranked[:15],
@@ -301,6 +315,7 @@ def choose(db: Any, settings: Any, p: Any, tenant: str, brand: str, theme: str, 
             "results_used": [{k: x[k] for k in ("run_id", "report_id", "topic", "metrics", "score")}
                              for x in results["pieces"][:10]],
             "signals_used": list({s["run_id"] + s["topic"]: s for c in ranked for s in c["signals"]}.values())[:10],
+            "plans_used": list({x["ref"]: x for c in ranked for x in c["plans"]}.values())[:10],
             "synthetic_numbers_ignored": results["synthetic_numbers_ignored"],
             "effect": effect,
             "query_sha256": hashlib.sha256(theme.encode("utf-8")).hexdigest(),
@@ -340,6 +355,10 @@ def record_choice(db: Any, tenant: str, brand: str, execution_id: str, choice: d
                      "item_ref": f"signal:{s['run_id']}:{hashlib.sha256(s['topic'].encode()).hexdigest()[:12]}", "item_id": s["run_id"], "title": s["topic"],
                      "source_label": "approved research signal", "source_kind": "research_signal", "permission_basis": "brand_owned",
                      "claim_support": False, "synthetic": False, "score": s["score"], "query_sha256": choice["query_sha256"]})
+    for x in choice.get("plans_used") or []:
+        rows.append({"step_id": "topic_selection", "usage": "provided", "purpose": "approved_plan", "level": "brand", "item_ref": x["ref"], "item_id": x["entry_id"],
+                     "title": x["says"][:300], "source_label": f"approved {brand_planning.KINDS[x['kind']].lower()}: {x['source']}"[:200], "source_kind": "brand_planning",
+                     "permission_basis": "brand_owned", "claim_support": False, "synthetic": False, "score": x["counts"], "query_sha256": choice["query_sha256"]})
     return ck.record(db, tenant, brand, execution_id, rows)
 
 

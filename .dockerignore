@@ -23,7 +23,16 @@
 apps/backend/src/brain_nexus/tests
 # Development sign-in (loopback identity provider, its people and their memberships): never on a server
 apps/backend/scripts/dev_*.py
-apps/backend/scripts/demo_clients.py
+apps/backend/scripts/demo_*.py
+apps/backend/src/brain_nexus/scenarios/demo.py
+# The local sandbox and its made-up records: a server creates its database with deploy_db.py and its first
+# administrator with deploy_identity.py, and starts with nobody else in it
+apps/backend/scripts/seed_sandbox.py
+apps/backend/scripts/sandbox_db.py
+apps/backend/scripts/bootstrap_db.py
+apps/backend/scripts/run_scenarios.py
+apps/backend/scripts/run_local_sandbox.sh
+apps/backend/scripts/end_to_end_check.sh
 apps/frontend/node_modules
 apps/frontend/.next*
 apps/frontend/test-results
