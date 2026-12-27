@@ -70,7 +70,8 @@ DEFAULT_TYPE = {FIXTURE: "fixture", "rss": "rss_feed", "website_fetch": "website
                 "youtube_channel": "youtube_channel", "document_upload": "document", "licensed_import": "licensed_data",
                 "social_export": "social", "client_knowledge": "client_knowledge"}
 # a refusal by configuration or policy is not a source failure: it does not back the source off
-NOT_A_FAILURE = frozenset({"COLLECTOR_DISABLED", "EGRESS_DISABLED", "KILL_SWITCH", "NO_POLICY", "HOST_NOT_ALLOWLISTED"})
+NOT_A_FAILURE = frozenset({"COLLECTOR_DISABLED", "EGRESS_DISABLED", "KILL_SWITCH", "NO_POLICY", "HOST_NOT_ALLOWLISTED",
+                           "CONNECTOR_UNKNOWN", "CONNECTOR_NOT_APPROVED", "CONNECTOR_RECORD_ENDED", "CONNECTOR_MAY_NOT"})  # core.connector_records
 STALE_RUN = timedelta(minutes=30)
 MAX_ATTEMPTS = 5
 PERMISSION_BASES = ("own_property", "public_api_terms", "licensed", "client_supplied", "open_license")

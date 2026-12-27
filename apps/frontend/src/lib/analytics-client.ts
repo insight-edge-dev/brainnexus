@@ -32,6 +32,7 @@ export const analyticsApi = {
 
 // ---- W18 request validation (mirrors AnalyticsOptimizationCreate / AnalyticsParams; the backend re-validates) ----
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const REGION = /^[A-Z]{2}(-[A-Z0-9]{1,3})?$/;
 const METRIC = /^[a-z][a-z0-9_]{1,47}$/;
 
 export function parseSourceIds(raw: string): string[] {
@@ -90,6 +91,7 @@ export const OBS_FIELDS = [
   { key: "source", label: "Source", kind: "select", options: OBS_SOURCES },
   { key: "evidence_ref", label: "Evidence reference", kind: "text", maxLength: 200 },
   { key: "missing_reason", label: "Missing reason", kind: "text", maxLength: 200, hint: "only when the value is blank" },
+  { key: "region", label: "Region", kind: "text", maxLength: 6, hint: "optional: IN or IN-MH; blank = the whole channel" },
 ] as const;
 
 export const EVENT_FIELDS = [
@@ -119,6 +121,7 @@ export function obsRow(i: number): Row {
     source: "synthetic",
     evidence_ref: `synthetic:obs-${i + 1}`,
     missing_reason: "",
+    region: "",
   };
 }
 
@@ -154,6 +157,7 @@ function obsErrors(rows: Row[]): string[] {
         .oneOf("source", "source", OBS_SOURCES)
         .len("evidence_ref", "evidence reference", 3, 200)
         .missingValue("value", "missing_reason")
+        .pattern("region", "region (a country as two capital letters, or a part of it like IN-MH)", REGION, false)
         .after("window_start_at", "window_end_at", "window end must be after window start").errors,
     );
   });
@@ -197,6 +201,7 @@ function obsBody(r: Row): Record<string, unknown> {
     evidence_ref: str(r, "evidence_ref"),
     synthetic: str(r, "source") === "synthetic",
     missing_reason: value === null ? str(r, "missing_reason") : null,
+    ...(str(r, "region") ? { region: str(r, "region") } : {}),
   };
 }
 
