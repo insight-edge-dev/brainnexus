@@ -122,7 +122,7 @@ def moving_needs(brief: Any, sel: Any) -> tuple[ClipNeed, ...]:
         return ()
     out: list[ClipNeed] = []
     aspect = brief.visual.primary_aspect
-    if brief.format_key == "hybrid_short" and sel.broll == "video_1":
+    if brief.format_key == "hybrid_short" and sel.broll in ("video_1", "elevenlabs_clip"):
         from brain_nexus.media.creative.asset_plan import plan_assets
 
         for n in plan_assets(brief, max_images=0, max_clips=2):
@@ -282,9 +282,9 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
         if isinstance(n, ClipNeed):
             inc = pv._increment()
 
-            def clip(_e: Any, n: ClipNeed = n, variant: int = variant) -> Any:
-                p, comp = ct.prepare_clip(n, increment=inc, variant=variant, run_id=run, **about)
-                return PreparedSample(n.need_id, "heygen", p.request, p.status, p.reason, p.spec_sha256,
+            def clip(e: Any, n: ClipNeed = n, variant: int = variant) -> Any:
+                p, comp = ct.prepare_clip(n, increment=inc, variant=variant, run_id=run, provider_id=e.provider_id, **about)
+                return PreparedSample(n.need_id, e.provider_id, p.request, p.status, p.reason, p.spec_sha256,
                                       {"project": comp.data if comp else None})
 
             def moving(v: int, n: ClipNeed = n, clip: Any = clip) -> Any:
@@ -296,7 +296,7 @@ def prepare(needs: Iterable[Need], *, tenant: str, brand: str, brief_id: str, se
 
             out[n.need_id] = first_open(variant, moving)
             continue
-        prov = {"artwork": selection.text, "narration": selection.narration, "presenter": selection.presenter}[n.role]
+        prov = {"artwork": selection.artwork, "narration": selection.narration, "presenter": selection.presenter}[n.role]
         if prov in ("none", "mock"):
             held(n, prov, f"PROVIDER_NOT_SELECTED: no real provider is selected for {n.role}")
             continue
@@ -493,7 +493,7 @@ class Plan:
                               "prepared": p.status == "PREPARED", "reason": p.reason, "route": p.detail.get("route")}
                              for k, p in self.prepared.items()],
                 "dropped": [i.view() for i in self.dropped],
-                "selection": {"artwork": self.selection.text, "narration": self.selection.narration,
+                "selection": {"artwork": self.selection.artwork, "narration": self.selection.narration,
                               "presenter": self.selection.presenter, "presenter_audio": self.selection.presenter_audio}}
 
 
@@ -581,7 +581,7 @@ def generate(gw: Any, principal: Any, store: Any, plan: Plan, *, brief_id: str, 
     done = all(i.status == "READY" for i in items if i.required)
     s = plan.selection
     return Generation(run_id_for(brief_id), "COMPLETE" if done else "INCOMPLETE", items + plan.dropped, inputs,
-                      plan.max_microcredits, {"artwork": s.text, "narration": s.narration, "presenter": s.presenter,
+                      plan.max_microcredits, {"artwork": s.artwork, "narration": s.narration, "presenter": s.presenter,
                                               "presenter_audio": s.presenter_audio}, stopped)
 
 

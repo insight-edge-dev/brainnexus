@@ -57,6 +57,7 @@ export const passportApi = {
   derived: (id: string, tenant: string | null) => sandboxGet<DerivedView>(`${item(id, "derived")}${t(tenant)}`),
   translate: (id: string, body: TranslationIn) => sandboxPost<DerivedView>(item(id, "derived/translation"), body, key()),
   planShort: (id: string, points: number[] | null) => sandboxPost<DerivedView>(item(id, "derived/short"), { points }, key()),
+  cutShort: (id: string, derived: string, revision: number) => sandboxPost<DerivedView>(item(id, `derived/${encodeURIComponent(derived)}/cut`), { revision }, key()),
   decideDerived: (id: string, derived: string, revision: number, accept: boolean, note: string) =>
     sandboxPost<DerivedView>(item(id, `derived/${encodeURIComponent(derived)}/decision`), { revision, accept, note }, key()),
   feedback: (id: string, tenant: string | null) => sandboxGet<FeedbackView>(`${item(id, "feedback")}${t(tenant)}`),

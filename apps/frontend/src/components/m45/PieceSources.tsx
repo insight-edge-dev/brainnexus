@@ -4,6 +4,7 @@
  * Mission 45: which stored knowledge a piece was made from. It lists what the run recorded when it asked the knowledge
  * store (knowledge_references), never a guess: without a record it says so. A client viewer sees how many there were.
  */
+import Link from "next/link";
 import type { ContentItemDetail, ContentResearch } from "../../contracts/generated";
 import { formatUtc, humanize } from "../../lib/format";
 import { DataTable, type Column } from "../ui/kit";
@@ -25,11 +26,17 @@ const COLUMNS: Column<ContentResearch>[] = [
 export function PieceSources({ d }: { d: ContentItemDetail }) {
   const { internal } = d.about;
   const rows = internal?.research ?? [];
+  const run = d.links.production_run?.match(/[?&]run=([0-9a-f-]{36})/)?.[1];
   return (
     <div className="card" data-testid="content-sources">
       <div className="card-head">
         <h2>Sources</h2>
         <span className="small muted">The stored knowledge that version {d.selected_version} was made from.</span>
+        {internal && run ? (
+          <Link className="btn btn-sm" href={`/intelligence/why?execution_id=${run}`} data-testid="content-sources-passport">
+            What each agent was given
+          </Link>
+        ) : null}
       </div>
       {!internal ? (
         <div className="card-body">
