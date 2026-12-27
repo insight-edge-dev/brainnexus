@@ -1061,3 +1061,67 @@ def test_a_restored_backup_never_brings_a_withdrawn_voice_or_avatar_back(env, db
         x.execute(text("SET LOCAL session_replication_role = replica"))
         x.execute(text("DELETE FROM revocation_tombstones WHERE brand_id = :b"), {"b": one})
         x.execute(text("DELETE FROM studio_rights WHERE right_id = ANY(CAST(:i AS uuid[]))"), {"i": [*rights.values(), new]})
+
+
+def test_a_finished_piece_waits_when_the_right_to_its_voice_or_presenter_is_withdrawn(env, db, settings, admin_engine, tmp_path, monkeypatch):
+    """QA501-Q07-03: the piece was made while the right was in force. After the withdrawal nobody approves or publishes it any more, also
+    after a backup from before the withdrawal was put back. Pieces with other people go on, and so does one that another right covers."""
+    from brain_nexus.memory import revocation as rv
+
+    monkeypatch.setenv(rv.LEDGER_ENV, str(tmp_path / "ledger" / "tombstones.jsonl"))
+    c, w = env
+    a, _b = w.clients
+    one, admin = f"{a}-one", f"{a}:admin1"
+
+    def decide(rid: str, decision: str, who: str) -> None:
+        q = {"tenant_id": a} if who.startswith("padmin") else {}
+        ok(c.post(f"{URL}/rights/{rid}/decision", headers=w.h(who), params=q, json={"decision": decision, "note": "a test"}), 200)
+
+    def allowed(pid: str) -> str:
+        rid = right(c, w, admin, [one], pid)["right_id"]
+        decide(rid, "APPROVED", "padmin1")
+        return rid
+
+    def finished(avatar: str, sound: str) -> str:
+        eid, aid = uuid.uuid4(), uuid.uuid4()
+        result = {"stages": [{"key": "creative_direction", "evidence": {"presenter_and_voice": {"avatar_id": avatar, "voice_id": sound}}}]}
+        with admin_engine.begin() as x:
+            x.execute(text("INSERT INTO brain_executions (execution_id, tenant_id, brand_id, actor_id, correlation_id, idempotency_key, request_sha256,"
+                           " temporal_workflow_id, spec_workflow_id, status, objective, result, approval_id) VALUES (:e, :t, :b, 'someone', 'corr-right', :k, :h,"
+                           " :k, 'W06', 'AWAITING_APPROVAL', '{}', CAST(:r AS jsonb), :a)"),
+                      {"e": eid, "t": a, "b": one, "k": f"right-{eid}", "h": "0" * 64, "r": json.dumps(result), "a": aid})
+            x.execute(text("INSERT INTO approvals (approval_id, tenant_id, brand_id, property_id, subject_ref, asset_sha256, author_id, approver_human,"
+                           " risk_class, level, decision, source, synthetic) VALUES (:a, :t, :b, NULL, :s, :h, 'agent:A15', false, 'standard', 'L2', 'PENDING',"
+                           " 'SANDBOX', true)"), {"a": aid, "t": a, "b": one, "s": f"brain:{eid}:draft", "h": "c" * 64})
+        return str(aid)
+
+    def why(aid: str) -> str | None:
+        return rv.approval_block_db(db, a, one, aid)
+
+    tara, gym, gym_again = allowed("voice-hi-w"), allowed("look-gym"), allowed("look-gym")
+    spoken, shown, other = finished("look-sofa", "voice-hi-w"), finished("look-gym", "voice-en-w"), finished("look-sofa", "voice-en-w")
+    try:
+        assert [why(x) for x in (spoken, shown, other)] == [None] * 3
+        decide(tara, "REVOKED", admin)
+        assert [why(x) for x in (spoken, shown, other)] == ["DERIVED_FROM_REVOKED", None, None]
+        decide(gym, "REVOKED", admin)
+        assert why(shown) is None  # the second record still allows this presenter
+        decide(gym_again, "REVOKED", admin)
+        assert [why(x) for x in (spoken, shown, other)] == ["DERIVED_FROM_REVOKED", "DERIVED_FROM_REVOKED", None]
+        with admin_engine.begin() as x:  # a backup from before the withdrawals
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM derived_artifact_holds WHERE brand_id = :b"), {"b": one})
+            x.execute(text("DELETE FROM revocation_tombstones WHERE brand_id = :b"), {"b": one})
+            x.execute(text("UPDATE studio_rights SET status='APPROVED', decided_by='m44st-padmin1' WHERE right_id = ANY(CAST(:i AS uuid[]))"),
+                      {"i": [tara, gym, gym_again]})
+        assert why(spoken) is None
+        rv.reconcile_after_restore(db, settings, rv.TombstoneLedger.from_settings(settings))
+        assert [why(x) for x in (spoken, shown, other)] == ["DERIVED_FROM_REVOKED", "DERIVED_FROM_REVOKED", None]
+    finally:
+        with admin_engine.begin() as x:  # rows of this test only
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            for t in ("derived_artifact_holds", "revocation_tombstones"):
+                x.execute(text(f"DELETE FROM {t} WHERE brand_id = :b"), {"b": one})
+            x.execute(text("DELETE FROM studio_rights WHERE right_id = ANY(CAST(:i AS uuid[]))"), {"i": [tara, gym, gym_again]})
+            x.execute(text("DELETE FROM approvals WHERE approval_id = ANY(CAST(:i AS uuid[]))"), {"i": [spoken, shown, other]})
+            x.execute(text("DELETE FROM brain_executions WHERE tenant_id = :t AND correlation_id = 'corr-right'"), {"t": a})

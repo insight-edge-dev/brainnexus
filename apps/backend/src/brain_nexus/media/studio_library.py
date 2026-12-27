@@ -119,6 +119,25 @@ def _rights(conn: Connection, tenant: str) -> list[dict[str, Any]]:
         "SELECT * FROM studio_rights WHERE tenant_id=:t ORDER BY created_at DESC LIMIT 2000"), {"t": tenant}).mappings()]
 
 
+def without_right(conn: Connection, tenant: str, brand: str, right_id: str) -> set[str]:
+    """The avatar or voice of a withdrawn record that nothing else allows for this brand: what was made with it is held
+    (``revocation.sweep_conn``). Empty while another record or the owner's registry still allows it."""
+    from brain_nexus.media.render import presenter_video as pv
+
+    rows, today = _rights(conn, tenant), date.today()
+    r = next((x for x in rows if str(x["right_id"]) == right_id), None)
+    if r is None:
+        return set()
+    own = (pv.load_consents_safe("heygen", None) if r["kind"] == "avatar" else vo.load_consents_safe()).get(r["person_id"])
+    ended = getattr(own, "revoked_on", None)
+    if own is not None and brand in own.brands and own.expires_on >= today and not (ended and ended <= today):
+        return set()
+    if any(x["status"] == "APPROVED" and (x["kind"], x["person_id"]) == (r["kind"], r["person_id"]) and brand in x["brands"]
+           and x["expires_on"] >= today for x in rows):
+        return set()
+    return {r["person_id"]}
+
+
 def offered(conn: Connection, tenant: str) -> dict[tuple[str, str, str], list[str]]:
     """(provider, kind, id) -> the names of the active collections that offer it to this client."""
     out: dict[tuple[str, str, str], list[str]] = {}
@@ -558,7 +577,8 @@ class Library:
 
     @staticmethod
     def _keep_withdrawn(conn: Connection, tenant: str, right: Mapping[str, Any], actor: str, note: str) -> list[dict[str, Any]]:
-        """The withdrawal in the ledger outside the database: a backup from before it does not bring the right back."""
+        """The withdrawal in the ledger outside the database: a backup from before it does not bring the right back. Finished pieces
+        with this face or voice are held, so that nobody approves or publishes them any more."""
         out = []
         for (b,) in conn.execute(text("SELECT brand_id FROM brands WHERE tenant_id=:t AND brand_id = ANY(:b) ORDER BY brand_id"),
                                  {"t": tenant, "b": list(right["brands"])}).all():
@@ -566,6 +586,7 @@ class Library:
             out.append(revocation.record(conn, tenant_id=tenant, brand_id=b, kind="presenter_consent",
                                          subject_id=f"{revocation.RIGHT}{right['right_id']}", content_sha256=None,
                                          source_event="studio.right_revoked", reason=note, actor_id=actor))
+            revocation.sweep_conn(conn, tenant, b, out[-1:])
         return out
 
 
