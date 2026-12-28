@@ -341,9 +341,10 @@ class ClientSpending:
                 **({"openai_image": sel.pictures} if sel.pictures != "openai_image" else {}),
                 **({"video_1": sel.broll} if sel.broll == "elevenlabs_clip" else {})}
 
-    def highest(self, gw: Any, format_key: str, narrator: str = "elevenlabs", makers: Mapping[str, str] | None = None
-                ) -> tuple[dict[str, int], list[str]]:
-        """``({provider: most microcredits}, problems)`` of one piece, from its fixed maximum and the confirmed prices only."""
+    def highest(self, gw: Any, format_key: str, narrator: str = "elevenlabs", makers: Mapping[str, str] | None = None,
+                checks: int = 0) -> tuple[dict[str, int], list[str]]:
+        """``({provider: most microcredits}, problems)`` of one piece, from its fixed maximum and the confirmed prices only.
+        ``checks``: requests of the AI agents that check the finished piece (``ai_governance.requests_of``)."""
         from brain_nexus.media.benchmark.costs import orders_of
         from brain_nexus.media.piece_limits import MOST
 
@@ -368,6 +369,13 @@ class ClientSpending:
             if total is None and f"CLIENT_PRICES_NOT_CONFIRMED:{prov}" not in missing:
                 missing.append(f"CLIENT_PRICES_NOT_CONFIRMED:{prov}")
             out[prov] = out.get(prov, 0) + planned
+        if checks:
+            from brain_nexus.media.benchmark.costs import PRICES
+
+            prov = self._provider("openai_text")
+            out[prov] = out.get(prov, 0) + checks * int(prices.get("openai_text", PRICES["openai_text"]["upper"]))
+            if "openai_text" not in prices and f"CLIENT_PRICES_NOT_CONFIRMED:{prov}" not in missing:
+                missing.append(f"CLIENT_PRICES_NOT_CONFIRMED:{prov}")
         if gw.provider_config_sha256 is None and not missing:
             missing.append("CLIENT_PRICES_NOT_CONFIRMED")
         return out, missing
@@ -470,6 +478,12 @@ class ClientSpending:
         t, b = self._scope(p, None if not is_platform_admin(p) else p.scope.tenant_id, brand_id)
         return t, str(b), replace(p, scope=Scope(tenant_id=t, brand_id=b, property_id=p.scope.property_id))
 
+    def _checks(self, t: str, b: str) -> int:
+        from brain_nexus.core.ai_governance import requests_of
+
+        with self.db.scoped(t, b) as conn:
+            return requests_of(conn, t, b)
+
     def _offer(self, who: Principal, t: str, b: str, body: Any, automation: str | None = None
                ) -> tuple[dict[str, Any], dict[str, int], str | None]:
         from brain_nexus.agents.central_brain import production_b9c_handover as HO
@@ -481,7 +495,7 @@ class ClientSpending:
         gw = self.gateway()
         people, narrator = self._people(gw, who, body, fmt)
         makers = self._makers(who, body)
-        planned, codes = self.highest(gw, fmt, narrator, makers)
+        planned, codes = self.highest(gw, fmt, narrator, makers, self._checks(t, b))
         if automation is None and (not who.human or HO.delegation(who) is None):
             codes.append("PAID_START_NOT_ALLOWED")
         with self.db.scoped(t, b) as conn:
@@ -525,7 +539,7 @@ class ClientSpending:
         body = body.model_copy(update={"ai_mode": "real", "ai_scope": "script", "max_microcredits": max_microcredits})
         if self._known(t, idem):  # a repeat: its money is already set aside, an offer would count it twice
             gw, fmt = self.gateway(), self._format(body)
-            planned, config = self.highest(gw, fmt, self._people(gw, who, body, fmt)[1], self._makers(who, body))[0], gw.provider_config_sha256
+            planned, config = self.highest(gw, fmt, self._people(gw, who, body, fmt)[1], self._makers(who, body), self._checks(t, b))[0], gw.provider_config_sha256
         else:
             offer, planned, config = self._offer(who, t, b, body)
             if is_client_person(p):

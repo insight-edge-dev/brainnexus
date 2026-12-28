@@ -131,6 +131,30 @@ def test_a_practice_article_waits_for_a_person_and_is_in_no_calendar(db, setting
         assert third["run_status"] == "AWAITING_APPROVAL", [(s["index"], s["status"], s["reason"]) for s in third["stages"] if s["status"] != "PASS"]
 
 
+def test_the_agents_check_an_article_as_words_nobody_listens_and_a_person_decides(db, settings, tmp_path, monkeypatch):
+    """PROPOSED ADR-0080. Also with routine operation on, and also in a practice run: an article never goes on by itself, because the website is off."""
+    from brain_nexus.core import ai_governance as AG
+
+    for k, d in (("BN_PRODUCTION_RUNS_DIR", "runs"), ("BN_MEDIA_STORE_DIR", "media")):
+        monkeypatch.setenv(k, str(tmp_path / d))
+    b, prop = f"brand-m47art-{secrets.token_hex(3)}", f"prop-{secrets.token_hex(3)}"
+    pr = inprocess.principals(T1, b, prop, "m47art")
+    inprocess.seed_brand(settings, db, tenant_id=T1, brand_id=b, property_id=prop)
+    with db.scoped(T1, b) as conn:
+        conn.execute(text("INSERT INTO ai_review_settings (tenant_id, brand_id, mode, statement, person_name, actor_id) VALUES (:t, :b, 'ROUTINE', :s, 'Nora Named', 'nora')"),
+                     {"t": T1, "b": b, "s": AG.STATEMENT["ROUTINE"]})
+    head = {"Authorization": f"Bearer {next(k for k, v in pr.table.items() if 'publisher' in v['roles'])}"}
+    with inprocess.build_client(settings, db, pr.table) as c:
+        v = c.post(RUNS, headers={**head, "Idempotency-Key": "checked"}, json={"brand_id": b, "property_id": prop, "pipeline": "article", "ai_mode": "mock"}).json()
+        assert v["run_status"] == "AWAITING_APPROVAL", v
+        p = c.get(f"/sandbox/v1/ai-review/pieces/{v['run_id']}", headers=head).json()
+    assert p["checked"] and len(p["checks"]) == 3 and "MISSING" not in {x["result"] for x in p["checks"]} and p["goes_on"] == "person", p
+    assert AG.why("WEBSITE_OFF") in p["why"] and AG.why("NOBODY_LISTENED") not in p["why"] and not p["listening"]["needed"]
+    with db.scoped(T1, b) as conn:
+        assert AG.requests_of(conn, T1, b) == 3
+        assert conn.execute(text("SELECT count(*) FROM ai_routine_releases WHERE brand_id = :b"), {"b": b}).scalar_one() == 0
+
+
 def _article(x, **kw):
     return {k: v for k, v in x.piece().items() if k not in ("design", "studio", "planned_date", "slot_local")} | {"pipeline": "article", **kw}
 

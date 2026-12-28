@@ -131,6 +131,7 @@ def _require_as_before(conn, tenant_id, brand_id, function, property_id=None, **
     return a.property_id
 
 
+_GUARD_OF_0129 = {"on": False}  # True while the module under test proves the refusal of 0129 itself
 _GUARD_OF_0067 = {"on": False}  # True while the module under test proves the refusal of 0067 itself (``as_in_production``)
 
 
@@ -145,6 +146,14 @@ def _downgrade_past_0067(real):
                     c.execute(text("SET LOCAL session_replication_role = replica"))
                     c.execute(text("DELETE FROM member_access_grants"))
                     c.execute(text("DELETE FROM property_events"))
+            eng.dispose()
+        if not _GUARD_OF_0129["on"]:
+            from brain_nexus.tests.amendment_support import forget, forget_reviews
+
+            eng = create_engine(load_settings().admin_dsn(TEST_DB_NAME))
+            with eng.begin() as c:
+                forget(c)
+                forget_reviews(c)
             eng.dispose()
         eng = create_engine(load_settings().admin_dsn(TEST_DB_NAME))
         with eng.begin() as c:  # the records of the shared fixture are no decisions of a person: 0124 would refuse to drop them

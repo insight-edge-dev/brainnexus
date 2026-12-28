@@ -1,7 +1,7 @@
-"""What the reviewing agents said about exactly one release (seam of the release lane; the governance lane fills it).
+"""What the reviewing agents said about exactly one release. ``core.release_ai_reviews`` asks them and keeps their answers.
 
 ``reviews`` is asked inside a transaction of the platform's own organization, for the exact commit and package. It gives every review of them, also the ones
-that did not pass; ``release_gate.judge_reviews`` alone decides what they are worth. Until the governance lane is joined there are none, and none = held.
+that did not pass; ``release_gate.judge_reviews`` alone decides what they are worth. None = held.
 """
 
 from __future__ import annotations
@@ -31,8 +31,9 @@ class Review:
 
 
 def reviews(conn: Connection, commit: str, package_sha256: str) -> list[Review]:
-    del conn, commit, package_sha256
-    return []
+    from brain_nexus.core import release_ai_reviews
+
+    return [Review(**r) for r in release_ai_reviews.rows(conn, commit, package_sha256)]
 
 
 __all__ = ["ROLES", "Review", "VERDICTS", "reviews"]

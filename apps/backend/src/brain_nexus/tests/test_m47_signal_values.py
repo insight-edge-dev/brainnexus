@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -171,7 +172,8 @@ def test_a_signal_with_everything_on_record_may_go_out():
 
 
 def test_nothing_regulated_goes_out_while_the_amendment_is_not_accepted():
-    assert amendments.accepted(None, amendments.FINANCIAL) is None
+    nothing_recorded = SimpleNamespace(execute=lambda *_: SimpleNamespace(scalar_one=lambda: None))  # what the database says without a record
+    assert amendments.accepted(nothing_recorded, amendments.FINANCIAL) is None
     a = E.decide(piece(), facts(acceptance=None))
     assert not a.eligible and a.codes == ["AMENDMENT_NOT_ACCEPTED"]
     assert "AMENDMENT_NOT_ACCEPTED" in codes(words("Now is a good time to buy gold."), acceptance=None) and "AMENDMENT_NOT_ACCEPTED" in codes(words("Join our premium group for daily forex lessons."), acceptance=None)

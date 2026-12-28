@@ -489,6 +489,146 @@ export interface Agreement {
   "within_one_point": number;
 }
 
+export interface AiPieceListenedIn {
+  /** the sentence was read and confirmed */
+  "accept": boolean;
+  /** the version that was heard */
+  "asset_sha256": string;
+  "person_name": string;
+}
+
+export interface AiPieceListening {
+  "asset_sha256": string | null;
+  "at": UtcTimestamp | null;
+  "heard": boolean;
+  "may": boolean;
+  /** everything else is in order: one person has to listen to this spoken piece, and no more */
+  "needed": boolean;
+  /** null when it was confirmed with the approval of the piece */
+  "person_name": string | null;
+  "statement": string;
+}
+
+export interface AiResponsibility {
+  "agent": string;
+  "capability_id": string;
+  "checks": string[];
+  "checks_failed": string[];
+  "checks_known": boolean;
+  "does": string;
+  "done": number;
+  "given": string;
+  "gives": string;
+  "held": number;
+  /** name and version of the instructions; none: fixed rules only */
+  "instructions": string[];
+  "key": string;
+  "knows": string;
+  "last_at": UtcTimestamp | null;
+  "may": string;
+  "passes_on": string;
+  "role_id": string;
+  /** made by a stand-in model: no real check */
+  "simulated": number;
+  "state": "works" | "problem" | "no_record";
+  "title": string;
+}
+
+export interface AiResponsibilityList {
+  "checks": string[];
+  /** verdicts take the place of the individual look at a routine piece */
+  "counts_as_check": boolean;
+  "days": number;
+  "disagreements": number;
+  "items": AiResponsibility[];
+  "never_decided_by_ai": string[];
+  /** the three agents take the place of a person for a routine release */
+  "releases_count": boolean;
+}
+
+export interface AiReviewCheck {
+  "id": string;
+  "state": "pass" | "not_needed" | "hold" | "block";
+  "text": string;
+}
+
+export interface AiReviewFinding {
+  "action": string;
+  "excerpt": string;
+  "rule": string;
+  "what": string;
+}
+
+export interface AiReviewLast {
+  "mode": "OFF" | "REVIEW" | "ROUTINE";
+  "person_name": string;
+  "since": UtcTimestamp;
+  "until": UtcTimestamp | null;
+}
+
+export interface AiReviewMaker {
+  "role_id": string;
+}
+
+export interface AiReviewModeIn {
+  /** the sentence of this mode was read and confirmed */
+  "accept": boolean;
+  /** only for ROUTINE; null: until somebody ends it */
+  "days"?: number | null;
+  "mode": "OFF" | "REVIEW" | "ROUTINE";
+  "person_name": string;
+}
+
+export interface AiReviewOfPiece {
+  "checked": boolean;
+  "checks": AiReviewVerdict[];
+  "earlier": number;
+  "goes_on": "routine" | "rehearsal" | "person";
+  "listening": AiPieceListening;
+  "makers": AiReviewMaker[];
+  "mode": "OFF" | "REVIEW" | "ROUTINE";
+  "publishing": string;
+  "run_id": string;
+  /** made by a simulated model: no real review */
+  "simulated": boolean;
+  /** why a person decides */
+  "why": string[];
+}
+
+export interface AiReviewSetting {
+  "brand_id": string;
+  /** routine operation is over; the checks go on, a person decides */
+  "ended": boolean;
+  "last": AiReviewLast | null;
+  "may_change": boolean;
+  /** what counts now */
+  "mode": "OFF" | "REVIEW" | "ROUTINE";
+  "statements": AiReviewStatements;
+}
+
+export interface AiReviewStatements {
+  "off": string;
+  "review": string;
+  "routine": string;
+}
+
+export interface AiReviewVerdict {
+  "at": UtcTimestamp | null;
+  "checks": AiReviewCheck[];
+  "found": AiReviewFinding[];
+  "kind": "REVIEW" | "VERIFY" | "COMPLIANCE";
+  /** for the platform's team only */
+  "model": string | null;
+  "reasons": string[];
+  "result": "PASS" | "HOLD" | "BLOCK" | "MISSING";
+  "role_id": string;
+  /** for the platform's team only */
+  "same_model_as_maker": boolean | null;
+  "simulated": boolean;
+  "title": string;
+  "until": UtcTimestamp | null;
+}
+
 export interface AiUseDecision {
   "ai_use": "allowed" | "refused";
   "decided": number;
@@ -567,6 +707,141 @@ export interface AllFeedback {
 export interface Allowed {
   "allowed": boolean;
   "reason": string | null;
+}
+
+export interface AmendmentAnswer {
+  "accepted": boolean;
+  "part": number;
+}
+
+export interface AmendmentDecision {
+  "created_at": UtcTimestamp;
+  "decision_sha256": string;
+  "document_sha256": string;
+  "l00_actor": string;
+  "l06_actor": string;
+  "person_name": string;
+  "reviews": AmendmentReview[];
+  "seq": number;
+  "withdrawn": boolean;
+}
+
+export interface AmendmentDecisionIn {
+  /** the sentence was read and confirmed */
+  "accept": boolean;
+  "answers": AmendmentAnswer[];
+  /** of the file that was read */
+  "document_sha256": string;
+  /** account of the integration lead */
+  "l00_actor": string;
+  /** account of the independent person */
+  "l06_actor": string;
+  "person_name": string;
+}
+
+export interface AmendmentEvent {
+  "created_at": UtcTimestamp;
+  "document_sha256": string;
+  "kind": "DECISION" | "REVIEW" | "EVIDENCE" | "WITHDRAWN";
+  "part": number | null;
+  "parts": Record<string, boolean> | null;
+  "person_name": string;
+  "remarks": string | null;
+  "result": "ACCEPTED" | "NOT_ACCEPTED" | null;
+  "review_role": "L00" | "L06" | null;
+  "seq": number;
+}
+
+export interface AmendmentEvidence {
+  "at": UtcTimestamp | null;
+  /** a person may name it while no record here holds it */
+  "by_person": boolean;
+  "digest": string | null;
+  "item": string;
+  "reference": string | null;
+  /** null: open */
+  "source": "release" | "record" | "person" | null;
+  "title": string;
+  /** why it is open */
+  "why": string | null;
+}
+
+export interface AmendmentEvidenceIn {
+  "accept": boolean;
+  /** only for what lies outside the software and has no record here */
+  "added"?: AmendmentPlace[];
+  "part": number;
+  "person_name": string;
+  /** of the list that was shown (evidence_seen) */
+  "seen": string;
+}
+
+export interface AmendmentPart {
+  /** of the founder; null: none that still counts */
+  "answer": boolean | null;
+  "evidence": AmendmentEvidence[];
+  "evidence_confirmed_at": UtcTimestamp | null;
+  "evidence_confirmed_by": string | null;
+  "evidence_seen": string;
+  "in_force": boolean;
+  "missing": string[];
+  "part": number;
+  "since": UtcTimestamp | null;
+  "title": string;
+}
+
+export interface AmendmentPlace {
+  "item": string;
+  /** where it is */
+  "reference": string;
+}
+
+export interface AmendmentReview {
+  "at": UtcTimestamp | null;
+  "person_name": string | null;
+  "remarks": string | null;
+  "result": "ACCEPTED" | "NOT_ACCEPTED" | null;
+  "role": "L00" | "L06";
+}
+
+export interface AmendmentReviewIn {
+  "accept": boolean;
+  "decision_seq": number;
+  "decision_sha256": string;
+  /** of the file that was read */
+  "document_sha256": string;
+  "person_name": string;
+  "remarks": string;
+  "result": "ACCEPTED" | "NOT_ACCEPTED";
+  "role": "L00" | "L06";
+}
+
+export interface AmendmentState {
+  "decision": AmendmentDecision | null;
+  "history": AmendmentEvent[];
+  "may_confirm_evidence": boolean;
+  "may_decide": boolean;
+  "may_review": ("L00" | "L06")[];
+  "may_withdraw": boolean;
+  "parts": AmendmentPart[];
+  /** accounts of the platform's team, for the Super Admin */
+  "people": string[];
+  "statements": AmendmentStatements;
+}
+
+export interface AmendmentStatements {
+  "decision": string;
+  "evidence": string;
+  "l00": string;
+  "l06": string;
+  "withdrawn": string;
+}
+
+export interface AmendmentWithdrawalIn {
+  /** null: everything */
+  "part"?: number | null;
+  "person_name": string;
+  "reason": string;
 }
 
 export interface AnalysisRequest {
@@ -4261,6 +4536,66 @@ export interface ContentRights {
 export interface ContentRightsCount {
   "files": number;
   "status": string;
+}
+
+export interface ContentRule {
+  "action": "HOLD" | "BLOCK";
+  "allowed": string[];
+  "category": string;
+  "created_at": UtcTimestamp;
+  "decided_at": UtcTimestamp | null;
+  "for_brand": string | null;
+  "for_tenant": string | null;
+  "forbidden": string[];
+  "language": "en" | "hi";
+  "may_decide": boolean;
+  "may_end": boolean;
+  "notice_required": boolean;
+  "person_name": string | null;
+  "person_role": string | null;
+  "policy_id": string;
+  "policy_sha256": string;
+  "qualification_stated": string | null;
+  "qualification_stated_by": string | null;
+  "reason": string | null;
+  "state": "draft" | "approved" | "replaced" | "over" | "refused" | "ended";
+  "title": string;
+  "valid_until": UtcTimestamp | null;
+  "version": number;
+  "written_by": string;
+}
+
+export interface ContentRuleDecisionIn {
+  /** null: until it is ended or replaced */
+  "days"?: number | null;
+  "decision": "approved" | "refused" | "ended";
+  "person_name": string;
+  "person_role": string;
+  /** the version that was read */
+  "policy_sha256": string;
+  /** as stated; the platform did not verify it */
+  "qualification_stated"?: string | null;
+  "qualification_stated_by"?: string | null;
+  "reason": string;
+}
+
+export interface ContentRuleIn {
+  "action": "HOLD" | "BLOCK";
+  "allowed"?: string[];
+  "category": string;
+  "for_brand"?: string | null;
+  "for_tenant"?: string | null;
+  "forbidden"?: string[];
+  "language": "en" | "hi";
+  "notice_required": boolean;
+  "title": string;
+}
+
+export interface ContentRules {
+  "always_refused": string[];
+  "items": ContentRule[];
+  "may_write": boolean;
+  "you": "platform_admin" | "financial_reviewer";
 }
 
 export interface ContentRunAction {
@@ -16792,6 +17127,28 @@ export interface ReadinessCheck {
   "status": string;
 }
 
+export interface ReadinessItem {
+  "id": string;
+  "ref": string | null;
+  "state": "there" | "missing" | "problem";
+  "text": string;
+  "title": string;
+}
+
+export interface ReadinessReport {
+  /** nothing is missing. It is no decision */
+  "complete": boolean;
+  "created_at": UtcTimestamp;
+  "for_person": string;
+  "for_this_build": boolean;
+  "gate": "T19" | "T47";
+  "items": ReadinessItem[];
+  "manifest_sha256": string | null;
+  "missing": string[];
+  "report_id": string;
+  "report_sha256": string;
+}
+
 export interface ReasonIn {
   "reason": string;
 }
@@ -17231,6 +17588,22 @@ export interface RelationIn {
   "to_content": string;
 }
 
+export interface ReleaseAgentLook {
+  "at": UtcTimestamp | null;
+  "checks": AiReviewCheck[];
+  "evidence": string[];
+  "findings": string;
+  "found": AiReviewFinding[];
+  "result": "pass" | "hold" | "block" | "no_answer" | "missing";
+  "role": "reviewer" | "verifier" | "security";
+  "role_id": string;
+  /** made by a stand-in model: no real look */
+  "simulated": boolean;
+  "title": string;
+  "uncertainty": string;
+  "until": UtcTimestamp | null;
+}
+
 export interface ReleaseAuthorizationIn {
   "accept": boolean;
   /** null: until somebody ends it */
@@ -17378,6 +17751,19 @@ export interface ReleaseKindFound {
   "title": string;
 }
 
+export interface ReleaseLooks {
+  "at": UtcTimestamp;
+  "change_id": string;
+  "commit": string;
+  "files": number;
+  "kinds": string[];
+  "reviews": ReleaseAgentLook[];
+}
+
+export interface ReleaseLooksList {
+  "items": ReleaseLooks[];
+}
+
 export interface ReleaseMissing {
   "code": string;
   "href"?: string | null;
@@ -17400,6 +17786,13 @@ export interface ReleasePlaceBody {
   "asset_sha256": string;
   "content_sha256": string;
   "reason"?: string;
+}
+
+export interface ReleaseReadinessOut {
+  "name": string;
+  "note": string;
+  "release_id": string;
+  "reports": ReadinessReport[];
 }
 
 export interface ReleaseReason {
@@ -17445,14 +17838,14 @@ export interface ReleaseRecord {
 
 export interface ReleaseRecordIn {
   /** sign-in name of who built it */
-  "builder": string;
+  "builder"?: string | null;
   "expires_at": UtcTimestamp;
   /** sign-in name of the independent person */
-  "human": string;
+  "human"?: string | null;
   "name": string;
   "platform": "youtube" | "whatsapp" | "facebook" | "instagram" | "linkedin" | "x" | "telegram";
   /** sign-in name of who checks it on the test server */
-  "qa": string;
+  "qa"?: string | null;
   "scope_brand": string;
   "scope_property": string;
   "scope_tenant": string;
@@ -17468,6 +17861,35 @@ export interface ReleaseRequestBody {
   "channel_url"?: string;
   "reason": string;
   "way"?: "by_hand" | "application";
+}
+
+export interface ReleaseReviewMoney {
+  /** why nothing at all may be ordered on this installation */
+  "closed_because": string | null;
+  "code_needed": boolean;
+  "command": string | null;
+  "month_microcredits": number | null;
+  "most_microcredits": number;
+  "person_name": string | null;
+  /** the agents may ask a real model now */
+  "ready": boolean;
+  "release_microcredits": number | null;
+  "since": UtcTimestamp | null;
+  /** waits: used up in this month, or the prices changed */
+  "state": "allowed" | "missing" | "ended" | "waits";
+  "used_microcredits": number;
+}
+
+export interface ReleaseReviewMoneyEnd {
+  "reason": string;
+}
+
+export interface ReleaseReviewMoneyIn {
+  "code"?: string | null;
+  "full_name": string;
+  "month_microcredits": number;
+  "reason": string;
+  "release_microcredits": number;
 }
 
 export interface ReleaseRunOut {
@@ -20523,6 +20945,35 @@ export interface StandingAllow {
   "reason": string;
   /** the client; needed for a platform administrator only */
   "tenant_id"?: string | null;
+}
+
+export interface StandingRole {
+  "account": string | null;
+  "duty": "builder" | "first_check" | "second_check" | "release_go";
+  "looked_at": UtcTimestamp | null;
+  "person_name": string | null;
+  "since": UtcTimestamp | null;
+  "state": "open" | "active" | "suspended";
+  "title": string;
+  "why": string[];
+}
+
+export interface StandingRoleIn {
+  "accept": boolean;
+  /** only to appoint: an account of the platform's team */
+  "account"?: string | null;
+  "action": "appoint" | "confirm" | "withdraw";
+  /** who decides this */
+  "own_name": string;
+  /** only to appoint */
+  "person_name"?: string | null;
+}
+
+export interface StandingRoleList {
+  "duties": StandingRole[];
+  /** false: people are named for each release, as before */
+  "in_force": boolean;
+  "people": string[];
 }
 
 export interface StartingFigures {

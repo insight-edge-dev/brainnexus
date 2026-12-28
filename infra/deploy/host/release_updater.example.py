@@ -215,7 +215,12 @@ class Updater:
         people = set()
         for x in self.git("log", "--format=%ae%n%an%n%(trailers:key=Co-authored-by,valueonly)", f"{base}..{commit}").splitlines():
             people |= {y.strip() for y in re.split(r"[<>]", x) if y.strip()}
-        return {"base": base, "changed": changed, "sources": sources, "makers": sorted(people)}
+        files, room = [], 2_000_000  # what the reviewing agents read; a file without its difference is known by name only, and then a person looks
+        for s, p in changed:
+            patch = self.git("diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", base, commit, "--", p) if len(changed) <= 400 and room > 0 else ""
+            room -= len(patch)
+            files.append({"path": p, "status": s, "patch": patch if room >= 0 else ""})
+        return {"base": base, "changed": changed, "sources": sources, "makers": sorted(people), "files": files}
 
     def offer(self) -> tuple[str, str] | None:
         """Tells the application about the newest release, and once about the one that runs (its proof is evidence for people)."""

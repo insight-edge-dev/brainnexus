@@ -404,6 +404,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_client_spending_router(sandbox))  # /sandbox/v1/client-spending: a client's money for real content
     from brain_nexus.sandbox.generation_activation_router import build_generation_activation_router  # PROPOSED ADR-0078
     app.include_router(build_generation_activation_router(sandbox))  # …/generation-activation: two people open a server
+    from brain_nexus.sandbox.amendment_router import build_amendment_router  # PROPOSED ADR-0080
+    app.include_router(build_amendment_router(sandbox))  # …/platform/amendments: people accept a change of the specification
     from brain_nexus.sandbox.spending_budgets_router import build_spending_budgets_router  # Mission 47 (PROPOSED ADR-0079)
     app.include_router(build_spending_budgets_router(sandbox))  # …/spending-budgets: the budgets of the Super Admin
     from brain_nexus.sandbox.finance_router import build_finance_router  # Mission 47 (PROPOSED ADR-0081)
@@ -449,6 +451,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_guardian_ops_router(sandbox))  # /sandbox/v1/guardian: measured, stored, enforced
     from brain_nexus.sandbox.release_router import build_release_router  # Mission 45: named people, checks, one trial
     app.include_router(build_release_router(sandbox))
+    from brain_nexus.sandbox.ai_governance_router import build_ai_governance_router  # Mission 47: PROPOSED ADR-0080
+
+    app.include_router(build_ai_governance_router(sandbox))  # AI review of pieces, content rules, evidence of a release
     from brain_nexus.sandbox.release_center_router import build_release_center_router  # Mission 47 (PROPOSED ADR-0082)
     app.include_router(build_release_center_router(sandbox))  # /sandbox/v1/release-center: one confirmation, the server does the rest
     from brain_nexus.sandbox.whatsapp_router import build_whatsapp_router  # Mission 39 lane WA (EXPERIMENTAL)

@@ -31,6 +31,8 @@ from brain_nexus.agents.central_brain import prompt_release, role_context
 from brain_nexus.agents.central_brain.intelligence.base import BrainTaskSpec, run_brain_task
 from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
 from brain_nexus.agents.central_brain.intelligence.provider_schema import GatewaySchemaHandle
+from brain_nexus.agents.central_brain.intelligence.release_tasks import RELEASE_TASK_PURPOSE, RELEASE_TASKS
+from brain_nexus.agents.central_brain.intelligence.review_tasks import REVIEW_TASK_PURPOSE, REVIEW_TASKS
 from brain_nexus.agents.central_brain.intelligence.script_task import SCRIPT_TASK_PURPOSE, SCRIPT_WRITING
 from brain_nexus.agents.central_brain.intelligence.tasks import (
     AGENT_SELECTION,
@@ -67,8 +69,10 @@ PRODUCTION_TASKS: dict[str, BrainTaskSpec] = {
 }
 # Tasks a stage runs in addition to its own (key -> spec); admitted/decided by deterministic code only.
 AUX_TASKS: dict[str, BrainTaskSpec] = {"agent_selection": AGENT_SELECTION, "script": SCRIPT_WRITING}
-PURPOSE_OF: dict[str, str] = {**TASK_PURPOSE, **SCRIPT_TASK_PURPOSE}
+PURPOSE_OF: dict[str, str] = {**TASK_PURPOSE, **SCRIPT_TASK_PURPOSE, **REVIEW_TASK_PURPOSE, **RELEASE_TASK_PURPOSE}
 ALL_TASKS: dict[str, BrainTaskSpec] = {**PRODUCTION_TASKS, **AUX_TASKS}
+# Mission 47: the checks of a finished piece have their own ``StageAI`` (another role and run); a maker's never asks for them
+ASKABLE: dict[str, BrainTaskSpec] = {**ALL_TASKS, **REVIEW_TASKS, **RELEASE_TASKS}
 # Output origin per provenance kind (what the UI shows; human-approved knowledge is labelled by the stage).
 ORIGIN = {"real": "real_provider", "mock": "mock_provider", "deterministic": "deterministic"}
 # Calling identity per stage: an existing pinned (role, capability, workflow) attribution, as in the staging
@@ -134,7 +138,7 @@ def default_real_gate(ai: "StageAI") -> list[dict[str, str]]:
     scope = ai.scope
     model_ids: list[str | None] = []
     routes_refused: list[str] = []
-    for spec in (s for k, s in ALL_TASKS.items() if k in ai.tasks):
+    for spec in (s for k, s in ASKABLE.items() if k in ai.tasks):
         m, why = se.route_for(data, se.probe_request(scope.tenant_id, scope.brand_id, spec.operation,
                                                      spec.complexity, PURPOSE_OF[spec.task_kind]))
         model_ids.append(m)
@@ -200,9 +204,10 @@ class StageAI:
                  max_microcredits: int | None = None, registry: Any = None, real_gate: RealGate | None = None,
                  real_handle_factory: RealHandleFactory | None = None,
                  router: Callable[["StageAI"], Any] | None = None, environ: Mapping[str, str] | None = None,
-                 tasks: frozenset[str] | None = None):
+                 tasks: frozenset[str] | None = None, attribution: Mapping[str, str] | None = None):
         # the tasks a real run gives to the model; the others are answered by their own rules (Mission 44: "script" only)
         self.tasks = tasks if tasks is not None else frozenset(ALL_TASKS)
+        self.attribution = dict(attribution or ATTRIBUTION)
         self.language: str | None = None  # of the piece; the runner sets it, knowledge in another language stays out
         self.gateway, self.principal, self.scope, self.run_id = gateway, principal, scope, run_id
         self.requested_mode: AiMode = mode
@@ -237,8 +242,8 @@ class StageAI:
 
     def run(self, stage_key: str, inp: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         """Run the stage's task; returns (output as JSON, provenance)."""
-        spec = ALL_TASKS[stage_key]
-        att = ATTRIBUTION
+        spec = ASKABLE[stage_key]
+        att = self.attribution
         inp, context = role_context.of_stage(self, stage_key, spec.task_kind, inp)
         rid = None
         units = 0
@@ -315,4 +320,4 @@ class StageAI:
         return res.output.model_dump(mode="json"), prov
 
 
-__all__ = ["ALL_TASKS", "ATTRIBUTION", "AUX_TASKS", "AiMode", "ORIGIN", "PRODUCTION_TASKS", "StageAI", "default_real_gate"]
+__all__ = ["ALL_TASKS", "ASKABLE", "ATTRIBUTION", "AUX_TASKS", "AiMode", "ORIGIN", "PRODUCTION_TASKS", "StageAI", "default_real_gate"]

@@ -775,6 +775,9 @@ async def _run(role: str, env: Mapping[str, str], health: _Health, stop: asyncio
             app_secrets.install(app_secrets.AppSecrets(getattr(workers[0], "_bn_db", None), load_settings(), "generation", env))  # the keys of the media store
             await asyncio.to_thread(keyring.start, getattr(workers[0], "_bn_db", None), load_settings(), env, pulse_stop)  # PROPOSED ADR-0085
             start_loop(getattr(workers[0], "_bn_db", None), load_settings(), env, pulse_stop)  # a server only (PROPOSED ADR-0078)
+            from brain_nexus.core.release_ai_reviews import start_loop as start_release_reviews
+
+            start_release_reviews(getattr(workers[0], "_bn_db", None), load_settings(), pulse_stop)  # Mission 47: a server only
         runs = [asyncio.create_task(w.run()) for w in workers]
         health.set_state("polling")
         stopper = asyncio.create_task(stop.wait())

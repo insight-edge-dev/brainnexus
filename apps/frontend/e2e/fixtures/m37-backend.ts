@@ -6,6 +6,7 @@
  */
 import type { Page, Request } from "@playwright/test";
 import { NO_SERVER } from "./activation";
+import { setting } from "./ai-governance";
 import { baseFixtures } from "./connected-backend";
 import { workGets } from "./work";
 
@@ -222,6 +223,7 @@ export function m37Gets(ctx: unknown = CTX_EDITOR): Record<string, unknown> {
     automations: { items: [{ ...automation(), runs: 2, last_run_at: T }], total: 1, limit: 25, offset: 0 },
     "automations/runs": RUNS,
     "automations/fx-auto-1": ownVersion(ctx),
+    "ai-review/brands/fx-brand-a": setting({ may_change: false }),
   };
 }
 

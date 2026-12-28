@@ -78,6 +78,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/platform/plans", label: "Plans", icon: "receipt" },
       { href: "/platform/releases", label: "Releases", icon: "server" },
       { href: "/platform/release", label: "Release Origin", icon: "shield" },
+      { href: "/platform/ai-governance", label: "AI Governance Center", icon: "shield" },
       { href: "/platform/readiness", label: "Integration Readiness", icon: "plug" },
       { href: "/platform/decisions", label: "Owner Decisions", icon: "approvals" },
       { href: "/platform/notices", label: "Compliance Notices", icon: "shield" },

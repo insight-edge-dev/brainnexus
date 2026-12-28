@@ -6,16 +6,18 @@
  */
 import Link from "next/link";
 import { useCallback, useId, useState } from "react";
-import type { ClientList, ReleaseGateDecisionIn, ReleaseRecord, ReleaseRecordIn, ReleaseRecordList } from "../../contracts/generated";
+import type { ClientList, ReleaseGateDecisionIn, ReleaseRecord, ReleaseRecordIn, ReleaseRecordList, StandingRoleList } from "../../contracts/generated";
 import { formatUtc, platformLabel } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { platformApi } from "../../lib/multiclient-client";
+import { aiGovernanceApi } from "../../lib/ai-governance-client";
 import { fileDigest, releaseApi } from "../../lib/release-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { StateTag, type StateName } from "../ui/kit";
 import { EmptyState } from "../ui/primitives";
+import { Readiness } from "../m47/Readiness";
 import { Card } from "./GuardianFrame";
 
 const STATE: Record<ReleaseRecord["state"], [StateName, string]> = {
@@ -48,7 +50,7 @@ export function ReleaseRecords({ mode }: { mode: ApiMode }) {
         <SectionGate state={list.state} retry={list.retry} what="The releases" testId="releases-state">
           {(d) => d.items.length ? (
             <ul className="list">
-              {d.items.map((r) => <Row key={r.release_id} r={r} me={d.me} busy={act.busy} open={open} />)}
+              {d.items.map((r) => <Row key={r.release_id} mode={mode} r={r} me={d.me} busy={act.busy} open={open} />)}
             </ul>
           ) : <EmptyState icon="shield" title="No release recorded">Nothing goes live on a server before three people are named and both checks are passed.</EmptyState>}
         </SectionGate>
@@ -60,8 +62,9 @@ export function ReleaseRecords({ mode }: { mode: ApiMode }) {
   );
 }
 
-function Row({ r, me, busy, open }: { r: ReleaseRecord; me: string; busy: boolean; open: (s: Step) => void }) {
+function Row({ mode, r, me, busy, open }: { mode: ApiMode; r: ReleaseRecord; me: string; busy: boolean; open: (s: Step) => void }) {
   const [state, word] = STATE[r.state];
+  const [report, setReport] = useState(false);
   const last = (g: "T19" | "T47") => r.decisions.find((d) => d.gate === g);
   const button = (kind: Step["kind"], label: string, primary = false, disabled = false) => <button key={kind} type="button" className={`btn btn-sm${primary ? " btn-primary" : ""}`} disabled={busy || disabled} title={disabled ? "The list above says what is missing" : undefined} data-testid={`release-${kind}`} onClick={() => open({ r, kind })}>{label}</button>;
   return (
@@ -77,6 +80,7 @@ function Row({ r, me, busy, open }: { r: ReleaseRecord; me: string; busy: boolea
           })}
         </dl>
         {r.missing.length ? <div className="small" data-testid="release-missing"><strong>Before the trial can start:</strong><ul style={{ margin: "4px 0 0", paddingLeft: "1.1rem" }}>{r.missing.map((m) => <li key={m.code} style={{ overflowWrap: "anywhere" }}>{m.text}{m.href ? <> <Link href={`${m.href}?tenant=${encodeURIComponent(r.scope_tenant)}`}>Open the check</Link></> : null}</li>)}</ul></div> : null}
+        {r.state === "open" ? <details className="small" onToggle={(e) => setReport(e.currentTarget.open)} data-testid="release-report"><summary>What is there and what is missing</summary>{report ? <Readiness mode={mode} release={r.release_id} /> : null}</details> : null}
         <details className="small"><summary>What happened</summary><ol>{r.events.map((e, i) => <li key={i} style={{ overflowWrap: "anywhere" }}>{formatUtc(e.at)} · {EVENT[e.event] ?? e.event} by {e.actor}{["what", "evidence", "reason"].map((k) => (typeof e.detail[k] === "string" ? ` · ${e.detail[k]}` : "")).join("")}</li>)}</ol></details>
       </div>
       <div className="row" style={{ gap: "0.35rem", flexWrap: "wrap" }}>
@@ -133,21 +137,22 @@ function PeopleForm({ mode, busy, error, onCancel, onSend }: { mode: ApiMode; bu
   const id = useId();
   const load = useCallback(() => platformApi.clients({ limit: 100 }), []);
   const clients = useSandbox<ClientList>(mode, load);
+  const standing = useSandbox<StandingRoleList>(mode, aiGovernanceApi.duties).state.data?.in_force === true; // named once: empty takes the person with the duty
   const [v, setV] = useState({ tenant: "", brand: "", property: "", platform: "youtube", builder: "", qa: "", human: "", until: "" });
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV((x) => ({ ...x, [k]: e.target.value }));
   const people = [v.builder, v.qa, v.human].map((x) => x.trim().toLowerCase());
   const same = people.every(Boolean) && new Set(people).size < 3;
-  const full = [v.tenant, v.brand, v.property, ...people, v.until].every((x) => x.trim());
+  const full = [v.tenant, v.brand, v.property, ...(standing ? [] : people), v.until].every((x) => x.trim());
   const field = (k: "brand" | "property" | "builder" | "qa" | "human", label: string, hint?: string) => <div className="field"><label htmlFor={`${id}-${k}`}>{label}</label><input id={`${id}-${k}`} className="input" value={v[k]} maxLength={128} onChange={set(k)} data-testid={`release-in-${k}`} />{hint ? <span className="field-hint">{hint}</span> : null}</div>;
   return (
-    <ReasonDialog title="Name the people of a release" confirmLabel="Record it" reasonLabel="Name of the release" minLength={5} busy={busy} confirmDisabled={!full || same} testId="release-people" onCancel={onCancel} onConfirm={(name) => onSend({ name: name.slice(0, 160), scope_tenant: v.tenant, scope_brand: v.brand.trim(), scope_property: v.property.trim(), platform: v.platform as ReleaseRecordIn["platform"], builder: v.builder.trim(), qa: v.qa.trim(), human: v.human.trim(), expires_at: new Date(`${v.until}T23:59:59Z`).toISOString() })}>
+    <ReasonDialog title="Name the people of a release" confirmLabel="Record it" reasonLabel="Name of the release" minLength={5} busy={busy} confirmDisabled={!full || same} testId="release-people" onCancel={onCancel} onConfirm={(name) => onSend({ name: name.slice(0, 160), scope_tenant: v.tenant, scope_brand: v.brand.trim(), scope_property: v.property.trim(), platform: v.platform as ReleaseRecordIn["platform"], builder: v.builder.trim() || null, qa: v.qa.trim() || null, human: v.human.trim() || null, expires_at: new Date(`${v.until}T23:59:59Z`).toISOString() })}>
       <SectionGate state={clients.state} retry={clients.retry} what="The clients" testId="release-clients" rows={1}>
         {(d) => <div className="field"><label htmlFor={`${id}-t`}>Client of the trial</label><select id={`${id}-t`} className="select" value={v.tenant} onChange={set("tenant")} data-testid="release-in-tenant"><option value="">Choose…</option>{d.items.map((c) => <option key={c.tenant_id} value={c.tenant_id}>{c.display_name}</option>)}</select></div>}
       </SectionGate>
       {field("brand", "Brand", "Its short name, as on the page of the client.")}
       {field("property", "Property", "The one website or shop the posts belong to.")}
       <div className="field"><label htmlFor={`${id}-pl`}>Platform</label><select id={`${id}-pl`} className="select" value={v.platform} onChange={set("platform")}>{["youtube", "whatsapp", "facebook", "instagram", "linkedin", "x", "telegram"].map((p) => <option key={p} value={p}>{platformLabel(p)}</option>)}</select></div>
-      {field("builder", "Who built it", "Sign-in names, so that only this person can decide.")}
+      {field("builder", "Who built it", standing ? "Empty: the person who has this duty." : "Sign-in names, so that only this person can decide.")}
       {field("qa", "Who checks it on the test server")}
       {field("human", "Who checks it independently and starts the trial")}
       {same ? <p className="small" role="alert" data-testid="release-same">These must be three different people.</p> : null}

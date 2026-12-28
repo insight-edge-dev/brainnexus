@@ -82,7 +82,7 @@ def basis(conn: Connection, live: Any, g: Mapping[str, Any], piece: Mapping[str,
     v = live.routine(conn, tenant_id=g["tenant_id"], brand_id=g["brand_id"], property_id=g["property_id"], approval_id=piece["approval_id"],
                      asset_sha256=piece["asset_sha256"], content_sha256=None, platform=g["platform"], fmt=g["format"], category_id=g["category_id"], now=now)
     if not routine_verdict.passes(v, piece["asset_sha256"], now):
-        return routine_verdict.NO_VERDICT
+        return routine_verdict.missing(v)
     return a, p, v
 
 

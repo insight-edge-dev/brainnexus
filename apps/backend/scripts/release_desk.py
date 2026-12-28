@@ -25,7 +25,7 @@ def answer(center: Any, what: str, d: dict[str, Any]) -> dict[str, Any]:
     if what == "kinds":
         return {"kinds": release_kinds.classify(d["changed"], d["sources"])}
     if what == "offer":
-        return center.offer(package=d["package"], bundle=d["bundle"], base=d["base"], changed=d["changed"], sources=d["sources"], makers=d["makers"])
+        return center.offer(package=d["package"], bundle=d["bundle"], base=d["base"], changed=d["changed"], sources=d["sources"], makers=d["makers"], files=d.get("files"))
     if what == "next":
         return center.next_release(installed=d["installed"])
     if what == "still":

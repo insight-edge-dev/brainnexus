@@ -25,6 +25,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core import amendments as AM
+from brain_nexus.core import release_ai_reviews
 from brain_nexus.core import release_gate as G
 from brain_nexus.core import release_kinds as K
 from brain_nexus.core import release_provenance as P
@@ -186,8 +187,10 @@ class ReleaseCenter:
             raise ClientError(409, "RELEASE_NOT_A_SERVER", "automatic releases exist only on a server")
         return env
 
-    def offer(self, *, package: str, bundle: Any, base: str, changed: list[Any], sources: Mapping[str, str], makers: list[str]) -> dict[str, Any]:
-        """Keep one release whose proof is right. The kinds of change come from the files, by the rules of the release that runs now."""
+    def offer(self, *, package: str, bundle: Any, base: str, changed: list[Any], sources: Mapping[str, str], makers: list[str],
+              files: list[Mapping[str, str]] | None = None) -> dict[str, Any]:
+        """Keep one release whose proof is right. The kinds of change come from the files, by the rules of the release that runs now.
+        ``files``: every changed file with its difference, for the agents that read it; without them they have nothing to look at and the release waits."""
         env = self._program()
         try:
             v = P.verify(package, bundle, self._trust)
@@ -213,6 +216,8 @@ class ReleaseCenter:
             else:
                 cid = conn.execute(text("SELECT candidate_id FROM release_candidates WHERE tenant_id=:t AND environment=:e AND commit_sha=:c AND base_commit=:b"
                                         " AND package_sha256=:p"), row).scalar_one()
+            if files and p["commit"] != base:
+                release_ai_reviews.keep(conn, commit=p["commit"], package_sha256=v["package_sha256"], base=base, files=files, checks=p["checks"], kinds=kinds, makers=makers)
         return {"candidate_id": str(cid), "commit": p["commit"], "kinds": list(kinds)}
 
     @staticmethod

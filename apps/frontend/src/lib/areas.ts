@@ -31,7 +31,7 @@ const INTERNAL: Rule[] = [
   { id: "activity", label: "Activity", icon: "clock", pages: ["/activity"] },
   { id: "incidents", label: "Incidents", icon: "alert", pages: ["/platform/guardian", "/health", "/continuity", "/lifecycle", "/security"] },
   { id: "intelligence", label: "Intelligence", icon: "cpu", pages: ["/platform/feed", "/platform/library", "/platform/sources", "/platform/guides", "/intelligence", "/learning", "/memory", "/research", "/articles", "/prompts", "/benchmark", "/platform/taxonomy", "/platform/knowledge", "/platform/strategies", "/workspace/niches", "/workspace/strategy"] },
-  { id: "settings", label: "Settings", icon: "settings", pages: ["/session", "/admin", "/platform/plans", "/platform/commercial", "/platform/readiness", "/platform/provider-selection", "/platform/releases", "/platform/release"] },
+  { id: "settings", label: "Settings", icon: "settings", pages: ["/session", "/admin", "/platform/plans", "/platform/commercial", "/platform/readiness", "/platform/provider-selection", "/platform/releases", "/platform/release", "/platform/ai-governance"] },
 ];
 const TEAM_ORDER = ["overview", "live", "decisions", "incidents", "brands", "activity", "intelligence", "settings"];
 

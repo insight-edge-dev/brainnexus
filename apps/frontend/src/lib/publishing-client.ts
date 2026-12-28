@@ -353,6 +353,7 @@ export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
   AUTHORIZATION_ENDED: "The standing permission was ended or is over.",
   AUTHORIZATION_USED_UP: "The standing permission is used up.",
   AUTHORIZATION_DAY_FULL: "The standing permission allows no more uploads today.",
+  NOBODY_LISTENED: "This piece speaks, and nobody has listened to it yet. One person does that on the page of the piece; then it goes out by itself.",
   AI_CHECK_MISSING: "The AI review has not passed exactly this version yet, or its result is no longer current.",
   OTHER_CATEGORY: "The category of the brand changed after the standing permission was given.",
   CATEGORY_NOT_ON_RECORD: "No category is set for this brand.",

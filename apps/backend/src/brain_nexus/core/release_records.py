@@ -157,7 +157,15 @@ class ReleaseRecords:
     def record(self, p: Principal, body: dict[str, Any]) -> dict[str, Any]:
         """The named people of a release (the ``h0`` record)."""
         require_platform_admin(p)
-        op, who = operator_tenant(), {k: body[k].strip() for k in ("builder", "qa", "human")}
+        op, who = operator_tenant(), {k: (body.get(k) or "").strip() for k in ("builder", "qa", "human")}
+        if not all(who.values()):  # Mission 47: the people who hold these duties until they are withdrawn (part 5 of the amendment; else they are named here)
+            from brain_nexus.core import standing_roles as SR
+
+            with self.db.scoped(op) as conn:
+                held = {k: SR.holder(conn, d) for k, d in SR.OF_RELEASE.items() if not who[k]}
+            if any(h is None for h in held.values()):
+                raise ClientError(422, "THREE_PEOPLE_REQUIRED", "name the builder and the two people who check; nobody holds each of these duties at this moment")
+            who |= {k: h["account"] for k, h in held.items() if h}
         self._plain(name=body["name"], **who)
         if body["expires_at"] <= datetime.now(timezone.utc):
             raise ClientError(422, "VALIDATION_FAILED", "the end is in the past")
@@ -186,6 +194,12 @@ class ReleaseRecords:
         self._plain(evidence_name=evidence_name, intent=intent)
         m = RM.installed()
         op = operator_tenant()
+        from brain_nexus.core import standing_roles as SR
+
+        with self.db.scoped(op) as conn:  # Mission 47: its own transaction, so a suspension stays on record
+            no = SR.refuse_suspended(conn, SR.OF_RELEASE[PERSON[gate]], p.actor_id)
+        if no:
+            raise ClientError(409, no, "your duty is suspended until a Super Admin confirms it (AI Governance Center)")
         try:
             with self.db.scoped(op) as conn:
                 r = self._find(conn, release_id)
