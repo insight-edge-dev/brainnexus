@@ -554,6 +554,141 @@ export interface Allowed {
   "reason": string | null;
 }
 
+export interface AmendmentAnswer {
+  "accepted": boolean;
+  "part": number;
+}
+
+export interface AmendmentDecision {
+  "created_at": UtcTimestamp;
+  "decision_sha256": string;
+  "document_sha256": string;
+  "l00_actor": string;
+  "l06_actor": string;
+  "person_name": string;
+  "reviews": AmendmentReview[];
+  "seq": number;
+  "withdrawn": boolean;
+}
+
+export interface AmendmentDecisionIn {
+  /** the sentence was read and confirmed */
+  "accept": boolean;
+  "answers": AmendmentAnswer[];
+  /** of the file that was read */
+  "document_sha256": string;
+  /** account of the integration lead */
+  "l00_actor": string;
+  /** account of the independent person */
+  "l06_actor": string;
+  "person_name": string;
+}
+
+export interface AmendmentEvent {
+  "created_at": UtcTimestamp;
+  "document_sha256": string;
+  "kind": "DECISION" | "REVIEW" | "EVIDENCE" | "WITHDRAWN";
+  "part": number | null;
+  "parts": Record<string, boolean> | null;
+  "person_name": string;
+  "remarks": string | null;
+  "result": "ACCEPTED" | "NOT_ACCEPTED" | null;
+  "review_role": "L00" | "L06" | null;
+  "seq": number;
+}
+
+export interface AmendmentEvidence {
+  "at": UtcTimestamp | null;
+  /** a person may name it while no record here holds it */
+  "by_person": boolean;
+  "digest": string | null;
+  "item": string;
+  "reference": string | null;
+  /** null: open */
+  "source": "release" | "record" | "person" | null;
+  "title": string;
+  /** why it is open */
+  "why": string | null;
+}
+
+export interface AmendmentEvidenceIn {
+  "accept": boolean;
+  /** only for what lies outside the software and has no record here */
+  "added"?: AmendmentPlace[];
+  "part": number;
+  "person_name": string;
+  /** of the list that was shown (evidence_seen) */
+  "seen": string;
+}
+
+export interface AmendmentPart {
+  /** of the founder; null: none that still counts */
+  "answer": boolean | null;
+  "evidence": AmendmentEvidence[];
+  "evidence_confirmed_at": UtcTimestamp | null;
+  "evidence_confirmed_by": string | null;
+  "evidence_seen": string;
+  "in_force": boolean;
+  "missing": string[];
+  "part": number;
+  "since": UtcTimestamp | null;
+  "title": string;
+}
+
+export interface AmendmentPlace {
+  "item": string;
+  /** where it is */
+  "reference": string;
+}
+
+export interface AmendmentReview {
+  "at": UtcTimestamp | null;
+  "person_name": string | null;
+  "remarks": string | null;
+  "result": "ACCEPTED" | "NOT_ACCEPTED" | null;
+  "role": "L00" | "L06";
+}
+
+export interface AmendmentReviewIn {
+  "accept": boolean;
+  "decision_seq": number;
+  "decision_sha256": string;
+  /** of the file that was read */
+  "document_sha256": string;
+  "person_name": string;
+  "remarks": string;
+  "result": "ACCEPTED" | "NOT_ACCEPTED";
+  "role": "L00" | "L06";
+}
+
+export interface AmendmentState {
+  "decision": AmendmentDecision | null;
+  "history": AmendmentEvent[];
+  "may_confirm_evidence": boolean;
+  "may_decide": boolean;
+  "may_review": ("L00" | "L06")[];
+  "may_withdraw": boolean;
+  "parts": AmendmentPart[];
+  /** accounts of the platform's team, for the Super Admin */
+  "people": string[];
+  "statements": AmendmentStatements;
+}
+
+export interface AmendmentStatements {
+  "DECISION": string;
+  "EVIDENCE": string;
+  "L00": string;
+  "L06": string;
+  "WITHDRAWN": string;
+}
+
+export interface AmendmentWithdrawalIn {
+  /** null: everything */
+  "part"?: number | null;
+  "person_name": string;
+  "reason": string;
+}
+
 export interface AnalysisRequest {
   "window_days"?: number;
 }

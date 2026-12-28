@@ -380,6 +380,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_client_spending_router(sandbox))  # /sandbox/v1/client-spending: a client's money for real content
     from brain_nexus.sandbox.generation_activation_router import build_generation_activation_router  # PROPOSED ADR-0078
     app.include_router(build_generation_activation_router(sandbox))  # …/generation-activation: two people open a server
+    from brain_nexus.sandbox.amendment_router import build_amendment_router  # PROPOSED ADR-0080
+    app.include_router(build_amendment_router(sandbox))  # …/platform/amendments: people accept a change of the specification
     from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
     app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
     from brain_nexus.sandbox.overview_router import build_overview_router  # Mission 45 (PROPOSED)

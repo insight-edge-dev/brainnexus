@@ -3213,6 +3213,791 @@
         "title": "Allowed",
         "type": "object"
       },
+      "AmendmentAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "part": {
+            "maximum": 6.0,
+            "minimum": 1.0,
+            "title": "Part",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "part",
+          "accepted"
+        ],
+        "title": "AmendmentAnswer",
+        "type": "object"
+      },
+      "AmendmentDecision": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decision_sha256": {
+            "title": "Decision Sha256",
+            "type": "string"
+          },
+          "document_sha256": {
+            "title": "Document Sha256",
+            "type": "string"
+          },
+          "l00_actor": {
+            "title": "L00 Actor",
+            "type": "string"
+          },
+          "l06_actor": {
+            "title": "L06 Actor",
+            "type": "string"
+          },
+          "person_name": {
+            "title": "Person Name",
+            "type": "string"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/AmendmentReview"
+            },
+            "title": "Reviews",
+            "type": "array"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "withdrawn": {
+            "title": "Withdrawn",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seq",
+          "document_sha256",
+          "decision_sha256",
+          "person_name",
+          "created_at",
+          "l00_actor",
+          "l06_actor",
+          "withdrawn",
+          "reviews"
+        ],
+        "title": "AmendmentDecision",
+        "type": "object"
+      },
+      "AmendmentDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "description": "the sentence was read and confirmed",
+            "title": "Accept",
+            "type": "boolean"
+          },
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/AmendmentAnswer"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Answers",
+            "type": "array"
+          },
+          "document_sha256": {
+            "description": "of the file that was read",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Document Sha256",
+            "type": "string"
+          },
+          "l00_actor": {
+            "description": "account of the integration lead",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "L00 Actor",
+            "type": "string"
+          },
+          "l06_actor": {
+            "description": "account of the independent person",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "L06 Actor",
+            "type": "string"
+          },
+          "person_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_sha256",
+          "answers",
+          "l00_actor",
+          "l06_actor",
+          "person_name",
+          "accept"
+        ],
+        "title": "AmendmentDecisionIn",
+        "type": "object"
+      },
+      "AmendmentEvent": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Created At",
+            "type": "string"
+          },
+          "document_sha256": {
+            "title": "Document Sha256",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "DECISION",
+              "REVIEW",
+              "EVIDENCE",
+              "WITHDRAWN"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "part": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          },
+          "person_name": {
+            "title": "Person Name",
+            "type": "string"
+          },
+          "remarks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remarks"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ACCEPTED",
+                  "NOT_ACCEPTED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "review_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "L00",
+                  "L06"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Role"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "kind",
+          "person_name",
+          "created_at",
+          "review_role",
+          "result",
+          "part",
+          "remarks",
+          "document_sha256",
+          "parts"
+        ],
+        "title": "AmendmentEvent",
+        "type": "object"
+      },
+      "AmendmentEvidence": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "by_person": {
+            "description": "a person may name it while no record here holds it",
+            "title": "By Person",
+            "type": "boolean"
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "release",
+                  "record",
+                  "person"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: open",
+            "title": "Source"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it is open",
+            "title": "Why"
+          }
+        },
+        "required": [
+          "item",
+          "title",
+          "source",
+          "reference",
+          "digest",
+          "at",
+          "why",
+          "by_person"
+        ],
+        "title": "AmendmentEvidence",
+        "type": "object"
+      },
+      "AmendmentEvidenceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "title": "Accept",
+            "type": "boolean"
+          },
+          "added": {
+            "default": [],
+            "description": "only for what lies outside the software and has no record here",
+            "items": {
+              "$ref": "#/components/schemas/AmendmentPlace"
+            },
+            "maxItems": 6,
+            "title": "Added",
+            "type": "array"
+          },
+          "part": {
+            "maximum": 6.0,
+            "minimum": 1.0,
+            "title": "Part",
+            "type": "integer"
+          },
+          "person_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          },
+          "seen": {
+            "description": "of the list that was shown (evidence_seen)",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "seen",
+          "person_name",
+          "accept"
+        ],
+        "title": "AmendmentEvidenceIn",
+        "type": "object"
+      },
+      "AmendmentPart": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "of the founder; null: none that still counts",
+            "title": "Answer"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/AmendmentEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "evidence_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Confirmed At"
+          },
+          "evidence_confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Confirmed By"
+          },
+          "evidence_seen": {
+            "title": "Evidence Seen",
+            "type": "string"
+          },
+          "in_force": {
+            "title": "In Force",
+            "type": "boolean"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "part": {
+            "title": "Part",
+            "type": "integer"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "title",
+          "in_force",
+          "since",
+          "answer",
+          "missing",
+          "evidence",
+          "evidence_seen",
+          "evidence_confirmed_by",
+          "evidence_confirmed_at"
+        ],
+        "title": "AmendmentPart",
+        "type": "object"
+      },
+      "AmendmentPlace": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "pattern": "^[A-Z_]{3,60}$",
+            "title": "Item",
+            "type": "string"
+          },
+          "reference": {
+            "description": "where it is",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "reference"
+        ],
+        "title": "AmendmentPlace",
+        "type": "object"
+      },
+      "AmendmentReview": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Name"
+          },
+          "remarks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remarks"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ACCEPTED",
+                  "NOT_ACCEPTED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "role": {
+            "enum": [
+              "L00",
+              "L06"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "person_name",
+          "result",
+          "remarks",
+          "at"
+        ],
+        "title": "AmendmentReview",
+        "type": "object"
+      },
+      "AmendmentReviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "accept": {
+            "title": "Accept",
+            "type": "boolean"
+          },
+          "decision_seq": {
+            "minimum": 1.0,
+            "title": "Decision Seq",
+            "type": "integer"
+          },
+          "decision_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Decision Sha256",
+            "type": "string"
+          },
+          "document_sha256": {
+            "description": "of the file that was read",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Document Sha256",
+            "type": "string"
+          },
+          "person_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          },
+          "remarks": {
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Remarks",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "ACCEPTED",
+              "NOT_ACCEPTED"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "L00",
+              "L06"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "decision_seq",
+          "decision_sha256",
+          "document_sha256",
+          "result",
+          "remarks",
+          "person_name",
+          "accept"
+        ],
+        "title": "AmendmentReviewIn",
+        "type": "object"
+      },
+      "AmendmentState": {
+        "properties": {
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AmendmentDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/AmendmentEvent"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "may_confirm_evidence": {
+            "title": "May Confirm Evidence",
+            "type": "boolean"
+          },
+          "may_decide": {
+            "title": "May Decide",
+            "type": "boolean"
+          },
+          "may_review": {
+            "items": {
+              "enum": [
+                "L00",
+                "L06"
+              ],
+              "type": "string"
+            },
+            "title": "May Review",
+            "type": "array"
+          },
+          "may_withdraw": {
+            "title": "May Withdraw",
+            "type": "boolean"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/AmendmentPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "people": {
+            "description": "accounts of the platform's team, for the Super Admin",
+            "items": {
+              "type": "string"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "statements": {
+            "$ref": "#/components/schemas/AmendmentStatements"
+          }
+        },
+        "required": [
+          "parts",
+          "decision",
+          "history",
+          "statements",
+          "people",
+          "may_decide",
+          "may_review",
+          "may_confirm_evidence",
+          "may_withdraw"
+        ],
+        "title": "AmendmentState",
+        "type": "object"
+      },
+      "AmendmentStatements": {
+        "properties": {
+          "DECISION": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "EVIDENCE": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "L00": {
+            "title": "L00",
+            "type": "string"
+          },
+          "L06": {
+            "title": "L06",
+            "type": "string"
+          },
+          "WITHDRAWN": {
+            "title": "Withdrawn",
+            "type": "string"
+          }
+        },
+        "required": [
+          "DECISION",
+          "L00",
+          "L06",
+          "EVIDENCE",
+          "WITHDRAWN"
+        ],
+        "title": "AmendmentStatements",
+        "type": "object"
+      },
+      "AmendmentWithdrawalIn": {
+        "additionalProperties": false,
+        "properties": {
+          "part": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: everything",
+            "title": "Part"
+          },
+          "person_name": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "person_name"
+        ],
+        "title": "AmendmentWithdrawalIn",
+        "type": "object"
+      },
       "AnalysisRequest": {
         "properties": {
           "window_days": {
@@ -222292,6 +223077,641 @@
         "summary": "Rules",
         "tags": [
           "growth"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/amendments": {
+      "get": {
+        "operationId": "amendment_state_sandbox_v1_platform_amendments_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmendmentState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Amendment State",
+        "tags": [
+          "ai-governance"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/amendments/decision": {
+      "post": {
+        "operationId": "amendment_decide_sandbox_v1_platform_amendments_decision_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AmendmentDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmendmentState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Amendment Decide",
+        "tags": [
+          "ai-governance"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/amendments/evidence": {
+      "post": {
+        "operationId": "amendment_evidence_sandbox_v1_platform_amendments_evidence_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AmendmentEvidenceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmendmentState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Amendment Evidence",
+        "tags": [
+          "ai-governance"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/amendments/review": {
+      "post": {
+        "operationId": "amendment_review_sandbox_v1_platform_amendments_review_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AmendmentReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmendmentState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Amendment Review",
+        "tags": [
+          "ai-governance"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/amendments/withdrawal": {
+      "post": {
+        "operationId": "amendment_withdraw_sandbox_v1_platform_amendments_withdrawal_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AmendmentWithdrawalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmendmentState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Amendment Withdraw",
+        "tags": [
+          "ai-governance"
         ]
       }
     },

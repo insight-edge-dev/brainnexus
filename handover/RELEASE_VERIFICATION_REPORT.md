@@ -10,7 +10,7 @@ review and no evidence for a gate (T19, T47, T50, T51).
 | Last complete run before this document | GitHub CI run `52223514843` on `main` after PR 6 (`26396a2a`): 16 of 16 jobs green |
 | What the run covers | backend tests in 10 parts; migrations on an empty database, with Temporal; types, lint, build, offline browser tests and contracts of the frontend; WhatsApp gateway with stand-ins; image builds without a push; deployment templates; dependency audit; secret scan |
 | Final commit and its run | see PR 7 on GitHub. Changes made after PR 6 are covered only by that run |
-| Database head | `0125_generation_activation`. The numbers are not the order: the last steps are `0120_day_digest`, `0122_undecided_runs`, `0116_ai_use_permission`, `0118_deletion_reaches`, `0121_shared_copy_end`, `0123_media_made_later`, `0124_work_exceptions`, `0125_generation_activation` |
+| Database head | `0129_ai_governance`. The numbers are not the order: the last steps are `0120_day_digest`, `0122_undecided_runs`, `0116_ai_use_permission`, `0118_deletion_reaches`, `0121_shared_copy_end`, `0123_media_made_later`, `0124_work_exceptions`, `0125_generation_activation` |
 | Running on the development computer | when this was written: the content of PR 6, with synthetic demo clients. The update to this release comes before its merge |
 | Automations | on 28 December the daily schedules of three demo clients started by themselves; each run waits for approval. The starts of 27 December were missed and were not made up |
 | Presenter film on stop-loss | presenter visible 49 % of the time (45 % needed), 98 of 100 points; **held** for the rights decision and the brand kit |

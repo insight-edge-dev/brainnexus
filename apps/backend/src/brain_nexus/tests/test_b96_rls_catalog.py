@@ -101,6 +101,12 @@ POLICY_EXCEPTIONS = {
     # caller's client), refusal codes, or whether a record number exists; never rows. The functions that return rows are not granted.
     **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total")
        for t in ("client_spend_approvals", "client_paid_runs", "client_paid_run_ends", "client_spend_ledger", "studio_records")},
+    # Mission 45 (0125): the ceilings of a server are asked for every client. Owner-role only SELECTs, used solely inside the SECURITY DEFINER
+    # functions of 0125, which return codes, ceilings and sums (as in 0062 above).
+    **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total") for t in ("generation_activations", "release_decisions")},
+    # Mission 47 (0129): whether a part of the amendment is in force is asked for every client. Owner-role only SELECT, switched on solely
+    # inside the SECURITY DEFINER function amendment_accepted, which returns the acceptance and no person.
+    ("amendment_acceptances", "amendment_acceptances_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.amendments"),
 }
 # Mission 45 (0067): the one RESTRICTIVE policy. PostgreSQL ANDs it with the permissive ones, so it can only hide rows (brands
 # that are not open to a person), never show one of another client. Value: (cmd, roles, a fragment that must be in USING).
