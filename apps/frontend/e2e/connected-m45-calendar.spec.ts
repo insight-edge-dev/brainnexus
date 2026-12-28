@@ -362,7 +362,7 @@ test("an entry whose piece stopped shows why and what to do, and does not count 
     c.path === "calendar/entries" ? { body: { items: [held, entry("fx-w", { status: "AWAITING_APPROVAL" })], counts: {}, next_cursor: null, synthetic: true } }
       : c.path === "calendar/entries/fx-h" ? { body: { entry: held, events: [], schedules: [], synthetic: true } } : undefined);
   const row = page.getByTestId("calendar-list").locator("li").filter({ hasText: "Topic fx-h" });
-  await expect(row).toContainText("Held");
+  await expect(row).toContainText("HELD"); // written as in the content list
   await expect(row).not.toContainText("Awaiting approval");
   await expect(page.locator(".kpi", { hasText: "Waiting for a decision" })).toContainText("1");
   await row.getByTestId("calendar-entry").click();

@@ -5,8 +5,8 @@ lived in the memory of one API process (known issue 20): a restart or a second p
 (``studio_records``, ``api_replays``, migration 0062, forced row security). ``key_lock`` lets one request with a key work at a
 time, in this process and in every other one.
 
-An older installation's state file (``BN_SANDBOX_STATE_FILE``) is read once at start and taken over; the file itself is never
-changed. An unreadable file stops the start, as before.
+An older installation's state file (``BN_SANDBOX_STATE_FILE``) is read at start and taken over, except what belongs to a client whose
+data was deleted (Mission 46). Only that deletion changes the file (``forget_client``). An unreadable file stops the start, as before.
 """
 
 from __future__ import annotations
@@ -40,6 +40,26 @@ def _decode(o: Any) -> Any:
     return [_decode(v) for v in o] if isinstance(o, list) else o
 
 
+def forget_client(path: str | None, tenant: str) -> int:
+    """Takes everything of one client out of the older state file; returns how many entries that were. Written whole or not at all."""
+    from brain_nexus.sandbox.service import SandboxState
+
+    if not path or not Path(path).is_file():
+        return 0
+    s, n = SandboxState(path), 0
+    for kept in (s.requests, s.assets, s.receipts):
+        for key in [k for k, r in kept.items() if tenant in (r.get("tenant_id"), r.get("_tenant_id"))]:
+            del kept[key]
+            n += 1
+    for again in [k for k in s.idempotency if k[0] == tenant]:
+        del s.idempotency[again]
+        n += 1
+    n, s.workflows = n + sum(w["tenant_id"] == tenant for w in s.workflows), [w for w in s.workflows if w["tenant_id"] != tenant]
+    if n:
+        s.save()
+    return n
+
+
 class ApiState:
     def __init__(self, db: Database, old_file: str | None = None) -> None:
         self.db = db
@@ -57,13 +77,26 @@ class ApiState:
         with self._lock:
             if (old := self._old) is None:
                 return
+            gone: dict[str, bool] = {}
+
+            def deleted(tenant: str) -> bool:
+                if tenant not in gone:
+                    from brain_nexus.core.commercial.privacy import deletion_begun
+
+                    with self.db.scoped(tenant) as conn:
+                        gone[tenant] = deletion_begun(conn, tenant)
+                return gone[tenant]
+
             for kind, rows in (("request", old.requests), ("asset", old.assets), ("receipt", old.receipts)):
                 for key, r in rows.items():
-                    self._put(kind, r.get("tenant_id") or r["_tenant_id"], r.get("brand_id"), key, r)
+                    if not deleted(of := r.get("tenant_id") or r["_tenant_id"]):
+                        self._put(kind, of, r.get("brand_id"), key, r)
             for w in old.workflows:
-                self._put("workflow", w["tenant_id"], w.get("brand_id"), w["id"], w)
+                if not deleted(w["tenant_id"]):
+                    self._put("workflow", w["tenant_id"], w.get("brand_id"), w["id"], w)
             for (tenant, op, key), (sha, status, body) in old.idempotency.items():
-                self._remember(tenant, op, key, sha, status, body)
+                if not deleted(tenant):
+                    self._remember(tenant, op, key, sha, status, body)
             self._old = None
 
     # ---- records ----------------------------------------------------------------------------------------------------

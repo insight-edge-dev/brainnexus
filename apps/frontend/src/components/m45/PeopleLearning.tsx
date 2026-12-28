@@ -13,7 +13,7 @@ import { LdStatus, SyntheticMark, ToneBadge } from "../m41ld/common";
 import { EmptyState } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 
-export function PeopleLearning({ mode, tenant, brand, blocked, onChanged }: { mode: ApiMode; tenant: string; brand: string; blocked: string | null; onChanged: () => void }) {
+export function PeopleLearning({ mode, tenant, brand, blocked, asideBlocked, onChanged }: { mode: ApiMode; tenant: string; brand: string; blocked: string | null; asideBlocked: string | null; onChanged: () => void }) {
   const id = useId();
   const load = useCallback(() => intelApi.insights(brand, tenant), [brand, tenant]);
   const list = useSandbox<LearningInsightList>(mode, load);
@@ -37,7 +37,7 @@ export function PeopleLearning({ mode, tenant, brand, blocked, onChanged }: { mo
         </div>
       </div>
       <div className="card-body stack">
-        <RoleNote reason={blocked} testId="people-learning-role" />
+        <RoleNote reason={blocked ?? asideBlocked} testId="people-learning-role" />
         <LdStatus a={a} testId="people-learning" />
         <ResourceGate resources={[list]} header={null} loadingLabel="Loading the feedback…" rows={2}>
           {() => {
@@ -128,7 +128,7 @@ export function PeopleLearning({ mode, tenant, brand, blocked, onChanged }: { mo
                             </button>
                           ) : null}
                           {i.state === "open" ? (
-                            <button type="button" className="btn btn-sm" disabled={!!blocked || a.busy} onClick={() => setAside(i)} data-testid="insight-aside">
+                            <button type="button" className="btn btn-sm" disabled={!!asideBlocked || a.busy} onClick={() => setAside(i)} data-testid="insight-aside">
                               Set aside
                             </button>
                           ) : null}

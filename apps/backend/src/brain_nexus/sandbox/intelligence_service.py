@@ -28,8 +28,9 @@ from brain_nexus.core.client_read import own_brand
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.core.redaction import secret_kinds
-from brain_nexus.core.separation import SELF_APPROVAL, is_self_decision
+from brain_nexus.core.separation import SELF_APPROVAL, is_same_person, is_self_decision
 from brain_nexus.infra.db import Database
+from brain_nexus.sandbox import feed_reader
 from brain_nexus.sandbox.intelligence_collect import (
     MANUAL_SOURCE_TYPES,
     RUN_COLUMNS,
@@ -50,7 +51,7 @@ from brain_nexus.sandbox.intelligence_models import (
     SourceCreate,
     SourceUpdate,
 )
-from brain_nexus.sandbox.service import SandboxError
+from brain_nexus.sandbox.service import SandboxError, whole_brand
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor", "tenant_admin", "platform_admin"})
 EDITOR_ROLE = "brand_editor"
@@ -70,6 +71,12 @@ def _wire(row: Any) -> dict[str, Any]:
 def _require_write(p: Principal) -> None:
     if not p.roles & WRITE_ROLES:
         raise SandboxError(403, "FORBIDDEN", "write access requires publisher, brand_editor, tenant_admin or platform_admin role")
+
+
+def _require_brand_write(p: Principal) -> None:
+    """The sources, their timetable and what is kept or becomes brand knowledge hold for the whole brand (Mission 46)."""
+    _require_write(p)
+    whole_brand(p)
 
 
 def _said(p: Principal, brand_id: str, answer: str | None, note: str | None) -> dict[str, Any]:
@@ -118,11 +125,11 @@ def _require_research(conn: Connection, tenant_id: str, brand_id: str) -> None:
 
 
 class IntelligenceService:
-    def __init__(self, db: Database, settings: Any = None, *, schedules: Any = None, clock: Any = None) -> None:
+    def __init__(self, db: Database, settings: Any = None, *, schedules: Any = None, clock: Any = None, egress: Any = None) -> None:
         self.db = db
         self.settings = settings
         self.clock = clock or (lambda: datetime.now(UTC))
-        self.runner = CollectionRunner(db, clock=self.clock)
+        self.runner = CollectionRunner(db, clock=self.clock, egress=egress)
         if schedules is None:
             from brain_nexus.workflows.research_schedules import ResearchSchedules
 
@@ -184,6 +191,9 @@ class IntelligenceService:
         if source_type == "whatsapp_channel" and col != "manual" and basis not in ("own_property", "client_supplied"):
             raise SandboxError(422, "PERMISSION_BASIS_INVALID", "a WhatsApp channel is collected only from the "
                                "client's own channel or a client-supplied export", details=det)
+        if col == "rss" and sandbox_s:
+            raise SandboxError(422, "SANDBOX_CADENCE_REFUSED", "the website of somebody else is not read every minute; "
+                               "use fetch_interval_minutes", details=det)
         if sandbox_s and self._deployed():
             raise SandboxError(422, "SANDBOX_CADENCE_REFUSED", "the sandbox test cadence is refused in deployed "
                                "environments; use fetch_interval_minutes", details=det)
@@ -242,7 +252,7 @@ class IntelligenceService:
 
     def update_competitor(self, p: Principal, brand_id: str, competitor_id: str,
                           body: CompetitorUpdate) -> dict[str, Any]:
-        _require_write(p)
+        _require_brand_write(p)
         competitor_id = _uuid_or_404(competitor_id, "competitor")
         sets: list[str] = []
         params: dict[str, Any] = {"id": competitor_id, "t": p.scope.tenant_id, "b": brand_id, "now": _now()}
@@ -267,7 +277,7 @@ class IntelligenceService:
         return self.get_competitor(p, brand_id, competitor_id)
 
     def delete_competitor(self, p: Principal, brand_id: str, competitor_id: str) -> None:
-        _require_write(p)
+        _require_brand_write(p)
         competitor_id = _uuid_or_404(competitor_id, "competitor")
         with self._scoped(p, brand_id) as conn:
             result = conn.execute(text(
@@ -279,8 +289,15 @@ class IntelligenceService:
 
     # ---- Research Sources ----
 
-    def _source_view(self, row: Any, now: datetime) -> dict[str, Any]:
+    def _source_view(self, row: Any, now: datetime, p: Principal, way: Any) -> dict[str, Any]:
         out = _wire(row)
+        out["feed"] = None
+        if row["collector"] == "rss":
+            said, st = feed_reader.approval(dict(row)), feed_reader.state(dict(row), way)
+            out["feed"] = {"state": st, "sentence": feed_reader.SENTENCE[st],
+                           "approved_at": said.get("approved_at") if feed_reader.approved(dict(row)) else None,
+                           "may_approve": st == "waiting" and row["status"] != "revoked" and p.actor_id != (said.get("proposed_by") or row["created_by"])
+                           and ai_use.may_decide(p, "client", row["tenant_id"], row["brand_id"])}
         out["freshness"] = freshness_label(dict(row), now)
         out["synthetic"] = row["collector"] == "fixture"
         return out
@@ -297,7 +314,8 @@ class IntelligenceService:
             rows = conn.execute(text(
                 f"SELECT * FROM research_sources WHERE {where} ORDER BY name LIMIT :lim OFFSET :off"),
                 params).mappings().all()
-            return [self._source_view(r, now) for r in rows]
+        way = self.runner.feeds() if any(r["collector"] == "rss" for r in rows) else None
+        return [self._source_view(r, now, p, way) for r in rows]
 
     def get_source(self, p: Principal, brand_id: str, source_id: str) -> dict[str, Any]:
         source_id = _uuid_or_404(source_id, "source")
@@ -307,7 +325,41 @@ class IntelligenceService:
                                ).mappings().first()
             if row is None:
                 raise SandboxError(404, "NOT_FOUND", "source not found")
-            return self._source_view(row, self.clock())
+        return self._source_view(row, self.clock(), p, self.runner.feeds() if row["collector"] == "rss" else None)
+
+    def approve_feed(self, p: Principal, brand_id: str, source_id: str, url: str) -> dict[str, Any]:
+        """Mission 46: a second person says that this address may be read for the brand. It holds for this address only."""
+        from brain_nexus.sandbox.knowledge_acquisition import UrlRefused, check_url
+
+        whole_brand(p)  # what a feed brings is read for the whole brand
+        source_id = _uuid_or_404(source_id, "source")
+        t = p.scope.tenant_id
+        with self._scoped(p, brand_id) as conn:
+            row = conn.execute(text("SELECT * FROM research_sources WHERE source_id=:id AND tenant_id=:t AND brand_id=:b FOR UPDATE"),
+                               {"id": source_id, "t": t, "b": brand_id}).mappings().first()
+            if row is None:
+                raise SandboxError(404, "NOT_FOUND", "source not found")
+            if not ai_use.may_decide(p, "client", t, brand_id):
+                raise SandboxError(403, "FORBIDDEN", "an administrator or an editor of the brand approves the address of a feed")
+            if row["collector"] != "rss" or row["status"] == "revoked":
+                raise SandboxError(409, "NOT_A_FEED", "this source does not read a feed")
+            if row["url"] != url:
+                raise SandboxError(409, "ADDRESS_CHANGED", "the address of this source is another one by now; look at it again")
+            proposer = feed_reader.approval(dict(row)).get("proposed_by") or row["created_by"]
+            if is_same_person(conn, t, p, proposer):
+                raise SandboxError(409, SELF_APPROVAL, "who proposed the address cannot approve it; another person does")
+            try:
+                host, _ = check_url(url)
+            except UrlRefused as e:
+                raise SandboxError(422, e.code, e.message) from None
+            now = self.clock()
+            conn.execute(text("UPDATE research_sources SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{feed}', CAST(:f AS jsonb)), updated_at=:now"
+                              " WHERE source_id=:id AND tenant_id=:t AND brand_id=:b"),
+                         {"f": _json({"proposed_by": proposer, "approved_by": p.actor_id, "approved_at": format_utc(now), "approved_url": url}), "now": now,
+                          "id": source_id, "t": t, "b": brand_id})
+            self._audit(conn, p, brand_id, "intelligence.feed_approved", source_id, {"source_id": source_id, "host": host, "proposed_by": proposer})
+        self._sync(p, brand_id, [source_id])
+        return self.get_source(p, brand_id, source_id)
 
     def _insert_source(self, conn: Connection, p: Principal, brand_id: str, body: SourceCreate,
                        row: int | None = None) -> str:
@@ -351,7 +403,7 @@ class IntelligenceService:
         return sid
 
     def create_source(self, p: Principal, brand_id: str, body: SourceCreate) -> dict[str, Any]:
-        _require_write(p)
+        _require_brand_write(p)
         with self._scoped(p, brand_id) as conn:
             sid = self._insert_source(conn, p, brand_id, body)
         self._sync(p, brand_id, [sid])
@@ -359,7 +411,7 @@ class IntelligenceService:
 
     def bulk_create_sources(self, p: Principal, brand_id: str, body: SourceBulkCreate) -> dict[str, Any]:
         """All rows in ONE transaction: any invalid row refuses the whole request (its index in ``details.row``)."""
-        _require_write(p)
+        _require_brand_write(p)
         seen: dict[tuple[str, str], int] = {}
         for i, s in enumerate(body.sources):
             k = (s.source_type, s.name.strip().lower())
@@ -374,7 +426,7 @@ class IntelligenceService:
         return {"count": len(created), "created": created}
 
     def update_source(self, p: Principal, brand_id: str, source_id: str, body: SourceUpdate) -> dict[str, Any]:
-        _require_write(p)
+        _require_brand_write(p)
         source_id = _uuid_or_404(source_id, "source")
         if body.status == "revoked":  # revocation always takes the full propagation path
             self.revoke_source(p, brand_id, source_id, "revoked through a source update")
@@ -406,6 +458,10 @@ class IntelligenceService:
                 if val is not None:
                     sets.append(f"{field}=:{field}")
                     params[field] = val
+            if (body.url is not None and body.url != row["url"]) or (body.collector is not None and body.collector != row["collector"]):
+                # another address is read only after another person approved it again
+                sets.append("metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{feed}', CAST(:feed AS jsonb))")
+                params["feed"] = _json({"proposed_by": p.actor_id})
             if body.collector is not None or body.permission_basis is not None:
                 sets += ["collector=:col", "permission_basis=:pb"]
                 params.update(col=col, pb=basis)
@@ -429,7 +485,7 @@ class IntelligenceService:
         """Revocation propagates everywhere: the source never collects again, its items leave every list, analysis,
         brief and Central Brain context, its raw evidence is deleted, trend signals citing it expire, knowledge
         promoted from it is revoked, and its Temporal schedule is deleted. Idempotent."""
-        _require_write(p)
+        _require_brand_write(p)
         source_id = _uuid_or_404(source_id, "source")
         reason = (reason or "").strip()[:500] or "revoked"
         t = p.scope.tenant_id
@@ -822,7 +878,7 @@ class IntelligenceService:
     def apply_retention(self, p: Principal, brand_id: str) -> dict[str, Any]:
         """Purge expired raw evidence and expired items. An item promoted to brand knowledge is kept (archived, its
         link to the knowledge retained so a later revocation still reaches it). Audited."""
-        _require_write(p)
+        _require_brand_write(p)
         now = self.clock()
         t = p.scope.tenant_id
         with self._scoped(p, brand_id) as conn:
@@ -850,7 +906,7 @@ class IntelligenceService:
     def promote_item(self, p: Principal, brand_id: str, item_id: str) -> dict[str, Any]:
         from brain_nexus.memory.intelligence import MemoryIntelligence
 
-        _require_write(p)
+        _require_brand_write(p)
         if not p.human:
             raise SandboxError(403, "HUMAN_REQUIRED", "promoting research to brand knowledge is a person's decision")
         item_id = _uuid_or_404(item_id, "item")

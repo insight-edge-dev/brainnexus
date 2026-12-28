@@ -25,6 +25,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import text
 
+from brain_nexus.core.authz import property_in_scope
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import AnswerTimestamp, utc_now_ms
 from brain_nexus.core.work_people import deciding
@@ -147,7 +148,7 @@ def build_creative_references_router(svc: Any) -> APIRouter:
     from brain_nexus.media.store import AssetCorrupted, AssetNotFound, MediaStoreError
     from brain_nexus.sandbox.media_router import WRITE_ROLES as MEDIA_WRITE_ROLES
     from brain_nexus.sandbox.multiclient_router import STANDARD_ERRORS
-    from brain_nexus.sandbox.service import SandboxError
+    from brain_nexus.sandbox.service import SandboxError, whole_brand
 
     r = APIRouter(prefix="/sandbox/v1/creative/references", tags=["creative-references"], responses=STANDARD_ERRORS,
                   dependencies=[Depends(client_scope)])  # a platform administrator reads one client's references here (GET only, recorded)
@@ -215,7 +216,7 @@ def build_creative_references_router(svc: Any) -> APIRouter:
         return {"items": [out(x, used) for x in rows], "guides": [{"format_kind": k, "guide": R.guide(rows, k, today)} for k in ("static", "carousel", "thumbnail", "video")],
                 "vocabulary": {k: list(v) for k, v in R.VOCAB.items()}, "analyzer": R.ANALYZER,
                 "may_add": bool(p.roles & WRITE_ROLES), "may_upload": (may := bool(p.roles & MEDIA_WRITE_ROLES)),
-                "storing": deciding(svc.db, p, t, b, may=may, roles=MEDIA_WRITE_ROLES), "may_decide": p.human and bool(p.roles & DECIDE_ROLES)}
+                "storing": deciding(svc.db, p, t, b, may=may, roles=MEDIA_WRITE_ROLES), "may_decide": p.human and bool(p.roles & DECIDE_ROLES) and property_in_scope(p, None)}
 
     @r.post("", status_code=201, response_model=ReferenceOut)
     def add(body: ReferenceIn, authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -252,6 +253,7 @@ def build_creative_references_router(svc: Any) -> APIRouter:
     def _add_logo(authorization: str | None, brand_id: str | None, data: bytes, variant: str, rights: str, confirmed: bool, note: str,
                   until: date | None) -> dict[str, Any]:
         p, t, b = scope(authorization, brand_id, roles=WRITE_ROLES | DECIDE_ROLES, need="uploading the logo needs an editor, publisher or administrator role")
+        whole_brand(p)  # what the pictures of every property follow
         svc.require_client_executable(t)
         if not p.human:
             raise SandboxError(403, "HUMAN_REQUIRED", "a person uploads the logo and confirms the right to use it")
@@ -287,11 +289,13 @@ def build_creative_references_router(svc: Any) -> APIRouter:
     @r.post("/{reference_id}/characteristics", response_model=ReferenceOut)
     def describe(body: CharacteristicsIn, reference_id: Id, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, t, b = scope(authorization, body.brand_id, roles=WRITE_ROLES, need="describing a reference needs the publisher or brand_editor role")
+        whole_brand(p)  # a changed description takes an approved one out of use
         return full(t, b, call(refs.record, t, b, reference_id, recorded=body.recorded, primary=body.primary_colour, accent=body.accent_colour, actor=p.actor_id))
 
     @r.post("/{reference_id}/decision", response_model=ReferenceOut)
     def decide(body: DecisionIn, reference_id: Id, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, t, b = scope(authorization, body.brand_id, roles=DECIDE_ROLES, need="deciding about a reference needs the approver or administrator role")
+        whole_brand(p)  # what the pictures of every property follow
         if not p.human:
             raise SandboxError(403, "HUMAN_REQUIRED", "a person decides about a reference")
         return full(t, b, call(refs.decide, t, b, reference_id, verdict=body.verdict, reason=body.reason, actor=p.actor_id))
@@ -299,6 +303,7 @@ def build_creative_references_router(svc: Any) -> APIRouter:
     @r.post("/{reference_id}/archive", response_model=ReferenceOut)
     def archive(body: ReferenceArchiveIn, reference_id: Id, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, t, b = scope(authorization, body.brand_id, roles=DECIDE_ROLES | WRITE_ROLES, need="archiving a reference needs an editor or approver role")
+        whole_brand(p)  # what the pictures of every property follow
         return full(t, b, call(refs.archive, t, b, reference_id, actor=p.actor_id))
 
     return r
