@@ -331,9 +331,10 @@ export const sandboxApi = {
   channels: () => sandboxGet<ChannelList>("channels?limit=100"),
   approvals: () => sandboxGet<ApprovalList>("approvals?limit=100"),
   /** One page of the queue, newest first; working steps of the Central Brain only when asked for. */
-  approvalQueue: (q: { decision: string | null; workingSteps: boolean; cursor: string | null }) =>
+  /** `tenant`: a platform administrator reads the queue of this client; the server answers nobody else and takes no decision there. */
+  approvalQueue: (q: { decision: string | null; workingSteps: boolean; cursor: string | null; tenant?: string }) =>
     sandboxGet<ApprovalList>(
-      `approvals?${new URLSearchParams(stripEmpty({ limit: "25", order: "newest", decision: q.decision ?? undefined, hide_working_steps: q.workingSteps ? undefined : "true", cursor: q.cursor ?? undefined }))}`,
+      `approvals?${new URLSearchParams(stripEmpty({ limit: "25", order: "newest", decision: q.decision ?? undefined, hide_working_steps: q.workingSteps ? undefined : "true", cursor: q.cursor ?? undefined, tenant_id: q.tenant }))}`,
     ),
   spend: () => sandboxGet<SpendResponse>("spend"),
   workflows: () => sandboxGet<WorkflowExecutionList>("workflows/executions?limit=100"),

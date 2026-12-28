@@ -70,6 +70,7 @@ import { PieceKeeping } from "../m45/PieceKeeping";
 import { PieceSources } from "../m45/PieceSources";
 import { PieceTrace } from "../m45/PieceTrace";
 import { RealRun } from "../m45/RealRun";
+import { ForTechnicians, StoredReason } from "../m45/StoredReason";
 import { useShellStatus } from "../shell/ShellStatus";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
@@ -587,17 +588,13 @@ function PhaseRow({ p }: { p: ContentPhase }) {
           {p.finished_at ? ` · finished ${formatUtc(p.finished_at)}` : ""}
           {p.duration_ms !== null ? ` · ${durationText(p.duration_ms)}` : ""}
         </span>
-        {p.reason ? <span className="small">{p.reason}</span> : null}
+        {p.reason ? <div className="small"><StoredReason text={p.reason} /></div> : null}
         {p.errors.map((e) => (
           <div key={`${e.stage_index}-${e.code}`} className="notice bad" data-testid="content-phase-error">
             <Icon name="alert" size={14} />
             <div className="small">
-              {e.code ? (
-                <strong>
-                  [{e.stage_index}] {e.code}{" "}
-                </strong>
-              ) : null}
-              {e.message}
+              <StoredReason text={e.message} />
+              {e.code && !e.message.includes(e.code) ? <ForTechnicians text={`Step ${e.stage_index}: ${e.code}`} /> : null}
               {e.recovery ? <div>What to do: {e.recovery}</div> : null}
               <div className="muted">{e.recoverable ? "Recoverable" : "Not recoverable"}</div>
             </div>
@@ -621,7 +618,7 @@ function PhaseRow({ p }: { p: ContentPhase }) {
               {p.stages.map((s) => (
                 <li key={s.index}>
                   [{s.index}] {s.name}: {s.status}
-                  {s.reason ? ` · ${s.reason}` : ""}
+                  {s.reason ? <> · <StoredReason text={s.reason} /></> : null}
                 </li>
               ))}
             </ul>
@@ -643,8 +640,8 @@ function TimelinePanel({ d }: { d: ContentItemDetail }) {
         <div className="card-body" data-testid="content-retry">
           <Notice tone={d.retry.retryable ? "warn" : "info"}>
             Automation run attempt {d.retry.attempt ?? "not reported"} of {d.retry.max_attempts ?? "not reported"} · {d.retry.automation_status ?? "status not reported"}
-            {d.retry.error ? ` · ${d.retry.error}` : ""}
             {d.retry.retryable ? " · can be retried" : ""}
+            {d.retry.error ? <div><StoredReason text={d.retry.error} /></div> : null}
           </Notice>
         </div>
       ) : null}
@@ -668,15 +665,15 @@ function QualityPanel({ d }: { d: ContentItemDetail }) {
       </div>
       <div className="card-body stack">
         <dl className="kv">
-          <Kv label="Evaluation" value={q.evaluation_status} testId="content-quality-status" />
+          <Kv label="Evaluation" value={q.evaluation_status && (JUDGED[q.evaluation_status] ?? humanize(q.evaluation_status.toLowerCase()))} testId="content-quality-status" />
           <Kv label="Evaluation note" value={q.evaluation_reason} />
           <Kv label="Package complete" value={q.package_complete === null ? null : q.package_complete ? "yes" : "no"} testId="content-quality-package" />
-          <Kv label="Missing" value={q.package_missing.length ? q.package_missing.join(", ") : "none"} />
-          <Kv label="Failing" value={q.package_failing.length ? q.package_failing.join(", ") : "none"} />
+          <Kv label="Missing" value={q.package_missing.length ? q.package_missing.map(checkName).join(", ") : "none"} />
+          <Kv label="Failing" value={q.package_failing.length ? q.package_failing.map(checkName).join(", ") : "none"} />
         </dl>
         {q.scores.length ? (
-          <div className="table-wrap">
-            <table data-testid="content-quality-scores">
+          <div className="table-wrap fits">
+            <table className="data-table" data-testid="content-quality-scores">
               <caption className="small muted">Advisory scores (never a gate or an approval)</caption>
               <thead>
                 <tr>
@@ -687,8 +684,8 @@ function QualityPanel({ d }: { d: ContentItemDetail }) {
               <tbody>
                 {q.scores.map((s) => (
                   <tr key={s.criterion}>
-                    <td>{humanize(s.criterion)}</td>
-                    <td>{s.score}</td>
+                    <th scope="row">{humanize(s.criterion)}</th>
+                    <td data-label="Score"><span>{s.score}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -698,9 +695,9 @@ function QualityPanel({ d }: { d: ContentItemDetail }) {
           <p className="small muted">Evaluation scores: not reported.</p>
         )}
         {q.checks.length ? (
-          <div className="table-wrap">
-            <table data-testid="content-quality-checks">
-              <caption className="small muted">Deterministic package checks</caption>
+          <div className="table-wrap fits">
+            <table className="data-table" data-testid="content-quality-checks">
+              <caption className="small muted">Checks of the files, by fixed rules</caption>
               <thead>
                 <tr>
                   <th scope="col">Check</th>
@@ -712,15 +709,15 @@ function QualityPanel({ d }: { d: ContentItemDetail }) {
               <tbody>
                 {q.checks.map((c) => (
                   <tr key={c.key} data-ok={c.ok}>
-                    <td>
-                      {humanize(c.key)}
+                    <th scope="row">
+                      {checkName(c.key)}
                       {c.group ? <div className="cell-sub">{humanize(c.group)}</div> : null}
-                    </td>
-                    <td>{c.required ? "required" : "optional"}</td>
-                    <td>
+                    </th>
+                    <td data-label="Required"><span>{c.required ? "required" : "optional"}</span></td>
+                    <td data-label="Result">
                       <span className={`badge ${c.ok ? "badge-ok" : c.present ? "badge-warn" : "badge-bad"}`}>{c.ok ? "ok" : c.present ? "failing" : "missing"}</span>
                     </td>
-                    <td className="small">{c.detail || "—"}</td>
+                    <td className="small" data-label="Detail"><span>{c.detail || "—"}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -746,7 +743,7 @@ function QualityPanel({ d }: { d: ContentItemDetail }) {
             <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>
               {q.holds.map((h) => (
                 <li key={h.stage_index}>
-                  [{h.stage_index}] {humanize(h.stage_key)} {h.status}: {h.reason}
+                  {humanize(h.stage_key)}: <StoredReason text={h.reason ?? ""} />
                 </li>
               ))}
             </ul>
@@ -756,6 +753,15 @@ function QualityPanel({ d }: { d: ContentItemDetail }) {
     </div>
   );
 }
+
+/** The checks of the files by the names people use; a check without one keeps its own words. */
+const CHECK_NAME: Record<string, string> = {
+  video: "Film", subtitles_srt: "Subtitles (SRT)", subtitles_vtt: "Subtitles (VTT)", metadata_title: "Title", metadata_description: "Description", metadata_tags: "Tags",
+  thumbnail: "Cover picture", disclaimer: "Notice", design_quality: "Look of the piece", render_qa: "Finished file", palette_membership: "Colours of the brand",
+  palette_consistency: "Same background", alt_text: "Description of the pictures", package_error: "The check itself failed", image_card: "Picture", message_text: "Text",
+};
+const checkName = (key: string) => CHECK_NAME[key] ?? humanize(key);
+const JUDGED: Record<string, string> = { PASS: "Done", HELD: "Stopped", BLOCKED: "Stopped", FAILED: "Failed", SKIPPED: "Left out" };
 
 // ---- versions + comparison ---------------------------------------------------------------------------------------
 function VersionsPanel({ mode, d, tenant, onVersion }: { mode: ApiMode; d: ContentItemDetail; tenant: string | null; onVersion: (v: number | null) => void }) {

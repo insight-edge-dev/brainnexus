@@ -747,6 +747,17 @@ dialog.drawer::backdrop { background: color-mix(in srgb, var(--veil) 60%, transp
   .data-table td[data-wide] { display: none; } .data-table-open .btn { width: 100%; margin-top: 6px; }
 }
 
+/* a data-table in a narrow box of a wide page: the same cards as on a phone, with every value */
+.table-wrap.fits { container-type: inline-size; }
+@container (max-width: 760px) {
+  .fits .data-table, .fits .data-table tbody, .fits .data-table tr, .fits .data-table th, .fits .data-table td { display: block; width: 100%; }
+  .fits .data-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .fits .data-table tr { padding: 12px 14px; border-bottom: 1px solid var(--line-soft); } .fits .data-table tr:last-child { border-bottom: 0; }
+  .fits .data-table tbody th, .fits .data-table tbody td { padding: 3px 0; border: 0; text-align: left; min-width: 0; }
+  .fits .data-table td[data-label] { display: flex; justify-content: space-between; gap: 14px; } .fits .data-table td[data-label]::before { content: attr(data-label); flex: none; color: var(--ink-3); }
+  .fits .data-table td[data-label] > * { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+}
+
 /* ---------- feeding knowledge (Mission 45): the place for files and the steps of a job ---------- */
 .dropzone { display: grid; justify-items: center; gap: 8px; padding: 26px 18px; text-align: center; border: 1.5px dashed var(--border-strong); border-radius: var(--round-sm); background: var(--surface-field); }
 .dropzone p { margin: 0; } .dropzone[data-over] { border-color: var(--accent); background: var(--accent-soft); }
