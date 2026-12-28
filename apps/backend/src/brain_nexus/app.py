@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
@@ -79,7 +82,19 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     authn = authn or DevTokenAuthenticator.from_env()
     from brain_nexus.core.release_manifest import RELEASE
 
-    app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version=RELEASE)
+
+    @asynccontextmanager
+    async def served(_app: FastAPI) -> AsyncIterator[None]:  # Mission 47: only while the application is really served
+        from brain_nexus.media.deliverables import start_resume
+
+        stop = threading.Event()
+        start_resume(db, stop)
+        try:
+            yield
+        finally:
+            stop.set()
+
+    app = FastAPI(title="BRAIN NEXUS backend PROTOTYPE", version=RELEASE, lifespan=served)
     # Mission 38 lane H: structured JSON logs (correlation_id, tenant/brand, redacted; config/logs.py).
     from brain_nexus.config import logs as _bn_logs
 
@@ -87,6 +102,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     sandbox = SandboxService(settings, db, authn)
     app.state.sandbox = sandbox
+    from brain_nexus.connectors import app_secrets
+
+    app_secrets.install(app_secrets.AppSecrets(db, settings, "web", os.environ))  # Mission 47 (PROPOSED ADR-0085): the platform's own app at Google
     # Mission 39 lane I: the API-side Temporal client uses the same mTLS settings as the workers; a deployed API
     # refuses to start with an incomplete (or, in production, absent) configuration instead of failing at first use.
     from brain_nexus.config.environment import DEPLOYED as _M39_DEPLOYED
@@ -307,6 +325,12 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     from brain_nexus.sandbox.owner_decision_router import build_owner_decision_router  # Mission 44
 
     app.include_router(build_owner_decision_router(sandbox))  # /sandbox/v1/platform/decisions
+    from brain_nexus.sandbox.compliance_notice_router import build_compliance_notice_router  # Mission 47
+
+    app.include_router(build_compliance_notice_router(sandbox))  # /sandbox/v1/platform/notices
+    from brain_nexus.sandbox.media_store_router import build_media_store_router  # Mission 47
+
+    app.include_router(build_media_store_router(sandbox))  # /sandbox/v1/platform/media-store
     from brain_nexus.sandbox.incident_ack_router import build_incident_ack_router  # Mission 45
 
     app.include_router(build_incident_ack_router(sandbox))  # /sandbox/v1/platform/incidents
@@ -382,6 +406,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_generation_activation_router(sandbox))  # …/generation-activation: two people open a server
     from brain_nexus.sandbox.spending_budgets_router import build_spending_budgets_router  # Mission 47 (PROPOSED ADR-0079)
     app.include_router(build_spending_budgets_router(sandbox))  # …/spending-budgets: the budgets of the Super Admin
+    from brain_nexus.sandbox.finance_router import build_finance_router  # Mission 47 (PROPOSED ADR-0081)
+    app.include_router(build_finance_router(sandbox))  # /sandbox/v1/finance: countries, licences, market data, trading signals
+    from brain_nexus.sandbox.provider_keys_router import build_provider_keys_router  # Mission 47 (PROPOSED ADR-0085)
+    app.include_router(build_provider_keys_router(sandbox))  # /sandbox/v1/provider-keys: stored sealed, never shown
     from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
     app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
     from brain_nexus.sandbox.overview_router import build_overview_router  # Mission 45 (PROPOSED)

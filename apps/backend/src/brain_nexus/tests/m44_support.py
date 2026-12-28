@@ -14,7 +14,8 @@ from sqlalchemy import text
 
 STUDIO = ("studio_selections", "studio_favourites", "studio_rights", "studio_collection_clients", "studio_collection_items",
           "studio_collections")
-M45 = ("spending_budget_waits", "spending_budget_notices", "spending_budgets", "spending_stops", "provider_price_ceilings", "provider_price_lists", "client_spend_ledger", "client_paid_run_ends", "client_paid_runs", "client_spend_approvals", "paid_start_codes", "generation_activations")
+M45 = ("spending_budget_waits", "spending_budget_notices", "spending_budgets", "spending_stops", "provider_price_ceilings", "provider_price_lists", "client_spend_ledger", "client_paid_run_ends", "client_paid_runs", "client_spend_approvals", "paid_start_codes", "generation_activations", "provider_credential_checks", "provider_credentials")
+M47_FINANCE = ("trading_signal_events", "trading_signals", "finance_record_events", "finance_records")  # migration 0130
 DEVELOPMENT = ("development_ledger", "development_shutdowns", "development_authorizations")
 CONTENT = ("broadcast_plans", "content_passport_approvals", "content_passports", "content_relations", "content_correction_items", "content_corrections",
            "delivery_profiles", "native_versions", "quality_ratings", "quality_examples", "quality_thresholds", "content_feedback", "content_derived", "quality_rubrics",
@@ -225,6 +226,14 @@ def forget_ai_use(c) -> None:
             c.execute(text(f"UPDATE {t} SET ai_use = 'unknown', ai_use_by = NULL, ai_use_at = NULL, ai_use_note = NULL WHERE ai_use <> 'unknown'"))
 
 
+def forget_decisions(c, of: str = "shared-test-fixture") -> None:
+    """The same for 0124 (records of the shared fixture ``of`` only) and 0126. Their guards are proven with a decision of ``guard-...``, which stays."""
+    c.execute(text("SET LOCAL session_replication_role = replica"))
+    for t, whose in (("work_exceptions", "actor_id = :a"), ("media_store_activations", "actor_id NOT LIKE 'guard-%'"), ("compliance_notices", "actor_id NOT LIKE 'guard-%'")):
+        if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar():
+            c.execute(text(f"DELETE FROM {t} WHERE {whose}"), {"a": of} if ":a" in whose else {})
+
+
 def drop_guarded_rows(c) -> None:
     """The remaining rows that a way down between 0119 and 0050 refuses to lose. ``c``: a transaction whose triggers are off."""
     for t in ("interface_key_days", "interface_messages", "interface_targets", "interface_keys",  # 0103, 0096
@@ -260,7 +269,7 @@ def drop_m44_rows(engine, *, keep: tuple[str, ...] = ()) -> None:
         if c.execute(text("SELECT to_regclass('member_access_grants')")).scalar() is not None:  # 0067; 0104 refuses to go back while there is one
             c.execute(text("UPDATE properties SET kind = 'generic' WHERE kind = 'adjacent'"))
         for t in ("reseller_client_notes", "reseller_clients", "reseller_look_records", "reseller_looks", "resellers", "role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "channel_profiles", "channel_format_settings", "work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
-                  *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
+                  *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *M45, *M47_FINANCE, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
             if t not in keep and c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         for t in ("manual_release_decisions", "manual_releases"):  # 0059, 0064: a release that another file recorded

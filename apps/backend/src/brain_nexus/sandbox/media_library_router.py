@@ -282,6 +282,12 @@ class LibraryReconcile(_Out):
     unregistered_files: list[LibraryFile]
     unregistered_files_total: int
     managed_not_checked: int
+    managed_state: Literal["NOT_ASKED", "COMPARED", "PARTLY", "NOT_REACHED"] = Field(description="did the managed store itself answer for this comparison")
+    managed_files: int
+    managed_missing: list[LibraryFile] = Field(description="recorded there, but not listed there; the file on the disk is the copy that is left")
+    managed_missing_total: int
+    managed_unregistered_total: int
+    managed_different_total: int
     repairs_made: int
 
 
@@ -471,8 +477,10 @@ def build_media_library_router(svc: Any) -> APIRouter:
     @r.get("/reconcile", response_model=LibraryReconcile)
     def reconcile(tenant_id: str | None = None, brand_id: str | None = None,
                   authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        _, tid, b = one(authorization, tenant_id, brand_id, "reconcile")
-        return lib.reconcile_working(store(), tid, b)
+        p, tid, b = one(authorization, tenant_id, brand_id, "reconcile")
+        st = store()
+        ask = p.human and (is_platform_admin(p) or bool(p.roles & (WRITE_ROLES | PURGE_ROLES)))  # a request to the provider is for those who work with it
+        return {**lib.reconcile_working(st, tid, b), **(lib.reconcile_managed(st, tid, b) if ask else {})}
 
     @r.get("/assets/{sha}", response_model=LibraryAssetDetail)
     def asset(sha: str = Sha, tenant_id: str | None = None, brand_id: str | None = None,
@@ -545,7 +553,7 @@ def build_media_library_router(svc: Any) -> APIRouter:
     @r.post("/assets/{sha}/purge", response_model=LibraryAssetDetail)
     def purge(body: LibraryPurgeIn, sha: str = Sha, tenant_id: str | None = None,
               authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        """Remove one local file for good. Needs PURGE_PENDING, a person, and the file's hash typed as confirmation. A file that could not
+        """Remove one file for good, on a server also from the managed store. Needs PURGE_PENDING, a person, and the file's hash typed as confirmation. A file that could not
         be removed is answered with FILE_NOT_REMOVED; the same request removes it later (PURGED with ``file_left``)."""
         p, tid, b = writer(authorization, tenant_id, body.brand_id, PURGE_ROLES, "a purge needs the tenant_admin role")
         own_file(p, b, sha)

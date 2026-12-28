@@ -9,7 +9,7 @@
 | Gap | State now |
 |---|---|
 | A1, A2, A3, A4, A6, A7, A9, B1 | Closed in code and templates (commits `f25fb02`, `956c188`) |
-| A5 | Prepared: `topology/compose.media-egress.yml`, in no default command. It gives the workers a way out and the Cloudinary keys, so it needs a named security review (rule P14). Until then media stays on the volume |
+| A5 | **Built (M47), off.** `BN_CLOUDINARY_ENABLED` in the form; `topology/compose.cloudinary.yml`. Only the API uploads, so only it (and the generation worker, when that is on) gets the keys; core and media worker get neither keys nor a way out (rule P14) |
 | A8 | Closed for one server: Temporal 1.32.4 (proposed, T13), its two setup jobs, health check, database pools and client certificates; `host/internal_certs.example.sh` makes the certificates |
 | A10 | Prepared: `.github/workflows/release-images.yml` pushes the three images and prints the digests; started by hand, off until the owner sets a variable. Never run |
 | B3, B4 | Restore test accepts the Temporal databases; `age`, `rclone` and the volumes are in the backup. Never run against real storage |

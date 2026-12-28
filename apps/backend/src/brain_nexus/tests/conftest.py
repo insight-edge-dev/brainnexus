@@ -148,9 +148,9 @@ def _downgrade_past_0067(real):
             eng.dispose()
         eng = create_engine(load_settings().admin_dsn(TEST_DB_NAME))
         with eng.begin() as c:  # the records of the shared fixture are no decisions of a person: 0124 would refuse to drop them
-            if c.execute(text("SELECT to_regclass('work_exceptions')")).scalar():
-                c.execute(text("SET LOCAL session_replication_role = replica"))
-                c.execute(text("DELETE FROM work_exceptions WHERE actor_id = :a"), {"a": EXCEPTION_OF_TESTS})
+            from brain_nexus.tests.m44_support import forget_decisions
+
+            forget_decisions(c, EXCEPTION_OF_TESTS)
         eng.dispose()
         if not str(rev).startswith("0116"):  # test_m45_migration_0116 proves that guard; every way further down passes it first
             from brain_nexus.tests.m44_support import forget_ai_use
@@ -266,7 +266,7 @@ def insert_approval(admin_engine, **over) -> uuid.UUID:
 
 # Rows of these tables make a downgrade below them refuse, by design: nothing of a client is ever deleted by a migration.
 # Children first. ``provider_requests`` and the selection rules are emptied only of the rows the guards ask about.
-_GUARDED = ("spending_budget_waits", "spending_budget_notices", "spending_budgets", "reseller_client_notes", "reseller_clients", "reseller_look_records", "reseller_looks", "resellers", "role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "member_access_grants", "property_events", "platform_admin_requests", "incident_acknowledgements", "manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
+_GUARDED = ("spending_budget_waits", "spending_budget_notices", "spending_budgets", "trading_signal_events", "trading_signals", "finance_record_events", "finance_records", "reseller_client_notes", "reseller_clients", "reseller_look_records", "reseller_looks", "resellers", "role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "member_access_grants", "property_events", "platform_admin_requests", "incident_acknowledgements", "manual_release_decisions", "manual_releases", "content_strategies", "studio_favourites", "studio_rights",
             "studio_selections", "studio_collection_items", "studio_collection_clients", "studio_collections",
             "owner_decisions", "development_ledger", "development_shutdowns", "development_authorizations",
             "provider_request_links", "client_provider_choices", "creative_briefs", "media_rights_decisions",

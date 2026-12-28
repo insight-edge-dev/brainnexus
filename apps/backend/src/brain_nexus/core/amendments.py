@@ -1,18 +1,19 @@
-"""Which option of the proposed change of the specification is in force (Mission 47). A seam: the GOVERNANCE lane brings the records and the real
-answer (migration 0129) and replaces this file. Until then, and as long as nobody has accepted anything, the answer is ``None``: the rule of the
-specification as it is. No environment variable and no setting changes it.
+"""Which part of the specification amendment is in force (Mission 47). A SEAM: the governance part (migration 0129, PROPOSED ADR-0080) brings
+the real answer with the same name and replaces this file. Until then nothing is accepted and the rules of RC4 apply.
+
+``accepted(conn, part)``: the recorded acceptance of a part that is in force, or ``None``. It is asked on the server at the moment of the
+action. No environment variable, setting or test helper changes it.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Connection
+FINANCIAL = 6  # financial content and trading signals
 
 
-def accepted(conn: Connection, part: int) -> Any | None:  # noqa: ARG001 - the questions of the other lanes are asked with both
-    """The acceptance of this part, or ``None``. In the database the same question is ``amendment_accepted(part) IS NOT NULL``. Asked on the server at the moment of the action."""
+def accepted(conn: Any, part: int) -> Any | None:
     return None
 
 
-__all__ = ["accepted"]
+__all__ = ["FINANCIAL", "accepted"]

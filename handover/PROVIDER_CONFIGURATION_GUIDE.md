@@ -106,11 +106,36 @@ selected; the default is the application's own engine. Figures in it come only f
 ### Cloudinary: private media storage
 
 - Keys `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`. Use an environment of its own: the secret covers all of it.
-- `./dev.sh cloudinary prepare-config --tenant <client>` writes a switched-off settings file. Files are stored as `authenticated`:
-  nothing opens without a signature, and people get the media through the application, never by a permanent Cloudinary address.
-- Selected with `BN_MEDIA_STORE_BACKEND=cloudinary`, plus the activation of section 4. Free check by a person: `./dev.sh cloudinary check`.
-- **Do not select it on a server today.** It is refused while real calls are off, and there is no silent fallback. The local media volume
-  works and is in the backup. The way out for the media worker (`compose.media-egress.yml`) needs a named security review first.
+- Files are stored as `authenticated`: nothing opens without a signature, and people get the media through the application, never by a
+  permanent Cloudinary address.
+
+**On a server** (built in M47, never tried with the real service from a server). `install.sh` is the installer of
+[DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md):
+
+1. Write the three keys into section 7 of the form and `BN_CLOUDINARY_ENABLED=1` into section 6. Then `install.sh files`, `check`, `start`.
+2. **Once:** the Super Admin opens **Platform, Media Storage** and presses "Connect": the number of uploads, the space, the largest file and the
+   reason. The person states that the plan of this account costs nothing extra; a plan that can charge is not supported. It counts until somebody
+   stops it. The same page shows what is used, sets new limits and stops new uploads.
+3. The same at the terminal, for whoever runs the server: `install.sh cloudinary`, `cloudinary-status`, `cloudinary-stop`.
+
+What to know:
+
+- **Every file stays on the server's disk.** Cloudinary is a second, private place for finished media. It frees no disk space.
+- **It works by itself.** Within minutes the finished files of every real piece are stored there, also while the piece waits for its approval. Nobody
+  confirms a file, and storing approves nothing. Pieces of the last 30 days that were made before the connection follow too; for older approved ones
+  use the media library, tab "Uploads and checks", button "Collect approved files and upload".
+- **An upload that failed goes on by itself**: ten minutes later, then after longer waits, up to forty times. After that a person has to ask again.
+- **"Compare records with files"** on that tab also asks Cloudinary what it holds and names what is missing there. It repairs nothing.
+- **One file for good**: delete it in the media library, ask for removal, then "Remove permanently". On a server it goes from both places. After the
+  retention time a file is no longer shown, but nothing is erased by itself.
+- **Switching on or off loses nothing.** After switching off, everything is read from the disk. A file that is missing or damaged on the disk is
+  read from Cloudinary while the store is on, and written back. There is no command that brings everything back.
+- **The nightly backup holds the disk, not Cloudinary.** It says how many files are also there and how many have no copy on the disk.
+- **Deleting a client** deletes its files in both places. While the store is switched off, such a deletion waits and says so.
+- The keys are in the API and, with real content, in the generation worker. No other program has them.
+
+**On a development computer:** `./dev.sh cloudinary prepare-config --tenant <client>` writes a switched-off settings file, selected with
+`BN_MEDIA_STORE_BACKEND=cloudinary` and activated as in section 4. Free check by a person: `./dev.sh cloudinary check`.
 
 ### YouTube Analytics
 
@@ -138,7 +163,7 @@ Read on the official pages on 2026-12-25; no legal advice. Sources: `docs/approv
 | ElevenLabs, paid plan | commercial use allowed | nothing said about use in another provider's avatar |
 | HeyGen, API balance, stock presenter | HeyGen's explanation says yes; not exclusive | its terms do not name the API balance: get a written answer before the first real publication |
 | AI disclosure | a piece with an artificial voice or presenter must say so; the application checks it | |
-| Hindi risk notice | draft | a financial reviewer must approve it |
+| Hindi wording of the compliance notices | draft | a qualified person approves it on the page "Compliance Notices" |
 | FFmpeg in the media image | built without GPL parts, H.264 by OpenH264 | licence decision D-9 of the owner |
 
 Every provider file starts as "rights not decided". An approver who did not create it records the decision before any design can be cleared.
@@ -149,6 +174,28 @@ Every provider file starts as "rights not decided". An approver who did not crea
 2. `/readyz` on port 8000 of the API container answers 200 (the container health check uses it; the proxy does not publish it).
 3. The configuration check reports each provider's credential as present and real execution as `disabled`.
 4. A production run in the normal (not real) mode finishes; its files are marked as synthetic.
+
+## 8a. Keys in the application (OpenAI, ElevenLabs, HeyGen, Google)
+
+PROPOSED ADR-0085. On a server a Super Admin manages these three keys on **Guardian, Providers, Keys**; the form is not needed for it.
+
+| On the page | What happens |
+|---|---|
+| Enter or replace a key | it is sealed for the generation worker at once; nobody can read it again, the page shows its last four characters. The worker asks the provider one free question. Passed: this key counts, the stored form of the one before is destroyed. Not passed: the one before stays in use and the page says what to do |
+| Check | the same free question again. It orders nothing |
+| Withdraw | the next order is refused at once, also a second try of a running one. An order the provider already has goes on. The key in the settings file is **not** used in its place |
+| Use the key of the server file | the key in `generation.env` counts again |
+
+- Withdrawing here does not end the key at the provider. Delete it in the provider's own console too when it may have been seen.
+- Budgets, approvals and what was used so far stay as they are: they belong to the provider, not to the key.
+- The keys can be checked only while the generation worker runs (`BN_REAL_CONTENT_ENABLED=1`).
+- `BN_PROVIDER_KEYBOX_SECRET` opens the stored keys. The installer makes it once and keeps it in `internal-secrets.env`. Another installation, or the
+  loss of that file: enter the keys again. It is in no backup of the database, so a stolen database backup opens no key.
+- **Google and YouTube**: project ID, client ID, client secret and API key of the platform's own app, on the same card. They are used at once, without
+  a restart. With `BN_YOUTUBE_CONNECT_ENABLED=1` Google is asked first and a refused pair is not stored; otherwise the page says that nobody checked it.
+  Another client: channels that were connected with the one before are connected again. The channels themselves are on the page YouTube.
+- Not yet: Meta (accounts of it cannot be connected yet), Cloudinary (its key stays in the settings file), WhatsApp and market data (nothing here uses a key). A development
+  computer keeps using its `.env`.
 
 ## 9. Real generation on a server
 

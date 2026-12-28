@@ -22,22 +22,24 @@ import logging
 from typing import Any
 
 from brain_nexus.media.rights import Provenance
-from brain_nexus.media.store import AssetNotFound, LocalAssetStore, MediaStoreError, StoredAsset
+from brain_nexus.media.store import AssetCorrupted, AssetNotFound, LocalAssetStore, MediaStoreError, StoredAsset
 
 log = logging.getLogger("brain_nexus.media.tiered_store")
 
 
 class TieredStore:
-    def __init__(self, managed: Any, working: LocalAssetStore, *, read_only: bool = False):
-        """``read_only``: the credential-free view of the core worker, which registers what other processes stored."""
-        self.managed, self.working, self.read_only = managed, working, read_only
+    def __init__(self, managed: Any, working: LocalAssetStore, *, read_only: bool = False, keep_local: bool = False):
+        """``read_only``: the credential-free view of the core worker, which registers what other processes stored. ``keep_local`` (a
+        server, Mission 47): the local copy is the first one and is never given up. It is read first, so nothing depends on the managed store
+        while the disk is whole, and a file that is missing there is written back when it is read from the managed store."""
+        self.managed, self.working, self.read_only, self.keep_local = managed, working, read_only, keep_local
         self.backend = managed.backend
 
     def __repr__(self) -> str:
         return f"TieredStore(managed={self.managed!r})"
 
     def __getattr__(self, name: str) -> Any:  # settings, gov, index_root, network_calls, download_url, purge_object ...
-        if name in ("managed", "working", "read_only") or name.startswith("__"):
+        if name in ("managed", "working", "read_only", "keep_local") or name.startswith("__"):
             raise AttributeError(name)
         return getattr(self.managed, name)
 
@@ -67,6 +69,8 @@ class TieredStore:
     def get(self, tenant_id: str, brand_id: str, sha: str) -> bytes:
         if not self.is_managed(tenant_id, brand_id, sha):
             return self.working.get(tenant_id, brand_id, sha)
+        if self.keep_local:
+            return self._local_first(tenant_id, brand_id, sha)
         try:
             return self.managed.get(tenant_id, brand_id, sha)
         except AssetNotFound:
@@ -78,6 +82,17 @@ class TieredStore:
                 raise e from None
             log.warning("managed copy unavailable (%s); served the verified working copy", getattr(e, "code", "ERROR"))
             return data
+
+    def _local_first(self, tenant_id: str, brand_id: str, sha: str) -> bytes:
+        try:
+            return self.working.get(tenant_id, brand_id, sha)
+        except (AssetNotFound, AssetCorrupted) as e:
+            log.warning("the server's own copy is %s; reading the managed one", "missing" if isinstance(e, AssetNotFound) else "damaged")
+        data = self.managed.get(tenant_id, brand_id, sha)  # hash verified
+        rec = self.managed.head(tenant_id, brand_id, sha)
+        self.working.delete(tenant_id, brand_id, sha)
+        self.working.put(tenant_id, brand_id, data, rec.provenance, label=rec.label)
+        return data
 
     def list(self, tenant_id: str, brand_id: str) -> list[StoredAsset]:
         out = {a.sha256: a for a in self.working.list(tenant_id, brand_id)}

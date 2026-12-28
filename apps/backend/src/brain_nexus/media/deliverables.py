@@ -9,6 +9,8 @@
 ``run`` uploads the open tasks through ``TieredStore.promote``: one asset, one provider upload, one GO request. A failure
 is recorded on its task and never undoes the work that made the asset; the next ``run`` tries the retryable ones again.
 An upload whose outcome is unknown stays UNCERTAIN: the store looks the object up before it sends the bytes again.
+On a server ``resume`` does all of this by itself for every finished real piece, approved or still waiting for its approval (``start_resume``,
+in the API: the only program that uploads there). The copy is private; storing it approves nothing.
 Every authorization is the managed store's own (tenant allow-list, activation records, GO, kill switch). Without a
 managed store selected there is nothing to upload and no task is made: the local copy is the stored copy.
 """
@@ -16,7 +18,9 @@ managed store selected there is nothing to upload and no task is made: the local
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
+import threading
 import uuid
 from typing import Any
 
@@ -68,12 +72,13 @@ def enqueue(db: Any, tenant_id: str, brand_id: str, items: list[tuple[str, str |
     return n
 
 
-def approved_finals(db: Any, tenant_id: str, brand_id: str, *, approval_id: str | None = None) -> list[dict[str, Any]]:
-    """Final deliverables of the brand's approved (GO) content that have neither a managed copy nor an upload task."""
+def approved_finals(db: Any, tenant_id: str, brand_id: str, *, approval_id: str | None = None, waiting: bool = False) -> list[dict[str, Any]]:
+    """Final deliverables of the brand's approved (GO) content that have neither a managed copy nor an upload task. ``waiting``: of the last
+    ``FINISHED_DAYS`` days, and also the real files of a finished piece that nobody has decided about yet."""
     with db.scoped(tenant_id, brand_id) as conn:
         rows = conn.execute(text("""
             SELECT DISTINCT m.item->>'sha' AS sha, m.item->>'role' AS role, e.execution_id FROM brain_executions e
-              JOIN approvals ap ON ap.tenant_id = e.tenant_id AND ap.decision = 'GO'
+              JOIN approvals ap ON ap.tenant_id = e.tenant_id AND (ap.decision = 'GO' OR (:w AND ap.decision = 'PENDING'))
                                AND ap.approval_id::text = e.result->'state'->>'approval_id'
               CROSS JOIN LATERAL (
                 SELECT jsonb_build_object('sha', x->>'asset_sha256', 'role', x->>'role') AS item
@@ -83,11 +88,12 @@ def approved_finals(db: Any, tenant_id: str, brand_id: str, *, approval_id: str 
                   FROM jsonb_path_query(e.result, '$.state.package.files[*]') x) m
               JOIN media_assets a ON a.tenant_id = e.tenant_id AND a.brand_id = e.brand_id AND a.sha256 = m.item->>'sha'
              WHERE e.tenant_id = :t AND e.brand_id = :b AND e.objective->>'kind' = 'production_run_b9c'
-               AND (CAST(:a AS text) IS NULL OR ap.approval_id::text = :a)
+               AND (CAST(:a AS text) IS NULL OR ap.approval_id::text = :a) AND (ap.decision = 'GO' OR NOT a.synthetic)
+               AND (NOT :w OR e.created_at > clock_timestamp() - make_interval(days => :days))
                AND NOT EXISTS (SELECT 1 FROM media_storage_objects o WHERE o.asset_id = a.asset_id)
                AND NOT EXISTS (SELECT 1 FROM media_upload_tasks k WHERE k.tenant_id = a.tenant_id
                                AND k.brand_id = a.brand_id AND k.sha256 = a.sha256)"""),
-            {"t": tenant_id, "b": brand_id, "a": approval_id}).mappings().all()
+            {"t": tenant_id, "b": brand_id, "a": approval_id, "w": waiting, "days": FINISHED_DAYS}).mappings().all()
     return [{"sha256": r["sha"], "role": r["role"], "production_run_id": str(r["execution_id"])} for r in rows
             if asset_roles.is_final(asset_roles.clean(r["role"]))]
 
@@ -217,6 +223,63 @@ def run(db: Any, store: Any, tenant_id: str, brand_id: str, *, actor_id: str, ac
     return {"stored": stored, "failed": failed, "open_tasks": int(left), "stopped_by": stopped}
 
 
+RESUME_EVERY_S, WAIT_MIN, WAIT_MAX, TRIES = 120.0, 10, 360, 40  # seconds; minutes per try so far, at most; then a person has to ask
+FINISHED_DAYS = 30
+SYSTEM = "system:media-store"
+
+
+def resume(db: Any, store: Any) -> dict[str, int]:
+    """Every client and brand: the finished files of each real piece go to the store by themselves, nobody confirms a file; and uploads that
+    were interrupted or refused for a while are tried again, later after each failure."""
+    from brain_nexus.core.clients import ClientStore, operator_tenant
+
+    with db.scoped(operator_tenant()) as conn:
+        tenants = dict.fromkeys([operator_tenant(), *ClientStore.tenant_ids_in(conn)])
+    out = {"queued": 0, "stored": 0, "failed": 0}
+    for t in tenants:
+        with db.scoped(t) as conn:
+            brands = list(conn.execute(text("SELECT brand_id FROM brands WHERE tenant_id=:t ORDER BY brand_id"), {"t": t}).scalars())
+        for b in brands:
+            for x in approved_finals(db, t, b, waiting=True):
+                out["queued"] += enqueue(db, t, b, [(x["sha256"], x["role"])], reason="FINAL_DELIVERABLE", source_ref=f"production_run:{x['production_run_id']}",
+                                         actor_id=SYSTEM, actor_human=False)
+            with db.scoped(t, b) as conn:  # a task is seen in the scope of its brand only
+                due = conn.execute(text(
+                    "SELECT sha256, requested_by, requested_human FROM media_upload_tasks WHERE tenant_id=:t AND brand_id=:b AND state <> 'STORED' AND retryable"
+                    " AND attempts < :n AND (attempts = 0 OR updated_at < clock_timestamp() - make_interval(mins => least(attempts * :w, :m)))"
+                    " ORDER BY created_at, task_id LIMIT :l"), {"t": t, "b": b, "n": TRIES, "w": WAIT_MIN, "m": WAIT_MAX, "l": MAX_RUN}).all()
+            for sha, who, human in due:
+                try:
+                    r = run(db, store, t, b, actor_id=who, actor_human=bool(human), shas=[sha])
+                except DeliverableError:  # a person's run of this brand is at work
+                    break
+                out["stored"] += r["stored"]
+                out["failed"] += len(r["failed"])
+                if r["stopped_by"]:  # every further upload of this brand would meet it as well
+                    break
+    return out
+
+
+def start_resume(db: Any, stop: threading.Event) -> threading.Thread | None:
+    """In the API of a server with the managed store switched on; nothing elsewhere."""
+    from brain_nexus.media.cloudinary_store import on_server
+    from brain_nexus.media.media_jobs import job_store
+
+    if not on_server():
+        return None
+
+    def loop() -> None:
+        while not stop.wait(RESUME_EVERY_S):
+            try:
+                resume(db, job_store(db=db))
+            except Exception as e:  # noqa: BLE001 - goes on after a restart of the database; the open uploads stay on record
+                logging.getLogger(__name__).warning("the open uploads were not looked at: %s", getattr(e, "code", None) or type(e).__name__)
+
+    t = threading.Thread(target=loop, name="open-uploads", daemon=True)
+    t.start()
+    return t
+
+
 def retry(db: Any, tenant_id: str, brand_id: str, sha: str) -> None:
     """A person asks for another attempt, also after an answer that is not retried automatically."""
     with db.scoped(tenant_id, brand_id) as conn:
@@ -292,5 +355,5 @@ def mark_reusable(db: Any, store: Any, tenant_id: str, brand_id: str, sha: str, 
     return run(db, store, tenant_id, brand_id, actor_id=actor_id, actor_human=True, shas=[sha])
 
 
-__all__ = ["DeliverableError", "MAX_RUN", "REASONS", "approved_finals", "collect_approved", "enqueue", "managed", "mark_reusable", "retry",
-           "run", "store_finals", "sync_approved"]
+__all__ = ["DeliverableError", "MAX_RUN", "REASONS", "approved_finals", "collect_approved", "enqueue", "managed", "mark_reusable", "resume", "retry",
+           "run", "start_resume", "store_finals", "sync_approved"]

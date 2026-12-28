@@ -1,10 +1,30 @@
 {
-  "note": "Required sentences (disclaimers, calculation notes) in other languages than English. An entry is approved only with the name of the person who approved it and the date. An entry with status draft_testing is shown in development and tests only: a piece that carries it is held, never publishable, and refused in staging and production, until a financial reviewer approves the wording (approved_by, approved_at). Without an entry a piece in that language is held (WORDING_MISSING). Nothing here is machine-translated.",
+  "note": "Required sentences (disclaimers, notes) in other languages than English. An entry with status draft_testing is a proposal: it is shown in development and tests only, a piece that carries it is held, never publishable, and refused in staging and production, until a named person approves exactly these words on the page Compliance Notices (core.compliance_notices). A changed text is a new text and needs a new decision. Without an entry a piece in that language is held (WORDING_MISSING). Nothing here is machine-translated while a piece is made.",
   "hi": {
     "Educational content only. Not financial advice. Trading involves risk of loss.": {
       "text": "यह सामग्री केवल शिक्षा के लिए है, वित्तीय सलाह नहीं। ट्रेडिंग में नुकसान का जोखिम होता है।",
       "status": "draft_testing",
       "source": "owner, 2026-12-25, for tests"
+    },
+    "General health information only. Not medical advice. Ask a qualified professional.": {
+      "text": "केवल स्वास्थ्य की सामान्य जानकारी। यह चिकित्सा सलाह नहीं है। किसी योग्य विशेषज्ञ से सलाह लें।",
+      "status": "draft_testing",
+      "source": "proposal 2026-12-28, nobody has approved it"
+    },
+    "General information only. Not investment, legal or tax advice.": {
+      "text": "केवल सामान्य जानकारी। यह निवेश, कानूनी या कर संबंधी सलाह नहीं है।",
+      "status": "draft_testing",
+      "source": "proposal 2026-12-28, nobody has approved it"
+    },
+    "For general information and education only.": {
+      "text": "केवल सामान्य जानकारी और शिक्षा के लिए।",
+      "status": "draft_testing",
+      "source": "proposal 2026-12-28, nobody has approved it"
+    },
+    "Diagram is a schematic of the idea, not market data.": {
+      "text": "चित्र केवल विचार समझाने के लिए है, यह बाज़ार का आँकड़ा नहीं है।",
+      "status": "draft_testing",
+      "source": "proposal 2026-12-28, nobody has approved it"
     }
   }
 }

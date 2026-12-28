@@ -1,0 +1,17 @@
+# BRAIN NEXUS media at Cloudinary TOGETHER WITH real AI content: small OVERLAY, last, after compose.cloudinary.yml and compose.generation.yml
+# (in another order the empty key names of the generation worker are not removed). OFF BY DEFAULT. PROPOSED (Mission 47).
+#
+# The worker that makes the real content gets the same store: the three Cloudinary keys from their own file, beside its provider keys, and it
+# uses the way out it has already (generation-egress). The provider keys stay with it alone.
+services:
+  worker-generation:
+    environment:
+      BN_CLOUDINARY_ENABLED: "1"
+      BN_MEDIA_STORE_BACKEND: cloudinary
+      BN_MEDIA_ARTIFACT_STORE_SCOPE: media-artifacts
+      BN_MEDIA_CLOUDINARY_INDEX_DIR: /var/lib/brainnexus/media/_cloudinary
+      CLOUDINARY_CLOUD_NAME: !reset null
+      CLOUDINARY_API_KEY: !reset null
+      CLOUDINARY_API_SECRET: !reset null
+    env_file:
+      - ${BN_MEDIA_SECRETS_FILE:-/etc/brain-nexus/secrets/media.env}

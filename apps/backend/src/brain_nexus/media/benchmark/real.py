@@ -152,7 +152,7 @@ def check(gw: Any, op: Any, selection: Any, choices: gen.Choices, made: list[P.P
           **limits: Any) -> dict[str, Any]:
     """The preflight of the whole stage. ``limits``: confirm_spend, max_microcredits, media_backend, store_uploads."""
     from brain_nexus.agents.central_brain.compliance import FINANCE_DISCLAIMER
-    from brain_nexus.media.creative.language import approved, draft
+    from brain_nexus.media.creative.language import approved, draft, for_brand
 
     sc = op.scope
     prepared, expected = maximum(gw, selection, choices, made, tenant=sc.tenant_id, brand=sc.brand_id,
@@ -177,8 +177,9 @@ def check(gw: Any, op: Any, selection: Any, choices: gen.Choices, made: list[P.P
             miss("PIPELINE_PROVIDER_MISMATCH", f"the benchmark tests {want}; the brand's provider settings choose {have}", have)
     if (why := P.facts_problem(confirmed_facts(getattr(gw, "environ", None)), P.facts_of(gw.db, op, sc.brand_id))) is not None:
         miss("FACTS_NOT_CONFIRMED", why)
-    if any(p.language == "hi" for p in made) and approved("hi", FINANCE_DISCLAIMER) is None and (
-            draft("hi", FINANCE_DISCLAIMER) is None or deployed()):
+    with for_brand(sc.tenant_id, sc.brand_id):
+        no_hindi = approved("hi", FINANCE_DISCLAIMER) is None and (draft("hi", FINANCE_DISCLAIMER) is None or deployed())
+    if no_hindi and any(p.language == "hi" for p in made):
         miss("HINDI_WORDING_NOT_APPROVED", "the Hindi notice needs a named person's approval; its draft is for tests only")
     pre["codes"] = sorted({p["code"] for p in pre["problems"]})
     if pre["problems"]:

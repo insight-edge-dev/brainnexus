@@ -32,7 +32,7 @@ The price lists are read from the file again whenever they are needed: they go w
 Downgrade: refused while a budget, a stop, a price ceiling, a waiting run or an approval without the old end is recorded (nothing is deleted).
 
 Revision ID: 0128_spending_budgets
-Revises: 0125_generation_activation (the coordinator chains the lanes)
+Revises: 0132_provider_keys (the coordinator chains the lanes)
 """
 
 from alembic import op
@@ -40,7 +40,7 @@ from alembic import op
 from brain_nexus.config.settings import load_settings
 
 revision = "0128_spending_budgets"
-down_revision = "0125_generation_activation"
+down_revision = "0132_provider_keys"
 branch_labels = None
 depends_on = None
 

@@ -341,6 +341,7 @@ def live(conn: Connection, tenant: str, n: dict[str, Any], have: dict[str, Any] 
 def status(conn: Connection, tenant: str, brand: str, approval_id: Any) -> dict[str, Any] | None:
     """The media status of a native version for ``media_status.of_approval``; ``None``: the approval is not about one."""
     from brain_nexus.core.content_passport import digest, judged, run_of_id
+    from brain_nexus.core.compliance_notices import is_draft
     from brain_nexus.media import media_status as MS
     from brain_nexus.media import output_class
 
@@ -358,7 +359,7 @@ def status(conn: Connection, tenant: str, brand: str, approval_id: Any) -> dict[
     run = run_of_id(conn, tenant, n["source_run_id"])
     assert run is not None
     state = ((run["result"] or {}).get("state") or {}) if isinstance(run["result"], dict) else {}
-    draft, real = bool(state.get("draft_wording")), judged(run)["real"]
+    draft, real = is_draft(conn, state), judged(run)["real"]
     files = [s for v in (n["body"].get("files") or {}).values() for s in v]
     found = MS.of(conn, tenant, brand, files) if files else {}
     words = MS.make("REAL_AI_GENERATED" if real else "TEST_FIXTURE", development_test=output_class.is_test_client(conn, tenant), draft=draft,

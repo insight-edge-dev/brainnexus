@@ -41,7 +41,9 @@ import { SectionState } from "../ui/resource";
 import { ActionStatus, Pager, RoleNote, useAction, type WorkspaceScope } from "../m37/common";
 import { ExportButton } from "../m45/ExportButton";
 import { MemberAccessPanel, accessSummary } from "../m45/MemberAccess";
-import { AccountScopeNote, InvitationsPanel, MemberLifecycle, parseAccountIds } from "../m39/TeamOnboarding";
+import { AccountScopeNote, InvitationsPanel, MemberLifecycle, parseAccountIds, type TeamScope } from "../m39/TeamOnboarding";
+import { MemberSignIn, PeopleActivityCard, useSignInOutcome, useSignInService } from "../m47/PeopleSignIn";
+import { peopleApi } from "../../lib/people-client";
 
 const SAFE_ACTOR = /^[A-Za-z0-9_.:@-]{3,128}$/;
 
@@ -55,7 +57,8 @@ function total(t: number | null | undefined, n: number): number {
 }
 
 // ---- team ---------------------------------------------------------------------------------------------------------
-export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope }) {
+/** ``offer``: only these roles, without brands (the platform's own people on the page People & access). */
+export function TeamTab({ mode, scope, offer, title = "Team" }: { mode: ApiMode; scope: TeamScope; offer?: readonly string[]; title?: string }) {
   const tid = scope.tenantId as string;
   const load = useCallback(() => avail(clientsApi.team(tid)), [tid]);
   const team = useSandbox(mode, load);
@@ -66,13 +69,17 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
   const [toggling, setToggling] = useState<TeamMember | null>(null);
   const [addKey, setAddKey] = useState(0);
   const [access, setAccess] = useState<string | null>(null);
+  // Mission 47: where the server manages the accounts, one action changes both sides and people come by invitation only
+  const service = useSignInService(mode, tid, !block);
+  const outcome = useSignInOutcome(tid);
   return (
     <div className="stack" data-testid="ws-team">
       <section className="card" aria-labelledby="team-h">
         <div className="card-head">
-          <h2 id="team-h">Team</h2>
+          <h2 id="team-h">{title}</h2>
         </div>
-        <div className="card-body">
+        <div className="card-body stack">
+          {outcome.view}
           <SectionState state={team.state} retry={team.retry} what="Team" contract="GET /sandbox/v1/clients/{tenant_id}/team" testId="team-state">
             {(d: TeamList) =>
               d.items.length === 0 ? (
@@ -117,10 +124,12 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
                               <button type="button" className="btn btn-sm" data-testid="team-edit" disabled={!!block || act.busy || typeof m.version !== "number"} onClick={() => setEditing(m)}>
                                 Edit
                               </button>
-                              <button type="button" className="btn btn-sm" data-testid="team-access" disabled={!!block} onClick={() => setAccess(m.actor_id)}>
-                                Access
-                              </button>
-                              {m.status === "active" || m.status === "disabled" ? (
+                              {offer ? null : (
+                                <button type="button" className="btn btn-sm" data-testid="team-access" disabled={!!block} onClick={() => setAccess(m.actor_id)}>
+                                  Access
+                                </button>
+                              )}
+                              {!service && (m.status === "active" || m.status === "disabled") ? (
                                 <button
                                   type="button"
                                   className={`btn btn-sm ${m.status === "active" ? "btn-danger" : "btn-success"}`}
@@ -132,7 +141,8 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
                                 </button>
                               ) : null}
                             </div>
-                            <MemberLifecycle tid={tid} m={m} block={block} busyOuter={act.busy} onChanged={team.refresh} />
+                            <MemberLifecycle tid={tid} m={m} block={block} busyOuter={act.busy} onChanged={(r) => (outcome.show(m.actor_id, m.display_name || m.actor_id, r), team.refresh())} />
+                            {service && m.status !== "removed" ? <MemberSignIn key={`${m.actor_id}-${m.version ?? 0}`} tid={tid} m={m} service={service} self={m.actor_id === scope.actorId} onOutcome={(r) => outcome.show(m.actor_id, m.display_name || m.actor_id, r)} /> : null}
                           </td>
                         </tr>
                       ))}
@@ -144,15 +154,17 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
           </SectionState>
           <RoleNote reason={block} testId="team-role-note" />
           <ActionStatus a={act} testId="team-action" />
-          <AccountScopeNote />
+          {offer ? null : <AccountScopeNote />}
         </div>
       </section>
       {access ? <MemberAccessPanel key={access} mode={mode} tid={tid} actor={access} self={access === scope.actorId} onClose={() => setAccess(null)} onChanged={team.refresh} /> : null}
-      {block ? null : <InvitationsPanel mode={mode} scope={scope} />}
+      {block ? null : <InvitationsPanel mode={mode} scope={scope} service={service} offer={offer} onSignIn={team.refresh} />}
       {editing ? (
         <MemberForm
           key={editing.actor_id}
           brands={brands}
+          offer={offer ?? service?.roles}
+          plain={!!offer}
           member={editing}
           busy={act.busy}
           onCancel={() => setEditing(null)}
@@ -160,9 +172,17 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
             void act
               .run(async () => {
                 const body: Parameters<typeof clientsApi.updateMember>[2] = { expected_version: editing.version as number };
-                if (JSON.stringify([...v.roles].sort()) !== JSON.stringify([...(editing.roles ?? [])].sort())) body.roles = v.roles;
+                const name = editing.display_name || editing.actor_id;
+                if (JSON.stringify([...v.roles].sort()) !== JSON.stringify([...(editing.roles ?? [])].sort())) {
+                  if (service) {
+                    const r = await peopleApi.setRoles(tid, editing.actor_id, v.roles, editing.version as number);
+                    body.expected_version = r.version;
+                    outcome.show(editing.actor_id, name, r.sign_in);
+                  } else body.roles = v.roles;
+                }
                 if (v.brand_id !== (editing.brand_id ?? null)) body.brand_id = v.brand_id;
                 if (JSON.stringify(v.account_ids ?? null) !== JSON.stringify(editing.account_ids?.length ? editing.account_ids : null)) body.account_ids = v.account_ids;
+                if (Object.keys(body).length === 1) return `Roles of ${name} saved: ${rolesText(v.roles)}. They count from the next sign-in.`;
                 const r = await clientsApi.updateMember(tid, editing.actor_id, body);
                 return `Member ${r.actor_id} saved (version ${reported(r.version)}).`;
               })
@@ -172,7 +192,7 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
               })
           }
         />
-      ) : (
+      ) : service || offer ? null : (
         <MemberForm
           key={`add-${addKey}`}
           brands={brands}
@@ -219,12 +239,15 @@ export function TeamTab({ mode, scope }: { mode: ApiMode; scope: WorkspaceScope 
           </p>
         </ConfirmDialog>
       ) : null}
+      {block || offer || !service ? null : <PeopleActivityCard mode={mode} tenantId={tid} />}
     </div>
   );
 }
 
 function MemberForm({
   brands,
+  offer,
+  plain = false,
   member,
   busy,
   disabledReason,
@@ -232,6 +255,8 @@ function MemberForm({
   onCancel,
 }: {
   brands: BrandOut[];
+  offer?: readonly string[];
+  plain?: boolean;
   member: TeamMember | null;
   busy: boolean;
   disabledReason?: string | null;
@@ -276,7 +301,7 @@ function MemberForm({
           <label htmlFor={`${id}-n`}>Name</label>
           <input id={`${id}-n`} className="input" data-testid="team-name" value={name} maxLength={200} disabled={editing} onChange={(e) => setName(e.target.value)} />
         </div>
-        <div className="field">
+        {plain ? null : <><div className="field">
           <label htmlFor={`${id}-b`}>Brands the person sees</label>
           <select id={`${id}-b`} className="select" data-testid="team-brand" value={brand} onChange={(e) => setBrand(e.target.value)}>
             <option value="">Every brand of the organization</option>
@@ -291,12 +316,12 @@ function MemberForm({
           <label htmlFor={`${id}-x`}>Only these accounts (optional)</label>
           <input id={`${id}-x`} className="input" data-testid="team-accounts" value={accounts} placeholder="all accounts" onChange={(e) => setAccounts(e.target.value)} />
           <span className="field-hint">IDs of accounts, separated by commas. Empty means every account of the brands above.</span>
-        </div>
+        </div></>}
       </div>
       <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="field-label">Roles</legend>
         <div className="chip-row">
-          {TEAM_ROLES.map((r) => (
+          {TEAM_ROLES.filter((r) => !offer || offer.includes(r) || roles.includes(r)).map((r) => (
             <label key={r} className="check-row">
               <input type="checkbox" data-testid={`team-role-${r}`} checked={roles.includes(r)} onChange={(e) => setRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r))} /> {roleText(r)}
             </label>
