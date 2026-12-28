@@ -38,8 +38,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.client_read import client_scope
-from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
+from brain_nexus.core.client_read import client_scope, is_reader
+from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant, sees_supplier_costs
 from brain_nexus.core.commercial import work_credits as wc
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation, video_tasks
@@ -712,12 +712,15 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     from brain_nexus.media import presenter_models as PM
     from brain_nexus.media import video_jobs as vjobs
 
-    def _job_view(b: str, job: dict[str, Any] | None) -> dict[str, Any]:
+    def _job_view(p: Principal, b: str, job: dict[str, Any] | None) -> dict[str, Any]:
         from brain_nexus.media.render.presenter_video import job_out
 
         if job is None:
             raise SandboxError(404, "NOT_FOUND", "video job not found")
-        return job_out(job, b)  # type: ignore[return-value]
+        out = job_out(job, b)
+        if not (sees_supplier_costs(p) or is_reader(p)):  # Mission 46: what the service may charge is for the platform only
+            out = {**out, "cost_bound_microcredits": None}  # type: ignore[dict-item]
+        return out  # type: ignore[return-value]
 
     @r.get("/video/presenter/readiness", response_model=PM.PresenterReadiness)
     def presenter_readiness(brand_id: str | None = Query(default=None),
@@ -818,7 +821,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def presenter_jobs(brand_id: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200),
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id)
-        return presenter_words(p, {"items": [_job_view(b, j) for j in vjobs.VideoJobStore(svc.db).list(p.scope.tenant_id, b,
+        return presenter_words(p, {"items": [_job_view(p, b, j) for j in vjobs.VideoJobStore(svc.db).list(p.scope.tenant_id, b,
                                                                                                        limit=limit)]})
 
     def _status_readers(gw: Any) -> dict[str, Any]:
@@ -867,7 +870,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         p, b = scope(authorization, brand_id)
         st = vjobs.VideoJobStore(svc.db)
         job = st.get(p.scope.tenant_id, b, job_id)
-        view = _job_view(b, job)
+        view = _job_view(p, b, job)
         return presenter_words(p, {"job": view, "events": st.events(p.scope.tenant_id, b, job_id)})
 
     @r.post("/video/presenter/jobs/{job_id}/cancel", response_model=PM.PresenterCancelResponse)
@@ -878,7 +881,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             out = vjobs.cancel(vjobs.VideoJobStore(svc.db), p.scope.tenant_id, b, job_id, actor_id=p.actor_id)
         except vjobs.JobError as e:
             raise SandboxError(e.status, e.code, e.message) from e
-        return presenter_words(p, {**out, "job": _job_view(b, out["job"])})
+        return presenter_words(p, {**out, "job": _job_view(p, b, out["job"])})
 
     # ---- Mission 37 lane A3/I: presenter timeline assembly + script -> presenter orchestration -------------------
     def _timeline_refused(e: Any) -> SandboxError:

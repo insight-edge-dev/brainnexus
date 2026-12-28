@@ -13,7 +13,7 @@ import { RequestTable, Rules } from "./DataRequests";
 import { AskDialog, Card, CommercialPage, DataTable, PERSON, REASON } from "./kit";
 import { MessagesDesk } from "./Messages";
 
-type Asking = { what: "decide" | "carry"; c: ClientData; r: PrivacyRequest } | { what: "hold"; c: ClientData } | { what: "lift"; c: ClientData; hold: string };
+type Asking = { what: "decide" | "carry" | "lost"; c: ClientData; r: PrivacyRequest } | { what: "hold"; c: ClientData } | { what: "lift"; c: ClientData; hold: string };
 
 export function ClientsDataView({ mode }: { mode: ApiMode }) {
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -125,7 +125,19 @@ export function ClientsDataView({ mode }: { mode: ApiMode }) {
                 <p>The client wrote: {asking.r.reason}</p>
               </AskDialog>
             ) : asking?.what === "carry" ? (
-              <Carry mode={mode} c={asking.c} r={asking.r} onClose={() => setAsking(null)} put={put} />
+              <Carry mode={mode} c={asking.c} r={asking.r} onClose={() => setAsking(null)} put={put} onLost={() => setAsking({ what: "lost", c: asking.c, r: asking.r })} />
+            ) : asking?.what === "lost" ? (
+              <AskDialog
+                title={`Files of ${asking.c.name} are lost for good`}
+                confirmLabel="Put this on record"
+                tone="danger"
+                testId="lost-dialog"
+                onClose={() => setAsking(null)}
+                asks={[PERSON, REASON]}
+                onSubmit={async (v) => put(await commercialApi.filesLost(asking.c.tenant_id, asking.r.request_id, { person_name: v.person_name.trim(), reason: v.reason.trim() }))}
+              >
+                <p>Say this only when the storage was looked at and the files are really gone. Two different people have to say it. The result of the deletion then names these files as not found, not as erased.</p>
+              </AskDialog>
             ) : null}
           </>
         );
@@ -134,7 +146,7 @@ export function ClientsDataView({ mode }: { mode: ApiMode }) {
   );
 }
 
-function Carry({ mode, c, r, onClose, put }: { mode: ApiMode; c: ClientData; r: PrivacyRequest; onClose: () => void; put: (d: ClientsData) => void }) {
+function Carry({ mode, c, r, onClose, put, onLost }: { mode: ApiMode; c: ClientData; r: PrivacyRequest; onClose: () => void; put: (d: ClientsData) => void; onLost: () => void }) {
   const load = useCallback(() => commercialApi.previewDeletion(c.tenant_id, r.request_id), [c.tenant_id, r.request_id]);
   const p = useSandbox<DeletionPreview>(mode, load);
   const d = p.state.data;
@@ -166,6 +178,25 @@ function Carry({ mode, c, r, onClose, put }: { mode: ApiMode; c: ClientData; r: 
               </span>
             </Notice>
           ))}
+          {d.missing.length ? (
+            <div data-testid="carry-missing">
+              <p>Not found: {d.missing.map((x) => `${x.place} (${formatInt(x.records)} on record)`).join(", ")}.</p>
+              {d.loss_confirmed ? (
+                <p>Two people said that they are lost for good. The result will name them as not found.</p>
+              ) : (
+                <>
+                  {d.loss_stated ? (
+                    <p data-testid="carry-loss-stated">
+                      {d.loss_stated.person_name} said on {formatUtc(d.loss_stated.at)} that they are lost for good: {d.loss_stated.reason}. A second person has to confirm it.
+                    </p>
+                  ) : null}
+                  <button type="button" className="btn btn-sm" data-testid="carry-lost" onClick={onLost}>
+                    {d.loss_stated ? "Confirm the loss" : "They are lost for good"}
+                  </button>
+                </>
+              )}
+            </div>
+          ) : null}
         </>
       )}
     </AskDialog>

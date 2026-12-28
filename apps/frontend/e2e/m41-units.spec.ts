@@ -74,8 +74,8 @@ test("client team navigation: content first, a fixed list of real pages, nothing
   expect(hrefs([nav[0]]).slice(0, 2)).toEqual(["/", "/content"]);
   const got = hrefs(nav);
   for (const h of got) expect(ALL, h).toContain(h);
-  // not in the menu: three pages that others replace, and two that the automations and the list of one's own tasks open
-  expect(ALL.filter((x) => !isPlatform(x) && !isInstallationPage(x) && !got.includes(x)).sort()).toEqual(["/credits", "/factory", "/handoffs", "/pipeline", "/runs"]);
+  // not in the menu: pages that the automations, the studio and the list of one's own tasks open
+  expect(ALL.filter((x) => !isPlatform(x) && !isInstallationPage(x) && !got.includes(x)).sort()).toEqual(["/factory", "/handoffs", "/runs"]);
   expect(got.filter((h) => isPlatform(h) || isInstallationPage(h))).toEqual([]);
   expect(hrefs(joinMenu(nav).filter((g) => !g.folded)).length).toBeLessThanOrEqual(20);
   expect(new Set(got).size).toBe(got.length);

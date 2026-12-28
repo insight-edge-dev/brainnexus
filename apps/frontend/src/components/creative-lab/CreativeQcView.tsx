@@ -41,7 +41,7 @@ import {
 } from "../../lib/creative-lab-client";
 import { NOT_REPORTED, countText, reported } from "../../lib/reported";
 import { formatUtc, humanize, shortId } from "../../lib/format";
-import { reasonText } from "../../lib/plain-text";
+import { practiceText, reasonText } from "../../lib/plain-text";
 import { useSandbox } from "../../lib/use-sandbox";
 import { pickBrand } from "../../lib/use-workflow";
 import { OwnRecordsOnly } from "../ClientReadGate";
@@ -647,7 +647,7 @@ function ChecksPanel({ out }: { out: CreativeLabQcOut }) {
                   {c.passed ? <span className="badge badge-ok">pass</span> : <span className="badge badge-bad">fail</span>}
                   {!c.passed && c.repairable ? <span className="badge badge-info" style={{ marginLeft: 4 }}>repairable</span> : null}
                 </td>
-                <td className="small">{reasonText(c.detail)}</td>
+                <td className="small">{practiceText(reasonText(c.detail))}</td>
               </tr>
             ))}
           </tbody>

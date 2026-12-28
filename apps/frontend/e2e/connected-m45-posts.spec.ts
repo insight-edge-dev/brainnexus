@@ -5,8 +5,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Broadcast, BroadcastsView, OwnPost, OwnPostsView } from "../src/contracts/generated";
 import { usable } from "./fixtures/a11y";
-import { CTX_APPROVER, CTX_EDITOR, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
-import { m41Gets } from "./fixtures/m41-backend";
+import { CTX_APPROVER, CTX_EDITOR, client, err, installM37, m37Gets, posts, summary } from "./fixtures/m37-backend";
+import { m41Gets, portalMe } from "./fixtures/m41-backend";
 
 const T = "2026-12-26T09:00:00.000Z";
 const H = "a".repeat(64);
@@ -197,6 +197,30 @@ test("an empty page says what the news of a day needs, with the way to it for wh
   await page.goto("/content/posts");
   await expect(page.getByTestId("own-empty-news")).toContainText("The news of a day needs news of that day");
   await expect(page.getByTestId("own-empty-news").getByRole("link")).toHaveCount(0);
+});
+
+test("somebody limited to one property joins only its pieces; a question, the news of a day and a mixed overview say whose they are", async ({ page }) => {
+  const why = "This overview joins pieces that do not belong to your property (fixture).";
+  const brand = "A question and the news of a day belong to the whole brand (fixture).";
+  const mixed = post({ not_yours: why });
+  const pieces = [piece(ONE, "Set the limit first", "2026-12-23"), piece(TWO, "Look every week", "2026-12-22", { blocked: "It does not belong to your property." })];
+  await installM37(page, m41Gets("editor", { ...NONE, "portal/me": { ...portalMe("editor"), property_id: "fx-prop-a" }, "content/posts": view({ brand_only: brand, posts: [mixed], pieces }) }));
+  await page.goto("/content/posts");
+  await expect(page.getByTestId("own-brand-only")).toHaveText(brand);
+  await expect(page.getByTestId("own-new-question")).toBeDisabled();
+  await expect(page.getByTestId("own-new-digest")).toBeDisabled();
+  await expect(page.getByTestId("own-not-yours")).toHaveText(why);
+  for (const id of ["native-edit-open", "native-ask", "native-withdraw"]) await expect(page.getByTestId(id), id).toHaveCount(0);
+  await page.getByTestId("own-new-overview").click();
+  await expect(page.getByRole("checkbox", { name: /Set the limit first/ })).toBeEnabled();
+  await expect(page.getByRole("checkbox", { name: /Look every week/ })).toBeDisabled();
+  await expect(page.getByTestId("own-overview-form")).toContainText("It does not belong to your property.");
+  await sizes(page, "overview-of-one-property");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await installM37(page, m41Gets("admin", { ...NONE, "platform/clients": { items: [{ ...summary(1), tenant_id: "fx-client-a" }], total: 1, limit: 100, offset: 0 }, "content/posts": view({ can_change: false, why_not: "Only the client's own team changes it (fixture).", posts: [post()] }) }));
+  await page.goto("/content/posts?tenant=fx-client-a&brand=fx-brand-a");
+  await expect(page.getByTestId("own-why-not")).toContainText("own team");
+  for (const id of ["own-brand-only", "own-not-yours", "native-edit-open"]) await expect(page.getByTestId(id), id).toHaveCount(0);
 });
 
 test("who may only read sees no button and the reason", async ({ page }) => {
