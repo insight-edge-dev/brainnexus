@@ -16,7 +16,7 @@ import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useClientRead } from "../ClientReadGate";
-import { BrandSelect, newKey, useActorRoles } from "../forms/shared";
+import { BrandSelect, newKey, useActorRoles, usePropertyLimit, YOUR_PROPERTY } from "../forms/shared";
 import { ActionStatus, ConnectedOnly, RoleNote, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -63,6 +63,7 @@ function Lists({ mode, brandId }: { mode: ApiMode; brandId: string }) {
   const load = useCallback(() => playlistsApi.view(brandId), [brandId]);
   const s = useSandbox<Playlists>(mode, load);
   const roles = useActorRoles(mode);
+  const limit = usePropertyLimit(mode, YOUR_PROPERTY);
   const reading = useClientRead();
   const act = useAction();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -83,7 +84,7 @@ function Lists({ mode, brandId }: { mode: ApiMode; brandId: string }) {
         const active = v.videos.filter((x) => x.active);
         const channel = (id: string) => v.accounts.find((a) => a.account_id === id)?.name ?? id;
         const known = new Map(v.videos.map((x) => [x.job_id, x]));
-        const few = !v.accounts.length ? "This brand has no YouTube channel yet." : active.length < v.smallest ? `A playlist needs at least ${v.smallest} published videos that are still active. This brand has ${active.length}.` : null;
+        const few = !v.accounts.length ? "No YouTube account is set up for this brand yet." : active.length < v.smallest ? `A playlist needs at least ${v.smallest} published videos that are still active. This brand has ${active.length}.` : null;
         return (
           <div className="stack" data-testid="playlists">
             <Notice tone="info" icon="lock">Lists are kept and approved here. Nothing is made or changed at YouTube: a person does that there, from the approved list.</Notice>
@@ -99,7 +100,7 @@ function Lists({ mode, brandId }: { mode: ApiMode; brandId: string }) {
                   </div>
                   {mayWrite ? <button type="button" className="btn btn-primary" disabled={few !== null} title={few ?? undefined} onClick={() => setDraft({ ...EMPTY, account: v.accounts[0].account_id })} data-testid="playlist-new">New playlist</button> : null}
                 </div>
-                {few || (block && !reading) ? <div className="card-pad stack" style={{ paddingTop: 0 }}>{few ? <p className="small muted" data-testid="playlists-few">{few}</p> : null}{reading ? null : <RoleNote reason={block} testId="playlists-role" />}</div> : null}
+                {few || ((block ?? limit) && !reading) ? <div className="card-pad stack" style={{ paddingTop: 0 }}>{few ? <p className="small muted" data-testid="playlists-few">{few}</p> : null}{reading ? null : <RoleNote reason={block ?? limit} testId="playlists-role" />}</div> : null}
                 {v.playlists.length ? (
                   <ul className="list" style={{ margin: 0, padding: 0 }}>
                     {v.playlists.map((p) => (

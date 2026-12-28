@@ -71,14 +71,15 @@ function Posts({ mode }: { mode: ApiMode }) {
                       <button type="button" className="btn" aria-expanded={form === "overview"} onClick={() => setForm(form === "overview" ? "" : "overview")} data-testid="own-new-overview">
                         Overview of a week
                       </button>
-                      <button type="button" className="btn" aria-expanded={form === "digest"} onClick={() => setForm(form === "digest" ? "" : "digest")} data-testid="own-new-digest">
+                      <button type="button" className="btn" disabled={!!d.brand_only} aria-expanded={form === "digest"} onClick={() => setForm(form === "digest" ? "" : "digest")} data-testid="own-new-digest">
                         News of a day
                       </button>
-                      <button type="button" className="btn" aria-expanded={form === "question"} onClick={() => setForm(form === "question" ? "" : "question")} data-testid="own-new-question">
+                      <button type="button" className="btn" disabled={!!d.brand_only} aria-expanded={form === "question"} onClick={() => setForm(form === "question" ? "" : "question")} data-testid="own-new-question">
                         Question to the audience
                       </button>
                     </span>
                   </div>
+                  {d.brand_only ? <div className="card-pad" style={{ paddingTop: 0 }}><RoleNote reason={d.brand_only} testId="own-brand-only" /></div> : null}
                   {form ? (
                     <div className="card-body">
                       {form === "overview" ? (
@@ -96,7 +97,7 @@ function Posts({ mode }: { mode: ApiMode }) {
                 d.posts.map((v) => <Post key={`${v.native_id}:${v.revision}`} v={v} d={d} a={a} act={act} />)
               ) : (
                 <EmptyState icon="calendar" title="Nothing here yet" testId="own-empty">
-                  {d.pieces.length ? "Join the pieces of a week or the news of a day, or ask your audience a question." : "An overview needs a piece that is published. You can already prepare a question."}
+                  {d.pieces.length ? (d.brand_only ? "Join the pieces of a week." : "Join the pieces of a week or the news of a day, or ask your audience a question.") : `An overview needs a piece that is published.${d.brand_only ? "" : " You can already prepare a question."}`}
                   {!d.news.some((n) => n.day === d.today || n.day === plus(d.today, -1)) ? (
                     <span data-testid="own-empty-news">
                       {" "}The news of a day needs news of that day, or of the day before, that a second person approved.
@@ -122,7 +123,7 @@ function Post({ v, d, a, act }: { v: OwnPost; d: View; a: ReturnType<typeof useA
       v={v}
       contentId={v.content_id}
       brandId={d.brand_id}
-      can={d.can_change}
+      can={d.can_change && !v.not_yours}
       a={a}
       act={act}
       ops={{
@@ -138,6 +139,7 @@ function Post({ v, d, a, act }: { v: OwnPost; d: View; a: ReturnType<typeof useA
           ),
       }}
     >
+      {d.can_change && !v.withdrawn ? <RoleNote reason={v.not_yours ?? null} testId="own-not-yours" /> : null}
       {v.week ? (
         <div className="small" data-testid="own-links">
           <span className="muted">Week {span(v.week)}. Open each link before you approve:</span>

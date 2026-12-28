@@ -18,6 +18,30 @@ export function withoutCodes(text: string): string {
     .trim();
 }
 
+/** The record of a working step as a person reads it before a decision: the same lines, without the numbers of our parts and without
+ * fingerprints. The words of a draft are never changed like this. */
+export const RECORD_NOTE = "Numbers of our own parts and fingerprints are left out here. The stored record keeps them.";
+export const recordText = (text: string): string => text.split("\n").map((line) => reasonText(line)).filter(Boolean).join("\n");
+
+/** The version of a part, with its technical ending in words. A part that was never released is still called a test version. */
+export const versionText = (v: string): string => v.replace(/-sandbox$/, " (test version)");
+
+/** Texts of our own records name practice with technical words. The meaning stays, the names go. The source of an entry
+ * ("synthetic:demo:3") is an address and is left as it is. */
+export function practiceText(text: string): string {
+  const words = (s: string) => s.toLowerCase().replace(/_/g, " ");
+  return text
+    .replace(/\bprovider_gateway:mock\b/g, "no real service")
+    .replace(/\bsynthetic-hash-v\d+\b/g, "practice method, no AI service")
+    .replace(/\bmock connectors?\b/gi, "practice source")
+    .replace(/(?<!:)\bsandbox_([a-z_]+)\b/gi, (_, rest: string) => `test ${words(rest)}`)
+    .replace(/\bsandbox\b/gi, (w) => (w === "SANDBOX" ? "TEST" : w[0] === "S" ? "Test" : "test"))
+    .replace(/\bsynthetic\b(?!:)/gi, (w) => (w === "SYNTHETIC" ? "MADE UP" : w[0] === "S" ? "Made-up" : "made-up"));
+}
+
+/** How a connection is made, without our name for the stand-in. */
+export const transportText = (t: string): string => (t === "mock" ? "simulated" : t);
+
 /** A reason a check wrote down: fingerprints of files are left out, and names of rules in capitals become words. The record keeps both. */
 export function reasonText(text: string): string {
   return withoutCodes(text)

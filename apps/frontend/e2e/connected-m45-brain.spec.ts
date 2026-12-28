@@ -81,7 +81,7 @@ const WORK: WorkRegistry = {
     { id: "A28", name: "Channel agent", department: "Channels", state: "not_built", state_text: "Not built yet", runs: 0, last_at: null, may_decide: "nothing", tools: [], waits_for: [], waited_for_by: ["A15"], abilities: [], workflows: ["W09"], mission: "Prepares a piece for one channel.", gets: ["an approved piece"], gives: ["a package for the channel"], in_charge: "Channel lead", tests: 1, group: "added", own_steps_in: [], advises_in: ["W09"], used_text: "Used by no workflow. A person can ask it for advice on a finished run; its answer changes nothing by itself." },
   ],
   abilities: [{ id: "C021", name: "Script", platform: "Cross-platform", department: "Editorial", agent_id: "A15", agent: "Writer", state: "works", state_text: "Works", runs: 3, last_at: T, priority: "P1", workflows: ["W09"], tools: ["draft authoring"], versions: ["1.2.0"], tests: 4, asks_a_model: true, formats: ["short", "article"], checked_by: ["A16"], figures: [{ platform: "YouTube", names: ["Average time watched"], gap: null }, { platform: "Google / Search", names: [], gap: "This platform reports no figure that fits this part." }] },
-    { id: "C058", name: "Chapters", platform: "YouTube", department: "Editorial", agent_id: "A15", agent: "Writer", state: "works", state_text: "Works", runs: 0, last_at: null, priority: "P1", workflows: ["W09"], tools: [], versions: ["1.0.0"], tests: 2, asks_a_model: false, formats: ["long"], checked_by: [], figures: [{ platform: "YouTube", names: [], gap: "No platform reports a figure for this part alone." }] }],
+    { id: "C058", name: "Chapters", platform: "YouTube", department: "Editorial", agent_id: "A15", agent: "Writer", state: "works", state_text: "Works", runs: 0, last_at: null, priority: "P1", workflows: ["W09"], tools: [], versions: ["1.0.0-sandbox"], tests: 2, asks_a_model: false, formats: ["long"], checked_by: [], figures: [{ platform: "YouTube", names: [], gap: "No platform reports a figure for this part alone." }] }],
   formats: [{ key: "short", platform: "YouTube", name: "Short" }, { key: "long", platform: "YouTube", name: "Long video" }, { key: "article", platform: "Google / Search", name: "Article or page" }],
   tools: [{ name: "draft authoring", agents: ["Writer"], used_by: ["Script"] }],
   refused_tools: [{ execution_id: EXEC, workflow_id: "W09", message: "tool 'payment' is not in the step allowlist", at: T }],
@@ -94,7 +94,7 @@ const line = (over: Partial<EngineLine>): EngineLine => ({
 const CHEAPER = { id: "engine:narration:elevenlabs>openai", setting: "narration" as const, from_value: "elevenlabs", to_value: "openai", saving_pct: 60 };
 const OPTION: EngineOption = { ...CHEAPER, state: "ready", per: "order", charged_before_microcredits: 1_000_000, charged_after_microcredits: 400_000, approved_before_pct: 80, approved_after_pct: 90, reviewed_before: 12, reviewed_after: 11, usual_before_ms: 4000, usual_after_ms: 6500 };
 const CHANGE: EngineChange = { ...CHEAPER, execution_id: EXEC, applied: true, why: "Changed from elevenlabs to openai for this brand.", own_before: null, at: T, taken_back: null, can_go_back: true };
-const ENGINES: EngineResults = { brand_id: BR, enough: 10, options: [], changes: [], lines: [line({}), line({ provider_id: "mock", model_id: null, operation: "text", practice: true, charged_microcredits: null, charged_per_order_microcredits: null, pieces: 0, reviewed: 0, approved: 0, sent_back: 0, note: "Practice orders say nothing about the quality or the price of an engine." })] };
+const ENGINES: EngineResults = { brand_id: BR, enough: 10, options: [], changes: [], lines: [line({}), line({ provider_id: "mock", model_id: "mock-text", operation: "text", practice: true, charged_microcredits: null, charged_per_order_microcredits: null, pieces: 0, reviewed: 0, approved: 0, sent_back: 0, note: "Practice orders say nothing about the quality or the price of an engine." })] };
 
 const amount = { steps: 4, measured: 3, not_measured: 1, cpu_ms: 1500, most_cpu_ms: 900, memory_mb: 512 };
 const NOTHING = { cpu_ms: null, most_cpu_ms: null, memory_mb: null };
@@ -228,6 +228,9 @@ test.describe("How the work runs", () => {
     await page.getByTestId("work-format").selectOption("long");
     await expect(page.getByTestId("work-row")).toHaveCount(1);
     await expect(page.getByTestId("work-row")).toContainText("Chapters");
+    await expect(page.getByTestId("work-row")).toContainText("1.0.0 (test version)");
+    await expect(page.getByTestId("engine-results")).toContainText("no real service");
+    await expect(page.locator("main")).not.toContainText(/sandbox|mock/i);
     await expect(page.getByTestId("work-row")).toContainText("No figure. No platform reports a figure for this part alone.");
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });

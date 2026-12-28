@@ -71,6 +71,7 @@ class ContextResponse(ResponseModel):
     actor_id: str
     roles: list[str]
     scopes: list[Scope]
+    limited_to_property: str | None = Field(default=None, description="the property this person is limited to; null: the whole brand or client")
     build: BuildOut | None = None
     synthetic: Literal[True] = True
 
@@ -231,7 +232,7 @@ class ApprovalAbout(ResponseModel):
     status_label: str | None
     thumbnail_sha256: str | None
     media_status: MediaStatus | None
-    words: str | None  # the first part of a draft's text
+    words: str | None  # the first part of a draft's text; of a working step what was found and what an approval does
 
 
 class ApprovalCounts(ResponseModel):

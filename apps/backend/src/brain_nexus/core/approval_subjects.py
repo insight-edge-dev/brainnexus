@@ -9,6 +9,7 @@ The stored reference of the approval stays what it is; this adds the title a per
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -37,6 +38,38 @@ def content_ids(conn: Any, tenant: str, approval_ids: list[str]) -> dict[str, st
 
     rows = conn.execute(text(_RUNS), {"t": tenant, "a": approval_ids, "prefix": AUTOMATION_PREFIX}).mappings() if approval_ids else []
     return {r["approval_id"]: r["content_id"] for r in rows if r["content_id"]}
+
+
+def _report(view: dict[str, Any]) -> str:
+    """The report of the cockpit is stored as data: the same figures as sentences, for the person who decides about it."""
+    out = [f"The figures of the last {view.get('window_days') or 'unknown number of'} days, as of {view.get('as_of') or 'an unknown time'}."]
+    for m in view.get("measures") or []:
+        known = m.get("value") is not None
+        out.append(f"- {m.get('label') or m.get('measure_id')}: " + (f"{m['value']} {m.get('unit') or ''}".strip() if known
+                                                                     else f"not known ({m.get('missing_reason') or 'no reason recorded'})"))
+    if view.get("excluded"):
+        out.append("Left out: " + ", ".join(str(x) for x in view["excluded"]) + ".")
+    return "\n".join([*out, "Approve: the people of the client see exactly these figures. Reject: they do not see them. Nothing is sent."])
+
+
+def _words(words: str, workflow: str | None) -> str:
+    """The stored text a decision is bound to (its hash is the one of the approval), without private data. Every working step writes what
+    was found and what an approval does. A usage record of before Mission 46 also names what a supplier costs: those lines stay out."""
+    if workflow == "W29":
+        words = "\n".join(x for x in words.split("\n") if " INR" not in x)
+    if workflow == "W19":
+        try:
+            view = json.loads(words)
+        except ValueError:
+            view = None
+        words = _report(view) if isinstance(view, dict) else words
+    return redact(words)
+
+
+def _short(words: str, limit: int = 4000) -> str:
+    """For the list. The end always stays: there a working step says what an approval does. The page of the decision has all of it."""
+    return words if len(words) <= limit else (words[:limit - 700].rstrip() + "\n… (shortened here; the page of the decision has the whole text)\n"
+                                              + words[-600:].lstrip())
 
 
 def _plain(subject: str) -> tuple[str, str]:
@@ -98,8 +131,9 @@ def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
     runs = _pieces(conn, tenant, ids)
     brain = {str(r["approval_id"]): r for r in conn.execute(text(
         "SELECT approval_id, execution_id, plan->>'workflow_id' AS wf, plan->>'workflow_name' AS name,"
-        " result->>'title' AS title, CASE WHEN length(result->>'payload') > 900 THEN left(result->>'payload', 900) || ' …' ELSE result->>'payload' END AS words FROM brain_executions"
-        " WHERE tenant_id = :t AND approval_id::text = ANY(:a)"), {"t": tenant, "a": ids}).mappings()}
+        " result->>'title' AS title, CASE WHEN length(result->>'payload') > 900 AND plan->>'workflow_id' = ANY(:w)"
+        " THEN left(result->>'payload', 900) || ' …' ELSE result->>'payload' END AS words FROM brain_executions"
+        " WHERE tenant_id = :t AND approval_id::text = ANY(:a)"), {"t": tenant, "a": ids, "w": sorted(CONTENT_WORKFLOWS)}).mappings()}
     for i in items:
         run, ex = runs.get(i["approval_id"]), brain.get(i["approval_id"])
         kind, plain = _plain(i["subject_ref"])
@@ -113,7 +147,7 @@ def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
             {"kind": "workflow", "id": str(ex["execution_id"])} if ex else None,
             "workflow": ex["name"] if ex else None, "format_label": None, "status_label": None,
             "thumbnail_sha256": None, "media_status": None,
-            "words": redact(ex["words"]) if ex and ex["words"] and ex["wf"] in CONTENT_WORKFLOWS else None}
+            "words": _short(_words(ex["words"], ex["wf"])) if ex and ex["words"] else None}
         n = native_versions.of_subject(conn, tenant, i["subject_ref"]) if (i["subject_ref"] or "").startswith("native:") else None
         if n:
             i["group"], i["about"]["content_id"] = "content", n["content_id"] if n["source_run_id"] else None
@@ -121,11 +155,11 @@ def groups(conn: Any, tenant: str, items: list[dict[str, Any]]) -> None:
 
 
 def whole_text(conn: Any, tenant: str, approval_id: str) -> str | None:
-    """All the words of a draft that waits for a decision: nobody decides about a text of which only the beginning is shown."""
-    words = conn.execute(text("SELECT result->>'payload' FROM brain_executions WHERE tenant_id = :t AND approval_id::text = :a AND"
-                              " plan->>'workflow_id' = ANY(:w) ORDER BY created_at DESC LIMIT 1"),
-                         {"t": tenant, "a": approval_id, "w": sorted(CONTENT_WORKFLOWS)}).scalar()
-    return redact(words) if words else None
+    """All the words of a draft or a working step that waits for a decision: nobody decides about a text of which only the beginning, or only
+    the name, is shown."""
+    row = conn.execute(text("SELECT result->>'payload', plan->>'workflow_id' FROM brain_executions WHERE tenant_id = :t AND approval_id::text = :a"
+                            " ORDER BY created_at DESC LIMIT 1"), {"t": tenant, "a": approval_id}).first()
+    return _words(*row) if row and row[0] else None
 
 
 def previews(center: Any, p: Any, tenant: str, brand: str | None, items: list[dict[str, Any]]) -> None:

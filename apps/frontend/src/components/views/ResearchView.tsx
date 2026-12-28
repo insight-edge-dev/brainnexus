@@ -19,6 +19,7 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { humanize } from "../../lib/format";
+import { practiceText } from "../../lib/plain-text";
 import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
@@ -203,7 +204,7 @@ function BackfillReport({ report }: { report: Record<string, unknown> }) {
               {humanize(txt(s.status))} <Syn v={s.synthetic} />
             </span>,
             <span key="why" data-testid="source-why">
-              {txt(s.reason)}
+              {practiceText(txt(s.reason))}
               {s.route_to ? " (has to be entered by hand)" : ""}
               {s.code === "AI_USE_NOT_RECORDED" ? (
                 <>
