@@ -159,6 +159,14 @@ def _ease(a: float, b: float) -> str:
     return f"(1 - {u}*{u}*{u})"
 
 
+def _even(a: float, b: float) -> str:
+    """CSS: 0 at a, 1 at b, at one speed."""
+    a, b = _t(a), _t(b)
+    if a < 0:  # under way before the first picture
+        return f"clamp(0,{-a / (b - a):.3f} + var(--p,1)*{1 / (b - a):.3f},1)"
+    return f"clamp(0,(var(--p,1) - {a:.3f})/{max(0.001, b - a):.3f},1)"
+
+
 _MOVES = re.compile(r'data-at="(-?[\d.]+)" data-end="(-?[\d.]+)"|clamp\(0,\((-?[\d.]+) - var\(--p,1\)\)\*([\d.]+),1\)')
 _RUNS = re.compile(r'clamp\(0,(?:([\d.]+) \+ var\(--p,1\)\*([\d.]+)|\(var\(--p,1\) - ([\d.]+)\)/([\d.]+)),1\)')  # what goes on at one speed
 SEEN = 0.6  # a part that arrives fast and settles has done what the eye sees of it after this share of its time
@@ -221,8 +229,9 @@ def _slide(a: float, b: float, body: str, dx: float = 0, dy: float = 0) -> str:
     return _an("slide", a, b, body, f' data-dx="{_n(dx)}" data-dy="{_n(dy)}"')
 
 
-def _pop(a: float, b: float, body: str, origin: str = "50% 50%", axis: str = "") -> str:
-    return (f'<g style="transform-box:fill-box;transform-origin:{origin};transform:scale{axis}(calc({_ease(a, b)}))">'
+def _pop(a: float, b: float, body: str, origin: str = "50% 50%", axis: str = "", *, even: bool = False) -> str:
+    """``even``: it grows at one speed, for a long growth that is explained while it goes on."""
+    return (f'<g style="transform-box:fill-box;transform-origin:{origin};transform:scale{axis}(calc({(_even if even else _ease)(a, b)}))">'
             f"{body}</g>")
 
 
@@ -231,6 +240,20 @@ def _path(d: str, stroke: str, sw: float, *, at: tuple[float, float] | None = No
     anim = f' data-anim="draw" data-at="{_t(at[0]):.3f}" data-end="{_t(at[1]):.3f}"' if at else ""
     return (f'<path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="{_n(sw)}" stroke-linecap="round" '
             f'stroke-linejoin="round"{anim} {extra}/>')
+
+
+def _drawn(d: str, stroke: str, sw: float, at: tuple[float, float], extra: str = "") -> str:
+    """A line that is drawn at one speed."""
+    return (f'<path d="{d}" fill="none" stroke="{stroke}" stroke-width="{_n(sw)}" stroke-linecap="round" stroke-linejoin="round" '
+            f'pathLength="1" style="stroke-dasharray:1 1;stroke-dashoffset:calc(1 - {_even(*at)})" {extra}/>')
+
+
+def _lead(d: str, col: str, r: float, at: tuple[float, float], light: str = "", *, gone: float | None = None) -> str:
+    """The point in front of such a line, as a price or a value moves: the eye always has something to follow. ``gone``:
+    when it goes, where another line takes over."""
+    ends = "" if gone is None else f";opacity:calc(({_t(gone):.3f} - var(--p,1))*40)"
+    return (f'<g style="offset-path:path(\'{d}\');offset-rotate:0deg;offset-distance:calc({_even(*at)}*100%){ends}">'
+            f"{light}{_circ(0, 0, r, col)}</g>")
 
 
 def _rect(x: float, y: float, w: float, h: float, fill: str, r: float = 0, extra: str = "") -> str:
@@ -335,10 +358,10 @@ class _Stage:
         self.defs.append(f'<clipPath id="{self.id}{name}">{inner}</clipPath>')
         return f'clip-path="url(#{self.id}{name})"'
 
-    def wipe(self, name: str, x: float, y: float, w: float, h: float, a: float, b: float, body: str) -> str:
-        """``body`` uncovered from left to right."""
+    def wipe(self, name: str, x: float, y: float, w: float, h: float, a: float, b: float, body: str, *, even: bool = False) -> str:
+        """``body`` uncovered from left to right; ``even``: at one speed, together with a line that is."""
         c = self.clip(name, f'<rect x="{_n(x)}" y="{_n(y)}" height="{_n(h)}" width="{_n(w)}" '
-                            f'style="width:calc({_ease(a, b)}*{_n(w)}px)"/>')
+                            f'style="width:calc({(_even if even else _ease)(a, b)}*{_n(w)}px)"/>')
         return f"<g {c}>{body}</g>"
 
     def add(self, *parts: str) -> None:
@@ -533,14 +556,16 @@ def _stop_order(s: _Stage) -> None:
         return a + p[0] * (b - a), ye + p[1] * ((ys - ye) if p[1] > 0 else min(ys - ye, (ye - top - 8 * u) / 0.62))
 
     zone = s.grad("zn", [(0, s.acc, 0.08), (1, s.acc, 0.58 if s.dark else 0.42)])
-    s.add(s.wipe("zw", x0, ye, xc - x0, ys - ye, 0.26, 0.62, _rect(x0, ye, xc - x0, ys - ye, zone)))
+    fall = (0.24, 0.62)
+    s.add(s.wipe("zw", x0, ye, xc - x0, ys - ye, *fall, _rect(x0, ye, xc - x0, ys - ye, zone), even=True))
     s.add(_path(f"M{_n(x0)} {_n(ye)} H{_n(end)}", s.ink, 6 * u, at=(0.02, 0.12)), _path(f"M{_n(x0)} {_n(ys)} H{_n(end)}", s.acc, 10 * u, at=(0.10, 0.22)))
     s.add(_up(0.06, 0.14, s.tag(s.w - 4 * u, ye, names[0], size, room=gutter - 6 * u)),
           _up(0.16, 0.24, s.tag(s.w - 4 * u, ys, names[1], size, accent=True, room=gutter - 6 * u)))
     xw = end - gutter + 4 * u
     on = _path(_smooth([at(p, xc, xw) for p in _ON]), s.warn, 8 * u, extra=f'stroke-dasharray="{_n(6 * u)} {_n(20 * u)}"')
     s.add(s.wipe("on", xc, ys, xw - xc + 10 * u, s.h - ys, 0.74, 0.92, on))
-    s.add(_path(_smooth([at(p, x0, xc) for p in _FALL]), s.ink, 12 * u, at=(0.24, 0.62)))
+    price = _smooth([at(p, x0, xc) for p in _FALL])
+    s.add(_drawn(price, s.ink, 12 * u, fall), _lead(price, s.ink, 20 * u, fall, s.glow(0, 0, 58 * u, 58 * u, s.acc_l, 0.6)))
     r = 24 * u
     s.add(_breathe(_pop(0.60, 0.68, s.glow(xc, ys, r * 3.4, r * 3.4, s.acc_l, 0.7) + _circ(xc, ys, r, s.base) + _circ(xc, ys, r * 0.6, s.acc)
                         + _circ(xc, ys, r, "none", f'stroke="{s.ink}" stroke-width="{_n(6 * u)}"')), 0.10))
@@ -947,7 +972,7 @@ def _leverage(s: _Stage) -> None:
     s.add(_fade(0.2, 0.36, s.glow(px + sw / 2, ground - side / 2, sw * 0.75, side * 0.7, s.acc, 0.34)),
           _pop(0.02, 0.12, s.slab(dx, ground - ds, ds, ds, "hi", d * 0.7, "dp"), "50% 100%"),
           _pop(0.16, 0.46, f'<g data-block="ps">{s.slab(px, ground - side, sw, side, "acc", d, "ps")}</g>'
-               + s.count(px + sw / 2, ground - side * 0.60, pos, fs, s.on("acc"), 0.17, 0.46, block="ps"), "0% 100%"))
+               + s.count(px + sw / 2, ground - side * 0.60, pos, fs, s.on("acc"), 0.17, 0.46, block="ps"), "0% 100%", even=True))
     s.add(_up(0.06, 0.14, s.label(dx + ds / 2, ground + L * 0.85, s.word("deposit"), max(room - 6 * u, ds), L, s.ink)),
           s.count(dx + ds / 2, ground - ds - d - L * 0.75, dep, L * 1.35, s.ink, 0.06, 0.14))
     s.add(_up(0.26, 0.36, s.label(px + sw / 2, ground + L * 0.85, s.word("position"), sw, L, s.ink)))
@@ -1092,18 +1117,19 @@ def _trend_range(s: _Stage) -> None:
     hi, lo = P(0, .92)[1], P(0, .41)[1]
     # the rising channel and the flat band
     chan = s.grad("ch", [(0, s.mid, 0.10), (1, s.mid, 0.48)], across=True)
-    s.add(s.wipe("cw", 0, 0, mid, s.h, 0.06, 0.42, _poly([P(0, .14), P(.49, .92), P(.49, .60), P(0, -.02)], chan)))
+    s.add(s.wipe("cw", 0, 0, mid, s.h, 0.04, 0.48, _poly([P(0, .14), P(.49, .92), P(.49, .60), P(0, -.02)], chan), even=True))
     x0 = mid + 8 * u
     band = s.grad("bd", [(0, s.acc, 0.34), (0.5, s.acc, 0.12), (1, s.acc, 0.34)])
     s.add(s.wipe("bw", x0, 0, s.w - x0, s.h, 0.48, 0.66, _rect(x0, hi, s.w - x0, lo - hi, band)
                  + _rect(x0, hi - 4 * u, s.w - x0, 8 * u, s.acc, 4 * u) + _rect(x0, lo - 4 * u, s.w - x0, 8 * u, s.acc, 4 * u)))
     for i, (pts, col, at) in enumerate(((trend, s.hi, (0.04, 0.48)), (rng, s.ink, (0.52, 0.92)))):
         d = _smooth(pts, 0.10)
-        s.add(_path(d, s.mid if not i else s.acc, 30 * u, at=at, extra='stroke-opacity="0.28"'), _path(d, col, 13 * u, at=at))
+        s.add(_drawn(d, s.mid if not i else s.acc, 30 * u, at, 'stroke-opacity="0.28"'), _drawn(d, col, 13 * u, at),
+              _lead(d, col, 24 * u, at, s.glow(0, 0, 64 * u, 64 * u, s.acc_l, 0.5), gone=None if i else 0.52))
     s.add(_up(0.10, 0.2, s.tag((mid + s.pad) / 2, L * 1.0, s.word("trend"), L * 1.2, anchor="middle", room=mid * 0.9)),
           _up(0.52, 0.62, s.tag((mid + s.w) / 2, L * 1.0, s.word("range"), L * 1.2, accent=True, anchor="middle", room=mid * 0.9)))
     ex, ey = rng[-1]
-    s.add(_pop(0.90, 0.97, s.glow(ex - 10 * u, ey, 70 * u, 70 * u, s.acc_l, 0.6) + _circ(ex - 10 * u, ey, 20 * u, s.ink) + _circ(ex - 10 * u, ey, 10 * u, s.acc)))
+    s.add(_pop(0.90, 0.97, s.glow(ex - 10 * u, ey, 70 * u, 70 * u, s.acc_l, 0.6) + _circ(ex, ey, 25 * u, s.ink) + _circ(ex, ey, 12 * u, s.acc)))
 
 
 # ---- for any subject ---------------------------------------------------------------------------------------------
@@ -1166,7 +1192,7 @@ def _steps_flow(s: _Stage) -> None:
     head = L * (1.5 + 1.16 * (rows - 1)) + d
     low = (ground - head) * 0.34
     for i, t in enumerate(names):
-        a = 0.04 + 0.84 * i / n
+        a = 0.04 + 0.88 * i / n
         bh = low + (ground - head - low) * i / (n - 1)
         x, y = s.pad + col * i, ground - bh
         last = i == n - 1
@@ -1176,7 +1202,7 @@ def _steps_flow(s: _Stage) -> None:
         s.add(f"<g {clip}>" + _slide(a, a + 0.16, s.slab(x, y, col - 5 * u, bh + 4 * u, "acc" if last else "mid", d, f"b{i}"), dy=bh + d + 20) + "</g>")
         fs = min(col * 0.62, low * 0.72, 300 * u)
         s.add(_pop(a + 0.10, a + 0.18, s.text(x + col / 2, y + max(fs * 0.62, low * 0.5), str(i + 1), fs, s.on("acc" if last else "mid"), weight=800)))
-        s.add(_up(a + 0.10, a + 0.2, s.label(x + col / 2 + d * 0.4, y - d - head / 2 + d * 0.8, t, col * 0.94, L, s.ink, lines=2)))
+        s.add(_up(a + 0.10, a + 0.23, s.label(x + col / 2 + d * 0.4, y - d - head / 2 + d * 0.8, t, col * 0.94, L, s.ink, lines=2)))
 
 
 def _growth_curve(s: _Stage) -> None:
@@ -1201,8 +1227,10 @@ def _growth_curve(s: _Stage) -> None:
         a = 0.03 + 0.62 * i / k
         g = s.grad(f"c{i}", [(0, s.acc if i == k - 1 else mix(s.mid, "#FFFFFF", 0.12), 1), (1, s.acc if i == k - 1 else s.low, 0.35)])
         s.add(_pop(a, a + 0.14, _rect(px - cw * 0.36, min(y + 30 * u, bot - 12 * u), cw * 0.72, max(12 * u, bot - y - 30 * u), g, 6 * u), "50% 100%", "Y"))
-    s.add(s.wipe("aw", 0, 0, s.w, s.h, 0.1, 0.8, _path(d + f" L{_n(x1)} {_n(bot)} L{_n(x0)} {_n(bot)} Z", "none", 0, fill=fill, extra='fill-opacity="0.5"')))
-    s.add(_path(d, s.acc, 34 * u, at=(0.08, 0.84), extra='stroke-opacity="0.22"'), _path(d, stroke, 15 * u, at=(0.08, 0.84)))
+    s.add(s.wipe("aw", 0, 0, s.w, s.h, 0.08, 0.84, _path(d + f" L{_n(x1)} {_n(bot)} L{_n(x0)} {_n(bot)} Z", "none", 0, fill=fill, extra='fill-opacity="0.5"'), even=True))
+    grows = (0.08, 0.84)
+    s.add(_drawn(d, s.acc, 34 * u, grows, 'stroke-opacity="0.22"'), _drawn(d, stroke, 15 * u, grows),
+          _lead(d, s.ink, 28 * u, grows, s.glow(0, 0, 80 * u, 80 * u, s.acc_l, 0.5)))
     _floor(s, bot)
     s.add(_up(0.02, 0.1, s.label(x0, bot + L * 0.95, s.word("start"), s.w * 0.45, L * 1.1, s.ink, "start")))
     ex, ey = pts[-1]
@@ -1393,8 +1421,9 @@ def _funnel_steps(s: _Stage) -> None:
     gap = 14 * u
     e = min(0.085, (H - top) / n * 0.17 / wide)  # how far a round edge curves, as a share of its width
     rh = (H - top - gap * (n - 1) - ends * e) / n
+    # it fills from above at one speed, and each name comes when its part is full
+    pour = s.clip("po", f'<rect x="0" y="{_n(-20 * u)}" width="{_n(s.w)}" height="{_n(s.h + 20 * u)}" style="height:calc({_even(-0.12, 0.90)}*{_n(s.h + 20 * u)}px)"/>')
     for i, t in enumerate(names):
-        a = 0.03 + 0.80 * i / n
         w0, w1 = wide - (wide - ends) * i / n, wide - (wide - ends) * (i + 0.86) / n
         y0, y1 = top + i * (rh + gap), top + i * (rh + gap) + rh
         last = i == n - 1
@@ -1405,10 +1434,11 @@ def _funnel_steps(s: _Stage) -> None:
                 f'L{_n(cx + w0 / 2)} {_n(y0)} Z" fill="{g}"/>'
                 f'<ellipse cx="{_n(cx)}" cy="{_n(y0)}" rx="{_n(w0 / 2)}" ry="{_n(w0 * e)}" fill="{lid}"/>')
         if last:
-            s.add(_fade(a, a + 0.12, s.glow(cx, (y0 + y1) / 2, w0 * 0.85, rh * 0.95, s.acc, 0.4)))
-        s.add(_up(a, a + 0.72 / n, body, -70 * u))
+            s.add(_fade(1.02 * y0 / s.h - 0.12, 1.02 * y0 / s.h, s.glow(cx, (y0 + y1) / 2, w0 * 0.85, rh * 0.95, s.acc, 0.4)))
+        s.add(f"<g {pour}>{body}</g>")
+        a = 1.02 * (y0 + rh * 0.55) / s.h - 0.12
         ink = s.on_acc if last else "#FFFFFF"
-        s.add(_fade(a + 0.09, a + 0.17, s.label(cx, y0 + w0 * e * 0.5 + rh / 2 - (0 if last else w1 * e * 0.12), t, w1 * 0.84, min(L * 1.6, rh * (0.5 if s.band else 0.42)), ink)))
+        s.add(_fade(a, a + 0.08, s.label(cx, y0 + w0 * e * 0.5 + rh / 2 - (0 if last else w1 * e * 0.12), t, w1 * 0.84, min(L * 1.6, rh * (0.5 if s.band else 0.42)), ink)))
 
 
 # ---- the catalogue -----------------------------------------------------------------------------------------------

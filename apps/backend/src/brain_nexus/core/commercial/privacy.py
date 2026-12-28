@@ -14,6 +14,9 @@ Deletion    asked for by the client's administrator, approved by another person 
             carried out again. What stays by rule is named with its reason and is not "left". The records go first, in one
             transaction that also writes down the folders of the client; the files go last, from that list, so that a hold, a withdrawal
             or a break-off before the records are gone leaves records and files whole, and a later try finds the files that are left.
+            Every place that stores files is compared with the records of the client first and named in the result. Nothing begins
+            while a place that should hold files shows none; when they are really lost, one person of the platform says so and a second
+            one confirms it. Such files are "not found" in the result, never "erased".
 Support     every time a platform administrator opened or changed something of the client, from the audit chain.
 
 Nothing here reaches into backups or the systems of a provider; the result says so in plain words.
@@ -99,7 +102,10 @@ NOT_REACHED = ("Backups made before: they end with their own retention period. A
                " again.", "Copies that a provider keeps under its own terms: ask the provider.",
                "What was already published on a channel: remove it there.")
 NOT_FINISHED, FILES_LISTED = "privacy.deletion_not_finished", "privacy.deletion_files_listed"
+LOSS_STATED, LOSS_CONFIRMED = "privacy.files_lost_stated", "privacy.files_lost_confirmed"
+MARKER = ".bn-storage"  # in the root of each place, with an id: this is the storage that was looked at, and not an empty folder in its stead
 NOT_REACHED_NOW = "FILES_NOT_REACHED"
+PLACES = {"media": "media files", "voice": "list of the recorded voices", "runs": "folders of production runs"}
 READS = {"platform.client.viewed": "opened the page of your organization", "platform.client_page.read": "read a page of your organization",
          "platform.media_library.read": "looked at your files", "platform.executions.viewed": "looked at how a piece was made",
          "platform.taxonomy.client_viewed": "looked at your topics", "platform.taxonomy.brand_viewed": "looked at the topics of a brand",
@@ -146,14 +152,28 @@ def _reached(place: str) -> bool:
     return bool(root := _root(place)) and Path(root).is_dir()
 
 
-def _any_stored(tenant: str, files: list[tuple[str, str]]) -> bool:
-    """Is one of these files there? A folder that exists and holds none of them is not the storage: its volume may not be mounted."""
+def _marker(place: str, *, make: bool = False) -> str | None:
+    """The id that this storage carries. No deletion of a client removes it. ``make`` only where files of a client were really found."""
+    try:
+        if not _reached(place):
+            return None
+        file = Path(str(_root(place))) / MARKER
+        if make and not (file.is_file() and file.read_text(encoding="ascii").strip()):
+            file.write_text(uuid.uuid4().hex, encoding="ascii")
+        return file.read_text(encoding="ascii").strip() or None if file.is_file() else None
+    except (OSError, UnicodeDecodeError):  # it cannot be read or written now: then nothing can be erased there either
+        return None
+
+
+def _stored(tenant: str, files: list[tuple[str, str, int]]) -> tuple[int, int]:
+    """How many of these files are there, and their bytes."""
     from brain_nexus.media.store import LocalAssetStore
 
     if not _reached("media"):
-        return False
+        return 0, 0
     store = LocalAssetStore(str(_root("media")))
-    return any(store.left(tenant, brand, sha) for brand, sha in files)
+    found = [size for brand, sha, size in files if store.left(tenant, brand, sha)]
+    return len(found), sum(found)
 
 
 def _files_in(folder: Path | None) -> int:
@@ -218,6 +238,8 @@ class Privacy:
         for i in items:
             if i["kind"] == "DELETION" and i["result"] is None and i["request_id"] in tried:
                 i["result"] = tried[i["request_id"]]
+            if client and i["result"]:  # who of the platform said that files are lost stays with the platform
+                i["result"] = {k: v for k, v in i["result"].items() if k not in ("loss", "erased_in")}
         held = self._held(conn, tenant)
         return {"requests": items, "on_hold": bool(held), "holds": [] if client else held}
 
@@ -539,29 +561,98 @@ class Privacy:
             bare = conn.execute(text("SELECT c.relname FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r', 'p') AND c.relname = ANY(:t)"),
                                 {"t": [t for t, r in rules.items() if r == "ERASE" and t not in tables]}).scalars().all()  # to be erased, but no client in its rows
             folders = self._folders(conn, tenant, brands, str(rid))
+            begun = bool(self._tried(conn, tenant, str(rid)))
             without = [t for t in tables if t not in rules]
             readable = set(conn.execute(text("SELECT t FROM unnest(CAST(:t AS text[])) AS t WHERE has_table_privilege(to_regclass(t), 'SELECT')"), {"t": without}).scalars())
             elsewhere = 0
-            here: list[tuple[str, str]] = []
+            here: list[tuple[str, str, int]] = []
         for b in brands:
             with self.db.scoped(tenant, b) as conn:
-                here += [(b, sha) for sha in conn.execute(text(
-                    "SELECT sha256 FROM media_assets a WHERE tenant_id=:t AND brand_id=:b AND backend = 'local' AND coalesce((SELECT e.state_after FROM"
-                    " media_asset_events e WHERE e.asset_id=a.asset_id ORDER BY e.event_id DESC LIMIT 1), '') <> 'PURGED'"), {"t": tenant, "b": b}).scalars()]
+                here += [(b, sha, int(size or 0)) for sha, size in conn.execute(text(
+                    "SELECT sha256, byte_size FROM media_assets a WHERE tenant_id=:t AND brand_id=:b AND backend = 'local' AND coalesce((SELECT e.state_after FROM"
+                    " media_asset_events e WHERE e.asset_id=a.asset_id ORDER BY e.event_id DESC LIMIT 1), '') <> 'PURGED'"), {"t": tenant, "b": b})]
                 elsewhere += conn.execute(text(
                     "SELECT count(*) FROM media_assets a WHERE tenant_id=:t AND brand_id=:b AND (backend <> 'local' OR EXISTS (SELECT 1 FROM"
                     " media_storage_objects o WHERE o.asset_id=a.asset_id)) AND coalesce((SELECT e.state_after FROM media_asset_events e WHERE"
                     " e.asset_id=a.asset_id ORDER BY e.event_id DESC LIMIT 1), '') <> 'PURGED'"), {"t": tenant, "b": b}).scalar_one()
+        with self.db.scoped(tenant) as conn:
+            places = self._places(conn, tenant, brands, str(rid), here)
+            missing = self._away(conn, tenant, str(rid)) if begun else [m for m in places if not m["found"]]
+            loss = self._loss(conn, tenant, str(rid), missing) if missing else {}
         # named whether rows are seen or not: the application may be the one that is not shown them
         undecided = {t: len(self._rows(tenant, brands, t, "1 AS x")) if t in readable else 0 for t in without}
         return {"id": rid, "order": order, "rows": rows, "undecided": undecided, "closed": sorted({*closed, *bare}), "files_elsewhere": elsewhere, "folders": folders,
-                "unreached": len(here) if here and not _any_stored(tenant, here) else 0}
+                "places": places, "missing": missing, "loss": loss}
+
+    def _places(self, conn: Connection, tenant: str, brands: list[str], request_id: str, media: list[tuple[str, str, int]]) -> list[dict[str, Any]]:
+        """For every place that stores files: what the records of the client say, and how much of it is there. A folder that exists and holds
+        nothing of it is not the storage: its volume may not be mounted. Once the records are gone, what was written down then is what counts."""
+        if (before := self._tried(conn, tenant, request_id)) and "places" in before:
+            return before["places"]
+        runs = [str(r["execution_id"]) for r in self._rows(tenant, brands, "brain_executions", "execution_id, objective->>'kind' = 'production_run_b9c'"
+                                                            " AND jsonb_typeof(result->'state'->'pass') = 'object' AS made") if r["made"]]
+        voices = any(r["made"] for r in self._rows(tenant, brands, "provider_requests", "NOT synthetic AND operation = 'speech' AND state IN ('SUCCEEDED', 'RECONCILED') AS made"))
+        found, size = _stored(tenant, media)
+        said = {"media": (len(media), sum(m[2] for m in media), found, size),
+                "voice": (int(voices), None, int(_tree(_root("voice"), tenant) is not None), None),
+                "runs": (len(runs), None, sum(_tree(_root("runs"), r) is not None for r in runs), None)}
+        return [{"place": PLACES[k], "records": n, "found": have, "not_found": max(n - have, 0), "bytes_not_found": None if b is None else b - (there or 0)}
+                for k, (n, b, have, there) in said.items() if n]
+
+    def _away(self, conn: Connection, tenant: str, request_id: str) -> list[dict[str, Any]]:
+        """Places with files that were written down and are not erased yet, where the storage of then does not answer: it is not there, or another
+        folder is in its place."""
+        listed, before = self._listed(conn, tenant, request_id), self._tried(conn, tenant, request_id)
+        if before and not before["files_left"]:
+            return []
+        rest: dict[str, int] = {}
+        for f in listed["folders"]:
+            rest[f["place"]] = rest.get(f["place"], 0) + int(f["files"])
+        rest = {k: n - before.get("erased_in", {}).get(k, 0) for k, n in rest.items()}
+        return [{"place": PLACES[k], "records": n, "found": 0, "not_found": n, "bytes_not_found": None} for k, n in rest.items()
+                if n > 0 and (_marker(k) or "") != listed["markers"].get(k)]
+
+    @staticmethod
+    def _listed(conn: Connection, tenant: str, request_id: str) -> dict[str, Any]:
+        """The folders and the ids of their storages, as the last try wrote them down."""
+        d = conn.execute(text("SELECT event->'detail' FROM audit_log WHERE tenant_id=:t AND event->'envelope'->>'event_type' = :e AND"
+                              " event->'detail'->>'request' = :r ORDER BY chain_index DESC LIMIT 1"), {"t": tenant, "e": FILES_LISTED, "r": request_id}).scalar() or {}
+        return {"folders": d.get("folders") or [], "markers": d.get("markers") or {}}
+
+    def _loss(self, conn: Connection, tenant: str, request_id: str, missing: list[dict[str, Any]]) -> dict[str, Any]:
+        """What two people said about exactly these missing files; another number of missing files needs to be said again."""
+        what, out = [{"place": m["place"], "records": m["records"]} for m in missing], {}
+        for event, d, at in conn.execute(text(
+                "SELECT event->'envelope'->>'event_type', event->'detail', created_at FROM audit_log WHERE tenant_id=:t AND event->'envelope'->>'event_type'"
+                " IN (:a, :b) AND event->'detail'->>'request' = :r ORDER BY chain_index"), {"t": tenant, "a": LOSS_STATED, "b": LOSS_CONFIRMED, "r": request_id}):
+            if d["missing"] == what:
+                out["stated" if event == LOSS_STATED else "confirmed"] = {k: d[k] for k in ("by", "person_name", "reason")} | {"at": row({"x": at})["x"]}
+        return out
+
+    def files_lost(self, p: Principal, tenant: str, request_id: str, b: dict[str, Any]) -> dict[str, Any]:
+        """The files that nobody finds are really gone: one person of the platform says it, a second one says it again. Only then a deletion begins."""
+        require_platform_admin(p)
+        name, why = words(b["person_name"], "name", 3, 120), words(b["reason"], "reason", 5)
+        with self.db.scoped(tenant) as conn:
+            known_client(conn, tenant)
+            self._lock(conn, tenant, request_id)
+            x = self._plan(tenant, request_id)
+            if conn.execute(text("SELECT state FROM privacy_requests WHERE request_id=:r"), {"r": x["id"]}).scalar_one() != "approved":
+                raise ClientError(409, "NOT_APPROVED", "nobody approved this deletion, or it is over")
+            if not x["missing"]:
+                raise ClientError(409, "NOTHING_MISSING", "every place that should hold files of this client shows some; nothing is lost as a whole")
+            said = self._loss(conn, tenant, str(x["id"]), x["missing"])
+            if "confirmed" in said:
+                raise ClientError(409, "ALREADY_DECIDED", "two people said this already")
+            if "stated" in said and is_same_person(conn, operator_tenant(), p, said["stated"]["by"]):
+                raise ClientError(403, "SELF_APPROVAL", "somebody else than the person who said it first must confirm it")
+            audit_both(conn, self.settings, tenant, p.actor_id, LOSS_CONFIRMED if "stated" in said else LOSS_STATED, f"privacy:{request_id}", {
+                "request": str(x["id"]), "missing": [{"place": m["place"], "records": m["records"]} for m in x["missing"]], "by": p.actor_id, "person_name": name, "reason": why})
+        return self.overview(p)
 
     def _folders(self, conn: Connection, tenant: str, brands: list[str], request_id: str) -> list[dict[str, Any]]:
         """The folders of the client: those written down by an earlier try (their records are gone by now) and those that are there today."""
-        listed = conn.execute(text("SELECT event->'detail'->'folders' FROM audit_log WHERE tenant_id=:t AND event->'envelope'->>'event_type' = :e AND"
-                                   " event->'detail'->>'request' = :r ORDER BY chain_index DESC LIMIT 1"), {"t": tenant, "e": FILES_LISTED, "r": request_id}).scalar()
-        known = {(f["place"], f["name"]): int(f["files"]) for f in listed or []}
+        known = {(f["place"], f["name"]): int(f["files"]) for f in self._listed(conn, tenant, request_id)["folders"]}
         runs = [("runs", str(r["execution_id"])) for r in self._rows(tenant, brands, "brain_executions", "execution_id")]
         for place, name in [("media", tenant), ("voice", tenant), *runs]:
             if (folder := _tree(_root(place), name)) is not None:
@@ -579,7 +670,8 @@ class Privacy:
             problems = self._problems(conn, tenant, x)
         return {"request_id": request_id, "rows": sum(x["rows"].values()), "tables": {k: v for k, v in x["rows"].items() if v},
                 "undecided": x["undecided"], "files_elsewhere": x["files_elsewhere"], "folders": len(x["folders"]),
-                "problems": problems}
+                "missing": [{k: m[k] for k in ("place", "records", "bytes_not_found")} for m in x["missing"]], "loss_stated": x["loss"].get("stated"),
+                "loss_confirmed": "confirmed" in x["loss"], "problems": problems}
 
     def _kept(self, conn: Connection, tenant: str) -> list[dict[str, Any]]:
         """What stays by rule: the reason, and how many records of this client it is."""
@@ -618,8 +710,9 @@ class Privacy:
                         " privacy_reach()): " + ", ".join(x["closed"])))
         if x["files_elsewhere"]:
             out.append(("FILES_ELSEWHERE", f"{x['files_elsewhere']} files lie in the external media store; the operator must delete them there first"))
-        if x["unreached"]:
-            out.append((NOT_REACHED_NOW, f"{x['unreached']} files of the client are on record, but not one of them is where files are stored: the storage cannot be reached now; try again later"))
+        if x["missing"] and "confirmed" not in x["loss"]:
+            out.append((NOT_REACHED_NOW, "on record, but nothing of it is found where it is stored: " + ", ".join(f"{m['place']} ({m['records']})" for m in x["missing"]) +
+                        ". If the storage cannot be reached now, try again later. If it is lost for good, one person of the platform says so and a second one confirms it"))
         return [{"code": a, "text": b} for a, b in out]
 
     def _allowed(self, conn: Connection, tenant: str, x: dict[str, Any]) -> None:
@@ -683,10 +776,17 @@ class Privacy:
             total = {t: n for t in {**before.get("erased", {}), **erased} if (n := before.get("erased", {}).get(t, 0) + erased.get(t, 0))}
             files = sum(f["files"] for f in x["folders"])
             gone = min(before.get("files_erased", 0), files)
-            audit_row(conn, self.settings, tenant, p.actor_id, FILES_LISTED, f"privacy:{request_id}", {"request": str(x["id"]), "folders": x["folders"]})
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('bn-storage-marker'))"))  # two deletions give one storage one id
+            markers = self._listed(conn, tenant, str(x["id"]))["markers"]
+            for place in sorted({f["place"] for f in x["folders"] if _files_in(_tree(_root(f["place"]), f["name"]))} - set(markers)):
+                if (mark := _marker(place, make=True)) is None:
+                    raise ClientError(503, NOT_REACHED_NOW, "a folder with files of the client cannot be reached now; try again later")
+                markers[place] = mark
+            audit_row(conn, self.settings, tenant, p.actor_id, FILES_LISTED, f"privacy:{request_id}", {"request": str(x["id"]), "folders": x["folders"], "markers": markers})
             self._not_finished(conn, p, tenant, x["id"], {
                 "tries": before.get("tries", 0) + 1, "erased": total, "left": left, "kept": self._kept(conn, tenant), "rows_erased": sum(total.values()),
-                "files_erased": gone, "files_left": files - gone, "not_reached": list(NOT_REACHED)})
+                "files_erased": gone, "files_left": files - gone, "files_not_found": sum(m["not_found"] for m in x["places"]), "places": x["places"],
+                "erased_in": before.get("erased_in", {}), **self._said(before, x["missing"], x["loss"]), "not_reached": list(NOT_REACHED)})
         withdrawals.publish(self.settings, ended)
         return not left
 
@@ -694,17 +794,27 @@ class Privacy:
         audit_both(conn, self.settings, tenant, p.actor_id, NOT_FINISHED, f"privacy:{rid}", {"request": str(rid), "finished": False, **so_far})
 
     @staticmethod
-    def _remove(folders: list[dict[str, Any]]) -> tuple[int, int]:
-        """Of the files that were written down: how many are gone and how many are left, whoever removed them in whichever try."""
-        for place in {f["place"] for f in folders}:  # a storage that is not there is not an erased one
-            if not _reached(place):
-                raise ClientError(503, NOT_REACHED_NOW, "a folder with files of the client cannot be reached now; try again later")
+    def _said(so_far: dict[str, Any], missing: list[dict[str, Any]], loss: dict[str, Any]) -> dict[str, Any]:
+        """For the proof: every loss that two people confirmed, with its places."""
+        said = list(so_far.get("loss", []))
+        if missing and (new := {"places": [m["place"] for m in missing], "stated": loss["stated"], "confirmed": loss["confirmed"]}) not in said:
+            said.append(new)
+        return {"loss": said} if said else {}
+
+    @staticmethod
+    def _remove(folders: list[dict[str, Any]], lost: set[str]) -> tuple[dict[str, int], int]:
+        """Of the files that were written down: how many are gone in each place, whoever removed them in whichever try, and how many are left."""
+        gone: dict[str, int] = {}
         left = empty = 0
         for f in folders:
+            if f["place"] in lost:
+                continue
+            here = 0
             if (folder := _tree(_root(f["place"]), f["name"])) is not None:
                 shutil.rmtree(folder, ignore_errors=True)
-                left, empty = left + _files_in(folder), empty + int(folder.exists())
-        return sum(f["files"] for f in folders) - left, left or empty
+                here, empty = _files_in(folder), empty + int(folder.exists())
+            gone[f["place"]], left = gone.get(f["place"], 0) + f["files"] - here, left + here
+        return gone, left or empty
 
     def _erase_files(self, p: Principal, tenant: str, request_id: str) -> None:
         """After the records, from the list, and only when nothing forbids it by now. Their number goes on record at once, in its own transaction:
@@ -712,15 +822,26 @@ class Privacy:
         with self.db.scoped(tenant) as conn:
             self._lock(conn, tenant, request_id)
             rid = conn.execute(text("SELECT request_id FROM privacy_requests WHERE tenant_id=:t AND request_id::text=:r"), {"t": tenant, "r": request_id}).scalar_one()
-            self._allowed(conn, tenant, {"id": rid, "undecided": {}, "closed": [], "files_elsewhere": 0, "unreached": 0})
+            missing = self._away(conn, tenant, str(rid))
+            loss = self._loss(conn, tenant, str(rid), missing) if missing else {}
+            self._allowed(conn, tenant, {"id": rid, "undecided": {}, "closed": [], "files_elsewhere": 0, "missing": missing, "loss": loss})
             so_far = {k: v for k, v in self._tried(conn, tenant, str(rid)).items() if k not in ("request", "finished")}
-            gone, left = self._remove(self._folders(conn, tenant, self._brands(tenant), str(rid)))
-            if (gone, left) != (so_far["files_erased"], so_far["files_left"]):
-                so_far |= {"files_erased": gone, "files_left": left}
+            folders = self._folders(conn, tenant, self._brands(tenant), str(rid))
+            before, lost = dict(so_far), {k for k, name in PLACES.items() if name in {m["place"] for m in missing}}
+            if so_far["files_left"] or any(_tree(_root(f["place"]), f["name"]) is not None for f in folders):
+                markers = self._listed(conn, tenant, str(rid))["markers"]
+                gone, left = self._remove(folders, lost)
+                if any(_marker(k) != markers.get(k) for k in gone if k in markers):  # it went away while the files were removed: nobody knows how many
+                    raise ClientError(503, NOT_REACHED_NOW, "a folder with files of the client cannot be reached now; try again later")
+                so_far |= {"erased_in": so_far["erased_in"] | gone, "files_left": left, **self._said(so_far, missing, loss)}
+                so_far["files_erased"] = sum(so_far["erased_in"].values())
+                so_far["files_not_found"] += sum(m["not_found"] for m in missing)
+            if so_far != before:
                 with self.db.scoped(tenant) as record:
                     self._not_finished(record, p, tenant, rid, so_far)
-            if left:
-                raise ClientError(503, "FILES_IN_USE", "the records are erased, but some files are in use; carry it out again later", {"files": left})
+            if so_far["files_left"]:
+                raise ClientError(503, "FILES_IN_USE", "the records are erased, but some files are in use; carry it out again later", {"files": so_far["files_left"]})
+            so_far.pop("erased_in")
             proof = {"finished": True, **so_far, "kept": self._kept(conn, tenant)}
             proof["sha256"] = hashlib.sha256(_json(proof).encode()).hexdigest()
             conn.execute(text("UPDATE privacy_requests SET state='done', done_by=:a, done_at=clock_timestamp(), result=CAST(:r AS jsonb) WHERE"
