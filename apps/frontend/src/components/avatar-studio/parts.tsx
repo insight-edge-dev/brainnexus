@@ -25,7 +25,6 @@ export interface Desk {
   author: boolean;
   /** Bound to one brand: rights, consents and the client's settings are not theirs to see. */
   brandOnly: boolean;
-  actorId: string | null;
 }
 
 export function WideDialog({ title, onClose, children, foot, testId }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; testId: string }) {

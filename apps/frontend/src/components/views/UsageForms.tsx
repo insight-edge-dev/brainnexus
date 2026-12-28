@@ -212,7 +212,8 @@ function StoredSizes() {
   );
 }
 
-export function UsageRunForm({ brandId, offline, actorId, onDone }: FormProps) {
+/** `forClient`: a platform administrator starts the run for this client; the page names client and brand before it starts. */
+export function UsageRunForm({ brandId, offline, actorId, onDone, forClient }: FormProps & { forClient?: { tenantId: string; client: string; brand: string } }) {
   const id = useId();
   const [trigger, setTrigger] = useState<string>("authorized_request");
   const [start, setStart] = useState(() => monthStart(0));
@@ -221,7 +222,7 @@ export function UsageRunForm({ brandId, offline, actorId, onDone }: FormProps) {
   const [traceExecutionId, setTraceExecutionId] = useState("");
   const [weights, setWeights] = useState<Row[]>([]);
   const [storedSize, setStoredSize] = useState(false);
-  const s = useSubmit(usageWriteApi.submitUsageRun, onDone);
+  const s = useSubmit(forClient ? usageWriteApi.submitUsageRunFor(forClient.tenantId) : usageWriteApi.submitUsageRun, onDone);
   const draft = { brandId, trigger, start, end, traceTaskId, traceExecutionId, weights, storedSize };
   const errors = usageRunErrors(draft);
   const r: UsageRunResult | null = s.result;
@@ -235,6 +236,11 @@ export function UsageRunForm({ brandId, offline, actorId, onDone }: FormProps) {
       </div>
       <div className="card-body stack">
         {offline && <Notice tone="warn">{OFFLINE}</Notice>}
+        {forClient && (
+          <p style={{ margin: 0 }} data-testid="w29-for-client">
+            For the brand <strong>{forClient.brand}</strong> of the client <strong>{forClient.client}</strong>. The result stays in the records of this client, says that you started it, and another person approves it.
+          </p>
+        )}
         <div className="form-grid">
           <Select id={`${id}-trig`} label="Reason of the run" value={trigger} options={USAGE_RUN_TRIGGERS} onChange={setTrigger} />
           <Field id={`${id}-ps`} label="Period start (UTC)" value={start} onChange={setStart} maxLength={24} />
@@ -245,7 +251,9 @@ export function UsageRunForm({ brandId, offline, actorId, onDone }: FormProps) {
         <label className="row small" style={{ gap: "0.35rem" }}>
           <input type="checkbox" checked={storedSize} disabled={offline} onChange={(e) => setStoredSize(e.target.checked)} data-testid="w29-stored-size" /> Share the common cost by what each brand stores
         </label>
-        {storedSize ? (
+        {storedSize && forClient ? (
+          <p className="small muted" style={{ margin: 0 }} data-testid="w29-stored-later">The server measures what each brand of {forClient.client} stores when the run starts. The result shows the share of {forClient.brand} only.</p>
+        ) : storedSize ? (
           <StoredSizes />
         ) : (
           <RowEditor title="Shared-usage allocation basis (optional)" noun="Weight" fields={WEIGHT_FIELDS} rows={weights} onChange={setWeights} makeRow={weightRow} max={20} testId="w29-weights" />

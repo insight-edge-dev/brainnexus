@@ -23,8 +23,8 @@ from sqlalchemy import text
 
 from brain_nexus.connectors.activation_b91 import PROPOSED_BUDGET
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.client_read import client_scope
-from brain_nexus.core.clients import ClientError
+from brain_nexus.core.client_read import client_scope, is_reader
+from brain_nexus.core.clients import ClientError, is_client_person
 from brain_nexus.core.commercial.work_credits import OrderCredits, run_of_brief
 from brain_nexus.core.contracts import Scope, format_utc
 from brain_nexus.core.service_names import ServiceId
@@ -195,6 +195,11 @@ class GenerationOrigins(BaseModel):
     label: str | None = Field(default=None, description="set for an internal test client: its media cannot be published")
 
 
+def without_costs(out: dict[str, Any]) -> dict[str, Any]:
+    """What was made and by which order, without what it cost: for the people of a client."""
+    return {**out, "items": [{**x, "reserved_microcredits": None, "cost_microcredits": None} for x in out["items"]], "by_provider": [], "cost_microcredits": None}
+
+
 def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str], Any] | None = None,
                             choices: Callable[[GenerationBody], gen.Choices] | None = None) -> APIRouter:
     """``gateway`` (tenant, brand) and ``choices``: injectable in tests; the default is the configured gateway."""
@@ -294,6 +299,8 @@ def build_generation_router(svc: SandboxService, *, gateway: Callable[[str, str]
         t = p.scope.tenant_id
         ids = [brief_id] if brief_id else gen.briefs_of_run(svc.db, t, b, str(production_run_id))
         out = gen.usage(svc.db, t, b, ids)
+        if is_client_person(p) and not is_reader(p):  # a platform administrator who looks at one client sees them
+            out = without_costs(out)
         return {**out, "label": label(t), "items": [{**x, "created_at": format_utc(x["created_at"])} for x in out["items"]]}
 
     @r.get("/origins", response_model=GenerationOrigins)

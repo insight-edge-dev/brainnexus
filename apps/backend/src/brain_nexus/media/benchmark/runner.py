@@ -381,12 +381,13 @@ class BenchmarkRunner:
         self._begin(t, b, eid, body, objective, plan, pre)
         res: dict[str, Any] = {"halted": self._hindi_speech(gw, op, st, eid, ch, correlation_id)}
         api = _Caller(self.app, self.forward, correlation_id)
+        days = self._free_days(t, b, body)
         for x in P.pieces_of(body.stage):
             if x.piece_id in kept:
                 self._record_deliverable(t, b, eid, {**kept[x.piece_id], "step_id": _step(x.piece_id)})
             elif res["halted"] is None:
                 body_ = R.request(x, brand=b, property_id=body.property_id, prices=prices, increment_s=step,
-                                  planned_date=self._free_day(t, b, body, x))
+                                  planned_date=days[x.piece_id])
                 view = self._piece(api, eid, x, body_, take=body.retakes.get(x.piece_id, 0))
                 self._record_deliverable(t, b, eid, view)
                 if open_ := R.uncertain(self.svc.db, t, b):
@@ -439,10 +440,12 @@ class BenchmarkRunner:
         return {"code": "RECONCILIATION_REQUIRED" if view["status"] == "UNCERTAIN" else "VOICE_SAMPLE_FAILED",
                 "sample_id": P.SAMPLE_ID, "reason": view.get("reason")}
 
-    def _free_day(self, t: str, b: str, body: BenchmarkRunCreate, x: P.Piece) -> str:
-        """A planned day of its own for every try, so an earlier, blocked try holds no place."""
+    def _free_days(self, t: str, b: str, body: BenchmarkRunCreate) -> dict[str, str]:
+        """A planned day of its own for every piece of a try, so an earlier, blocked try holds no place. All days are counted
+        from the day the try began: a try that goes on past midnight would else give a late piece the day of an earlier one."""
         n = sum(1 for row in self.store.list(t, b, limit=500) if (row.get("objective") or {}).get("kind") == KIND)
-        return (date.today() + timedelta(days=body.planned_offset_days + int(x.piece_id[1:]) + 20 * (n % 100))).isoformat()
+        first = date.today() + timedelta(days=body.planned_offset_days + 20 * (n % 100))
+        return {x.piece_id: (first + timedelta(days=int(x.piece_id[1:]))).isoformat() for x in P.pieces_of(body.stage)}
 
     def _piece(self, api: _Caller, eid: str, x: P.Piece, body: dict[str, Any], *, take: int) -> dict[str, Any]:
         """Make one piece with the product's own production run and read what became of it."""
@@ -609,11 +612,12 @@ class BenchmarkRunner:
         runs: dict[str, dict[str, Any]] = {}
         # content identity: one production run per deliverable; a thumbnail shares its video's run when present
         order = [x for x in items if x.content_of is None] + [x for x in items if x.content_of is not None]
+        began = date.today()  # one day for the whole run: past midnight a late piece would else take the day of an earlier one
         for i, dl in enumerate(order):
             if dl.content_of and dl.content_of in runs:
                 runs[dl.deliverable_id] = {**runs[dl.content_of], "shared_with": dl.content_of}
                 continue
-            pd = date.today() + timedelta(days=body.planned_offset_days + int(dl.deliverable_id[1:]))
+            pd = began + timedelta(days=body.planned_offset_days + int(dl.deliverable_id[1:]))
             pbody = {"brand_id": b, "pipeline": dl.production_pipeline, "topic": dl.production_topic,
                      "planned_date": pd.isoformat(), "ai_mode": "mock"}
             if body.property_id:

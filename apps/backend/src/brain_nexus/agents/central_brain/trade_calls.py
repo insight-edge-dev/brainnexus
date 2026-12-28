@@ -165,14 +165,16 @@ _DOES = (r"(?:(?:has|have|will|plans to|wants to|does not|will not) )?(?:chang(?
 _DAYS = r"mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?"
 _MONTHS = r"january|february|march|april|may|june|july|august|september|october|november|december"
 _WHEN = (rf"(?:\d{{1,2}}(?:st|nd|rd|th)? (?:{_MONTHS})|(?:{_MONTHS}) \d{{1,2}}(?:st|nd|rd|th)?|{_DAYS}|{_MONTHS}|20\d\d|(?:[01]?\d|2[0-3]):[0-5]\d(?: ?[ap]m)?|(?:1[0-2]|[1-9]) ?[ap]m|"
-         r"(?:by|for) (?:half an hour|an hour|(?:one|two|three|four|five|\d{1,2}) (?:minutes?|hours?|days?|weeks?))|today|tomorrow)")
+         r"(?:(?:by|for) )?(?:half an hour|an hour|(?:one|two|three|four|five|\d{1,2}) (?:minutes?|hours?))|(?:by|for) (?:one|two|three|four|five|\d{1,2}) (?:days?|weeks?)|today|tomorrow)")
 _THEN = (rf"(?:{_WHEN}|{_KEPT}|{_WHO}|the|a|an|its|their|and|or|of|on|at|in|from|to|until|between|after|before|during|for|because|due|as|than|with|by|new|old|usual|normal|"
          r"earlier|later|longer|shorter|again|also|both|all|every|each|next|this|first|half|hours?|times?|days?|weeks?|months?|years?|weekends?|mornings?|evenings?|afternoons?|"
          r"holidays?|holiday calendar|public|national|bank|diwali|holi|eid|christmas|easter|new year|republic day|independence day|election|summer|winter|"
          r"rules?|timetable|calendar|sessions?|schedule|closed|open|members|reporting|registration|identity checks?|complaints|beginners|clients|"
          r"maintenance|system|test|technical|upgrade|website|notice|clocks? changes?|time change)")
-_NOTICE = re.compile(rf"(?:(?:news|notice|update): )?(?:(?:the |an |a )?{_WHO}|(?:the |its )?{_KEPT}(?: (?:of|at|on) (?:the )?{_WHO})?) (?:{_DOES})(?:,? {_THEN})*"
-                     rf"|(?:there is |there will be )?no trading on (?:{_WHEN})(?:,? {_THEN})*", re.I)
+# ``(?>...)``: a word that was read is not read in another way again; without it "holiday calendar" fits twice and a long text takes for ever.
+_NEXT = rf"(?:,? (?>{_THEN}(?!\w)))*"
+_NOTICE = re.compile(rf"(?:(?:news|notice|update): )?(?:(?:the |an |a )?{_WHO}|(?:the |its )?{_KEPT}(?: (?:of|at|on) (?:the )?{_WHO})?) (?:{_DOES}){_NEXT}"
+                     rf"|(?:there is |there will be )?no trading on (?:{_WHEN}){_NEXT}", re.I)
 _READ_AT = re.compile(r"(?:asked|seen|read|noticed|reported|published|announced) (?:in|on|at|by)(?: (?:of|the|a|an|its|two|three|several|our|classes|class|website|page|paper|newspaper|"
                       r"letter|notice|board|announcement|exchange|regulator|lesson|lessons))+", re.I)
 _HI_WHO = r"(?:(?:शेयर|स्टॉक) (?:बाज़ार|बाजार|एक्सचेंज|मार्केट)|एक्सचेंज)"
@@ -189,10 +191,41 @@ def _only_reports(said: list[str]) -> bool:
     return any(told) and all(n or _READ_AT.fullmatch(s) for n, s in zip(told, parts, strict=True))
 
 
-def _about_a_trade(sentence: str) -> bool:
+# The name of a lesson about keeping losses small ("Risk per trade"): nothing but terms every beginner's course has. No thing to
+# trade, no verb, no number and no time is on this list; one other word and the sentence is judged like every other one.
+_TERM = (r"(?:risks?(?: (?:management|control|limits?))?|position siz(?:e|es|ing)|lot sizes?|stop[- ]loss(?: orders?)?|take[- ]profit orders?|margin|leverage|"
+         r"drawdowns?|trading (?:journals?|plans?|psychology|costs|terms))")
+_LESSON = re.compile(rf"(?:the (?:basics|meaning|idea) of )?{_TERM}(?:(?:,| and|, and| or| versus) {_TERM})*(?: per trade| in trading)?(?: basics| explained(?: simply)?)?"
+                     r"(?: for (?:beginners|learners|new traders))?[.?]?", re.I)
+
+
+def names_a_market(word: str) -> bool:
+    return bool(_MARKET.search(word))
+
+
+def _lesson(said: str) -> bool:
+    return bool(_LESSON.fullmatch(" ".join(said.split())))
+
+
+# What people ask about such a lesson ("What a stop loss is for: asked in three classes"): a question word, the terms above and the few
+# words between them, nothing else. A question with any other word is read together with the lesson, like before.
+_LESSON_WORD = (rf"(?:{_TERM}|what|how|why|when|which|who|is|are|does|do|can|should|to|a|an|the|i|you|we|they|it|my|your|for|of|in|and|or|with|per|trade|"
+                r"mean|means|work|works|use|used|set|calculate|choose|explained|beginners|learners|people|ask|asked|many|often)")
+_LESSON_ASKED = re.compile(rf"(?:what|how|why|when|which|who|is|are|does|do|can|should|people ask) (?>{_LESSON_WORD}(?!\w))(?: (?>{_LESSON_WORD}(?!\w)))*"
+                           r"(?:[:,;-]? (?:asked|seen|read|noticed) (?:in|on|at|by) (?:(?:the|a|an|two|three|four|five|several|our|many) )?(?:class|classes|lesson|lessons|course|courses|people|clients|members))?", re.I)
+
+
+def _beside_a_lesson(said: str) -> bool:
+    plain = " ".join(said.split()).rstrip(".!?")
+    return bool(_READ_AT.fullmatch(plain) or _LESSON_ASKED.fullmatch(plain))
+
+
+def _about_a_trade(sentence: str, lesson_may: bool = True) -> bool:
     """The sentence speaks of a traded thing, or of buying and selling, and is neither a plain question nor made of everyday words."""
     if _SAID.search(sentence):
         return True
+    if lesson_may and _lesson(sentence):
+        return False
     if any(w in sentence for w in _MARKET_HI):
         return bool(_URGENT_HI.search(sentence)) or not _ASKS_HI.search(sentence)
     if _MARKET.search(sentence):
@@ -220,9 +253,14 @@ def is_trade_call(*texts: str | None) -> bool:
     if _only_reports(entered):
         return False
     said = _without_ordinary(entered)
-    for t in (*said, " ".join(said)):
+    # The name of a lesson stays a sentence of its own when all is read together, but only beside a question or a note of where it was
+    # asked. With anything else in the other field ("Trading plan" and "Tesla", "today", "2400" or "Why bitcoin goes up"), whichever
+    # stands first, the exception for lessons does not hold and all of it is judged like before.
+    alone = all(_lesson(t) or _beside_a_lesson(t) for t in said)
+    whole = " ".join(f"{t}." if alone and _lesson(t) else t for t in said)
+    for t in (*said, whole):
         low = t.lower()
-        if any(_about_a_trade(x) for x in _SENTENCE.split(t) if x):
+        if any(_about_a_trade(x, alone) for x in _SENTENCE.split(t) if x):
             return True
         if any(re.search(p, low) for p in (*SIGNAL_PATTERNS, *_PATTERNS)) or promotion_hit(low) or wording.prohibited_hi(t):
             return True
@@ -235,4 +273,21 @@ def is_trade_call(*texts: str | None) -> bool:
     return False
 
 
-__all__ = ["is_trade_call"]
+# Where something was seen: "Announced on the website of the exchange", "Circular of the stock exchange, 12 March 2026". A closed list
+# again, only of places, of who published it and of dates; there is no thing to trade and no word for doing something with it on it.
+_PLACE_WORD = (rf"(?:{_WHO}|{_WHEN}|asked|seen|read|noticed|reported|published|announced|in|on|at|by|of|from|the|a|an|and|its|official|public|press|website|web page|page|"
+               r"circular|release|notice|notice board|board|statement|announcement|letter|newsletter|newspaper|paper|calendar|holiday calendar|town|city)")
+_PLACE = re.compile(rf"(?>{_PLACE_WORD}(?!\w))(?:,? (?>{_PLACE_WORD}(?!\w)))*(?: (?:no\.? ?)?\d{{1,4}}/\d{{2,4}})?", re.I)
+_FILE = re.compile(r"[\w-]+\.(?:pdf|docx?|html?|png|jpe?g|txt|eml)")
+
+
+def only_a_place(where: str) -> bool:
+    """The note of where something was seen names only a place, or a file with such a name ("exchange.pdf"). It says nothing about
+    trading and may stand beside a report. Every other note is read together with the report, like one text."""
+    said = " ".join(where.split()).rstrip(".!")
+    if _FILE.fullmatch(said):
+        said = " ".join(re.sub(r"[\d_-]+", " ", said.rsplit(".", 1)[0]).split())
+    return bool(_READ_AT.fullmatch(said) or _PLACE.fullmatch(said))
+
+
+__all__ = ["is_trade_call", "names_a_market", "only_a_place"]

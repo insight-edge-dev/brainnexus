@@ -28,7 +28,7 @@ def _ref(**kw) -> D.Reference:
     base = dict(reference_id=f"research:{uuid.uuid4()}", source_id=str(uuid.uuid4()), permission_basis="licensed",
                 source_status="active", item_status="normalized", revoked=False, synthetic=True, platform="manual",
                 observed_on="2026-12-20", title=DISTINCT_TITLE, content=DISTINCT_BODY,
-                extracted={"creative": {"composition": "data_led", "typography": "bold_sans",
+                for_ai=True, extracted={"creative": {"composition": "data_led", "typography": "bold_sans",
                                         "storytelling": "explainer", "brand_consistency": "a lovely strong brand",
                                         "editing_pattern": "kinetic_type"},
                            "duration_s": 45, "scene_count": 18, "word_count": 120, "slide_count": 3,
@@ -111,7 +111,8 @@ def world(admin_engine):
 def _source(c, brand: str, basis: str | None) -> str:
     sid = str(uuid.uuid4())
     c.execute(text("INSERT INTO research_sources (source_id, tenant_id, brand_id, source_type, name, collector, "
-                   "permission_basis) VALUES (:s, :t, :b, 'manual_entry', 'M41 LC dna source', 'manual', :pb)"),
+                   "permission_basis, ai_use, ai_use_by, ai_use_at) VALUES (:s, :t, :b, 'manual_entry', 'M41 LC dna source', 'manual', :pb,"
+                   " 'allowed', 'a test person', now())"),
               {"s": sid, "t": TN, "b": brand, "pb": basis})
     return sid
 

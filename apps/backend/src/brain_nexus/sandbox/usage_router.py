@@ -15,6 +15,9 @@ Append-only evidence intake (deterministic code, audited, RLS-scoped; nothing is
 * ``GET /basis/stored-size`` (Mission 45): what each brand of the client stores now. A run with ``basis_from`` =
   ``stored_size`` measures it again itself and shares the common cost by it. Only for a person of the whole client: the
   figures of the other brands are not for a person of one brand.
+* ``POST /sandbox/v1/platform/usage/runs`` (Mission 46): the same run, started by a platform administrator for one named brand
+  of one named client. /usage is a page of the platform, so nobody else can start it there. Its record, its stored-size basis and
+  its approval stay with the client; both audit chains say who started it. A decision the owner can take back.
 """
 
 from __future__ import annotations
@@ -36,7 +39,8 @@ from brain_nexus.connectors.provider_gateway import MockProvider
 from brain_nexus.core import audit
 from brain_nexus.core.access_scope import READING
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.client_read import client_scope, for_client
+from brain_nexus.core.clients import ClientError, ClientStore, operator_tenant, require_platform_admin
 from brain_nexus.core.contracts import EventStatus
 from brain_nexus.media import stored_size
 from brain_nexus.sandbox import models as m
@@ -113,6 +117,12 @@ def usage_summary(view: dict[str, Any], decision: str | None = None) -> dict[str
 
 
 def build_usage_router(svc: SandboxService) -> APIRouter:
+    out = APIRouter()
+    out.include_router(_usage_router(svc, out))
+    return out
+
+
+def _usage_router(svc: SandboxService, platform: APIRouter) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1/usage", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
@@ -395,13 +405,28 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
     def create_run(body: m.UsageRunCreate, request: Request, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         writer(p)
-        b = brand_of(p, body.brand_id)
+        return start(p, brand_of(p, body.brand_id), body, request)
+
+    @platform.post("/sandbox/v1/platform/usage/runs", status_code=202, response_model=m.UsageRunResult)
+    def create_run_for_client(body: m.UsageRunForClient, request: Request, authorization: str | None = Header(default=None)):
+        """Platform administrators only: count the use of one brand of a client. Another person approves it."""
+        who = svc.principal(authorization)
+        try:
+            require_platform_admin(who)
+            if body.tenant_id == operator_tenant():
+                raise ClientError(404, "NOT_FOUND", "client or brand not found")
+            return start(for_client(svc.db, who, body.tenant_id, body.brand_id), body.brand_id, body, request, by=who)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message) from e
+
+    def start(p: Principal, b: str, body: m.UsageRunCreate, request: Request, by: Principal | None = None) -> JSONResponse:
+        """``by``: the platform administrator who starts it for the client; they see the share of the named brand only."""
         key = key_of(request)
         sizes = None
         if body.basis_from == "stored_size":
             if body.allocation_basis:
                 raise SandboxError(422, "VALIDATION_FAILED", "the server measures the stored size itself: send no weights with it")
-            sizes = measured(p)
+            sizes = stored_size.measure(svc.db, p.scope.tenant_id) if by else measured(p)
         op = "usage_metering"
         h = hashlib.sha256(json.dumps({"op": op, "path": request.url.path, "body": body.model_dump(mode="json")},
                                       sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -412,10 +437,17 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
             basis = stored_size.weights(sizes) if sizes else body.model_dump()["allocation_basis"]
             if len(basis) > stored_size.MOST:
                 raise SandboxError(422, "TOO_MANY_BRANDS", f"a cost can be shared between at most {stored_size.MOST} brands")
-            params = UsageMeteringParams(**body.model_dump(exclude={"brand_id", "allocation_basis"}), allocation_basis=basis,
+            params = UsageMeteringParams(**body.model_dump(exclude={"tenant_id", "brand_id", "allocation_basis"}), allocation_basis=basis,
                                          basis_measured_at=sizes["measured_at"] if sizes else None, tenant_wide=p.scope.brand_id is None)
             _, view = svc._brain_call(svc.brain.submit_usage_metering, p, b, params, key, corr(request))
-            result = usage_summary(view)
+            result = usage_summary(for_reader(view, p, costs=by is not None))
+            if by is not None:
+                store = ClientStore(svc.db, svc.settings)
+                store.ensure_operator()
+                with svc.db.scoped(p.scope.tenant_id, b) as conn:
+                    store._audit_both(conn, by, p.scope.tenant_id, "usage.run.started_by_platform_administrator", {
+                        "execution_id": result["execution_id"], "approval_id": result["approval_id"], "brand": b,
+                        "basis_from": body.basis_from, "for_client": p.scope.tenant_id}, brand=b)
             svc._save_idem(p, op, key, h, 202, result)
             return JSONResponse(status_code=202, content=result)
 

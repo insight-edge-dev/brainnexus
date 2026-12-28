@@ -2398,6 +2398,312 @@
         "title": "Agreement",
         "type": "object"
       },
+      "AiUseDecision": {
+        "additionalProperties": true,
+        "properties": {
+          "ai_use": {
+            "enum": [
+              "allowed",
+              "refused"
+            ],
+            "title": "Ai Use",
+            "type": "string"
+          },
+          "decided": {
+            "title": "Decided",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decided",
+          "ai_use",
+          "sentence"
+        ],
+        "title": "AiUseDecision",
+        "type": "object"
+      },
+      "AiUseDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "enum": [
+              "allowed",
+              "refused"
+            ],
+            "title": "Answer",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AiUseRef"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "note": {
+            "maxLength": 1000,
+            "minLength": 3,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "answer",
+          "note"
+        ],
+        "title": "AiUseDecisionIn",
+        "type": "object"
+      },
+      "AiUseOverview": {
+        "additionalProperties": true,
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AiUseSource"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "level": {
+            "enum": [
+              "shared",
+              "client"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "not_shown": {
+            "title": "Not Shown",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "unknown",
+              "allowed",
+              "refused"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "tenant_id",
+          "state",
+          "sentence",
+          "counts",
+          "items",
+          "not_shown"
+        ],
+        "title": "AiUseOverview",
+        "type": "object"
+      },
+      "AiUseRef": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "id": {
+            "pattern": "^[0-9a-fA-F-]{36}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "source",
+              "entry",
+              "note",
+              "research_source",
+              "research_item"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "AiUseRef",
+        "type": "object"
+      },
+      "AiUseSource": {
+        "additionalProperties": true,
+        "description": "A source and what a person recorded about it: may AI read it? ``texts``: how many texts came from it.",
+        "properties": {
+          "ai_use": {
+            "enum": [
+              "unknown",
+              "allowed",
+              "refused"
+            ],
+            "title": "Ai Use",
+            "type": "string"
+          },
+          "ai_use_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use At"
+          },
+          "ai_use_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use By"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "source",
+              "entry",
+              "note",
+              "research_source",
+              "research_item"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "may_decide": {
+            "title": "May Decide",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "permission_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permission Basis"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "texts": {
+            "title": "Texts",
+            "type": "integer"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "texts",
+          "ai_use",
+          "sentence",
+          "may_decide"
+        ],
+        "title": "AiUseSource",
+        "type": "object"
+      },
       "Alike": {
         "additionalProperties": false,
         "description": "Earlier posts of the channel that say nearly the same as this one (G46-14).",
@@ -3732,6 +4038,17 @@
             ],
             "title": "Brand Id"
           },
+          "brand_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Name"
+          },
           "content_version": {
             "anyOf": [
               {
@@ -3821,6 +4138,17 @@
               }
             ],
             "title": "Property Id"
+          },
+          "property_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Name"
           },
           "regulated": {
             "title": "Regulated",
@@ -3915,6 +4243,26 @@
             ],
             "default": "ROLE",
             "title": "Why Not"
+          },
+          "why_not_publish": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ROLE",
+                  "OWN_WORK",
+                  "TAKEN_OVER",
+                  "SIGNED",
+                  "CLOSED",
+                  "NO_ACCOUNT"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "ROLE",
+            "title": "Why Not Publish"
           }
         },
         "required": [
@@ -4766,7 +5114,9 @@
             "default": "OWNER_OPERATION_PENDING",
             "enum": [
               "OWNER_OPERATION_PENDING",
-              "PURGED_BY_OPERATOR"
+              "PURGED_BY_OPERATOR",
+              "FILE_STILL_STORED",
+              "STORAGE_NOT_CHECKED"
             ],
             "title": "Physical Purge",
             "type": "string"
@@ -5219,6 +5569,12 @@
             "title": "Entry Id",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "status": {
             "enum": [
               "ACTIVE",
@@ -5230,6 +5586,26 @@
           },
           "value": {
             "$ref": "#/components/schemas/AudienceValue"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -6298,6 +6674,15 @@
               "type": "string"
             },
             "title": "Checks",
+            "type": "array"
+          },
+          "compared": {
+            "default": [],
+            "description": "W33 from_records: every engine that was compared, and why it is not put forward",
+            "items": {
+              "type": "string"
+            },
+            "title": "Compared",
             "type": "array"
           },
           "findings": {
@@ -13723,6 +14108,10 @@
       "CenterDocuments": {
         "additionalProperties": false,
         "properties": {
+          "ai_undecided": {
+            "title": "Ai Undecided",
+            "type": "integer"
+          },
           "archived": {
             "title": "Archived",
             "type": "integer"
@@ -13771,6 +14160,7 @@
           "not_ready",
           "to_approve",
           "failed",
+          "ai_undecided",
           "changed_at"
         ],
         "title": "CenterDocuments",
@@ -16339,6 +16729,33 @@
       "ClientIntelItemIn": {
         "additionalProperties": false,
         "properties": {
+          "ai_use": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allowed",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
           "content": {
             "maxLength": 20000,
             "minLength": 1,
@@ -21496,6 +21913,11 @@
             "title": "Expected Version",
             "type": "integer"
           },
+          "needs_purpose": {
+            "default": false,
+            "title": "Needs Purpose",
+            "type": "boolean"
+          },
           "regenerate": {
             "$ref": "#/components/schemas/ContentActionState"
           },
@@ -21520,10 +21942,31 @@
           },
           "retry_automation": {
             "$ref": "#/components/schemas/ContentRunAction"
+          },
+          "why_not_publish": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ROLE",
+                  "OWN_WORK",
+                  "TAKEN_OVER",
+                  "SIGNED",
+                  "CLOSED",
+                  "NO_ACCOUNT"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the person who asks cannot approve for a publication; a rehearsal and a refusal can still be possible",
+            "title": "Why Not Publish"
           }
         },
         "required": [
           "approve",
+          "why_not_publish",
           "reject",
           "request_revision",
           "regenerate",
@@ -25066,6 +25509,19 @@
               }
             ],
             "title": "Feedback"
+          },
+          "other_purpose": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Purpose"
           },
           "paid": {
             "anyOf": [
@@ -36639,6 +37095,11 @@
       },
       "DestinationOut": {
         "properties": {
+          "covers": {
+            "description": "what an approval of this address holds for, in words",
+            "title": "Covers",
+            "type": "string"
+          },
           "decided_at": {
             "anyOf": [
               {
@@ -36668,6 +37129,12 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
           },
           "note": {
             "anyOf": [
@@ -36718,6 +37185,26 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -36731,7 +37218,8 @@
           "decided_by",
           "decided_at",
           "note",
-          "version"
+          "version",
+          "covers"
         ],
         "title": "DestinationOut",
         "type": "object"
@@ -38447,6 +38935,17 @@
             "title": "Setting",
             "type": "string"
           },
+          "since": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SinceChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only for the change that is in force"
+          },
           "taken_back": {
             "anyOf": [
               {
@@ -38510,6 +39009,46 @@
           "detail"
         ],
         "title": "EngineCheck",
+        "type": "object"
+      },
+      "EngineComparison": {
+        "additionalProperties": false,
+        "description": "Mission 45 (T46): one engine beside the one in use, from stored orders and the decisions of people.",
+        "properties": {
+          "comparison_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Comparison Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "not_open",
+              "fewer_approved",
+              "not_cheaper",
+              "not_measured",
+              "not_enough_runs",
+              "nothing_to_compare",
+              "tried_and_worse",
+              "worse_since_the_change"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "comparison_id",
+          "state",
+          "text"
+        ],
+        "title": "EngineComparison",
         "type": "object"
       },
       "EngineLine": {
@@ -38707,7 +39246,8 @@
             "enum": [
               "ready",
               "not_open",
-              "fewer_approved"
+              "fewer_approved",
+              "tried_and_worse"
             ],
             "title": "State",
             "type": "string"
@@ -38715,6 +39255,29 @@
           "to_value": {
             "title": "To Value",
             "type": "string"
+          },
+          "usual_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usual After Ms"
+          },
+          "usual_before_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the usual time from the order to the file",
+            "title": "Usual Before Ms"
           }
         },
         "required": [
@@ -38730,7 +39293,9 @@
           "approved_before_pct",
           "approved_after_pct",
           "reviewed_before",
-          "reviewed_after"
+          "reviewed_after",
+          "usual_before_ms",
+          "usual_after_ms"
         ],
         "title": "EngineOption",
         "type": "object"
@@ -44306,6 +44871,43 @@
         "title": "FxRate",
         "type": "object"
       },
+      "Gate": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "enum": [
+              "evidence",
+              "current",
+              "wording",
+              "rights",
+              "repeat",
+              "rules"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "passed",
+              "open",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "outcome",
+          "why"
+        ],
+        "title": "Gate",
+        "type": "object"
+      },
       "GateChecklistIn": {
         "additionalProperties": false,
         "properties": {
@@ -48724,24 +49326,46 @@
       },
       "IdpReadiness": {
         "additionalProperties": false,
+        "description": "Mission 45: only the people of the platform read more than whether it is ready.",
         "properties": {
           "checks": {
-            "items": {
-              "$ref": "#/components/schemas/ReadinessCheck"
-            },
-            "title": "Checks",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReadinessCheck"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checks"
           },
           "env": {
-            "title": "Env",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Env"
           },
           "missing": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Missing",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing"
           },
           "status": {
             "title": "Status",
@@ -48749,10 +49373,7 @@
           }
         },
         "required": [
-          "status",
-          "env",
-          "checks",
-          "missing"
+          "status"
         ],
         "title": "IdpReadiness",
         "type": "object"
@@ -53815,6 +54436,33 @@
       "KnowledgeSourceIn": {
         "additionalProperties": false,
         "properties": {
+          "ai_use": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allowed",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
           "attribution_required": {
             "default": false,
             "title": "Attribution Required",
@@ -54096,6 +54744,48 @@
       "KnowledgeSourceOut": {
         "additionalProperties": true,
         "properties": {
+          "ai_use": {
+            "enum": [
+              "unknown",
+              "allowed",
+              "refused"
+            ],
+            "title": "Ai Use",
+            "type": "string"
+          },
+          "ai_use_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use At"
+          },
+          "ai_use_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use By"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
           "backfill_days": {
             "title": "Backfill Days",
             "type": "integer"
@@ -54421,6 +55111,7 @@
           "collector_enabled",
           "network_access",
           "permission_basis",
+          "ai_use",
           "robots_policy",
           "rate_limit_per_minute",
           "max_items_per_run",
@@ -54729,6 +55420,12 @@
             "title": "Kind",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "missing": {
             "items": {
               "type": "string"
@@ -54769,6 +55466,26 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -56197,6 +56914,12 @@
             "title": "Lineage",
             "type": "array"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "node_id": {
             "anyOf": [
               {
@@ -56402,6 +57125,26 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -56602,6 +57345,19 @@
               }
             ],
             "title": "Expires At"
+          },
+          "file_left": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": false,
+            "description": "PURGED, and the file is still stored: its removal is not finished; null = the storage could not be asked",
+            "title": "File Left"
           },
           "final_deliverable": {
             "title": "Final Deliverable",
@@ -56857,6 +57613,19 @@
             ],
             "title": "Expires At"
           },
+          "file_left": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": false,
+            "description": "PURGED, and the file is still stored: its removal is not finished; null = the storage could not be asked",
+            "title": "File Left"
+          },
           "final_deliverable": {
             "title": "Final Deliverable",
             "type": "boolean"
@@ -57001,6 +57770,26 @@
           "registered_by": {
             "title": "Registered By",
             "type": "string"
+          },
+          "removals": {
+            "description": "every try to remove the file of a purged record, newest first",
+            "items": {
+              "$ref": "#/components/schemas/LibraryRemoval"
+            },
+            "title": "Removals",
+            "type": "array"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the file was really gone; null while it is stored, and for files removed before this was recorded",
+            "title": "Removed At"
           },
           "retention_days": {
             "title": "Retention Days",
@@ -57761,6 +58550,48 @@
             "title": "Agents",
             "type": "array"
           },
+          "ai_use": {
+            "enum": [
+              "unknown",
+              "allowed",
+              "refused"
+            ],
+            "title": "Ai Use",
+            "type": "string"
+          },
+          "ai_use_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use At"
+          },
+          "ai_use_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use By"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
           "brand_id": {
             "anyOf": [
               {
@@ -58041,6 +58872,7 @@
           "owner",
           "trust",
           "permission_basis",
+          "ai_use",
           "state",
           "versions",
           "synthetic",
@@ -58058,6 +58890,48 @@
             },
             "title": "Agents",
             "type": "array"
+          },
+          "ai_use": {
+            "enum": [
+              "unknown",
+              "allowed",
+              "refused"
+            ],
+            "title": "Ai Use",
+            "type": "string"
+          },
+          "ai_use_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use At"
+          },
+          "ai_use_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use By"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
           },
           "brand_id": {
             "anyOf": [
@@ -58393,6 +59267,7 @@
           "owner",
           "trust",
           "permission_basis",
+          "ai_use",
           "state",
           "versions",
           "synthetic",
@@ -58694,6 +59569,33 @@
               }
             ],
             "title": "Agents"
+          },
+          "ai_use": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allowed",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
           },
           "batch_id": {
             "anyOf": [
@@ -59805,6 +60707,51 @@
         "title": "LibraryRelated",
         "type": "object"
       },
+      "LibraryRemoval": {
+        "additionalProperties": false,
+        "description": "One try to remove the file itself, from the audit log.",
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it is still there; null when it was removed",
+            "title": "Why"
+          }
+        },
+        "required": [
+          "removed",
+          "actor_id",
+          "why",
+          "created_at"
+        ],
+        "title": "LibraryRemoval",
+        "type": "object"
+      },
       "LibraryRights": {
         "additionalProperties": false,
         "properties": {
@@ -60483,6 +61430,19 @@
       "LibraryVersionIn": {
         "additionalProperties": false,
         "properties": {
+          "after_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the newest version the person saw; refused when there is a newer one",
+            "title": "After Version"
+          },
           "content_base64": {
             "anyOf": [
               {
@@ -61606,6 +62566,12 @@
             "title": "Looked On",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "notice": {
             "enum": [
               "seen",
@@ -61652,6 +62618,26 @@
             ],
             "title": "Touch",
             "type": "string"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -62852,6 +63838,16 @@
               "restricted"
             ],
             "title": "Access Reason",
+            "type": "string"
+          },
+          "ai_permission": {
+            "default": "unknown",
+            "enum": [
+              "unknown",
+              "allowed",
+              "refused"
+            ],
+            "title": "Ai Permission",
             "type": "string"
           },
           "brand_id": {
@@ -68375,6 +69371,15 @@
             "title": "Candidates",
             "type": "array"
           },
+          "compared": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EngineComparison"
+            },
+            "maxItems": 50,
+            "title": "Compared",
+            "type": "array"
+          },
           "decision_actions": {
             "default": [],
             "items": {
@@ -68621,6 +69626,45 @@
           "requested_by": {
             "title": "Requested By",
             "type": "string"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ROLE",
+                  "OWN_WORK",
+                  "TAKEN_OVER",
+                  "SIGNED",
+                  "CLOSED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the person who asks cannot decide, by the rules of the decision itself; empty: they may",
+            "title": "Why Not"
+          },
+          "why_not_publish": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ROLE",
+                  "OWN_WORK",
+                  "TAKEN_OVER",
+                  "SIGNED",
+                  "CLOSED",
+                  "NO_ACCOUNT"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the same for an approval for publication, which also needs a person signed in with an account of their own",
+            "title": "Why Not Publish"
           }
         },
         "required": [
@@ -68630,7 +69674,9 @@
           "for_publication",
           "asset_hash",
           "content_version",
-          "requested_by"
+          "requested_by",
+          "why_not",
+          "why_not_publish"
         ],
         "title": "NativeApproval",
         "type": "object"
@@ -71507,6 +72553,23 @@
           "components": {
             "$ref": "#/components/schemas/OpportunityComponents"
           },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "decision": {
+            "enum": [
+              "act",
+              "prepare",
+              "observe"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
           "evidence_item_ids": {
             "items": {
               "type": "string"
@@ -71517,6 +72580,13 @@
           "external_count": {
             "title": "External Count",
             "type": "integer"
+          },
+          "gates": {
+            "items": {
+              "$ref": "#/components/schemas/Gate"
+            },
+            "title": "Gates",
+            "type": "array"
           },
           "label": {
             "title": "Label",
@@ -71560,6 +72630,10 @@
           "topic",
           "label",
           "score",
+          "engine",
+          "confidence",
+          "decision",
+          "gates",
           "components",
           "external_count",
           "own_count",
@@ -72347,6 +73421,12 @@
             "title": "Job Id",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "piece": {
             "anyOf": [
               {
@@ -72370,6 +73450,26 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -83249,6 +84349,12 @@
             "title": "Key",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "practice": {
             "title": "Practice",
             "type": "boolean"
@@ -83272,6 +84378,26 @@
             },
             "title": "Videos",
             "type": "array"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -84632,7 +85758,7 @@
             "title": "Avatars",
             "type": "array"
           },
-          "fetched_at": {
+          "fetched": {
             "anyOf": [
               {
                 "additionalProperties": {
@@ -84651,7 +85777,7 @@
                 "type": "null"
               }
             ],
-            "title": "Fetched At"
+            "title": "Fetched"
           },
           "note": {
             "title": "Note",
@@ -88736,6 +89862,19 @@
             ],
             "title": "On No Topic",
             "type": "string"
+          },
+          "other_purpose": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Purpose"
           },
           "pipeline": {
             "enum": [
@@ -93280,6 +94419,12 @@
           "may": {
             "$ref": "#/components/schemas/PropertyMay"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -93410,6 +94555,26 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -93756,6 +94921,12 @@
             "title": "Format",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "mode": {
             "enum": [
               "off",
@@ -93784,6 +94955,26 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -100143,6 +101334,11 @@
             "title": "Items",
             "type": "array"
           },
+          "may_continue_now": {
+            "default": false,
+            "title": "May Continue Now",
+            "type": "boolean"
+          },
           "next_cursor": {
             "anyOf": [
               {
@@ -101333,6 +102529,12 @@
             "title": "Entry Sha256",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "note": {
             "anyOf": [
               {
@@ -101415,6 +102617,26 @@
             "additionalProperties": true,
             "title": "Value",
             "type": "object"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -105142,6 +106364,33 @@
       },
       "ResearchItemCreate": {
         "properties": {
+          "ai_use": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allowed",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
           "competitor_id": {
             "anyOf": [
               {
@@ -110126,6 +111375,12 @@
             "title": "Entry Id",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "recorded_at": {
             "title": "Recorded At",
             "type": "string"
@@ -110167,6 +111422,26 @@
           },
           "value": {
             "$ref": "#/components/schemas/RulesValue"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -116387,6 +117662,59 @@
         "title": "SignupState",
         "type": "object"
       },
+      "SinceChange": {
+        "description": "What people decided about the pieces ordered after the change, beside the engine used before.",
+        "properties": {
+          "approved_before_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Before Pct"
+          },
+          "approved_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Pct"
+          },
+          "reviewed": {
+            "title": "Reviewed",
+            "type": "integer"
+          },
+          "reviewed_before": {
+            "title": "Reviewed Before",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "not_enough_runs",
+              "as_good",
+              "fewer_approved"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reviewed",
+          "approved_pct",
+          "reviewed_before",
+          "approved_before_pct"
+        ],
+        "title": "SinceChange",
+        "type": "object"
+      },
       "SlideLayout": {
         "additionalProperties": false,
         "properties": {
@@ -116549,6 +117877,33 @@
       },
       "SourceCreate": {
         "properties": {
+          "ai_use": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allowed",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use"
+          },
+          "ai_use_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Use Note"
+          },
           "backfill_days": {
             "default": 14,
             "maximum": 90.0,
@@ -119306,6 +120661,12 @@
             "title": "Entry Id",
             "type": "string"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "status": {
             "enum": [
               "ACTIVE",
@@ -119317,6 +120678,26 @@
           },
           "value": {
             "$ref": "#/components/schemas/StepValue"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -124789,6 +126170,12 @@
             "title": "Languages",
             "type": "array"
           },
+          "may_decide": {
+            "default": false,
+            "description": "may this signed-in person approve (confirm, activate) this record now",
+            "title": "May Decide",
+            "type": "boolean"
+          },
           "person_id": {
             "title": "Person Id",
             "type": "string"
@@ -124832,6 +126219,26 @@
             },
             "title": "Voice Ids",
             "type": "array"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_OPEN",
+                  "ROLE",
+                  "OWN_WORK",
+                  "STARTED_REPAIR",
+                  "NOT_CONNECTED",
+                  "NOT_READY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why not: nothing waits for a decision (NOT_OPEN), another role decides (ROLE), it is this person's own work, also under another account (OWN_WORK), this person started the check that proposed it (STARTED_REPAIR), the account is not connected (NOT_CONNECTED), its test did not pass (NOT_READY)",
+            "title": "Why Not"
           }
         },
         "required": [
@@ -125824,6 +127231,143 @@
         "title": "StudioVoiceFacts",
         "type": "object"
       },
+      "SubjectEngine": {
+        "description": "One of the twenty ways to look for subjects; ``source`` is empty while nothing is connected.",
+        "properties": {
+          "family": {
+            "enum": [
+              "demand",
+              "audience",
+              "compounding",
+              "conversion"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "found": {
+            "title": "Found",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "key",
+          "family",
+          "name",
+          "meaning",
+          "source",
+          "found"
+        ],
+        "title": "SubjectEngine",
+        "type": "object"
+      },
+      "SubjectFound": {
+        "properties": {
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "decision": {
+            "enum": [
+              "act",
+              "prepare",
+              "observe"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "engine_name": {
+            "title": "Engine Name",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "found_by": {
+            "enum": [
+              "plan",
+              "observation",
+              "market"
+            ],
+            "title": "Found By",
+            "type": "string"
+          },
+          "gates": {
+            "items": {
+              "$ref": "#/components/schemas/Gate"
+            },
+            "title": "Gates",
+            "type": "array"
+          },
+          "practice": {
+            "title": "Practice",
+            "type": "boolean"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "engine",
+          "engine_name",
+          "confidence",
+          "decision",
+          "gates",
+          "found_by",
+          "run_id",
+          "expires_at",
+          "practice"
+        ],
+        "title": "SubjectFound",
+        "type": "object"
+      },
       "SubjectGuide": {
         "additionalProperties": true,
         "properties": {
@@ -126026,6 +127570,35 @@
           "items"
         ],
         "title": "SubjectSeasonList",
+        "type": "object"
+      },
+      "SubjectsFound": {
+        "properties": {
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectEngine"
+            },
+            "title": "Engines",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectFound"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "brand_id",
+          "engines",
+          "items"
+        ],
+        "title": "SubjectsFound",
         "type": "object"
       },
       "SubmitBody": {
@@ -134054,6 +135627,108 @@
         "title": "UsageRunCreate",
         "type": "object"
       },
+      "UsageRunForClient": {
+        "additionalProperties": false,
+        "description": "Mission 46 (a decision the owner can take back): a platform administrator starts W29 for one named brand of one named\nclient. It stays in the records of that client and waits for another person.",
+        "properties": {
+          "allocation_basis": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/UsageAllocationWeight"
+            },
+            "maxItems": 20,
+            "title": "Allocation Basis",
+            "type": "array"
+          },
+          "basis_from": {
+            "default": "supplied",
+            "description": "Mission 45: stored_size: the server measures the stored files of every brand itself; send no weights then",
+            "enum": [
+              "supplied",
+              "stored_size"
+            ],
+            "title": "Basis From",
+            "type": "string"
+          },
+          "brand_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "period_end": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "tenant_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "trace_asset_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Asset Sha256"
+          },
+          "trace_execution_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Execution Id"
+          },
+          "trace_task_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Task Id"
+          },
+          "trigger": {
+            "default": "authorized_request",
+            "enum": [
+              "scheduled_usage_event",
+              "authorized_request"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brand_id",
+          "period_start",
+          "period_end",
+          "tenant_id"
+        ],
+        "title": "UsageRunForClient",
+        "type": "object"
+      },
       "UsageRunList": {
         "additionalProperties": false,
         "properties": {
@@ -141092,8 +142767,26 @@
     },
     "/auth/v1/readiness": {
       "get": {
-        "description": "Batch 8 lane D: static IdP configuration checks (check ids and fixed reasons only, never values).",
+        "description": "Batch 8 lane D: static IdP configuration checks (check ids and fixed reasons only, never values). Whoever does not\nwork for the platform reads READY or NOT_READY and nothing else (Mission 45).",
         "operationId": "idp_readiness_view_auth_v1_readiness_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -141104,6 +142797,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Idp Readiness View"
@@ -163618,6 +165321,285 @@
           }
         },
         "summary": "Client Library Feed",
+        "tags": [
+          "knowledge-library"
+        ]
+      }
+    },
+    "/sandbox/v1/clients/{tenant_id}/library/ai-use": {
+      "get": {
+        "operationId": "client_library_ai_use",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "unknown",
+              "enum": [
+                "unknown",
+                "allowed",
+                "refused"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUseOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Client Library Ai Use",
+        "tags": [
+          "knowledge-library"
+        ]
+      },
+      "post": {
+        "operationId": "client_library_ai_use_decide",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiUseDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUseDecision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Client Library Ai Use Decide",
         "tags": [
           "knowledge-library"
         ]
@@ -211826,7 +213808,7 @@
     },
     "/sandbox/v1/media/library/assets/{sha}/purge": {
       "post": {
-        "description": "Remove one local file for good. Needs PURGE_PENDING, a person, and the file's hash typed as confirmation.",
+        "description": "Remove one local file for good. Needs PURGE_PENDING, a person, and the file's hash typed as confirmation. A file that could not\nbe removed is answered with FILE_NOT_REMOVED; the same request removes it later (PURGED with ``file_left``).",
         "operationId": "purge_sandbox_v1_media_library_assets__sha__purge_post",
         "parameters": [
           {
@@ -229855,6 +231837,267 @@
         ]
       }
     },
+    "/sandbox/v1/platform/library/ai-use": {
+      "get": {
+        "operationId": "platform_library_ai_use",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "unknown",
+              "enum": [
+                "unknown",
+                "allowed",
+                "refused"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUseOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Platform Library Ai Use",
+        "tags": [
+          "knowledge-library"
+        ]
+      },
+      "post": {
+        "operationId": "platform_library_ai_use_decide",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiUseDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUseDecision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Platform Library Ai Use Decide",
+        "tags": [
+          "knowledge-library"
+        ]
+      }
+    },
     "/sandbox/v1/platform/library/guides": {
       "get": {
         "operationId": "platform_library_guides",
@@ -237564,6 +239807,63 @@
         "tags": [
           "category-intelligence-platform"
         ]
+      }
+    },
+    "/sandbox/v1/platform/usage/runs": {
+      "post": {
+        "description": "Platform administrators only: count the use of one brand of a client. Another person approves it.",
+        "operationId": "create_run_for_client_sandbox_v1_platform_usage_runs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageRunForClient"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageRunResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Run For Client"
       }
     },
     "/sandbox/v1/platforms/channels": {
@@ -246061,6 +248361,25 @@
             }
           },
           {
+            "description": "Only the checks of this one run, the newest first.",
+            "in": "query",
+            "name": "subject_execution_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 36,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the checks of this one run, the newest first.",
+              "title": "Subject Execution Id"
+            }
+          },
+          {
             "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
             "in": "query",
             "name": "tenant_id",
@@ -247039,6 +249358,89 @@
           }
         },
         "summary": "Signals"
+      }
+    },
+    "/sandbox/v1/research/subjects": {
+      "get": {
+        "description": "Every subject found in the last 30 days: how sure it is, which checks it passed and what to do with it; and the twenty\nengines that look for subjects, also those without a source (Mission 45, TR01-02).",
+        "operationId": "subjects_sandbox_v1_research_subjects_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectsFound"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Subjects"
       }
     },
     "/sandbox/v1/result-origins": {

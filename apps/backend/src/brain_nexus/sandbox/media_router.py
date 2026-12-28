@@ -38,8 +38,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.client_read import client_scope
-from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
+from brain_nexus.core.client_read import client_scope, is_reader
+from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant, sees_supplier_costs
 from brain_nexus.core.commercial import work_credits as wc
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation, video_tasks
@@ -53,6 +53,7 @@ from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxSer
 from brain_nexus.media import asset_roles, asset_scope  # Mission 43, 45
 from brain_nexus.media.voice_direction import Direction
 from brain_nexus.media import lifecycle as media_lifecycle  # Batch 8 lane C
+from brain_nexus.media.library import still_stored  # Mission 45
 from brain_nexus.media import rights_records  # Mission 42
 from brain_nexus.media import s3_store  # Batch 8 lane C
 from brain_nexus.media import artifacts as media_artifacts  # Mission 41 lane B: authorized reads
@@ -568,6 +569,10 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         """Mission 41 lane B: a Cloudinary-held asset is served only while DB ownership + lifecycle allow it."""
         if _backend() == "cloudinary":
             _owner_check(p.scope.tenant_id, b, sha)
+            return
+        a = registry().get(p.scope.tenant_id, b, sha)
+        if a is not None and a["state"] == "PURGED":  # removed for good: nobody opens it, also while its file waits for removal
+            raise SandboxError(410, "ASSET_PURGED", "this file was removed for good and can no longer be opened")
 
     def _register_one(p: Principal, b: str, st: Any, rec: Any, role: str | None = None, run: str | None = None) -> None:
         from brain_nexus.media.cloudinary_ops import storage_identity
@@ -707,12 +712,15 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     from brain_nexus.media import presenter_models as PM
     from brain_nexus.media import video_jobs as vjobs
 
-    def _job_view(b: str, job: dict[str, Any] | None) -> dict[str, Any]:
+    def _job_view(p: Principal, b: str, job: dict[str, Any] | None) -> dict[str, Any]:
         from brain_nexus.media.render.presenter_video import job_out
 
         if job is None:
             raise SandboxError(404, "NOT_FOUND", "video job not found")
-        return job_out(job, b)  # type: ignore[return-value]
+        out = job_out(job, b)
+        if not (sees_supplier_costs(p) or is_reader(p)):  # Mission 46: what the service may charge is for the platform only
+            out = {**out, "cost_bound_microcredits": None}  # type: ignore[dict-item]
+        return out  # type: ignore[return-value]
 
     @r.get("/video/presenter/readiness", response_model=PM.PresenterReadiness)
     def presenter_readiness(brand_id: str | None = Query(default=None),
@@ -720,7 +728,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         """Consent/readiness state for the Studio panel. Reads local config only: no provider call, no key read."""
         from datetime import date as _date
 
-        from brain_nexus.media.render.presenter_video import _consents
+        from brain_nexus.media.render.presenter_video import _consents, consents_for
 
         if brand_id is None and is_platform_admin(who := svc.principal(authorization)):
             p, b = who, ""  # the platform's readiness page asks for the installation, not for a brand
@@ -734,6 +742,8 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             reg = "LOADED" if (REPO_ROOT / ".local" / "heygen_avatars.json").is_file() else "ABSENT"
         except (ValueError, OSError):
             cons, reg = {}, "INVALID"
+        if b:
+            cons = consents_for(svc.db, p.scope.tenant_id, b, "heygen")  # what stands for this brand, withdrawals counted
         gw = _gateway(True)
         today = _date.today()
         from brain_nexus.media.render.presenter_video import cost_bound
@@ -779,15 +789,12 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         read-only; the backend never fetches it), each avatar with its consent state for this brand and use.
         ``mock``: the labelled synthetic mock catalog. No provider call, no key read."""
         from brain_nexus.media import presenter_catalog as pc
-        from brain_nexus.media.render.presenter_video import _consents
+        from brain_nexus.media.render.presenter_video import consents_for
 
         p, b = scope(authorization, brand_id)
         if source == "mock":
             return presenter_words(p, pc.mock_catalog(use=use))
-        try:
-            cons = _consents()
-        except (ValueError, OSError):
-            cons = {}  # an invalid consent registry = no consent (fail closed)
+        cons = consents_for(svc.db, p.scope.tenant_id, b, "heygen")  # an invalid registry = no consent; a withdrawn one is none
         try:
             cache = pc.load_cache()
         except pc.CatalogError as e:
@@ -814,7 +821,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
     def presenter_jobs(brand_id: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200),
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id)
-        return presenter_words(p, {"items": [_job_view(b, j) for j in vjobs.VideoJobStore(svc.db).list(p.scope.tenant_id, b,
+        return presenter_words(p, {"items": [_job_view(p, b, j) for j in vjobs.VideoJobStore(svc.db).list(p.scope.tenant_id, b,
                                                                                                        limit=limit)]})
 
     def _status_readers(gw: Any) -> dict[str, Any]:
@@ -854,7 +861,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             reader_for=lambda pid: readers[pid][0] if pid in readers else None,
             ingest=lambda job, got: pv.reconcile_ingest(ctx, job["provider_id"],
                                                         ingest_readers.get(job["provider_id"]))(job, got),
-            consent_check=vjobs.consent_checker(pv.load_consents_safe("heygen", None)), actor_id=p.actor_id)
+            consent_check=vjobs.consent_checker(pv.consents_for(svc.db, p.scope.tenant_id, b, "heygen")), actor_id=p.actor_id)
         return presenter_words(p, {**out, "provider_reads": "ENABLED" if readers else "DISABLED"})
 
     @r.get("/video/presenter/jobs/{job_id}", response_model=PM.PresenterJobDetail)
@@ -863,7 +870,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         p, b = scope(authorization, brand_id)
         st = vjobs.VideoJobStore(svc.db)
         job = st.get(p.scope.tenant_id, b, job_id)
-        view = _job_view(b, job)
+        view = _job_view(p, b, job)
         return presenter_words(p, {"job": view, "events": st.events(p.scope.tenant_id, b, job_id)})
 
     @r.post("/video/presenter/jobs/{job_id}/cancel", response_model=PM.PresenterCancelResponse)
@@ -874,7 +881,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             out = vjobs.cancel(vjobs.VideoJobStore(svc.db), p.scope.tenant_id, b, job_id, actor_id=p.actor_id)
         except vjobs.JobError as e:
             raise SandboxError(e.status, e.code, e.message) from e
-        return presenter_words(p, {**out, "job": _job_view(b, out["job"])})
+        return presenter_words(p, {**out, "job": _job_view(p, b, out["job"])})
 
     # ---- Mission 37 lane A3/I: presenter timeline assembly + script -> presenter orchestration -------------------
     def _timeline_refused(e: Any) -> SandboxError:
@@ -968,9 +975,15 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(404, "NOT_FOUND", "asset is not registered in this brand")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:  # Mission 42: the human rights decisions as they stand now
             eff = rights_records.effective(conn, p.scope.tenant_id, b, sha)
+        purge = "PURGED_BY_OPERATOR" if a["state"] == "PURGED" else "OWNER_OPERATION_PENDING"
+        if a["state"] == "PURGED" and not a["storage_object"]:  # called purged only when the file is gone
+            try:
+                purge = {True: "FILE_STILL_STORED", False: purge, None: "STORAGE_NOT_CHECKED"}[still_stored(store(), p.scope.tenant_id, b, sha)]
+            except SandboxError:
+                purge = "STORAGE_NOT_CHECKED"
         return {"asset": a, "history": registry().history(p.scope.tenant_id, b, sha),
                 "publish": media_lifecycle.publish_eligibility(a, rights=eff),
-                "physical_purge": "PURGED_BY_OPERATOR" if a["state"] == "PURGED" else "OWNER_OPERATION_PENDING",
+                "physical_purge": purge,
                 "synthetic": True}
 
     @r.get("/lifecycle", response_model=M.LifecycleListResponse)
