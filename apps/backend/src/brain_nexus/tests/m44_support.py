@@ -210,18 +210,42 @@ def drop_m45_conversions(engine) -> None:
         c.execute(text("DELETE FROM registry_entries WHERE registry IN ('callback_source', 'journey')"))
 
 
-def drop_m44_rows(engine) -> None:
-    """The 0050 downgrade refuses while such rows exist, and other files of the same run go below it."""
+def forget_ai_use(c) -> None:
+    """The 0116 downgrade refuses while a person's answer about AI use is recorded; tests of older migrations go below it (``conftest``)."""
+    if c.execute(text("SELECT 1 FROM information_schema.columns WHERE table_name = 'knowledge_sources' AND column_name = 'ai_use'")).scalar():
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in ("research_sources", "research_items", "knowledge_sources", "knowledge_entries", "client_intelligence_items", "shared_knowledge_items"):
+            c.execute(text(f"UPDATE {t} SET ai_use = 'unknown', ai_use_by = NULL, ai_use_at = NULL, ai_use_note = NULL WHERE ai_use <> 'unknown'"))
+
+
+def drop_guarded_rows(c) -> None:
+    """The remaining rows that a way down between 0119 and 0050 refuses to lose. ``c``: a transaction whose triggers are off."""
+    for t in ("interface_key_days", "interface_messages", "interface_targets", "interface_keys",  # 0103, 0096
+              "restore_hold_decisions", "restore_holds", "content_archive_events", "owner_decisions"):  # 0112, 0078, 0052
+        if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
+            c.execute(text(f"DELETE FROM {t}"))
+    c.execute(text("DELETE FROM youtube_analytics_snapshots"))  # 0071: the platform may repeat a figure
+    c.execute(text("UPDATE social_accounts SET authorization_state = 'revoked' WHERE authorization_state = 'authorized'"))  # 0064
+    if c.execute(text("SELECT to_regclass('content_strategies')")).scalar() is not None:  # 0057
+        c.execute(text("DELETE FROM semantic_vectors WHERE NOT synthetic"))
+    c.execute(text("DELETE FROM brain_execution_events WHERE kind = 'step_leased'"))  # 0051 checks every row on the way up
+
+
+def drop_m44_rows(engine, *, keep: tuple[str, ...] = ()) -> None:
+    """Every migration refuses to drop records, and the files of one run share a database: each round trip takes the rows of other files
+    out first, whatever ran before it. ``keep``: the records whose own refusal the calling test proves."""
     drop_m45_conversions(engine)
     with engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         drop_commercial_rows(c)
+        drop_guarded_rows(c)
         if c.execute(text("SELECT to_regclass('piece_takeovers')")).scalar() is not None:  # 0068
             c.execute(text("DELETE FROM content_revisions WHERE kind = 'manual_edit'"))
         if c.execute(text("SELECT to_regclass('knowledge_entries')")).scalar() is not None:  # Mission 45: the library (0079)
             for t in ("client_intelligence_items", "shared_knowledge_items"):
                 c.execute(text(f"DELETE FROM knowledge_chunks WHERE item_id IN (SELECT item_id FROM {t} WHERE entry_id IS NOT NULL)"))
                 c.execute(text(f"DELETE FROM {t} WHERE entry_id IS NOT NULL"))
+            c.execute(text("DELETE FROM shared_knowledge_items WHERE source_kind = 'promotion' AND promotion_id IS NULL"))  # 0121
             for t in ("knowledge_tries", "knowledge_feed_jobs", "knowledge_entry_versions", "knowledge_entries"):
                 c.execute(text(f"DELETE FROM {t}"))
         c.execute(text("DELETE FROM registry_reviews WHERE entry_id IN (SELECT entry_id FROM registry_entries WHERE registry = 'metric')"))
@@ -230,7 +254,7 @@ def drop_m44_rows(engine) -> None:
             c.execute(text("UPDATE properties SET kind = 'generic' WHERE kind = 'adjacent'"))
         for t in ("reseller_client_notes", "reseller_clients", "reseller_look_records", "reseller_looks", "resellers", "role_change_events", "role_changes", "plan_step_events", "priority_question_ends", "priority_questions", "daily_plans", "plan_forecasts", "media_asset_scopes", "channel_profiles", "channel_format_settings", "work_pauses", "piece_takeovers", "piece_control_events", "work_assignments", "brand_places",
                   *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *M45, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
-            if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
+            if t not in keep and c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         for t in ("manual_release_decisions", "manual_releases"):  # 0059, 0064: a release that another file recorded
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
