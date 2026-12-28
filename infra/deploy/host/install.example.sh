@@ -2,6 +2,7 @@
 # BRAIN NEXUS first installation on one Ubuntu 24.04 server, in the only order that works. TEMPLATE: run as root on the server
 # after host/bootstrap.example.sh, from the release folder. Every step can be repeated; it stops at the first problem.
 # Production HOLD: this installs the application. It switches no paid provider and no publishing on.
+#   install.sh keys FORM ENV   optional: copies only the keys of outside services from an existing .env into the form. Nothing uses them yet
 #   install.sh files FORM  FORM = your filled copy of infra/deploy/server.env.example. Makes the missing internal secrets once, puts all
 #                          settings into /etc/brain-nexus, makes the internal certificates, installs the backup job and the command bn
 #   install.sh build       staging rules only: makes the three images from this release folder (production takes them by digest)
@@ -22,6 +23,10 @@ say() { echo "install: $*"; }
 val() { sed -n "s/^$1=//p" "$E/${2:-deploy.env}" | tail -1; }
 step="${1:-}"
 
+if [ "$step" = keys ]; then
+  python3 "$D/host/make_server_files.example.py" "${2:?the form}" --take-keys "${3:?the existing .env}"
+  say "keys done. Delete the .env now: shred -u $3"; exit 0
+fi
 if [ "$step" = files ]; then
   FORM="${2:?your filled copy of infra/deploy/server.env.example}"; was="$(sed -n 's/^BN_DEPLOY_ENV=//p' "$E/deploy.env" 2>/dev/null | tail -1 || true)"
   env="$(sed -n 's/^BN_DEPLOY_ENV=//p' "$FORM" | tail -1 | tr -d "\r\"' ")"; SRC="$(cd "$(dirname "$FORM")" && pwd)/$env/etc-brain-nexus"
@@ -114,6 +119,6 @@ case "$step" in
     n="$(bn ps -a --format '{{.Service}} {{.Status}}' | grep -vE 'healthy\)' || true)"; [ -z "$n" ] && say "ok    every service healthy" || { say "NOT   healthy: $n"; bad=1; }
     p="$(docker ps --format '{{.Ports}}' | grep -oE '(0\.0\.0\.0|\[::\]):[0-9]+->' | sort -u | tr '\n' ' ')"; say "open to the outside: $p"
     [ "$bad" = 0 ] || die "not healthy" ;;
-  *) sed -n '5,16p' "$0" >&2; exit 2 ;;
+  *) sed -n '5,17p' "$0" >&2; exit 2 ;;
 esac
 say "$step done"

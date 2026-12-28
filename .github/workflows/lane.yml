@@ -143,13 +143,16 @@ jobs:
 
   install:
     if: contains(github.ref_name, '-install-')
-    name: lane first installation of a server
+    name: lane first installation of a server (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix: { part: [operate, recover] }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: The installation, step by step
-        run: sudo -E bash tools/ci/install_walk.sh
+        run: sudo -E bash tools/ci/install_walk.sh ${{ matrix.part }}
 
   bootstrap:
     if: contains(github.ref_name, '-harden-')

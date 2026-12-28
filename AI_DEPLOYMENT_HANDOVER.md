@@ -1,5 +1,8 @@
 # Brain Nexus: deployment handover for an AI coding agent
 
+> **Start here: [DEPLOYMENT_HANDOVER.md](DEPLOYMENT_HANDOVER.md)** (28 December 2026), one guide from `git clone` to the checks, with one form for all settings and a
+> rehearsed installer. This file stays the reference for architecture, status and the rules for an agent.
+
 Written 2026-12-26 for an AI coding agent that installs this repository on a production Linux server and knows nothing but the
 repository. Read [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md) and this file before any command. Section L says what to do, in order.
 
@@ -170,7 +173,7 @@ Local tags have no registry digest: skip `bn pull`, and the rollback script will
 | Stop visitors / automation / everything | `bn stop proxy` / `bn stop worker-core worker-media` / `bn stop`. **Never** `down -v`: it deletes all data | VERIFY ON SERVER |
 | Backup | timer `brain-nexus-backup.timer`; by hand `sudo /usr/local/sbin/brain-nexus-backup` | VERIFY ON SERVER |
 | Restore test, on another computer | `D/backup/restore_drill.example.sh` (runbook 6) | tried with small test data only |
-| Real restore | into a **new** database; then `deploy_db.py status`, `audit-verify`, `post-restore --confirm-restored`; all must end with 0 before anyone signs in | VERIFY ON SERVER |
+| Real restore | `D/host/move_data.example.sh`, see DEPLOYMENT_HANDOVER.md, section 9: into a **new** database; then `deploy_db.py status`, `audit-verify`, `post-restore --confirm-restored`; all must end with 0 before anyone signs in | VERIFY ON SERVER |
 | Update | backup, new digests in `deploy.env`, `bn pull`, `bn run --rm --no-deps migrate`, `bn up -d --wait`, new line in `releases.tsv` | VERIFY ON SERVER |
 | Rollback | `D/release/rollback.example.sh` (runbook 6). It refuses when the database schema differs: then only a restore helps | dry run TRIED LOCALLY |
 
@@ -344,7 +347,7 @@ Steps: [handover/PUBLISHING_ACTIVATION_GUIDE.md](handover/PUBLISHING_ACTIVATION_
 | Image build stops at `uv` | `ghcr.io` cannot be reached | the `UV_IMAGE` argument in C |
 | Invitation or sign-in: provider accepts, app refuses | group not in `BN_OIDC_ROLE_MAP`, no `mfa` in `amr`, address not in `BN_OIDC_REDIRECT_ALLOWLIST`, or no membership | check these four; `GET ~/admin/login-denials` shows reasons |
 | `PLATFORM_ADMIN_EXISTS` | the first administrator was already made | sign in as that person; there is no second bootstrap |
-| Invitation by e-mail is refused | the provider sends no `email` | `BN_OIDC_SCOPES=["openid","email"]` |
+| Invitation by e-mail is refused | the provider sends no `email` | another provider than the bundled Keycloak: `BN_OIDC_SCOPES=["openid","email"]` |
 | Run stays queued | worker is down or does not poll | `bn ps`; `/status` on 8091 must say `polling`. The run goes on by itself |
 | Run is HELD | a check or missing input | the reason is at the top of its page. A daily automation with one fixed topic is held once the topic is used |
 | Upload between 50 and 64 MB fails | proxy limit 50 MB, app limit 64 MB | raise `max_size` in the Caddyfile after review |

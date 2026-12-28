@@ -2,6 +2,9 @@
 
   python3 make_server_files.example.py /root/brain-nexus-setup/server.env      (install.example.sh files does this for you)
 
+  python3 make_server_files.example.py /root/brain-nexus-setup/server.env --take-keys /root/brain-nexus-setup/old.env
+     (install.example.sh keys): copies only the keys of outside services from an existing .env into empty lines of the form
+
 Reads  the filled form: a copy of infra/deploy/server.env.example OUTSIDE the repository
 Writes <folder of the form>/<env>/etc-brain-nexus/   the files as they belong into /etc/brain-nexus
 Keeps  <folder of the form>/<env>/internal-secrets.env   made once with a secure random source, never made again
@@ -53,6 +56,37 @@ def fill(text, values, *, add=True):
             raise SystemExit("not in the template: " + ", ".join(left))
         lines += ["# added for this server"] + [f"{k}={v}" for k, v in left.items()]
     return "\n".join(lines).rstrip("\n") + "\n"
+
+
+# What of a development .env has a place on a server. Everything else in it is a development value and stays behind.
+KEYS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY", "HEYGEN_WEBHOOK_SECRET", "ELEVENLABS_VOICE_ID_EN", "ELEVENLABS_VOICE_ID_HI",
+        "ELEVENLABS_MODEL_ID", "GOOGLE_PROJECT_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "YOUTUBE_API_KEY",
+        "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")
+
+
+def take_keys(form, old):
+    f, src = Path(form), Path(old)
+    if not f.is_file() or not src.is_file():
+        raise SystemExit("needs the form and the existing .env")
+    if any(REPO in p.resolve().parents for p in (f, src)):
+        raise SystemExit("both files must lie outside the repository, or they could be committed")
+    have, now, lines, took = read(src), read(f), f.read_text(encoding="utf-8-sig").splitlines(), []
+    for k in KEYS:
+        if have.get(k) and not now.get(k):
+            at = [i for i, x in enumerate(lines) if x.startswith(k + "=")]
+            if not at:
+                raise SystemExit(f"the form has no line {k}=: take a new copy of infra/deploy/server.env.example")
+            lines[at[-1]] = f"{k}={have[k]}"
+            took.append(k)
+    os.umask(0o077)
+    tmp = f.with_name(f.name + ".new")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    os.replace(tmp, f)
+    print("taken into the form: " + (", ".join(took) or "nothing"))
+    print("already filled, kept: " + (", ".join(k for k in KEYS if have.get(k) and k not in took) or "nothing"))
+    print("empty in the existing .env: " + (", ".join(k for k in KEYS if k in have and not have[k]) or "nothing"))
+    print("left behind (development values, or made new for this server): " + (", ".join(k for k in have if k not in KEYS) or "nothing"))
+    return 0
 
 
 def main(form):
@@ -183,4 +217,6 @@ def main(form):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else ""))
+    if len(sys.argv) == 4 and sys.argv[2] == "--take-keys":
+        sys.exit(take_keys(sys.argv[1], sys.argv[3]))
+    sys.exit(main(sys.argv[1] if len(sys.argv) == 2 else ""))

@@ -1,5 +1,8 @@
 # Production environment checklist
 
+> **You fill in one form only: [infra/deploy/server.env.example](../infra/deploy/server.env.example).** The installer writes every value into the right file and makes
+> the internal secrets ([DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md), section 4). This page explains each name and shows where it ends up.
+
 2026-12-26. For the person who fills the files on the server; installation steps: `docs/operations/M44_DEPLOY_RUNBOOK.md`; templates of every file: `infra/deploy/`. **Production is on HOLD,
 real provider calls and publishing are OFF.** Names only: values go from the secret manager into the files, never into Git, chat or mail.
 
@@ -12,7 +15,7 @@ real provider calls and publishing are OFF.** Names only: values go from the sec
 | `db-server` | `/etc/brain-nexus/secrets/db-server.env` | bundled PostgreSQL |
 | `temporal` | `/etc/brain-nexus/secrets/temporal.env` | bundled Temporal |
 | `frontend` | `/etc/brain-nexus/secrets/frontend.env` | web application; the file must exist, its values stay empty |
-| `publisher`, `media` | `/etc/brain-nexus/secrets/publisher.env`, `media.env` | only their optional overlays |
+| `generation`, `youtube-connect`, `publisher`, `media`, `guardian` | `/etc/brain-nexus/secrets/<name>.env` | only their optional overlays |
 | `idp` | `/etc/brain-nexus/secrets/idp.env` | bundled Keycloak only (group 4) |
 
 Secret files: mode 0600. Status: **R** required, **O** optional, **OFF** must stay off or empty.
@@ -24,12 +27,12 @@ The owner keeps the existing keys (no rotation). None is needed to install, and 
 
 | Name | Purpose | Status | File | Sensitive | Where to get it | Format | Safe placeholder | If missing |
 |---|---|---|---|---|---|---|---|---|
-| `OPENAI_API_KEY` | OpenAI: scripts, pictures | O | app | yes | owner, existing | provider key | `REPLACE_ME` | no real text or image, also after the gate |
-| `ELEVENLABS_API_KEY` | ElevenLabs: narration | O | app | yes | owner, existing | provider key | `REPLACE_ME` | no real voice, also after the gate |
-| `HEYGEN_API_KEY` | HeyGen: presenter clips, Video 1, HyperFrames | O | app | yes | owner, existing | provider key | `REPLACE_ME` | no real presenter clip, also after the gate |
+| `OPENAI_API_KEY` | OpenAI: scripts, pictures | O | generation | yes | owner, existing | provider key | `REPLACE_ME` | no real text or image, also after the gate |
+| `ELEVENLABS_API_KEY` | ElevenLabs: narration | O | generation | yes | owner, existing | provider key | `REPLACE_ME` | no real voice, also after the gate |
+| `HEYGEN_API_KEY` | HeyGen: presenter clips, Video 1, HyperFrames | O | generation | yes | owner, existing | provider key | `REPLACE_ME` | no real presenter clip, also after the gate |
 | `HEYGEN_WEBHOOK_SECRET` | checks the signature of HeyGen notices | O | app | yes | owner, existing | secret text from HeyGen | `REPLACE_ME` | HeyGen notices are refused; clips are polled |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | private store for finished media | O | app; with `compose.media-egress.yml` in `media` instead, never both | yes | owner; an environment of its own for this server | cloud name, digits, secret | `demo-cloud, 000000000000000, REPLACE_ME` | the local media volume is used (group 6) |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth client that connects YouTube channels | O | app | yes | owner, existing web client | `….apps.googleusercontent.com`, client secret | `REPLACE_ME.apps.googleusercontent.com, REPLACE_ME` | YouTube cannot be connected (group 7) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth client that connects YouTube channels | O | youtube-connect | yes | owner, existing web client | `….apps.googleusercontent.com`, client secret | `REPLACE_ME.apps.googleusercontent.com, REPLACE_ME` | YouTube cannot be connected (group 7) |
 | `YOUTUBE_API_KEY` | meant for public YouTube reads; uploads never use it | O | app | yes | owner, existing | Google API key | `REPLACE_ME` | nothing today: no server function depends on it |
 
 **Not carried over from the development `.env`** (the file itself is never read on a server):
@@ -40,7 +43,7 @@ The owner keeps the existing keys (no rotation). None is needed to install, and 
 | `BN_PROVIDER_REAL_ENABLED` | production refuses to start with any value but 0; compose sets 0 |
 | `BN_PROVIDER_CONFIG` | path on the laptop; no such file is mounted on the server |
 | `GOOGLE_REDIRECT_URI` | loopback address; needs the new https value (group 7) |
-| `BN_YOUTUBE_TOKEN_KEY` | make a new one for production; never in `app`, the core worker then refuses to start |
+| `BN_YOUTUBE_TOKEN_KEY` | made new by the installer; the old one only when data with connected channels moves. Never in `app`, the core worker then refuses to start |
 | `ELEVENLABS_VOICE_ID_EN`, `ELEVENLABS_VOICE_ID_HI`, `ELEVENLABS_MODEL_ID` | not refused, but read by the generation worker, which runs only on a development computer |
 
 Also refused on a server, whatever their value: `BN_PROTO_DEV_TOKENS`, `BN_TEST_PG_DISPOSABLE`, `BN_COMPOSE_ENV_FILE`,
@@ -60,7 +63,7 @@ Also refused on a server, whatever their value: `BN_PROTO_DEV_TOKENS`, `BN_TEST_
 | `BN_MEDIA_S3_ACCESS_KEY_ID`, `BN_MEDIA_S3_SECRET_ACCESS_KEY` | media in an S3-type store | O | app | yes | storage provider | key pair | `REPLACE_ME` | needed only with `BN_MEDIA_STORE_BACKEND=s3` |
 | `POSTGRES_PASSWORD` | database owner, used by the database and the migration job only | R | db-server, migration (same value) | yes | `openssl rand -hex 32` | 64 hex | `REPLACE_ME` | database does not start; no migration |
 | `POSTGRES_PWD` | database login of the workflow server | R | temporal | yes | `openssl rand -hex 32` | 64 hex | `REPLACE_ME` | workflow server does not start |
-| `BN_YOUTUBE_TOKEN_KEY` | encrypts the stored YouTube grants | O | publisher | yes | `openssl rand -hex 32` | exactly 64 hex | `REPLACE_ME` | no YouTube grant can be stored; losing it later means connecting every channel again |
+| `BN_YOUTUBE_TOKEN_KEY` | encrypts the stored YouTube grants | O | youtube-connect, publisher (same value) | yes | `openssl rand -hex 32` | exactly 64 hex | `REPLACE_ME` | no YouTube grant can be stored; losing it later means connecting every channel again |
 | `BN_SANDBOX_API_TOKEN`, `BN_SANDBOX_API_PRINCIPALS`, `BN_PROTO_DEV_TOKENS` | development sign-in shortcuts | OFF | frontend | yes | nobody | empty or absent | (empty) | correct; with a value the frontend stops (exit 78) |
 
 Backup: group 5. Monitoring names are in `infra/deploy/monitoring/monitoring.env.example`.
@@ -101,7 +104,7 @@ Addresses to register elsewhere (`<host>` = `BN_PUBLIC_HOST`):
 | `BN_OIDC_REDIRECT_ALLOWLIST` | where the provider may send people back | R | config | no | from the domain | `["https://<host>/auth/callback"]` | `["https://console.example.com/auth/callback"]` | configuration refused |
 | `BN_OIDC_POST_LOGOUT_REDIRECT_ALLOWLIST` | where people land after signing out | O | config | no | from the domain | JSON list of https addresses | `["https://console.example.com/"]` | no return after provider sign-out |
 | `BN_OIDC_CLIENT_SECRET_REF` | names the variable that holds the client secret | R for a confidential client | config | no | installer | the name `BN_IDP_CLIENT_SECRET_VALUE` | `BN_IDP_CLIENT_SECRET_VALUE` | nobody can sign in |
-| `BN_OIDC_SCOPES` | what is asked from the provider | R for e-mail invitations | config | no | installer | `["openid","email"]` | `["openid","email"]` | only `openid`: an e-mail invitation cannot be matched |
+| `BN_OIDC_SCOPES` | what is asked from the provider. **Leave it out with the bundled Keycloak**: it sends the e-mail address always and refuses unknown scopes | R for e-mail invitations with another provider | config | no | installer | `["openid","email"]` | `["openid","email"]` | only `openid`: an e-mail invitation cannot be matched |
 | `BN_OIDC_ALLOWED_ALGS` | accepted token signatures | O | config | no | sign-in provider | JSON list | `["RS256"]` | `["RS256"]` |
 | `BN_OIDC_ROLE_CLAIM` | field with a person's groups | R | config | no | sign-in provider | claim name, e.g. `groups` | `groups` | configuration refused |
 | `BN_OIDC_ROLE_MAP`, `BN_OIDC_CLIENT_ROLE_MAP` | gives roles by group | O | config | no | owner decides the groups | JSON: group → list of roles | `{}` | roles come only from the application |
