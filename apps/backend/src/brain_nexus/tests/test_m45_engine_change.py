@@ -313,9 +313,10 @@ def test_scenes_are_compared_by_the_second_and_a_presenter_is_no_scene(c, shown,
     ordered(admin_engine, P1, "heygen", 100_000, ENOUGH, model="heygen-video-1", seconds=5, **film)
     ordered(admin_engine, P1, "heygen", 5_000, ENOUGH, model="heygen-avatar-6", seconds=50, **film)  # the presenter
     ordered(admin_engine, P1, "elevenlabs", 120_000, ENOUGH, model="bytedance-seedance-v2.5", seconds=10, **film)
-    x = next(x for x in page(c, P1)["options"] if x["setting"] == "broll")
-    assert (x["from_value"], x["to_value"], x["per"], x["charged_before_microcredits"], x["charged_after_microcredits"], x["saving_pct"],
-            x["reviewed_before"]) == ("video_1", "elevenlabs_clip", "second", 20_000, 12_000, 40, ENOUGH)
+    for who, charged in (("admin", (20_000, 12_000)), ("author", (None, None))):  # an editor reads how much less it is, and no amount of a supplier
+        x = next(x for x in page(c, P1, who)["options"] if x["setting"] == "broll")
+        assert (x["from_value"], x["to_value"], x["per"], x["charged_before_microcredits"], x["charged_after_microcredits"], x["saving_pct"],
+                x["reviewed_before"]) == ("video_1", "elevenlabs_clip", "second", *charged, 40, ENOUGH)
     with db.scoped(P1, f"{P1}-one") as conn:
         (cid,) = [x["id"] for x in EC.options(conn, P1, f"{P1}-one") if x["setting"] == "broll"]
     assert cid == "engine:broll:video_1>elevenlabs_clip"

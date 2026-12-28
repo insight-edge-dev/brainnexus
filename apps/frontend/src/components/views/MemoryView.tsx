@@ -31,6 +31,7 @@ import type { Optional } from "../../lib/optional";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatInt, formatUtc, humanize, shortId } from "../../lib/format";
+import { practiceText } from "../../lib/plain-text";
 import { MOCK_MEMORY_FEEDBACK, MOCK_MEMORY_JOBS, MOCK_MEMORY_LEARNING, MOCK_MEMORY_PROPOSALS, MOCK_MEMORY_SEARCH } from "../../mock/memory";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
 import { BrandSelect, errText, FormErrors } from "../forms/shared";
@@ -95,7 +96,7 @@ function SearchResults({ l }: { l: MemoryList<MemorySearchItem> }) {
             <p style={{ margin: 0 }}>{i.content}</p>
             <p className="muted small" data-testid="memory-provenance" style={{ margin: 0 }}>
               Source {humanize(i.provenance.source_kind)} <code>{i.provenance.source_ref}</code> · origin {i.provenance.origin}
-              {i.provenance.model_id ? ` (${i.provenance.model_id})` : ""} · approval {humanize(i.provenance.approval_state)} · by {i.provenance.actor_id ?? "unknown"} ·{" "}
+              {i.provenance.model_id ? ` (${practiceText(i.provenance.model_id)})` : ""} · approval {humanize(i.provenance.approval_state)} · by {i.provenance.actor_id ?? "unknown"} ·{" "}
               {formatUtc(i.provenance.created_at)}
               {i.provenance.expires_at ? ` · expires ${formatUtc(i.provenance.expires_at)}` : ""}
             </p>
@@ -262,7 +263,7 @@ export function MemoryView({ mode }: { mode: ApiMode }) {
                   Real embedding requests: <strong>{meta?.real_embeddings ?? "Unknown"}</strong>
                   {meta ? (
                     <>
-                      {" "}· embedder <code>{meta.embedder_id}</code>
+                      {" "}· method: {practiceText(meta.embedder_id)}
                     </>
                   ) : null}
                   . This page never calls a provider.
@@ -327,7 +328,7 @@ export function MemoryView({ mode }: { mode: ApiMode }) {
                   <Card title="Embedding jobs" sub="How far each piece of knowledge is prepared for the search." testId="memory-jobs">
                     <SectionState state={jb.state} retry={jb.retry} what="Memory embedding jobs" contract={C.jobs} testId="memory-jobs-state">
                       {(l) =>
-                        l.items.length === 0 ? none("embedding jobs") : <Table caption="Embedding jobs" testId="memory-jobs-table" heads={["Job", "Chunk", "Embedder", "State", "Reason"]} rows={l.items.map((x) => [<code key="j">{shortId(x.job_id)}</code>, <code key="c">{shortId(x.chunk_id)}</code>, x.embedder_id, humanize(x.state), x.reason ?? "None"])} />
+                        l.items.length === 0 ? none("embedding jobs") : <Table caption="Embedding jobs" testId="memory-jobs-table" heads={["Job", "Chunk", "Embedder", "State", "Reason"]} rows={l.items.map((x) => [<code key="j">{shortId(x.job_id)}</code>, <code key="c">{shortId(x.chunk_id)}</code>, practiceText(x.embedder_id), humanize(x.state), x.reason ?? "None"])} />
                       }
                     </SectionState>
                   </Card>

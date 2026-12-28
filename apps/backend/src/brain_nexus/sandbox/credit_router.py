@@ -27,6 +27,7 @@ from brain_nexus.agents.central_brain import credit_client as cc
 from brain_nexus.agents.central_brain import credit_ledger as cl
 from brain_nexus.agents.central_brain.contracts import CreditLedgerParams
 from brain_nexus.agents.central_brain.skills_credit import CREDIT_DEFINITION
+from brain_nexus.core.access_scope import whole_client
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope, is_client_owner, is_reader
 from brain_nexus.core.clients import ClientError, is_client_person
@@ -90,9 +91,20 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
                 raise SandboxError(404, "NOT_FOUND", "brand not found")
         return b
 
+    def whole_brand(p: Principal, brand_id: str | None) -> str:
+        """The credits of a brand are for people who have access to all of it, not to one property (like ``/my-plan``)."""
+        b = brand_of(p, brand_id)
+        if p.brands is not None and b not in p.brands:
+            raise SandboxError(403, "SCOPE_DENIED", "the credits of a brand are shown to people who have access to the whole brand")
+        return b
+
+    def told(p: Principal, summary: dict[str, Any]) -> dict[str, Any]:
+        """Whether the wallet of the whole client adds up is not told to a person of chosen brands."""
+        return summary if p.brands is None or summary["wallet_of"] != "client" else {**summary, "reconciliation_state": None}
+
     def of_client(tenant: str) -> bool:
         """The client has credits of its own (the same question as ``credit_client.snapshot`` asks)."""
-        with svc.db.scoped(tenant) as conn:
+        with whole_client(), svc.db.scoped(tenant) as conn:
             try:
                 return subscriptions.allowed(conn, tenant) is not None or cl.get_wallet(conn, tenant, None) is not None
             except ClientError:  # suspended or ended
@@ -118,7 +130,7 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
             if prior is not None:
                 return JSONResponse(status_code=prior[0], content=prior[1])
             _, view = svc._brain_call(svc.brain.submit_credit_ledger, p, b, params, key, corr(request))
-            result = run_summary(view)
+            result = told(p, run_summary(view))
             svc._save_idem(p, op, key, h, 202, result)
             return JSONResponse(status_code=202, content=result)
 
@@ -134,16 +146,21 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
                 decisions = {str(a): d for a, d in conn.execute(
                     text("SELECT approval_id, decision FROM approvals WHERE approval_id = ANY(:ids) AND brand_id=:b"),
                     {"ids": ids, "b": b}).all()}
-        items = [run_summary(v, decisions.get(v["approval_id"] or ""))
+        items = [told(p, run_summary(v, decisions.get(v["approval_id"] or "")))
                  for v in (svc.brain.view(x, include_events=False) for x in rows)]
         return {"items": items, "next_cursor": None, "synthetic": True}
 
     @r.get("/wallet", response_model=m.CreditWalletOut)
     def wallet(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = internal(authorization)
-        b = brand_of(p, brand_id)
-        if (s := cc.snapshot(svc.db, p.scope.tenant_id, b, [])) is not None:
-            return {"brand_id": b, "wallet_of": "client", "wallet_exists": s["wallet"] is not None, **(s["wallet"] or {}),
+        b = whole_brand(p, brand_id)
+        with whole_client():  # the wallet belongs to the whole client; only the holds of this brand are shown, and the totals as below
+            s = cc.snapshot(svc.db, p.scope.tenant_id, b, [])
+        if s is not None:
+            totals = s["wallet"] or {}
+            if p.brands is not None:  # like /my-plan: no total may count what a person of chosen brands cannot open
+                totals = dict.fromkeys(totals)
+            return {"brand_id": b, "wallet_of": "client", "wallet_exists": s["wallet"] is not None, **totals,
                     "open_reservations": len(s["open"]), "stop": s["stop"], "price_version": s["price_version"],
                     "work": [{"unit": u, "name": WORK_UNITS[u], "microcredits": n} for u, n in s["charges"].items()],
                     "open_holds": [{k: v for k, v in o.items() if k != "key"} for o in s["open"]], "synthetic": True}
@@ -160,12 +177,12 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
     def ledger(brand_id: str | None = None, limit: int = 200,
                authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = internal(authorization)
-        b = brand_of(p, brand_id)
+        b = whole_brand(p, brand_id)
         from brain_nexus.agents.central_brain.credit_pipeline import reservation_fact
 
         n = max(1, min(limit, 1000))
         client = of_client(p.scope.tenant_id)
-        with svc.db.scoped(p.scope.tenant_id, None if client else b) as conn:
+        with whole_client(), svc.db.scoped(p.scope.tenant_id, None if client else b) as conn:
             es = cl.entries(conn, p.scope.tenant_id, None, used_by=b, limit=n) if client else cl.entries(conn, p.scope.tenant_id, b, limit=n)
             rs = cl.reservations(conn, p.scope.tenant_id, None, used_by=b) if client else cl.reservations(conn, p.scope.tenant_id, b)
         items = [{"transaction_id": str(e["transaction_id"]), "kind": e["kind"],
@@ -179,10 +196,13 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
     @r.get("/reconciliation", response_model=m.CreditReconciliationOut)
     def reconciliation(brand_id: str | None = None, authorization: str | None = Header(default=None)):
         p = internal(authorization)
-        b = brand_of(p, brand_id)
+        b = whole_brand(p, brand_id)
         client = of_client(p.scope.tenant_id)
-        with svc.db.scoped(p.scope.tenant_id, None if client else b) as conn:
+        with whole_client(), svc.db.scoped(p.scope.tenant_id, None if client else b) as conn:
             rec = cl.reconciliation(conn, p.scope.tenant_id, None if client else b)
+            if client and p.brands is not None:  # like /my-plan: whether the whole client's wallet adds up is not told, nor its sums
+                own = cl.entries(conn, p.scope.tenant_id, None, used_by=b, limit=1000)
+                rec = {"state": "NOT_SHOWN", "entry_count": len(own), "sums": {}, "discrepancies": []}
         return {"brand_id": b, "state": rec["state"], "entry_count": rec["entry_count"], "sums": rec["sums"],
                 "discrepancies": rec["discrepancies"], "auto_fixed": False, "synthetic": True}
 

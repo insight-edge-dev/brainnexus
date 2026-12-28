@@ -1,7 +1,24 @@
 # Release verification report
 
-2026-12-26. Everything here ran on **one Windows development computer**, started by AI agents. Nothing ran on a server. This is no independent
+2026-12-28. Started by AI agents, on GitHub CI and on **one Windows development computer**. Nothing ran on a server. This is no independent
 review and no evidence for a gate (T19, T47, T50, T51).
+
+## State of 28 December 2026
+
+| Item | Value |
+|---|---|
+| Last complete run before this document | GitHub CI run `52195603796` on commit `4e09c181`: 16 of 16 jobs green |
+| What the run covers | backend tests in 10 parts; migrations on an empty database, with Temporal; types, lint, build, offline browser tests and contracts of the frontend; WhatsApp gateway with stand-ins; image builds without a push; deployment templates; dependency audit; secret scan |
+| Final commit and its run | see PR 6 on GitHub. Changes made after `4e09c181` are covered only by that run |
+| Database head | `0123_media_made_later`. The numbers are not the order: the last steps are `0120_day_digest`, `0122_undecided_runs`, `0116_ai_use_permission`, `0118_deletion_reaches`, `0121_shared_copy_end`, `0123_media_made_later` |
+| Running on the development computer | commit `4e09c181`, with synthetic demo clients |
+| Automations | on 28 December the daily schedules of three demo clients started by themselves; each run waits for approval. The starts of 27 December were missed and were not made up |
+| Presenter film on stop-loss | presenter visible 49 % of the time (45 % needed), 98 of 100 points; **held** for the rights decision and the brand kit |
+| Publications, server installations | none |
+
+Everything below is the report of 26 December. It stays as the record of that day and does not describe the current code.
+
+# Report of 26 December 2026
 
 ## Release
 
@@ -15,7 +32,7 @@ review and no evidence for a gate (T19, T47, T50, T51).
 | Image digests | not published: `release-images.yml` is off. The local test images are not a release |
 | Database head | `0061_owner_test_budget`, the same in both |
 | API contract | `packages/contracts/openapi.json` |
-| GitHub repository | **public by the owner's explicit decision** (2026-12-26). The outgoing and the public history were searched: no real key or password; no specification text that was not public before |
+| GitHub repository | **public by the owner's explicit decision** (2026-12-26). The outgoing and the public history were searched: no real key or password was found |
 | Signature | none; releases are unsigned until the owner registers a key |
 
 ## Results on the tested commit
@@ -69,7 +86,7 @@ pushed commit. Its result is on the pull request and in `RELEASE_INFO.md` of the
 | Graphic (D01) | 98 | passed, waits for a person |
 | Thumbnail (D06) | 98 | passed, waits for a person |
 | Short on leverage | 98 | held: rights decision |
-| Short on stop-loss, presenter | – | held: presenter visible 29.6 % of the time, 45 % needed; rights decision |
+| Short on stop-loss, presenter | – | held: presenter visible 29.6 % of the time, 45 % needed; rights decision. Newer version: see the state of 28 December |
 
 A second AI, not the owner, also reviewed the revised pieces: graphic competitive (narrowly), thumbnail and leverage Short acceptable with defects, stop-loss Short not
 acceptable yet as a presenter video. The defects are in [KNOWN_ISSUES_AND_REMAINING_WORK.md](KNOWN_ISSUES_AND_REMAINING_WORK.md).

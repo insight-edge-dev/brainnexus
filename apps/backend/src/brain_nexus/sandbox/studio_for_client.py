@@ -21,6 +21,7 @@ _BY_A_PERSON = "chosen by a person: "  # what follows was written by somebody an
 _SAID: tuple[tuple[re.Pattern[str], str], ...] = tuple((re.compile(a), b) for a, b in (
     (r"costs up to \d+ microcredits, \d+ are left", "is over the limit given for this piece"),
     (r"costs more than is left for this piece", "is over the limit given for this piece"),
+    (r"up to \d+ microcredits, \d+ left for this piece", "over the limit given for this piece"),
     (r"needs \d+ credits, \d+ are left", "cannot be used for a piece of this length now"),
     (r"the owner has not verified a price for it", "is not open for real generation yet"),
     (r"economy quality: the cheap(?:er presenter|est model) first", "economy quality"),
@@ -34,11 +35,11 @@ def outside(p: Principal) -> bool:
     return is_client_person(p)
 
 
-def _said(x: Any) -> Any:
+def said(x: Any) -> Any:
     if isinstance(x, Mapping):
-        return {k: _said(v) for k, v in x.items()}
+        return {k: said(v) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
-        return [_said(v) for v in x]
+        return [said(v) for v in x]
     if not isinstance(x, str) or " " not in x or x.startswith(_BY_A_PERSON):  # an id or a code stays: the page sends it back
         return x
     for old, new in _SAID:
@@ -47,14 +48,14 @@ def _said(x: Any) -> Any:
 
 
 def _person(c: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    return c and {**c, **{k: _said(c[k]) for k in ("reasons", "needed_for_real", "warning") if k in c}}
+    return c and {**c, **{k: said(c[k]) for k in ("reasons", "needed_for_real", "warning") if k in c}}
 
 
 def proposal(plan: Mapping[str, Any]) -> dict[str, Any]:
     """Who presents and speaks, and why: also for a choice that was stored earlier with other words."""
-    out = {**plan, **{k: _said(plan[k]) for k in ("engine", "model", "notes", "needed_for_real") if k in plan},
+    out = {**plan, **{k: said(plan[k]) for k in ("engine", "model", "notes", "needed_for_real") if k in plan},
            **{k: _person(plan[k]) for k in ("avatar", "voice") if k in plan},
-           "passed_over": [{**x, "reason": _said(x["reason"])} for x in plan["passed_over"]],
+           "passed_over": [{**x, "reason": said(x["reason"])} for x in plan["passed_over"]],
            "candidates": {k: [_person(c) for c in v] for k, v in plan["candidates"].items()}}
     if out.get("engine"):
         out["engine"]["provider_id"] = None
@@ -71,9 +72,9 @@ def estimate(p: Principal, e: Mapping[str, Any]) -> dict[str, Any]:
     total = {} if ClientSpending.may_approve(p) else dict.fromkeys(
         ("expected_microcredits", "highest_microcredits", "expected_usd", "highest_usd", "complete"))
     return {**e, "lines": [{**x, "engine": x["engine"] and plain(x["engine"]), "provider_id": None, "price": None, "expected_microcredits": None,
-                            "highest_microcredits": None, "reasons": _said(x["reasons"])} for x in e["lines"]],
-            **total, "not_known": [], "not_confirmed": [], "credits": None, "assumed": _said(e["assumed"]),
-            "needed_for_real": _said(e["needed_for_real"]), "amounts_visible": False}
+                            "highest_microcredits": None, "reasons": said(x["reasons"])} for x in e["lines"]],
+            **total, "not_known": [], "not_confirmed": [], "credits": None, "assumed": said(e["assumed"]),
+            "needed_for_real": said(e["needed_for_real"]), "amounts_visible": False}
 
 
-__all__ = ["WHY", "estimate", "outside", "proposal", "selection"]
+__all__ = ["WHY", "estimate", "outside", "proposal", "said", "selection"]

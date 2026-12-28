@@ -16,11 +16,12 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, shortId } from "../../lib/format";
 import { OwnRecordsOnly, useClientRead } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
+import { RoleNote } from "../m37/common";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
 import { YT_METRIC_LABEL } from "../../lib/publishing-client";
 import { MeasuringFields } from "../m44/MeasuringFields";
-import { FormErrors, errText, newKey, useActorRoles } from "../forms/shared";
+import { FormErrors, errText, newKey, useActorRoles, usePropertyLimit, WHOLE_BRAND, YOUR_PROPERTY } from "../forms/shared";
 
 const EMPTY: RegistryEntryList = { items: [], next_cursor: null };
 
@@ -300,7 +301,9 @@ export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: str
   const [registry, setRegistry] = useState<RegistryName>("consent");
   const [nonce, setNonce] = useState(0);
   const roles = useActorRoles(mode);
-  const authorBlock = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor);
+  const limited = usePropertyLimit(mode, WHOLE_BRAND);
+  const ofProperty = registry === "journey"; // a journey belongs to the property of its publication
+  const authorBlock = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor) ?? (ofProperty ? null : limited);
   const reading = useClientRead();
   const reviewerBlock = reading ? "Only the client's own team decides here." : roleBlock(roles, ROLE_REQUIREMENTS.registryReviewer);
   return (
@@ -325,6 +328,7 @@ export function RegistriesPanel({ mode, brandId }: { mode: ApiMode; brandId: str
           <ConnectedEntries key={`${registry}-${brandId}-${nonce}`} registry={registry} brandId={brandId} reviewerBlock={reviewerBlock} />
         )}
         <OwnRecordsOnly>
+          <RoleNote reason={ofProperty && limited ? YOUR_PROPERTY : null} testId="registry-property" />
           <EntryForm key={`${registry}-${brandId}`} registry={registry} brandId={brandId} offline={offline} authorBlock={authorBlock} onDone={() => setNonce((n) => n + 1)} />
         </OwnRecordsOnly>
       </div>

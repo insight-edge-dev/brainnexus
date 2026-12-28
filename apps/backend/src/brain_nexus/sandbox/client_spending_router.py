@@ -32,6 +32,7 @@ from brain_nexus.agents.central_brain.production_b9c import (
     StudioRun,
 )
 from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
+from brain_nexus.agents.central_brain.production_b9c_router import told
 from brain_nexus.core.audit import AuditUnavailable
 from brain_nexus.core.clients import ClientError
 from brain_nexus.core.contracts import AnswerTimestamp
@@ -154,6 +155,11 @@ class SpendingAutomation(BaseModel):
     name: str
 
 
+class SpendingInForce(BaseModel):
+    budget: bool
+    standing: int
+
+
 class ClientSpendingOut(BaseModel):
     tenant_id: str
     open: bool = Field(description="real content for clients is switched on here")
@@ -165,7 +171,8 @@ class ClientSpendingOut(BaseModel):
     standing: list[SpendingApproval]
     runs: list[ClientPaidRun]
     automations: list[SpendingAutomation]
-    owner_limits: OwnerLimits
+    owner_limits: OwnerLimits | None
+    in_force: SpendingInForce | None = Field(default=None, description="instead of every amount, for somebody who approves no spending")
 
 
 class OfferProvider(BaseModel):
@@ -178,9 +185,9 @@ class PaidOffer(BaseModel):
     possible: bool
     missing: list[SpendingMissing]
     format: str
-    max_microcredits: int
-    max_usd: str
-    by_provider: list[OfferProvider]
+    max_microcredits: int | None = Field(description="empty for somebody of the client who may not start the piece")
+    max_usd: str | None
+    by_provider: list[OfferProvider] = Field(description="empty for the people of a client")
     code_needed: bool
     command: str | None
 
@@ -239,7 +246,7 @@ def build_client_spending_router(svc: Any, spending: ClientSpending | None = Non
                              getattr(request.state, "correlation_id", "missing-correlation-id"),
                              max_microcredits=body.max_microcredits, confirm=body.confirm, code=body.code)
         return JSONResponse(status_code=202 if created else 200,
-                            content=ProductionRunOut.model_validate(view).model_dump(mode="json"))
+                            content=ProductionRunOut.model_validate(told(p, view)).model_dump(mode="json"))
 
     return r
 

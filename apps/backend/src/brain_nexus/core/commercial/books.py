@@ -68,7 +68,8 @@ class Books:
         for t in self.clients.tenant_ids():
             with self.db.scoped(t) as conn:
                 meters |= {(r[0], r[1], r[2]) for r in conn.execute(text(
-                    "SELECT DISTINCT provider_id, meter, unit FROM usage_records WHERE tenant_id=:t AND source='PROVIDER_GATEWAY'"), {"t": t})}
+                    "SELECT DISTINCT provider_id, meter, unit FROM usage_records WHERE tenant_id=:t AND source='PROVIDER_GATEWAY'"), {"t": t})
+                    if r[1] not in um.PART_OF}
         done = ("not_needed", "approved")
         for c in cards:
             c["second"] = by[f"{c['provider_id']}:{c['meter']}:{c['version']}"]

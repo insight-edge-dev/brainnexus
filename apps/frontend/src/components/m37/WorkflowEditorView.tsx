@@ -133,9 +133,9 @@ function Editor({ mode, scope, a, catalog, save, onSaved }: { mode: ApiMode; sco
   // Mission 40 PB: a removed connection reports what the backend's validation says about exactly that new draft.
   const afterEdit = useRef<{ text: string; of: Definition } | null>(null);
   const dirty = d !== saved;
-  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor) ?? a.not_yours ?? null;
   const readOnly = a.status === "archived";
-  const accounts = useBrandAccounts(mode, tp, a.brand_id);
+  const accounts = useBrandAccounts(mode, tp, a.brand_id, scope.property);
   const router = useRouter();
   const extra = useAction();
   const [copying, setCopying] = useState(false);

@@ -71,6 +71,7 @@ class ContextResponse(ResponseModel):
     actor_id: str
     roles: list[str]
     scopes: list[Scope]
+    limited_to_property: str | None = Field(default=None, description="the property this person is limited to; null: the whole brand or client")
     build: BuildOut | None = None
     synthetic: Literal[True] = True
 
@@ -231,7 +232,7 @@ class ApprovalAbout(ResponseModel):
     status_label: str | None
     thumbnail_sha256: str | None
     media_status: MediaStatus | None
-    words: str | None  # the first part of a draft's text
+    words: str | None  # the first part of a draft's text; of a working step what was found and what an approval does
 
 
 class ApprovalCounts(ResponseModel):
@@ -2417,6 +2418,14 @@ class UsageRunCreate(RequestModel):
     allocation_basis: Annotated[list[UsageAllocationWeight], Field(max_length=20)] = []
     basis_from: Literal["supplied", "stored_size"] = Field(default="supplied", description="Mission 45: stored_size: the server"
                                                            " measures the stored files of every brand itself; send no weights then")
+
+
+class UsageRunForClient(UsageRunCreate):
+    """Mission 46 (a decision the owner can take back): a platform administrator starts W29 for one named brand of one named
+    client. It stays in the records of that client and waits for another person."""
+
+    tenant_id: Annotated[str, Field(min_length=1, max_length=64)]
+    brand_id: Annotated[str, Field(min_length=1, max_length=64)]
 
 
 class UsageStoredSizeBrand(ResponseModel):

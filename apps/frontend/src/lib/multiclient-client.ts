@@ -261,6 +261,10 @@ export type AutomationDetail = AutomationOut & {
   updated_at?: string;
   /** Mission 40 PB: the brand's, else the client's, approval_policy that the content approvals of the runs meet. */
   approval_policy?: { policy: string; source: "brand" | "client" | "default" | string; required_signers: number } | null;
+  /** Mission 46: why somebody limited to one property may not change it (null: the property is no reason). */
+  not_yours?: string | null;
+  /** Whether a version names accounts. Without one, a schedule or a run for an account of the own property is still theirs. */
+  names_accounts?: boolean;
 };
 export type AutomationRow = AutomationOut & { runs?: number; last_run_at?: string | null; updated_at?: string; created_at?: string };
 /** Mission 40 PB: start delay vs the nominal slot and run duration, in seconds (null = not reported, never 0). */
@@ -283,6 +287,7 @@ export type RunRow = Omit<RunOut, "timing"> & {
   created_by?: string;
   detail?: Record<string, unknown>;
   timing?: RunTiming | null;
+  not_yours?: string | null;
 };
 export type AccountRow = AccountOut & {
   publishing_method?: string;
@@ -322,6 +327,7 @@ export type ScheduleRow = ScheduleOut & {
   status_reason?: string | null;
   temporal_state?: string | null;
   consecutive_failures?: number | null;
+  not_yours?: string | null;
 };
 /** Mission 40 PB: fire timing (seconds; null = not reported). */
 export interface FireTiming {

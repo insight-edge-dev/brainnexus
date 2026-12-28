@@ -9,7 +9,7 @@ import type { Broadcast, BroadcastIn, BroadcastsView as View } from "../../contr
 import type { ApiMode } from "../../lib/mode";
 import { broadcastsApi } from "../../lib/passport-client";
 import { useSandbox } from "../../lib/use-sandbox";
-import { ActionStatus, ReasonDialog, useAction } from "../m37/common";
+import { ActionStatus, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { EmptyState } from "../ui/primitives";
 
@@ -50,6 +50,7 @@ export function Broadcasts({ mode, brandId, tenant }: { mode: ApiMode; brandId: 
         ) : null}
       </div>
       <p className="small muted" style={{ margin: 0 }}>Prepare it here. A person starts it in YouTube. This page cannot start a broadcast and does not see whether one runs.</p>
+      {s.state.data && !s.state.data.can_change ? <RoleNote reason={s.state.data.why_not ?? null} testId="broadcasts-why-not" /> : null}
       <ActionStatus a={a} testId="broadcast-action" />
       <SectionGate state={s.state} retry={s.retry} what="Live broadcasts" testId="broadcast-state">
         {(d) => (

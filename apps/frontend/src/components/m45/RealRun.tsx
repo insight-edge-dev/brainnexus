@@ -45,12 +45,13 @@ export function RealRun<P extends { topic?: string | null }>({ api, contentId, p
       setSeen({ offer, ...p, signature });
     });
   const start = async () => {
-    if (!now) return;
+    const most = now?.offer.max_microcredits ?? null;
+    if (!now || most === null) return;
     const ok = await a.run(async () => {
       key.current ??= intentKey("paid-piece"); // the same key after a lost answer: never a second piece
       let run;
       try {
-        run = await api.start({ ...now.piece, confirm: true, max_microcredits: now.offer.max_microcredits, ...(now.offer.code_needed ? { code: code.trim() } : {}) }, key.current);
+        run = await api.start({ ...now.piece, confirm: true, max_microcredits: most, ...(now.offer.code_needed ? { code: code.trim() } : {}) }, key.current);
       } catch (e) {
         if (e instanceof SandboxApiError && (e.errorCode === "CLIENT_FIGURE_CHANGED" || e.errorCode === "CLIENT_RUN_NOT_POSSIBLE")) setSeen(null); // the offer is out of date
         throw e;
@@ -78,11 +79,11 @@ export function RealRun<P extends { topic?: string | null }>({ api, contentId, p
       {now ? (
         <div className="stack" data-testid="real-offer" data-possible={String(now.offer.possible)}>
           <p style={{ margin: 0 }}>
-            This piece costs at most <strong data-testid="real-most">USD {now.offer.max_usd}</strong>
+            {now.offer.max_usd === null ? "Somebody who may start real pieces sees what this piece costs." : <>This piece costs at most <strong data-testid="real-most">USD {now.offer.max_usd}</strong></>}
             {now.offer.by_provider.length ? <span className="small muted"> ({now.offer.by_provider.map((x) => `${providerName(x.provider_id)} ${usdOf(x.max_microcredits)}`).join(", ")})</span> : null}
           </p>
           {now.people ? <p className="small" style={{ margin: 0 }} data-testid="real-people">{now.people}</p> : null}
-          {now.offer.possible ? (
+          {now.offer.possible && now.offer.max_usd !== null ? (
             <span className="btn-row">
               <button type="button" className="btn btn-primary" disabled={a.busy || disabled} onClick={() => (a.reset(), setAsking(true))} data-testid="real-start">
                 Make the real piece

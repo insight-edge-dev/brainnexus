@@ -12,7 +12,7 @@ from brain_nexus.core.client_read import client_scope
 from brain_nexus.publishing import urgent
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.models import ApprovalDecisionRequest, BrainObjectiveCreate, ContentRequestCreate
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import SandboxError, SandboxService, platform_only
 from brain_nexus.core.clients import is_platform_admin
 
 
@@ -160,8 +160,7 @@ def build_router(svc: SandboxService) -> APIRouter:
 
     @r.get("/spend", response_model=m.SpendResponse)
     def spend(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
-        return svc.spend(p)
+        return svc.spend(platform_only(svc.principal(authorization), also="team"))
 
     @r.get("/audit", response_model=m.AuditResponse)
     def audit_log(request: Request, limit: str | None = None, cursor: str | None = None, newest_first: bool = False,

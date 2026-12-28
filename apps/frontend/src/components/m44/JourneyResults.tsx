@@ -13,7 +13,7 @@ import { formatUtc, humanize } from "../../lib/format";
 import { intentKey } from "../../lib/multiclient-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
-import { useActorRoles } from "../forms/shared";
+import { useActorRoles, usePropertyLimit, YOUR_PROPERTY } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { platformLabel } from "../../lib/format";
 import { ChannelGrowth } from "../m45/ChannelGrowth";
@@ -287,6 +287,7 @@ function UnknownOrigin({ u, brandId }: { u: ConversionReport["unknown"]; brandId
 function RecordEvent({ r, brandId, onDone }: { r: ConversionReport; brandId: string; onDone: () => void }) {
   const open = r.journeys.filter((j) => !j.stopped);
   const block = roleBlock(useActorRoles("connected-sandbox"), ROLE_REQUIREMENTS.registryAuthor);
+  const limit = usePropertyLimit("connected-sandbox", YOUR_PROPERTY);
   const act = useAction();
   const [f, setF] = useState({ journey: "", kind: "click" as keyof typeof KIND, before: "", at: "", evidence: "" });
   const [visit, setVisit] = useState(newVisit);
@@ -364,7 +365,7 @@ function RecordEvent({ r, brandId, onDone }: { r: ConversionReport; brandId: str
         <div className="btn-row">
           <button type="submit" className="btn btn-sm btn-primary" disabled={missing || !!block || act.busy} data-testid="journey-record-go">Record this event</button>
         </div>
-        <RoleNote reason={block} testId="journey-record-role" />
+        <RoleNote reason={block ?? limit} testId="journey-record-role" />
         <ActionStatus a={act} testId="journey-record" />
       </form>
     </details>

@@ -194,6 +194,7 @@ test.describe("Channel connections: WhatsApp experimental", () => {
     await page.goto("/workspace?tab=connections");
     await expect(page.getByTestId("wa-credentials")).toHaveText("BN_WA_GATEWAY_SECRET: absent");
     await expect(page.getByTestId("wa-transport")).toContainText("SIMULATED");
+    await expect(page.locator("main")).not.toContainText(/\bmock\b/);
     const manual = row(page, "fx-acc-wa");
     await expect(manual.getByTestId("wa-mode")).toContainText("Manual admin work order (default)");
     await expect(manual.getByTestId("wa-state")).toHaveText("Not connected · None");

@@ -340,7 +340,12 @@ def build_automation_router(svc: Any) -> APIRouter:
                       authorization: str | None = Header(default=None)):
         """One run is carried on by a person; the automation and its other runs go on (Mission 45)."""
         p = svc.principal(authorization)
-        return call(lambda: takeovers.take_run(p, target_tenant(p, tenant_id), run_id, body.reason))
+
+        def take():
+            autos.own_run(p, tenant_id, run_id)
+            return takeovers.take_run(p, target_tenant(p, tenant_id), run_id, body.reason)
+
+        return call(take)
 
     @r.post("/takeovers/{brand_id}/release", response_model=TakeoverOut)
     def hand_back(brand_id: str, body: ReleaseIn, tenant_id: str | None = None,
