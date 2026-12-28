@@ -8,15 +8,21 @@ from __future__ import annotations
 import io
 import json
 import secrets
+import threading
 import time
 import uuid
 import zipfile
 from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import text
 
+from brain_nexus.config.settings import OWNER_ROLE
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.clients import ClientError
+from brain_nexus.core.commercial import privacy
 from brain_nexus.core.commercial.costs import Orders
 from brain_nexus.core.commercial.payments import SECRET_ENV, StandInGateway
 from brain_nexus.core.contracts import Scope
@@ -177,6 +183,7 @@ BODY = {
     ("POST", "/clients/{tenant_id}/invoices/{invoice_id}/payment/answer"): {"answer": "payment.succeeded"},
     ("POST", "/clients/{tenant_id}/deletion/{request_id}"): {**WHY, "approve": True},
     ("POST", "/clients/{tenant_id}/deletion/{request_id}/carry-out"): {"confirm": A},
+    ("POST", "/clients/{tenant_id}/deletion/{request_id}/files-lost"): NAMED,
     ("POST", "/clients/{tenant_id}/legal-holds"): NAMED,
     ("POST", "/applications/{request_id}"): {**NAMED, "approve": False},
     ("POST", "/messages/{tenant_id}/{target_id}"): {**NAMED, "outcome": "allow"},
@@ -571,14 +578,51 @@ def test_every_file_of_the_export_is_named_with_its_licence(c, world, admin_engi
             assert "3 of somebody else without a cleared licence" in manifest["media_not_included"]["why"]
 
 
-def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothing(c, world, admin_engine):
+def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothing(c, world, admin_engine, monkeypatch, tmp_path):
+    monkeypatch.setenv(privacy.STORE_ENV, str(tmp_path))
+    monkeypatch.setenv("BN_PRODUCTION_RUNS_DIR", str(tmp_path / "runs"))
+    files = [tmp_path / A / f"{A}-one" / f"{i}.bin" for i in range(3)]
+    with admin_engine.begin() as conn:  # one of them is on record
+        sha = "ab" * 32
+        files[0] = tmp_path / A / f"{A}-one" / "objects" / sha[:2] / sha
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        conn.execute(text("INSERT INTO media_assets (asset_id, tenant_id, brand_id, sha256, backend, storage_key, byte_size, mime_type, label, source, license_status,"
+                          " synthetic, provenance, rights_status, retention_days, expires_at, registered_by, registered_human) VALUES (:a, :t, :b, :s, 'local', 'k', 1,"
+                          " 'image/png', 'kept', 'manual_upload', 'UNKNOWN', false, '{}', 'BLOCKED', 30, now() + interval '30 days', 'x', true)"),
+                     {"a": uuid.uuid4(), "t": A, "b": f"{A}-one", "s": sha})
+    for f in (*files, tmp_path / B / "theirs.bin"):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    with admin_engine.begin() as conn:  # and one production of the client wrote into its folder
+        conn.execute(text("SET LOCAL session_replication_role = replica"))
+        run = conn.execute(text("UPDATE brain_executions SET objective = objective || '{\"kind\": \"production_run_b9c\"}', result = '{\"state\": {\"pass\": {\"n\": 1, \"open\": false}}}' WHERE"
+                                " execution_id = (SELECT execution_id FROM brain_executions WHERE tenant_id = :t ORDER BY 1 LIMIT 1) RETURNING execution_id::text"), {"t": A}).scalar_one()
+    (tmp_path / "runs" / run).mkdir(parents=True)
+    (tmp_path / "runs" / run / "notes.txt").write_text("x")
+    monkeypatch.setenv("BN_TEMPORAL_DISPATCH", "queue")  # the text stays waiting; nobody works on it while it is erased
+    library = ("knowledge_entries", "knowledge_entry_versions", "knowledge_feed_jobs", "client_intelligence_items")
+    for cid in (A, B):
+        ok(c.post(f"/sandbox/v1/clients/{cid}/library", headers=H(f"{cid}:admin"), json={"text": f"The library of {cid}.", "title": "Kept", "ai_use": "allowed"}), 202)
+
     def left(cid: str) -> dict[str, int]:
         with admin_engine.connect() as conn:
             return {t: conn.execute(text(f"SELECT count(*) FROM {t} WHERE tenant_id=:t"), {"t": cid}).scalar_one()
-                    for t in ("automations", "memory_items", "brain_executions", "content_index", "social_accounts", "audit_log", "credit_ledger_entries")}
+                    for t in ("automations", "memory_items", "brain_executions", "content_index", "social_accounts", "audit_log", "credit_ledger_entries", *library)}
 
     def mine(cid: str) -> dict:
         return next(x for x in ok(c.get(f"{X}/client-data", headers=H("padmin")))["items"] if x["tenant_id"] == cid)
+
+    def everything() -> dict[str, dict[str, int]]:
+        """Every table a deletion erases, as the rules name them today, counted past row security: client -> table -> rows."""
+        with admin_engine.connect() as conn:
+            erased = conn.execute(text("SELECT table_name FROM privacy_rules JOIN information_schema.columns c USING (table_name) WHERE rule='ERASE' AND"
+                                       " c.table_schema='public' AND c.column_name='tenant_id'")).scalars().all()
+            assert len(erased) > 60
+            found: dict[str, dict[str, int]] = {A: {}, B: {}}
+            for t in erased:
+                for cid, n in conn.execute(text(f"SELECT tenant_id, count(*) FROM {t} WHERE tenant_id IN (:a, :b) GROUP BY 1"), {"a": A, "b": B}).all():
+                    found[cid][t] = n
+        return found
 
     other = left(B)
     ok(c.post(f"{MY}/my-data/deletion", headers=H(f"{A}:admin"), json=WHY), 201)
@@ -607,16 +651,281 @@ def test_a_deletion_needs_another_person_time_and_no_hold_and_then_leaves_nothin
     ok(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json={**NAMED, "lifts": mine(A)["holds"][0]["entry_id"]}), 201)
     no(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": B}), 422, "CONFIRMATION_DIFFERS")
     before = left(A)
-    assert before["automations"] and before["memory_items"] and before["brain_executions"]
+    assert before["automations"] and before["memory_items"] and before["brain_executions"] and before["knowledge_entries"] and before["knowledge_entry_versions"]
     pv = ok(c.get(url, headers=H("padmin")))
     assert pv["problems"] == [] and pv["rows"] > 0 and pv["undecided"] == {}
-    ok(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}))
-    done = next(r for r in mine(A)["requests"] if r["request_id"] == rid)
+    full = everything()
+    assert pv["tables"] == full[A] and len(full[A]) > 10  # what the deletion sees is what is there
+    with admin_engine.begin() as conn:  # a table of a later migration that nobody opened to the deletion: said, not passed over
+        conn.execute(text("DROP POLICY privacy_erase_takes ON knowledge_entries"))
+    try:
+        said = ok(c.get(url, headers=H("padmin")))["problems"]
+        assert [x["code"] for x in said] == ["DATA_OUT_OF_REACH"] and "knowledge_entries" in said[0]["text"]
+        no(c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}), 409, "DATA_OUT_OF_REACH")
+        assert everything()[A]["knowledge_entries"] == full[A]["knowledge_entries"]  # refused before the first record
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text(f'SET LOCAL ROLE "{OWNER_ROLE}"'))
+            conn.execute(text("DROP POLICY IF EXISTS privacy_erase_sees ON knowledge_entries"))
+            assert conn.execute(text("SELECT privacy_reach()")).scalar_one() == 1
+    with admin_engine.connect() as conn:  # while the deletion of A runs, as the role it runs as: no record of B can go, whoever names it
+        conn.execute(text(f'SET LOCAL ROLE "{OWNER_ROLE}"'))
+        conn.execute(text("SELECT set_config('app.tenant_id', :t, true), set_config('app.brand_id', '', true), set_config('app.privacy_erase', 'on', true)"), {"t": A})
+        for t in full[B]:
+            assert conn.execute(text(f"DELETE FROM {t} WHERE tenant_id=:b"), {"b": B}).rowcount == 0, t
+        conn.rollback()
+    this = lambda: next(r for r in mine(A)["requests"] if r["request_id"] == rid)  # noqa: E731
+    carry = lambda: c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A})  # noqa: E731
+
+    # tables nobody thought of: one without a rule whose rows the application is not shown, one to be erased that names no client
+    with admin_engine.begin() as conn:
+        conn.execute(text("CREATE TABLE m45cx_no_rule (tenant_id text)"))
+        conn.execute(text("CREATE TABLE m45cx_no_client (x text)"))
+        conn.execute(text("INSERT INTO m45cx_no_rule VALUES (:t)"), {"t": A})
+        conn.execute(text("INSERT INTO privacy_rules (table_name, rule, what) VALUES ('m45cx_no_client', 'ERASE', 'of this test')"))
+    try:
+        got = ok(c.get(url, headers=H("padmin")))
+        assert {x["code"]: x["text"].rsplit(" ", 1)[-1] for x in got["problems"]} == {"DATA_NOT_CLASSIFIED": "m45cx_no_rule", "DATA_OUT_OF_REACH": "m45cx_no_client"}
+        no(carry(), 409, "DATA_NOT_CLASSIFIED")
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text("DELETE FROM privacy_rules WHERE table_name = 'm45cx_no_client'"))
+            conn.execute(text("DROP TABLE m45cx_no_rule, m45cx_no_client"))
+
+    # the storage is not there at the very first try: files are on record, so nothing begins, and the request stays open
+    # (no folder, no name of it, or an empty one because its volume is not mounted)
+    assert full[A]["media_assets"]
+    (tmp_path / "empty").mkdir()
+    for gone in (str(tmp_path / "not there"), None, str(tmp_path / "empty")):
+        with monkeypatch.context() as m:
+            m.setenv(privacy.STORE_ENV, gone) if gone else m.delenv(privacy.STORE_ENV)
+            assert [x["code"] for x in ok(c.get(url, headers=H("padmin")))["problems"]] == ["FILES_NOT_REACHED"]
+            no(carry(), 503, "FILES_NOT_REACHED")
+        assert everything()[A] == full[A] and all(f.exists() for f in files) and (this()["state"], this()["result"]) == ("approved", None)
+
+    # the media are there, the folder of the runs is not: it is named, and nothing begins
+    for gone in ("not there", "empty"):
+        with monkeypatch.context() as m:
+            m.setenv("BN_PRODUCTION_RUNS_DIR", str(tmp_path / gone))
+            got = ok(c.get(url, headers=H("padmin")))
+            assert [x["place"] for x in got["missing"]] == ["folders of production runs"] and "folders of production runs" in got["problems"][0]["text"]
+            no(carry(), 503, "FILES_NOT_REACHED")
+        assert everything()[A] == full[A] and this()["result"] is None
+
+    # really lost: one person says it, another one confirms it, and only then it goes on; the files are "not found", not "erased"
+    lost = lambda who: c.post(f"{url}/files-lost", headers=H(who), json=NAMED)  # noqa: E731
+    no(lost("padmin"), 409, "NOTHING_MISSING")
+    so_far: list[dict[str, Any]] = []
+
+    def written_down(self, conn, p, tenant, rid, proof):
+        so_far.append(proof)
+        raise ClientError(503, "BROKEN_OFF", "of this test")
+
+    with monkeypatch.context() as m:
+        m.setenv(privacy.STORE_ENV, str(tmp_path / "empty"))
+        ok(lost("padmin"))
+        got = ok(c.get(url, headers=H("padmin")))
+        assert got["loss_stated"]["by"] == "m45cx-padmin" and not got["loss_confirmed"] and [x["records"] for x in got["missing"]] == [full[A]["media_assets"]]
+        no(carry(), 503, "FILES_NOT_REACHED")
+        no(lost("padmin"), 403, "SELF_APPROVAL")
+        ok(lost("padmin2"))
+        no(lost("padmin"), 409, "ALREADY_DECIDED")
+        got = ok(c.get(url, headers=H("padmin")))
+        assert got["problems"] == [] and got["loss_confirmed"]
+        m.setattr(privacy.Privacy, "_not_finished", written_down)
+        no(carry(), 503, "BROKEN_OFF")
+        m.setenv("BN_PRODUCTION_RUNS_DIR", str(tmp_path / "empty"))  # another place is missing as well: nobody said that
+        no(carry(), 503, "FILES_NOT_REACHED")
+    (proof,) = so_far
+    media = next(x for x in proof["places"] if x["place"] == "media files")
+    assert (media["records"], media["found"], media["not_found"]) == (full[A]["media_assets"], 0, full[A]["media_assets"]) and media["bytes_not_found"] > 0
+    assert proof["files_not_found"] >= media["not_found"] and proof["files_erased"] == 0
+    (said,) = proof["loss"]
+    assert (said["places"], said["stated"]["by"], said["confirmed"]["by"]) == (["media files"], "m45cx-padmin", "m45cx-padmin2") and said["stated"]["reason"]
+    marker = tmp_path / privacy.MARKER
+    assert not marker.exists() and not (tmp_path / "empty" / privacy.MARKER).exists()  # an empty folder never becomes the storage of the client
+    assert everything()[A] == full[A] and all(f.exists() for f in files) and this()["result"] is None
+
+    # asked for once and allowed; then, before the first file and the first record, something forbids it: files AND records stay whole
+    def sql(statement: str) -> None:
+        with admin_engine.begin() as conn:
+            conn.execute(text("SET LOCAL session_replication_role = replica"))
+            conn.execute(text(statement), {"t": A, "r": rid})
+
+    def right_after_the_look(do) -> Any:
+        real, looks = privacy.Privacy._problems, []
+
+        def problems(self, *a):
+            found = real(self, *a)
+            looks.append(found)
+            if len(looks) == 1:
+                assert found == []
+                do()
+            return found
+
+        with monkeypatch.context() as m:
+            m.setattr(privacy.Privacy, "_problems", problems)
+            try:
+                return carry()
+            finally:
+                assert all(f.exists() for f in files), "a file is gone although the deletion was forbidden before the first one"
+
+    hold = lambda: ok(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json=NAMED), 201)  # noqa: E731
+    lift = lambda: ok(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json={**NAMED, "lifts": mine(A)["holds"][0]["entry_id"]}), 201)  # noqa: E731
+    asked, of = "UPDATE privacy_requests SET state='{}' WHERE request_id=CAST(:r AS uuid) AND tenant_id=:t", "UPDATE tenants SET status='{}' WHERE tenant_id=:t AND :r <> ''"
+    for do, back, code in ((hold, lift, "LEGAL_HOLD"),
+                           (lambda: sql(asked.format("withdrawn")), lambda: sql(asked.format("approved")), "NOT_APPROVED"),
+                           (lambda: sql(of.format("active")), lambda: sql(of.format("archived")), "CLIENT_NOT_ARCHIVED")):
+        got = right_after_the_look(do)
+        no(got, 409, code)
+        assert everything()[A] == full[A], code
+        back()
+
+    # a hold that comes when the records are being erased waits for them; the files, which go last, it still saves
+    answers: list[Any] = []
+
+    def held_meanwhile(real, self, *a, **k):
+        if not answers:
+            answers.append(threading.Thread(target=lambda: answers.append(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json=NAMED))))
+            answers[0].start()
+            answers[0].join(1.5)
+            assert answers[0].is_alive() and len(answers) == 1  # it waits
+        return real(self, *a, **k)
+
+    def break_off(*_a, **_k):
+        raise ClientError(503, "BROKEN_OFF", "of this test")
+
+    def patched(name: str, do, *, call: int = 1) -> Any:
+        real, n = getattr(privacy.Privacy, name), []
+
+        def stand_in(self, *a, **k):
+            n.append(1)
+            return do(real, self, *a, **k) if len(n) == call else real(self, *a, **k)
+
+        with monkeypatch.context() as m:
+            m.setattr(privacy.Privacy, name, stand_in)
+            return carry()
+
+    try:
+        with admin_engine.begin() as conn:  # something nobody thought of still needs a record of the client
+            conn.execute(text("CREATE TABLE m45cx_holds_on (item_id uuid REFERENCES memory_items (item_id))"))
+            conn.execute(text("INSERT INTO m45cx_holds_on SELECT item_id FROM memory_items WHERE tenant_id=:t LIMIT 1"), {"t": A})
+        no(patched("_kept", break_off), 503, "BROKEN_OFF")  # before the records are gone for good: nothing is gone
+        assert all(f.exists() for f in files) and everything()[A]["memory_items"] == full[A]["memory_items"] and this()["result"] is None
+        monkeypatch.setenv("BN_PRODUCTION_RUNS_DIR", str(tmp_path / "empty"))  # the runs are lost, as two people say, and the deletion begins
+        ok(lost("padmin"))
+        ok(lost("padmin2"))
+        for tries in (1, 2):  # not done, says what is left, and can be carried out again; no file goes before the last record
+            ok(carry())
+            r = this()
+            assert (r["state"], r["done_at"], r["result"]["finished"], r["result"]["left"], r["result"]["tries"]) == ("approved", None, False, {"memory_items": 1}, tries), r["result"]
+            assert all(f.exists() for f in files) and (r["result"]["files_erased"], r["result"]["files_left"] >= len(files)) == (0, True)
+        sql(of.format("active"))  # it has begun: nobody takes it back any more
+        no(c.post(f"{MY}/my-data/deletion/{rid}/withdraw", headers=H(f"{A}:admin")), 409, "ALREADY_BEGUN")
+        sql(of.format("archived"))
+    finally:
+        with admin_engine.begin() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS m45cx_holds_on"))
+
+    no(patched("_kept", held_meanwhile), 409, "LEGAL_HOLD")
+    answers[0].join(30)
+    assert len(answers) == 2 and answers[1].status_code == 201 and everything()[A] == {} and all(f.exists() for f in files)
+    lift()
+    with monkeypatch.context() as m:  # the volume goes away between the records and the files, and leaves an empty folder: not erased by anybody
+        m.setenv(privacy.STORE_ENV, str(tmp_path / "empty"))
+        no(carry(), 503, "FILES_NOT_REACHED")
+    assert this()["state"] == "approved" and this()["result"]["files_erased"] == 0 and all(f.exists() for f in files)
+    assert marker.read_text()  # files of the client were found here: now the storage carries an id
+
+    def runs_are_back(real, self, *a, **k):
+        monkeypatch.setenv("BN_PRODUCTION_RUNS_DIR", str(tmp_path / "runs"))
+        return real(self, *a, **k)
+
+    without = this()["result"]
+    assert next(x["not_found"] for x in without["places"] if x["place"] == "folders of production runs") == 1
+    no(patched("_erase_files", runs_are_back), 503, "FILES_NOT_REACHED")  # never finished over files that came back after the records went
+    assert (tmp_path / "runs" / run / "notes.txt").exists() and this()["result"]["files_erased"] == 0
+    no(patched("_erase_files", break_off), 503, "BROKEN_OFF")  # after the records and before the files: it says so and can be finished
+    r, waiting = this(), this()["result"]["files_left"]
+    assert (r["state"], r["result"]["finished"], r["result"]["left"], r["result"]["files_erased"]) == ("approved", False, {}, 0) and waiting >= len(files)
+    assert (r["result"]["files_not_found"], waiting) == (without["files_not_found"] - 1, without["files_left"] + 1)  # found again: not lost any more
+    assert all(f.exists() for f in files)
+    monkeypatch.setenv(privacy.STORE_ENV, str(tmp_path / "not there"))  # a storage that is not there is not an erased one
+    no(carry(), 503, "FILES_NOT_REACHED")
+    monkeypatch.setenv(privacy.STORE_ENV, str(tmp_path))
+    with monkeypatch.context() as m:  # one file is in use: the others are gone, and exactly their number is on record
+        real_rmtree = privacy.shutil.rmtree
+
+        def all_but_one(folder, **k):
+            if Path(folder) != tmp_path / A:
+                return real_rmtree(folder, **k)
+            for f in files[1:]:
+                f.unlink()
+
+        m.setattr(privacy.shutil, "rmtree", all_but_one)
+        no(carry(), 503, "FILES_IN_USE")
+        marker.write_text("the id of a copy")  # another id, but the files of the client are there: nobody can call them lost, and they are erased
+        no(lost("padmin"), 409, "NOTHING_MISSING")
+        marker.unlink()
+        no(lost("padmin"), 409, "NOTHING_MISSING")
+        no(carry(), 503, "FILES_IN_USE")
+    new_id = marker.read_text()
+    r = this()
+    assert files[0].exists() and (r["state"], r["result"]["files_left"], r["result"]["files_erased"]) == ("approved", 1, waiting - 1), r["result"]
+    never = r["result"]["files_not_found"]  # records of the fixture without a file
+    with monkeypatch.context() as m:  # it breaks off half-way and comes back as an empty folder, or as another storage: the last file is not erased by that
+        m.setenv(privacy.STORE_ENV, str(tmp_path / "empty"))
+        for foreign in (None, "the id of another storage"):
+            if foreign:
+                (tmp_path / "empty" / privacy.MARKER).write_text(foreign)
+            no(carry(), 503, "FILES_NOT_REACHED")
+            r = this()
+            assert (r["state"], r["result"]["files_left"], r["result"]["files_erased"]) == ("approved", 1, waiting - 1), r["result"]
+        # and if it never comes back, two people can say so here too: that file is not found, the others were erased
+        ok(lost("padmin"))
+        no(lost("padmin"), 403, "SELF_APPROVAL")
+        no(carry(), 503, "FILES_NOT_REACHED")
+        ok(lost("padmin2"))
+        no(patched("_kept", break_off, call=2), 503, "BROKEN_OFF")
+        r = this()["result"]
+        assert (r["files_left"], r["files_erased"], r["files_not_found"]) == (0, waiting - 1, never + 1) and [x["places"] for x in r["loss"]] == [["folders of production runs"], ["media files"]]
+        sql(of.format("active"))
+        (theirs,) = [x for x in ok(c.get(f"{MY}/my-data", headers=H(f"{A}:admin")))["requests"] if x["request_id"] == rid]
+        sql(of.format("archived"))
+        assert theirs["result"]["files_not_found"] == never + 1 and not {"loss", "erased_in", "lost_in"} & set(theirs["result"])
+    # it does come back: what is there is erased like the others
+    no(patched("_kept", break_off, call=2), 503, "BROKEN_OFF")  # after the last file and before the end
+    r = this()
+    assert not (tmp_path / A).exists() and (tmp_path / B / "theirs.bin").exists()
+    assert (r["state"], r["result"]["files_left"], r["result"]["files_erased"]) == ("approved", 0, waiting), r["result"]
+    second: list[Any] = []
+
+    def two_at_once(real, self, *a, **k):
+        second.append(carry())
+        return real(self, *a, **k)
+
+    first = patched("_erase_records", two_at_once)  # two people at once: one does it, the other is told
+    ok(first)
+    no(second[0], 409, "ALREADY_RUNNING")
+    no(carry(), 409, "NOT_APPROVED")
+    done = this()
+    assert (done["result"]["files_erased"], done["result"]["files_left"]) == (waiting, 0)  # of all tries together
+    places = {x["place"]: x for x in done["result"]["places"]}  # every place is named, with what was there
+    assert places["media files"]["found"] >= 1 and places["folders of production runs"]["found"] == 1
+    assert done["result"]["files_not_found"] == never and len(done["result"]["loss"]) == 2 and not {"erased_in", "lost_in"} & set(done["result"])
+    assert marker.read_text() == new_id  # the storage keeps its id for the other clients
+    assert (done["result"]["finished"], done["result"]["left"]) == (True, {}) and done["result"]["tries"] > 3 and done["result"]["rows_erased"] >= before["memory_items"]
+    kept = {k["what"]: k["records"] for k in done["result"]["kept"]}
+    assert any(w.startswith("accounts:") for w in kept) and any(w.startswith("proof of who did what") for w in kept) and all(kept.values())  # named with the reason
     assert done["state"] == "done" and done["result"]["rows_erased"] > 0 and done["result"]["not_reached"]
+    now = everything()
+    assert now[A] == {} and now[B] == full[B]  # every table with the rule, and nothing of the other client
     after = left(A)
+    assert not {t: after[t] for t in library if after[t]} and not set(done["result"]["left"]) & set(library), done["result"]  # with all versions and files
     assert after["memory_items"] == 0 and after["content_index"] == 0 and after["audit_log"] >= before["audit_log"], after
     assert after["credit_ledger_entries"] == before["credit_ledger_entries"]  # the books stay, as the rules say
     assert {t: n for t, n in left(B).items() if t != "audit_log"} == {t: n for t, n in other.items() if t != "audit_log"}
     assert c.post(f"{url}/carry-out", headers=H("padmin"), json={"confirm": A}).status_code == 409
+    no(c.post(f"{X}/clients/{A}/legal-holds", headers=H("padmin"), json=NAMED), 409, "NOTHING_TO_HOLD")
     with admin_engine.connect() as conn:  # every protection of the tables is on again
         assert conn.execute(text("SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgenabled = 'D'")).scalar_one() == 0

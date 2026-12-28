@@ -240,6 +240,10 @@ class S3AssetStore:
         codes = [self._req("DELETE", k).status_code for k in (mkey, okey)]
         return any(c in (200, 204) for c in codes)
 
+    def left(self, tenant_id: str, brand_id: str, sha: str) -> bool:
+        """Is anything of this file still in the bucket?"""
+        return any(k in self._list_keys(k) for k in self._obj_keys(tenant_id, brand_id, sha))
+
     def cleanup_partials(self, tenant_id: str, brand_id: str) -> int:
         """Remove orphan objects without metadata (an interrupted put). S3 has no partial objects."""
         obase, mbase = self._key(tenant_id, brand_id, "objects") + "/", self._key(tenant_id, brand_id, "meta") + "/"

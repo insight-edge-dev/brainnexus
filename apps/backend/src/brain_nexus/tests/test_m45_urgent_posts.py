@@ -33,13 +33,14 @@ def z(t: datetime) -> str:
 
 
 def news(admin_engine, job, until: datetime, *, make="update", test=False):
-    """The piece of this job reports news that is true until then."""
+    """The piece of this job reports approved news that is true until then."""
+    seen = S.approved_news(admin_engine, brand=R.B, mark="m44rel")
     with admin_engine.begin() as c:
         c.execute(text("SET LOCAL session_replication_role = replica"))
         n = c.execute(text("UPDATE brain_executions e SET objective = e.objective || jsonb_build_object('from_signal', jsonb_build_object('make',"
-                           " CAST(:m AS text), 'expires_at', CAST(:u AS text))) || CASE WHEN :x THEN '{\"test\": true}'::jsonb ELSE '{}'::jsonb END FROM publication_jobs j"
+                           " CAST(:m AS text), 'expires_at', CAST(:u AS text), 'run_id', CAST(:r AS text))) || CASE WHEN :x THEN '{\"test\": true}'::jsonb ELSE '{}'::jsonb END FROM publication_jobs j"
                            " WHERE j.job_id=CAST(:j AS uuid) AND (e.approval_id=j.approval_id OR"
-                           " e.result->'state'->>'approval_id'=j.approval_id::text)"), {"m": make, "u": z(until), "x": test, "j": job}).rowcount
+                           " e.result->'state'->>'approval_id'=j.approval_id::text)"), {"m": make, "u": z(until), "x": test, "j": job, "r": seen}).rowcount
     assert n >= 1  # a piece may have been made in more than one run
 
 

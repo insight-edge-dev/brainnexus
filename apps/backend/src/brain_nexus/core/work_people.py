@@ -40,8 +40,10 @@ def people(conn: Connection, tenant: str, brand: str | None, roles: frozenset[st
         " FROM team FULL JOIN acc USING (actor_id) WHERE coalesce(team.status, 'active')='active'"
         " AND coalesce(team.roles, acc.roles) && CAST(:r AS text[])"
         " AND (CAST(:b AS text) IS NULL OR coalesce(team.brand_id, acc.brand_id) IS NULL OR"
-        " coalesce(team.brand_id, acc.brand_id)=:b) ORDER BY 2, 1"),
-        {"t": tenant, "b": brand, "r": sorted(roles)}).mappings()]
+        " coalesce(team.brand_id, acc.brand_id)=:b)"
+        # without an entry in the team list only an administrator works for the whole client (access_grants.without_entry)
+        " AND (team.actor_id IS NOT NULL OR acc.brand_id IS NOT NULL OR 'tenant_admin'=ANY(acc.roles) OR :own) ORDER BY 2, 1"),
+        {"t": tenant, "b": brand, "r": sorted(roles), "own": tenant == operator_tenant()}).mappings()]
 
 
 def deciding(db: Any, p: Principal, tenant: str | None, brand: str | None, *, may: bool,

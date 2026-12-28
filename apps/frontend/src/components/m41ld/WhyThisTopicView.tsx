@@ -185,7 +185,15 @@ function Influence({ x }: { x: WhyInfluenceOut }) {
   );
 }
 
-const VOICE_LABEL: Record<string, string> = { tone: "Tone", brand_voice: "Voice", audience: "Written for", words: "Words of the brand" };
+const VOICE_LABEL: Record<string, string> = {
+  tone: "Tone",
+  brand_voice: "Voice",
+  audience: "Written for",
+  words: "Words of the brand",
+  promise: "What people get from this channel",
+  rhythm: "How often this channel posts",
+  series: "Series of this channel",
+};
 
 /** What the client said about its content, what was followed and what was not (stored with the piece). */
 function ClientVoice({ x }: { x: WhyClientVoiceOut }) {

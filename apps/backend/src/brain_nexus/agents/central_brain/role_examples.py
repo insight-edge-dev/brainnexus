@@ -1,8 +1,8 @@
 """One good and one bad example for each of the 65 roles (Mission 45, TR08-04; the application's own words).
 
 Every example is invented: no client, no figure and no piece in it is real. What it says about the role is real: ``test`` names the
-automatic test that shows the behaviour in this application, and a test checks that it exists and belongs to the role. The one role
-without an ability of its own says so and names none.
+automatic test that shows the behaviour in this application, and a test checks that it exists and belongs to the role. For the one
+role without an ability of its own (A32) it is a test of the piece that carries out its step (``signal_piece``).
 
 ``for_model`` puts both into the request of every model task of the role, and the record of the run says which ones were read. A role
 that works by written rules cannot read an example; its named test holds it to the same behaviour, and the run says that too.
@@ -96,8 +96,8 @@ A30+ | The subject "index funds for beginners" and the words people use for it. 
 A30- | The same subject. | "URGENT: guaranteed returns with index funds". | False hurry and a promise of money. The application refuses the title and gives both reasons. | test_fm1_supporting::test_c055_title_variants_validated
 A31+ | A brand that explains money in plain words, and the titles of its videos. | What the channel offers in one sentence, who stands behind it, and an idea for a series that already shows in the titles. | People come back because they know what they get. | test_fm1_supporting::test_c061_c095_promise_fail_closed
 A31- | A new messenger channel without a description of the brand. | "Join now and win a free gift!" | Followers would be bought with a gift. The application stops this and says that the description is missing. | test_fm1_supporting::test_c061_c095_promise_fail_closed
-A32+ | Ten permitted comments that ask the same thing about fees. | One question for the editors, with the number of comments and without a name. | The editors learn what is unclear, and nobody is singled out. This is what is expected: no automatic test is bound to this role yet. | -
-A32- | One angry comment. | A public answer in the name of the brand. | Only a person answers people. This is what is expected: no automatic test is bound to this role yet, so the application sends nothing. | -
+A32+ | A question that was asked in three classes, noticed at two places and approved by a second person. | A piece that answers it, which an editor still has to accept. It names nobody who asked. | The question shows what is unclear, but it proves nothing: every statement of the answer rests on approved knowledge. | test_m45_signal_pieces::test_a_question_is_answered_in_the_chosen_format_and_proves_nothing
+A32- | A question that was written down together with the mail address of the person who asked. | A piece that answers this person by address. | Nobody who asks is singled out. The application makes nothing of the entry until it is entered again without the address. | test_m45_signal_pieces::test_practice_calls_to_trade_personal_details_and_old_news_never_do
 A33+ | A first article and a further page that sells something and says so. | A way from one to the other that every reader can also leave. | The next step is offered, not forced, and it is said what is sold. | test_cb_b6f_journey::test_w15_s1_no_lock_in_hidden_commercial_or_identity_inference
 A33- | A way on which readers must sign up to read on. | This way, with the forced sign-up in the middle. | It locks people in. The application takes the step out, together with every link to it. | test_cb_b6f_journey::test_w15_s1_no_lock_in_hidden_commercial_or_identity_inference
 A34+ | An article that explains something, and an approved guide that explains more. | The call "read the guide". | Somebody who wants to understand gets something to understand. | test_cb_b6f_journey::test_w15_s2_intent_mismatch_held_ineligible_refused
