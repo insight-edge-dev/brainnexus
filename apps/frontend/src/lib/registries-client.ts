@@ -169,13 +169,23 @@ export function registryBody(d: RegistryDraft, brandId: string): RegistryEntryCr
   return { subject_key: d.subject.trim(), action: d.action, value, brand_id: brandId || null, note: d.note.trim() || null };
 }
 
+/** What the server says about this signed-in person and one entry (Mission 46: names are not compared here, a person can have two accounts). */
+export type Checkable = Pick<RegistryEntryView, "entry_id" | "may_decide" | "why_not">;
+
+/** Why this person cannot check a waiting entry; `role` is the page's own sentence about the missing role. */
+export function checkBlock(e: Checkable, role: string | null): string | null {
+  if (e.may_decide) return null;
+  if (e.why_not === "OWN_WORK") return "You recorded this entry, with this account or another one of yours, so another approver has to check it.";
+  if (e.why_not === "OTHER_PROPERTY") return "This does not belong to your property alone, so somebody who works for the whole brand checks it.";
+  return role ?? "The system does not accept your check of this entry.";
+}
+
 /** Why the review buttons of an entry are disabled (null = the backend may accept it). */
-export function reviewBlock(e: RegistryEntryView, actorId: string | null): string | null {
+export function reviewBlock(e: RegistryEntryView, role: string | null): string | null {
   if (e.action === "REVOKE") return "A revocation applies at once and is not reviewed.";
   if (e.review) return `Already ${e.review.decision.toLowerCase()} by ${e.review.reviewer_id}.`;
   if (e.synthetic) return "A test entry is reviewed only by a fixture; it never counts.";
-  if (actorId && e.author_id === actorId) return "You recorded this entry, so another approver has to check it.";
-  return null;
+  return checkBlock(e, role);
 }
 
 export const REGISTRY_STATUS_TEXT: Record<RegistryEntryView["status"], string> = {

@@ -445,11 +445,24 @@ def test_denied_logins_are_audited_without_token_contents(app, idp, admin_engine
 
 
 # ---- readiness -----------------------------------------------------------------------------------------------
+def test_readiness_tells_only_the_platform_more_than_ready(app, idp, monkeypatch):
+    unknown = client(app)
+    unknown.cookies.set(SESSION_COOKIE, "nobody")
+    for c in (client(app), unknown, admin_client(app, idp), login(app, idp, "dev-client-viewer")[0]):  # an administrator of a client too
+        r = c.get("/auth/v1/readiness")
+        assert (r.status_code, r.json()) == (200, {"status": "READY"}), r.text
+    r = client(app).get("/auth/v1/readiness", headers={"Authorization": "Bearer unknown"})
+    assert (r.status_code, r.json()) == (200, {"status": "READY"})
+
+
 def test_readiness_endpoint_reports_checks_without_values(app, idp):
-    r = client(app).get("/auth/v1/readiness")
+    c, r = login(app, idp, "dev-platform-admin", tenant=_op(), brand=None)
+    assert r.status_code == 200, r.text
+    r = c.get("/auth/v1/readiness")
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == "READY", body
+    assert body["env"] and len(body["checks"]) > 5 and body["missing"] == []
     assert idp.issuer not in r.text and idp.client_id not in r.text and REDIRECT not in r.text
 
 

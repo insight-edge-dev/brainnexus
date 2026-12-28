@@ -12,7 +12,7 @@ import { registriesApi } from "../../lib/registries-client";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useClientRead } from "../ClientReadGate";
-import { newKey, useActorRoles } from "../forms/shared";
+import { newKey, useActorRoles, usePropertyLimit, YOUR_PROPERTY } from "../forms/shared";
 import { ActionError, ActionStatus, RoleNote, useAction } from "../m37/common";
 import { RegistryReview } from "./RegistryReview";
 
@@ -39,6 +39,7 @@ function Found({ brandId }: { brandId: string }) {
   }, [brandId, tenant]);
   const { state, refresh } = useSandbox<Loaded>("connected-sandbox", load);
   const roles = useActorRoles("connected-sandbox");
+  const limit = usePropertyLimit("connected-sandbox", YOUR_PROPERTY);
   const act = useAction();
   const [f, setF] = useState(EMPTY);
   const block = roleBlock(roles, ROLE_REQUIREMENTS.registryAuthor);
@@ -73,6 +74,7 @@ function Found({ brandId }: { brandId: string }) {
       ) : <p className="small muted" style={{ margin: 0 }} data-testid="channel-found-none">Nobody has written down a look yet, so it is unknown where the channel is found.</p>}
       {reading ? null : !accounts.length ? <p className="small muted" data-testid="channel-found-no-account">This brand has no account yet. Set one up first.</p> : block ? <RoleNote reason={block} testId="channel-found-role" /> : (
         <form className="stack" data-testid="channel-found-form" onSubmit={(e) => { e.preventDefault(); if (!missing && !act.busy) void save(); }}>
+          <RoleNote reason={limit} testId="channel-found-property" />
           <div className="grid grid-2">
             <label className="field">
               <span>Channel</span>

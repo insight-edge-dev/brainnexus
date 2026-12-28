@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Request
@@ -32,12 +32,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
 
-from brain_nexus.agents.central_brain import research_history
+from brain_nexus.agents.central_brain import opportunity_engines, research_history
+from brain_nexus.agents.central_brain.opportunity_engines import Decision, Family, Gate
 from brain_nexus.agents.central_brain.contracts import ResearchParams
 from brain_nexus.connectors.source_connectors import readiness_rows
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.clients import is_platform_admin
+from brain_nexus.sandbox import intelligence_analysis
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
@@ -46,7 +48,7 @@ WORKFLOWS = ("W02", "W03")
 REPORT_KEYS = {
     "W02": ("sources", "queue", "manifests", "coverage", "records", "evidence_registry", "baselines", "coverage_gaps"),
     "W03": ("candidates", "sources", "polling_targets", "fetches", "dossiers", "audience", "opportunities",
-            "not_scored", "queue", "held_for_clarification"),
+            "observed", "not_scored", "queue", "held_for_clarification"),
 }
 
 
@@ -111,6 +113,11 @@ class SignalPiece(BaseModel):
     content_id: str | None
 
 
+class HistoryHeld(BaseModel):
+    source_id: str
+    ai_use: Literal["unknown", "refused"]
+
+
 class ResearchHistory(BaseModel):
     brand_id: str
     approved_runs: int
@@ -118,6 +125,37 @@ class ResearchHistory(BaseModel):
     signals: list[HistorySignal]
     pieces: list[SignalPiece]
     can_ask: bool  # may this person send a request for a piece
+    held_back: list[HistoryHeld] = []  # places of approved entries that do not count, because AI may not read them or nobody said that it may
+
+
+class SubjectEngine(BaseModel):
+    """One of the twenty ways to look for subjects; ``source`` is empty while nothing is connected."""
+
+    key: str
+    family: Family
+    name: str
+    meaning: str  # no name in "_at": the pages read such a field as a time and refuse the answer
+    source: str | None
+    found: int
+
+
+class SubjectFound(BaseModel):
+    topic: str
+    engine: str
+    engine_name: str
+    confidence: float
+    decision: Decision
+    gates: list[Gate]
+    found_by: Literal["plan", "observation", "market"]
+    run_id: str | None
+    expires_at: str | None
+    practice: bool
+
+
+class SubjectsFound(BaseModel):
+    brand_id: str
+    engines: list[SubjectEngine]
+    items: list[SubjectFound]
 
 
 def build_research_router(svc: SandboxService) -> APIRouter:
@@ -208,6 +246,19 @@ def build_research_router(svc: SandboxService) -> APIRouter:
         now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         may = bool(p.human) and not is_platform_admin(p)  # clients who only read are refused above
         return {**research_history.view(svc.db, p.scope.tenant_id, brand_of(p, brand_id), now), "can_ask": may}
+
+    @r.get("/subjects", response_model=SubjectsFound)
+    def subjects(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Every subject found in the last 30 days: how sure it is, which checks it passed and what to do with it; and the twenty
+        engines that look for subjects, also those without a source (Mission 45, TR01-02)."""
+        p = svc.principal(authorization)
+        b, now = brand_of(p, brand_id), datetime.now(UTC)
+        t = p.scope.tenant_id
+        with svc.db.scoped(t, b) as conn:
+            rows = intelligence_analysis.load_rows(conn, t, b, now - timedelta(days=30))
+            market = intelligence_analysis.opportunities(rows, now, 30, intelligence_analysis.own_source_count(conn, t, b))["opportunities"]
+        return {"brand_id": b, **opportunity_engines.view(opportunity_engines.recent(svc.db, t, b), market,
+                                                           now.isoformat(timespec="milliseconds").replace("+00:00", "Z"))}
 
     @r.get("/connectors", response_model=m.ResearchConnectorList)
     def connectors(authorization: str | None = Header(default=None)) -> dict[str, Any]:

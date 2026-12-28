@@ -87,6 +87,12 @@ def test_after_a_missed_time_the_next_one_comes_from_the_schedule_and_the_miss_i
     assert "made up once" in once["why"] and "not made up" not in once["why"]
 
 
+def test_the_next_time_after_a_miss_keeps_the_time_zone_of_the_schedule():
+    s = {"kind": "daily", "spec": {"times": ["06:57"]}, "timezone": "Asia/Kolkata", "missed_policy": "skip", "next_run_at": datetime(2026, 12, 27, 1, 27, tzinfo=UTC)}
+    got = S.next_start(s, {"slot": datetime(2026, 12, 26, 1, 27, tzinfo=UTC), "outcome": "executed", "reason": None}, datetime(2026, 12, 28, 0, 55, tzinfo=UTC))
+    assert got["next_run_at"] == datetime(2026, 12, 28, 1, 27, tzinfo=UTC) and got["missed"]["at"] == datetime(2026, 12, 27, 1, 27, tzinfo=UTC)
+
+
 def test_a_start_that_can_still_come_or_did_come_is_not_called_missed():
     at = datetime(2027, 1, 3, 9, tzinfo=UTC)
     assert S.next_start(_daily(at), None, at + timedelta(minutes=10)) == {"next_run_at": at, "missed": None}

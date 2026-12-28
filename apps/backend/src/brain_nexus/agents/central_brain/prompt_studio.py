@@ -213,7 +213,7 @@ class PromptStudio:
         done = checks(task, base, new, added, ev_items, tenant, brand)
         return {"topic": topic, "task": pr.TITLES[task], "rules": TASK_INSTRUCTIONS[task], "before": base, "after": new, "added": added,
                 "knowledge": [{"ref": e["ref"], "level": e["level"], "title": e["title"] if e["level"] != "shared" else None} for e in ctx["entries"] if e["approved"]],
-                "missing": [role_needs.SOURCES[m] for m in ctx["missing"]], "checks": done, "passed": all(c["after"] for c in done),
+                "missing": [role_needs.SOURCES[m] for m in ctx["missing"]], "market_waiting": ctx.get("market_waiting") or 0, "checks": done, "passed": all(c["after"] for c in done),
                 "changes_something": base != new, "model_asked": False, "limits": LIMITS,
                 "models": [{"task_kind": k, "model_id": prompt_models.configured(tenant, brand, k)} for k in tasks]}
 

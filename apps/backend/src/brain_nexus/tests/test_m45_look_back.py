@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import secrets
 import uuid
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
@@ -18,6 +19,7 @@ from sqlalchemy.exc import DBAPIError
 from brain_nexus.app import create_app
 from brain_nexus.core.authz import DevTokenAuthenticator
 from brain_nexus.core.clients import ClientError
+from brain_nexus.core.contracts import Scope
 from brain_nexus.infra import bootstrap
 from brain_nexus.publishing import look_back as LB
 from brain_nexus.publishing.youtube.performance import ENOUGH, METRICS
@@ -214,6 +216,26 @@ def test_the_database_keeps_a_look_back_and_knows_its_publication(back, db):
                        " published_reviews WHERE job_id = CAST(:j AS uuid)"), {"j": job})
 
 
+def test_somebody_limited_to_a_property_writes_only_about_its_pieces(back, admin_engine):
+    mine, other = back["add"](10), back["add"](11)
+    with admin_engine.begin() as c:
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for job, prop in ((mine, "prop-m45lb"), (other, "prop-m45lb-two")):
+            c.execute(text("UPDATE publication_jobs SET property_id = :p WHERE job_id = CAST(:j AS uuid)"), {"p": prop, "j": job})
+    for job in (mine, other):
+        back["figures"](job, 7, views=5)
+    p = who("publisher")
+    mate = replace(p, scope=Scope(tenant_id=T1, brand_id=R.B, property_id="prop-m45lb"))
+    seen = back["of"].view(mate, T1, R.B)  # both are read
+    assert seen["may_write"] and item(seen, mine, 7)["not_yours"] is None and "does not belong to your property" in item(seen, other, 7)["not_yours"]
+    refused("SCOPE_DENIED", write, back, other, p=mate)
+    assert item(back["of"].view(p, T1, R.B), other, 7)["review"] is None
+    assert item(write(back, mine, p=mate), mine, 7)["review"]["written_by"] == p.actor_id
+    whole = replace(p, scope=Scope(tenant_id=T1, brand_id=R.B, property_id=None))
+    assert all(x["not_yours"] is None for x in back["of"].view(whole, T1, R.B)["items"])
+    write(back, other, p=whole)
+
+
 def test_over_the_interface_only_the_team_of_the_brand(back, db, settings, env):  # noqa: F811
     job = back["add"](10)
     back["figures"](job, 7, views=5)
@@ -242,7 +264,7 @@ def test_0095_round_trip_and_refusal(settings, admin_engine):
     def there() -> tuple:
         with admin_engine.connect() as c:
             return (c.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'published_reviews'")).scalar_one(),
-                    c.execute(text("SELECT count(*) FROM pg_policies WHERE tablename = 'published_reviews'")).scalar_one(),
+                    c.execute(text("SELECT count(*) FROM pg_policies WHERE tablename = 'published_reviews' AND policyname NOT LIKE 'privacy_erase_%'")).scalar_one(),
                     c.execute(text("SELECT count(*) FROM pg_proc WHERE proname = 'published_review_rules'")).scalar_one())
 
     up = there()

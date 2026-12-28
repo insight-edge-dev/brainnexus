@@ -243,7 +243,7 @@ def finalize_w11(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
                                          source_ref=f"brain:{eid}:{psha[:16]}", tags=("article",))
     result = {"kind": "article", "title": d["title"], "payload": payload, "payload_sha256": psha,
               "article_sha256": d["payload_sha256"], "article_id": d["article_id"], "brief_id": b["brief_id"],
-              "purpose": b["purpose"], "uniqueness": dict(b["uniqueness"]),
+              "purpose": b["purpose"], "opening": d["intro"], "closing": d.get("closing") or "", "uniqueness": dict(b["uniqueness"]),
               "outline": [{"section_id": x["section_id"], "heading": x["heading"],
                            "support_ids": list(x["support_ids"])} for x in b["outline"]],
               "sections": [{"section_id": x["section_id"], "heading": x["heading"],

@@ -15,7 +15,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from brain_nexus.core.authz import Principal, account_in_scope, is_client
+from brain_nexus.core.authz import NOT_YOUR_PROPERTY, Principal, account_in_scope, is_client, property_in_scope
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, row
 from brain_nexus.core.guardian.destinations import Destinations
 from brain_nexus.core.redaction import secret_kinds
@@ -63,7 +63,7 @@ class ChannelProfiles:
         if is_platform_admin(p):
             raise ClientError(403, "FORBIDDEN", "the people of the client keep the profile of their channel")
         with self.db.scoped(p.scope.tenant_id) as conn:
-            r = conn.execute(text("SELECT account_id, brand_id, platform, display_name, handle, status FROM social_accounts WHERE tenant_id=:t"
+            r = conn.execute(text("SELECT account_id, brand_id, property_id, platform, display_name, handle, status FROM social_accounts WHERE tenant_id=:t"
                                   " AND account_id=:a"), {"t": p.scope.tenant_id, "a": account_id}).mappings().first()
         if r is None or not account_in_scope(p, account_id) or p.scope.brand_id not in (None, r["brand_id"]):
             raise ClientError(404, "NOT_FOUND", "this channel was not found")
@@ -72,6 +72,11 @@ class ChannelProfiles:
     @staticmethod
     def _why_not(p: Principal, roles: frozenset[str], what: str) -> str | None:
         return None if p.human and p.roles & roles else what
+
+    @staticmethod
+    def _elsewhere(p: Principal, a: dict[str, Any]) -> str | None:
+        """Somebody limited to one property reads the profile of every channel of the brand and changes only those of that property."""
+        return None if property_in_scope(p, a["property_id"]) else NOT_YOUR_PROPERTY[0].upper() + NOT_YOUR_PROPERTY[1:] + "."
 
     def view(self, p: Principal, account_id: str) -> dict[str, Any]:
         a = self._account(p, account_id)
@@ -88,8 +93,8 @@ class ChannelProfiles:
             drafted = draft(conn, t, brand, a["platform"])
         now = next((x for x in rows if x["state"] == "approved"), None)
         asked = next((x for x in rows if x["state"] == "proposed"), None)
-        write = self._why_not(p, WRITE, "An administrator, editor or publisher of the client writes the profile.")
-        decide = self._why_not(p, DECIDE, "An administrator or approver of the client decides about it.") or (
+        write = self._why_not(p, WRITE, "An administrator, editor or publisher of the client writes the profile.") or self._elsewhere(p, a)
+        decide = self._why_not(p, DECIDE, "An administrator or approver of the client decides about it.") or self._elsewhere(p, a) or (
             "Nothing waits for a decision." if asked is None else "Somebody else has to decide about what you wrote."
             if asked["written_by"] == p.actor_id else None)
         return {"account_id": account_id, "name": a["display_name"], "platform": a["platform"], "handle": a["handle"], "brand_id": brand,
@@ -111,6 +116,8 @@ class ChannelProfiles:
         a = self._account(p, account_id)
         if (no := self._why_not(p, WRITE, "an administrator, editor or publisher of the client writes the profile")) is not None:
             raise ClientError(403, "FORBIDDEN", no)
+        if (no := self._elsewhere(p, a)) is not None:
+            raise ClientError(403, "SCOPE_DENIED", no)
         if a["status"] == "archived":
             raise ClientError(409, "ACCOUNT_ARCHIVED", "this channel is archived")
         t, brand, ident = p.scope.tenant_id, a["brand_id"], (platform_identity or "").strip() or None
@@ -157,6 +164,8 @@ class ChannelProfiles:
         a = self._account(p, account_id)
         if (no := self._why_not(p, DECIDE, "an administrator or approver of the client decides about it")) is not None:
             raise ClientError(403, "FORBIDDEN", no)
+        if (no := self._elsewhere(p, a)) is not None:
+            raise ClientError(403, "SCOPE_DENIED", no)
         said = (note or "").strip() or None
         if not approve and len(said or "") < 5:
             raise ClientError(422, "VALIDATION_FAILED", "say in a few words why (at least 5 characters)")

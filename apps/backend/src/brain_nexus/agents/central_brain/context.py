@@ -30,7 +30,7 @@ from brain_nexus.agents.central_brain.contracts import (
     ObjectiveRequest,
     Trust,
 )
-from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS
+from brain_nexus.agents.central_brain.intent import INJECTION_MARKERS, words_of
 from brain_nexus.core.authz import AuthError, Principal
 from brain_nexus.core.contracts import Scope
 from brain_nexus.infra.db import Database
@@ -68,6 +68,16 @@ def topic_tags(keywords: tuple[str, ...]) -> tuple[str, ...]:
     tags = list(keywords)
     tags += [f"{a}-{b}" for a, b in zip(keywords, keywords[1:])]
     return tuple(dict.fromkeys(tags))
+
+
+_FRAME = frozenset({"topic", "run", "standard", "pipeline", "angle", "category"})  # how an order is built, not what it is about
+
+
+def asked_tags(obj: NormalizedObjective) -> tuple[str, ...]:
+    """The tags whose approved knowledge belongs to an order. The keywords end after twelve words and the category stands at the
+    end of the order: with a longer subject its knowledge was not found and the piece was held. Here every word counts."""
+    later = tuple(w for w in words_of(obj.text.lower())[max(0, len(obj.keywords) - 1):] if w not in _FRAME)
+    return tuple(dict.fromkeys((*topic_tags(obj.keywords), *topic_tags(later))))
 
 
 @dataclass
@@ -230,7 +240,7 @@ class ContextEngine:
         if knowledge is None:  # a chaptered long-form video (W08) needs more grounded points than a post
             from brain_nexus.agents.central_brain.planner import LONGFORM_FORMATS
 
-            mem_item("topic_knowledge", ("knowledge",), topic_tags(obj.keywords),
+            mem_item("topic_knowledge", ("knowledge",), asked_tags(obj),
                      LONGFORM_KNOWLEDGE_LIMIT if obj.format in LONGFORM_FORMATS else 6, topic=obj.intent.topic)
         else:
             mem_item("topic_knowledge", ("knowledge",), tuple(knowledge.get("tags", ())), 40)
@@ -251,12 +261,15 @@ class ContextEngine:
                                  ref_ids=tuple(str(h["item_id"]) for h in history)))
         # Mission 40 recovery PA: the brand's Intelligence Hub research sample (untrusted data, rights from the
         # source's permission basis) when it has any; a brand without research keeps exactly the MISSING item.
-        from brain_nexus.agents.central_brain.intelligence_hub import market_research_item
+        from brain_nexus.agents.central_brain.intelligence_hub import market_research_item, waiting_sources
 
         research, screened = market_research_item(self.db, scope.tenant_id, scope.brand_id)
         dropped.extend(f"research:{i}" for i in screened)
         items.append(research or ContextItem(key="market_research", status=ContextStatus.MISSING, value=None,
                                              source="none:no_authorized_research_source", trust=Trust.SYSTEM))
+        if waiting := waiting_sources(self.db, scope.tenant_id, scope.brand_id):
+            items.append(ContextItem(key="market_research_waiting", status=ContextStatus.AVAILABLE, value=waiting,
+                                     source="db:research_sources (no answer whether AI may read them)", trust=Trust.SYSTEM))
         items.append(ContextItem(key="execution_constraints", status=ContextStatus.AVAILABLE,
                                  value={**limits, "format_limit_chars": SANDBOX_FORMAT_LIMITS.get(obj.platform, 1000),
                                         "live_publishing": False, "real_spend_cap": 0},
@@ -267,7 +280,7 @@ class ContextEngine:
         if self.memory_retrieval is not None and obj.platform in PLANNING_PLATFORMS:  # Batch 7 lane F
             ev = self.memory_retrieval.evidence(
                 mp, scope.brand_id or "", topic=obj.intent.topic, keywords=obj.keywords,
-                tags=topic_tags(obj.keywords), objective_text=obj.text,
+                tags=asked_tags(obj), objective_text=obj.text,
                 financial=obj.intent.domain.startswith("finance."), screen=_instruction_like)
             if ev is not None:
                 dropped.extend(f"mem:{c}" for c in ev["screened_chunk_ids"])
@@ -297,4 +310,4 @@ class ContextEngine:
                                 actor_id=p.actor_id, items=tuple(items), missing=missing, policies=POLICIES)
 
 
-__all__ = ["ContextEngine", "ContextScopeError", "AuthError", "topic_tags", "SANDBOX_FORMAT_LIMITS"]
+__all__ = ["ContextEngine", "ContextScopeError", "AuthError", "asked_tags", "topic_tags", "SANDBOX_FORMAT_LIMITS"]
