@@ -9,8 +9,11 @@ from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
+from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.publishing import channel_growth, next_steps, platform_rules, playlists, result_origin
+from brain_nexus.publishing.registries.store import RegistryStore
+from brain_nexus.sandbox.second_person import SecondPerson
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 Purpose = Literal["none", "resource", "comparison", "inquiry", "registration", "follow"]
@@ -37,7 +40,7 @@ class StepValue(_M):
     account_id: str | None = None
 
 
-class StepEntry(_M):
+class StepEntry(_M, SecondPerson):
     entry_id: str
     status: Literal["ACTIVE", "PENDING_REVIEW", "REJECTED"]
     value: StepValue
@@ -112,7 +115,7 @@ class AudienceValue(_M):
     until: str
 
 
-class AudienceEntry(_M):
+class AudienceEntry(_M, SecondPerson):
     entry_id: str
     status: Literal["ACTIVE", "PENDING_REVIEW", "REJECTED"]
     value: AudienceValue
@@ -160,7 +163,7 @@ class OriginPiece(_M):
     went_out_at: str | None
 
 
-class OriginWord(_M):
+class OriginWord(_M, SecondPerson):
     result_id: str
     entry_id: str
     status: Literal["ACTIVE", "PENDING_REVIEW", "REJECTED"]
@@ -209,7 +212,7 @@ class RulesValue(_M):
     applies_to: str | None = None
 
 
-class RulesRecord(_M):
+class RulesRecord(_M, SecondPerson):
     entry_id: str
     status: Literal["ACTIVE", "PENDING_REVIEW", "REJECTED"]
     value: RulesValue
@@ -264,7 +267,7 @@ class PlaylistAccount(_M):
     name: str
 
 
-class Playlist(_M):
+class Playlist(_M, SecondPerson):
     """``in_force``: approved, and at least two of its videos are still active."""
 
     key: str
@@ -303,7 +306,9 @@ class Playlists(_M):
 def build_growth_router(svc: SandboxService) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1", tags=["growth"], dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
-    def where(authorization: str | None, brand_id: str | None) -> tuple[str, str]:
+    store = RegistryStore(svc.db)
+
+    def where(authorization: str | None, brand_id: str | None) -> tuple[Principal, str, str]:
         p = svc.principal(authorization)
         if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
@@ -313,30 +318,44 @@ def build_growth_router(svc: SandboxService) -> APIRouter:
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"), {"b": b, "t": p.scope.tenant_id}).first() is None:
                 raise SandboxError(404, "NOT_FOUND", "brand not found")
-        return p.scope.tenant_id, b
+        return p, p.scope.tenant_id, b
 
     @r.get("/next-steps", response_model=NextSteps)
     def steps(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        return next_steps.view(svc.db, *where(authorization, brand_id))
+        p, tenant, b = where(authorization, brand_id)
+        out = next_steps.view(svc.db, tenant, b)
+        store.say(p, tenant, b, (x["entry"] for x in out["pieces"]))
+        return out
 
     @r.get("/platform-rules", response_model=PlatformRules)
     def rules(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        return platform_rules.view(svc.db, *where(authorization, brand_id))
+        p, tenant, b = where(authorization, brand_id)
+        out = platform_rules.view(svc.db, tenant, b)
+        store.say(p, tenant, b, (x["record"] for x in out["items"]))
+        return out
 
     @r.get("/result-origins", response_model=ResultOrigins)
     def origins(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        return result_origin.view(svc.db, *where(authorization, brand_id))
+        p, tenant, b = where(authorization, brand_id)
+        out = result_origin.view(svc.db, tenant, b)
+        store.say(p, tenant, b, out["words"])
+        return out
 
     @r.get("/playlists", response_model=Playlists)
     def kept_playlists(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         """Nothing is read from or made at YouTube."""
-        return playlists.view(svc.db, *where(authorization, brand_id))
+        p, tenant, b = where(authorization, brand_id)
+        out = playlists.view(svc.db, tenant, b)
+        store.say(p, tenant, b, out["playlists"])
+        return out
 
     @r.get("/channel-growth", response_model=ChannelGrowth)
     def growth(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         from brain_nexus.sandbox.service import channels_for_brand
 
-        tenant, b = where(authorization, brand_id)
-        return channel_growth.view(svc.db, tenant, b, channels_for_brand(b))
+        p, tenant, b = where(authorization, brand_id)
+        out = channel_growth.view(svc.db, tenant, b, channels_for_brand(b))
+        store.say(p, tenant, b, (x["audience"] for x in out["accounts"]))
+        return out
 
     return r

@@ -10,6 +10,7 @@ import { shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { openChecks, passportApi } from "../../lib/passport-client";
 import { useSandbox } from "../../lib/use-sandbox";
+import { WHY_NOT_DECIDE } from "../../lib/who-decides";
 import { ActionStatus, ReasonDialog, RoleNote, useAction, type Action } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -95,6 +96,9 @@ export function Version({ v, contentId, brandId, can, a, act, ops, children }: {
   const [confirmed, setConfirmed] = useState<string[]>([]);
   const { stops, look } = openChecks(v.checks);
   const ap = v.approval;
+  const blocked = ap?.why_not ?? null; // the server says it with the answer and checks it again when somebody decides
+  const noPublish = blocked ?? ap?.why_not_publish ?? null; // refusing it can still be possible
+  const why = useId();
   const close = () => setMode("");
   const files = Object.entries(v.files).flatMap(([k, list]) => list.map((sha) => `${k === "media" ? "file" : k} ${shortId(sha, 8)}`));
   const decision = (yes: boolean, note: string | null) => ({
@@ -154,12 +158,17 @@ export function Version({ v, contentId, brandId, can, a, act, ops, children }: {
             ) : null}
             {ap?.decision === "PENDING" ? (
               <>
-                <button type="button" className="btn btn-sm btn-success" onClick={() => { a.reset(); setConfirmed([]); setMode("approve"); }} data-testid="native-approve">Approve for publication</button>
-                <button type="button" className="btn btn-sm" onClick={() => { a.reset(); setMode("reject"); }} data-testid="native-reject">Refuse</button>
+                <button type="button" className="btn btn-sm btn-success" disabled={!!noPublish} aria-describedby={noPublish ? why : undefined} onClick={() => { a.reset(); setConfirmed([]); setMode("approve"); }} data-testid="native-approve">Approve for publication</button>
+                <button type="button" className="btn btn-sm" disabled={!!blocked} aria-describedby={blocked ? why : undefined} onClick={() => { a.reset(); setMode("reject"); }} data-testid="native-reject">Refuse</button>
               </>
             ) : null}
             <button type="button" className="btn btn-sm" onClick={() => { a.reset(); setMode("withdraw"); }} data-testid="native-withdraw">Withdraw</button>
           </span>
+        ) : null}
+        {can && !v.withdrawn && mode !== "edit" && noPublish && ap?.decision === "PENDING" ? (
+          <div id={why}>
+            <RoleNote reason={`${WHY_NOT_DECIDE[noPublish] ?? WHY_NOT_DECIDE.ROLE}.${blocked ? "" : " You can still refuse it."}`} testId="native-blocked" />
+          </div>
         ) : null}
         {can && brandId && status === "Approved for publication" && ap && !["poll", "community"].includes(v.format) ? (
           v.platform === "youtube" ? <YouTubePlan approvalId={ap.approval_id} brandId={brandId} onDone={() => undefined} /> : <WhatsAppPlan approvalId={ap.approval_id} brandId={brandId} onDone={() => undefined} />
