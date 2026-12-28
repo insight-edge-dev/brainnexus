@@ -33,14 +33,14 @@ export const STANDS: { value: Stand; label: string }[] = [
 ];
 
 /** One group for every entry. What a publication says goes before the state of the entry; a plan is never "published". */
-export function standOf(e: Pick<CalendarEntryOut, "status" | "publication_progress" | "last_error">): Stand {
+export function standOf(e: Pick<CalendarEntryOut, "status" | "publication_progress" | "last_error" | "stopped">): Stand {
   if (e.status === "CANCELLED" || e.status === "DISCARDED") return "cancelled";
   const p = e.publication_progress?.key;
   if (p === "PUBLISHED" || p === "PUBLISHED_BY_HAND" || p === "UPLOADED_PRIVATE" || p === "MADE_PUBLIC" || p === "CORRECTED") return "out";
   if (p === "WITHDRAWN") return "cancelled";
   if (p === "CORRECTING" || p === "APPROVE_AGAIN" || p === "PLAN_AGAIN" || p === "FAILED" || p === "UNKNOWN" || p === "NOT_POSTED") return "problem";
   if (p === "PLANNED" || p === "WAITING_FOR_RELEASE" || p === "RELEASED" || p === "SENDING") return "scheduled";
-  if (e.last_error) return "problem";
+  if (e.last_error || e.stopped) return "problem";
   if (e.status === "SCHEDULE_PREPARED") return "scheduled";
   if (e.status === "APPROVED") return "approved";
   return e.status === "PROPOSED" || e.status === "AWAITING_APPROVAL" ? "decision" : "draft";

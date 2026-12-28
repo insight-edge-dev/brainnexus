@@ -440,7 +440,7 @@ def test_reconcile_reports_missing_orphaned_and_mismatched_without_repairing(db,
 
 
 # ---- the API: registration, streaming with Range, refusals by database state ---------------------------------------
-ED, OTHER = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+ED, OTHER, BOSS = (secrets.token_urlsafe(32) for _ in range(3))
 M = "/sandbox/v1/creative"
 
 
@@ -458,6 +458,7 @@ def client(db, settings, api_brand):
     table = {**TOKEN_TABLE,
              ED: {"actor_id": "actor-m41lb-editor", "roles": ["brand_editor"], "tenant_id": TN, "brand_id": api_brand,
                   "human": True},
+             BOSS: {"actor_id": "actor-m41lb-boss", "roles": ["platform_admin"], "tenant_id": "platform-operator", "human": True},
              OTHER: {"actor_id": "actor-m41lb-t2", "roles": ["brand_editor"], "tenant_id": TN2, "brand_id": B_T2,
                      "human": True}}
     return TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator(table)))
@@ -496,10 +497,22 @@ def test_media_api_registers_streams_and_refuses_by_database_state(client, api_b
     (tmp_path / "store" / TN / api_brand / "objects" / sha[:2] / sha).unlink()  # only the managed copy is left
     lc = client.get(f"{M}/assets/{sha}/lifecycle", headers=h).json()
     so = lc["asset"]["storage_object"]
-    assert so["provider"] == "cloudinary" and so["synthetic"] is True
+    assert so["provider"] == "media storage" and so["synthetic"] is True  # what it does; the record keeps the service (Mission 45)
+    with db.scoped(TN, api_brand) as conn:
+        assert conn.execute(text("SELECT provider FROM media_storage_objects WHERE sha256=:s"), {"s": sha}).scalar_one() == "cloudinary"
     assert so["public_id"] == f"bn/test/{TN}/{api_brand}/{sha}" and so["version"] > 0
     lst = client.get(f"{M}/lifecycle", headers=h).json()
-    assert lst["store_backend"] == "cloudinary" and lst["storage_usage"]["uploads"] == 1
+    assert lst["store_backend"] == "managed" and lst["storage_usage"]["uploads"] == 1
+    # Mission 46: which storage service it is, no answer about the files tells a person of the client; the platform reads it, the record keeps it
+    lib = "/sandbox/v1/media/library"
+    state = client.get(f"{lib}/store", headers=h)
+    assert state.status_code == 200 and state.json()["backend"] == "managed", state.text
+    more = [client.get(f"{lib}{x}", headers=h) for x in ("", f"/assets/{sha}", "/usage")]
+    assert [r.status_code for r in more] == [200, 200, 200], [r.text for r in more]
+    for said in (lc, lst, state.json(), *(r.json() for r in more)):
+        assert "cloudinary" not in json.dumps(said).lower(), said
+    ours = client.get(f"{lib}/store", headers={"Authorization": f"Bearer {BOSS}"}, params={"tenant_id": TN}).json()
+    assert (ours["backend"], ours["managed_provider"]) == ("cloudinary", "cloudinary")
     assert lst["storage_usage"]["price"] == "PENDING_OWNER"
     shutil.rmtree(tmp_path / "store" / "_cloudinary" / TN / api_brand / "cache", ignore_errors=True)
     n = len(fake.calls)

@@ -6,7 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from brain_nexus.core.commercial.prices import AddOn, PlanTerms
 
@@ -621,9 +621,30 @@ class SubscriptionEvent(BaseModel):
     recorded_at: str | None = None
 
 
+class WorkException(BaseModel):
+    """The newest record that lets a client work without a subscription."""
+    state: Literal["in_force", "over", "withdrawn", "replaced"]
+    origin: Literal["person", "system"]
+    valid_until: str | None
+    recorded_at: str
+    reason: str | None = Field(description="for the platform only")
+    actor_id: str | None = Field(description="for the platform only")
+
+
+class WorkExceptionIn(_In):
+    reason: str = Reason
+    valid_until: AwareDatetime
+
+
+class WorkExceptionEnd(_In):
+    reason: str = Reason
+
+
 class SubscriptionView(BaseModel):
     subscription: SubscriptionOut | None
     history: list[SubscriptionEvent]
+    may_work: bool = Field(description="new paid work may start: a running subscription, or a recorded exception")
+    exception: WorkException | None
 
 
 class ClientCommercial(BaseModel):

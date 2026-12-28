@@ -607,9 +607,11 @@ export interface ApprovalAboutExecution {
 
 export interface ApprovalCounts {
   "approved": number;
+  "drafts": number;
   "pending": number;
   "rejected": number;
   "revoked": number;
+  "stopped": number;
   "working_steps": number;
 }
 
@@ -666,8 +668,8 @@ export interface ApprovalItem {
   "title": string;
   "urgent_until"?: UtcTimestamp | null;
   "viewer_is_author"?: boolean | null;
-  "why_not"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
-  "why_not_publish"?: "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
+  "why_not"?: "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
+  "why_not_publish"?: "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
 }
 
 export interface ApprovalList {
@@ -1937,6 +1939,7 @@ export interface CalendarEntryOut {
   "source": string;
   "source_execution_id": string | null;
   "status": string;
+  "stopped"?: StoppedPiece | null;
   "synthetic"?: true;
   "test_run"?: boolean;
   "time_passed"?: boolean;
@@ -3493,7 +3496,7 @@ export interface ContentActions {
   "resume": ContentRunAction;
   "retry_automation": ContentRunAction;
   /** why the person who asks cannot approve for a publication; a rehearsal and a refusal can still be possible */
-  "why_not_publish": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
+  "why_not_publish": "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
 }
 
 export interface ContentAgent {
@@ -9771,7 +9774,7 @@ export interface LifecycleList {
 export interface LifecycleListResponse {
   "items": MediaAssetRecord[];
   "storage_usage"?: MediaStorageUsage | null;
-  "store_backend": "local" | "s3" | "cloudinary";
+  "store_backend": "local" | "s3" | "cloudinary" | "managed";
   "synthetic"?: true;
 }
 
@@ -10348,7 +10351,7 @@ export interface MeasuredReviewIn {
 export interface MediaAssetRecord {
   "asset_id": string;
   "asset_role"?: string | null;
-  "backend": "local" | "s3" | "cloudinary";
+  "backend": "local" | "s3" | "cloudinary" | "managed";
   "brand_id": string;
   "byte_size": number;
   "created_at"?: string | null;
@@ -10520,7 +10523,7 @@ export interface MediaStorageObject {
   "delivery_type": "authenticated" | "private";
   "etag"?: string | null;
   "format"?: string | null;
-  "provider": "cloudinary";
+  "provider": string;
   "public_id": string;
   "resource_type": "image" | "video" | "raw";
   "synthetic": boolean;
@@ -10534,7 +10537,7 @@ export interface MediaStorageUsage {
   "deliveries": number;
   "derived_operations"?: number | null;
   "price": "PENDING_OWNER";
-  "provider": "cloudinary";
+  "provider": string;
   "purges": number;
   "stored_bytes"?: number | null;
   "stored_objects": number;
@@ -10980,8 +10983,11 @@ export interface MyData {
 export interface MyPlan {
   "credit_price": CreditPrice | null;
   "credits": WalletOut;
+  "exception": WorkException | null;
   "history": SubscriptionEvent[];
   "limits": LimitUse[];
+  /** new paid work may start: a running subscription, or a recorded exception */
+  "may_work": boolean;
   "monthly_credit_limit_microcredits": number | null;
   "own_brands_only": boolean;
   "payments_on": boolean;
@@ -11003,9 +11009,9 @@ export interface NativeApproval {
   "for_publication": boolean;
   "requested_by": string;
   /** why the person who asks cannot decide, by the rules of the decision itself; empty: they may */
-  "why_not": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
+  "why_not": "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | null;
   /** the same for an approval for publication, which also needs a person signed in with an account of their own */
-  "why_not_publish": "ROLE" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
+  "why_not_publish": "ROLE" | "OTHER_PROPERTY" | "OWN_WORK" | "TAKEN_OVER" | "SIGNED" | "CLOSED" | "NO_ACCOUNT" | null;
 }
 
 export interface NativeBody {
@@ -18631,6 +18637,8 @@ export interface SignoffsOut {
   "content_version": number;
   "decision": string;
   "history": SignoffEntry[];
+  /** why somebody limited to one property may not change it; empty: it is theirs, or they are not limited */
+  "not_yours": string | null;
   "publish_authorization": PublishAuthorizationView;
   "requirement": SignoffRequirement;
   "synthetic": true;
@@ -19355,6 +19363,14 @@ export interface StopPreview {
   "brand_id": string | null;
   "level": "global" | "tenant" | "brand";
   "tenant_id": string | null;
+}
+
+export interface StoppedPiece {
+  "content_id": string;
+  "label": string;
+  "next_step": string | null;
+  "reason": string;
+  "status": "held" | "failed" | "cancelled";
 }
 
 export interface StoredAsset {
@@ -20385,7 +20401,10 @@ export interface SubscriptionStart {
 }
 
 export interface SubscriptionView {
+  "exception": WorkException | null;
   "history": SubscriptionEvent[];
+  /** new paid work may start: a running subscription, or a recorded exception */
+  "may_work": boolean;
   "subscription": SubscriptionOut | null;
 }
 
@@ -22218,6 +22237,26 @@ export interface WorkEvent {
   "severity": "info" | "warning" | "critical";
   "tenant_id": string;
   "title": string;
+}
+
+export interface WorkException {
+  /** for the platform only */
+  "actor_id": string | null;
+  "origin": "person" | "system";
+  /** for the platform only */
+  "reason": string | null;
+  "recorded_at": string;
+  "state": "in_force" | "over" | "withdrawn" | "replaced";
+  "valid_until": string | null;
+}
+
+export interface WorkExceptionEnd {
+  "reason": string;
+}
+
+export interface WorkExceptionIn {
+  "reason": string;
+  "valid_until": UtcTimestamp;
 }
 
 export interface WorkFlow {

@@ -21,6 +21,7 @@ from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant, target_tenant
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.work_people import NEEDED, names, open_for, people
+from brain_nexus.core.work_people import able as can_decide
 
 STATES = ("bad", "unknown", "warn", "ok")  # the first that is true of a point decides
 
@@ -95,7 +96,9 @@ class DecisionCards:
                 "SELECT result->'state'->'entry'->>'planned_date' FROM brain_executions WHERE tenant_id=:t AND"
                 " objective->>'kind'='production_run_b9c' AND result->'state'->>'approval_id'=:a ORDER BY created_at DESC LIMIT 1"),
                 {"t": tid, "a": str(aid)}).scalar()
-            able = [x for x in people(conn, tid, row["brand_id"], NEEDED["approval"]) if f"actor:{x['actor_id']}" not in banned
+            other = str(aid) in AD.of_others(conn, p, tid, [aid])
+            able = [x for x in can_decide(conn, tid, row["brand_id"], people(conn, tid, row["brand_id"], NEEDED["approval"]), NEEDED["approval"], lambda: [aid])
+                    if f"actor:{x['actor_id']}" not in banned
                     and x["actor_id"] not in {s["approver_actor_id"] for s in st.signers}
                     # when only the financial review is missing, nobody else can complete it
                     and (AD.FINANCIAL_ROLE in x["roles"] or not (st.requirement.financial_required and AD.needs_financial(st)
@@ -123,10 +126,11 @@ class DecisionCards:
         expired = row["expires_at"] is not None and row["expires_at"] <= now
         open_ = row["decision"] == "PENDING" and not expired and current
         if unfinished:
-            wait = [*wait, f"The piece is still being made ({unfinished.replace('_', ' ')})."]
+            stopped = piece is not None and piece["status"] in ("held", "failed", "cancelled")
+            wait = [*wait, f"The piece is {'not finished and the work on it stopped' if stopped else 'still being made'} ({unfinished.replace('_', ' ')})."]
         state = ("superseded" if not current else "expired" if expired and row["decision"] == "PENDING" else
                  {"PENDING": "open", "GO": "approved", "REJECTED": "rejected", "REVOKED": "withdrawn"}[row["decision"]])
-        refusal = self._refusal(p, tid, row, state, own, wait, signed)
+        refusal = self._refusal(p, tid, row, state, own, wait, signed, other)
         return {
             "approval_id": str(aid), "tenant_id": tid, "title": item["display_title"], "group": item["group"],
             "content_id": cid, "text": None if cid or channel else words, "state": state, "state_reason": self._said(state, row, why_revoked, st),
@@ -276,7 +280,8 @@ class DecisionCards:
         return out
 
     @staticmethod
-    def _refusal(p: Principal, tid: str, row: dict[str, Any], state: str, own: bool, wait: list[str], signed: bool) -> str | None:
+    def _refusal(p: Principal, tid: str, row: dict[str, Any], state: str, own: bool, wait: list[str], signed: bool, other: bool
+                 ) -> str | None:
         if state != "open":
             return "This request is not open."
         if p.scope.tenant_id != tid or is_platform_admin(p) and tid != operator_tenant():
@@ -285,6 +290,8 @@ class DecisionCards:
             return "Your role does not decide. An approver of the team does."
         if own:
             return "You asked for this, made it, edited it or held it. Another person decides."
+        if other:
+            return "You work for one property, and this is not only about that property: somebody who works for the whole brand decides about it."
         if signed:
             return "You have signed this version already. Another person has to sign as well."
         return wait[0] if wait else None

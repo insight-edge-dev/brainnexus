@@ -33,14 +33,15 @@ from brain_nexus.agents.central_brain.production_b9c import (
 )
 from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.client_words import record
 from brain_nexus.core.clients import is_client_person
 from brain_nexus.core.supplier_costs import without_amounts
 from brain_nexus.media import presenter_timeline_models as TM  # Mission 37 lane A3/I
 
 
 def told(p: Any, view: dict[str, Any]) -> dict[str, Any]:
-    """A run as this person may read it: what the suppliers took is not for somebody signed in for a client."""
-    return without_amounts(view) if is_client_person(p) else view
+    """A run as this person may read it: what the suppliers took, and who they are, is not for somebody signed in for a client."""
+    return record(without_amounts(view)) if is_client_person(p) else view
 
 
 def build_production_router(svc: Any) -> APIRouter:
@@ -77,7 +78,7 @@ def build_production_router(svc: Any) -> APIRouter:
     @r.get("/runs", response_model=ProductionRunList)
     def runs(request: Request, limit: int = 50, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        return {"items": coordinator(request).list(p, max(1, min(limit, 100))), "synthetic": True}
+        return {"items": [told(p, x) for x in coordinator(request).list(p, max(1, min(limit, 100)))], "synthetic": True}
 
     @r.get("/runs/{run_id}", response_model=ProductionRunOut)
     def get(run_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:

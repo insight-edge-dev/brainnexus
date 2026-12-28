@@ -287,7 +287,7 @@ class Privacy:
                     add(f"data/{name}.json", json.dumps(rows, ensure_ascii=False, indent=1, default=str).encode())
             with self.db.scoped(t) as conn:
                 docs = {"documents": invoices.of_client(conn, t, client=True),
-                        "subscription": subscriptions._view(conn, subscriptions.advance(conn, t), client=True)}
+                        "subscription": subscriptions.view_of(conn, t, subscriptions.advance(conn, t), client=True)}
             add("data/plan_and_documents.json", json.dumps(docs, ensure_ascii=False, indent=1, default=str).encode())
             for b in {x["brand_id"] for x in media}:  # as it is today: a later clearance, a revocation and an end all count
                 with self.db.scoped(t, b) as conn:

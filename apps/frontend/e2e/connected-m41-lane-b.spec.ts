@@ -6,6 +6,8 @@
  */
 import { expect, test } from "@playwright/test";
 import { baseFixtures, installBackend } from "./fixtures/connected-backend";
+import { installM37 } from "./fixtures/m37-backend";
+import { m41Gets } from "./fixtures/m41-backend";
 
 const B = "fx-brand-1";
 const TEN = "fx-tenant-1";
@@ -69,6 +71,16 @@ test("connected /media: Cloudinary backend, provider identities with SYNTHETIC/R
   expect(log.requests).toContain("GET /api/sandbox/creative/lifecycle");
   expect(log.requests.filter((r) => !r.startsWith("GET ")), "no mutating request on page load").toEqual([]);
   expect(log.external).toEqual([]);
+});
+
+test("connected /media: a client reads that the storage is managed, not which service it is", async ({ page }) => {
+  const mine = { ...LIFECYCLE, store_backend: "managed", storage_usage: null, items: LIFECYCLE.items.map((a) => (a.backend === "local" ? a : { ...a, backend: "managed", storage_object: a.storage_object && { ...(a.storage_object as object), provider: "media storage" } })) };
+  await installM37(page, { ...m41Gets("editor"), "creative/lifecycle": mine });
+  await page.goto("/media");
+  const s = page.getByTestId("media-storage");
+  await expect(s.getByTestId("media-storage-backend")).toHaveText("Managed media storage");
+  await expect(s.getByTestId("media-storage-usage")).toHaveText("No usage of the managed media storage recorded for this brand.");
+  await expect(page.locator("main")).not.toContainText(/cloudinary|postgres/i);
 });
 
 test("connected /media: no storage register endpoint is shown as unavailable, never as an empty store", async ({ page }) => {

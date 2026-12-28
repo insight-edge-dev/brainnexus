@@ -22,6 +22,7 @@ from brain_nexus.core.commercial.reports import Reports
 from brain_nexus.core.commercial.second import SecondPerson
 from brain_nexus.core.commercial.signup import Signups
 from brain_nexus.core.commercial.subscriptions import Subscriptions
+from brain_nexus.core.commercial.work_exceptions import WorkExceptions
 from brain_nexus.core.commercial.wallet import WalletDesk
 from brain_nexus.sandbox import commercial_models as m
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS
@@ -44,6 +45,7 @@ def build_commercial_router(svc: Any, payments: Payments) -> APIRouter:
     costs, books, price, subs, desk, docs, privacy, signups = (Costs(*x), Books(*x), Prices(*x), Subscriptions(*x), WalletDesk(*x), Invoices(*x),
                                                                Privacy(*x), Signups(*x))
     another, limits, reports, who = SecondPerson(*x), BrandLimits(*x), Reports(*x), svc.principal
+    exceptions = WorkExceptions(*x)
 
     # ---- suppliers ---------------------------------------------------------------------------------------------------------
     @r.get("/costs", response_model=m.CostReport)
@@ -136,6 +138,15 @@ def build_commercial_router(svc: Any, payments: Payments) -> APIRouter:
     @r.post("/clients/{tenant_id}/subscription", response_model=m.SubscriptionView, status_code=201)
     def start_subscription(tenant_id: str, body: m.SubscriptionStart, authorization: str | None = Auth) -> Any:
         return _call(subs.start, who(authorization), tenant_id, body.model_dump())
+
+    @r.post("/clients/{tenant_id}/work-exception", response_model=m.SubscriptionView, status_code=201)
+    def give_work_exception(tenant_id: str, body: m.WorkExceptionIn, authorization: str | None = Auth) -> Any:
+        """The client may start paid work without a subscription until the given moment. For a platform administrator."""
+        return _call(exceptions.give, who(authorization), tenant_id, body.reason, body.valid_until)
+
+    @r.post("/clients/{tenant_id}/work-exception/withdraw", response_model=m.SubscriptionView)
+    def withdraw_work_exception(tenant_id: str, body: m.WorkExceptionEnd, authorization: str | None = Auth) -> Any:
+        return _call(exceptions.withdraw, who(authorization), tenant_id, body.reason)
 
     @r.post("/clients/{tenant_id}/subscription/plan", response_model=m.SubscriptionView)
     def change_subscription_plan(tenant_id: str, body: m.PlanChange, authorization: str | None = Auth) -> Any:

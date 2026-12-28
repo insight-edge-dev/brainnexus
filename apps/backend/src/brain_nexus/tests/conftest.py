@@ -91,6 +91,30 @@ def ready_properties(c) -> None:
                    f" ALTER COLUMN switches SET DEFAULT '{json.dumps(READY['switches'])}'::jsonb"))
 
 
+# Mission 45 (0124): a client without a subscription starts no paid work unless an exception is recorded. The suites are about clients that
+# work, so each one they make gets such a record, with its reason and its end, in the table where a platform administrator's decision stands.
+# The rule itself is proven by test_m45_work_exceptions.py, whose clients have the record taken away again.
+EXCEPTION_OF_TESTS = "shared-test-fixture"
+_RECORD = ("INSERT INTO work_exceptions (tenant_id, step, origin, valid_until, reason, actor_id) {what} 'given', 'person', now() + interval '9 years',"
+           f" 'a client of a test that is not about subscriptions', '{EXCEPTION_OF_TESTS}'")
+
+
+def clients_may_work(c) -> None:
+    """Only this throwaway database: a client that a test makes, by SQL or over the API, gets the recorded exception."""
+    c.execute(text("CREATE OR REPLACE FUNCTION test_client_may_work() RETURNS trigger LANGUAGE plpgsql AS $$ DECLARE was text := current_setting('app.tenant_id',"
+                   " true); BEGIN IF to_regclass('work_exceptions') IS NOT NULL AND NEW.tenant_id <> 'platform-operator' THEN"
+                   " PERFORM set_config('app.tenant_id', NEW.tenant_id, true); " + _RECORD.format(what="SELECT NEW.tenant_id,") + ";"
+                   " PERFORM set_config('app.tenant_id', coalesce(was, ''), true); END IF; RETURN NULL; END $$"))
+    c.execute(text("CREATE OR REPLACE TRIGGER test_client_may_work AFTER INSERT ON tenants FOR EACH ROW EXECUTE FUNCTION test_client_may_work()"))
+
+
+def _those_without_a_record_too(c) -> None:
+    """After a migration round trip of another module only clients without a subscription have the record of the system."""
+    if c.execute(text("SELECT to_regclass('work_exceptions')")).scalar() is not None:
+        c.execute(text(_RECORD.format(what="SELECT t.tenant_id,") + " FROM tenants t WHERE t.tenant_id <> 'platform-operator' AND NOT EXISTS"
+                       " (SELECT 1 FROM work_exceptions e WHERE e.tenant_id = t.tenant_id)"))
+
+
 _check, _require = property_gate.check, property_gate.require
 
 
@@ -122,6 +146,12 @@ def _downgrade_past_0067(real):
                     c.execute(text("DELETE FROM member_access_grants"))
                     c.execute(text("DELETE FROM property_events"))
             eng.dispose()
+        eng = create_engine(load_settings().admin_dsn(TEST_DB_NAME))
+        with eng.begin() as c:  # the records of the shared fixture are no decisions of a person: 0124 would refuse to drop them
+            if c.execute(text("SELECT to_regclass('work_exceptions')")).scalar():
+                c.execute(text("SET LOCAL session_replication_role = replica"))
+                c.execute(text("DELETE FROM work_exceptions WHERE actor_id = :a"), {"a": EXCEPTION_OF_TESTS})
+        eng.dispose()
         if not str(rev).startswith("0116"):  # test_m45_migration_0116 proves that guard; every way further down passes it first
             from brain_nexus.tests.m44_support import forget_ai_use
 
@@ -155,6 +185,7 @@ def _ready_after_a_migration_round_trip(request):
             if "active" not in str(c.execute(text("SELECT column_default FROM information_schema.columns WHERE table_name ="
                                                   " 'properties' AND column_name = 'status'")).scalar()):
                 ready_properties(c)
+            _those_without_a_record_too(c)
 
 
 @pytest.fixture(scope="module")
@@ -178,6 +209,7 @@ def admin_engine(settings):
     eng = create_engine(settings.admin_dsn(TEST_DB_NAME))
     with eng.begin() as c:
         ready_properties(c)
+        clients_may_work(c)
         c.execute(text("INSERT INTO tenants VALUES (:a,'Tenant A'),(:b,'Tenant B')"), {"a": T1, "b": T2})
         c.execute(text("INSERT INTO brands VALUES (:b1,:t1,'Brand A1'),(:b2,:t1,'Brand A2'),(:b3,:t2,'Brand B1')"),
                   {"b1": B1, "b2": B2, "b3": B3, "t1": T1, "t2": T2})

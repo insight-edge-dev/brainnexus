@@ -9,7 +9,8 @@ that declare ``client_scope``):
   organization; anyone else gets 403 SCOPE_DENIED;
 * only GET and HEAD: any other method is 403 CLIENT_READ_ONLY. The principal handed to the route holds the single role
   ``platform_client_reader``, which no write, approval or publishing rule accepts;
-* one named brand at a time (422 BRAND_REQUIRED without one); an unknown client or brand is 404;
+* one named brand at a time (422 BRAND_REQUIRED without one), except where a page is about the whole client
+  (``whole_client_scope``: the queue of approvals); an unknown client or brand is 404;
 * every read is recorded in the operator audit chain (who, which client and brand, which path) BEFORE it is served.
   A later byte range of a file is not recorded again only while this process recorded the same person's read of the same
   file within the last hour; a range request alone never skips the record.
@@ -42,6 +43,7 @@ class Asked:
     method: str
     path: str
     continuation: bool  # a later byte range of the same media playback
+    whole: bool = False  # this route may read every brand of the client at once
 
 
 PLAYBACK_SECONDS = 3600
@@ -50,14 +52,27 @@ _played: dict[tuple[str, str, str, str], float] = {}  # recorded reads of file b
 _ASKED: ContextVar[Asked | None] = ContextVar("client_read_asked", default=None)
 
 
+def _ask(request: Request, tenant_id: str | None, *, whole: bool = False) -> None:
+    rng = (request.headers.get("range") or "").replace(" ", "")
+    _ASKED.set(None if tenant_id is None else Asked(
+        tenant_id, request.query_params.get("brand_id") or None, request.method, request.url.path,
+        rng.startswith("bytes=") and not rng.startswith("bytes=0-"), whole))
+
+
 async def client_scope(request: Request, tenant_id: str | None = Query(
         default=None, min_length=1, max_length=128,
         description="Platform administrators only: read this client (GET only, audited). Needs brand_id.")) -> None:
     """Router dependency. Async on purpose: it runs in the request's own context, which the route inherits."""
-    rng = (request.headers.get("range") or "").replace(" ", "")
-    _ASKED.set(None if tenant_id is None else Asked(
-        tenant_id, request.query_params.get("brand_id") or None, request.method, request.url.path,
-        rng.startswith("bytes=") and not rng.startswith("bytes=0-")))
+    _ask(request, tenant_id)
+
+
+async def whole_client_scope(request: Request, tenant_id: str | None = Query(
+        default=None, min_length=1, max_length=128,
+        description="Platform administrators only: read this client (GET only, audited). Every brand, or the one of brand_id."),
+        brand_id: str | None = Query(default=None, min_length=1, max_length=128,
+                                     description="Only with tenant_id: one brand of that client.")) -> None:
+    """``client_scope`` for a page about the whole client (Mission 46). The rules for the person, the method and the record are the same."""
+    _ask(request, tenant_id, whole=True)
 
 
 def is_reader(p: Principal) -> bool:
@@ -80,11 +95,11 @@ def narrow(db: Any, settings: Any, p: Principal) -> Principal:
     if asked.method not in ("GET", "HEAD"):
         raise ClientError(403, "CLIENT_READ_ONLY", "a platform administrator reads client records; only the client's own "
                                                    "team changes them")
-    if asked.brand_id is None:
+    if asked.brand_id is None and not asked.whole:
         raise ClientError(422, BRAND_REQUIRED, "brand_id is required to read a client")
     with db.scoped(asked.tenant_id, asked.brand_id) as conn:
-        found = conn.execute(text("SELECT 1 FROM brands WHERE tenant_id=:t AND brand_id=:b"),
-                             {"t": asked.tenant_id, "b": asked.brand_id}).first()
+        found = conn.execute(text("SELECT 1 FROM brands WHERE tenant_id=:t AND brand_id=:b" if asked.brand_id else
+                                  "SELECT 1 FROM tenants WHERE tenant_id=:t"), {"t": asked.tenant_id, "b": asked.brand_id}).first()
     if found is None or asked.tenant_id == operator_tenant():
         raise ClientError(404, "NOT_FOUND", "client or brand not found")
     now = time.monotonic()
@@ -95,7 +110,7 @@ def narrow(db: Any, settings: Any, p: Principal) -> Principal:
                                                                  "path": asked.path[:200]})
         for key in [k for k, at in _played.items() if now - at >= PLAYBACK_SECONDS]:
             _played.pop(key, None)
-        _played[(p.actor_id, asked.tenant_id, asked.brand_id, asked.path)] = now
+        _played[(p.actor_id, asked.tenant_id, asked.brand_id or "", asked.path)] = now
     return Principal(actor_id=p.actor_id, roles=frozenset({READER_ROLE}), human=p.human, user_id=p.user_id,
                      scope=Scope(tenant_id=asked.tenant_id, brand_id=asked.brand_id, property_id=None))
 
@@ -106,8 +121,9 @@ def is_client_owner(p: Principal) -> bool:
 
 
 def is_whole_client(p: Principal) -> bool:
-    """A person of the client's own team who works for every brand of it (owner, manager); never a read-only client account."""
-    return p.human and p.scope.brand_id is None and not is_client(p)
+    """A person of the client's own team who works for every brand of it (owner, manager); never a read-only client account
+    and never somebody of the platform who looks at the client."""
+    return p.human and p.scope.brand_id is None and not is_client(p) and not is_reader(p)
 
 
 def own_brand(db: Any, p: Principal, brand_id: str | None) -> Principal:
@@ -139,4 +155,5 @@ def for_client(db: Any, p: Principal, tenant_id: str | None, brand_id: str) -> P
     return replace(p, scope=Scope(tenant_id=tenant_id, brand_id=brand_id, property_id=None))
 
 
-__all__ = ["READER_ROLE", "client_scope", "for_client", "is_client_owner", "is_reader", "is_whole_client", "narrow", "own_brand"]
+__all__ = ["READER_ROLE", "client_scope", "for_client", "is_client_owner", "is_reader", "is_whole_client", "narrow", "own_brand",
+           "whole_client_scope"]
