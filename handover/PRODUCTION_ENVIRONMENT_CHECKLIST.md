@@ -63,6 +63,7 @@ Also refused on a server, whatever their value: `BN_PROTO_DEV_TOKENS`, `BN_TEST_
 | `BN_MEDIA_S3_ACCESS_KEY_ID`, `BN_MEDIA_S3_SECRET_ACCESS_KEY` | media in an S3-type store | O | app | yes | storage provider | key pair | `REPLACE_ME` | needed only with `BN_MEDIA_STORE_BACKEND=s3` |
 | `POSTGRES_PASSWORD` | database owner, used by the database and the migration job only | R | db-server, migration (same value) | yes | `openssl rand -hex 32` | 64 hex | `REPLACE_ME` | database does not start; no migration |
 | `POSTGRES_PWD` | database login of the workflow server | R | temporal | yes | `openssl rand -hex 32` | 64 hex | `REPLACE_ME` | workflow server does not start |
+| `BN_PROVIDER_KEYBOX_SECRET` | opens the provider keys entered on the page Providers | R | generation | yes | installer, once | exactly 64 hex | `REPLACE_ME` | the keys entered on that page have to be entered again |
 | `BN_YOUTUBE_TOKEN_KEY` | encrypts the stored YouTube grants | O | youtube-connect, publisher (same value) | yes | `openssl rand -hex 32` | exactly 64 hex | `REPLACE_ME` | no YouTube grant can be stored; losing it later means connecting every channel again |
 | `BN_SANDBOX_API_TOKEN`, `BN_SANDBOX_API_PRINCIPALS`, `BN_PROTO_DEV_TOKENS` | development sign-in shortcuts | OFF | frontend | yes | nobody | empty or absent | (empty) | correct; with a value the frontend stops (exit 78) |
 
@@ -183,6 +184,8 @@ The templates are the authority if a name differs. Steps: [SUPER_ADMIN_SETUP.md]
 | `GOOGLE_PROJECT_ID` | Google Cloud project | O | config | no | Google Cloud console | project id | `my-project-id` | shown as not configured |
 | `GOOGLE_REDIRECT_URI` | page to which Google returns | O | config | no | from the domain | exactly `https://<host>/oauth/youtube/callback`, same in the Google client | `https://console.example.com/oauth/youtube/callback` | connecting is refused |
 | `BN_YOUTUBE_REDIRECT_URIS` | further allowed return pages | O | config | no | leave out | more allowed addresses, comma-separated | (leave out) | only `GOOGLE_REDIRECT_URI` is allowed |
+| `BN_WEB_KEYBOX_SECRET`, `BN_PUBLISHER_KEYBOX_SECRET` | open the platform's own app at Google and Meta | R | youtube-connect, publisher | yes | installer, once | exactly 64 hex each | `REPLACE_ME` | the app has to be entered again |
+| `BN_PROVIDER_KEYBOX_PUBLIC`, `BN_WEB_KEYBOX_PUBLIC`, `BN_PUBLISHER_KEYBOX_PUBLIC` | the public halves: the web backend seals with them | R | config | no | installer | 64 hex each | made by the installer | keys cannot be entered in the application |
 | `BN_YOUTUBE_TOKEN_KEY_ID` | name of the grant key | O | config | no | installer | short name | `yt-token-k1` | `yt-token-k1` |
 | `BN_YOUTUBE_DAILY_UNITS`, `BN_YOUTUBE_DAILY_UPLOADS` | daily quota of the Google project | O | config | no | quota page of the project | numbers | `10000, 100` | `10000`, `100` |
 | `BN_YOUTUBE_REAL_TRANSPORT` | real calls to Google | OFF | config | no | nobody | `0` or absent | `0` | correct; `1` changes nothing while real calls are off |

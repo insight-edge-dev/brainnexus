@@ -14,6 +14,8 @@ import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { platformCounts } from "../dashboard/sections";
 import { WebsiteContract } from "../m45/WebsiteContract";
+import { PlatformSwitches } from "../m47/PlatformSwitches";
+import { useShellStatus } from "../shell/ShellStatus";
 import { PlatformsOps } from "./PlatformsOps";
 
 const STATE_TEXT: Record<PlatformState, string> = {
@@ -238,6 +240,7 @@ function OfflinePlatforms() {
 }
 
 function ConnectedPlatforms({ after }: { after: ReactNode }) {
+  const boss = useShellStatus().portal.data?.platform_role === "platform_admin";
   const { state, retry } = useSandbox<ChannelList>("connected-sandbox", sandboxApi.channels);
   const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
   if (state.status === "error" && state.error) {
@@ -268,6 +271,7 @@ function ConnectedPlatforms({ after }: { after: ReactNode }) {
   return (
     <>
       <Header />
+      {boss ? <div className="mb-2"><PlatformSwitches /></div> : null}
       {rows.length === 0 && brands.state.data?.items.length === 0 ? null : rows.length === 0 ? ( // no brand selected: the selector below says so
         <section className="card">
           <EmptyState icon="platforms" title="No channel yet">

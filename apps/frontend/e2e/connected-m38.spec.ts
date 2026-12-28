@@ -555,7 +555,7 @@ test.describe("client workspace (Mission 38 tabs)", () => {
     expect(ANALYTICS.brands[1].content_packages).toBeNull();
   });
 
-  test("accounts: suspend and resume carry a reason and the record version", async ({ page }) => {
+  test("accounts: switching off and resuming carry a reason and the record version", async ({ page }) => {
     const log = await installM37(page, m38Gets(CTX_EDITOR), (c) => {
       if (c.path === "accounts/fx-acc-wa/status") return { body: account("fx-acc-wa", "whatsapp", "disabled", "ENABLED_PLANNING", 2) };
       return undefined;
@@ -567,7 +567,7 @@ test.describe("client workspace (Mission 38 tabs)", () => {
     await page.locator('[data-account="fx-acc-wa"]').getByTestId("acc-suspend").click();
     await page.getByTestId("acc-transition-dialog-reason").fill("pausing this channel");
     await page.getByTestId("acc-transition-dialog-submit").click();
-    await expect(page.getByTestId("acc-status-done")).toContainText("Account fx-acc-wa is now: suspended.");
+    await expect(page.getByTestId("acc-status-done")).toContainText("Account fx-acc-wa is now: switched off.");
     expect(posts(log.calls, "accounts/fx-acc-wa/status")[0].body).toEqual({ status: "disabled", reason: "pausing this channel", expected_version: 1 });
   });
 

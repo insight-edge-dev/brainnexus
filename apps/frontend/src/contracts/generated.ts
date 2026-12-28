@@ -110,10 +110,15 @@ export interface AccountOut {
   "account_id": string;
   "authorization_state": string;
   "brand_id": string;
+  /** what is really there: connected, renewal_failed, needs_sign_in, permission_missing, disconnected, test, by_hand, not_ready, waiting, not_connected, paused, off, closed, unavailable or archived */
+  "connection_state": string;
+  "connection_text": string;
   "credential_configured": boolean;
   "display_name": string;
   "handle": string;
   "live_enabled": false;
+  /** where this account can go from here */
+  "next_statuses": string[];
   "platform": string;
   "platform_state": string;
   "status": string;
@@ -124,6 +129,7 @@ export interface AccountOut {
 export interface AccountStatusOut {
   "previous_status": string;
   "revoked_sessions": number;
+  "sign_in"?: SignInResult | null;
   "status": string;
   "tenant_id": string;
   "user_id": string;
@@ -658,6 +664,20 @@ export interface AnswerIn {
   "kind": "approval" | "incident" | "alert" | "hold" | "task";
   "reason"?: string | null;
   "ref": string;
+}
+
+export interface ApplicationUpload {
+  "basis": "GO" | "STANDING";
+  /** the single first upload of this place */
+  "canary": boolean;
+  "created_at": string;
+  "ended_at": string | null;
+  "job_id": string;
+  /** as YouTube answered; private although another one was asked: YouTube locked it */
+  "seen_visibility": string | null;
+  "state": "SENDING" | "PUBLISHED" | "NOT_SENT";
+  "video_id": string | null;
+  "visibility": string;
 }
 
 export interface Applications {
@@ -2471,6 +2491,34 @@ export interface ChannelNow {
   "made": number;
   "platform": "youtube" | "instagram" | "x" | "whatsapp" | "telegram" | "google";
   "stuck": number;
+}
+
+export interface ChannelPolicy {
+  "account_id": string;
+  "account_name": string;
+  "brand_category": string | null;
+  "brand_id": string;
+  "category_names": Record<string, string>;
+  /** how much may go out on one day, as set in the content calendar */
+  "limits": FormatLimit[];
+  "min_gap_minutes": number | null;
+  "open_corrections": number;
+  "platform": string;
+  /** a standing permission can be given on this platform */
+  "publishes": boolean;
+  "quiet_from": string | null;
+  "quiet_to": string | null;
+  "reason": string | null;
+  "rules": PolicyRules;
+  "set_at": string | null;
+  "set_by": string | null;
+  "state": "none" | "active" | "paused";
+  "timezone": string;
+  "version": number;
+}
+
+export interface ChannelPolicyList {
+  "items": ChannelPolicy[];
 }
 
 export interface ChannelProfileOut {
@@ -7188,6 +7236,12 @@ export interface FormatDay {
   "released": number;
 }
 
+export interface FormatLimit {
+  "format": string;
+  "per_day": number | null;
+  "weekly_target": number | null;
+}
+
 export interface FormatSettingBody {
   "expected_version": number;
   "level": "main" | "regular" | "occasional";
@@ -7888,6 +7942,25 @@ export interface HandBackIn {
   "outcome": "go_on" | "stop";
 }
 
+export interface HandOverBody {
+  "account_id": string;
+  "approval_id": string;
+}
+
+export interface HandOverList {
+  "items": HandOverPiece[];
+}
+
+export interface HandOverPiece {
+  "account_id": string;
+  "account_name": string;
+  "approval_id": string;
+  "planned": string | null;
+  "ready": boolean;
+  "title": string;
+  "why": string | null;
+}
+
 export interface HandedBack {
   "decided": number;
   "productions": number;
@@ -8468,6 +8541,8 @@ export interface InvitationCreated {
   "kind": "internal" | "client";
   "replayed"?: boolean;
   "roles": string[];
+  /** what happened at the sign-in service, after a change */
+  "sign_in"?: SignInResult | null;
   "status": "pending" | "accepted" | "revoked" | "expired" | "locked";
   "subject_binding": string | null;
   "tenant_id": string;
@@ -8478,6 +8553,7 @@ export interface InvitationCreated {
 export interface InvitationIn {
   "account_ids"?: string[] | null;
   "actor_id": string;
+  "address_checked"?: boolean;
   "brand_id"?: string | null;
   "choose_access"?: boolean;
   "display_name": string;
@@ -8505,6 +8581,8 @@ export interface InvitationOut {
   "invitation_id": string;
   "kind": "internal" | "client";
   "roles": string[];
+  /** what happened at the sign-in service, after a change */
+  "sign_in"?: SignInResult | null;
   "status": "pending" | "accepted" | "revoked" | "expired" | "locked";
   "subject_binding": string | null;
   "tenant_id": string;
@@ -10891,6 +10969,7 @@ export interface MemberLifecycleOut {
   "display_name": string;
   "effects": MemberEffects;
   "roles": string[];
+  "sign_in"?: SignInResult | null;
   "status": "invited" | "active" | "suspended" | "removed" | "disabled";
   "status_reason"?: string | null;
   "updated_at": string;
@@ -10930,6 +11009,7 @@ export interface MembershipOut {
   "revoked_by": string | null;
   "revoked_sessions"?: number;
   "roles": string[];
+  "sign_in"?: SignInResult | null;
   "subject": string;
   "tenant_id": string;
   "user_id": string;
@@ -12640,6 +12720,22 @@ export interface PaymentEventOut {
   "outcome": string;
 }
 
+export interface PeopleActivityItem {
+  "action": string;
+  "at": UtcTimestamp;
+  "by": string | null;
+  "client": string | null;
+  "person": string | null;
+  "reason": string | null;
+  "roles": string[] | null;
+  "seq": number;
+}
+
+export interface PeopleActivityList {
+  "items": PeopleActivityItem[];
+  "total": number;
+}
+
 export interface PeopleOut {
   "accounts_read_at": UtcTimestamp | null;
   "brand_id": string | null;
@@ -13440,7 +13536,7 @@ export interface PlatformConnectorView {
   "publishing_method": "MANUAL_ADMIN" | "API_PREPARED_DISABLED" | "NONE";
   "reason": string;
   "sources": PlatformSourceView[];
-  "state": "ENABLED_PLANNING" | "DISABLED_BY_SCOPE" | "EXCLUDED" | "PENDING_SCOPE";
+  "state": "ENABLED_PLANNING" | "DISABLED_BY_SCOPE" | "EXCLUDED" | "PENDING_SCOPE" | "CLOSED";
 }
 
 export interface PlatformCredentialRefView {
@@ -13690,6 +13786,49 @@ export interface PlatformStateCount {
   "state": string;
 }
 
+export interface PlatformSwitchBody {
+  "expected_version": number;
+  "open": boolean;
+  "reason": string;
+  /** for this client only; without it for the whole installation */
+  "tenant_id"?: string | null;
+}
+
+export interface PlatformSwitchEvent {
+  "created_at": UtcTimestamp;
+  "level": "installation" | "client";
+  "open": boolean;
+  "platform": string;
+  "reason": string;
+  "set_by": string;
+  "version": number;
+}
+
+export interface PlatformSwitchItem {
+  "can_open": boolean;
+  "client": PlatformSwitchState | null;
+  "installation": PlatformSwitchState;
+  "label": string;
+  /** what is missing before it could be opened */
+  "needs": string | null;
+  "open": boolean;
+  "platform": string;
+}
+
+export interface PlatformSwitchState {
+  "created_at": UtcTimestamp | null;
+  "open": boolean;
+  "reason": string | null;
+  "set_by": string | null;
+  "version": number;
+}
+
+export interface PlatformSwitchesView {
+  "history": PlatformSwitchEvent[];
+  "items": PlatformSwitchItem[];
+  "tenant_id": string | null;
+}
+
 export interface PlatformValidateBody {
   "content": Record<string, unknown>;
 }
@@ -13895,6 +14034,25 @@ export interface Playlists {
   "videos": PlaylistVideo[];
 }
 
+export interface PolicyBody {
+  "categories"?: string[] | null;
+  /** 1 is Monday, 7 is Sunday */
+  "days"?: number[] | null;
+  "expected_version": number;
+  /** on the clock of the channel */
+  "from_time"?: string | null;
+  "languages"?: ("en" | "hi")[] | null;
+  /** how long after its approval a piece may still go out */
+  "max_age_days"?: number | null;
+  "max_attempts"?: number;
+  /** the lowest score for publication of the quality check */
+  "min_score"?: number | null;
+  /** only while an approved logo of the brand may be used */
+  "needs_logo"?: boolean;
+  "reason": string;
+  "to_time"?: string | null;
+}
+
 export interface PolicyChangeCreate {
   "brand_id": string;
   "kind": "platform_rule" | "license_expiry" | "jurisdiction" | "manual_review";
@@ -13964,6 +14122,23 @@ export interface PolicyRuleOut {
   "rule": string;
   "rule_id": string;
   "value": string | null;
+}
+
+export interface PolicyRules {
+  "categories"?: string[] | null;
+  /** 1 is Monday, 7 is Sunday */
+  "days"?: number[] | null;
+  /** on the clock of the channel */
+  "from_time"?: string | null;
+  "languages"?: ("en" | "hi")[] | null;
+  /** how long after its approval a piece may still go out */
+  "max_age_days"?: number | null;
+  "max_attempts"?: number;
+  /** the lowest score for publication of the quality check */
+  "min_score"?: number | null;
+  /** only while an approved logo of the brand may be used */
+  "needs_logo"?: boolean;
+  "to_time"?: string | null;
 }
 
 export interface PolicyState {
@@ -15752,6 +15927,93 @@ export interface ProviderHoldOut {
   "since": UtcTimestamp;
 }
 
+export interface ProviderKeyCheck {
+  "at": UtcTimestamp;
+  "can": string[];
+  "code": string;
+  /** models of the confirmed price list that this key does not reach */
+  "missing_models": string[];
+  "ok": boolean;
+  "plan": string | null;
+}
+
+export interface ProviderKeyEvent {
+  "at": UtcTimestamp;
+  "by": string;
+  "destroyed": boolean;
+  "kind": "SET" | "REVOKE" | "USE_FILE";
+  "last4": string | null;
+  "reason": string;
+  "version": number | null;
+}
+
+export interface ProviderKeyField {
+  "hint": string;
+  "label": string;
+  "name": string;
+  "required": boolean;
+  "secret": boolean;
+}
+
+export interface ProviderKeyIn {
+  /** by the names of ``fields`` */
+  "values": Record<string, string>;
+}
+
+export interface ProviderKeyList {
+  /** false: this installation has no key box yet */
+  "can_store": boolean;
+  /** this server may connect accounts of a platform */
+  "connecting_on": boolean;
+  "items": ProviderKeyState[];
+  "not_yet": ProviderKeyNotYet[];
+  "worker_running": boolean;
+}
+
+export interface ProviderKeyNotYet {
+  "name": string;
+  "provider_id": string;
+  "text": string;
+}
+
+export interface ProviderKeyReason {
+  "reason": string;
+}
+
+export interface ProviderKeyState {
+  /** the platform's own app, with which accounts are connected; it counts at once */
+  "app": boolean;
+  "check": ProviderKeyCheck | null;
+  "fields": ProviderKeyField[];
+  /** as the worker saw its settings file; null: it did not say yet */
+  "file_has_key": boolean | null;
+  "history": ProviderKeyEvent[];
+  /** null: the key of the settings file, or none */
+  "in_use": ProviderKeyVersion | null;
+  "may_check": boolean;
+  "may_revoke": boolean;
+  "may_use_file": boolean;
+  "name": string;
+  "no_answer": boolean;
+  /** a check nobody answered yet */
+  "open_since": UtcTimestamp | null;
+  "provider_id": string;
+  "source": "page" | "file" | "closed";
+  "state": "works" | "not_checked" | "problem" | "no_key" | "closed";
+  /** a newer key that did not pass its check yet; the one before stays in use */
+  "waiting": ProviderKeyVersion | null;
+  "waiting_check": ProviderKeyCheck | null;
+}
+
+export interface ProviderKeyVersion {
+  "at": UtcTimestamp;
+  "by": string;
+  /** what is no secret: the project or the number of the app */
+  "label": string | null;
+  "last4": string | null;
+  "version": number;
+}
+
 export interface ProviderOption {
   "chosen": string | null;
   "in_use": string | null;
@@ -16922,7 +17184,7 @@ export interface ReleaseObservationIn {
 export interface ReleasePlaceBody {
   "asset_sha256": string;
   "content_sha256": string;
-  "reason": string;
+  "reason"?: string;
 }
 
 export interface ReleaseReason {
@@ -16940,8 +17202,9 @@ export interface ReleaseReasonIn {
 
 export interface ReleaseReceiptBody {
   "asset_sha256": string;
-  "note": string;
-  "observed_at": UtcTimestamp;
+  "note"?: string;
+  /** when the person saw the post; none: now */
+  "observed_at"?: UtcTimestamp | null;
   "placement_url": string;
   "visibility"?: "private" | "unlisted" | "public" | null;
 }
@@ -16990,15 +17253,17 @@ export interface ReleaseRecordList {
 }
 
 export interface ReleaseRequestBody {
-  "channel_url": string;
+  /** by hand, the first time: the link of the channel. Later the last one counts */
+  "channel_url"?: string;
   "reason": string;
+  "way"?: "by_hand" | "application";
 }
 
 export interface ReleaseSignBody {
   "asset_sha256": string;
   "content_sha256": string;
-  "evidence_ref": string;
-  "evidence_sha256": string;
+  "evidence_ref"?: string | null;
+  "evidence_sha256"?: string | null;
   "reason": string;
 }
 
@@ -17019,12 +17284,15 @@ export interface ReleaseStatus {
   "reasons": ReleaseReason[];
   "release": ReleaseView | null;
   "roles": Record<string, string>;
+  "upload"?: UploadStand | null;
 }
 
 export interface ReleaseView {
   "account_id": string;
   "approval_id": string;
   "asset_sha256": string;
+  /** the standing permission a hand-over rests on */
+  "authorization_id"?: string | null;
   "brand_id": string;
   "channel_url": string;
   "content_sha256": string;
@@ -17037,12 +17305,15 @@ export interface ReleaseView {
   "outcome": "PUBLISHED" | "NOT_PLACED" | null;
   "placed_by": string | null;
   "placement_url": string | null;
+  "planned_at"?: string | null;
   "platform": "whatsapp" | "youtube";
   "release_id": string;
   "requested_by": string;
   "reviewed_by": string | null;
   "state": "REQUESTED" | "REVIEWED" | "GO" | "PLACED" | "CLOSED" | "REVOKED" | "EXPIRED";
   "updated_at": string;
+  "visibility"?: "private" | "unlisted" | "public" | null;
+  "way"?: "by_hand" | "application";
 }
 
 export interface RenderBody {
@@ -18119,6 +18390,19 @@ export interface RoleResources {
   "steps": number;
 }
 
+export interface RolesIn {
+  "expected_version": number;
+  "roles": string[];
+}
+
+export interface RolesOut {
+  "actor_id": string;
+  "revoked_sessions": number;
+  "roles": string[];
+  "sign_in": SignInResult | null;
+  "version": number;
+}
+
 export interface RolesUpdate {
   "roles": string[];
 }
@@ -19026,6 +19310,42 @@ export interface Shot {
   "visual": string;
 }
 
+export interface SignInAction {
+  "action": "repeat" | "renew";
+  "address_checked"?: boolean;
+  "spoke_with_person"?: boolean;
+}
+
+export interface SignInResult {
+  /** false: the application did its part, the sign-in service did not; it can be repeated */
+  "done": boolean;
+  /** only without an e-mail service, only here and only once */
+  "one_time_password": string | null;
+  "text": string;
+}
+
+export interface SignInService {
+  "mail": boolean;
+  /** false: this installation does not make accounts at the sign-in service */
+  "managed": boolean;
+  /** false: without an e-mail service the platform administrator does it */
+  "may_invite": boolean;
+  /** roles that can be given here */
+  "roles": string[];
+}
+
+export interface SignInState {
+  "account": "unknown" | "none" | "invited" | "waiting" | "ready" | "off" | "administrator";
+  /** the sign-in service gives exactly what the application says */
+  "fits": boolean;
+  "mail": boolean;
+  "managed": boolean;
+  "may_renew": boolean;
+  "may_repair": boolean;
+  "second_step": boolean | null;
+  "text": string;
+}
+
 export interface SignalApprove {
   "brand_id"?: string | null;
   "full_name": string;
@@ -19871,6 +20191,12 @@ export interface StepValue {
 export interface StepWord {
   "key": string;
   "label": string;
+}
+
+export interface StillMissing {
+  "code": string;
+  "what": string;
+  "who": string;
 }
 
 export interface StillNeeded {
@@ -21401,6 +21727,23 @@ export interface TeamMember {
   "version": number;
 }
 
+export interface TeamMemberChanged {
+  "access_expires_at": string | null;
+  "access_mode": "all" | "selected";
+  "account_ids"?: string[] | null;
+  "actor_id": string;
+  "brand_id": string | null;
+  "created_at": string;
+  "display_name": string;
+  "include_new_brands": boolean;
+  "roles": string[];
+  "sign_in"?: SignInResult | null;
+  "status": "invited" | "active" | "suspended" | "removed" | "disabled";
+  "status_reason"?: string | null;
+  "updated_at": string;
+  "version": number;
+}
+
 export interface TeamMemberIn {
   "account_ids"?: string[] | null;
   "actor_id": string;
@@ -22008,6 +22351,50 @@ export interface UnknownResults {
   "taken_back": number;
 }
 
+export interface UploadPermissionBody {
+  /** only what this automation makes; none: every ordinary piece of the channel and format */
+  "automation_id"?: string | null;
+  /** the person read the sentence of the page (``statement``) and confirms it */
+  "confirmed": boolean;
+  /** none: until a person ends it */
+  "expires_at"?: UtcTimestamp | null;
+  /** one of the formats of the channel */
+  "format": string;
+  /** none: no limit in all, only the one per day */
+  "in_all"?: number | null;
+  "per_day": number;
+  "reason": string;
+  "visibility": "private" | "unlisted" | "public";
+}
+
+export interface UploadPermissionView {
+  "account_id": string;
+  "authorization_id": string;
+  "automation_id": string | null;
+  /** the category of the brand it was given for */
+  "category": string | null;
+  "created_at": string;
+  "end_reason": string | null;
+  "ended_at": string | null;
+  "ended_by": string | null;
+  "expires_at": string | null;
+  "format": string;
+  "given_by": string;
+  "in_all": number | null;
+  "per_day": number;
+  "reason": string;
+  "state": "active" | "used_up" | "over" | "ended";
+  "used": number;
+  "visibility": string;
+}
+
+export interface UploadStand {
+  "basis": "GO" | "STANDING" | null;
+  "missing": StillMissing[];
+  "ready": boolean;
+  "switched_on": boolean;
+}
+
 export interface UploadedAssetResponse {
   "brand_id": string;
   "byte_size": number;
@@ -22020,6 +22407,27 @@ export interface UploadedAssetResponse {
   "rights": RightsDecision;
   "sha256": string;
   "tenant_id": string;
+}
+
+export interface UploadsView {
+  "account_id": string;
+  "authorizations": UploadPermissionView[];
+  /** the main category of the brand now; a standing permission is given for it */
+  "category": string | null;
+  /** what a standing permission can be given for on this channel */
+  "formats": string[];
+  "missing": StillMissing[];
+  "platform": string;
+  /** 0: this channel has no publishing policy yet */
+  "policy_version": number;
+  "stage": "closed" | "trial" | "open";
+  /** what a person confirms who gives a standing permission for this channel */
+  "statement": string;
+  "switched_on": boolean;
+  "uploads": ApplicationUpload[];
+  "visibilities": string[];
+  /** part 4 of the amendment is in force: ordinary pieces need no approval each */
+  "without_a_person": boolean;
 }
 
 export interface UrlCheckIn {
@@ -23159,7 +23567,7 @@ export interface YouTubeHealthView {
   "connection": YouTubeConnectionView | null;
   "healthy": boolean;
   "live_enabled": false;
-  "readiness": "SANDBOX_PUBLISH_READY" | "CONNECTED_PUBLISHING_OFF" | "UNHEALTHY" | "NOT_CONNECTED";
+  "readiness": "SANDBOX_PUBLISH_READY" | "CONNECTED_PUBLISHING_OFF" | "CONNECTED_RELEASE_NEEDED" | "UNHEALTHY" | "NOT_CONNECTED";
   "transport": string;
 }
 
@@ -23304,6 +23712,7 @@ export interface YouTubeReadinessView {
   "owner_actions_pending": string[];
   "project_id": string | null;
   "project_id_configured": boolean;
+  "publish_enabled"?: boolean;
   "quota": YouTubeQuotaConfig;
   "real_transport_flag": boolean;
   "real_transport_usable": false;

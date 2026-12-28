@@ -640,6 +640,15 @@
             "title": "Brand Id",
             "type": "string"
           },
+          "connection_state": {
+            "description": "what is really there: connected, renewal_failed, needs_sign_in, permission_missing, disconnected, test, by_hand, not_ready, waiting, not_connected, paused, off, closed, unavailable or archived",
+            "title": "Connection State",
+            "type": "string"
+          },
+          "connection_text": {
+            "title": "Connection Text",
+            "type": "string"
+          },
           "credential_configured": {
             "title": "Credential Configured",
             "type": "boolean"
@@ -656,6 +665,14 @@
             "const": false,
             "title": "Live Enabled",
             "type": "boolean"
+          },
+          "next_statuses": {
+            "description": "where this account can go from here",
+            "items": {
+              "type": "string"
+            },
+            "title": "Next Statuses",
+            "type": "array"
           },
           "platform": {
             "title": "Platform",
@@ -689,6 +706,9 @@
           "authorization_state",
           "credential_configured",
           "platform_state",
+          "connection_state",
+          "connection_text",
+          "next_statuses",
           "live_enabled",
           "version"
         ],
@@ -704,6 +724,16 @@
           "revoked_sessions": {
             "title": "Revoked Sessions",
             "type": "integer"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "title": "Status",
@@ -3966,6 +3996,92 @@
           "answer"
         ],
         "title": "AnswerIn",
+        "type": "object"
+      },
+      "ApplicationUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "enum": [
+              "GO",
+              "STANDING"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "canary": {
+            "description": "the single first upload of this place",
+            "title": "Canary",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "seen_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "as YouTube answered; private although another one was asked: YouTube locked it",
+            "title": "Seen Visibility"
+          },
+          "state": {
+            "enum": [
+              "SENDING",
+              "PUBLISHED",
+              "NOT_SENT"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Id"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "basis",
+          "canary",
+          "visibility",
+          "seen_visibility",
+          "state",
+          "video_id",
+          "created_at",
+          "ended_at"
+        ],
+        "title": "ApplicationUpload",
         "type": "object"
       },
       "Applications": {
@@ -15289,6 +15405,188 @@
           "made"
         ],
         "title": "ChannelNow",
+        "type": "object"
+      },
+      "ChannelPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "account_name": {
+            "title": "Account Name",
+            "type": "string"
+          },
+          "brand_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Category"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "category_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Category Names",
+            "type": "object"
+          },
+          "limits": {
+            "description": "how much may go out on one day, as set in the content calendar",
+            "items": {
+              "$ref": "#/components/schemas/FormatLimit"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "min_gap_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Gap Minutes"
+          },
+          "open_corrections": {
+            "title": "Open Corrections",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "publishes": {
+            "description": "a standing permission can be given on this platform",
+            "title": "Publishes",
+            "type": "boolean"
+          },
+          "quiet_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet From"
+          },
+          "quiet_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet To"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/PolicyRules"
+          },
+          "set_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set At"
+          },
+          "set_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set By"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "active",
+              "paused"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account_id",
+          "account_name",
+          "brand_id",
+          "platform",
+          "timezone",
+          "version",
+          "state",
+          "rules",
+          "category_names",
+          "brand_category",
+          "reason",
+          "set_by",
+          "set_at",
+          "limits",
+          "min_gap_minutes",
+          "quiet_from",
+          "quiet_to",
+          "open_corrections",
+          "publishes"
+        ],
+        "title": "ChannelPolicy",
+        "type": "object"
+      },
+      "ChannelPolicyList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelPolicy"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ChannelPolicyList",
         "type": "object"
       },
       "ChannelProfileOut": {
@@ -45335,6 +45633,44 @@
         "title": "FormatDay",
         "type": "object"
       },
+      "FormatLimit": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Day"
+          },
+          "weekly_target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekly Target"
+          }
+        },
+        "required": [
+          "format",
+          "per_day",
+          "weekly_target"
+        ],
+        "title": "FormatLimit",
+        "type": "object"
+      },
       "FormatSettingBody": {
         "additionalProperties": false,
         "properties": {
@@ -49834,6 +50170,102 @@
         "title": "HandBackIn",
         "type": "object"
       },
+      "HandOverBody": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "maxLength": 200,
+            "title": "Account Id",
+            "type": "string"
+          },
+          "approval_id": {
+            "maxLength": 64,
+            "title": "Approval Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_id",
+          "account_id"
+        ],
+        "title": "HandOverBody",
+        "type": "object"
+      },
+      "HandOverList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HandOverPiece"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "HandOverList",
+        "type": "object"
+      },
+      "HandOverPiece": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "account_name": {
+            "title": "Account Name",
+            "type": "string"
+          },
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "approval_id",
+          "account_id",
+          "account_name",
+          "title",
+          "planned",
+          "ready",
+          "why"
+        ],
+        "title": "HandOverPiece",
+        "type": "object"
+      },
       "HandedBack": {
         "properties": {
           "decided": {
@@ -53017,6 +53449,17 @@
             "title": "Roles",
             "type": "array"
           },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what happened at the sign-in service, after a change"
+          },
           "status": {
             "enum": [
               "pending",
@@ -53106,6 +53549,11 @@
             "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
             "title": "Actor Id",
             "type": "string"
+          },
+          "address_checked": {
+            "default": false,
+            "title": "Address Checked",
+            "type": "boolean"
           },
           "brand_id": {
             "anyOf": [
@@ -53290,6 +53738,17 @@
             },
             "title": "Roles",
             "type": "array"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what happened at the sign-in service, after a change"
           },
           "status": {
             "enum": [
@@ -68892,6 +69351,16 @@
             "title": "Roles",
             "type": "array"
           },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "enum": [
               "invited",
@@ -69167,6 +69636,16 @@
             },
             "title": "Roles",
             "type": "array"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "subject": {
             "title": "Subject",
@@ -79732,6 +80211,115 @@
         "title": "PaymentEventOut",
         "type": "object"
       },
+      "PeopleActivityItem": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "roles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roles"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "at",
+          "by",
+          "action",
+          "person",
+          "client",
+          "roles",
+          "reason"
+        ],
+        "title": "PeopleActivityItem",
+        "type": "object"
+      },
+      "PeopleActivityList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PeopleActivityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "PeopleActivityList",
+        "type": "object"
+      },
       "PeopleOut": {
         "properties": {
           "accounts_read_at": {
@@ -84595,7 +85183,8 @@
               "ENABLED_PLANNING",
               "DISABLED_BY_SCOPE",
               "EXCLUDED",
-              "PENDING_SCOPE"
+              "PENDING_SCOPE",
+              "CLOSED"
             ],
             "title": "State",
             "type": "string"
@@ -85970,6 +86559,247 @@
         "title": "PlatformStateCount",
         "type": "object"
       },
+      "PlatformSwitchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for this client only; without it for the whole installation",
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "open",
+          "reason",
+          "expected_version"
+        ],
+        "title": "PlatformSwitchBody",
+        "type": "object"
+      },
+      "PlatformSwitchEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "Created At",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "installation",
+              "client"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "set_by": {
+            "title": "Set By",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level",
+          "platform",
+          "version",
+          "open",
+          "reason",
+          "set_by",
+          "created_at"
+        ],
+        "title": "PlatformSwitchEvent",
+        "type": "object"
+      },
+      "PlatformSwitchItem": {
+        "additionalProperties": false,
+        "properties": {
+          "can_open": {
+            "title": "Can Open",
+            "type": "boolean"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlatformSwitchState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "installation": {
+            "$ref": "#/components/schemas/PlatformSwitchState"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what is missing before it could be opened",
+            "title": "Needs"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "label",
+          "can_open",
+          "needs",
+          "open",
+          "installation",
+          "client"
+        ],
+        "title": "PlatformSwitchItem",
+        "type": "object"
+      },
+      "PlatformSwitchState": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "set_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open",
+          "version",
+          "reason",
+          "set_by",
+          "created_at"
+        ],
+        "title": "PlatformSwitchState",
+        "type": "object"
+      },
+      "PlatformSwitchesView": {
+        "additionalProperties": false,
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformSwitchEvent"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformSwitchItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "items",
+          "history"
+        ],
+        "title": "PlatformSwitchesView",
+        "type": "object"
+      },
       "PlatformValidateBody": {
         "additionalProperties": false,
         "properties": {
@@ -87207,6 +88037,143 @@
         "title": "Playlists",
         "type": "object"
       },
+      "PolicyBody": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categories"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 is Monday, 7 is Sunday",
+            "title": "Days"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "from_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "on the clock of the channel",
+            "title": "From Time"
+          },
+          "languages": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "en",
+                    "hi"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Languages"
+          },
+          "max_age_days": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how long after its approval a piece may still go out",
+            "title": "Max Age Days"
+          },
+          "max_attempts": {
+            "default": 5,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "min_score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the lowest score for publication of the quality check",
+            "title": "Min Score"
+          },
+          "needs_logo": {
+            "default": false,
+            "description": "only while an approved logo of the brand may be used",
+            "title": "Needs Logo",
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "to_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Time"
+          }
+        },
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "title": "PolicyBody",
+        "type": "object"
+      },
       "PolicyChangeCreate": {
         "additionalProperties": false,
         "description": "``platform_enabled`` and ``other`` are accepted but always held for a human (no entitlement is\ninvented; unknown rules are not guessed). ``override_veto`` is always refused and recorded.",
@@ -87703,6 +88670,129 @@
           "limit"
         ],
         "title": "PolicyRuleOut",
+        "type": "object"
+      },
+      "PolicyRules": {
+        "additionalProperties": false,
+        "description": "What may go out on a channel. ``None`` or an empty limit means: not limited by this.",
+        "properties": {
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categories"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 is Monday, 7 is Sunday",
+            "title": "Days"
+          },
+          "from_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "on the clock of the channel",
+            "title": "From Time"
+          },
+          "languages": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "en",
+                    "hi"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Languages"
+          },
+          "max_age_days": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how long after its approval a piece may still go out",
+            "title": "Max Age Days"
+          },
+          "max_attempts": {
+            "default": 5,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "min_score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the lowest score for publication of the quality check",
+            "title": "Min Score"
+          },
+          "needs_logo": {
+            "default": false,
+            "description": "only while an approved logo of the brand may be used",
+            "title": "Needs Logo",
+            "type": "boolean"
+          },
+          "to_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Time"
+          }
+        },
+        "title": "PolicyRules",
         "type": "object"
       },
       "PolicyState": {
@@ -99124,6 +100214,465 @@
         "title": "ProviderHoldOut",
         "type": "object"
       },
+      "ProviderKeyCheck": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "can": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Can",
+            "type": "array"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "missing_models": {
+            "description": "models of the confirmed price list that this key does not reach",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Models",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan"
+          }
+        },
+        "required": [
+          "ok",
+          "code",
+          "at",
+          "can",
+          "plan",
+          "missing_models"
+        ],
+        "title": "ProviderKeyCheck",
+        "type": "object"
+      },
+      "ProviderKeyEvent": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "destroyed": {
+            "title": "Destroyed",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "SET",
+              "REVOKE",
+              "USE_FILE"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last4"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "kind",
+          "version",
+          "last4",
+          "by",
+          "at",
+          "reason",
+          "destroyed"
+        ],
+        "title": "ProviderKeyEvent",
+        "type": "object"
+      },
+      "ProviderKeyField": {
+        "properties": {
+          "hint": {
+            "title": "Hint",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "secret": {
+            "title": "Secret",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "secret",
+          "required",
+          "hint"
+        ],
+        "title": "ProviderKeyField",
+        "type": "object"
+      },
+      "ProviderKeyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "values": {
+            "additionalProperties": {
+              "format": "password",
+              "type": "string",
+              "writeOnly": true
+            },
+            "description": "by the names of ``fields``",
+            "maxProperties": 8,
+            "minProperties": 1,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "ProviderKeyIn",
+        "type": "object"
+      },
+      "ProviderKeyList": {
+        "properties": {
+          "can_store": {
+            "description": "false: this installation has no key box yet",
+            "title": "Can Store",
+            "type": "boolean"
+          },
+          "connecting_on": {
+            "description": "this server may connect accounts of a platform",
+            "title": "Connecting On",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderKeyState"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "not_yet": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderKeyNotYet"
+            },
+            "title": "Not Yet",
+            "type": "array"
+          },
+          "worker_running": {
+            "title": "Worker Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "can_store",
+          "worker_running",
+          "connecting_on",
+          "items",
+          "not_yet"
+        ],
+        "title": "ProviderKeyList",
+        "type": "object"
+      },
+      "ProviderKeyNotYet": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "name",
+          "text"
+        ],
+        "title": "ProviderKeyNotYet",
+        "type": "object"
+      },
+      "ProviderKeyReason": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ProviderKeyReason",
+        "type": "object"
+      },
+      "ProviderKeyState": {
+        "properties": {
+          "app": {
+            "description": "the platform's own app, with which accounts are connected; it counts at once",
+            "title": "App",
+            "type": "boolean"
+          },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderKeyCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderKeyField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "file_has_key": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "as the worker saw its settings file; null: it did not say yet",
+            "title": "File Has Key"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderKeyEvent"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "in_use": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderKeyVersion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: the key of the settings file, or none"
+          },
+          "may_check": {
+            "title": "May Check",
+            "type": "boolean"
+          },
+          "may_revoke": {
+            "title": "May Revoke",
+            "type": "boolean"
+          },
+          "may_use_file": {
+            "title": "May Use File",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "no_answer": {
+            "title": "No Answer",
+            "type": "boolean"
+          },
+          "open_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a check nobody answered yet",
+            "title": "Open Since"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "page",
+              "file",
+              "closed"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "works",
+              "not_checked",
+              "problem",
+              "no_key",
+              "closed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderKeyVersion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a newer key that did not pass its check yet; the one before stays in use"
+          },
+          "waiting_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderKeyCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "provider_id",
+          "name",
+          "app",
+          "fields",
+          "source",
+          "state",
+          "file_has_key",
+          "in_use",
+          "check",
+          "waiting",
+          "waiting_check",
+          "open_since",
+          "no_answer",
+          "may_check",
+          "may_revoke",
+          "may_use_file",
+          "history"
+        ],
+        "title": "ProviderKeyState",
+        "type": "object"
+      },
+      "ProviderKeyVersion": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what is no secret: the project or the number of the app",
+            "title": "Label"
+          },
+          "last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last4"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "last4",
+          "label",
+          "by",
+          "at"
+        ],
+        "title": "ProviderKeyVersion",
+        "type": "object"
+      },
       "ProviderOption": {
         "properties": {
           "chosen": {
@@ -106315,16 +107864,15 @@
             "type": "string"
           },
           "reason": {
+            "default": "",
             "maxLength": 500,
-            "minLength": 3,
             "title": "Reason",
             "type": "string"
           }
         },
         "required": [
           "asset_sha256",
-          "content_sha256",
-          "reason"
+          "content_sha256"
         ],
         "title": "ReleasePlaceBody",
         "type": "object"
@@ -106389,15 +107937,23 @@
             "type": "string"
           },
           "note": {
+            "default": "",
             "maxLength": 500,
-            "minLength": 3,
             "title": "Note",
             "type": "string"
           },
           "observed_at": {
-            "format": "date-time",
-            "title": "Observed At",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the person saw the post; none: now",
+            "title": "Observed At"
           },
           "placement_url": {
             "maxLength": 300,
@@ -106424,9 +107980,7 @@
         },
         "required": [
           "placement_url",
-          "observed_at",
-          "asset_sha256",
-          "note"
+          "asset_sha256"
         ],
         "title": "ReleaseReceiptBody",
         "type": "object"
@@ -106678,8 +108232,9 @@
         "additionalProperties": false,
         "properties": {
           "channel_url": {
+            "default": "",
+            "description": "by hand, the first time: the link of the channel. Later the last one counts",
             "maxLength": 200,
-            "minLength": 10,
             "title": "Channel Url",
             "type": "string"
           },
@@ -106688,10 +108243,18 @@
             "minLength": 3,
             "title": "Reason",
             "type": "string"
+          },
+          "way": {
+            "default": "by_hand",
+            "enum": [
+              "by_hand",
+              "application"
+            ],
+            "title": "Way",
+            "type": "string"
           }
         },
         "required": [
-          "channel_url",
           "reason"
         ],
         "title": "ReleaseRequestBody",
@@ -106699,6 +108262,7 @@
       },
       "ReleaseSignBody": {
         "additionalProperties": false,
+        "description": "The decision itself is the record. Only a record that is kept somewhere else is named, with its checksum.",
         "properties": {
           "asset_sha256": {
             "pattern": "^[0-9a-f]{64}$",
@@ -106711,15 +108275,29 @@
             "type": "string"
           },
           "evidence_ref": {
-            "maxLength": 300,
-            "minLength": 3,
-            "title": "Evidence Ref",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Ref"
           },
           "evidence_sha256": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Evidence Sha256",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Sha256"
           },
           "reason": {
             "maxLength": 500,
@@ -106731,9 +108309,7 @@
         "required": [
           "asset_sha256",
           "content_sha256",
-          "reason",
-          "evidence_ref",
-          "evidence_sha256"
+          "reason"
         ],
         "title": "ReleaseSignBody",
         "type": "object"
@@ -106870,6 +108446,16 @@
             },
             "title": "Roles",
             "type": "object"
+          },
+          "upload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UploadStand"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -106896,6 +108482,18 @@
           "asset_sha256": {
             "title": "Asset Sha256",
             "type": "string"
+          },
+          "authorization_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the standing permission a hand-over rests on",
+            "title": "Authorization Id"
           },
           "brand_id": {
             "title": "Brand Id",
@@ -106980,6 +108578,17 @@
             ],
             "title": "Placement Url"
           },
+          "planned_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned At"
+          },
           "platform": {
             "enum": [
               "whatsapp",
@@ -107022,6 +108631,31 @@
           },
           "updated_at": {
             "title": "Updated At",
+            "type": "string"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "enum": [
+                  "private",
+                  "unlisted",
+                  "public"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
+          },
+          "way": {
+            "default": "by_hand",
+            "enum": [
+              "by_hand",
+              "application"
+            ],
+            "title": "Way",
             "type": "string"
           }
         },
@@ -113998,6 +115632,73 @@
         "title": "RoleResources",
         "type": "object"
       },
+      "RolesIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "roles",
+          "expected_version"
+        ],
+        "title": "RolesIn",
+        "type": "object"
+      },
+      "RolesOut": {
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "revoked_sessions": {
+            "title": "Revoked Sessions",
+            "type": "integer"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actor_id",
+          "roles",
+          "version",
+          "revoked_sessions",
+          "sign_in"
+        ],
+        "title": "RolesOut",
+        "type": "object"
+      },
       "RolesUpdate": {
         "additionalProperties": false,
         "properties": {
@@ -119557,6 +121258,165 @@
         "title": "Shot",
         "type": "object"
       },
+      "SignInAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "repeat",
+              "renew"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "address_checked": {
+            "default": false,
+            "title": "Address Checked",
+            "type": "boolean"
+          },
+          "spoke_with_person": {
+            "default": false,
+            "title": "Spoke With Person",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "SignInAction",
+        "type": "object"
+      },
+      "SignInResult": {
+        "properties": {
+          "done": {
+            "description": "false: the application did its part, the sign-in service did not; it can be repeated",
+            "title": "Done",
+            "type": "boolean"
+          },
+          "one_time_password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only without an e-mail service, only here and only once",
+            "title": "One Time Password"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "done",
+          "text",
+          "one_time_password"
+        ],
+        "title": "SignInResult",
+        "type": "object"
+      },
+      "SignInService": {
+        "properties": {
+          "mail": {
+            "title": "Mail",
+            "type": "boolean"
+          },
+          "managed": {
+            "description": "false: this installation does not make accounts at the sign-in service",
+            "title": "Managed",
+            "type": "boolean"
+          },
+          "may_invite": {
+            "description": "false: without an e-mail service the platform administrator does it",
+            "title": "May Invite",
+            "type": "boolean"
+          },
+          "roles": {
+            "description": "roles that can be given here",
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "managed",
+          "mail",
+          "roles",
+          "may_invite"
+        ],
+        "title": "SignInService",
+        "type": "object"
+      },
+      "SignInState": {
+        "properties": {
+          "account": {
+            "enum": [
+              "unknown",
+              "none",
+              "invited",
+              "waiting",
+              "ready",
+              "off",
+              "administrator"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "fits": {
+            "description": "the sign-in service gives exactly what the application says",
+            "title": "Fits",
+            "type": "boolean"
+          },
+          "mail": {
+            "title": "Mail",
+            "type": "boolean"
+          },
+          "managed": {
+            "title": "Managed",
+            "type": "boolean"
+          },
+          "may_renew": {
+            "title": "May Renew",
+            "type": "boolean"
+          },
+          "may_repair": {
+            "title": "May Repair",
+            "type": "boolean"
+          },
+          "second_step": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Step"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "managed",
+          "mail",
+          "account",
+          "second_step",
+          "fits",
+          "may_repair",
+          "may_renew",
+          "text"
+        ],
+        "title": "SignInState",
+        "type": "object"
+      },
       "SignalApprove": {
         "additionalProperties": false,
         "properties": {
@@ -124875,6 +126735,31 @@
           "label"
         ],
         "title": "StepWord",
+        "type": "object"
+      },
+      "StillMissing": {
+        "additionalProperties": false,
+        "description": "What stands between this and a real upload, in plain words, and who can give it.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          },
+          "who": {
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "what",
+          "who"
+        ],
+        "title": "StillMissing",
         "type": "object"
       },
       "StillNeeded": {
@@ -134507,6 +136392,132 @@
         "title": "TeamMember",
         "type": "object"
       },
+      "TeamMemberChanged": {
+        "properties": {
+          "access_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access Expires At"
+          },
+          "access_mode": {
+            "enum": [
+              "all",
+              "selected"
+            ],
+            "title": "Access Mode",
+            "type": "string"
+          },
+          "account_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Ids"
+          },
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "include_new_brands": {
+            "title": "Include New Brands",
+            "type": "boolean"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "invited",
+              "active",
+              "suspended",
+              "removed",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actor_id",
+          "display_name",
+          "roles",
+          "brand_id",
+          "status",
+          "access_mode",
+          "include_new_brands",
+          "access_expires_at",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "TeamMemberChanged",
+        "type": "object"
+      },
       "TeamMemberIn": {
         "additionalProperties": false,
         "properties": {
@@ -138340,6 +140351,287 @@
         "title": "UnknownResults",
         "type": "object"
       },
+      "UploadPermissionBody": {
+        "additionalProperties": false,
+        "description": "A standing authorization: exact and limited. It counts until it is ended or used up (Mission 47).",
+        "properties": {
+          "automation_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only what this automation makes; none: every ordinary piece of the channel and format",
+            "title": "Automation Id"
+          },
+          "confirmed": {
+            "description": "the person read the sentence of the page (``statement``) and confirms it",
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "none: until a person ends it",
+            "title": "Expires At"
+          },
+          "format": {
+            "description": "one of the formats of the channel",
+            "pattern": "^[a-z_]{3,40}$",
+            "title": "Format",
+            "type": "string"
+          },
+          "in_all": {
+            "anyOf": [
+              {
+                "maximum": 5000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "none: no limit in all, only the one per day",
+            "title": "In All"
+          },
+          "per_day": {
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Per Day",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "private",
+              "unlisted",
+              "public"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "visibility",
+          "per_day",
+          "reason",
+          "confirmed"
+        ],
+        "title": "UploadPermissionBody",
+        "type": "object"
+      },
+      "UploadPermissionView": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "authorization_id": {
+            "title": "Authorization Id",
+            "type": "string"
+          },
+          "automation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Id"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the category of the brand it was given for",
+            "title": "Category"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Reason"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "ended_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended By"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "given_by": {
+            "title": "Given By",
+            "type": "string"
+          },
+          "in_all": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In All"
+          },
+          "per_day": {
+            "title": "Per Day",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "used_up",
+              "over",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization_id",
+          "account_id",
+          "format",
+          "automation_id",
+          "category",
+          "visibility",
+          "per_day",
+          "in_all",
+          "used",
+          "state",
+          "given_by",
+          "reason",
+          "created_at",
+          "expires_at",
+          "ended_at",
+          "ended_by",
+          "end_reason"
+        ],
+        "title": "UploadPermissionView",
+        "type": "object"
+      },
+      "UploadStand": {
+        "additionalProperties": false,
+        "description": "Mission 47: the upload of this job by the application itself.",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "GO",
+                  "STANDING"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/StillMissing"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "switched_on": {
+            "title": "Switched On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "switched_on",
+          "ready",
+          "basis",
+          "missing"
+        ],
+        "title": "UploadStand",
+        "type": "object"
+      },
       "UploadedAssetResponse": {
         "additionalProperties": false,
         "properties": {
@@ -138402,6 +140694,112 @@
           "made_for"
         ],
         "title": "UploadedAssetResponse",
+        "type": "object"
+      },
+      "UploadsView": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "authorizations": {
+            "items": {
+              "$ref": "#/components/schemas/UploadPermissionView"
+            },
+            "title": "Authorizations",
+            "type": "array"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the main category of the brand now; a standing permission is given for it",
+            "title": "Category"
+          },
+          "formats": {
+            "description": "what a standing permission can be given for on this channel",
+            "items": {
+              "type": "string"
+            },
+            "title": "Formats",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/StillMissing"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "policy_version": {
+            "description": "0: this channel has no publishing policy yet",
+            "title": "Policy Version",
+            "type": "integer"
+          },
+          "stage": {
+            "enum": [
+              "closed",
+              "trial",
+              "open"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "statement": {
+            "description": "what a person confirms who gives a standing permission for this channel",
+            "title": "Statement",
+            "type": "string"
+          },
+          "switched_on": {
+            "title": "Switched On",
+            "type": "boolean"
+          },
+          "uploads": {
+            "items": {
+              "$ref": "#/components/schemas/ApplicationUpload"
+            },
+            "title": "Uploads",
+            "type": "array"
+          },
+          "visibilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Visibilities",
+            "type": "array"
+          },
+          "without_a_person": {
+            "description": "part 4 of the amendment is in force: ordinary pieces need no approval each",
+            "title": "Without A Person",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account_id",
+          "platform",
+          "formats",
+          "visibilities",
+          "statement",
+          "policy_version",
+          "without_a_person",
+          "switched_on",
+          "stage",
+          "category",
+          "missing",
+          "authorizations",
+          "uploads"
+        ],
+        "title": "UploadsView",
         "type": "object"
       },
       "UrlCheckIn": {
@@ -145513,6 +147911,7 @@
             "enum": [
               "SANDBOX_PUBLISH_READY",
               "CONNECTED_PUBLISHING_OFF",
+              "CONNECTED_RELEASE_NEEDED",
               "UNHEALTHY",
               "NOT_CONNECTED"
             ],
@@ -146365,6 +148764,11 @@
           },
           "project_id_configured": {
             "title": "Project Id Configured",
+            "type": "boolean"
+          },
+          "publish_enabled": {
+            "default": false,
+            "title": "Publish Enabled",
             "type": "boolean"
           },
           "quota": {
@@ -173065,6 +175469,88 @@
         ]
       }
     },
+    "/sandbox/v1/clients/{tenant_id}/people-activity": {
+      "get": {
+        "operationId": "activity_sandbox_v1_clients__tenant_id__people_activity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleActivityList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activity",
+        "tags": [
+          "client-onboarding"
+        ]
+      }
+    },
     "/sandbox/v1/clients/{tenant_id}/places": {
       "get": {
         "description": "The whole map of places: each property on each platform. Reads only.",
@@ -175527,6 +178013,64 @@
         ]
       }
     },
+    "/sandbox/v1/clients/{tenant_id}/sign-in-service": {
+      "get": {
+        "operationId": "service_sandbox_v1_clients__tenant_id__sign_in_service_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInService"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Service",
+        "tags": [
+          "client-onboarding"
+        ]
+      }
+    },
     "/sandbox/v1/clients/{tenant_id}/taxonomy": {
       "get": {
         "operationId": "client_taxonomy_sandbox_v1_clients__tenant_id__taxonomy_get",
@@ -175953,7 +178497,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TeamMember"
+                  "$ref": "#/components/schemas/TeamMemberChanged"
                 }
               }
             },
@@ -176584,6 +179128,225 @@
           }
         },
         "summary": "Member Lifecycle",
+        "tags": [
+          "client-onboarding"
+        ]
+      }
+    },
+    "/sandbox/v1/clients/{tenant_id}/team/{actor_id}/roles": {
+      "post": {
+        "operationId": "roles_sandbox_v1_clients__tenant_id__team__actor_id__roles_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "actor_id",
+            "required": true,
+            "schema": {
+              "title": "Actor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Roles",
+        "tags": [
+          "client-onboarding"
+        ]
+      }
+    },
+    "/sandbox/v1/clients/{tenant_id}/team/{actor_id}/sign-in": {
+      "get": {
+        "operationId": "state_sandbox_v1_clients__tenant_id__team__actor_id__sign_in_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "actor_id",
+            "required": true,
+            "schema": {
+              "title": "Actor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "State",
+        "tags": [
+          "client-onboarding"
+        ]
+      },
+      "post": {
+        "operationId": "act_sandbox_v1_clients__tenant_id__team__actor_id__sign_in_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "actor_id",
+            "required": true,
+            "schema": {
+              "title": "Actor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Act",
         "tags": [
           "client-onboarding"
         ]
@@ -248354,6 +251117,7 @@
     },
     "/sandbox/v1/platforms/connectors": {
       "get": {
+        "description": "The platforms as they are for the caller's client now (Mission 47: with what a Super Admin closed).",
         "operationId": "connectors_sandbox_v1_platforms_connectors_get",
         "parameters": [
           {
@@ -249106,6 +251870,174 @@
           }
         },
         "summary": "Readiness"
+      }
+    },
+    "/sandbox/v1/platforms/switches": {
+      "get": {
+        "description": "Super Admin: which platform is open for the installation and for one client, who decided it and why. ``client`` and not ``tenant_id``:\nthis is a page of the Super Admin and not a look at a page of the client.",
+        "operationId": "switches_view_sandbox_v1_platforms_switches_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "client",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformSwitchesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switches View"
+      }
+    },
+    "/sandbox/v1/platforms/switches/{platform}": {
+      "post": {
+        "operationId": "switch_sandbox_v1_platforms_switches__platform__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "platform",
+            "required": true,
+            "schema": {
+              "title": "Platform",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformSwitchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformSwitchesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch"
       }
     },
     "/sandbox/v1/platforms/validate/{platform}": {
@@ -253756,6 +256688,671 @@
         ]
       }
     },
+    "/sandbox/v1/provider-keys": {
+      "get": {
+        "operationId": "view_sandbox_v1_provider_keys_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "View",
+        "tags": [
+          "provider-keys"
+        ]
+      }
+    },
+    "/sandbox/v1/provider-keys/{provider}": {
+      "post": {
+        "operationId": "put_sandbox_v1_provider_keys__provider__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{1,31}$",
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderKeyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Put",
+        "tags": [
+          "provider-keys"
+        ]
+      }
+    },
+    "/sandbox/v1/provider-keys/{provider}/check": {
+      "post": {
+        "operationId": "check_sandbox_v1_provider_keys__provider__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{1,31}$",
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Check",
+        "tags": [
+          "provider-keys"
+        ]
+      }
+    },
+    "/sandbox/v1/provider-keys/{provider}/revoke": {
+      "post": {
+        "operationId": "revoke_sandbox_v1_provider_keys__provider__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{1,31}$",
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderKeyReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Revoke",
+        "tags": [
+          "provider-keys"
+        ]
+      }
+    },
+    "/sandbox/v1/provider-keys/{provider}/use-file": {
+      "post": {
+        "operationId": "use_file_sandbox_v1_provider_keys__provider__use_file_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{1,31}$",
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderKeyReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Use File",
+        "tags": [
+          "provider-keys"
+        ]
+      }
+    },
     "/sandbox/v1/provider-options": {
       "get": {
         "operationId": "get_sandbox_v1_provider_options_get",
@@ -254363,6 +257960,126 @@
         "summary": "Capabilities"
       }
     },
+    "/sandbox/v1/publishing/channels/{account_id}/permissions": {
+      "post": {
+        "operationId": "give_permission_sandbox_v1_publishing_channels__account_id__permissions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadPermissionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadPermissionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give Permission"
+      }
+    },
+    "/sandbox/v1/publishing/channels/{account_id}/uploads": {
+      "get": {
+        "operationId": "uploads_sandbox_v1_publishing_channels__account_id__uploads_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Uploads"
+      }
+    },
     "/sandbox/v1/publishing/format-settings": {
       "get": {
         "description": "Targets and limits per channel and format, with what is planned and went out on the days asked for.",
@@ -254538,6 +258255,122 @@
           }
         },
         "summary": "Set Format Settings"
+      }
+    },
+    "/sandbox/v1/publishing/hand-overs": {
+      "get": {
+        "operationId": "hand_overs_sandbox_v1_publishing_hand_overs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandOverList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hand Overs"
+      },
+      "post": {
+        "operationId": "hand_over_sandbox_v1_publishing_hand_overs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandOverBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hand Over"
       }
     },
     "/sandbox/v1/publishing/jobs": {
@@ -255375,6 +259208,263 @@
           }
         },
         "summary": "Take Back"
+      }
+    },
+    "/sandbox/v1/publishing/permissions/{authorization_id}/end": {
+      "post": {
+        "operationId": "end_permission_sandbox_v1_publishing_permissions__authorization_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "authorization_id",
+            "required": true,
+            "schema": {
+              "title": "Authorization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadPermissionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Permission"
+      }
+    },
+    "/sandbox/v1/publishing/policies": {
+      "get": {
+        "operationId": "policies_sandbox_v1_publishing_policies_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPolicyList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Policies"
+      }
+    },
+    "/sandbox/v1/publishing/policies/{account_id}": {
+      "put": {
+        "operationId": "save_policy_sandbox_v1_publishing_policies__account_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Policy"
+      }
+    },
+    "/sandbox/v1/publishing/policies/{account_id}/stop": {
+      "post": {
+        "operationId": "stop_channel_sandbox_v1_publishing_policies__account_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Channel"
       }
     },
     "/sandbox/v1/publishing/website-contract": {
@@ -274294,6 +278384,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -274356,6 +278462,22 @@
             "schema": {
               "title": "Account Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
             }
           },
           {
@@ -274897,6 +279019,22 @@
         "operationId": "oauth_callback_sandbox_v1_youtube_oauth_callback_post",
         "parameters": [
           {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -274952,6 +279090,22 @@
       "post": {
         "operationId": "mock_consent_sandbox_v1_youtube_oauth_mock_consent_post",
         "parameters": [
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
           {
             "in": "header",
             "name": "authorization",

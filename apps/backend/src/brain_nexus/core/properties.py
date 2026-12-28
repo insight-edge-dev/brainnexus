@@ -38,6 +38,8 @@ from brain_nexus.core.property_gate import FUNCTIONS, WORDS
 from brain_nexus.core.separation import is_same_person, own_accounts, verdict
 from brain_nexus.core.work_people import WORK_ROLES, people
 from brain_nexus.infra.db import Database
+from brain_nexus.publishing.platforms import switches
+from brain_nexus.publishing.platforms.descriptors import CLOSED_CODE
 
 # How a new property starts. Always a draft with nothing switched on.
 STARTS_AS: dict[str, Any] = {"status": "draft", "switches": {}, "carried_over": False}
@@ -515,6 +517,8 @@ class PropertyStore:
                 raise ClientError(409, "PROPERTY_ARCHIVED", "an archived property cannot be changed")
             if mode != "off":
                 self._client_open(conn, tid, r["brand_id"])
+                if (why := switches.closed(conn, tid, body["platform"])):
+                    raise ClientError(409, CLOSED_CODE, why)
             key = {"p": pid, "pl": body["platform"], "a": body["account_id"], "f": body["format"], "ac": body["action"]}
             cur = conn.execute(text(f"SELECT {ROUTE_COLS} FROM property_routes WHERE property_id=:p AND platform=:pl AND"
                                     " account_id=:a AND format=:f AND action=:ac FOR UPDATE"), key).mappings().first()

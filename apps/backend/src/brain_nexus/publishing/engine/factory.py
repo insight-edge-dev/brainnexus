@@ -3,8 +3,9 @@
 Builds the adapter registry and the platform services. New platforms register here (one line each); the engine
 and Central Brain are unchanged. Transport selection: the real Google transport only when
 ``transport.real_transport_allowed`` holds (it never does under test, and ``BN_PROVIDER_REAL_ENABLED`` defaults to
-0); the connect-only transport on a server where ``BN_YOUTUBE_CONNECT_ENABLED=1``; otherwise the process-wide ``MockGoogleTransport`` (synthetic). Live publishing stays refused by the gate either
-way.
+0); the publishing transport on a server where ``BN_YOUTUBE_PUBLISH_ENABLED=1`` (Mission 47; only the publisher worker sends over it); the
+connect-only transport where ``BN_YOUTUBE_CONNECT_ENABLED=1``; otherwise the process-wide ``MockGoogleTransport`` (synthetic). A real send is
+refused by the gate without the permission of ``live_upload``, whichever it is.
 
 Mission 39 lane WA: platform ``whatsapp`` is served by ``WhatsAppAdapter`` (manual admin work order by default and
 as the fallback; the experimental loopback gateway only for accounts an administrator switched to experimental mode,
@@ -21,6 +22,7 @@ from brain_nexus.config.environment import canonical_env
 from brain_nexus.config.settings import Settings
 from brain_nexus.core.connector_records import asker
 from brain_nexus.infra.db import Database
+from brain_nexus.publishing import financial
 from brain_nexus.publishing.engine.registry import AdapterRegistry
 from brain_nexus.publishing.engine.service import PublishingEngine, analytics_ingestion_hook
 from brain_nexus.publishing.youtube.adapter import AssetSource, StoreAssetSource, YouTubeAdapter
@@ -28,8 +30,9 @@ from brain_nexus.publishing.youtube.analytics import YouTubeAnalytics
 from brain_nexus.publishing.youtube.config import YouTubeConfig, load_youtube_config
 from brain_nexus.publishing.youtube.connections import YouTubeConnectionStore
 from brain_nexus.publishing.youtube.mock_transport import MockGoogleTransport
-from brain_nexus.publishing.youtube.transport import (ConnectOnlyTransport, GoogleTransport, RealGoogleTransport,
-                                                      connect_allowed, real_transport_allowed)
+from brain_nexus.publishing.youtube.transport import (ConnectOnlyTransport, GoogleTransport, PublishingTransport, RealGoogleTransport,
+                                                      connect_allowed, publish_allowed, real_transport_allowed)
+from brain_nexus.publishing.live_upload import LiveUploads
 from brain_nexus.publishing.manual_release import ManualRelease
 from brain_nexus.publishing.whatsapp import config as wa_config
 from brain_nexus.publishing.whatsapp.adapter import WhatsAppAdapter
@@ -49,6 +52,8 @@ def default_transport(cfg: YouTubeConfig, db: Database | None = None) -> GoogleT
     global _MOCK
     if real_transport_allowed(cfg.real_transport_flag)[0]:  # pragma: no cover - never true in the sandbox
         return RealGoogleTransport(cfg.real_transport_flag, record=asker(db) if db else None)
+    if publish_allowed(cfg.publish_flag)[0]:  # Mission 47 (PROPOSED)
+        return PublishingTransport(cfg.publish_flag, connects=cfg.connect_flag, record=asker(db) if db else None)
     if connect_allowed(cfg.connect_flag)[0]:  # Mission 45 (PROPOSED): a server that may connect channels, and only that
         return ConnectOnlyTransport(cfg.connect_flag, record=asker(db) if db else None)
     with _LOCK:
@@ -77,6 +82,7 @@ class PublishingServices:
     whatsapp: WhatsAppGatewayStore | None = None
     whatsapp_adapter: WhatsAppAdapter | None = None
     release: ManualRelease | None = None
+    live: LiveUploads | None = None
 
 
 def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | None = None,
@@ -100,9 +106,12 @@ def build_services(db: Database, settings: Settings, *, config: YouTubeConfig | 
         if canonical_env(settings.env) in ("staging", "production"):
             raise ValueError("the stand-in of the website is never used on a server")
         reg.register_stand_in("website", WebsiteAdapter(db, website))
-    engine = PublishingEngine(db, settings, reg, hooks=[analytics_ingestion_hook])
-    return PublishingServices(engine, conns, YouTubeAnalytics(conns), yt, cfg, wa_store, wa,
-                              ManualRelease(engine, wa))
+    engine = PublishingEngine(db, settings, reg, hooks=[analytics_ingestion_hook, financial.published])
+    live = LiveUploads(engine, cfg, tr)
+    release = ManualRelease(engine, wa, live=live)
+    live.release = release
+    engine.live = engine.gate.live = live  # type: ignore[union-attr]
+    return PublishingServices(engine, conns, YouTubeAnalytics(conns), yt, cfg, wa_store, wa, release, live)
 
 
 def services_of(app: Any, db: Database, settings: Settings) -> PublishingServices:

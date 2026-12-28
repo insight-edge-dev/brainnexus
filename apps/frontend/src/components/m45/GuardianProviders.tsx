@@ -12,6 +12,7 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionError, ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { SectionGate } from "../m41/common";
 import { ConnectorRecordsCard } from "../m46/ConnectorRecords";
+import { ProviderKeysCard } from "../m47/ProviderKeys";
 import { EmptyState, Notice } from "../ui/primitives";
 import { Card, GuardianFrame, StateBadge } from "./GuardianFrame";
 
@@ -27,7 +28,8 @@ export function ProviderHealthView({ mode }: { mode: ApiMode }) {
   const [stating, setStating] = useState<ProviderRunway | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <GuardianFrame mode={mode} section="providers" title="Providers" subtitle="How long each balance lasts and what went wrong with orders. Nothing is topped up automatically.">
+    <GuardianFrame mode={mode} section="providers" title="Providers" subtitle="The keys, how long each balance lasts and what went wrong with orders. Nothing is topped up automatically.">
+      <ProviderKeysCard mode={mode} />
       <ActionStatus a={act} testId="balance" />
       <SectionGate state={r.state} retry={r.retry} what="The balances" testId="runway-state">
         {(d) => (

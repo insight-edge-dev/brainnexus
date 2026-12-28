@@ -1,5 +1,5 @@
 # BRAIN NEXUS publishing worker: OVERLAY after compose.workers.yml. PREPARED, NOT DEPLOYED, OFF BY DEFAULT.
-# Production HOLD (T19 -> T47 -> T50 -> T51). This file authorizes nothing: real publishing does not exist in the code.
+# Production HOLD (T19 -> T47 -> T50 -> T51). This file authorizes nothing.
 #
 #   docker compose -f infra/deploy/compose.yml -f infra/deploy/topology/compose.workers.yml \
 #     -f infra/deploy/topology/compose.publisher.yml --env-file /etc/brain-nexus/deploy.env config --quiet
@@ -9,7 +9,8 @@
 #
 # worker-publisher polls proto-publisher (PublicationWorkflow only). It is the only worker with the token vault key
 # (BN_PUBLISHER_SECRETS_FILE, a file no other service loads; the existing key, never a new one). It has no route to the
-# outside, so even a wrong setting cannot reach YouTube; an egress route is part of the T51 change, not of this file.
+# outside, so even a wrong setting cannot reach YouTube. Its way out, for uploads that people released, comes only with
+# compose.youtube-publish.yml (PROPOSED).
 services:
   worker-publisher:
     profiles: ["publisher"]
