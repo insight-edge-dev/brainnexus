@@ -7,7 +7,7 @@ import { CTX_EDITOR, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 
 const RUN = {
   execution_id: "00000000-0000-4000-8000-0000000000e1", status: "AWAITING_APPROVAL", spec_workflow_id: "W33", workflow: "W33", approval_id: null, from_records: true,
-  steps: [{ step: 1, capability_id: "V4C25", status: "COMPLETED", findings: ["broken links: UNKNOWN"], holds: [] }], holds: [], gates_pending: [], created_at: "2026-12-26T09:00:00.000Z",
+  steps: [{ step: 1, capability_id: "V4C25", status: "COMPLETED", findings: ["broken links: UNKNOWN"], holds: [] }, { step: 3, capability_id: "V4C27", status: "COMPLETED", findings: [], holds: [], compared: ["The engine of the voice, one beside the other: not enough runs."] }], holds: [], gates_pending: [], created_at: "2026-12-26T09:00:00.000Z",
   acceptance_evidence: false, applied: false, published: false, synthetic: true,
 };
 
@@ -23,6 +23,7 @@ test("the monitoring run reads what is recorded, unless somebody types observati
   await page.getByTestId("evidence-workflow-select").selectOption("W33");
   await expect(page.getByTestId("evidence-basis")).toHaveText(["Based on what the system had recorded.", "Based on observations somebody typed."]);
   await expect(page.getByTestId("evidence-steps").first()).toContainText("broken links: UNKNOWN");
+  await expect(page.getByTestId("evidence-compared").first()).toContainText("not enough runs");
   await page.getByTestId("evidence-submit").click();
   await expect.poll(() => posts(log.calls, "monitoring/runs").length).toBe(1);
   expect(posts(log.calls, "monitoring/runs")[0].body).toEqual({ from_records: true, brand_id: "fx-brand-a", note: null });

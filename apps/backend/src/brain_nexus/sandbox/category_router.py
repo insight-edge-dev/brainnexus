@@ -31,6 +31,7 @@ from brain_nexus.core.clients import ClientError, operator_tenant, require_clien
 from brain_nexus.core.taxonomy import LABEL, TaxonomyStore, brand_principal, db_message
 from brain_nexus.memory import search, semantic
 from brain_nexus.sandbox.models import ErrorBody
+from brain_nexus.sandbox.second_person import SecondPerson
 from brain_nexus.sandbox.service import SandboxError
 
 STANDARD_ERRORS: dict[int | str, dict[str, Any]] = {
@@ -228,6 +229,9 @@ class BrandNiches(_Out):
 
 
 # ---- knowledge levels ---------------------------------------------------------------------------------------------
+AiAnswer = Literal["allowed", "refused"] | None  # may AI read it? None: nobody said it yet, so it does not (TR15-01)
+
+
 class KnowledgeGrantIn(_In):
     node_id: str | None = Field(default=None, pattern=UUID_RE)
     reason: str = Reason
@@ -278,6 +282,8 @@ class ClientIntelItemIn(_In):
     source_label: str | None = Field(default=None, max_length=200)
     permission_basis: Literal["own_property", "public_api_terms", "licensed", "client_supplied",
                               "open_license"] = "client_supplied"
+    ai_use: AiAnswer = None
+    ai_use_note: str | None = Field(default=None, max_length=1000)
     external_ref: str | None = Field(default=None, max_length=500)
     published_at: str | None = Field(default=None, max_length=40)
     expires_at: str | None = Field(default=None, max_length=40)
@@ -431,6 +437,8 @@ class KnowledgeSourceIn(_In):
     competitor_label: str | None = Field(default=None, min_length=1, max_length=120)
     url: str | None = Field(default=None, max_length=2048)
     permission_basis: Literal["own_property", "public_api_terms", "licensed", "client_supplied", "open_license"]
+    ai_use: AiAnswer = None
+    ai_use_note: str | None = Field(default=None, max_length=1000)
     terms_url: str | None = Field(default=None, max_length=2048)
     terms_reviewed: bool = False
     robots_policy: Literal["allowed", "disallowed", "not_applicable", "unknown"] = "not_applicable"
@@ -470,6 +478,10 @@ class KnowledgeSourceOut(_Out):
     collector_enabled: bool
     network_access: bool
     permission_basis: str
+    ai_use: Literal["unknown", "allowed", "refused"]
+    ai_use_by: str | None = None
+    ai_use_at: str | None = None
+    ai_use_note: str | None = None
     terms_url: str | None = None
     terms_reviewed_at: str | None = None
     robots_policy: str
@@ -877,7 +889,7 @@ class LearningChangeControl(_Out):
     label: str
 
 
-class LearningProposalOut(_Out):
+class LearningProposalOut(_Out, SecondPerson):
     proposal_id: str
     tenant_id: str
     scope_level: str
