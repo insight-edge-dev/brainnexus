@@ -24,8 +24,10 @@ import type {
 import { FormatLimits, LimitNotice, limitAt } from "../m45/FormatLimits";
 import { PhoneFold } from "../m45/PhoneFold";
 import { PlanningEntries } from "../m45/PlanningEntries";
+import { LifecycleBadge } from "../m44/LifecycleBadge";
 import { MediaBadge } from "../m44/MediaBadge";
 import { addDays, monthDays, monthName, monthStart } from "../../lib/calendar-days";
+import { ACTIVE } from "../../lib/calendar-week";
 import { NO_FILTER, STANDS, VIEWS, ZONES, clockIn, matches, myZone, shownAt, writeAddress, type EntryFilter, type View, type Zone } from "../../lib/calendar-view";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { FilterRow, FilterSelect } from "../ui/kit";
@@ -62,7 +64,6 @@ export const ENTRY_STATUS_LABEL: Record<string, string> = {
   CANCELLED: "Cancelled",
   DISCARDED: "Discarded",
 };
-const ACTIVE = new Set(["PROPOSED", "PLANNED", "DRAFTING", "AWAITING_APPROVAL", "APPROVED", "REJECTED", "SCHEDULE_PREPARED"]);
 
 function newKey(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -94,8 +95,9 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
   );
 }
 
-function EntryBadge({ status }: { status: string }) {
-  return <StatusBadge value={status} label={ENTRY_STATUS_LABEL[status] ?? humanize(status)} />;
+/** What stopped stands in the calendar as in the content list, not as a draft that waits for somebody. */
+function EntryBadge({ e }: { e: CalendarEntryOut }) {
+  return e.stopped ? <LifecycleBadge status={e.stopped.status} label={e.stopped.label} /> : <StatusBadge value={e.status} label={ENTRY_STATUS_LABEL[e.status] ?? humanize(e.status)} />;
 }
 
 /** W13 proposal counts exactly as reported; an absent count reads "not reported", never 0. */
@@ -409,7 +411,7 @@ function EntryDetail({ entryId, block: role, property, topics, seasons, onChange
           <SeasonMark seasons={seasons} subject={e.topic} day={e.planned_date} long />
         </div>
         <div className="row">
-          <EntryBadge status={e.status} />
+          <EntryBadge e={e} />
           <ProgressBadge p={e.publication_progress} />
           <EntryWarnings e={e} />
           <button type="button" className="btn btn-sm btn-ghost" onClick={onClose} aria-label="Close entry"><Icon name="x" size={14} /></button>
@@ -430,7 +432,12 @@ function EntryDetail({ entryId, block: role, property, topics, seasons, onChange
           </p>
         ) : null}
         {e.status === "PROPOSED" && <Notice tone="warn" icon="approvals">Waiting for the portfolio approval. <Link href="/approvals">Open Approvals →</Link></Notice>}
-        {e.status === "AWAITING_APPROVAL" && <Notice tone="warn" icon="approvals">Draft is waiting for human approval. <Link href="/approvals">Open Approvals →</Link></Notice>}
+        {e.stopped ? (
+          <Notice tone="warn">
+            <span data-testid="detail-stopped">{e.stopped.reason}{/[.!?]$/.test(e.stopped.reason) ? "" : "."}{e.stopped.next_step ? <> <strong>Next:</strong> {e.stopped.next_step}.</> : null} <Link href={`/content/${encodeURIComponent(e.stopped.content_id)}`}>Open the piece →</Link></span>
+          </Notice>
+        ) : null}
+        {e.status === "AWAITING_APPROVAL" && !e.stopped && <Notice tone="warn" icon="approvals">Draft is waiting for human approval. <Link href="/approvals">Open Approvals →</Link></Notice>}
         {prepared && (
           <Notice tone="info" icon="lock">
             <span data-testid="prepared-schedule">
@@ -804,7 +811,7 @@ function WeekGrid({ days, config, rows, selected, onSelect }: {
                       data-status={e.status}
                     >
                       <span className="mono small">{time}</span> {e.topic}
-                      <span style={{ display: "block", marginTop: 2 }}><EntryBadge status={e.status} /> {e.media_status ? <MediaBadge of={e} /> : null} <ProgressBadge p={e.publication_progress} /> <EntryWarnings e={e} /></span>
+                      <span style={{ display: "block", marginTop: 2 }}><EntryBadge e={e} /> {e.media_status ? <MediaBadge of={e} /> : null} <ProgressBadge p={e.publication_progress} /> <EntryWarnings e={e} /></span>
                     </button>
                   ))}
                 </td>
@@ -887,7 +894,7 @@ function ConnectedCalendar() {
   const placed: Placed[] = entries.state.data.items.map((entry) => ({ entry, ...shownAt(entry, zone, mine) })).filter((r) => r.day >= from && r.day <= to);
   const rows = placed.filter((r) => matches(r.entry, filter));
   const items = rows.map((r) => r.entry);
-  const count = (s: string) => items.filter((e) => e.status === s).length;
+  const count = (s: string) => items.filter((e) => e.status === s && !e.stopped).length;
   const filtered = Object.values(filter).some(Boolean);
   const formats = [...new Set(placed.map((r) => r.entry.format).concat(ALL_ENTRY_FORMATS))];
   const topics = Object.fromEntries(entries.state.data.items.map((e) => [e.entry_id, `${e.slot_local} ${e.topic}`]));

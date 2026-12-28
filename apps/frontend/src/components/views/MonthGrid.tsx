@@ -34,9 +34,9 @@ export function MonthGrid({ day, today, rows, selected, onSelect }: {
                 <span className="month-day-long">{dayName(d)}</span>
               </span>
               {list.map(({ entry: e, time }) => (
-                <button key={e.entry_id} type="button" className="month-entry" aria-pressed={selected === e.entry_id} onClick={() => onSelect(e.entry_id)} data-testid="calendar-entry" data-status={e.status} title={`${e.topic} · ${humanize(e.status)}${e.publication_progress ? ` · ${e.publication_progress.label}` : ""}`}>
+                <button key={e.entry_id} type="button" className="month-entry" aria-pressed={selected === e.entry_id} onClick={() => onSelect(e.entry_id)} data-testid="calendar-entry" data-status={e.status} title={`${e.topic} · ${e.stopped?.label ?? humanize(e.status)}${e.publication_progress ? ` · ${e.publication_progress.label}` : ""}`}>
                   <Icon name={e.platform === "youtube" ? "youtube" : "whatsapp"} size={12} /> <span className="small">{time}</span> {e.conflicts?.length || e.time_passed ? <Icon name="alert" size={12} /> : null} {e.topic}
-                  <span className="sr-only"> ({humanize(e.status)}{e.conflicts?.length ? ", too close to another entry" : ""}{e.time_passed ? ", its time has passed" : ""})</span>
+                  <span className="sr-only"> ({e.stopped?.label ?? humanize(e.status)}{e.conflicts?.length ? ", too close to another entry" : ""}{e.time_passed ? ", its time has passed" : ""})</span>
                 </button>
               ))}
             </li>

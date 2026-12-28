@@ -3753,6 +3753,10 @@
             "title": "Approved",
             "type": "integer"
           },
+          "drafts": {
+            "title": "Drafts",
+            "type": "integer"
+          },
           "pending": {
             "title": "Pending",
             "type": "integer"
@@ -3765,6 +3769,10 @@
             "title": "Revoked",
             "type": "integer"
           },
+          "stopped": {
+            "title": "Stopped",
+            "type": "integer"
+          },
           "working_steps": {
             "title": "Working Steps",
             "type": "integer"
@@ -3775,7 +3783,9 @@
           "approved",
           "rejected",
           "revoked",
-          "working_steps"
+          "working_steps",
+          "drafts",
+          "stopped"
         ],
         "title": "ApprovalCounts",
         "type": "object"
@@ -4230,6 +4240,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -4249,6 +4260,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -12134,6 +12146,16 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoppedPiece"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "synthetic": {
             "const": true,
@@ -21989,6 +22011,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -66777,7 +66800,6 @@
             "title": "Format"
           },
           "provider": {
-            "const": "cloudinary",
             "title": "Provider",
             "type": "string"
           },
@@ -66860,7 +66882,6 @@
             "type": "string"
           },
           "provider": {
-            "const": "cloudinary",
             "title": "Provider",
             "type": "string"
           },
@@ -69728,6 +69749,16 @@
           "credits": {
             "$ref": "#/components/schemas/WalletOut"
           },
+          "exception": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkException"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/SubscriptionEvent"
@@ -69741,6 +69772,11 @@
             },
             "title": "Limits",
             "type": "array"
+          },
+          "may_work": {
+            "description": "new paid work may start: a running subscription, or a recorded exception",
+            "title": "May Work",
+            "type": "boolean"
           },
           "monthly_credit_limit_microcredits": {
             "anyOf": [
@@ -69779,6 +69815,8 @@
         "required": [
           "subscription",
           "history",
+          "may_work",
+          "exception",
           "limits",
           "credits",
           "sees_documents",
@@ -69851,6 +69889,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -69870,6 +69909,7 @@
               {
                 "enum": [
                   "ROLE",
+                  "OTHER_PROPERTY",
                   "OWN_WORK",
                   "TAKEN_OVER",
                   "SIGNED",
@@ -117311,6 +117351,18 @@
             "title": "History",
             "type": "array"
           },
+          "not_yours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why somebody limited to one property may not change it; empty: it is theirs, or they are not limited",
+            "title": "Not Yours"
+          },
           "publish_authorization": {
             "$ref": "#/components/schemas/PublishAuthorizationView"
           },
@@ -117331,6 +117383,7 @@
           "requirement",
           "history",
           "publish_authorization",
+          "not_yours",
           "synthetic"
         ],
         "title": "SignoffsOut",
@@ -121931,6 +121984,53 @@
           "affected"
         ],
         "title": "StopPreview",
+        "type": "object"
+      },
+      "StoppedPiece": {
+        "additionalProperties": false,
+        "description": "The piece of a calendar entry stopped (Mission 46): the same state and words as in the content list.",
+        "properties": {
+          "content_id": {
+            "title": "Content Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "next_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Step"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "held",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_id",
+          "status",
+          "label",
+          "reason",
+          "next_step"
+        ],
+        "title": "StoppedPiece",
         "type": "object"
       },
       "StoredAsset": {
@@ -128596,12 +128696,27 @@
       },
       "SubscriptionView": {
         "properties": {
+          "exception": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkException"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/SubscriptionEvent"
             },
             "title": "History",
             "type": "array"
+          },
+          "may_work": {
+            "description": "new paid work may start: a running subscription, or a recorded exception",
+            "title": "May Work",
+            "type": "boolean"
           },
           "subscription": {
             "anyOf": [
@@ -128616,7 +128731,9 @@
         },
         "required": [
           "subscription",
-          "history"
+          "history",
+          "may_work",
+          "exception"
         ],
         "title": "SubscriptionView",
         "type": "object"
@@ -139951,6 +140068,116 @@
         "title": "WorkEvent",
         "type": "object"
       },
+      "WorkException": {
+        "description": "The newest record that lets a client work without a subscription.",
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for the platform only",
+            "title": "Actor Id"
+          },
+          "origin": {
+            "enum": [
+              "person",
+              "system"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "for the platform only",
+            "title": "Reason"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "in_force",
+              "over",
+              "withdrawn",
+              "replaced"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "state",
+          "origin",
+          "valid_until",
+          "recorded_at",
+          "reason",
+          "actor_id"
+        ],
+        "title": "WorkException",
+        "type": "object"
+      },
+      "WorkExceptionEnd": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "WorkExceptionEnd",
+        "type": "object"
+      },
+      "WorkExceptionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "valid_until": {
+            "format": "date-time",
+            "title": "Valid Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "valid_until"
+        ],
+        "title": "WorkExceptionIn",
+        "type": "object"
+      },
       "WorkFlow": {
         "properties": {
           "id": {
@@ -147686,6 +147913,46 @@
             }
           },
           {
+            "description": "Platform administrators only: read this client (GET only, audited). Every brand, or the one of brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Every brand, or the one of brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "description": "Only with tenant_id: one brand of that client.",
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with tenant_id: one brand of that client.",
+              "title": "Brand Id"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -147738,6 +148005,46 @@
             "schema": {
               "title": "Approval Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Platform administrators only: read this client (GET only, audited). Every brand, or the one of brand_id.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Platform administrators only: read this client (GET only, audited). Every brand, or the one of brand_id.",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "description": "Only with tenant_id: one brand of that client.",
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only with tenant_id: one brand of that client.",
+              "title": "Brand Id"
             }
           },
           {
@@ -225749,6 +226056,283 @@
           }
         },
         "summary": "Change Subscription Plan",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/commercial/clients/{tenant_id}/work-exception": {
+      "post": {
+        "description": "The client may start paid work without a subscription until the given moment. For a platform administrator.",
+        "operationId": "give_work_exception_sandbox_v1_platform_commercial_clients__tenant_id__work_exception_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkExceptionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Give Work Exception",
+        "tags": [
+          "commercial"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/commercial/clients/{tenant_id}/work-exception/withdraw": {
+      "post": {
+        "operationId": "withdraw_work_exception_sandbox_v1_platform_commercial_clients__tenant_id__work_exception_withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkExceptionEnd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Withdraw Work Exception",
         "tags": [
           "commercial"
         ]

@@ -485,7 +485,7 @@ def test_a_piece_started_by_hand_pays_too_and_a_suspended_client_starts_nothing(
     r = c.post(f"/sandbox/v1/automations/{world[A]}/runs", headers=H(f"{A}:editor"), json={"trigger": "manual"})
     no(r, 403, "SUBSCRIPTION_SUSPENDED")
     assert runs(A) == n and wallet(c, A) == (free - 3 * M, 0, used + 3 * M)
-    assert start(B).status_code == 202 and wallet(c, B) == (None, None, None)  # another client works on, without a subscription as before
+    assert start(B).status_code == 202 and wallet(c, B) == (None, None, None)  # another client works on under its recorded exception
     act(c, A, "restore")
     act(c, A, "end_now")
     no(start(A), 403, "SUBSCRIPTION_ENDED")
