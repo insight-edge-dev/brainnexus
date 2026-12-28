@@ -59,6 +59,7 @@ from brain_nexus.agents.central_brain.signal_piece import SignalRef
 from brain_nexus.agents.central_brain.skills_analytics import beyond_reporting
 from brain_nexus.connectors import client_spend
 from brain_nexus.core import brand_words, content_strategy, property_gate, work_control
+from brain_nexus.core.authz import why_not_property
 from brain_nexus.media.provider_pipeline import PipelineOverride
 from brain_nexus.scenarios.api import ApiError, Identity
 from brain_nexus.scenarios.records import StageRecord, StageStatus
@@ -768,8 +769,10 @@ class ProductionCoordinator:
 
         if p.scope.brand_id is not None and p.scope.brand_id != body.brand_id:
             raise ProductionError(403, "SCOPE_DENIED", "brand outside the caller's scope")
-        if p.scope.property_id is not None and body.property_id not in (None, p.scope.property_id):
-            raise ProductionError(403, "SCOPE_DENIED", "property outside the caller's scope")
+        if p.scope.property_id is not None and body.property_id is None:  # Mission 46: their own property
+            body = body.model_copy(update={"property_id": p.scope.property_id})
+        if (why := why_not_property(p, body.property_id)) is not None:
+            raise ProductionError(403, "SCOPE_DENIED", why)
         if "topic" not in body.model_fields_set:
             theme = brand_theme(self.svc.db, p.scope.tenant_id, body.brand_id)
             if theme and len(theme.strip()) >= 3:
@@ -814,6 +817,12 @@ class ProductionCoordinator:
         if (objective.get("design") or {}).get("background") == "auto":  # likewise unchanged when it is not asked for
             objective["design"] = {k: v for k, v in objective["design"].items() if k != "background"}
         sha = hashlib.sha256(json.dumps({"actor": p.actor_id, **objective}, sort_keys=True).encode()).hexdigest()
+        if test is None and body.from_signal is None and body.topic_source == "requested":  # Mission 46: the entry this subject is, kept from the beginning and never added later
+            from brain_nexus.core.observation_results import entry_of
+
+            with self.svc.db.scoped(p.scope.tenant_id, body.brand_id) as conn:
+                if (e := entry_of(conn, p.scope.tenant_id, body.brand_id, body.topic)) is not None:
+                    objective["from_entry"] = e
         key = f"production-b9c:{idem}"
         try:
             credits = CR.hold_for_run(self.svc.db, p, body.brand_id, key, body.pipeline, test=test is not None)
@@ -852,8 +861,8 @@ class ProductionCoordinator:
         self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.PLANNED, reason=planned)
         row = self.store.transition(p.scope.tenant_id, body.brand_id, eid, ExecutionStatus.RUNNING,
                                     reason="production run started")
-        row = self._execute(p, row, {**body.model_dump(mode="json"), **({"test": test} if test else {}),
-                                     **{k: v for k, v in objective.items() if k == "from_signal"}}, None)  # with what it says
+        row = self._execute_once(p, row, {**body.model_dump(mode="json"), **({"test": test} if test else {}),
+                                          **{k: v for k, v in objective.items() if k == "from_signal"}})  # with what it says
         return True, self.view(row)
 
     def _open_paid(self, p: Any, row: dict[str, Any], objective: dict[str, Any], paid: PaidStart) -> dict[str, Any]:
@@ -883,11 +892,14 @@ class ProductionCoordinator:
         HO.hand_over(row)
         return row
 
-    def carry_out(self, p: Any, row: dict[str, Any]) -> dict[str, Any]:
-        """Mission 44, worker side: start a queued run or resume one whose worker died."""
+    def carry_out(self, p: Any, row: dict[str, Any], *, repeated: bool = True) -> dict[str, Any]:
+        """Mission 44, worker side: start a queued run or resume one whose worker died. ``repeated``: the caller comes back
+        after an error (Temporal), so the run stays open for it."""
         if row["status"] == "PLANNED":
             row = self.store.transition(row["tenant_id"], row["brand_id"], str(row["execution_id"]),
                                         ExecutionStatus.RUNNING, reason="production run started by a worker")
+        if not repeated:
+            return self._execute_once(p, row, row["objective"])
         return self._execute(p, row, row["objective"], None)
 
     def advance(self, p: Any, run_id: str, body: ProductionAdvance) -> dict[str, Any]:
@@ -935,6 +947,29 @@ class ProductionCoordinator:
                 "decided_by_this_run": False, "synthetic": True}
 
     # ---- the stage loop --------------------------------------------------------------------------------------------
+    def _execute_once(self, p: Any, row: dict[str, Any], req: dict[str, Any]) -> dict[str, Any]:
+        """A pass that nobody repeats (Mission 46): when the program ends it with an error, the piece says that it failed. It
+        would say "running" for good otherwise, next to an automation run that says "failed"."""
+        try:
+            return self._execute(p, row, req, None)
+        except ProductionError:
+            raise  # another process works on it, or it was refused: that is said by whoever refused
+        except Exception as e:
+            try:
+                self._ended_by_error(row, type(e).__name__)
+            except Exception:  # noqa: BLE001 - the first error is the one to report
+                log.exception("the production run %s could not be ended", row["execution_id"])
+            raise
+
+    def _ended_by_error(self, row: dict[str, Any], what: str) -> None:
+        t, b, eid = row["tenant_id"], row["brand_id"], str(row["execution_id"])
+        now = self.store.get(t, b, eid) or row
+        if now["status"] != "RUNNING" or (now.get("objective") or {}).get("ai_mode") == "real":
+            return  # what a real run ordered is paid for: it stays open, so that a later pass can collect it
+        res = {**(now.get("result") or {}), "kind": KIND, "version": VERSION, "run_status": "FAILED", "waiting_for": None}
+        self.store.transition(t, b, eid, ExecutionStatus.FAILED, reason=f"production run FAILED: STAGE_ERROR {what}",
+                              fields={"result": res})
+
     def _execute(self, p: Any, row: dict[str, Any], req: dict[str, Any], adv: ProductionAdvance | None
                  ) -> dict[str, Any]:
         with step_slots.exclusive(self.svc.db.engine.url, str(row["execution_id"])) as mine:  # in any process

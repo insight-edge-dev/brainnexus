@@ -78,7 +78,7 @@ def test_the_build_up_keeps_going_and_ends_complete(kind: str):
     svg = _draw(kind).svg
     spans = [(float(a), float(b)) for a, b in re.findall(r'data-at="(-?[\d.]+)" data-end="(-?[\d.]+)"', svg)]
     spans += [(float(b) - 1 / float(k), float(b)) for b, k in re.findall(r"clamp\(0,\((-?[\d.]+) - var\(--p,1\)\)\*([\d.]+),1\)", svg)]
-    spans += [(0.0, (1 - float(c)) / float(k)) for c, k in re.findall(r"clamp\(0,([\d.]+) \+ var\(--p,1\)\*([\d.]+),1\)", svg)]  # a line that runs all the time
+    spans += [(-float(c) / float(k), (1 - float(c)) / float(k)) for c, k in re.findall(r"clamp\(0,([\d.]+) \+ var\(--p,1\)\*([\d.]+),1\)", svg)]  # one that was under way before the first picture
     spans += [(float(a), float(a) + float(n)) for a, n in re.findall(r"clamp\(0,\(var\(--p,1\) - ([\d.]+)\)/([\d.]+),1\)", svg)]  # one that runs at one speed
     assert max(b for _, b in spans) <= 1.0  # at p = 1 nothing is still under way
     assert any(a < 0 for a, _ in spans), "the first picture is empty"
@@ -124,6 +124,8 @@ def test_no_word_touches_another_or_leaves_its_picture(tmp_path, lang: str):
             pages.append(RD.Page(name, page, w, h, [RD.Shot(name)]))
     res = RD.render_pages(pages, tmp_path)
     assert {k: v.metrics["chart_collisions"] for k, v in res.items() if v.metrics["chart_collisions"]} == {}
+    # and while it builds up: no name lies on another for a moment, no number leaves its block
+    assert {k: v.metrics["moving_collisions"] for k, v in res.items() if v.metrics["moving_collisions"]} == {}
 
 
 @pytest.mark.skipif(not RD.available(), reason="needs Node with Playwright/Chromium")

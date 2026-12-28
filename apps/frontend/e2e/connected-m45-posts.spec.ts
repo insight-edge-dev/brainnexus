@@ -110,6 +110,12 @@ test("another person than the author approves the overview; who wrote a part of 
   await expect(page.getByTestId("native-blocked")).toContainText("another approver decides");
   await expect(page.getByTestId("native-approve")).toBeDisabled();
   await expect(page.getByTestId("native-reject")).toBeDisabled();
+  now = view({ posts: [post({ approval: { ...asked, why_not: "OTHER_PROPERTY", why_not_publish: "OTHER_PROPERTY" } })] }); // limited to one property: read, not decided
+  await page.reload();
+  await expect(page.getByTestId("native-blocked")).toContainText("You work for one property, and this is not only about that property: somebody who works for the whole brand decides about it.");
+  await expect(page.getByTestId("native-approve")).toBeDisabled();
+  await expect(page.getByTestId("native-reject")).toBeDisabled();
+  await sizes(page, "not-your-property");
   now = view({ posts: [post({ approval: { ...asked, why_not_publish: "NO_ACCOUNT" } })] }); // may decide, but nobody is signed in with an account of their own
   await page.reload();
   await expect(page.getByTestId("native-blocked")).toContainText("signed in with an account of their own. You can still refuse it.");

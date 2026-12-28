@@ -15,7 +15,9 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter
 from sqlalchemy.exc import DBAPIError
 
 from brain_nexus.core.audit import AuditUnavailable
-from brain_nexus.core.clients import ClientError, require_platform_admin
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_words import choice, choice_meant
+from brain_nexus.core.clients import ClientError, is_client_person, require_platform_admin
 from brain_nexus.core.contracts import AnswerTimestamp
 from brain_nexus.core.service_names import ServiceId
 from brain_nexus.core.taxonomy import db_message
@@ -338,10 +340,18 @@ def build_provider_options_router(svc: Any) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1/provider-options", tags=["clients"], responses=STANDARD_ERRORS)
     store = ClientChoices(svc.db, svc.settings)
 
+    def told(p: Principal, view: dict[str, Any]) -> dict[str, Any]:
+        """The options by what they do; ``put`` takes the same words back."""
+        if not is_client_person(p):
+            return view
+        return {**view, "settings": [{**s, "options": [choice(o) for o in s["options"]], "chosen": choice(s["chosen"]), "in_use": choice(s["in_use"])}
+                                     for s in view["settings"]]}
+
     @r.get("", response_model=ProviderOptionsOut)
     def get(tenant_id: str | None = Query(default=None, max_length=128), brand_id: str | None = Query(default=None, max_length=128),
             authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        return _caller(store.get, svc.principal(authorization, client_ok=True), tenant_id=tenant_id, brand_id=brand_id)
+        p = svc.principal(authorization, client_ok=True)
+        return told(p, _caller(store.get, p, tenant_id=tenant_id, brand_id=brand_id))
 
     @r.get("/presenters", response_model=PeopleOut)
     def presenters(tenant_id: str | None = Query(default=None, max_length=128),
@@ -358,8 +368,9 @@ def build_provider_options_router(svc: Any) -> APIRouter:
     def put(body: ProviderOptionsUpdate, tenant_id: str | None = Query(default=None, max_length=128),
             brand_id: str | None = Query(default=None, max_length=128),
             authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        return _caller(store.put, svc.principal(authorization), tenant_id=tenant_id, brand_id=brand_id,
-                       choice=body.choice.model_dump(), expected_version=body.expected_version)
+        p = svc.principal(authorization)
+        return told(p, _caller(store.put, p, tenant_id=tenant_id, brand_id=brand_id, expected_version=body.expected_version,
+                               choice={k: choice_meant(v) for k, v in body.choice.model_dump().items()}))
 
     return r
 
@@ -435,7 +446,6 @@ def build_provider_selection_router(svc: Any) -> APIRouter:
     def test_mode_stop_now(body: TestModeStop, tenant_id: str = Query(min_length=1, max_length=128),
                            authorization: str | None = Header(default=None)) -> dict[str, Any]:
         from brain_nexus.connectors import development_mode as dev
-        from brain_nexus.core.authz import Principal
         from brain_nexus.core.contracts import Scope
 
         p = svc.principal(authorization)

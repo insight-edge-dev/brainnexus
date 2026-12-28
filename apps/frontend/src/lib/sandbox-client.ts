@@ -331,9 +331,10 @@ export const sandboxApi = {
   channels: () => sandboxGet<ChannelList>("channels?limit=100"),
   approvals: () => sandboxGet<ApprovalList>("approvals?limit=100"),
   /** One page of the queue, newest first; working steps of the Central Brain only when asked for. */
-  approvalQueue: (q: { decision: string | null; workingSteps: boolean; cursor: string | null }) =>
+  /** `tenant`: a platform administrator reads the queue of this client; the server answers nobody else and takes no decision there. */
+  approvalQueue: (q: { decision: string | null; workingSteps: boolean; cursor: string | null; tenant?: string }) =>
     sandboxGet<ApprovalList>(
-      `approvals?${new URLSearchParams(stripEmpty({ limit: "25", order: "newest", decision: q.decision ?? undefined, hide_working_steps: q.workingSteps ? undefined : "true", cursor: q.cursor ?? undefined }))}`,
+      `approvals?${new URLSearchParams(stripEmpty({ limit: "25", order: "newest", decision: q.decision ?? undefined, hide_working_steps: q.workingSteps ? undefined : "true", cursor: q.cursor ?? undefined, tenant_id: q.tenant }))}`,
     ),
   spend: () => sandboxGet<SpendResponse>("spend"),
   workflows: () => sandboxGet<WorkflowExecutionList>("workflows/executions?limit=100"),
@@ -460,6 +461,8 @@ export const sandboxApi = {
     sandboxPatch<SourceOut>(`intelligence/sources/${idSegment(sourceId)}?${q({ brand_id: brandId })}`, body),
   revokeSource: (brandId: string, sourceId: string, reason: string, idempotencyKey: string) =>
     sandboxPost<SourceRevokeResult>(`intelligence/sources/${idSegment(sourceId)}/revoke?${q({ brand_id: brandId, reason })}`, {}, idempotencyKey),
+  approveFeed: (brandId: string, sourceId: string, url: string, idempotencyKey: string) =>
+    sandboxPost<SourceOut>(`intelligence/sources/${idSegment(sourceId)}/feed-approval?${q({ brand_id: brandId })}`, { url }, idempotencyKey),
   collectSource: (brandId: string, sourceId: string, body: CollectRequest, idempotencyKey: string) =>
     sandboxPost<CollectionRun>(`intelligence/sources/${idSegment(sourceId)}/collect?${q({ brand_id: brandId })}`, body, idempotencyKey),
   sourceSchedule: (brandId: string, sourceId: string) =>

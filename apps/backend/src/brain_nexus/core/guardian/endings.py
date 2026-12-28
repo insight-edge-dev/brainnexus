@@ -20,7 +20,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.core.approval_decision import human_key
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, why_not_property
 from brain_nexus.core.clients import ClientError, ClientStore, is_platform_admin, operator_tenant, row
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.guardian import SYSTEM
@@ -203,6 +203,10 @@ class Endings:
                          {"t": tenant, "i": uuid.UUID(item)}).mappings().first()
         if r is None or p.scope.brand_id not in (None, r["brand_id"]):
             raise ClientError(404, "NOT_FOUND", "entry not found")
+        prop = conn.execute(text("SELECT property_id FROM publication_jobs WHERE tenant_id=:t AND job_id=:j"),
+                            {"t": tenant, "j": r["job_id"]}).scalar()
+        if (why := why_not_property(p, prop)) is not None:  # Mission 46
+            raise ClientError(403, "SCOPE_DENIED", why)
         return dict(r)
 
     def _save(self, conn: Connection, p: Principal, i: dict[str, Any], event: str, **cols: Any) -> dict[str, Any]:

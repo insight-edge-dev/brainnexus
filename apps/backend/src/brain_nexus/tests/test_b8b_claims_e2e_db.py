@@ -36,7 +36,7 @@ def brain(db, settings, admin_engine):
                   {"b": FB, "t": T1})
     tags = topic_tags(objective_normalize(req(OBJ), False).keywords)
     m = MemoryIntelligence(db, settings)
-    ed = principal(actor="f8b-editor-1", roles=("brand_editor",), brand=FB, human=True)
+    ed = principal(actor="f8b-editor-1", roles=("brand_editor",), brand=FB, prop=None, human=True)
     for i, fact in enumerate(FACTS):
         m.ingest(ed, FB, fact, source_kind="brand_document", source_ref=f"doc:f8b-{i}", origin="human",
                  domain="brand", tags=tags)
@@ -44,7 +44,7 @@ def brain(db, settings, admin_engine):
 
 
 def pub():
-    return principal(actor="f8b-pub", roles=("publisher",), brand=FB)
+    return principal(actor="f8b-pub", roles=("publisher",), brand=FB, prop=None)  # the whole brand: it has no property
 
 
 def step_out(view, cap):

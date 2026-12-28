@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 BATCH = 400       # changed records brought up to date per transaction
 MAX_BATCHES = 10  # transactions per read; what is left is reported and continued by the next read
+_LOOKED: set[str] = set()  # clients whose rows this process has compared with their stopped automation runs
 _REFRESHING = threading.Lock()  # a refresh reads on a second pooled connection: one per process at a time
 
 _RUN = "tenant_id = :t AND objective->>'kind' = 'production_run_b9c' AND NOT (objective ? 'test')"
@@ -67,7 +68,7 @@ def _affected(center: ContentCenter, conn: Connection, tid: str, refs: dict[str,
             if (key or "").startswith(AUTOMATION_PREFIX):
                 keys.add(key[len(AUTOMATION_PREFIX):])
         autos |= _strings(conn, "SELECT run_id FROM automation_runs WHERE tenant_id = :t AND"
-                                " (idempotency_key = ANY(:k) OR (detail->'result'->>'run_id') = ANY(:r))",
+                                " (run_id::text = ANY(:k) OR (detail->'result'->>'run_id') = ANY(:r))",
                           t=tid, k=list(keys), r=list(runs))
         out |= {f"pr-{r}" for r in runs if _uuid(r)}
     if autos:
@@ -114,13 +115,38 @@ def _row(it: dict[str, Any]) -> dict[str, Any]:
             **{k: _dt(it[k]) for k in ("created_at", "updated_at", "scheduled_at")}}
 
 
+def pieces_of(center: ContentCenter, tid: str, brand: str, runs: set[str]) -> set[str]:
+    """The items these production runs can belong to; an id that is no item of its own can be among them."""
+    with _REFRESHING, center.db.scoped(tid, brand) as conn:  # like a refresh it reads on a second connection
+        return _affected(center, conn, tid, {"run": runs})
+
+
+#: Mission 46: a row that still says "in the making" although the automation run of the piece was held or failed was written before that
+#: counted as stopped, and its records do not change any more. Each process looks once per client and computes such rows again.
+_STOPPED = ("FROM automation_runs a JOIN content_index c ON c.tenant_id = a.tenant_id AND c.content_id = 'ar-' || a.run_id::text"
+            " WHERE a.tenant_id = :t AND a.status IN ('held', 'failed') AND c.status = ANY(:m)")
+
+
+def _making() -> list[str]:
+    from brain_nexus.core.content_items import STAGE_PHASE
+
+    return sorted(set(STAGE_PHASE.values()))
+
+
 def pending(conn: Connection, tid: str) -> bool:
-    return bool(conn.execute(text("SELECT EXISTS (SELECT 1 FROM content_index_dirty WHERE tenant_id = :t)"),
-                             {"t": tid}).scalar())
+    changed = "SELECT EXISTS (SELECT 1 FROM content_index_dirty WHERE tenant_id = :t)"
+    if tid in _LOOKED:
+        return bool(conn.execute(text(changed), {"t": tid}).scalar())
+    return bool(conn.execute(text(f"{changed} OR EXISTS (SELECT 1 {_STOPPED})"), {"t": tid, "m": _making()}).scalar())
 
 
 def refresh(center: ContentCenter, tid: str) -> bool:
     """Bring one client's index up to date. True: complete; False: a backlog is left for the next read."""
+    if tid not in _LOOKED:
+        with center.db.scoped(tid) as conn:
+            conn.execute(text(f"INSERT INTO content_index_dirty (tenant_id, kind, ref) SELECT a.tenant_id, 'automation_run', a.run_id::text {_STOPPED}"),
+                         {"t": tid, "m": _making()})
+        _LOOKED.add(tid)
     with center.db.scoped(tid) as conn:
         if not pending(conn, tid):
             return True
@@ -252,4 +278,4 @@ def by_phase(conn: Connection, tid: str, *, brand: str | None, prop: str | None,
     return n, [(r[0], r[1], r[2]) for r in rows]
 
 
-__all__ = ["BATCH", "MAX_BATCHES", "archived_count", "by_phase", "choices", "counts", "origins", "pending", "refresh", "scheduled_between", "search"]
+__all__ = ["BATCH", "MAX_BATCHES", "archived_count", "by_phase", "choices", "counts", "origins", "pending", "pieces_of", "refresh", "scheduled_between", "search"]

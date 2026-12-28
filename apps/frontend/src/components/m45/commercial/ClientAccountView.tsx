@@ -93,6 +93,7 @@ function stepsOf(s: SubscriptionOut | null): Step[] {
 
 function Subscription({ mode, tenant, r, put }: { mode: ApiMode; tenant: string; r: SubscriptionView; put: (r: SubscriptionView) => void }) {
   const s = r.subscription ?? null;
+  const decides = !s || s.state === "expired"; // a running or paused subscription decides about the work itself
   const [step, setStep] = useState<Step | null>(null);
   const [history, setHistory] = useState(false);
   const word: Record<string, string> = { start: "Start a subscription", plan: "Change the plan", extra: "Add an extra" };
@@ -112,9 +113,10 @@ function Subscription({ mode, tenant, r, put }: { mode: ApiMode; tenant: string;
         </div>
       ) : (
         <EmptyState title="No subscription" testId="no-subscription">
-          The client works under its own limits and uses no credits.
+          {r.may_work ? "The client works under its own limits and uses no credits." : "No new paid work can start. Start a subscription, or allow work without one for a while."}
         </EmptyState>
       )}
+      {decides ? <WithoutOne tenant={tenant} r={r} put={put} /> : null}
       <div className="card-body">
         <button type="button" className="btn btn-sm" aria-expanded={history} onClick={() => setHistory(!history)} data-testid="sub-history">
           {history ? "Hide what happened" : "Show what happened"}
@@ -148,6 +150,67 @@ function Subscription({ mode, tenant, r, put }: { mode: ApiMode; tenant: string;
         </AskDialog>
       ) : null}
     </Card>
+  );
+}
+
+/** The recorded permission to start paid work without a subscription: who gave it, why and until when. */
+function WithoutOne({ tenant, r, put }: { tenant: string; r: SubscriptionView; put: (r: SubscriptionView) => void }) {
+  const [ask, setAsk] = useState<"give" | "withdraw" | null>(null);
+  const e = r.exception;
+  const on = e?.state === "in_force";
+  const by = e?.origin === "system" ? "recorded by the system, no person decided it" : `given by ${e?.actor_id ?? "a platform administrator"}`;
+  return (
+    <div className="card-body stack" data-testid="work-exception" data-state={e?.state ?? "none"}>
+      <p className="small" style={{ margin: 0 }}>
+        <strong>Work without a subscription:</strong>{" "}
+        {!on && r.may_work
+          ? "allowed, because it was agreed that work goes on after the end."
+          : !e
+          ? "not allowed."
+          : on
+            ? `allowed ${e.valid_until ? `until ${formatUtc(e.valid_until)}` : "until it is withdrawn"}, ${by}. Reason: ${e.reason ?? "not recorded"}.`
+            : e.state === "withdrawn"
+              ? `not allowed. The permission was withdrawn on ${formatUtc(e.recorded_at)}. Reason: ${e.reason ?? "not recorded"}.`
+              : e.state === "over"
+                ? `not allowed. The permission ended on ${formatUtc(e.valid_until)}.`
+                : "not allowed. The permission from before the last subscription no longer counts."}
+      </p>
+      <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
+        <button type="button" className="btn btn-sm" data-testid="exception-give" onClick={() => setAsk("give")}>
+          {on ? "Change the permission" : "Allow work without one"}
+        </button>
+        {on ? (
+          <button type="button" className="btn btn-sm" data-testid="exception-withdraw" onClick={() => setAsk("withdraw")}>
+            Withdraw the permission
+          </button>
+        ) : null}
+      </div>
+      {ask === "give" ? (
+        <AskDialog
+          title="Allow work without a subscription?"
+          confirmLabel="Allow it"
+          testId="exception-dialog"
+          onClose={() => setAsk(null)}
+          asks={[{ name: "days", label: "For how many days", kind: "number", check: (v) => (/^\d+$/.test(v) && +v >= 1 && +v <= 366 ? null : "Write a whole number from 1 to 366.") }, REASON]}
+          onSubmit={async (v) => put(await commercialApi.giveException(tenant, { valid_until: new Date(Date.now() + +v.days * 86_400_000).toISOString(), reason: v.reason.trim() }))}
+        >
+          <p>This client can then start paid work under its own limits, without credits. Your name, the reason and the end are recorded.</p>
+        </AskDialog>
+      ) : null}
+      {ask === "withdraw" ? (
+        <AskDialog
+          title="Withdraw the permission?"
+          confirmLabel="Withdraw it"
+          tone="danger"
+          testId="exception-dialog"
+          onClose={() => setAsk(null)}
+          asks={[REASON]}
+          onSubmit={async (v) => put(await commercialApi.withdrawException(tenant, v.reason.trim()))}
+        >
+          <p>No new paid work can start. Pieces in work are finished, and everything can still be read.</p>
+        </AskDialog>
+      ) : null}
+    </div>
   );
 }
 

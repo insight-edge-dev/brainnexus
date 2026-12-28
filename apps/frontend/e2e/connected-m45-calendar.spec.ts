@@ -354,6 +354,24 @@ test("a piece that needs a person again stands under what needs attention, never
   expect([at("WITHDRAWN"), at("CORRECTED"), at("PLANNED"), at("WAITING_FOR_RELEASE")]).toEqual(["cancelled", "out", "scheduled", "scheduled"]);
 });
 
+test("an entry whose piece stopped shows why and what to do, and does not count as waiting for a decision", async ({ page }) => {
+  const stopped = { content_id: "ar-fx-1", status: "held", label: "Held", reason: "The client was suspended, so the work on this piece stopped.", next_step: "when the client is active again, a person tries the automation run again or asks for a new version" };
+  const held = entry("fx-h", { status: "AWAITING_APPROVAL", stopped });
+  expect([standOf(held as never), standOf({ ...held, stopped: null } as never)]).toEqual(["problem", "decision"]);
+  await calendar(page, `?day=${DAY}&view=list`, CTX_EDITOR, (c) =>
+    c.path === "calendar/entries" ? { body: { items: [held, entry("fx-w", { status: "AWAITING_APPROVAL" })], counts: {}, next_cursor: null, synthetic: true } }
+      : c.path === "calendar/entries/fx-h" ? { body: { entry: held, events: [], schedules: [], synthetic: true } } : undefined);
+  const row = page.getByTestId("calendar-list").locator("li").filter({ hasText: "Topic fx-h" });
+  await expect(row).toContainText("HELD"); // written as in the content list
+  await expect(row).not.toContainText("Awaiting approval");
+  await expect(page.locator(".kpi", { hasText: "Waiting for a decision" })).toContainText("1");
+  await row.getByTestId("calendar-entry").click();
+  const said = page.getByTestId("detail-stopped");
+  await expect(said).toContainText("The client was suspended, so the work on this piece stopped. Next: when the client is active again");
+  await expect(said.getByRole("link", { name: /Open the piece/ })).toHaveAttribute("href", "/content/ar-fx-1");
+  await expect(page.getByTestId("calendar-detail")).not.toContainText("Draft is waiting for human approval");
+});
+
 test("a piece planned outside the season of its subject says so; a subject nobody confirmed is not known", async ({ page }) => {
   const of: Record<string, Record<string, unknown>> = {
     "Topic fx-a": { state: "seasonal", from_day: "11-01", to_day: "01-06", in_season: true, text: "Seasonal, 1 November to 6 January. In season now.", basis: "person" },

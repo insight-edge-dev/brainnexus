@@ -25,6 +25,7 @@ from brain_nexus.agents.central_brain.contracts import PortfolioParams, Research
 from brain_nexus.agents.central_brain.intent import FINANCE_TERMS, PROMOTION_PATTERNS, signal_hits
 from brain_nexus.agents.central_brain.store import IdempotencyConflict
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.content_items import ContentCenter
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.authz import WHOLE_BRAND, Principal, property_in_scope
 from brain_nexus.media import media_status
@@ -37,6 +38,7 @@ from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxSer
 
 AROUND = timedelta(days=3)  # the largest gap (a day) and the widest difference of two time zones
 OUT = ("PUBLISHED", "PUBLISHED_BY_HAND", "UPLOADED_PRIVATE", "MADE_PUBLIC", "CORRECTING", "CORRECTED", "WITHDRAWN")
+OPEN_DRAFT = ("DRAFTING", "AWAITING_APPROVAL")
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 WORKFLOW_FOR = {"whatsapp": "W12", "youtube": "W09"}
 FORMAT_FOR = {"whatsapp": "text_post", "youtube": "short_video"}
@@ -124,7 +126,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         except CalendarError:
             utc = None
         keep = set(m.CalendarEntryOut.model_fields) - {"scheduled_at_utc", "workflow_id", "media_status", "publication_progress", "conflicts",
-                                                    "time_passed", "publication_planned_for", "property_name", "property_kind", "synthetic"}
+                                                    "time_passed", "publication_planned_for", "property_name", "property_kind", "stopped", "synthetic"}
         wf = FORMAT_WORKFLOW.get(e.get("format") or "", WORKFLOW_FOR[e["platform"]])
         return {**{k: e.get(k) for k in keep}, "scheduled_at_utc": utc, "workflow_id": wf, "synthetic": True}
 
@@ -134,6 +136,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         posts: dict[str, dict[str, str]] = {}
         due: dict[str, datetime] = {}
         near = neighbours(p, rows)
+        stopped: dict[str, dict[str, Any]] = {}
         named: dict[str, Any] = {}
         now = format_utc(datetime.now(timezone.utc))
         for b in sorted({e["brand_id"] for e in rows}):
@@ -146,11 +149,14 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
                 due.update({j["entry"]: j["not_before"] for j in progress.jobs_of_entries(conn, p.scope.tenant_id, b, mine)
                             if j["not_before"] is not None and j["state"] not in CLOSED})
 
+            stopped.update(center.stopped_entries(p.scope.tenant_id, b, [e["entry_id"] for e in rows if e["brand_id"] == b and e["status"] in OPEN_DRAFT]))
+
         def one(e: dict[str, Any]) -> dict[str, Any]:
             k, out = str(e["entry_id"]), entry_out(e)
             done = (posts.get(k) or {}).get("key") in OUT
             page = named.get(e["property_id"]) or {}
             return {**out, "property_name": page.get("name"), "property_kind": page.get("kind"), "media_status": found.get(k), "publication_progress": posts.get(k), "conflicts": near.get(k, []),
+                    "stopped": stopped.get(k),
                     "publication_planned_for": format_utc(due[k]) if k in due else None,
                     "time_passed": e["status"] not in ("CANCELLED", "DISCARDED") and not done and bool(out["scheduled_at_utc"])
                     and out["scheduled_at_utc"] < now}
@@ -213,7 +219,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
             svc._save_idem(p, op, key, h, status, result)
             return JSONResponse(status_code=status, content=result)
 
-    brain = svc.brain
+    brain, center = svc.brain, ContentCenter(svc.db, svc.settings)
 
     # ---- reads ------------------------------------------------------------------------------------
     @r.get("/entries", response_model=m.CalendarEntryList)

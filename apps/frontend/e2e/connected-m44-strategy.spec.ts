@@ -190,3 +190,12 @@ test("a run whose program stopped: the page says why it stands still and ends it
   await expect(page.getByTestId("run-unfinished")).toHaveCount(0);
   expect(posts(log.calls, `executions/workflow/${id}/end`)[0].body).toEqual({ reason: "left over from an old session" });
 });
+
+test("strategy: somebody of one property reads it and is told who changes it", async ({ page }) => {
+  await install(page, { ...CTX_EDITOR, limited_to_property: "fx-prop-a" } as Ctx, {
+    "content-strategy": overview([version({ can: { edit: false, submit: false, decide: false, withdraw: false } })], version().strategy_id, { can_write: false }),
+  });
+  await page.goto("/workspace/strategy");
+  await expect(page.getByTestId("strategy-limit")).toContainText("This belongs to the whole brand.");
+  await expect(page.getByTestId("strategy-edit")).toHaveCount(0);
+});

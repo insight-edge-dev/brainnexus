@@ -16,7 +16,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.config import provisional_defaults as pd
 from brain_nexus.core import limit_refusals
-from brain_nexus.core.commercial import payments, second, subscriptions
+from brain_nexus.core.commercial import payments, second, subscriptions, work_exceptions
 from brain_nexus.core.commercial.common import as_operator, now_utc
 from brain_nexus.core.guardian import connections
 
@@ -42,7 +42,9 @@ def _day(at: datetime) -> str:
 # ---- W31 ------------------------------------------------------------------------------------------------------------------------
 def _plan(conn: Connection, t: dict[str, Any], sub: dict[str, Any] | None) -> list[dict[str, Any]]:
     if sub is None:
-        return [_check(1, "subscription", UNKNOWN, "the client has no subscription: no plan limits its work")]
+        if work_exceptions.in_force(conn, t["t"], None, now_utc()):
+            return [_check(1, "subscription", UNKNOWN, "the client has no subscription and works under a recorded exception: no plan limits its work")]
+        return [_check(1, "subscription", PROBLEM, "the client has no subscription and no exception: no new paid work can start")]
     works = sub["state"] in subscriptions.WORKS
     if works:
         words = "a payment is late; work goes on until " + _day(sub["grace_until"]) if sub["state"] == "grace" else (

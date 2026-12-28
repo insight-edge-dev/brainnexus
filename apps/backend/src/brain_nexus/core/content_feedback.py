@@ -115,7 +115,7 @@ class ContentFeedback(PieceStore):
             return self._view(conn, p, it)
 
     def _view(self, conn: Connection, p: Principal, it: Piece) -> dict[str, Any]:
-        why = self.may(p, TEAM)
+        why = self.may(p, TEAM) or it.not_theirs
         rows = _load(conn, it.tid, it.brand, it.cid, 200)
         made, sha = [], None
         try:

@@ -698,6 +698,18 @@ class CompetitorOut(_Row):
     updated_at: UtcTimestamp
 
 
+class FeedState(BaseModel):
+    """Mission 46: whether the feed of a source is read, and what is missing."""
+    state: Literal["ready", "waiting", "off", "no_record", "host_not_listed", "no_address"]
+    sentence: str
+    approved_at: UtcTimestamp | None = None
+    may_approve: bool  # this person may be the second one
+
+
+class FeedApproval(BaseModel):
+    url: str = Field(..., min_length=1, max_length=2048)  # the address the person looked at
+
+
 class SourceOut(_Row):
     source_id: uuid.UUID
     tenant_id: str
@@ -720,6 +732,7 @@ class SourceOut(_Row):
     schedule_synced_at: UtcTimestamp | None = None
     freshness: str  # fresh | aging | stale | never_collected | manual | collector_disabled | revoked
     synthetic: bool  # true for the SYNTHETIC fixture collector
+    feed: FeedState | None = None  # only for a source that reads a feed
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
 

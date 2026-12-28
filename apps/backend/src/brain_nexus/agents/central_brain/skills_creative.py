@@ -109,7 +109,9 @@ BAIT_PATTERNS = (r"\byou won'?t believe\b", r"\bshocking\b", r"\bsecrets?\b", r"
                  r"\bthis one trick\b", r"\bmust see\b", r"\b\d+x\b", r"[$₹€£]\s?\d")
 PROMPT_BANNED = (r"\bin the style of\b", r"\blogo\b", r"\bcelebrity\b", r"\bphoto(graph)? of\b", r"[$₹€£]")
 PACKAGE_END = "\n\n---\n"  # separates the reviewable caption from the creative manifest in the payload
-COVER_BODY = "A short visual guide. Read the images in order."  # no digits: template text is not a claim
+# no digits: template text is not a claim. No order either: the points stand by how near they are to the topic, and nothing
+# that is stored says which of them comes first in time.
+COVER_BODY = "A short visual guide. Swipe through the images."
 CLOSING_HEADLINE = "Keep this guide"
 CLOSING_BODY = "Save this guide and review it before your next session."
 SHORT_FOOTER = "Educational content only."
@@ -492,7 +494,7 @@ def copy_deck(rt: StepRuntime, inp: CopyInput) -> HandlerResult:
             if p.item_id not in dropped:
                 sentences.append(DraftSentence(text=p.text, support=(p.item_id,)))
     else:
-        seq = wording.line(brand_voice.say(inp.voice, "images_intro", f"A visual guide to {inp.topic} in a short sequence of images. View them in order.",
+        seq = wording.line(brand_voice.say(inp.voice, "images_intro", f"A visual guide to {inp.topic} in a few images. Swipe through them.",
                                            inp.topic), inp.topic)
         caption = f"*{inp.title}*\n\n{seq}\n\n{closing}"
         sentences.append(DraftSentence(text=seq, support=("template:sequence",)))
