@@ -112,7 +112,7 @@ def world(c):
     ok(c.post(f"/sandbox/v1/platform/clients/{T}/taxonomy", headers=h("padmin"), json={"node_id": node}), 201)
     ids = []
     for title, content in NOTES:
-        ids.append(ok(c.post(f"{CL}/client-intelligence", headers=h("admin"), json={
+        ids.append(ok(c.post(f"{CL}/client-intelligence", headers=h("admin"), json={"ai_use": "allowed",
             "title": title, "content": content, "node_id": node, "source_label": "synthetic niche notes", "synthetic": True}), 201)["item_id"])
         ok(c.post(f"{CL}/client-intelligence/{ids[-1]}/review", headers=h("boss"), json={"decision": "approve", "note": "checked"}))
     for b in (*THREE, OUTSIDE):

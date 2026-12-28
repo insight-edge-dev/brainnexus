@@ -120,6 +120,19 @@ class CentralBrain:
     limits: ExecutionLimits = field(default_factory=ExecutionLimits)
     worker_id: str = "central-brain-sandbox-in-api"
 
+    @property
+    def gateway(self) -> ProviderGateway:
+        """With the prices and models in force now (Mission 45): whoever asks, a production, a page or a test order, never works
+        with the list this program happened to start with."""
+        from brain_nexus.connectors.provider_setup import in_force
+
+        self._gateway = in_force(self._gateway)
+        return self._gateway
+
+    @gateway.setter
+    def gateway(self, gw: ProviderGateway) -> None:
+        self._gateway = gw
+
     def __post_init__(self) -> None:
         self.gateway = ProviderGateway(self.db, self.settings, worker_id=self.worker_id)
         # Batch 5 integration: local (git-ignored) routes, rates and the OpenAI factory; registration only, the
@@ -949,7 +962,7 @@ class CentralBrain:
             return
         if row.get("spec_workflow_id") in b6f_pipeline.WORKFLOWS:  # Batch 6 lane F: recorded only
             out = b6f_pipeline.on_b6f_decision(row, p.actor_id, decision)
-            if (done := engine_change.on_decision(self.db, self.settings, row, decision, p.actor_id)) is not None:  # Mission 45
+            if (done := engine_change.on_decision(self.db, self.settings, row, decision, p.actor_id, person=p.human)) is not None:  # Mission 45
                 out |= {"engine_change": done, "applied": done["applied"], "recorded_only": not done["applied"]}
             self.store.record(row["tenant_id"], row["brand_id"], str(row["execution_id"]), "approval",
                               {"approval_id": approval_id, "decision": decision, "b6f": out},

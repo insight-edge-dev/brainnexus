@@ -43,6 +43,7 @@ import type {
   PlanList,
   PlanOut,
   PlatformOverview,
+  PropertyOut,
   ReviewIn,
   ReviewOut,
   RunList,
@@ -245,6 +246,9 @@ export interface VersionRow {
   created_at?: string;
   approved_by?: string | null;
   approved_at?: string | null;
+  /** Mission 46: may this signed-in person approve it, and why not (the server asks what its decision asks). */
+  may_decide?: boolean;
+  why_not?: PropertyOut["why_not"];
 }
 export type AutomationDetail = AutomationOut & {
   versions?: VersionRow[];

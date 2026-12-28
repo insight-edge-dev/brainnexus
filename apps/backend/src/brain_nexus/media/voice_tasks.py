@@ -71,7 +71,7 @@ def consent_problem(voice_id: str, *, brand_id: str, language: str, use: str,
     today = as_of or date.today()
     lang = language.split("-")[0]
     if c is None:
-        return "VOICE_CONSENT_MISSING: no owner-recorded consent for this voice (none is assumed)"
+        return "VOICE_CONSENT_MISSING: no consent for this voice stands: none is recorded, or it was withdrawn (none is assumed)"
     if recorder_is_ai(c.recorded_by):
         return "VOICE_CONSENT_RECORDER: consent must be recorded by a named human, not an AI identity"
     if c.revoked_on is not None and c.revoked_on <= today:
@@ -325,6 +325,11 @@ class VoiceCache:
             return CacheEntry.model_validate(raw) if raw else None
         except ValueError:
             return None
+
+    def voices_of(self, tenant_id: str, brand_id: str, sha256: str) -> set[str]:
+        """The voices that speak in this stored audio."""
+        return {str(e["voice_id"]) for e in self._read(tenant_id, brand_id).values()
+                if isinstance(e, dict) and e.get("asset_sha256") == sha256 and e.get("voice_id")}
 
     def put(self, tenant_id: str, brand_id: str, entry: CacheEntry) -> None:
         if entry.synthetic:
