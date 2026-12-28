@@ -24,7 +24,7 @@ import { EmptyState, LoadingState, Notice, PageHeader, StatusBadge } from "../ui
 import { CreativePackage, isCreativeMedia } from "./CreativePackage";
 import { BrainExecutionLoader } from "./BrainExecutionDetail";
 import { useClientAudience } from "../../lib/use-audience";
-import { PresenterVideoPanel } from "./PresenterVideoPanel"; // home lane B: W08 presenter segment (HeyGen pilot)
+import { PresenterClips } from "./PresenterClips";
 
 /** Format options offered per planning-scope platform. The backend records the value with the request. */
 const FORMATS: Record<string, { value: string; label: string }[]> = {
@@ -276,7 +276,6 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
 }
 
 function ConnectedStudio() {
-  const client = useClientAudience();
   const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
   const channels = useSandbox<ChannelList>("connected-sandbox", sandboxApi.channels);
   const ctx = useSandbox<ContextResponse>("connected-sandbox", sandboxApi.context);
@@ -554,7 +553,7 @@ function ConnectedStudio() {
             )}
             </SectionGate>
           </section>
-          {effectiveBrand && !client && <OwnRecordsOnly><PresenterVideoPanel brandId={effectiveBrand} /></OwnRecordsOnly>}
+          {effectiveBrand ? <PresenterClips key={effectiveBrand} brandId={effectiveBrand} /> : null}
           <Notice tone="warn" icon="lock">
             Every text here is a stand-in. Nothing is published.
           </Notice>

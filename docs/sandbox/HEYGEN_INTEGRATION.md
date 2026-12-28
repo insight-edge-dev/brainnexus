@@ -158,9 +158,7 @@ refunds; whether a webhook timestamp/replay window will be added; billing granul
 - **Routes:** `GET …/video/presenter/readiness`, `GET …/video/presenter/jobs`, `GET …/video/presenter/jobs/{id}`,
   `POST …/video/presenter/jobs/{id}/cancel`, `POST …/video/presenter/jobs/reconcile`; `POST …/video/presenter`
   gains `retry`, `run_id` and returns `job`, `duplicate`, `cost_bound_microcredits`, `rate_source`, `cost_note`.
-- **UI:** `apps/frontend/src/components/views/PresenterVideoPanel.tsx` in Content Studio: readiness/consent state,
-  blockers, provider choice, preview (stored hash only), thumbnail, download, captions, status, failure/hold reason,
-  cost bound (unknown stays unknown), cancel. Offline demo mode shows no panel.
+- **UI:** `apps/frontend/src/components/views/PresenterClips.tsx` in Content Studio (see 7.3).
 
 ### 6.3 Webhook route (ADR-0060, PROPOSED)
 
@@ -248,14 +246,13 @@ Pages read: `developers.heygen.com/reference/list-avatar-looks`, `/reference/lis
   - Content Studio shows a non-selectable avatar as **blocked** with the reason, and the submit button stays disabled.
   - The backend re-checks consent on every submission anyway.
 
-### 7.3 Content Studio (`PresenterVideoPanel.tsx`)
+### 7.3 Where a person works with presenter clips (Mission 46)
 
-- **Format selection:** W08 long-form (16:9, `long_form_intro`) or W09 Shorts (9:16, `short_presenter`).
-- **Provider, avatar and voice:** chosen from the catalog. The mock provider uses the MOCK catalog; HeyGen uses the cached catalog.
-- **Consent state:** blocked selections are visible and cannot be submitted.
-- **"Estimate cost":** calls `POST .../presenter/estimate` before submission. It shows per-clip and per-video cost, the chunk count, the spend-limit state and any blockers. Nothing is sent.
-- **Job status:** progress/state, failure or hold reason, preview, MP4 and SRT download, thumbnail, cancel, and the cost bound.
-- **Connected mode only:** everything shown is backend data, and the offline demo has no panel.
+- **Avatar & Voice Studio:** presenter, voice, rights, price and format, and the start of the piece ("Who presents"). A clip is ordered with a
+  piece; there is no order form for a single clip outside one. The routes of this section stay for the production and for the tests.
+- **Content Studio (`PresenterClips.tsx`):** the clips of the brand with their state in words, what is missing, the stored file, the captions, and
+  "Give this clip up" for the client's editor or publisher. A Super Admin reads the list of a client and changes nothing.
+- **Price:** the most the service may charge is told to the platform only (`sees_supplier_costs`).
 
 ### 7.4 OpenAI script → HeyGen presenter (W08 + W09)
 

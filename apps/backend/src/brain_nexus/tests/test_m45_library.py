@@ -5,7 +5,11 @@ Two invented clients with secret words. The work is done by the worker of the co
 from __future__ import annotations
 
 import base64
+import hashlib
+import io
+import json
 import uuid
+import zipfile
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -81,7 +85,7 @@ def _file(name, data, **kw):
 
 
 def _feed(c, url, who, body, code=202):
-    return _ok(c.post(url, headers=W.h(who), json=body), code)
+    return _ok(c.post(url, headers=W.h(who), json={"ai_use": "allowed", **body}), code)
 
 
 def _find(db, settings, question, brand=ONE, tenant=A, **kw):
@@ -364,7 +368,9 @@ def test_new_version_approval_and_back(c, db, settings, work):
     e = _ok(c.post(f"{LA}/{eid}/versions/1/review", headers=W.h(f"{A}:admin2"), json={"decision": "approve", "note": "checked at the till"}))
     assert e["current"]["reviewed_by"] and next(i for i in _find(db, settings, "ROGGENSTERN")["items"] if "ROGGENSTERN" in i["content"])["usage"] == "claim_support"
     _err(c.post(f"{LA}/{eid}/versions", headers=W.h(f"{A}:admin1"), json={"text": "ROGGENSTERN costs 4 euro."}), 409, "SAME_AS_BEFORE")
-    _ok(c.post(f"{LA}/{eid}/versions", headers=W.h(f"{A}:admin1"), json={"text": "ROGGENSTERN costs 5 euro.", "note": "new list"}), 202)
+    newer = {"text": "ROGGENSTERN costs 5 euro.", "note": "new list"}
+    _err(c.post(f"{LA}/{eid}/versions", headers=W.h(f"{A}:admin1"), json={**newer, "after_version": 7}), 409, "VERSION_CONFLICT")
+    _ok(c.post(f"{LA}/{eid}/versions", headers=W.h(f"{A}:admin1"), json={**newer, "after_version": 1}), 202)
     assert "4 euro" in now()  # until the new one is ready the old one answers
     work()
     assert "5 euro" in now() and "4 euro" not in now()
@@ -447,6 +453,155 @@ def test_deleting_shows_the_consequence_takes_the_text_out_and_stops_the_pieces(
     new = _feed(c, LA, f"{A}:admin1", {"text": "Sourdough bread baking basics: LINDENHOF feeds the sourdough starter before baking bread.", "title": "Once more", "brand_id": ONE,
                                         "node_id": baking})
     assert new["already_there"] is False
+
+
+# ---- the client takes its library along (V4C24) ----------------------------------------------------------------------------------
+def _taken(c, who, with_files=True):
+    r = c.post("/sandbox/v1/my-data/export", headers=W.h(who, idem=True), json={"with_files": with_files})
+    assert r.status_code == 200, r.text[:300]
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        return {n: z.read(n) for n in z.namelist()}
+
+
+def test_the_client_takes_its_library_along_with_versions_source_licence_and_nothing_of_others(c, admin_engine, baking, work):
+    """Every entry of both brands with every version, its words, file, source, licence and answer about AI; words and files of somebody
+    else only with a licence and the approval of another person; nothing of another client and nothing of the platform's library."""
+    word, admin = f"KORNBLUME{TAG}", f"{A}:admin1"
+    fed = {}
+    for name, extra in {
+        "own": {**_file("own list.csv", f"what,price\n{word}-one,4\n".encode()), "brand_id": ONE, "node_id": baking, "ai_use": "refused",
+                "ai_use_note": "only for people", "owner": "The bakery"},
+        "whole client": {"text": f"{word}-whole client is open from seven.", "permission_basis": "own_property"},
+        "second brand": {"text": f"{word}-second brand sells cakes.", "brand_id": TWO},
+        "licensed": {"text": f"{word}-licensed book, first edition.", "permission_basis": "licensed", "owner": "A publisher"},
+        "no licence": {"text": f"{word}-no licence, read on a platform.", "permission_basis": "public_api_terms", "owner": "A platform"},
+        "deleted": {"text": f"{word}-deleted recipe.", "brand_id": ONE}}.items():
+        fed[name] = _feed(c, LA, admin, {"title": f"{name} {TAG}", **extra})["entry"]["entry_id"]
+    foreign = _feed(c, LB, f"{B}:admin1", {"text": f"{word}-other client keeps this.", "title": f"other client {TAG}"})["entry"]["entry_id"]
+    shared = _feed(c, P, "padmin1", {"text": f"{word}-platform knowledge.", "title": f"platform {TAG}", "permission_basis": "licensed"})["entry"]["entry_id"]
+    work()
+    _ok(c.post(f"{LA}/{fed['own']}/versions", headers=W.h(admin), json=_file("own list.csv", f"what,price\n{word}-two,5\n".encode(), note="new list")), 202)
+    _ok(c.post(f"{LA}/{fed['licensed']}/versions/1/review", headers=W.h(f"{A}:admin2"), json={"decision": "approve", "note": "the contract was seen"}))
+    _ok(c.post(f"{LA}/{fed['licensed']}/versions", headers=W.h(admin), json={"text": f"{word}-licensed book, second edition."}), 202)
+    _ok(c.post(f"{LA}/{fed['deleted']}/delete", headers=W.h(admin), json={"reason": "not needed"}))
+    work()
+
+    with admin_engine.begin() as conn:  # as an entry read from an address has it; nothing is fetched here
+        conn.execute(text("UPDATE knowledge_entries SET source_url='https://example.com/list' WHERE entry_id=CAST(:e AS uuid)"), {"e": fed["own"]})
+
+    got = _taken(c, admin)
+    entries = {e["entry_id"]: e for e in json.loads(got["data/library.json"])}
+    versions = {(v["entry_id"], v["version"]): v for v in json.loads(got["data/library_versions.json"])}
+    words = {k["item_id"]: k["content"] for k in json.loads(got["data/knowledge.json"])}
+    manifest = json.loads(got["manifest.json"])
+    said = lambda name, n: " ".join(words[i] or "" for i in versions[fed[name], n]["passages"])  # noqa: E731
+    seen = {e["entry_id"] for e in _ok(c.get(LA, headers=W.h(admin), params={"limit": 200}))["entries"]}
+    assert seen | {fed["deleted"]} <= set(entries)  # everything the library shows is in the file
+    own = entries[fed["own"]]
+    assert (own["brand_id"], own["owner"], own["source_url"], own["permission_basis"]) == (ONE, "The bakery", "https://example.com/list", "client_supplied")
+    assert (own["ai_use"], own["ai_use_by"], own["ai_use_note"]) == ("refused", W.spec(admin)["actor_id"], "only for people") and own["ai_use_at"]
+    assert own["subject"].endswith(f"Rye baking {TAG}") and own["current_version"] == 2 and entries[fed["second brand"]]["brand_id"] == TWO
+    assert [versions[fed["own"], n]["status"] for n in (1, 2)] == ["old", "current"] and versions[fed["own"], 2]["note"] == "new list"
+    assert f"{word}-one" in said("own", 1) and f"{word}-two" in said("own", 2) and f"{word}-whole client" in said("whole client", 1)
+    for n, price in ((1, "one"), (2, "two")):
+        v = versions[fed["own"], n]
+        assert v["file"].endswith(f"version-{n}.csv") and f"{word}-{price}".encode() in got[v["file"]]
+        assert hashlib.sha256(got[v["file"]]).hexdigest() == v["sha256"] == manifest["files"][v["file"]]["sha256"]
+
+    assert "first edition" in said("licensed", 1) and versions[fed["licensed"], 1]["file"].endswith("version-1.txt")
+    held = {(x["entry_id"], x["version"]): x for x in manifest["library_not_included"] if not x["words_included"]}
+    assert {(fed["licensed"], 2), (fed["no licence"], 1)} <= set(held) and (fed["own"], 1) not in held
+    assert "has not approved" in held[fed["licensed"], 2]["why"] and "without a licence" in held[fed["no licence"], 1]["why"]
+    assert not any(versions[k]["file"] for k in held) and entries[fed["no licence"]]["permission_basis"] == "public_api_terms"  # named, not handed out
+    assert (entries[fed["deleted"]]["status"], versions[fed["deleted"], 1]["status"]) == ("deleted", "erased")
+    everything = b"\n".join(got.values()).decode("utf-8", "replace")
+    for gone in ("second edition", "no licence, read", "deleted recipe", "other client keeps", "platform knowledge", foreign, shared, B):
+        assert gone not in everything, gone
+
+    light = _taken(c, admin, with_files=False)
+    assert not any(n.startswith("files/") for n in light) and len(json.loads(light["data/library_versions.json"])) == len(versions)
+    assert {(x["entry_id"], x["version"]) for x in json.loads(light["manifest.json"])["library_not_included"]} == set(held)
+    theirs = _taken(c, f"{B}:admin1")
+    assert foreign in theirs["data/library.json"].decode() and not any(e in b"".join(theirs.values()).decode("utf-8", "replace") for e in fed.values())
+    for who in (f"{ONE}:editor", f"{A}:approver", f"{A}:viewer", "padmin1"):  # a brand's people never take the whole client along
+        assert c.post("/sandbox/v1/my-data/export", headers=W.h(who, idem=True), json={"with_files": True}).status_code == 403, who
+
+
+def test_a_licence_counts_only_as_it_was_approved_and_until_its_date_and_own_texts_always_go_along(c, baking, work):
+    admin, second, past = f"{A}:admin1", f"{A}:admin2", (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    book = {"permission_basis": "licensed", "owner": "A publisher"}
+    fed = {name: _feed(c, LA, admin, {"title": f"{name} {TAG}", "text": f"MOHNBLUME{TAG} {name}: words of the text.", **extra})["entry"]["entry_id"] for name, extra in {
+        "stands": book, "ended": book, "date moved": {**book, "valid_until": (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()},
+        "licence later": {"permission_basis": "public_api_terms"}, "own later": {"permission_basis": "public_api_terms"}, "own later, approved then": book,
+        "own, ended": {}, "own, other word": {}}.items()}
+    work()
+    for name in ("stands", "ended", "date moved", "licence later"):
+        _ok(c.post(f"{LA}/{fed[name]}/versions/1/review", headers=W.h(second), json={"decision": "approve"}))
+    for name in ("ended", "own, ended"):
+        _ok(c.put(f"{LA}/{fed[name]}", headers=W.h(admin), json={"valid_until": past}))
+    after = _ok(c.put(f"{LA}/{fed['licence later']}", headers=W.h(admin), json={"permission_basis": "licensed"}))
+    assert after["current"]["review_state"] == "approved"  # it still supports statements; only the export asks again
+    _ok(c.put(f"{LA}/{fed['stands']}", headers=W.h(admin), json={"tags": ["bread"]}))  # another change is no change of the licence
+    _ok(c.put(f"{LA}/{fed['date moved']}", headers=W.h(admin), json={"valid_until": (datetime.now(timezone.utc) + timedelta(days=90)).isoformat()}))
+    for name in ("own later", "own later, approved then", "own, other word"):
+        _ok(c.put(f"{LA}/{fed[name]}", headers=W.h(admin), json={"permission_basis": "own_property"}))
+    _ok(c.post(f"{LA}/{fed['own later, approved then']}/versions/1/review", headers=W.h(second), json={"decision": "approve"}))
+
+    def told() -> dict[str, str | None]:
+        got = _taken(c, admin)
+        versions = {v["entry_id"]: v for v in json.loads(got["data/library_versions.json"])}
+        texts = " ".join(k["content"] or "" for k in json.loads(got["data/knowledge.json"]))
+        for name, eid in fed.items():
+            out = versions[eid]["why_not_included"] is None
+            assert (f"MOHNBLUME{TAG} {name}:" in texts) is out and (versions[eid]["file"] in got) is out, name
+        return {name: versions[eid]["why_not_included"] for name, eid in fed.items()}
+
+    why = told()
+    assert {name for name, w in why.items() if w is None} == {"stands", "own later, approved then", "own, ended", "own, other word"}
+    assert "date has passed" in why["ended"] and all("nobody else has approved it since" in why[n] for n in ("date moved", "licence later", "own later"))
+
+
+def test_collected_texts_and_research_follow_the_same_rule_as_the_library(c, admin_engine, baking):
+    """A text without a licence to hand it on is named with its source and address, also where its words were taken on into the memory."""
+    IH, ed, at, word = "/sandbox/v1/intelligence", W.h(f"{ONE}:editor"), {"brand_id": ONE}, f"RITTERSPORN{TAG}"
+    notes = {}
+    for name, extra in {"own note": {}, "from a platform": {"permission_basis": "public_api_terms", "source_label": "A platform", "external_ref": "https://example.com/post"},
+                        "a book": {"permission_basis": "licensed"}, "an ended book": {"permission_basis": "licensed", "expires_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()},
+                        "an unread book": {"permission_basis": "licensed"}}.items():
+        notes[name] = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json={
+            "title": f"{name} {TAG}", "content": f"{word} {name}: words of the note.", "node_id": baking, "ai_use": "allowed", **extra}), 201)["item_id"]
+        if "book" in name and "unread" not in name:
+            _ok(c.post(f"{C}/{A}/client-intelligence/{notes[name]}/review", headers=W.h(f"{A}:admin2"), json={"decision": "approve"}))
+    with admin_engine.begin() as conn:  # the day passes
+        conn.execute(text("UPDATE client_intelligence_items SET expires_at=now() - interval '1 minute' WHERE item_id=CAST(:i AS uuid)"), {"i": notes["an ended book"]})
+
+    rival = _ok(c.post(f"{IH}/competitors", headers=ed, params=at, json={"name": f"Rival {TAG}"}), 201)["competitor_id"]
+    found = {}
+    for name, basis, url in (("own export", "own_property", None), ("a platform's post", "public_api_terms", "https://example.com/feed"), ("nothing stated", None, None), ("typed", "", None),
+                             ("typed from a page", "", "https://example.com/page"), ("words of a rival", "", None)):
+        src = None if basis == "" else _ok(c.post(f"{IH}/sources", headers=ed, params=at, json={
+            "source_type": "manual_entry", "name": f"{name} {TAG}", "permission_basis": basis, "ai_use": "allowed", "url": url}), 201)["source_id"]
+        found[name] = _ok(c.post(f"{IH}/items", headers=ed, params=at, json={"item_type": "article", "title": f"{name} {TAG}", "content": f"{word} {name}: words found.", "source_id": src,
+                                                                             "url": None if src else url, "competitor_id": rival if "rival" in name else None,
+                                                                             **({} if src else {"ai_use": "allowed"})}), 201)["item_id"]
+        _ok(c.post(f"{IH}/items/{found[name]}/promote", headers=ed, params=at))
+
+    got = _taken(c, f"{A}:admin1", with_files=False)
+    rows = {n: {x[k]: x for x in json.loads(got[f"data/{n}.json"])} for n, k in (("knowledge", "item_id"), ("research", "item_id"), ("memory_texts", "chunk_id"))}
+    named = {x["id"]: x for x in json.loads(got["manifest.json"])["texts_not_included"]}
+    for ids, where, free in ((notes, "knowledge", {"own note", "a book"}), (found, "research", {"own export", "typed"})):
+        for name, i in ids.items():
+            assert (f"{word} {name}:" in (rows[where][i]["content"] or "")) is (name in free) and (i in named) is (name not in free), (where, name)
+    assert (named[notes["from a platform"]]["source"], named[notes["from a platform"]]["address"]) == ("A platform", "https://example.com/post")
+    kept = {name: [m for m in rows["memory_texts"].values() if m["source_ref"] == f"research_item:{i}"] for name, i in found.items()}
+    for name, parts in kept.items():  # a text is kept in the memory in parts; all of them follow it
+        assert parts and any(f"{word} {name}:" in (m["content"] or "") for m in parts) is (name in {"own export", "typed"}), name
+        assert {m["chunk_id"] in named for m in parts} == {name not in {"own export", "typed"}}, name
+    for i in (found["a platform's post"], kept["a platform's post"][0]["chunk_id"]):
+        assert (named[i]["source"], named[i]["address"], named[i]["permission_basis"]) == (f"a platform's post {TAG}", "https://example.com/feed", "public_api_terms")
+    assert "date has passed" in named[notes["an ended book"]]["why"] and "nobody stated" in named[found["nothing stated"]]["why"]
+    everything = b"".join(got.values()).decode()
+    assert not any(f"{word} {name}:" in everything for name in ("from a platform", "an ended book", "an unread book", "a platform's post", "nothing stated", "typed from a page", "words of a rival"))
 
 
 # ---- journey I: text that wants to command ---------------------------------------------------------------------------------------

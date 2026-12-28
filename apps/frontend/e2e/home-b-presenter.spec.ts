@@ -1,90 +1,33 @@
 /**
- * Home lane B (2026-12-21): presenter video panel helpers + offline behaviour. No test talks to the backend.
+ * The presenter clips of a brand (Mission 46): the wording of every state, links only to stored files, and the list in the Content
+ * Studio for the people who may use it. A clip is ordered with a piece, so the page has no order form. Fixture backend.
  */
-import { expect, test } from "@playwright/test";
-import {
-  avatarLabel,
-  costText,
-  estimateText,
-  jobLinks,
-  jobView,
-  presenterBody,
-  presenterDraftErrors,
-  selectionProblem,
-  type PresenterCatalog,
-  type PresenterDraft,
-  type PresenterEstimate,
-} from "../src/lib/presenter-client";
+import { expect, test, type Page } from "@playwright/test";
+import type { PresenterJob } from "../src/contracts/generated";
+import { clipView, costText, jobLinks } from "../src/lib/presenter-client";
+import { usable } from "./fixtures/a11y";
+import { m41Gets, portalMe } from "./fixtures/m41-backend";
+import { CTX_ADMIN, CTX_EDITOR, installM37, m37Gets, posts, summary, type Handler } from "./fixtures/m37-backend";
 
 const SHA = "ab".repeat(32);
-const draft: PresenterDraft = { brandId: "brand-a1", provider: "mock", script: "Index funds pool money.", avatarId: "mock-avatar", voiceId: "mock-voice", workflow: "W08", variant: 0, retry: false };
 
-test("presenterDraftErrors mirrors the backend contract", () => {
-  expect(presenterDraftErrors(draft)).toEqual([]);
-  expect(presenterDraftErrors({ ...draft, brandId: "" })).toContain("Choose a brand.");
-  expect(presenterDraftErrors({ ...draft, script: "  " })).toContain("Write the presenter script.");
-  expect(presenterDraftErrors({ ...draft, script: "x".repeat(5001) }).join(" ")).toContain("5000");
-  expect(presenterDraftErrors({ ...draft, avatarId: "../x" }).join(" ")).toContain("Avatar id");
-  expect(presenterDraftErrors({ ...draft, voiceId: "" }).join(" ")).toContain("Voice id");
-  expect(presenterDraftErrors({ ...draft, variant: 100 }).join(" ")).toContain("Variant");
-});
-
-test("presenterBody submits one W08 segment through the gateway path", () => {
-  const b = presenterBody({ ...draft, provider: "heygen", avatarId: "look_abc", voiceId: "voice_xyz", variant: 2, retry: true }, "studio-1");
-  expect(b).toMatchObject({ brand_id: "brand-a1", provider_id: "heygen", submit: true, retry: true, workflow_id: "W08" });
-  expect(b.video).toMatchObject({ task_id: "studio-1", avatar_id: "look_abc", voice_id: "voice_xyz", aspect_ratio: "16:9", use: "long_form_intro", variant: 2 });
-});
-
-test("W09 Shorts submits a 9:16 short_presenter segment", () => {
-  const b = presenterBody({ ...draft, workflow: "W09" }, "studio-2");
-  expect(b.workflow_id).toBe("W09");
-  expect(b.video).toMatchObject({ aspect_ratio: "9:16", use: "short_presenter" });
-});
-
-const consent = (status: string, selectable: boolean) => ({ status, reason: selectable ? null : `${status}: x`, allowed_uses: [], voice_ids: [], expires_on: null }) as PresenterCatalog["avatars"][number]["consent"];
-const catalog: PresenterCatalog = {
-  source: "heygen", state: "CACHED", synthetic: false, use: "long_form_intro", note: "cached", voices: [{ voice_id: "voice_xyz", name: "Calm" }],
-  avatars: [
-    { avatar_id: "look_abc", name: "Studio", supported_api_engines: [], consent: consent("IN_FORCE", true), selectable: true, approved_voice_ids: ["voice_xyz"], blocked_reason: null },
-    { avatar_id: "look_other", name: "Other", supported_api_engines: [], consent: consent("MISSING", false), selectable: false, approved_voice_ids: [], blocked_reason: "AVATAR_CONSENT_MISSING: no consent" },
-  ],
-};
-
-test("selectionProblem: an avatar without matching consent is shown as blocked", () => {
-  expect(selectionProblem(catalog, "look_abc", "voice_xyz")).toBeNull();
-  expect(selectionProblem(catalog, "look_other", "voice_xyz")).toBe("Blocked: AVATAR_CONSENT_MISSING: no consent");
-  expect(selectionProblem(catalog, "look_abc", "voice_other")).toContain("does not cover this voice");
-  expect(selectionProblem(catalog, "", "")).toContain("Choose an avatar");
-  expect(selectionProblem(null, "look_abc", "voice_xyz")).toContain("not loaded");
-  expect(selectionProblem({ ...catalog, state: "UNAVAILABLE", avatars: [], note: "no cached catalog" }, "look_abc", "voice_xyz")).toContain("UNAVAILABLE");
-  expect(avatarLabel(catalog.avatars[1])).toContain("blocked: MISSING");
-  expect(avatarLabel(catalog.avatars[0])).not.toContain("blocked");
-});
-
-test("estimateText: per clip and per video; unknown stays unknown", () => {
-  const base: PresenterEstimate = { provider_id: "heygen", clips: [{ index: 0, chars: 100, bound_seconds: 60 }], chunk_limit_chars: 2376, cost_note: "PENDING_OWNER: no verified rate", spend_limits: { state: "NONE" }, blockers: [], synthetic: false, per_video_microcredits: null };
-  expect(estimateText(base)).toBe("1 clip (≤ 2376 chars each); cost unknown (PENDING_OWNER: no verified rate)");
-  expect(estimateText({ ...base, per_clip_max_microcredits: 1_500_000, per_video_microcredits: 3_000_000 })).toBe("1 clip (≤ 2376 chars each); per clip ≤ $1.50; per video ≤ $3.00 worst case");
-  expect(estimateText({ ...base, synthetic: true, per_clip_max_microcredits: 60, per_video_microcredits: 120 })).toContain("simulated; no spend");
-});
-
-test("jobView is deterministic per backend state and never invents success", () => {
+test("every state has its own words and none invents success", () => {
   const base = { synthetic: true, failure_code: null, hold_reason: null, cancel_requested_at: null };
-  expect(jobView({ ...base, state: "COMPLETED" }).label).toContain("test placeholder");
-  expect(jobView({ ...base, synthetic: false, state: "COMPLETED" }).detail).toContain("publish BLOCKED");
-  expect(jobView({ ...base, state: "HELD", hold_reason: "AVATAR_CONSENT_MISSING: x" })).toMatchObject({ tone: "warn", detail: "AVATAR_CONSENT_MISSING: x", cancellable: true });
-  expect(jobView({ ...base, state: "UNCERTAIN", failure_code: "RENDERER_UNAVAILABLE" }).detail).toContain("never re-sent");
-  expect(jobView({ ...base, state: "SUBMITTED", cancel_requested_at: "2026-12-21T00:00:00Z" })).toMatchObject({ cancellable: false });
-  expect(jobView({ ...base, state: "SUBMITTED", cancel_requested_at: "2026-12-21T00:00:00Z" }).detail).toContain("may still render and bill");
-  for (const s of ["FAILED", "CANCELLED", "COMPLETED"] as const) expect(jobView({ ...base, state: s }).terminal).toBe(true);
-  expect(jobView({ ...base, state: "FAILED" }).cancellable).toBe(false);
+  expect(clipView({ ...base, state: "COMPLETED" }).detail).toContain("practice clip");
+  expect(clipView({ ...base, synthetic: false, state: "COMPLETED" }).detail).toContain("not published by itself");
+  expect(clipView({ ...base, state: "HELD", hold_reason: "AVATAR_CONSENT_MISSING: no consent" })).toMatchObject({ label: "Held", detail: "Nothing was sent. Avatar consent missing: no consent.", cancellable: true, rights: true });
+  expect(clipView({ ...base, state: "REFUSED", failure_code: "BUDGET_REACHED" })).toMatchObject({ label: "Not sent", cancellable: true, rights: false });
+  expect(clipView({ ...base, state: "UNCERTAIN", failure_code: "RENDERER_UNAVAILABLE" }).detail).toContain("never ordered a second time");
+  expect(clipView({ ...base, state: "SUBMITTED" })).toMatchObject({ cancellable: true, terminal: false });
+  expect(clipView({ ...base, state: "SUBMITTED", cancel_requested_at: "2026-12-21T00:00:00Z" })).toMatchObject({ cancellable: false });
+  expect(clipView({ ...base, state: "PROCESSING", cancel_requested_at: "2026-12-21T00:00:00Z" }).detail).toContain("may still finish it, and then it counts");
+  for (const s of ["FAILED", "CANCELLED", "COMPLETED"] as const) expect(clipView({ ...base, state: s })).toMatchObject({ terminal: true, cancellable: false });
+  expect(clipView({ ...base, state: "PREPARED" })).toMatchObject({ terminal: false, cancellable: false });
 });
 
-test("costText: unknown stays unknown; synthetic is labelled; real is a worst-case bound", () => {
-  expect(costText(null, false, "PENDING_OWNER: no verified rate")).toBe("unknown (PENDING_OWNER: no verified rate)");
-  expect(costText(undefined, true)).toBe("unknown");
+test("a price is a bound, and a practice price says that nothing was spent", () => {
   expect(costText(60, true)).toContain("test credits (simulated; no spend)");
-  expect(costText(3_000_000, false)).toBe("≤ $3.00 worst case (bound × configured rate)");
+  expect(costText(3_000_000, false)).toBe("at most $3.00");
 });
 
 test("jobLinks exist only for stored hashes and use the same-origin proxy", () => {
@@ -95,7 +38,7 @@ test("jobLinks exist only for stored hashes and use the same-origin proxy", () =
   expect(l.captions).toBeNull();
 });
 
-test("offline demo Studio shows no presenter panel and makes no backend call", async ({ page }) => {
+test("offline demo Studio shows no presenter clips and makes no backend call", async ({ page }) => {
   const calls: string[] = [];
   await page.route("**/api/sandbox/**", (route) => {
     calls.push(route.request().url());
@@ -103,6 +46,70 @@ test("offline demo Studio shows no presenter panel and makes no backend call", a
   });
   await page.goto("/studio");
   await expect(page.getByTestId("studio-offline")).toBeVisible();
-  await expect(page.getByTestId("presenter-panel")).toHaveCount(0);
+  await expect(page.getByTestId("presenter-clips")).toHaveCount(0);
   expect(calls).toEqual([]);
+});
+
+const T = "2026-12-27T09:00:00.000Z";
+const BR = "fx-brand-1";
+const JOBS = "creative/video/presenter/jobs";
+const clip = (over: Partial<PresenterJob>): PresenterJob => ({
+  job_id: "aaaaaaaa-1111-4222-8333-000000000001", state: "HELD", provider_id: "presenter", attempt: 1, task_id: "fx", bound_seconds: 20, warnings: [], rights_status: "UNKNOWN", publish_status: "BLOCKED",
+  status_reads: 0, synthetic: false, created_at: T, updated_at: T, avatar_id: "fx-look", voice_id: "fx-voice", script_chars: 80, hold_reason: "AVATAR_CONSENT_MISSING: no consent", ...over,
+});
+const DONE = clip({ job_id: "aaaaaaaa-1111-4222-8333-000000000002", state: "COMPLETED", hold_reason: null, asset_sha256: SHA, captions_sha256: SHA, synthetic: true, cost_bound_microcredits: null });
+const NO_ORDERS = { items: [], total: 0, next_cursor: null, synthetic: true };
+
+async function studio(page: Page, who: "editor" | "admin", items: PresenterJob[], handler?: Handler) {
+  const ctx = { editor: CTX_EDITOR, admin: CTX_ADMIN }[who];
+  const gets = { ...(who === "admin" ? m37Gets(CTX_ADMIN) : m41Gets(who)), context: ctx, "portal/me": portalMe(who), "content-requests": NO_ORDERS, [JOBS]: { items, publish: "BLOCKED" } };
+  if (who === "admin") Object.assign(gets, { "platform/clients": { items: [{ ...summary(1), tenant_id: "fx-client-1", name: "fx-client-1" }], total: 1, limit: 100, offset: 0 } });
+  const log = await installM37(page, gets, handler);
+  await page.goto(who === "admin" ? `/studio?tenant=fx-client-1&brand=${BR}` : "/studio");
+  await expect(page.getByTestId("presenter-clips")).toBeVisible();
+  return log;
+}
+
+for (const width of [1440, 390]) {
+  test(`with the real portals the client's editor reads the clips and gives one up (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    let given = false;
+    const log = await studio(page, "editor", [clip({}), DONE], (c) => {
+      if (c.path === JOBS && given) return { body: { items: [clip({ state: "CANCELLED", hold_reason: null }), DONE], publish: "BLOCKED" } };
+      if (c.method !== "POST" || !c.path.endsWith("/cancel")) return undefined;
+      given = true;
+      return { body: { job: clip({ state: "CANCELLED" }), effect: "CANCELLED_NOT_SENT", billing: "NONE" } };
+    });
+    const clips = page.getByTestId("presenter-clip");
+    await expect(clips).toHaveCount(2);
+    await expect(clips.first()).toContainText("Avatar consent missing");
+    await expect(clips.first().getByTestId("presenter-clip-rights")).toHaveAttribute("href", "/avatar-studio/rights");
+    await expect(clips.last().getByTestId("presenter-clip-download")).toBeVisible();
+    await expect(clips.last().getByTestId("presenter-clip-captions")).toBeVisible();
+    await expect(clips.last().getByTestId("presenter-clip-cancel")).toHaveCount(0);
+    await expect(page.getByTestId("presenter-clip-cost")).toHaveCount(0);
+    await usable(page, "/studio");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await clips.first().getByTestId("presenter-clip-cancel").click();
+    await expect(page.getByTestId("presenter-clip-action-done")).toContainText("it costs nothing");
+    await expect(clips.first()).toHaveAttribute("data-state", "CANCELLED");
+    expect(log.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([`${JOBS}/aaaaaaaa-1111-4222-8333-000000000001/cancel`]);
+  });
+
+  test(`with the real portals a Super Admin reads the clips of the client and changes nothing (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const log = await studio(page, "admin", [clip({ cost_bound_microcredits: 1_000_000 })]);
+    await expect(page.getByTestId("presenter-clip-cost")).toContainText("at most $1.00");
+    await expect(page.getByTestId("presenter-clip-cancel")).toBeDisabled();
+    await expect(page.getByTestId("presenter-clip-block")).toHaveText("An editor or a publisher of the client can give it up.");
+    expect(log.calls.find((c) => c.path === JOBS)?.search).toContain("tenant_id=fx-client-1");
+    expect(posts(log.calls, JOBS)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  });
+}
+
+test("without a clip the list says when one appears and where a piece with a presenter is planned", async ({ page }) => {
+  await studio(page, "editor", []);
+  await expect(page.getByTestId("presenter-clips-empty")).toContainText("when a piece with a presenter orders it");
+  await expect(page.getByTestId("presenter-clips").getByRole("link", { name: "Plan a piece with a presenter" })).toHaveAttribute("href", "/avatar-studio/plan");
 });

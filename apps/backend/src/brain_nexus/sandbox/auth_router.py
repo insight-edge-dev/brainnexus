@@ -23,7 +23,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Cookie, Request, Response
+from fastapi import APIRouter, Cookie, Header, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -115,10 +115,11 @@ class ReadinessCheck(_Strict):  # batch 8 lane D
 
 
 class IdpReadiness(_Strict):  # batch 8 lane D
-    status: str  # READY | NOT_READY | PENDING
-    env: str
-    checks: list[ReadinessCheck]
-    missing: list[str]
+    """Mission 45: only the people of the platform read more than whether it is ready."""
+    status: str  # READY | NOT_READY | PENDING (the last one only for the people of the platform)
+    env: str | None = None
+    checks: list[ReadinessCheck] | None = None
+    missing: list[str] | None = None
 
 
 class LogoutResponse(_Strict):
@@ -143,7 +144,7 @@ def _pending() -> JSONResponse:
 
 def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
                       env: str, memberships: Any = None, origins: frozenset[str] | None = None,
-                      on_denied: Any = None, readiness: Any = None) -> APIRouter:
+                      on_denied: Any = None, readiness: Any = None, sees_checks: Any = None) -> APIRouter:
     r = APIRouter(prefix="/auth/v1")
     dev_ok = env in ("development", "test")
     allowed_origins = origins if origins is not None else _default_origins(authenticator)
@@ -174,15 +175,20 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
                 "rp_logout_available": bool(a and a.config.end_session_endpoint),
                 "session_cookie": SESSION_COOKIE, "dev_tokens_allowed": dev_ok}
 
-    @r.get("/readiness", response_model=IdpReadiness)
-    def idp_readiness_view() -> dict[str, Any]:
-        """Batch 8 lane D: static IdP configuration checks (check ids and fixed reasons only, never values)."""
+    @r.get("/readiness", response_model=IdpReadiness, response_model_exclude_none=True)
+    def idp_readiness_view(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Batch 8 lane D: static IdP configuration checks (check ids and fixed reasons only, never values). Whoever does not
+        work for the platform reads READY or NOT_READY and nothing else (Mission 45)."""
         if readiness is None:
             from brain_nexus.config.environment import bootstrap_environment
             from brain_nexus.core.identity_readiness import idp_readiness
 
-            return idp_readiness(bootstrap_environment())
-        return readiness()
+            found = idp_readiness(bootstrap_environment())
+        else:
+            found = readiness()
+        if sees_checks is not None and sees_checks(authorization):
+            return found
+        return {"status": "READY" if found["status"] == "READY" else "NOT_READY"}
 
     @r.post("/login", response_model=LoginStartResponse)
     def login(body: LoginStartRequest):
@@ -403,8 +409,20 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
                             property_id=sc.property_id if sc else None,
                             issuer=auth.config.issuer if auth else None, subject=getattr(e, "login_subject", None))
 
+    def _sees_checks(authorization: str | None) -> bool:
+        from brain_nexus.sandbox.service import SandboxError, platform_only
+
+        ctx = _REQUEST_AUTH.get()
+        if not authorization and not (ctx and ctx.cookie):
+            return False
+        try:
+            platform_only(sandbox.principal(authorization, client_ok=True), also="team")
+        except SandboxError:
+            return False
+        return True
+
     app.include_router(build_auth_router(auth, sessions, env=env, memberships=memberships, origins=rt.origins,
-                                         on_denied=_on_denied, readiness=lambda: idp_readiness(src)))
+                                         on_denied=_on_denied, readiness=lambda: idp_readiness(src), sees_checks=_sees_checks))
     rt.admin = IdentityAdmin(sandbox.db, sandbox.settings, sessions, AdminPolicy.from_sources(src, auth))
     app.include_router(build_auth_admin_router(sandbox, rt, rt.admin))
     # ---- end Batch 8 lane D ----

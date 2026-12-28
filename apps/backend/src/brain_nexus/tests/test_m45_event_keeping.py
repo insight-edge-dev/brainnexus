@@ -42,7 +42,8 @@ def clean(c, admin_engine):
     def wipe():
         with admin_engine.begin() as a:
             a.execute(text("SET LOCAL session_replication_role = replica"))
-            a.execute(text("DELETE FROM event_keeping"))
+            for x in ("event_keeping", "guardian_incident_events", "guardian_incidents"):
+                a.execute(text(f"DELETE FROM {x}"))
             a.execute(text("DELETE FROM guardian_measurements WHERE measure = 'event_keeping'"))
             a.execute(text("DELETE FROM legal_holds WHERE tenant_id = ANY(:t)"), {"t": [A, B]})
             for t in ("brain_execution_events", "brain_executions", "media_job_events", "media_jobs"):
@@ -140,6 +141,64 @@ def test_only_the_trail_of_old_finished_work_goes(c, db, settings, admin_engine)
     assert k.clear([A, B], datetime.now(timezone.utc) + timedelta(days=1)) == len(TRAIL) and kinds(admin_engine, late) == set(STAYS)
     said = ok(c.get(URL, headers=H("one")))
     assert said["days"] == 100 and "legal hold" in said["last_text"]
+
+
+def test_a_held_run_that_nobody_decided_is_not_finished(c, db, settings, admin_engine):
+    """Its page still says who had a step and why it stopped. A person who ended it, or a decision about it, finishes it; the runs a production
+    started stay as long as the production itself waits."""
+    runs = {k: run(admin_engine, A, s, 200) for k, s in (("open", "HELD"), ("asked", "HELD"), ("decided", "HELD"), ("stopped", "HELD"), ("production", "RUNNING"),
+                                                         ("its_part", "PREPARED"), ("over", "HELD"), ("part_of_over", "FAILED"))}
+    approvals = {k: str(uuid.uuid4()) for k in ("asked", "decided", "over")}
+    with admin_engine.begin() as x:
+        x.execute(text("SET LOCAL session_replication_role = replica"))
+        for k, a in approvals.items():
+            x.execute(text("INSERT INTO approvals (approval_id, tenant_id, brand_id, subject_ref, asset_sha256, author_id, approver_human, risk_class, level, decision,"
+                           " source, synthetic) VALUES (CAST(:a AS uuid), :t, :b, :s, :h, 'agent:A15', false, 'standard', 'L2', :d, 'SANDBOX', true)"),
+                      {"a": a, "t": A, "b": f"{A}-one", "s": f"brain:{runs[k]}:x", "h": "c" * 64, "d": "PENDING" if k == "asked" else "REJECTED"})
+        put = "UPDATE brain_executions SET {} WHERE execution_id = CAST(:e AS uuid)"
+        for k in ("asked", "decided"):
+            x.execute(text(put.format("approval_id = CAST(:v AS uuid)")), {"e": runs[k], "v": approvals[k]})
+        x.execute(text(put.format("result = CAST(:v AS jsonb)")), {"e": runs["stopped"], "v": '{"stages": [{"reason": "PIECE_STOPPED: a test"}]}'})
+        x.execute(text(put.format("result = CAST(:v AS jsonb)")), {"e": runs["over"], "v": '{"state": {"approval_id": "%s"}}' % approvals["over"]})
+        for whole, piece in (("production", "its_part"), ("over", "part_of_over")):
+            x.execute(text(put.format("objective = CAST(:v AS jsonb)")), {"e": runs[whole], "v": '{"kind": "production_run_b9c"}'})
+            x.execute(text(put.format("correlation_id = :v")), {"e": runs[piece], "v": f"prod-{runs[whole][:8]}-research"})
+    rule(admin_engine, 100)
+    k = EK.EventKeeping(db, settings)
+    try:
+        k.clear([A, B])
+        assert {n for n, e in runs.items() if kinds(admin_engine, e) == ALL} == {"open", "asked", "production", "its_part"}
+        assert all(kinds(admin_engine, runs[n]) == set(STAYS) for n in ("decided", "stopped", "over", "part_of_over"))
+    finally:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM approvals WHERE approval_id = ANY(CAST(:a AS uuid[]))"), {"a": list(approvals.values())})
+
+
+def test_an_incident_that_is_not_closed_keeps_what_may_explain_it(c, db, settings, admin_engine):
+    a, b = run(admin_engine, A, "FAILED", 200), run(admin_engine, B, "FAILED", 200)
+    k, later = EK.EventKeeping(db, settings), datetime.now(timezone.utc) + timedelta(days=1)
+
+    def opened(level: str, key: str | None, tenant: str | None) -> str:
+        return ok(c.post("/sandbox/v1/guardian/incidents", headers=H("one"), json={
+            "title": "Posts went out twice", "severity": "critical", "what_happened": "Two posts of one job were seen.", "scope_level": level,
+            "scope_key": key, "tenant_id": tenant}), 201)["incident_id"]
+
+    def closed(i: str) -> None:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("DELETE FROM guardian_incidents WHERE incident_id = CAST(:i AS uuid)"), {"i": i})
+
+    everywhere = opened("provider", "heygen", None)
+    assert k.clear([A, B]) == 0 and "No duration" in ok(c.get(URL, headers=H("one")))["last_text"]  # nothing is recorded: nothing to hold back
+    rule(admin_engine, 100)
+    assert k.clear([A, B]) == 0 and kinds(admin_engine, a) == kinds(admin_engine, b) == ALL
+    assert "2 client(s) with a legal hold or an open incident" in ok(c.get(URL, headers=H("one")))["last_text"]
+    closed(everywhere)
+    one = opened("brand", f"{A}-one", A)
+    assert k.clear([A, B], later) == len(TRAIL) and kinds(admin_engine, a) == ALL and kinds(admin_engine, b) == set(STAYS)
+    closed(one)
+    assert k.clear([A, B], later + timedelta(days=1)) == len(TRAIL) and kinds(admin_engine, a) == set(STAYS)
 
 
 def test_more_than_one_pass_can_take_is_not_forgotten(db, settings, admin_engine, monkeypatch):

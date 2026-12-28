@@ -34,6 +34,7 @@ from sqlalchemy import Connection, text
 from brain_nexus.core.guardian import measure as ME
 from brain_nexus.core.guardian import page_look as PL
 from brain_nexus.core.guardian import page_style as PS
+from brain_nexus.core.page_address import bare as _bare
 from brain_nexus.publishing import destinations as PD
 
 MEASURE = "page_content"
@@ -374,11 +375,6 @@ def read(url: str, body: bytes, *, charset: str | None = None, sent_on: str | No
 # ---- what is stored, and what follows from it ------------------------------------------------------------------------------
 def _subject(brand: str, url: str) -> str:
     return _digest(f"{brand}|{PD.norm(url)}")[:32]
-
-
-def _bare(url: str) -> str:
-    """With or without ``www.`` it is the same page here."""
-    return PD.norm(url).replace("://www.", "://", 1)
 
 
 def style_of(page: Page, fetch: Callable[[str], str | None]) -> PS.Sheet:

@@ -284,7 +284,7 @@ class WorkMap:
     def _sees_costs(p: Principal) -> bool:
         from brain_nexus.core.content_items import _costs_visible
 
-        return _costs_visible(p) and not is_client_person(p)
+        return _costs_visible(p)
 
     @staticmethod
     def _outside(p: Principal) -> bool:

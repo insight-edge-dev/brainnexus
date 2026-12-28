@@ -41,7 +41,8 @@ def ts(hours: int) -> str:
 def seen(c, mark, places=("exchange", "regulator"), **over):
     """What a person of the team observed: a report that is current for one day."""
     src = [{"source_id": f"{mark}-{x}", "category": "manual_research", "connector_id": "manual_import", "method": "manual_upload",
-            "authorization": "owner_export", "authorization_ref": f"Announced on the website of the {x}"} for x in places]
+            "authorization": "owner_export", "authorization_ref": f"Announced on the website of the {x}",
+            "ai_use": "allowed"} for x in places]
     return ok(c.post("/sandbox/v1/research/signals", headers=H("author"), json={
         "brand_id": P.BA, "trigger": "manual_observation", "sources": src, "signals": [{
             "signal_id": mark, "source_id": src[0]["source_id"], "kind": "news_event", "topic": NEWS, "claim": "The new opening hours were announced",
