@@ -288,7 +288,7 @@ function Row({ r, admin, automations, onChanged, onFollow }: { r: ClientContentR
         {r.from_signal && r.state === "SUBMITTED" ? (
           <p className="small" style={{ margin: 0 }} data-testid="request-signal">
             {r.from_signal.make === "update" ? "A news update" : "An answer to what people ask"}, from an approved observation.{" "}
-            {r.from_signal.in_force ? `It can be made until ${formatUtc(r.from_signal.expires_at)}.` : `It ran out on ${formatUtc(r.from_signal.expires_at)} and can no longer be made.`}
+            {r.from_signal.in_force ? `It can be made until ${formatUtc(r.from_signal.expires_at)}.` : `It can no longer be made: it held until ${formatUtc(r.from_signal.expires_at)}, or AI may not read where it was seen.`}
           </p>
         ) : null}
         {r.decided_by ? (

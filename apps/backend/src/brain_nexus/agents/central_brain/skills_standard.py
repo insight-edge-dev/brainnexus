@@ -82,6 +82,7 @@ class WorkPlanInput(SkillModel):
     channel_in_scope: bool
     knowledge_ids: tuple[str, ...]
     missing_context: tuple[str, ...]
+    notes_waiting: int = 0  # approved notes held back because nobody has said whether AI may read them
     context_version: str
     registry_sha256: str
     steps: tuple[dict[str, Any], ...]  # step_id, index, role_id, capability_id, disposition (from the plan)
@@ -119,6 +120,8 @@ def _opportunity_ok(op: dict[str, Any]) -> tuple[bool, str]:
 
 
 def work_plan(rt: StepRuntime, inp: WorkPlanInput) -> HandlerResult:
+    from brain_nexus.agents.central_brain.topic_choice import waits_for_answer
+
     rt.use_tool("task queue")
     rt.use_tool("workflow state")
     rt.use_tool("agent capability registry")
@@ -143,7 +146,8 @@ def work_plan(rt: StepRuntime, inp: WorkPlanInput) -> HandlerResult:
     if not checks["input_contract_complete"]:
         problems.append("input contract incomplete: " + ", ".join(
             [x for x in (None if entry.get("topic") else "topic", None if inp.knowledge_ids else "approved knowledge")
-             if x] + [MISSING_IN_WORDS.get(m, f"missing {m}") for m in inp.missing_context]))
+             if x] + [MISSING_IN_WORDS.get(m, f"missing {m}") for m in inp.missing_context])
+            + (f"; {waits_for_answer(inp.notes_waiting)}" if inp.notes_waiting and not inp.knowledge_ids else ""))
     if not checks["permission_resolved"]:
         problems.append("channel is not in the authorized scope")
     if not checks["policy_version_resolved"]:

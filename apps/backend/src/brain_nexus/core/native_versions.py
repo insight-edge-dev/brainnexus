@@ -437,7 +437,7 @@ class NativeVersions(PieceStore):
                               {"t": it.tid, "b": it.brand, "c": it.cid}).scalars().all():
             n = latest(conn, it.tid, i)
             assert n is not None
-            out.append(self._one(conn, it.tid, n))
+            out.append(self._one(conn, p, it.tid, n))
         out.sort(key=lambda x: (x["withdrawn"], x["label"]))
         offered = []
         for f in (x for x in FORMATS.values() if not x.own):
@@ -453,8 +453,9 @@ class NativeVersions(PieceStore):
                 "off": [{"platform": d.platform, "label": d.label} for d in DESCRIPTORS.values() if d.platform not in ENABLED],
                 "can_change": why is None, "why_not": why}
 
-    def _one(self, conn: Connection, tid: str, n: dict[str, Any]) -> dict[str, Any]:
+    def _one(self, conn: Connection, p: Principal, tid: str, n: dict[str, Any]) -> dict[str, Any]:
         from brain_nexus.core import content_passport as CP
+        from brain_nexus.core.approval_decision import why_not_all, why_not_publish
 
         f = FORMATS[(n["platform"], n["format"])]
         a = conn.execute(text("SELECT approval_id, decision, approver_id, approver_kind, content_version, asset_sha256, author_id FROM approvals"
@@ -462,6 +463,8 @@ class NativeVersions(PieceStore):
         have = CP.bound(conn, tid, a["approval_id"], a["content_version"]) if a else None
         now = live(conn, tid, n, have)
         body = n["body"]
+        row_of = {**a, "tenant_id": tid, "brand_id": n["brand_id"], "subject_ref": subject(n)} if a else {}
+        why = None if a is None else "CLOSED" if a["decision"] != "PENDING" else why_not_all(conn, p, tid, [row_of])[str(a["approval_id"])]
         return {"native_id": f"nv-{n['native_id']}", "revision": n["revision"], "platform": f.platform, "format": f.key, "label": f.label,
                 "body": Body(**{k: body[k] for k in Body.model_fields if k in body}).model_dump(), "fields": list(f.fields), "files": body.get("files") or {}, "language": body.get("language"),
                 "link": body.get("link"), "note": related_note(body["related_by_hand"]) if body.get("related_by_hand") else f.note, "withdrawn": n["withdrawn"], "created_by": n["created_by"],
@@ -469,7 +472,8 @@ class NativeVersions(PieceStore):
                 "changed_after_approval": bool(have and have["passport_sha256"] != now.sha256),
                 "approval": {"approval_id": str(a["approval_id"]), "decision": a["decision"], "approver_id": a["approver_id"],
                              "for_publication": a["approver_kind"] == "HUMAN_PUBLICATION", "asset_hash": a["asset_sha256"],
-                             "content_version": a["content_version"], "requested_by": a["author_id"]} if a else None}
+                             "content_version": a["content_version"], "requested_by": a["author_id"],
+                             "why_not": why, "why_not_publish": why_not_publish(p, why)} if a else None}
 
     def make(self, p: Principal, content_id: str, platform: str, fmt: str, language: str | None = None) -> dict[str, Any]:
         """``language``: another language than that of the piece; it needs an accepted translation of exactly this version."""

@@ -25,6 +25,8 @@ export const ROLE_REQUIREMENTS = {
   platformAdmin: { anyOf: ["platform_admin"], what: "Managing clients, limits and plans" },
   /** core/clients.py CLIENT_ADMIN_ROLE: client profile and brand changes (platform_admin also allowed). */
   clientAdmin: { anyOf: ["tenant_admin", "platform_admin"], what: "Changing the client profile or its brands" },
+  /** core/owner_toggle_service.py: a human administrator of the whole client, or a platform administrator who names the client. */
+  ownerToggle: { anyOf: ["tenant_admin", "platform_admin"], what: "Switching something off or asking for it to be on" },
   /** publishing/accounts.py ACCOUNT_ROLES. */
   accountWriter: { anyOf: ["tenant_admin", "publisher", "platform_admin"], what: "Adding or changing a social account" },
   /** workflows/automation/store.py AUTHOR_ROLES. */
@@ -37,6 +39,8 @@ export const ROLE_REQUIREMENTS = {
   knowledgeEditor: { anyOf: ["brand_editor"], what: "Adding trusted knowledge or reviewing a knowledge chunk" },
   /** Mission 38 lane E (assumed): client team management is a human tenant_admin action (platform_admin also allowed). */
   teamAdmin: { anyOf: ["tenant_admin", "platform_admin"], what: "Adding, changing or disabling a team member" },
+  /** sandbox/guardian_router.py, security_router.py and benchmark_router.py WRITE_ROLES, in the platform's own organization. */
+  platformStart: { anyOf: ["publisher", "brand_editor"], what: "Starting it" },
   /** sandbox/calendar_router.py WRITE_ROLES. */
   calendarWriter: { anyOf: ["publisher", "brand_editor"], what: "Planning, moving or cancelling an entry" },
   /** memory/learning_center.py PROPOSER_ROLES. */

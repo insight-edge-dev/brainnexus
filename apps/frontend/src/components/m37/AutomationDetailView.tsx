@@ -45,6 +45,7 @@ import { issueText } from "../../lib/editor-issues";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
 import { accountIneligible } from "../../lib/automation-settings";
 import { WEEKDAYS, describeSpec, scheduleErrors } from "../../lib/schedule-form";
+import { useClientAudience } from "../../lib/use-audience";
 import { useSandbox } from "../../lib/use-sandbox";
 import { useTrail } from "../shell/Trail";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -298,7 +299,7 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
             </thead>
             <tbody>
               {versions.map((v) => {
-                const self = !!scope.actorId && v.created_by === scope.actorId;
+                const self = v.why_not === "OWN_WORK";
                 return (
                   <tr key={v.version} data-testid="ver-row" data-version={v.version} data-state={v.state}>
                     <th scope="row" title={`Fingerprint ${shortId(v.definition_sha256, 12)}`}>v{v.version}</th>
@@ -341,14 +342,15 @@ function Versions({ scope, a, onChanged }: { scope: WorkspaceScope; a: Automatio
                             type="button"
                             className="btn btn-sm btn-success"
                             data-testid="ver-approve"
-                            disabled={!!approver || self || act.busy}
+                            disabled={!v.may_decide || act.busy}
                             title={self ? ERROR_TEXT.SELF_APPROVAL : approver ?? undefined}
                             onClick={() => setApproving(v.version)}
                           >
                             Approve
                           </button>
                         ) : null}
-                        {v.state === "VALIDATED" && self ? (
+                        {v.why_not === "ROLE" && !approver ? <span className="small muted" data-testid="ver-role">An approver of this client approves it.</span> : null}
+                        {self ? (
                           <span className="small muted" data-testid="ver-self">
                             You authored this version: an independent approver must approve it.
                           </span>
@@ -446,6 +448,22 @@ export function Schedules({ mode, scope, a, accounts, onChanged }: { mode: ApiMo
         <h2 id={`${id}-h`}>Schedules</h2>
       </div>
       <div className="card-body stack">
+        {a.status === "active" && a.subjects && a.subjects.left <= 2 ? (
+          <div className="notice warn small" data-testid="auto-subjects" data-left={a.subjects.left}>
+            <div>
+              {a.subjects.left === 0 ? "No new subject is left" : a.subjects.left === 1 ? "Only 1 new subject is left" : "Only 2 new subjects are left"}
+              {a.subjects.source === "list" ? " in the list of this automation. " : " in the approved notes of this client. "}
+              {a.subjects.left === 0 ? "A run that finds none stops. " : "When none is left, its runs stop. "}
+              {a.subjects.held_back ? (
+                <>
+                  {a.subjects.held_back === 1 ? "1 approved note waits" : `${a.subjects.held_back} approved notes wait`} for an answer: <Link href="/intelligence/sources#ai-use-h">May AI read it?</Link>{" "}
+                </>
+              ) : null}
+              {a.subjects.source === "notes" ? <Link href="/intelligence/feed">Add notes</Link> : null}
+              {a.subjects.source === "notes" ? " or enter a list of subjects in the settings." : "Add subjects in the settings."}
+            </div>
+          </div>
+        ) : null}
         {schedules.length === 0 ? (
           <p className="muted" data-testid="sched-empty">
             No schedules.
@@ -730,6 +748,7 @@ function RunNow({ scope, a, accounts, onStarted }: { scope: WorkspaceScope; a: A
 }
 
 function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope; a: AutomationDetail; runs: RunRow[] | null; runsError: string | null; onChanged: () => void }) {
+  const client = useClientAudience();
   const tp = scope.tenantParam;
   const act = useAction();
   const [cancelling, setCancelling] = useState<RunRow | null>(null);
@@ -796,7 +815,7 @@ function Runs({ scope, a, runs, runsError, onChanged }: { scope: WorkspaceScope;
                     </td>
                     <td className="small" data-label="Cost (credits)">
                       <span>
-                        at most {microcredits(r.estimated_cost_microcredits)} · used {microcredits(r.actual_cost_microcredits)}
+                        at most {microcredits(r.estimated_cost_microcredits)}{client ? null : ` · used ${microcredits(r.actual_cost_microcredits)}`}
                       </span>
                     </td>
                     <td className="small" data-label="When">

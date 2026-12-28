@@ -114,6 +114,7 @@ def _shown(ctx: dict[str, Any], record: Any) -> dict[str, Any] | None:
 def gather(db: Any, settings: Any, tenant: str, brand: str, role_id: str, question: str, *, language: str | None = None,
            run_id: str | None = None, property_id: str | None = None, skip: tuple[str, ...] = ()) -> dict[str, Any]:
     """Everything on the role's list that is stored for this brand; ``missing`` names what is on the list and not there."""
+    from brain_nexus.agents.central_brain import intelligence_hub as hub
     from brain_nexus.memory import active_learning, brand_planning
 
     need, question = role_needs.of(role_id), " ".join(str(question or "").split())[:1000]
@@ -128,7 +129,7 @@ def gather(db: Any, settings: Any, tenant: str, brand: str, role_id: str, questi
         out["access"].update(grants=[g["grant_id"] for g in hit["grants"]], niches=[n["path_label"] for n in hit["niches"]])
         out.update(search=hit["search"]["mode"], left_out=hit.get("left_out") or {}, screened=len(hit["quarantined"]), ranking=hit["weights_source"])
     if "market" in need.sources:
-        out["market"] = _market(db, tenant, brand, question)
+        out["market"], out["market_waiting"] = _market(db, tenant, brand, question), hub.waiting_sources(db, tenant, brand)
     if "learning" in need.sources and (got := active_learning.active(db, tenant, brand, language)):
         out["learning"] = [{"ref": r["ref"], "version": r.get("version"), "synthetic": r["synthetic"]} for r in got["records"]]
         out["guidance"] = [g["text"] for g in got["guidance"]]
@@ -306,6 +307,7 @@ def passport(ctx: dict[str, Any], *, task: str, output: Any, prompt: dict[str, A
                 "use": "named" if e["ref"] in given and f'"{e["ref"]}"' in blob else "given" if e["ref"] in given else "found"} for e in ctx["entries"]]
     return {**{k: ctx.get(k) for k in ("role_id", "fetched_at", "question_sha256", "needs", "missing", "voice", "rules", "learning", "results", "access",
                                        "search", "left_out", "screened", "ranking")},
+            "market_waiting": ctx.get("market_waiting") or 0,
             "task": task, "entries": entries, "own": ctx.get("own") or [], "guidance": len(ctx["guidance"]),
             "market": [{"ref": m["ref"], "kind": m["kind"], "synthetic": m["synthetic"], "use": "given" if ctx.get("market_given") else "found"} for m in ctx["market"]],
             "plans": [{**{k: x[k] for k in ("ref", "kind", "title", "says", "source", "approved_by")}, "use": "given" if ctx.get("plans_given") else "found"}

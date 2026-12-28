@@ -157,7 +157,8 @@ def stopped(conn: Connection, tenant: str, brand: str, b: dict[str, Any]) -> tup
     now, have = signal_piece.now_z(), {ref(s): s for s in approved(conn, tenant, brand)}
     for e in b["news"]:
         s = have.get(ref(e))
-        if s is None or s["code"] or s["claim"] != e["claim"]:
+        # an answer about AI that is missing or changed later stops new updates; one a person has already made stays (``core.ai_use``)
+        if s is None or s["code"] and s["code"] not in signal_piece.AI_MAY_NOT.values() or s["claim"] != e["claim"]:
             return f"The approval of “{e['topic']}” does not count any more.", True
         if s["expires_at"] <= now:
             return f"“{e['topic']}” ran out on {signal_piece.day(s['expires_at'])}.", False

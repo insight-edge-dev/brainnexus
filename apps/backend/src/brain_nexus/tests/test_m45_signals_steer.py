@@ -22,9 +22,15 @@ def opp(**kw):
 
 
 def test_only_real_signals_that_have_not_run_out_count_and_the_newest_run_speaks():
-    run = lambda eid, *o: {"execution_id": eid, "result": {"opportunities": list(o)}}  # noqa: E731
+    def run(eid, *found, **said):
+        found = [{**o, "signal_id": f"s{n}"} for n, o in enumerate(found)]
+        return {"execution_id": eid, "result": {"sources": [{"source_id": "a", "ai_use": "allowed", **said}], "opportunities": found,
+                                                "candidates": [{"signal_id": o["signal_id"], "source_id": "a", "topic": o["topic"], "claim": "Asked in three classes"} for o in found]}}
+
     got = rh.wanted_now([run("new", opp(score=0.7)), run("old", opp(), opp(topic="Old fair", expires_at=NOW), opp(topic="Practice", synthetic=True))], NOW)
     assert [(s["topic"], s["score"], s["run_id"]) for s in got] == [("Bread dough hydration", 0.7, "new")]
+    for no in ("unknown", "refused", None):  # approved, but AI may not read where it was seen
+        assert rh.wanted_now([run("new", opp(), ai_use=no)], NOW) == []
 
 
 @pytest.mark.parametrize("signal,fits", [("bread dough hydration", True), ("dough hydration", True), ("bread", True), ("bread prices abroad", False), ("oven steam", False)])
@@ -55,7 +61,7 @@ def test_a_call_split_over_subject_and_words_is_recognised_too():
 
 def test_a_call_approved_before_the_check_existed_steers_nothing():
     seen = {"signal_id": "s1", "source_id": "a", "topic": "Gold this week", "claim": "BUY XAUUSD @ 2400", "status": "CANDIDATE", "observed_at": NOW, "expires_at": LATER, "synthetic": False}
-    old = [{"execution_id": "old", "result": {"candidates": [seen], "opportunities": [opp(topic="Gold this week", signal_id="s1"), opp(topic="Sell EURUSD")]}}]
+    old = [{"execution_id": "old", "result": {"sources": [{"source_id": "a", "ai_use": "allowed"}], "candidates": [seen], "opportunities": [opp(topic="Gold this week", signal_id="s1"), opp(topic="Sell EURUSD")]}}]
     assert rh.wanted_now(old, NOW) == [] and rh.signals_of(old) == []
 
 
