@@ -56,6 +56,7 @@ from brain_nexus.agents.central_brain.b6f_params import (  # noqa: F401  (caller
     CockpitMetric,
     OpsRecord,
     OptimizationCandidate,
+    EngineComparison,
     InheritedDecision,
     EvidenceRef,
     CommercialGate,
@@ -458,6 +459,7 @@ def operational_views(rt: StepRuntime, inp: ViewInput) -> HandlerResult:
 class OptimizationInput(SkillModel):
     scope: ScopeRef
     candidates: tuple[OptimizationCandidate, ...]
+    compared: tuple[EngineComparison, ...] = ()  # Mission 45: kept with the run, decides nothing
     prior_sha256: str | None
 
 
@@ -479,6 +481,7 @@ def consumption_optimization(rt: StepRuntime, inp: OptimizationInput) -> Handler
         saving = (round(1 - c.candidate_units / c.baseline_units, 4) if c.baseline_units > 0 else None)
         rows.append({"candidate_id": c.candidate_id, "decision": d, "estimated_saving_ratio": saving,
                      "promoted": False})
+    rows += [c.model_dump(mode="json") for c in inp.compared]
     return _done(_ev("W33", 3, "V4C27", rows, [], holds, inp.prior_sha256))
 
 

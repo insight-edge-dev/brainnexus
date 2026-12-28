@@ -332,9 +332,9 @@ def is_decider(p: Principal) -> bool:
     return bool(p.roles & DECIDER_ROLES) and not is_client(p) and not is_workload(p)
 
 
-def _forbidden_all(conn: Connection, tenant: str, rows: list[dict[str, Any]]) -> dict[str, set[str]]:
+def _forbidden_all(conn: Connection, tenant: str, rows: list[dict[str, Any]], runs: list[uuid.UUID] | None = None) -> dict[str, set[str]]:
     """``forbidden_keys`` for many approvals of one client, reading each source once: a page asks for all of its approvals,
-    and the stored results of the runs are large."""
+    and the stored results of the runs are large. ``runs``: the runs of these approvals, when the page has read them already."""
     ids: dict[str, set[str]] = {str(r["approval_id"]): {r["author_id"]} if r.get("author_id") else set() for r in rows}
     asked: dict[uuid.UUID, list[str]] = {}
     for r in rows:
@@ -348,7 +348,7 @@ def _forbidden_all(conn: Connection, tenant: str, rows: list[dict[str, Any]]) ->
                                  {"e": list(asked)}):
         for a in asked[e]:
             ids[a] |= {actor} if actor else set()
-    q = {"t": tenant, "a": list(ids)}
+    q = {"t": tenant, "a": list(ids), "runs": runs}
     for a, actor in conn.execute(text(
             "SELECT detail->'result'->'waiting_for'->>'approval_id', created_by FROM automation_runs WHERE tenant_id=:t"
             " AND detail->'result'->'waiting_for'->>'approval_id' = ANY(:a)"), q):
@@ -358,7 +358,8 @@ def _forbidden_all(conn: Connection, tenant: str, rows: list[dict[str, Any]]) ->
             "WITH x AS MATERIALIZED (SELECT execution_id, actor_id, objective->>'kind' AS kind,"
             " objective->'manual_edit'->'makers' AS makers, result->'state'->>'approval_id' AS a FROM brain_executions"
             " WHERE tenant_id=:t AND (objective->>'kind'='production_run_b9c' OR objective ? 'manual_edit' OR execution_id IN"
-            " (SELECT production_run_id FROM piece_takeovers WHERE tenant_id=:t))) SELECT * FROM x WHERE a = ANY(:a)"), q):
+            " (SELECT production_run_id FROM piece_takeovers WHERE tenant_id=:t))"
+            " AND (CAST(:runs AS uuid[]) IS NULL OR execution_id = ANY(CAST(:runs AS uuid[])))) SELECT * FROM x WHERE a = ANY(:a)"), q):
         piece[str(e)] = a
         ids[a] |= {actor} if actor and kind == "production_run_b9c" else set()
         ids[a] |= {str(x) for x in (json.loads(makers) if isinstance(makers, str) else makers) or []}
@@ -368,13 +369,26 @@ def _forbidden_all(conn: Connection, tenant: str, rows: list[dict[str, Any]]) ->
             " e.event IN ('taken', 'edited', 'reassigned')"), {"t": tenant}):
         for k in {a, piece.get(e)} & ids.keys():
             ids[k] |= {x for x in (actor, to) if x}
+    versions: dict[str, dict[str, list[str]]] = {}  # brand -> version of a platform -> its approvals
+    for r in rows:
+        if (r.get("subject_ref") or "").startswith("native:") and r.get("brand_id"):
+            versions.setdefault(r["brand_id"], {}).setdefault(r["subject_ref"].split(":")[1], []).append(str(r["approval_id"]))
+    for brand, of in versions.items():  # everybody who wrote a revision
+        from brain_nexus.core.content_passport import brand_claim
+
+        with brand_claim(conn, brand):
+            for n, actor in conn.execute(text("SELECT DISTINCT native_id::text, created_by FROM native_versions WHERE tenant_id=:t AND"
+                                              " native_id::text = ANY(:n)"), {"t": tenant, "n": list(of)}):
+                for a in of[n]:
+                    ids[a] |= {actor} if actor else set()
     users = dict(conn.execute(text(
         "SELECT DISTINCT ON (actor_id) actor_id, user_id FROM tenant_memberships WHERE tenant_id=:t AND actor_id = ANY(:i)"
         " ORDER BY actor_id, created_at"), {"t": tenant, "i": sorted(set().union(*ids.values()))}).tuples().all()) if ids else {}
     return {a: {f"actor:{x}" for x in who} | {f"user:{users[x]}" for x in who if users.get(x)} for a, who in ids.items()}
 
 
-def why_not_all(conn: Connection, p: Principal, tenant: str, rows: list[dict[str, Any]]) -> dict[str, str | None]:
+def why_not_all(conn: Connection, p: Principal, tenant: str, rows: list[dict[str, Any]],
+                runs: list[uuid.UUID] | None = None) -> dict[str, str | None]:
     """Why this account cannot decide about each of these open approvals, or None: the checks of ``decide`` about the
     person, before they try (Mission 45). ROLE: the account may decide nothing. OWN_WORK: they made or asked for it.
     TAKEN_OVER: a person works on the piece. SIGNED: they signed this version and another person is needed.
@@ -391,7 +405,7 @@ def why_not_all(conn: Connection, p: Principal, tenant: str, rows: list[dict[str
     signed = {(str(a), int(v)) for a, v in conn.execute(text(
         "SELECT approval_id, content_version FROM approval_signoffs WHERE tenant_id=:t AND human_key=:m AND expires_at > :n AND"
         " approval_id = ANY(:a)"), {"t": tenant, "m": me, "n": _now(), "a": [uuid.UUID(str(r["approval_id"])) for r in rows]})}
-    banned = _forbidden_all(conn, tenant, rows)
+    banned = _forbidden_all(conn, tenant, rows, runs)
     out: dict[str, str | None] = {}
     for r in rows:
         a = str(r["approval_id"])
