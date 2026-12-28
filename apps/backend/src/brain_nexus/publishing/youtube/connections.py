@@ -504,13 +504,15 @@ class YouTubeConnectionStore:
             blockers.append({"code": "TAKEOVER_ACTIVE", "detail": "a human manual takeover holds automation"})
         if acct["property_id"] is None:
             blockers.append({"code": "PROPERTY_REQUIRED", "detail": "bind the account to a property"})
-        blockers.append({"code": "LIVE_PUBLISHING_OFF", "detail": "T19 -> T47 -> T50 named human GO -> T51"})
+        uploads = self.transport.name == "publishing"  # Mission 47: what an upload still needs is told by ``publishing.live_upload``
+        blockers.append({"code": "RELEASE_NEEDED", "detail": "every upload needs a named GO or a standing permission"} if uploads else
+                        {"code": "LIVE_PUBLISHING_OFF", "detail": "T19 -> T47 -> T50 named human GO -> T51"})
         healthy = c is not None and c["status"] == "connected"
         sandbox_ok = healthy and not any(b["code"] in ("KILL_SWITCH", "TAKEOVER_ACTIVE", "PROPERTY_REQUIRED") or
                                          b["code"].startswith("ACCOUNT_") for b in blockers)
         return {"account_id": account_id, "brand_id": acct["brand_id"], "account_status": acct["status"],
                 "connection": c, "healthy": healthy,
-                "readiness": "CONNECTED_PUBLISHING_OFF" if healthy and not c["synthetic"] else
+                "readiness": ("CONNECTED_RELEASE_NEEDED" if uploads else "CONNECTED_PUBLISHING_OFF") if healthy and not c["synthetic"] else
                 "SANDBOX_PUBLISH_READY" if sandbox_ok else ("UNHEALTHY" if c else "NOT_CONNECTED"),
                 "live_enabled": False, "blockers": blockers, "config": self.config.readiness()["status"],
                 "transport": self.transport.name}

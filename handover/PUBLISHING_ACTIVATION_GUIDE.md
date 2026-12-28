@@ -1,22 +1,29 @@
 # Publishing activation guide
 
-2026-12-26. For the person or AI agent that takes over the deployment. **Nothing has been published, uploaded or connected so far. Public
-publishing stays off until section 6 is fulfilled.** Setting names: `PRODUCTION_ENVIRONMENT_CHECKLIST.md`.
+2026-12-28. For the owner, the operator of the server and the people who release. **Nothing has been published, uploaded or connected so far, and every
+switch is off.** Names of settings: `PRODUCTION_ENVIRONMENT_CHECKLIST.md`, `docs/operations/CONFIGURATION.md`.
+
+An installed server can upload approved videos to YouTube by itself once the people below have recorded their decisions. No change of the program is needed
+at that moment. The rules are **PROPOSED** (ADR-0083) until the owner accepts them. They were tested with a stand-in for Google; no test reached YouTube.
 
 ## 1. What is supported
 
-| | State | Meaning |
+| | State | Opened by |
 |---|---|---|
-| Plan, approve, schedule; content package for WhatsApp; receipts and history | **Supported** | works and is tested |
-| WhatsApp Channel, posted by hand with a recorded release | **Supported, closed** | the switch stays `0` until ADR-0075 is accepted |
-| YouTube: plan a video from an approved piece | **Supported** | works and is tested; nothing is uploaded |
-| YouTube: connect a channel; release of one private upload by hand | **Built, closed** | two switches, both off (section 2) |
-| YouTube: upload by the application, receipt, retry | **Built, tested against a stand-in for Google only** | refused everywhere (section 2) |
-| YouTube analytics | **Built, tested against a stand-in only** | needs a connected channel |
-| WhatsApp: one file, several pictures in a fixed order, or text only | **Supported, closed** | text only: no production format makes such a piece yet |
-| Automatic posting to a WhatsApp Channel | **Unavailable** | WhatsApp offers no official interface for Channels |
-| Unofficial WhatsApp gateway | **Experimental, development only** | refused on every server, can get a number blocked. **Never production-ready** |
-| Instagram, Facebook, Telegram, X, website | **Unavailable** | refused by the program |
+| Plan, approve, schedule; packages; receipts and history | **works** | – |
+| YouTube: connect a channel | built, off | `BN_YOUTUBE_CONNECT_ENABLED=1` after a security review (step 2) |
+| YouTube: the application uploads, at the planned time, with receipt and recovery | built, off | `BN_YOUTUBE_PUBLISH_ENABLED=1` **and** everything in sections 3 to 5 |
+| Rules and emergency stop of each channel | works; without rules nothing goes out by itself | section 6 |
+| YouTube: ordinary videos on a standing permission | built, **answers no until the AI review is joined** | section 6 |
+| WhatsApp: finished updates handed over without a GO for each | built, off, same answer | sections 6 and 9 |
+| YouTube: figures of a connected channel | built, off | the same switch as uploads |
+| YouTube: one private upload by hand | built, off | `BN_MANUAL_RELEASE_ENABLED=1` (section 9) |
+| WhatsApp Channel, posted by hand with a recorded release | built, off | `BN_MANUAL_RELEASE_ENABLED=1` (section 9). It needs nothing of YouTube |
+| Automatic posting to a WhatsApp Channel | **not possible** | WhatsApp offers no official interface for Channels |
+| Unofficial WhatsApp gateway | development only | refused on every server; it can get a number blocked |
+| Instagram, Facebook, Telegram, X, website | not available | refused by the program |
+
+`BN_LIVE_PUBLISHING` and `BN_YOUTUBE_REAL_TRANSPORT` stay `0`: the templates of the server fix them, and the publisher worker refuses to start with another value. They are not the way.
 
 **Links.** Every page a publication links to must be recorded under Policy, **Destination verification**, and approved by another person. Without
 that, planning is refused (`DESTINATION_NOT_REGISTERED`); if the entry is revoked later, the release and the gate refuse too.
@@ -47,76 +54,144 @@ they are shown as old. "Not reported" is never a zero. Each video is compared on
 days after its publication, and only if there are enough of them; a difference is a question for a planned comparison, never a cause. What a figure
 counts is recorded under Policy, **Meaning of a figure**, and shown after another person has approved it.
 
-On a server, a job that was typed by hand and has no human publication approval is delivered to the stand-in and gets a receipt marked
-**synthetic**. Such a receipt is no proof of a post. Approved real pieces never go that way; they wait for a release.
+## 2. What Google asks for (read on 28 December 2026)
 
-## 2. YouTube: what is built and what stops it
+| Fact | Source |
+|---|---|
+| **Uploads of a project that Google has not checked are no longer locked as private** (change of 2 November 2026; from July 2020 until then they were). Some copies of Google's pages still show the old rule. If YouTube does keep a video private, the application shows "kept private by YouTube" and never calls it public | [revision history](https://developers.google.com/youtube/v3/revision_history), [quota and audits](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits) |
+| Without an audit: 100 uploads a day for the whole project, 10,000 units a day for everything else together. More needs Google's audit. The day begins at midnight Pacific Time | same page, [costs](https://developers.google.com/youtube/v3/determine_quota_cost) |
+| While the consent screen is of type External and in status **Testing**, every grant ends after **7 days**: the channel has to be connected again each week | [OAuth 2.0](https://developers.google.com/identity/protocols/oauth2) |
+| A grant also ends when it was not used for six months or when its owner takes it back | same page |
 
-| Part | State | Opened by |
-|---|---|---|
-| Connect a channel on a server | **built, off** (PROPOSED, Mission 45) | `BN_YOUTUBE_CONNECT_ENABLED=1` with `topology/compose.youtube-connect.yml` and `youtube-connect.env`, after a security review |
-| Plan a video from an approved piece, with a preview of exactly what would be sent | **works** | – |
-| Release by hand: a person uploads one **private** video in YouTube Studio and records its link | **built, closed** (PROPOSED, extends ADR-0075) | the same switch and gates as for WhatsApp (section 6) |
-| Upload by the application | **refused** (`LIVE_PUBLISHING_OFF`, `REAL_SEND_REQUIRES_LIVE_GATE`) | not possible with a setting; see below |
+Once, by the owner, in the Google Cloud console:
 
-Connecting is separate from publishing. With the connect switch the API can reach four things at Google only: exchange or renew a grant, end a
-grant, and ask which channel it belongs to. Uploads, statistics and every other address are refused inside the program. Paid providers stay
-off (`BN_PROVIDER_REAL_ENABLED=0`). The API alone gets the Google client and the key for stored grants; every worker refuses to start with
-the switch, and `tools/ci/topology_check.py` (rule P16) checks the files.
+1. Make a project. Enable *YouTube Data API v3*, *YouTube Analytics API* and *YouTube Reporting API*.
+2. Consent screen: type *External*, authorised domain = your domain, scopes `youtube.upload`, `youtube.readonly`, `yt-analytics.readonly`; `youtube.force-ssl` only
+   for caption files. For lasting use set the status to *In production* and pass the verification Google asks for. While it is *Testing*, add each channel owner as
+   a test user.
+3. OAuth client of type *Web application* with exactly this redirect address: `https://<host>/oauth/youtube/callback`.
+4. Give project ID, client ID and client secret to the operator, for the form of the server. Never into the repository, a ticket or a chat.
 
-**Prepared for a live upload and tested against the stand-in:** visibility read back; waiting until YouTube has processed the video (a Short gets
-its cover only then); cover and captions; no second upload; a grant that can be ended. **Still missing for it:**
+For each channel: verify it by phone (own covers, long videos), and add the account with its brand, property and channel ID (`UC…`) in Workspace.
 
-1. an accepted decision record for a live mode, and signatures for T19, T47, T50 and T51;
-2. a live answer of the gate for one released job (`publishing/gate.py` refuses all of them today), and the engine and the adapter accepting a real connection for that job only;
-3. a real receipt from the engine: today only a person's record counts as real;
-4. a way out for the publisher worker, limited to Google's addresses, with a security review (`topology/compose.publisher.yml` has none);
-5. reading statistics of a real channel: the connect switch does not allow it;
-6. Google's own check of the project, and one real private upload that proves the behaviour the stand-in only imitates.
+## 3. Switch it on (operator)
 
-## 3. YouTube: preparation by the owner
+A security review of the way out comes first. Docker cannot limit the publisher worker to Google. The firewall of the host or provider must: port 443 to
+`oauth2.googleapis.com`, `www.googleapis.com`, `youtubeanalytics.googleapis.com` and `youtubereporting.googleapis.com`, and nothing else.
 
-Once, in the Google Cloud console:
+1. The signed release manifest (owner; the key stays with the owner, only its public part is in `infra/deploy/release/signers.json`):
 
-1. Enable *YouTube Data API v3*, *YouTube Analytics API* and *YouTube Reporting API*.
-2. Consent screen: type *External*, authorised domain = your domain, scopes `youtube.upload`, `youtube.readonly`, `yt-analytics.readonly`.
-   Add `youtube.force-ssl` only for caption files.
-3. OAuth client of type *Web application*, redirect address exactly:
-
-   ```text
-   https://<host>/oauth/youtube/callback
+   ```bash
+   python tools/release/manifest.py build --out ../activation
+   python tools/release/manifest.py sign ../activation/release-manifest.json --key <key file outside the repository> --key-id <name>
+   python tools/release/manifest.py verify ../activation/release-manifest.json
    ```
 
-   The same text goes into `GOOGLE_REDIRECT_URI`. One different character, and connecting is refused.
-4. While the app is "in testing", add every channel owner as a test user. Grants of such an app are commonly reported to end after 7 days
-   (not verified here). For lasting use, publish the app and pass Google's verification.
+   Both files, `release-manifest.json` and `release-manifest.json.sig`, go into `/root/brain-nexus-setup/activation`.
+2. In `/root/brain-nexus-setup/server.env`: `BN_YOUTUBE_CONNECT_ENABLED=1`, `BN_YOUTUBE_PUBLISH_ENABLED=1`. The second switch is refused without the first.
+   The Google app is entered by the Super Admin on the page **Providers**, or in this file (`GOOGLE_PROJECT_ID`, `GOOGLE_CLIENT_ID`,
+   `GOOGLE_CLIENT_SECRET`: all three or none).
+3. ```bash
+   cd /srv/brain-nexus/release; I="sudo bash infra/deploy/host/install.example.sh"
+   $I files /root/brain-nexus-setup/server.env && $I check && $I start && $I health
+   ```
 
-For each of the three channels:
+   `health` ends with `ok    worker publisher takes work`. **Nothing is uploaded by this.** Workspace, Connections now says for each channel what is still missing
+   and who can give it.
 
-1. Verify the channel by phone (needed for own thumbnails and long videos).
-2. In the application: Workspace, add the account with its brand and the channel ID (`UC…`, 24 characters).
-3. The **channel owner** opens Workspace, **Connections**, connects the account, signs in at Google, picks the right channel and grants every permission.
-4. A person confirms the channel. A channel can be connected only once in the whole installation; a different channel is refused (`CHANNEL_MISMATCH`).
+What the switch starts: `topology/compose.publisher.yml` with `compose.youtube-publish.yml`. The publisher worker alone gets a way out, the Google client and the key
+for the stored grants (`secrets/publisher.env`), and no key of another provider. It reads the finished videos and cannot change them. The API gets the switch to say what
+is missing; it never uploads.
 
-## 4. YouTube: how it behaves
+**Together with Cloudinary.** The worker reads videos from the disk of the server, where every file stays also when finished media is kept at Cloudinary. It needs no Cloudinary key.
+
+## 4. Connect the channel (channel owner)
+
+1. The channel owner opens Workspace, **Connections**, connects the account, signs in at Google, picks the right channel and grants every permission.
+2. Another channel than the recorded one is refused. A channel is connected only once in the whole installation.
+3. Switches of the brand: YouTube and "analytics" on for the property. Set the day limit, the posting times and the word on the audience of the channel: a real upload
+   waits while one of them is unknown.
+
+## 5. The people, and the single first upload
+
+| Step | Where | Who |
+|---|---|---|
+| Record the release: client, brand, property, YouTube, and three different people | page **Releases** | a platform administrator |
+| Launch check of the brand (W25), after this release was built | page **Runs**, "Before a launch" | a person of the team |
+| **T19** the test on the staging server is passed | page **Releases** | the first named person |
+| **T47** the independent check is passed | page **Releases** | the second named person: did not build it and gives no GO |
+| Start the trial | page **Releases** | the same independent person |
+| Plan one approved video, visibility **private** | page of the piece, "Plan for YouTube" | publisher |
+| Ask for its release: "The application, at the planned time" | Publishing tab of the piece | publisher who did not make the piece |
+| Independent review of this one video | same place | `release_reviewer` |
+| **T50** GO for exactly this file, words, channel, visibility and time | same place | `release_human`, a third person |
+| **T51** the upload | the publisher worker, at the planned time | nobody presses anything |
+| Look at the video in YouTube Studio, write down what was seen, record the trial as passed | page **Releases** | the person of T19 |
+
+- T19 and T47 name a signed record and its checksum on the page Releases; made-up or test records are refused. For the review and the GO of a video the application writes the record itself.
+- The records count for **one build and one place**. A new signed release needs T19, T47, a new trial and one new private first upload.
+- One trial at a time in the whole installation, and one open release at a time. An open release for a planned video also makes a WhatsApp release or hand-over wait.
+- A release is asked for at most 68 hours before the planned time. The GO lasts until 4 hours after it. If file, words, channel, visibility or time change, it needs a new GO.
+- The two release roles need two-step sign-in and must be named in `BN_AUTH_ADMIN_ASSIGNABLE_ROLES` before an administrator can give them.
+- Until the trial is recorded as passed, the second upload of the place waits, whatever was released.
+
+After that, each further video needs its own request, review and GO, or section 6. The next channel or brand starts at the top of this table.
+
+## 6. Rules of a channel, and ordinary pieces on a standing permission
+
+Workspace, Connections, **"What may go out on each channel"**. Two forms, each saved once:
+
+**1. The rules** (`release_human`): languages, categories, days and hours on the clock of the channel, lowest score of the quality check, approved logo, days a piece stays
+usable, number of tries. How many go out on one day, the shortest gap and the quiet hours stay in the content calendar. A change is a new version; old ones are kept. The
+rules are checked right before each upload and each hand-over, also when the piece has a GO. **"Stop this channel now"** holds everything at once; any person with a release role
+can press it. Saving the rules opens the channel again.
+
+**2. The standing permission** (`release_human`, after the first real post of the channel): short or long videos, or the updates of a WhatsApp Channel; visibility; how many on
+one day (1 to 20); a reason; and one confirmation. A number in all, an end date and a single automation are possible, not needed: without them it counts until a person ends it.
+It holds for the main category the brand has at that moment. No file or checksum is typed; the application writes the record. It is never changed, only ended ("End it now").
+
+A video goes out on it only if **all** of this is true at the moment of sending: the first upload is passed; it was planned for a time after the permission was given and is at most
+4 hours late; channel, format, visibility, category and rules fit; the number is not used up; the person who gave the permission did not make, plan or automate it; its rights are
+cleared; and **the AI review has passed exactly this file, and its result is still current**. Regulated content, paid promotion, content for children, an undeclared answer
+or an unclear risk always need a GO of their own.
+
+**What still answers no today**, in `publishing/routine_verdict.py`:
+
+| Question | Answer now | Effect |
+|---|---|---|
+| Has the AI review passed this version? | no, until it is joined | nothing goes out on a standing permission |
+| Is part 4 of the amendment in force? | no | a person approves each piece for publication. With yes, an ordinary piece is planned and sent without that |
+| May a regulated piece go to the countries of this channel? | no | the application uploads none |
+
+## 7. How an upload behaves
 
 | Subject | Behaviour |
 |---|---|
-| Grant | stored encrypted; never shown or logged. Access is renewed by itself. If Google refuses, the account shows `needs_reauth` and the owner connects again |
-| Revoke | in Connections; also possible in the Google account of the owner |
-| Visibility | always sent explicitly. First upload: **private**. It is read back; more visible than approved goes to a person (`PRIVACY_MORE_OPEN_THAN_APPROVED`) |
-| AI declaration | a piece made with AI must declare it, else `SYNTHETIC_MEDIA_NOT_DECLARED` |
-| Scheduling | the workflow waits until the planned time and survives a restart |
-| Receipt | written only after YouTube reports the video on the right channel |
-| No duplicates | same file, channel and version upload once. An unclear end is checked at YouTube first and never sent again blindly |
-| Interrupted upload | continues where it stopped; a failed cover or caption never causes a second video |
-| Stuck job | `RECONCILE_REQUIRED`: use **Reconcile** in the Publishing tab; if it stays unclear, a person looks in YouTube Studio and records what is true |
-| Quota | default 10,000 units and 100 uploads a day for the Google project |
+| Checked again | right before each request that counts: switch, signed build, T19, T47, trial, open incidents, channel, GO or standing permission, approval, rights, links, stops, limits |
+| Not at its time | a video whose time passed while no worker ran is held until a person chooses a new time |
+| Receipt | written only after YouTube reports the video on the right channel; visibility is read back |
+| Broken connection | continues where it stopped; a failed cover or caption never causes a second video |
+| Unclear end | never sent again. It is looked up at YouTube by itself. If it stays unclear, a person looks in YouTube Studio and **another** person confirms what is there |
+| No duplicates | one file goes to one channel once, also across releases by hand and by the application |
+| Grant | stored encrypted, never shown. If Google refuses it, the account asks to be connected again |
+| AI declaration | a piece made with AI must declare it |
+| Private stays private | "Uploaded" is not "published". Making a private video public is a separate decision of people |
 
-First real check, only after section 6: one approved video, uploaded as private; compare title, channel, visibility, cover and receipt; run
-the same job again and see that no second video appears; revoke and see that the next upload is refused.
+**Figures.** Every six hours the worker reads the figures of each connected channel: the last 28 days, the 28 before, and the first 7 and 28 days of each video. They reach the
+Analytics page, the comparison of pieces and what became of an observation, marked as real. Nothing is changed because of them without a person.
 
-## 5. WhatsApp Channels: posting by hand
+## 8. Stop
+
+| To stop | Do |
+|---|---|
+| one video | take back its release, or cancel the job. Once sending began this works only while nothing can exist on YouTube |
+| all videos on a standing permission | "End it now" at the channel |
+| everything on one channel | "Stop this channel now", also for what has a GO |
+| YouTube, a brand or everything | the emergency stop; or open an incident: uploads of that place are held until it is closed |
+| the whole function | `BN_YOUTUBE_PUBLISH_ENABLED=0` in the form, then `$I files …`: the publisher worker is stopped and removed |
+| the grant of a channel | Connections, or the Google account of its owner |
+
+## 9. WhatsApp Channels: posting by hand
 
 For each of the seven channels: create it, make the person who posts an administrator, add the account with its brand in Workspace, and keep
 its link `https://whatsapp.com/channel/…`. No password, key or connection is stored.
@@ -135,7 +210,14 @@ its link `https://whatsapp.com/channel/…`. No password, key or connection is s
 - Steps 3, 4 and 5 need three different people, none of whom made the content. The two release roles need two-step sign-in and must be named
   in `BN_AUTH_ADMIN_ASSIGNABLE_ROLES` before an administrator can give them.
 - One release at a time in the whole installation. A posted file is never released again for that channel.
+- The link of the channel is typed only the first time. The receipt is the link of the post; no time or note is needed.
 - If the person is not sure whether the post went out, they look in the channel first and then record "posted" or "not posted".
+
+### After the first post: take over and post
+
+With the rules and a standing permission of section 6, steps 2 to 5 become one. In Workspace, Publishing, **"Ready to post on WhatsApp"** lists the finished updates and says why
+another one waits. The publisher presses "Take it over", gets the words and files, posts them on the phone, and gives the link: "I posted it". The person who posts is not the one who
+gave the permission or made the update. One at a time. `GET` and `POST /publishing/hand-overs`.
 
 ### The same way for YouTube (private upload by hand)
 
@@ -149,28 +231,25 @@ Same steps, people, roles and time limits, with `/youtube` instead of `/whatsapp
   twice. It cannot look at YouTube: whether the video is there is what the person states.
 - The piece then shows "Uploaded as private", not "Published". Making it public is a separate decision, not covered by this release.
 
-## 6. The gates
+## 10. The gates
 
 | Gate | Requires | Who |
 |---|---|---|
-| T19 | staging runs on a real server and is tested there | lead developer and independent tester |
+| T19 | staging runs on a real server and is tested there, with this release | lead developer and independent tester |
 | T47 | independent review of the release | a person who built neither the product nor the content |
 | T50 | written GO | a named release approver |
-| T51 | one single controlled post, checked with its receipt | owner chooses the channel, the publisher posts |
+| T51 | one single controlled upload or post, checked with its receipt | owner chooses the channel |
 
-They need named people. No command, setting or AI agent can stand in for a signature. To open the WhatsApp way: T19 done → ADR-0075 accepted in
-`DECISIONS.md` by an independent reviewer → `BN_MANUAL_RELEASE_ENABLED=1` in `backend.config.env` → restart the API → section 5 for one post.
+They need named people. No command, setting or AI agent can stand in for a signature. For posting by hand (section 9): T19 done, ADR-0075 accepted in `DECISIONS.md`,
+`BN_MANUAL_RELEASE_ENABLED=1` in the form. For uploads: section 5, and ADR-0083 accepted.
+Whether an ADR is accepted is for people to keep; the program does not read it.
 
-It also needs a real, approved piece. A server cannot make one today (`PROVIDER_CONFIGURATION_GUIDE.md`, section 9), and test pieces are refused.
+It also needs a real, approved piece ([REAL_CONTENT_ACTIVATION.md](REAL_CONTENT_ACTIVATION.md)). Test pieces are refused.
 
-To stop everything: set `BN_MANUAL_RELEASE_ENABLED=0` and restart, revoke the open release, and use the emergency stop of the account.
+## 11. Tested, and not tested
 
-## 7. Tested
+Tests in `apps/backend/src/brain_nexus/tests/`: `test_m47_routine_publishing.py` (rules of a channel, pieces without a person, hand-over), `test_m47_application_uploads.py` (the rules of a server, with a stand-in for Google: every single missing gate, trial, standing
+permission, unclear end, another client), `test_m47_publish_topology.py`, `test_m47_migration_0127.py`; before that `test_m44_manual_release.py`, `test_m45_youtube_release.py`,
+`test_m45_youtube_connect.py`, `test_m39_yt_api.py`, `test_m44_youtube_wire.py`, `test_m44_publisher.py`.
 
-Mission 45 added `test_m45_youtube_release.py`, `test_m45_youtube_connect.py`, `test_m45_whatsapp_files.py`, `test_m45_progress.py`,
-`test_m45_client_view.py`, `test_m45_migration_0064.py`, `test_m45_conversions.py`, `test_m45_unknown_result.py`, `test_m45_piece_performance.py`,
-`test_m45_format_settings.py`, `test_m45_plan_again.py` and `apps/frontend/e2e/connected-m45-publishing.spec.ts`. The numbers below are older.
-
-373 targeted tests passed on 2026-12-26 on the development computer, with stand-ins for Google and WhatsApp. No test reached a real platform.
-Main files in `apps/backend/src/brain_nexus/tests/`: `test_m39_yt_api.py`, `test_m44_youtube_wire.py`, `test_m44_publisher.py`,
-`test_m44_from_approved.py`, `test_m44_manual_release.py`.
+**Not tested, because it needs people and Google:** a real grant, a real upload, real figures, the firewall of the server. The first private upload of section 5 is that test.

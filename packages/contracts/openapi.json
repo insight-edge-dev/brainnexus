@@ -3978,6 +3978,92 @@
         "title": "AnswerIn",
         "type": "object"
       },
+      "ApplicationUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "enum": [
+              "GO",
+              "STANDING"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "canary": {
+            "description": "the single first upload of this place",
+            "title": "Canary",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "seen_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "as YouTube answered; private although another one was asked: YouTube locked it",
+            "title": "Seen Visibility"
+          },
+          "state": {
+            "enum": [
+              "SENDING",
+              "PUBLISHED",
+              "NOT_SENT"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Id"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "basis",
+          "canary",
+          "visibility",
+          "seen_visibility",
+          "state",
+          "video_id",
+          "created_at",
+          "ended_at"
+        ],
+        "title": "ApplicationUpload",
+        "type": "object"
+      },
       "Applications": {
         "properties": {
           "approved": {
@@ -15299,6 +15385,188 @@
           "made"
         ],
         "title": "ChannelNow",
+        "type": "object"
+      },
+      "ChannelPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "account_name": {
+            "title": "Account Name",
+            "type": "string"
+          },
+          "brand_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Category"
+          },
+          "brand_id": {
+            "title": "Brand Id",
+            "type": "string"
+          },
+          "category_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Category Names",
+            "type": "object"
+          },
+          "limits": {
+            "description": "how much may go out on one day, as set in the content calendar",
+            "items": {
+              "$ref": "#/components/schemas/FormatLimit"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "min_gap_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Gap Minutes"
+          },
+          "open_corrections": {
+            "title": "Open Corrections",
+            "type": "integer"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "publishes": {
+            "description": "a standing permission can be given on this platform",
+            "title": "Publishes",
+            "type": "boolean"
+          },
+          "quiet_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet From"
+          },
+          "quiet_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet To"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/PolicyRules"
+          },
+          "set_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set At"
+          },
+          "set_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set By"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "active",
+              "paused"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account_id",
+          "account_name",
+          "brand_id",
+          "platform",
+          "timezone",
+          "version",
+          "state",
+          "rules",
+          "category_names",
+          "brand_category",
+          "reason",
+          "set_by",
+          "set_at",
+          "limits",
+          "min_gap_minutes",
+          "quiet_from",
+          "quiet_to",
+          "open_corrections",
+          "publishes"
+        ],
+        "title": "ChannelPolicy",
+        "type": "object"
+      },
+      "ChannelPolicyList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelPolicy"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ChannelPolicyList",
         "type": "object"
       },
       "ChannelProfileOut": {
@@ -45345,6 +45613,44 @@
         "title": "FormatDay",
         "type": "object"
       },
+      "FormatLimit": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Day"
+          },
+          "weekly_target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekly Target"
+          }
+        },
+        "required": [
+          "format",
+          "per_day",
+          "weekly_target"
+        ],
+        "title": "FormatLimit",
+        "type": "object"
+      },
       "FormatSettingBody": {
         "additionalProperties": false,
         "properties": {
@@ -49842,6 +50148,102 @@
           "note"
         ],
         "title": "HandBackIn",
+        "type": "object"
+      },
+      "HandOverBody": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "maxLength": 200,
+            "title": "Account Id",
+            "type": "string"
+          },
+          "approval_id": {
+            "maxLength": 64,
+            "title": "Approval Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_id",
+          "account_id"
+        ],
+        "title": "HandOverBody",
+        "type": "object"
+      },
+      "HandOverList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HandOverPiece"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "HandOverList",
+        "type": "object"
+      },
+      "HandOverPiece": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "account_name": {
+            "title": "Account Name",
+            "type": "string"
+          },
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "approval_id",
+          "account_id",
+          "account_name",
+          "title",
+          "planned",
+          "ready",
+          "why"
+        ],
+        "title": "HandOverPiece",
         "type": "object"
       },
       "HandedBack": {
@@ -87371,6 +87773,143 @@
         "title": "Playlists",
         "type": "object"
       },
+      "PolicyBody": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categories"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 is Monday, 7 is Sunday",
+            "title": "Days"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "from_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "on the clock of the channel",
+            "title": "From Time"
+          },
+          "languages": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "en",
+                    "hi"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Languages"
+          },
+          "max_age_days": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how long after its approval a piece may still go out",
+            "title": "Max Age Days"
+          },
+          "max_attempts": {
+            "default": 5,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "min_score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the lowest score for publication of the quality check",
+            "title": "Min Score"
+          },
+          "needs_logo": {
+            "default": false,
+            "description": "only while an approved logo of the brand may be used",
+            "title": "Needs Logo",
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "to_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Time"
+          }
+        },
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "title": "PolicyBody",
+        "type": "object"
+      },
       "PolicyChangeCreate": {
         "additionalProperties": false,
         "description": "``platform_enabled`` and ``other`` are accepted but always held for a human (no entitlement is\ninvented; unknown rules are not guessed). ``override_veto`` is always refused and recorded.",
@@ -87867,6 +88406,129 @@
           "limit"
         ],
         "title": "PolicyRuleOut",
+        "type": "object"
+      },
+      "PolicyRules": {
+        "additionalProperties": false,
+        "description": "What may go out on a channel. ``None`` or an empty limit means: not limited by this.",
+        "properties": {
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categories"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 7,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 is Monday, 7 is Sunday",
+            "title": "Days"
+          },
+          "from_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "on the clock of the channel",
+            "title": "From Time"
+          },
+          "languages": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "en",
+                    "hi"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Languages"
+          },
+          "max_age_days": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how long after its approval a piece may still go out",
+            "title": "Max Age Days"
+          },
+          "max_attempts": {
+            "default": 5,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "min_score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the lowest score for publication of the quality check",
+            "title": "Min Score"
+          },
+          "needs_logo": {
+            "default": false,
+            "description": "only while an approved logo of the brand may be used",
+            "title": "Needs Logo",
+            "type": "boolean"
+          },
+          "to_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Time"
+          }
+        },
+        "title": "PolicyRules",
         "type": "object"
       },
       "PolicyState": {
@@ -106935,16 +107597,15 @@
             "type": "string"
           },
           "reason": {
+            "default": "",
             "maxLength": 500,
-            "minLength": 3,
             "title": "Reason",
             "type": "string"
           }
         },
         "required": [
           "asset_sha256",
-          "content_sha256",
-          "reason"
+          "content_sha256"
         ],
         "title": "ReleasePlaceBody",
         "type": "object"
@@ -107009,15 +107670,23 @@
             "type": "string"
           },
           "note": {
+            "default": "",
             "maxLength": 500,
-            "minLength": 3,
             "title": "Note",
             "type": "string"
           },
           "observed_at": {
-            "format": "date-time",
-            "title": "Observed At",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the person saw the post; none: now",
+            "title": "Observed At"
           },
           "placement_url": {
             "maxLength": 300,
@@ -107044,9 +107713,7 @@
         },
         "required": [
           "placement_url",
-          "observed_at",
-          "asset_sha256",
-          "note"
+          "asset_sha256"
         ],
         "title": "ReleaseReceiptBody",
         "type": "object"
@@ -107298,8 +107965,9 @@
         "additionalProperties": false,
         "properties": {
           "channel_url": {
+            "default": "",
+            "description": "by hand, the first time: the link of the channel. Later the last one counts",
             "maxLength": 200,
-            "minLength": 10,
             "title": "Channel Url",
             "type": "string"
           },
@@ -107308,10 +107976,18 @@
             "minLength": 3,
             "title": "Reason",
             "type": "string"
+          },
+          "way": {
+            "default": "by_hand",
+            "enum": [
+              "by_hand",
+              "application"
+            ],
+            "title": "Way",
+            "type": "string"
           }
         },
         "required": [
-          "channel_url",
           "reason"
         ],
         "title": "ReleaseRequestBody",
@@ -107319,6 +107995,7 @@
       },
       "ReleaseSignBody": {
         "additionalProperties": false,
+        "description": "The decision itself is the record. Only a record that is kept somewhere else is named, with its checksum.",
         "properties": {
           "asset_sha256": {
             "pattern": "^[0-9a-f]{64}$",
@@ -107331,15 +108008,29 @@
             "type": "string"
           },
           "evidence_ref": {
-            "maxLength": 300,
-            "minLength": 3,
-            "title": "Evidence Ref",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Ref"
           },
           "evidence_sha256": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Evidence Sha256",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Sha256"
           },
           "reason": {
             "maxLength": 500,
@@ -107351,9 +108042,7 @@
         "required": [
           "asset_sha256",
           "content_sha256",
-          "reason",
-          "evidence_ref",
-          "evidence_sha256"
+          "reason"
         ],
         "title": "ReleaseSignBody",
         "type": "object"
@@ -107490,6 +108179,16 @@
             },
             "title": "Roles",
             "type": "object"
+          },
+          "upload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UploadStand"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -107516,6 +108215,18 @@
           "asset_sha256": {
             "title": "Asset Sha256",
             "type": "string"
+          },
+          "authorization_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the standing permission a hand-over rests on",
+            "title": "Authorization Id"
           },
           "brand_id": {
             "title": "Brand Id",
@@ -107600,6 +108311,17 @@
             ],
             "title": "Placement Url"
           },
+          "planned_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned At"
+          },
           "platform": {
             "enum": [
               "whatsapp",
@@ -107642,6 +108364,31 @@
           },
           "updated_at": {
             "title": "Updated At",
+            "type": "string"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "enum": [
+                  "private",
+                  "unlisted",
+                  "public"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
+          },
+          "way": {
+            "default": "by_hand",
+            "enum": [
+              "by_hand",
+              "application"
+            ],
+            "title": "Way",
             "type": "string"
           }
         },
@@ -125723,6 +126470,31 @@
         "title": "StepWord",
         "type": "object"
       },
+      "StillMissing": {
+        "additionalProperties": false,
+        "description": "What stands between this and a real upload, in plain words, and who can give it.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          },
+          "who": {
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "what",
+          "who"
+        ],
+        "title": "StillMissing",
+        "type": "object"
+      },
       "StillNeeded": {
         "properties": {
           "count": {
@@ -139312,6 +140084,287 @@
         "title": "UnknownResults",
         "type": "object"
       },
+      "UploadPermissionBody": {
+        "additionalProperties": false,
+        "description": "A standing authorization: exact and limited. It counts until it is ended or used up (Mission 47).",
+        "properties": {
+          "automation_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only what this automation makes; none: every ordinary piece of the channel and format",
+            "title": "Automation Id"
+          },
+          "confirmed": {
+            "description": "the person read the sentence of the page (``statement``) and confirms it",
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "none: until a person ends it",
+            "title": "Expires At"
+          },
+          "format": {
+            "description": "one of the formats of the channel",
+            "pattern": "^[a-z_]{3,40}$",
+            "title": "Format",
+            "type": "string"
+          },
+          "in_all": {
+            "anyOf": [
+              {
+                "maximum": 5000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "none: no limit in all, only the one per day",
+            "title": "In All"
+          },
+          "per_day": {
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Per Day",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "private",
+              "unlisted",
+              "public"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "visibility",
+          "per_day",
+          "reason",
+          "confirmed"
+        ],
+        "title": "UploadPermissionBody",
+        "type": "object"
+      },
+      "UploadPermissionView": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "authorization_id": {
+            "title": "Authorization Id",
+            "type": "string"
+          },
+          "automation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Id"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the category of the brand it was given for",
+            "title": "Category"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Reason"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "ended_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended By"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "given_by": {
+            "title": "Given By",
+            "type": "string"
+          },
+          "in_all": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In All"
+          },
+          "per_day": {
+            "title": "Per Day",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "used_up",
+              "over",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          },
+          "visibility": {
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization_id",
+          "account_id",
+          "format",
+          "automation_id",
+          "category",
+          "visibility",
+          "per_day",
+          "in_all",
+          "used",
+          "state",
+          "given_by",
+          "reason",
+          "created_at",
+          "expires_at",
+          "ended_at",
+          "ended_by",
+          "end_reason"
+        ],
+        "title": "UploadPermissionView",
+        "type": "object"
+      },
+      "UploadStand": {
+        "additionalProperties": false,
+        "description": "Mission 47: the upload of this job by the application itself.",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "GO",
+                  "STANDING"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/StillMissing"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "switched_on": {
+            "title": "Switched On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "switched_on",
+          "ready",
+          "basis",
+          "missing"
+        ],
+        "title": "UploadStand",
+        "type": "object"
+      },
       "UploadedAssetResponse": {
         "additionalProperties": false,
         "properties": {
@@ -139374,6 +140427,112 @@
           "made_for"
         ],
         "title": "UploadedAssetResponse",
+        "type": "object"
+      },
+      "UploadsView": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "authorizations": {
+            "items": {
+              "$ref": "#/components/schemas/UploadPermissionView"
+            },
+            "title": "Authorizations",
+            "type": "array"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the main category of the brand now; a standing permission is given for it",
+            "title": "Category"
+          },
+          "formats": {
+            "description": "what a standing permission can be given for on this channel",
+            "items": {
+              "type": "string"
+            },
+            "title": "Formats",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/StillMissing"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "policy_version": {
+            "description": "0: this channel has no publishing policy yet",
+            "title": "Policy Version",
+            "type": "integer"
+          },
+          "stage": {
+            "enum": [
+              "closed",
+              "trial",
+              "open"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "statement": {
+            "description": "what a person confirms who gives a standing permission for this channel",
+            "title": "Statement",
+            "type": "string"
+          },
+          "switched_on": {
+            "title": "Switched On",
+            "type": "boolean"
+          },
+          "uploads": {
+            "items": {
+              "$ref": "#/components/schemas/ApplicationUpload"
+            },
+            "title": "Uploads",
+            "type": "array"
+          },
+          "visibilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Visibilities",
+            "type": "array"
+          },
+          "without_a_person": {
+            "description": "part 4 of the amendment is in force: ordinary pieces need no approval each",
+            "title": "Without A Person",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account_id",
+          "platform",
+          "formats",
+          "visibilities",
+          "statement",
+          "policy_version",
+          "without_a_person",
+          "switched_on",
+          "stage",
+          "category",
+          "missing",
+          "authorizations",
+          "uploads"
+        ],
+        "title": "UploadsView",
         "type": "object"
       },
       "UrlCheckIn": {
@@ -146485,6 +147644,7 @@
             "enum": [
               "SANDBOX_PUBLISH_READY",
               "CONNECTED_PUBLISHING_OFF",
+              "CONNECTED_RELEASE_NEEDED",
               "UNHEALTHY",
               "NOT_CONNECTED"
             ],
@@ -147337,6 +148497,11 @@
           },
           "project_id_configured": {
             "title": "Project Id Configured",
+            "type": "boolean"
+          },
+          "publish_enabled": {
+            "default": false,
+            "title": "Publish Enabled",
             "type": "boolean"
           },
           "quota": {
@@ -256359,6 +257524,126 @@
         "summary": "Capabilities"
       }
     },
+    "/sandbox/v1/publishing/channels/{account_id}/permissions": {
+      "post": {
+        "operationId": "give_permission_sandbox_v1_publishing_channels__account_id__permissions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadPermissionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadPermissionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give Permission"
+      }
+    },
+    "/sandbox/v1/publishing/channels/{account_id}/uploads": {
+      "get": {
+        "operationId": "uploads_sandbox_v1_publishing_channels__account_id__uploads_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Uploads"
+      }
+    },
     "/sandbox/v1/publishing/format-settings": {
       "get": {
         "description": "Targets and limits per channel and format, with what is planned and went out on the days asked for.",
@@ -256534,6 +257819,122 @@
           }
         },
         "summary": "Set Format Settings"
+      }
+    },
+    "/sandbox/v1/publishing/hand-overs": {
+      "get": {
+        "operationId": "hand_overs_sandbox_v1_publishing_hand_overs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandOverList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hand Overs"
+      },
+      "post": {
+        "operationId": "hand_over_sandbox_v1_publishing_hand_overs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandOverBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hand Over"
       }
     },
     "/sandbox/v1/publishing/jobs": {
@@ -257371,6 +258772,263 @@
           }
         },
         "summary": "Take Back"
+      }
+    },
+    "/sandbox/v1/publishing/permissions/{authorization_id}/end": {
+      "post": {
+        "operationId": "end_permission_sandbox_v1_publishing_permissions__authorization_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "authorization_id",
+            "required": true,
+            "schema": {
+              "title": "Authorization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadPermissionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Permission"
+      }
+    },
+    "/sandbox/v1/publishing/policies": {
+      "get": {
+        "operationId": "policies_sandbox_v1_publishing_policies_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPolicyList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Policies"
+      }
+    },
+    "/sandbox/v1/publishing/policies/{account_id}": {
+      "put": {
+        "operationId": "save_policy_sandbox_v1_publishing_policies__account_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Policy"
+      }
+    },
+    "/sandbox/v1/publishing/policies/{account_id}/stop": {
+      "post": {
+        "operationId": "stop_channel_sandbox_v1_publishing_policies__account_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationReasonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Channel"
       }
     },
     "/sandbox/v1/publishing/website-contract": {

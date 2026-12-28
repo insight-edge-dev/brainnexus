@@ -76,7 +76,7 @@ KEYS = ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "HEYGEN_API_KEY", "HEYGEN_WEBHOO
         "CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET")
 
 
-SWITCHES = ("BN_REAL_CONTENT_ENABLED", "BN_CLIENT_SPENDING_ENABLED", "BN_MANUAL_RELEASE_ENABLED", "BN_YOUTUBE_CONNECT_ENABLED",
+SWITCHES = ("BN_REAL_CONTENT_ENABLED", "BN_CLIENT_SPENDING_ENABLED", "BN_MANUAL_RELEASE_ENABLED", "BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_PUBLISH_ENABLED",
             "BN_CLOUDINARY_ENABLED")
 # One box each for the generation worker, the web backend and the publisher worker (PROPOSED ADR-0085)
 BOXES = ("PROVIDER", "WEB", "PUBLISHER")
@@ -156,6 +156,8 @@ def main(form):
     google = ("GOOGLE_PROJECT_ID", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")
     if on["BN_YOUTUBE_CONNECT_ENABLED"] == "1" and 0 < len(gone := [k for k in google if not o.get(k)]) < 3:  # all here, or all on the page Providers
         raise SystemExit("belong together, fill all three or none: missing " + ", ".join(gone))
+    if on["BN_YOUTUBE_PUBLISH_ENABLED"] == "1" and on["BN_YOUTUBE_CONNECT_ENABLED"] != "1":
+        raise SystemExit("BN_YOUTUBE_PUBLISH_ENABLED=1 needs BN_YOUTUBE_CONNECT_ENABLED=1: only a connected channel can receive a video")
     if on["BN_CLOUDINARY_ENABLED"] == "1" and (gone := [k for k in ("CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET") if not o.get(k)]):
         raise SystemExit("BN_CLOUDINARY_ENABLED=1 needs " + ", ".join(gone))
     os.umask(0o077)
@@ -220,6 +222,7 @@ def main(form):
         "BN_BACKUP_METRICS_HOST_DIR": "/var/lib/node_exporter/textfile",
         "BN_GENERATION_WORKER_ENABLED": on["BN_REAL_CONTENT_ENABLED"], "BN_GENERATION_REAL_ENABLED": on["BN_REAL_CONTENT_ENABLED"],
         "BN_CLIENT_SPENDING_ENABLED": on["BN_CLIENT_SPENDING_ENABLED"], "BN_YOUTUBE_CONNECT_ENABLED": on["BN_YOUTUBE_CONNECT_ENABLED"],
+        "BN_YOUTUBE_PUBLISH_ENABLED": on["BN_YOUTUBE_PUBLISH_ENABLED"], "BN_PUBLISHER_WORKER_ENABLED": on["BN_YOUTUBE_PUBLISH_ENABLED"],
         "BN_CLOUDINARY_ENABLED": on["BN_CLOUDINARY_ENABLED"],
         **({"BN_RELEASE_MANIFEST": "/run/brain-nexus/release-manifest.json",
             "BN_RELEASE_MANIFEST_FILE": "/etc/brain-nexus/generation/release-manifest.json"} if manifest else {}),
@@ -264,7 +267,8 @@ def main(form):
         "secrets/youtube-connect.env": fill(template("secrets/youtube-connect.env.example"), {"BN_YOUTUBE_TOKEN_KEY": s["BN_YOUTUBE_TOKEN_KEY"],
                                             "BN_WEB_KEYBOX_SECRET": s["BN_WEB_KEYBOX_SECRET"], **given("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")}, add=False),
         "secrets/publisher.env": fill(template("secrets/publisher.env.example"), {"BN_YOUTUBE_TOKEN_KEY": s["BN_YOUTUBE_TOKEN_KEY"],
-                                      "BN_PUBLISHER_KEYBOX_SECRET": s["BN_PUBLISHER_KEYBOX_SECRET"]}, add=False),
+                                      "BN_PUBLISHER_KEYBOX_SECRET": s["BN_PUBLISHER_KEYBOX_SECRET"],
+                                      **(given("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET") if on["BN_YOUTUBE_PUBLISH_ENABLED"] == "1" else {})}, add=False),
         "proxy/Caddyfile": template("proxy/Caddyfile.example"), "proxy/auth.caddy": template("proxy/auth.caddy.example"),
         "backup-recipients.txt": v("BN_BACKUP_AGE_PUBLIC_KEY") + "\n",
         "backup.env": fill(template("backup/backup.env.example"), {

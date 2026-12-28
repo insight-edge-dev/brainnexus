@@ -56,6 +56,9 @@ if [ "$step" = files ]; then
   for u in service timer; do install -m 0644 "$D/backup/brain-nexus-backup.$u.example" "/etc/systemd/system/brain-nexus-backup.$u"; done
   systemctl daemon-reload
   more=""; [ "$(val BN_YOUTUBE_CONNECT_ENABLED)" != 1 ] || more+=" -f $D/topology/compose.youtube-connect.yml"
+  if [ "$(val BN_YOUTUBE_PUBLISH_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.publisher.yml -f $D/topology/compose.youtube-publish.yml --profile publisher"
+  else old="$(docker ps -aq --filter "label=com.docker.compose.project=brain-nexus-$env" --filter label=com.docker.compose.service=worker-publisher 2>/dev/null || true)"
+    [ -z "$old" ] || { docker rm -f $old >/dev/null; say "the publisher worker is stopped and removed: nothing is uploaded any more"; }; fi
   if [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; then more+=" -f $D/topology/compose.generation.yml --profile generation"
   else old="$(docker ps -aq --filter "label=com.docker.compose.project=brain-nexus-$env" --filter label=com.docker.compose.service=worker-generation 2>/dev/null || true)"
     [ -z "$old" ] || { docker rm -f $old >/dev/null; say "the worker for real content is stopped and removed; its files stay"; }; fi
@@ -78,6 +81,7 @@ bn() { /usr/local/sbin/bn "$@"; }
 psql_in() { bn exec -T postgres sh -c 'psql -q -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres'; }
 has() { [ "$(printf '%s' "$1" | bn exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d postgres')" = 1 ]; }
 real() { [ "$(val BN_GENERATION_WORKER_ENABLED)" = 1 ]; }
+publishes() { [ "$(val BN_YOUTUBE_PUBLISH_ENABLED)" = 1 ]; }
 store() { bn run --rm --no-deps -T backend python scripts/cloudinary_tool.py server-status; }
 py() { bn exec -T "$1" python -c "import urllib.request as u; print(u.urlopen('$2', timeout=5).read().decode()[:400])"; }
 
@@ -96,6 +100,8 @@ case "$step" in
     bn run --rm --no-deps -T backend python -m brain_nexus.config.check >/tmp/bn-check.json || { grep -A12 '"refusals"' /tmp/bn-check.json; die "the application refuses these settings"; }
     for r in core media; do bn run --rm --no-deps -T "worker-$r" python -m brain_nexus.workflows.worker_main check --role "$r" >/dev/null || die "worker $r refuses these settings"; done
     say "API and both workers accept the settings"
+    if publishes; then bn run --rm --no-deps -T worker-publisher python -m brain_nexus.workflows.worker_main check --role publisher >/dev/null || die "worker publisher refuses these settings"
+      say "the publisher worker accepts the settings. It uploads only what people released: page Publishing says what is missing"; fi
     if real; then bn run --rm --no-deps -T worker-generation python -m brain_nexus.workflows.worker_main check --role generation >/tmp/bn-gen.json 2>&1 \
         || { tail -c 600 /tmp/bn-gen.json >&2; die "the worker for real content refuses these settings"; }
       say "the worker for real content accepts the settings; it orders nothing until two people open it on the page Spending approvals"; fi ;;
@@ -144,6 +150,8 @@ case "$step" in
     if real; then py worker-generation http://127.0.0.1:8091/status | grep -q polling && say "ok    worker generation takes work" || { say "NOT   worker generation"; bad=1; }
       [ -n "$(find "$E/generation/accounts" -name provider_accounts.json -mtime -7 2>/dev/null)" ] || say "LOOK  provider accounts not read in the last 7 days. Right while nobody opened real content; otherwise: bn logs worker-generation"
     else say "off   real AI content"; fi
+    if publishes; then py worker-publisher http://127.0.0.1:8091/status | grep -q polling && say "ok    worker publisher takes work" || { say "NOT   worker publisher"; bad=1; }
+    else say "off   uploads to YouTube by the application"; fi
     if [ "$(val BN_CLOUDINARY_ENABLED)" = 1 ]; then store >/dev/null 2>&1 && say "ok    finished media also goes to Cloudinary" \
         || say "LOOK  nothing goes to Cloudinary (media is kept on this server): the Super Admin connects it on the page Media Storage"
     else say "off   media at Cloudinary"; fi
