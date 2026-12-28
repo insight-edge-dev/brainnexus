@@ -26,7 +26,7 @@ from brain_nexus.agents.central_brain.intent import FINANCE_TERMS, PROMOTION_PAT
 from brain_nexus.agents.central_brain.store import IdempotencyConflict
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import format_utc
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, property_in_scope
 from brain_nexus.media import media_status
 from brain_nexus.publishing import active_times, progress
 from brain_nexus.publishing.calendar import CalendarError, check_timezone, clashes, local_to_utc, parse_date, topic_key
@@ -84,6 +84,20 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
     def writer(p: Principal) -> None:
         if not (p.roles & WRITE_ROLES):
             raise SandboxError(403, "FORBIDDEN", "calendar changes need the publisher or brand_editor role")
+
+    def own(p: Principal, property_id: str | None) -> None:
+        """Mission 46: somebody limited to one property changes only its entries; one of no property is for people of the whole brand."""
+        if not property_in_scope(p, property_id):
+            raise SandboxError(403, "SCOPE_DENIED", "this entry does not belong to your property: somebody who works for the whole brand"
+                                                    " looks after it")
+
+    def own_entry(p: Principal, entry_id: str) -> dict[str, Any]:
+        """The entry, if this person may change it."""
+        e = brain.calendar.get_entry(p.scope.tenant_id, p.scope.brand_id, entry_id)
+        if e is None:
+            raise SandboxError(404, "NOT_FOUND", "calendar entry not found")
+        own(p, e["property_id"])
+        return e
 
     def brand_of(p: Principal, brand_id: str | None) -> str:
         if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
@@ -283,6 +297,8 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
                    authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         writer(p)
+        if not property_in_scope(p, None):
+            raise SandboxError(403, "SCOPE_DENIED", WHOLE_BRAND)
         b = brand_of(p, brand_id)
         c = channel(b, channel_id)
         call(brain.calendar.set_config, p.scope.tenant_id, b, p.actor_id, c, tz=body.timezone,
@@ -295,6 +311,8 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         p = svc.principal(authorization)
         writer(p)
         b = brand_of(p, body.brand_id)
+        prop = body.property_id or p.scope.property_id  # somebody limited to one property plans for that one
+        own(p, prop)
         call(parse_date, body.start_date)
         for cid in body.channel_ids:
             channel(b, cid)
@@ -303,7 +321,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
                                  research_inputs=tuple(ResearchInput(**x.model_dump()) for x in body.research_inputs))
 
         def run(key: str) -> dict[str, Any]:
-            _, view = call(svc._brain_call, brain.plan_portfolio, p, b, body.property_id, params, key,
+            _, view = call(svc._brain_call, brain.plan_portfolio, p, b, prop, params, key,
                                  corr(request))
             return summarize(view)
 
@@ -315,9 +333,11 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
         writer(p)
         b = brand_of(p, body.brand_id)
         c = channel(b, body.channel_id)
-        if body.property_id is not None:  # a piece belongs to an open page or channel of its own brand
+        prop = body.property_id or p.scope.property_id  # somebody limited to one property plans for that one
+        own(p, prop)
+        if prop is not None:  # a piece belongs to an open page or channel of its own brand
             with svc.db.scoped(p.scope.tenant_id, b) as conn:
-                if body.property_id not in {x["property_id"] for x in pages_of(conn, p.scope.tenant_id, b)}:
+                if prop not in {x["property_id"] for x in pages_of(conn, p.scope.tenant_id, b)}:
                     raise SandboxError(404, "PROPERTY_NOT_FOUND", "this brand has no open page or channel of this name")
         low = body.topic.lower()
         if signal_hits(low) or any(re.search(pat, low) for pat in PROMOTION_PATTERNS) or \
@@ -341,7 +361,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
                 "angle": body.angle, "category": body.category, "format": fmt,
                 "priority": body.priority, "financial": bool(words & set(FINANCE_TERMS)) or wording.financial_hi(body.topic),
                 "language": body.language, "test_run": body.test_run,
-                "property_id": body.property_id}], status="PLANNED", source="manual", correlation_id=corr(request))
+                "property_id": prop}], status="PLANNED", source="manual", correlation_id=corr(request))
             return entry_out(brain.calendar.get_entry(p.scope.tenant_id, b, ids[0]))
 
         return idem_post(p, request, "calendar_entry_create", body, 201, run)
@@ -350,6 +370,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
     def generate(entry_id: str, request: Request, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         writer(p)
+        own_entry(p, entry_id)
 
         def run(key: str) -> dict[str, Any]:
             view = call(svc._brain_call, brain.generate_for_entry, p, entry_id, key, corr(request))
@@ -363,6 +384,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
     def schedule(entry_id: str, request: Request, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         writer(p)
+        own_entry(p, entry_id)
 
         def run(key: str) -> dict[str, Any]:
             _, view = call(svc._brain_call, brain.schedule_entry, p, entry_id, key, corr(request))
@@ -377,9 +399,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
                    authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         writer(p)
-        e = brain.calendar.get_entry(p.scope.tenant_id, p.scope.brand_id, entry_id)
-        if e is None:
-            raise SandboxError(404, "NOT_FOUND", "calendar entry not found")
+        e = own_entry(p, entry_id)
 
         def move(engine: Any, conn: Connection, j: dict[str, Any], at: datetime) -> bool:
             return j["not_before"] is not None and bool(engine.move_in(conn, p, str(j["job_id"]), at))
@@ -398,9 +418,7 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
                authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         writer(p)
-        e = brain.calendar.get_entry(p.scope.tenant_id, p.scope.brand_id, entry_id)
-        if e is None:
-            raise SandboxError(404, "NOT_FOUND", "calendar entry not found")
+        e = own_entry(p, entry_id)
 
         def run(key: str) -> dict[str, Any]:
             return entry_out(call(brain.calendar.cancel_entry, p.scope.tenant_id, e["brand_id"], entry_id,
@@ -415,6 +433,12 @@ def build_calendar_router(svc: SandboxService) -> APIRouter:
                         authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         writer(p)
+        with svc.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+            of = conn.execute(text("SELECT e.property_id FROM schedule_intents i JOIN content_calendar_entries e ON e.entry_id=i.entry_id WHERE i.tenant_id=:t"
+                                   " AND i.intent_id::text=:i AND (CAST(:b AS text) IS NULL OR i.brand_id=:b)"),
+                              {"t": p.scope.tenant_id, "i": intent_id, "b": p.scope.brand_id}).first()
+        if of is not None:  # an unknown one is not found below
+            own(p, of[0])
 
         def run(key: str) -> dict[str, Any]:
             return intent_out(call(brain.calendar.cancel_intent, p.scope.tenant_id, p.scope.brand_id, intent_id,

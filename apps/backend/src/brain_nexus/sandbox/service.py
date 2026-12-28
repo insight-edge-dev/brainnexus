@@ -416,7 +416,7 @@ class SandboxService:
                     scopes.append(Scope(tenant_id=p.scope.tenant_id, brand_id=b["brand_id"], property_id=None))
         if not scopes:
             scopes.append(p.scope)
-        return {"actor_id": p.actor_id, "roles": sorted(p.roles), "scopes": scopes, "build": running_build(), "synthetic": True}
+        return {"actor_id": p.actor_id, "roles": sorted(p.roles), "scopes": scopes, "limited_to_property": p.scope.property_id, "build": running_build(), "synthetic": True}
 
     def brands(self, p: Principal) -> list[dict[str, Any]]:
         out = []
