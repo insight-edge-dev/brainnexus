@@ -41,12 +41,14 @@ export function SpendingView({ mode }: { mode: ApiMode }) {
 
 function Connected({ mode }: { mode: ApiMode }) {
   const scope = useWorkspaceScope(mode);
-  const known = scope.settled && (!!scope.client.state.data || !!scope.client.state.error);
   const viewer = !scope.admin && !!scope.roles?.includes("client_viewer");
   // the Super Admin and the reviewer of a server; the backend decides whether this account is one of them
   const decides = scope.admin || !!scope.roles?.some((r) => REVIEWER_ROLES.includes(r));
   const loadServer = useCallback(() => (decides ? activationApi.get().catch((e: unknown) => (scope.admin ? Promise.reject(e) : null)) : Promise.resolve(null)), [decides, scope.admin]);
   const server = useSandbox<GenerationActivationOut | null>(mode, loadServer);
+  // a reviewer of the server gets nothing of a client: until the backend has said who this is, nothing of a client is asked for
+  const asking = decides && !scope.admin && server.state.status === "loading";
+  const known = !asking && scope.settled && (!!scope.client.state.data || !!scope.client.state.error);
   const here = server.state.data?.server ? server.state.data : null;
   if (server.state.data?.you === "reviewer")
     return (
