@@ -357,15 +357,18 @@ def test_the_sessions_here_end_even_when_the_service_stops_half_way(world):
 def test_no_session_without_a_second_step_and_no_program_of_an_ai_gives_access(world):
     w = world()
     n = len(w.kc.users)
-    for who in (w.session("boss-a", "tenant_admin", w.a, mfa=False), w.session("boss-a", "tenant_admin", w.a, method="dev_token")):
-        assert w.invite(who, w.a, "x", "publisher", status=403)["error_code"] in ("MFA_REQUIRED", "ADMIN_SESSION_REQUIRED", "CLIENT_ADMIN_REQUIRED", "NO_ROLES", "TEAM_ROLES_EXCLUDED")
+    # Without the second step the administrator's role is not there at all: the session holds no role of the team entry.
+    # A session of a development token holds the role, but no person signed in for it.
+    for how, code in (({"mfa": False}, "TEAM_ROLES_EXCLUDED"), ({"method": "dev_token"}, "ADMIN_SESSION_REQUIRED")):
+        assert w.invite(w.session("boss-a", "tenant_admin", w.a, **how), w.a, "x", "publisher", status=403)["error_code"] == code
+    assert len(w.kc.users) == n and w.invite(w.boss_a, w.a, "y", "publisher") and len(w.kc.users) == n + 1
     actor = w.joined(w.owner, w.a, "oda", "publisher")
     w.set_mail(True, environ={"CLAUDECODE": "1"})
     assert w.invite(w.owner, w.a, "x", "publisher", status=409)["error_code"] == "AGENT_OR_CI_SESSION"
     assert w.roles(w.owner, w.a, actor, "publisher", "brand_editor", status=409)["error_code"] == "AGENT_OR_CI_SESSION"
     assert w.lifecycle(w.owner, w.a, actor, "suspended")["sign_in"]["done"] is True  # taking away always works
     assert w.lifecycle(w.owner, w.a, actor, "active", status=409)["error_code"] == "AGENT_OR_CI_SESSION"
-    assert len(w.kc.users) == n + 1
+    assert len(w.kc.users) == n + 2
 
 
 def test_the_page_people_and_access_of_a_client_keeps_both_sides_in_step(world):
