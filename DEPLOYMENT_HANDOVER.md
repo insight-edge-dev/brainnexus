@@ -117,7 +117,8 @@ sudo bash infra/deploy/host/install.example.sh keys /root/brain-nexus-setup/serv
 sudo shred -u /root/brain-nexus-setup/old.env                                                                              # and the copy in your home folder
 ```
 
-It fills empty lines of part 6 of the form and says what it left behind. The keys then wait in files that no service reads until the gates of section 11 are open.
+It fills empty lines of part 7 of the form and says what it left behind. The keys then wait: a service reads them only when its switch of part 6 is on. All of them can also be entered, changed
+and withdrawn later by a Super Admin in the application (**Guardian, Providers**); a key entered there wins.
 Encryption keys and passwords of the old computer are not taken along: a fresh server makes its own.
 
 The form explains every line. The names are the ones that the application reads. In short:
@@ -131,8 +132,8 @@ The form explains every line. The names are the ones that the application reads.
 | 3 Record of deletions | `BN_TOMBSTONE_S3_ENDPOINT`, `BN_TOMBSTONE_S3_BUCKET`, `BN_TOMBSTONE_S3_REGION`, `BN_TOMBSTONE_S3_ACCESS_KEY_ID`, `BN_TOMBSTONE_S3_SECRET_ACCESS_KEY` | all five, or none (staging) |
 | 4 E-mail | `BN_IDP_SMTP_HOST`, `BN_IDP_SMTP_PORT`, `BN_IDP_SMTP_FROM`, `BN_IDP_SMTP_USER`, `BN_IDP_SMTP_PASSWORD` | recommended |
 | 5 Internal secrets | `BN_PROTO_AUDIT_HMAC_KEY`, `BN_PROTO_AUDIT_KEY_ID`, `BN_YOUTUBE_TOKEN_KEY`, `BN_MEDIA_ACCESS_SIGNING_KEY`, `BN_METRICS_TOKEN`, `BN_PROTO_APP_PASSWORD`, `BN_IDP_CLIENT_SECRET_VALUE`, `KC_DB_PASSWORD`, `KC_BOOTSTRAP_ADMIN_CLIENT_SECRET`, `POSTGRES_PASSWORD`, `POSTGRES_PWD` | **leave empty**: made once by the installer |
-| 6 What is switched on | `BN_REAL_CONTENT_ENABLED`, `BN_CLIENT_SPENDING_ENABLED`, `BN_MANUAL_RELEASE_ENABLED`, `BN_YOUTUBE_CONNECT_ENABLED`, `BN_CLOUDINARY_ENABLED` | all `0` at the first installation. The first two: [handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md) |
-| 7 Outside services | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `HEYGEN_API_KEY`, `HEYGEN_WEBHOOK_SECRET`, `ELEVENLABS_VOICE_ID_EN`, `ELEVENLABS_VOICE_ID_HI`, `ELEVENLABS_MODEL_ID`, `GOOGLE_PROJECT_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `YOUTUBE_API_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `BN_ALERT_SENDER`, `BN_ALERT_CHAT` | optional, filled by the step above; nothing uses them yet |
+| 6 What is switched on | `BN_REAL_CONTENT_ENABLED`, `BN_CLIENT_SPENDING_ENABLED`, `BN_MANUAL_RELEASE_ENABLED`, `BN_YOUTUBE_CONNECT_ENABLED`, `BN_YOUTUBE_PUBLISH_ENABLED`, `BN_CLOUDINARY_ENABLED` | all `0` at the first installation. The first two: [handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md) |
+| 7 Outside services | `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `HEYGEN_API_KEY`, `HEYGEN_WEBHOOK_SECRET`, `ELEVENLABS_VOICE_ID_EN`, `ELEVENLABS_VOICE_ID_HI`, `ELEVENLABS_MODEL_ID`, `GOOGLE_PROJECT_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `YOUTUBE_API_KEY`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `BN_ALERT_SENDER`, `BN_ALERT_CHAT` | optional, filled by the step above or entered in the application; used only with the switches of part 6 |
 
 - **`HEYGEN_WEBHOOK_SECRET` stays empty.** Finished clips are asked for (polled), so no notice from HeyGen is needed, and the proxy answers 404 on
   every `/webhooks/…` address. It would matter only after a reviewed change of the proxy and a webhook registered at HeyGen.
