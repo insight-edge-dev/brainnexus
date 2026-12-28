@@ -37,6 +37,12 @@ export const ROLE_REQUIREMENTS = {
   knowledgeEditor: { anyOf: ["brand_editor"], what: "Adding trusted knowledge or reviewing a knowledge chunk" },
   /** Mission 38 lane E (assumed): client team management is a human tenant_admin action (platform_admin also allowed). */
   teamAdmin: { anyOf: ["tenant_admin", "platform_admin"], what: "Adding, changing or disabling a team member" },
+  /** sandbox/credit_router.py RUN_ROLES. */
+  creditRun: { anyOf: ["publisher", "brand_editor", "founder"], what: "Comparing, holding and closing credits" },
+  /** sandbox/pipeline_router.py WRITE_ROLES. */
+  pipelineRun: { anyOf: ["publisher", "brand_editor"], what: "Making the content of a calendar entry" },
+  /** sandbox/guardian_router.py, security_router.py and benchmark_router.py WRITE_ROLES, in the platform's own organization. */
+  platformStart: { anyOf: ["publisher", "brand_editor"], what: "Starting it" },
   /** sandbox/calendar_router.py WRITE_ROLES. */
   calendarWriter: { anyOf: ["publisher", "brand_editor"], what: "Planning, moving or cancelling an entry" },
   /** memory/learning_center.py PROPOSER_ROLES. */

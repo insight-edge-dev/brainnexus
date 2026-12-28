@@ -185,11 +185,11 @@ def _build(c, db, settings, t: str, nodes: dict, *, full: bool) -> dict:
     x["auth"] = _ok(c.post(f"{P}/clients/{t}/taxonomy", headers=h("padmin1"),
                            json={"node_id": root, "reason": "isolation matrix subscription"}), 201)["authorization_id"]
     _ok(c.put(f"{CL}/{t}/brands/{b1}/niches", headers=h(adm), json={"node_ids": [niche], "primary_node_id": niche}))
-    x["ks"] = _ok(c.post(f"{CL}/{t}/knowledge-sources", headers=h(adm), json={
+    x["ks"] = _ok(c.post(f"{CL}/{t}/knowledge-sources", headers=h(adm), json={"ai_use": "allowed",
         "node_id": niche, "name": f"{m} knowledge source", "permission_basis": "client_supplied",
         "backfill_days": 3}), 201)["source_id"]
     hb = {"brand_id": b1}
-    x["fsrc"] = _ok(c.post(f"{IH}/sources", headers=h(ed), params=hb, json={
+    x["fsrc"] = _ok(c.post(f"{IH}/sources", headers=h(ed), params=hb, json={"ai_use": "allowed",
         "source_type": "youtube_channel", "name": f"{m} fixture channel", "permission_basis": "public_api_terms"}),
         201)["source_id"]
     acc = _ok(c.post("/sandbox/v1/accounts", headers=h(adm), json={
@@ -207,7 +207,7 @@ def _build(c, db, settings, t: str, nodes: dict, *, full: bool) -> dict:
     # knowledge at the client level: a fixture backfill, a private note independently approved, a brand grant
     x["krun"] = _ok(c.post(f"{CL}/{t}/knowledge-sources/{x['ks']}/collect", headers=h(adm, idem=True),
                            json={"mode": "backfill"}))["run_id"]
-    x["ci"] = _ok(c.post(f"{CL}/{t}/client-intelligence", headers=h(adm), json={
+    x["ci"] = _ok(c.post(f"{CL}/{t}/client-intelligence", headers=h(adm), json={"ai_use": "allowed",
         "title": f"{m} private client note", "content": f"{m} synthetic private intelligence of this client only.",
         "node_id": niche, "source_label": "client team (synthetic)", "permission_basis": "client_supplied",
         "synthetic": True}), 201)["item_id"]
@@ -236,7 +236,7 @@ def _build(c, db, settings, t: str, nodes: dict, *, full: bool) -> dict:
     x["comp"] = _ok(c.post(f"{IH}/competitors", headers=h(ed), params=hb, json={
         "name": f"{m} competitor", "description": "synthetic competitor", "category": "isolation"}), 201
                     )["competitor_id"]
-    x["msrc"] = _ok(c.post(f"{IH}/sources", headers=h(ed), params=hb, json={
+    x["msrc"] = _ok(c.post(f"{IH}/sources", headers=h(ed), params=hb, json={"ai_use": "allowed",
         "source_type": "manual_entry", "name": f"{m} manual source", "competitor_ids": [x["comp"]],
         "permission_basis": "client_supplied"}), 201)["source_id"]
     now = datetime.now(UTC)
@@ -1062,7 +1062,7 @@ def test_a_suspended_clients_collection_fires_are_refused_while_other_clients_co
     x, a = world[CS], world[A]
     kacts, racts = KS.KnowledgeSchedulerActivities(lambda: db), R.ResearchSchedulerActivities(lambda: db)
     # a fresh source of the control client (no earlier run, so no minimum-interval refusal)
-    a_ks = _ok(c.post(f"{CL}/{A}/knowledge-sources", headers=h(f"{A}:admin1"), json={
+    a_ks = _ok(c.post(f"{CL}/{A}/knowledge-sources", headers=h(f"{A}:admin1"), json={"ai_use": "allowed",
         "node_id": a["niche"], "name": "suspension drill control source", "permission_basis": "client_supplied",
         "backfill_days": 2}), 201)["source_id"]
 

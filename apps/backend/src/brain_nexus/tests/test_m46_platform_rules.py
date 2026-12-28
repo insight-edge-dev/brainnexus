@@ -17,7 +17,7 @@ from brain_nexus.tests import test_m44_manual_release as R
 from brain_nexus.tests.conftest import T1
 from brain_nexus.tests.m44_support import forget_rules, looked, record_rules
 from brain_nexus.tests.test_m44_manual_release import clean, env, refused, shown, upto, who  # noqa: F401 (fixtures clean and env)
-from brain_nexus.tests.test_m45_conversions import B, B2, H, entry, http  # noqa: F401 (fixture http)
+from brain_nexus.tests.test_m45_conversions import B, B2, H, entry, http, waits_for_another  # noqa: F401 (fixture http)
 from brain_nexus.tests.test_m45_next_steps import wrong
 
 CONTENT = "whatsapp:content"
@@ -116,6 +116,7 @@ def test_one_person_records_another_one_approves_and_taking_back_holds_at_once(h
     assert (x["record"], x["hold"]) == (None, P.UNKNOWN)  # what our AI saw does not count
     e = entry(http, P.REGISTRY, CONTENT, looked(), approve=False)
     assert (shows(http)["record"]["status"], shows(http)["hold"]) == ("PENDING_REVIEW", P.UNKNOWN)
+    waits_for_another(http, "platform-rules", e["entry_id"])
     own = http.post(f"/sandbox/v1/registries/{P.REGISTRY}/entries/{e['entry_id']}/review", headers=H("ed"), json={"decision": "approve"})
     assert own.status_code == 403, own.text
     entry(http, P.REGISTRY, CONTENT, looked())

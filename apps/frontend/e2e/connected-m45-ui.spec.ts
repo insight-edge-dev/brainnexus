@@ -75,7 +75,7 @@ test.describe("what a client's people do not read", () => {
   test("the menu of a client is a short, fixed list", () => {
     const nav = portalNav("client");
     expect(nav.filter((g) => !g.folded).flatMap((g) => g.items).length).toBeLessThanOrEqual(20);
-    expect(nav.flatMap((g) => g.items).length).toBeLessThanOrEqual(64); // with the pages behind tabs (64: overviews and questions; playlists; Training Center and feedback; own plan and data; references and ratings; sources, guides and competitors; corrections, quality, search figures, selections; what steers a piece, how the work runs); what is read as a menu is the next line
+    expect(nav.flatMap((g) => g.items).length).toBeLessThanOrEqual(66); // with the pages behind tabs (66: credit records and content from the calendar as tabs; overviews and questions; playlists; Training Center and feedback; own plan and data; references and ratings; sources, guides and competitors; corrections, quality, search figures, selections; what steers a piece, how the work runs); what is read as a menu is the next line
     expect(joinMenu(nav).flatMap((g) => g.items).length).toBeLessThanOrEqual(26);
   });
 });
@@ -100,7 +100,7 @@ test.describe("pages about one subject", () => {
   });
 
   test("tabs show only what the account may open, and none stay for a page on its own", () => {
-    expect(tabsFor(portalNav("client"), "/plan")?.pages.map((p) => p.href)).toEqual(["/plan", "/spending", "/my-data"]); // the other money pages are the platform's
+    expect(tabsFor(portalNav("client"), "/plan")?.pages.map((p) => p.href)).toEqual(["/plan", "/credits", "/spending", "/my-data"]); // the other money pages are the platform's
     // drafts for the team: a client's reader does not have them in the menu
     for (const kind of ["client", "super_admin"] as const) expect(tabsFor(portalNav(kind), "/content")?.pages.map((p) => p.href)).toContain("/content/posts");
     expect(tabsFor(portalNav("client_viewer"), "/content")?.pages.map((p) => p.href)).toEqual(["/content", "/content/requests", "/content/published", "/content/corrections"]);
