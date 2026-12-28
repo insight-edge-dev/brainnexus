@@ -101,9 +101,11 @@ POLICY_EXCEPTIONS = {
     # caller's client), refusal codes, or whether a record number exists; never rows. The functions that return rows are not granted.
     **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total")
        for t in ("client_spend_approvals", "client_paid_runs", "client_paid_run_ends", "client_spend_ledger", "studio_records")},
-    # Mission 45 (0125): the ceilings of a server are asked for every client. Owner-role only SELECTs, used solely inside the SECURITY DEFINER
-    # functions of 0125, which return codes, ceilings and sums (as in 0062 above).
-    **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total") for t in ("generation_activations", "release_decisions")},
+    # Mission 45 (0125; PROPOSED ADR-0078): whether two people opened real content on this server concerns every order of every client.
+    # Owner-role only SELECTs of the platform's own records, used solely inside SECURITY DEFINER functions: they return refusal codes, the
+    # number and the ceilings of the approval in force, or sums; never a row, a name or a client. The one that reads both tables is not granted.
+    **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total")
+       for t in ("generation_activations", "release_decisions")},
     # Mission 47 (0129): whether a part of the amendment is in force is asked for every client. Owner-role only SELECT, switched on solely
     # inside the SECURITY DEFINER function amendment_accepted, which returns the acceptance and no person.
     ("amendment_acceptances", "amendment_acceptances_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.amendments"),

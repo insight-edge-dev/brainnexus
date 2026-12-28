@@ -23,6 +23,9 @@ the form also needs `ELEVENLABS_VOICE_ID_EN` and `ELEVENLABS_VOICE_ID_HI`. **Cho
 The owner sends two files from the project folder on their computer: `.local/providers.json` (models and prices) and `.local/provider_gateway.json` (which providers are used). They
 hold no key. They are not for the public repository.
 
+**A server that is already installed** is updated first, as in [DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md) section 10; nothing is installed anew. A form from before this
+update does not have the two switches yet: add both lines at its end.
+
 ```bash
 sudo install -d -m 0700 /root/brain-nexus-setup/activation       # copy the two files into it. They stay there for every later update
 sudo nano /root/brain-nexus-setup/server.env                     # BN_REAL_CONTENT_ENABLED=1 and BN_CLIENT_SPENDING_ENABLED=1. The two publishing switches stay 0
