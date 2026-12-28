@@ -48,8 +48,9 @@ export const missingText = (m: SpendingMissing): string => `${m.detail.charAt(0)
 /** Whether new pieces of this client can be real, and what decides that. */
 export function modeOf(s: ClientSpendingOut): { real: boolean; label: string; text: string } {
   if (!s.open) return { real: false, label: "Simulated content", text: `New pieces are simulated and cost nothing. ${s.closed_because ? missingText(s.closed_because) : "Real content is switched off."}` };
-  const budget = s.budgets.some((b) => b.state === "in_force");
-  const standing = s.standing.filter((b) => b.state === "in_force").length;
+  // somebody who approves no spending reads that it is in force, and no amount
+  const budget = s.in_force?.budget ?? s.budgets.some((b) => b.state === "in_force");
+  const standing = s.in_force?.standing ?? s.standing.filter((b) => b.state === "in_force").length;
   if (!budget) return { real: false, label: "Simulated content", text: "New pieces are simulated and cost nothing. Real content is switched on here, but no approved budget of this client is in force." };
   return {
     real: true, label: "Real content is possible",

@@ -321,7 +321,7 @@ export function useWorkspaceScope(mode: ApiMode) {
   const unchosen = admin && !tenantParam && !brandId;
   const ready = settled && !unchosen;
   const choose = settled && unchosen && client.state.status !== "loading";
-  return { ctx, admin, settled, ready, choose, clientsError, options, tenantId, tenantParam, client, brands: allowedBrands, brandId, select, roles: ctx.state.data?.roles ?? null, actorId: ctx.state.data?.actor_id ?? null };
+  return { ctx, admin, settled, ready, choose, clientsError, options, tenantId, tenantParam, client, brands: allowedBrands, brandId, select, roles: ctx.state.data?.roles ?? null, property: ctx.state.data?.limited_to_property ?? null, actorId: ctx.state.data?.actor_id ?? null };
 }
 
 /** Selects a client for the workspace pages from outside them (a client's own page linking to its workspace). */

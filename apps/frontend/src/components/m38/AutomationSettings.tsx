@@ -36,8 +36,12 @@ import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, RoleNote, type Action, type WorkspaceScope } from "../m37/common";
 
 /** The brand's accounts for the picker (GET /accounts?brand_id); eligibility is decided per row. */
-export function useBrandAccounts(mode: ApiMode, tp: string | null, brandId: string) {
-  const load = useCallback(() => accountsApi.list(tp, { brand_id: brandId, limit: 100 }), [tp, brandId]);
+/** The accounts to choose from: for somebody limited to one property only those of that property. */
+export function useBrandAccounts(mode: ApiMode, tp: string | null, brandId: string, property: string | null) {
+  const load = useCallback(async () => {
+    const all = await accountsApi.list(tp, { brand_id: brandId, limit: 100 });
+    return property ? { ...all, items: all.items.filter((x) => x.property_id === property) } : all;
+  }, [tp, brandId, property]);
   return useSandbox(mode, load);
 }
 
@@ -408,8 +412,8 @@ export function SettingsCard({ mode, scope, a, act, onSaved }: { mode: ApiMode; 
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(a.name);
   const [s, setS] = useState<DefSettings | null>(def?.settings ?? null);
-  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
-  const accounts = useBrandAccounts(editing ? mode : "offline-demo", tp, a.brand_id);
+  const block = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor) ?? a.not_yours ?? null;
+  const accounts = useBrandAccounts(editing ? mode : "offline-demo", tp, a.brand_id, scope.property);
   const errs = s ? settingsErrors(s, { spendLimit: scope.client.state.data?.entitlements?.spend_limit_microcredits ?? null }) : [];
   if (!name.trim()) errs.unshift("Name: required");
   return (

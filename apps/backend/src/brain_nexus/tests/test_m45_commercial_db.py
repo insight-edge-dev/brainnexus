@@ -15,12 +15,15 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool
 
+from brain_nexus.agents.central_brain import usage_meter as um
+from brain_nexus.connectors.adapters.openai_adapter import responses_usage
 from brain_nexus.connectors.provider_types import ErrorKind, ProviderError
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.clients import ClientError
@@ -725,6 +728,68 @@ def test_the_orders_of_one_file_are_added_up_and_an_order_without_a_file_is_name
         orders.lock_prices(conn, *got)
         assert one > 0 and len([x for x in asked if x.lstrip().startswith("SELECT")]) <= one
         assert conn.execute(text("SELECT current_setting('app.tenant_id')")).scalar_one() == T1  # back in the client's own scope
+
+
+class CachedReal(FakeReal):
+    """Answers with the usage block of a text answer as OpenAI sends it, read by the adapter's own function."""
+
+    def __init__(self, tokens: int = 2006, cached: int | None = 1920):
+        super().__init__()
+        details = {} if cached is None else {"input_tokens_details": {"cached_tokens": cached, "cache_write_tokens": 0}}
+        self.said = {"input_tokens": tokens, **details, "output_tokens": 30, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": tokens + 30}
+
+    def execute(self, request, *, timeout_s, cancel):
+        r = super().execute(request, timeout_s=timeout_s, cancel=cancel)
+        said = json.loads(json.dumps(self.said), object_hook=lambda d: SimpleNamespace(**d))
+        return r.model_copy(update={"usage": responses_usage(said)})
+
+
+def test_input_from_the_cache_is_a_figure_of_its_own_and_costs_nothing_twice(db, settings, admin_engine, limits, staging_auth):  # noqa: F811
+    limits()
+    p, cost = gwt.P(), {}
+    for cached in (1920, 0, None):
+        gw, _ft = gateway(db, settings, CachedReal(cached=cached))
+        r = oreq()
+        assert gw.execute(p, p.scope, r).reason == "SUCCEEDED"
+        got = {x["line_id"]: x for x in lines(admin_engine, r.idempotency_key)}
+        assert got["input"]["quantity"] == 2006 and got["output"]["quantity"] == 30  # the whole input stays as the provider said it
+        if cached is None:  # not said is not zero
+            assert "cached" not in got
+        else:
+            assert (got["cached"]["meter"], got["cached"]["unit"], got["cached"]["quantity"]) == ("cached_input_units", "token", cached)
+            assert got["cached"]["source"] == "PROVIDER_GATEWAY" and got["cached"]["usage_record_id"] != got["input"]["usage_record_id"]
+        gw.execute(p, p.scope, r)
+        assert len(lines(admin_engine, r.idempotency_key)) == len(got)  # asked again: nothing twice
+        with admin_engine.connect() as c:
+            cost[cached] = c.execute(text("SELECT cost_microcredits FROM provider_requests WHERE idempotency_key=:k"), {"k": r.idempotency_key}).scalar_one()
+    assert cost[1920] == cost[0] == cost[None] > 0  # this rate has no lower price for the cache: the figure alone changes no cost
+    assert "cached_input_units" not in {m["meter"] for m in Books(db, settings).rates(BOSS)["meters"]}  # nobody is asked for a rate of it
+
+
+def test_a_later_settlement_keeps_the_part_from_the_cache(db, settings, admin_engine, limits, staging_auth):  # noqa: F811
+    limits()
+    gw, _ft = gateway(db, settings, CachedReal(tokens=50_000_000, cached=40_000_000))  # costs more than may be spent: a person decides
+    p, r = gwt.P(), oreq()
+    assert gw.execute(p, p.scope, r).reason == "UNCERTAIN"
+    billing = Principal(actor_id="billing-human-1", roles=frozenset({"billing_approver"}), scope=Scope(tenant_id=T1, brand_id=None, property_id=None), human=True)
+    assert gw.reconcile(billing, r.idempotency_key, actual_cost_microcredits=33, evidence_ref="invoice line of this test").decision.value == "ALLOW"
+    got = {x["line_id"]: x for x in lines(admin_engine, r.idempotency_key)}
+    assert got["cached-settled"]["quantity"] == got["cached"]["quantity"] == 40_000_000 and got["cached-settled"]["replaces"] == got["cached"]["usage_record_id"]
+
+
+def test_a_rate_never_prices_the_part_from_the_cache_again():
+    at = "2026-12-28T01:00:00Z"
+    card = {"provider_id": "openai", "unit": "token", "version": 1, "rate_per_unit": "0.5", "currency": "INR", "effective_from": "2026-12-01T00:00:00Z",
+            "source": "SYNTHETIC", "source_ref": "example", "synthetic": True}
+    cards = [{**card, "rate_card_id": m, "meter": m} for m in ("input_units", "cached_input_units")]
+    line = {"usage_record_id": "x", "provider_id": "openai", "unit": "token", "occurred_at": at, "synthetic": True}
+    whole, part = (um.price_line({**line, "meter": m, "quantity": q}, cards, []) for m, q in (("input_units", "100"), ("cached_input_units", "80")))
+    assert (Decimal(whole["cost"]), Decimal(part["cost"]), part["currency"], part["known"]) == (50, 0, "INR", True)
+    assert um.price_line({**line, "meter": "cached_input_units", "quantity": "80"}, cards[1:], [])["cost"] == um.UNKNOWN  # nor on its own
+    when = datetime(2026, 12, 28, 1, tzinfo=timezone.utc)
+    o = {"request_id": uuid.uuid4(), "tenant_id": T1, "brand_id": B1, "provider_id": "openai", "operation": "text", "state": "SUCCEEDED", "charge_status": "CONFIRMED",
+         "input_units": 100, "output_units": None, "credits_used": None, "synthetic": False, "correlation_id": "c", "reservation_id": None, "created_at": when, "started_at": when}
+    assert orders._by_rate(cards, {**o, "cached_input_units": 80}) == orders._by_rate(cards, o) == ("input_units:v1", "INR", 50 * 1_000_000, True)
 
 
 def test_a_real_order_is_costed_and_a_later_rate_never_changes_it(db, settings, admin_engine, limits, staging_auth):  # noqa: F811

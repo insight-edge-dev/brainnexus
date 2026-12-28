@@ -254,13 +254,13 @@ test.describe("client workspace", () => {
     await rows.nth(0).getByTestId("kb-approve").click();
     await page.getByTestId("kb-review-dialog-reason").fill("checked against source");
     await page.getByTestId("kb-review-dialog-submit").click();
-    await expect(page.getByTestId("kb-review-done")).toContainText("approved");
+    await expect(page.getByTestId("kb-review-done")).toContainText("Approved. New content may rest on it.");
     expect(posts(log.calls, "knowledge/chunks/00000000-0000-4000-8000-000000000001/review")[0].body).toEqual({ brand_id: "fx-brand-a", decision: "APPROVED", note: "checked against source" });
     await page.getByTestId("kb-title").fill("Fixture guide");
     await page.getByTestId("kb-content").fill("This fixture document has more than twenty characters.");
     await page.getByTestId("kb-source").fill("fx-guide.pdf");
     await page.getByTestId("kb-ingest-submit").click();
-    await expect(page.getByTestId("kb-ingest-done")).toContainText("2 chunk(s)");
+    await expect(page.getByTestId("kb-ingest-done")).toContainText("Stored in 2 part(s)");
   });
 
   test("billing: null actual cost is 'not reported', supplier costs hidden unless visible, no price", async ({ page }) => {

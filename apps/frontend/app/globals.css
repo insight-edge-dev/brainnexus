@@ -332,6 +332,7 @@ td.cell-title, th.cell-title { display: table-cell; } /* a cell stays a cell, or
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .btn-primary .cell-sub, .btn-primary .muted { color: inherit; }
+.btn-primary .badge, .btn-primary .mb-open, .btn-primary .mb-own_render, .btn-primary .mb-uploaded { background: var(--surface); } /* their own colour is see-through: on the bright button nobody could read them */
 .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
 .btn-success { background: color-mix(in srgb, var(--success) 14%, transparent); border-color: color-mix(in srgb, var(--success) 40%, transparent); color: var(--success-text); }
 .btn-success:hover:not(:disabled) { background: color-mix(in srgb, var(--success) 22%, transparent); }

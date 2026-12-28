@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy import Connection, text
 
 from brain_nexus.core import own_posts
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, property_in_scope
 from brain_nexus.core.clients import row
 from brain_nexus.core.content_items import FORMAT_LABELS, ContentError
 from brain_nexus.core.piece_store import NATIVE_ID, PieceStore, runs_of, uid
@@ -632,6 +632,8 @@ class NativeVersions(PieceStore):
         with self.db.scoped(it.tid, it.brand) as conn:
             run = self._run(conn, it)
             prop = None if whole_brand else (run or {}).get("property_id")
+            if not property_in_scope(p, prop):
+                raise ContentError(403, "SCOPE_DENIED", "These settings do not belong to your property alone. Somebody who works for the whole brand changes them.")
             conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"profile:{it.tid}:{it.brand}:{platform}:{fmt}"})
             version = conn.execute(text("SELECT coalesce(max(version), 0) + 1 FROM delivery_profiles WHERE tenant_id = :t AND brand_id = :b AND"
                                         " platform = :p AND format = :f AND property_id IS NOT DISTINCT FROM :pr"),

@@ -1,11 +1,11 @@
 # Known issues and remaining work
 
-2026-12-26. `B/` = `apps/backend/src/brain_nexus/`, `F/` = `apps/frontend/`, `D/` = `infra/deploy/`. Severity: **S1** stops a main purpose or risks money, data
+2026-12-28. `B/` = `apps/backend/src/brain_nexus/`, `F/` = `apps/frontend/`, `D/` = `infra/deploy/`. Severity: **S1** stops a main purpose or risks money, data
 or a wrong publication; **S2** a main function is missing or wrong; **S3** limited. Full history: `docs/sandbox/DEFECT_REGISTER_M44.md`.
 
 Nothing in S1 stops the installation of a staging server for sign-in, planning and simulated runs.
 
-## Fixed in the last hours: confirm in your release
+## Fixed on 26 December: confirm in your release
 
 Made on 2026-12-26 and merged into this release. Check them after the installation; if one does not hold, it is an open S2.
 
@@ -41,10 +41,10 @@ value (`B/config/settings.py`).
 |---|---|---|---|---|
 | 1 | **No real generation on a server yet: prepared (M45), closed.** The server mode of the worker, its overlay with its own secrets file and way out, and the client budgets are built. It stays refused until ADR-0076 is accepted and named people sign the gate record; no signer is registered | `python tools/ci/topology_check.py` (rule P16); `python -m brain_nexus.workflows.worker_main check --role generation` with server settings | owner decision on ADR-0076, security review, registered signers, host firewall, T19, T47 and T50; then staging first | `B/config/generation_gate.py`, `D/topology/compose.generation.yml` |
 | 2 | **Creative quality not accepted.** The owner rejected the first four real pieces (pictures of other trades, slide look, too little presenter). New versions were composed from the same paid files; acceptance PENDING. Open defects: "Creative defects" below | the owner looks at them on the development computer; they are not in the repository | wait for the owner's judgement per piece. Fix the engine for every piece, not for these four | `B/media/creative/director.py`, `category.py`, `diagrams.py`, `edit.py` |
-| 3 | **The stop-loss presenter Short is held:** presenter visible 29.6 % of the time, 45 % needed, and absent for 24.7 s in a row; rights also open. The leverage Short (98 points) is held for the rights decision | check `P-PRESENTER-TIME` | a third presenter clip and the rights decision. A new paid version: `./dev.sh activate-benchmark --stage smoke --again D01,D06,D09,D10`, at most USD 6.52, **typed by the owner only**, on the development computer | `B/media/creative/qc.py` (`PRESENTER_MIN_SHARE`) |
+| 3 | **The stop-loss presenter Short is held** for two open points: the rights decision and the brand kit. The presenter is now visible 49 % of the time (45 % needed) after one more clip, ordered by the owner; 98 of 100 points. The leverage Short (98 points) is held for the rights decision | the checks of the piece on its page | a person decides the rights and settles the open point of the brand kit. No new order is needed for this | `B/media/creative/qc.py` |
 | 4 | **H.264 licence (D-9) undecided.** The media image contains an FFmpeg with OpenH264 | – | owner with legal advice, before the image is used outside the project | `docs/sandbox/B8_C_ffmpeg_licensing.md`, `apps/backend/Dockerfile` |
 | 5 | **YouTube has no live upload mode.** Built since (Mission 45, PROPOSED, both off): connecting a channel on a server with its own switch and secrets file, and a release by hand for one private upload | piece page: "Plan for YouTube"; Workspace, Publishing: the release says why it is closed | security review, then `BN_YOUTUBE_CONNECT_ENABLED=1`; accept the extended ADR-0075; ADR for a live mode; limited way out for the publisher. List: `PUBLISHING_ACTIVATION_GUIDE.md`, section 2 | `B/publishing/youtube/transport.py`, `B/publishing/release_platforms.py`, `B/publishing/gate.py`, `D/topology/compose.youtube-connect.yml` |
-| 6 | **No independent review, no named reviewers.** ADR-0072 to ADR-0075 are PROPOSED | `DECISIONS.md` | the owner names people; they review and sign | – |
+| 6 | **No independent review, no named reviewers.** ADR-0072 to ADR-0077 are PROPOSED. ADR-0077 holds the values and rules chosen where the specification leaves them open; they are in use in development | `DECISIONS.md` | the owner names people; they review and sign | – |
 | 7 | **The GitHub repository is public, by the owner's explicit decision** (2026-12-26). Everybody can read the code, the documents and the history. Before the release the whole history was searched: no key or password was found | open its address in a private browser window | never commit a secret, a client's data or specification text; run `./dev.sh test security` before every push. The branches `main` and `development/dec21-home` had no protection rule on 2026-12-26: the owner should require the CI checks and one human review | repository settings |
 
 ## S2: main functions with a gap
@@ -57,7 +57,7 @@ value (`B/config/settings.py`).
 | 11 | **Done (M45): the Super Admin reads the takeover status**; taking over and handing back stay with the client | automation page of a client as Super Admin | – | `B/core/takeover.py` |
 | 12 | **Done (M45): a new plan changes the limits**, after old and new values were shown and confirmed with a reason | client page of the Super Admin, Plan | – | `B/core/clients.py` (`change_plan`) |
 | 13 | **Done (M45): the credits of a month are enforced** where a run of an automation sets its limit aside; 0 = no limit. Runs started outside an automation are not counted, as with the spend limit | set small credits, start a run: `CLIENT_CREDITS_USED_UP` | – | `B/workflows/automation/store.py` (`_budget_checks`) |
-| 14 | **No billing.** No price, invoice or payment | `/platform/plans` | separate decision and project | – |
+| 14 | **No money can be received.** Plans, prices, wallet, invoices and credit notes are built (M45). Payments exist only as a simulated gateway, are off, and cannot be switched on in production. Tax and legal text were not reviewed by a person | `/platform/plans`; `BN_PAYMENTS_ENABLED` | the owner chooses a gateway and names a tax and a legal reviewer; then the gateway is built | `B/core/commercial/payments.py`, `invoices.py` |
 | 15 | **Done (M45): a platform administrator acknowledges an incident** with a reason, and the page says what it means. Closing it stays with a named person at the watchdog's own command | stop and start a service, open `/health` | – | `B/core/incident_ack.py`, `F/src/components/m45/WatchdogIncidents.tsx` |
 | 16 | **Closed (Mission 45):** a YouTube job is planned on the page of the approved piece, with a preview | `/content/[contentId]`: "Plan for YouTube" | – | `F/src/components/m44/PlanYouTube.tsx` |
 | 17 | **Cloudinary is not usable on a server yet**; media stays on the volume | `BN_MEDIA_STORE_BACKEND` unset | named security review, host firewall, then the overlay | `D/topology/compose.media-egress.yml` |
@@ -77,14 +77,17 @@ value (`B/config/settings.py`).
 | 26 | The API has no FFmpeg by design: it stores new provider speech without measuring it, and `/render/renderer` says unavailable | keep; say so on the page | `B/media/render/engine.py` |
 | 27 | An OpenAI answer that wrote to the prompt cache is booked at its reserved maximum (D-60): overstated, never understated | the billing approver enters the invoice figure | `B/connectors/usage_cost_b8a.py` |
 | 28 | **Done (M45):** a real run that stored no file says NO FILE YET instead of TEST FIXTURE | – | – | `B/core/content_items.py` |
-| 29 | WhatsApp jobs: several pictures and text-only pieces are built (Mission 45). **No production format makes a text-only piece yet**: a run without files is held as `NOTHING_TO_REVIEW` | production run without files | a text-only format that sets `text_only` in its state | `B/publishing/whatsapp/from_approved.py`, `B/agents/central_brain/production_b9c.py` |
+| 29 | **Done (M45):** a WhatsApp piece of words only can be made and planned; it has no file and says so | – | `B/publishing/whatsapp/from_approved.py`, `B/agents/central_brain/production_b9c.py` |
 | 30 | Hindi risk notice is a draft (D-13) | a financial reviewer approves it | `B/media/creative/wording.json` |
 | 31 | **Done (M45):** signed-out visitors are limited one by one; the address counts only from the trusted proxy. Behind a CDN the proxy file needs a change first | – | `F/src/lib/client-address.ts`, `D/compose.yml`, `D/proxy/Caddyfile.example` |
 | 32 | `ghcr.io` was unreachable at times while building | `UV_IMAGE` argument, see the handover, section C | `apps/backend/Dockerfile` |
+| 33 | A client can read the model name of a supplier where the work of the engines is listed. Amounts of suppliers are not shown | name the maker only | `B/sandbox/work_registry_router.py` |
+| 34 | Configuring an automation, starting it by hand and trying a failed run again are tested in the page and on the server separately, not in one piece from the button to the database | one browser test against the real server | `F/e2e-integration/automation-studio.spec.ts` (not run on GitHub) |
 
 ## Creative defects of the four revised pieces
 
-From a review by a second **AI**, not by the owner or another person. It replaces no acceptance.
+From a review of 26 December by a second **AI**, not by the owner or another person. It replaces no acceptance. Except for C1 the list was not
+checked again on newer versions.
 
 | Piece | Its judgement |
 |---|---|
@@ -99,7 +102,7 @@ Defects, largest effect first. Fix them in the engine (`B/media/creative/`), for
 
 | # | Defect | Recommended fix | File |
 |---|---|---|---|
-| C1 | Presenter visible 29.6 %, absent 24.7 s in a row | a third clip; it costs money, so only the owner orders it | `direct.py`, `qc.py` |
+| C1 | **Corrected in the newer version:** the presenter was visible 29.6 %, now 49 % | – | `direct.py`, `qc.py` |
 | C2 | Presenter's clothes and room do not suit the brand; the first 0.4 s shows closed eyes | choose another look; refuse such an opening | `qc.py`, `edit.py`; look in `/avatar-studio` |
 | C3 | Stop-loss chart gives no reason for the level | show what the level rests on | `diagrams.py` |
 | C4 | Position-size scene (5 units) does not connect with the 10,000 position before it | one worked example through the whole piece | `diagrams.py`, `direct.py` |
@@ -111,6 +114,16 @@ Defects, largest effect first. Fix them in the engine (`B/media/creative/`), for
 | C10 | Graphic shows the answer above the question | question first | `stills.py` |
 | C11 | Long caption blocks; closing card only about 1.5 s | shorter blocks, longer card | `edit.py`, `B/media/composer/captions.py` |
 | C12 | Loudness -16.2 LUFS. This meets the engine's own target of -16 | decide the target per platform first | `produce.py` |
+
+## Waits for something outside the code
+
+| What is missing | What it stops |
+|---|---|
+| A server (T19), an independent verifier (T47), a named GO (T50), one real post (T51) | every publication and every finding from real results |
+| Named independent reviewers | the activation of the agent roles; ADR-0072 to ADR-0077 |
+| Accounts and keys for sources of data, a website or a shop | reports and market data that come in by themselves; until then people enter or upload them |
+| Decisions about the place of some abilities in the workflows | those abilities stay unused there |
+| Orders the owner starts | comparing instructions and models on real answers |
 
 ## Never measured or tried
 
@@ -126,5 +139,6 @@ backup to real storage; rollback between two releases; the release workflow; e-m
 | `docs/sandbox/PRODUCT_COMPLETION_MATRIX.csv` | "adapter ready, never called for real" for OpenAI, ElevenLabs, HeyGen; "no upload authorized" for Cloudinary: all were used in the paid test |
 | `docs/sandbox/DEFECT_REGISTER_M44.md`, D-01 and D-02 | "not yet seen with a real answer": seen since |
 | `docs/operations/M44_DEPLOYMENT_GAPS.md` | below its update table it keeps the original findings; most of group A is closed |
-| `CURRENT_STATUS.md` | everything below its first block is history |
+| `CURRENT_STATUS.md` | its newest block is of 26 December; everything below it is history |
+| `AI_DEPLOYMENT_HANDOVER.md`, section A | the counts of requirements come from Mission 38 and are more favourable than a later count; images and money spent are of 26 December |
 | `docs/operations/M44_DEPLOY_RUNBOOK.md`, section 3 | it does not say that the image workflow accepts only the newest commit of `main` with a green CI run |

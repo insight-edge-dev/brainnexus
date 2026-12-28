@@ -39,9 +39,10 @@ from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
-from brain_nexus.core.clients import ClientError, is_platform_admin, operator_tenant
+from brain_nexus.core.clients import ClientError, is_client_person, is_platform_admin, operator_tenant, sees_supplier_costs
 from brain_nexus.core.commercial import work_credits as wc
 from brain_nexus.core.contracts import format_utc, utc_now_ms
+from brain_nexus.core.supplier_costs import without_amounts
 from brain_nexus.media import preview, provider_tasks, subtitles, timeline, validation, video_tasks
 from brain_nexus.media.rights import Provenance, rights_decision
 from brain_nexus.media.store import MAX_ASSET_BYTES, AssetCorrupted, AssetNotFound, LocalAssetStore, StoredAsset
@@ -285,6 +286,20 @@ def presenter_words(p: Principal, answer: Any) -> Any:
         return None if x.startswith("https://") else re.sub(_SERVICE, "presenter service", x, flags=re.I)
 
     return plain(answer)
+
+
+def presenter_sum(p: Principal, answer: dict[str, Any]) -> dict[str, Any]:
+    """The presenter part for somebody signed in for a client: what the service charges, the price it comes from and its limits are for the
+    platform only (Mission 46). The answer still says whether the price of a clip is settled."""
+    if sees_supplier_costs(p) or not is_client_person(p):
+        return presenter_words(p, answer)
+    out = without_amounts(answer)
+    if "cost_estimate" in out:
+        out["cost_estimate"] = None
+    if "spend_limits" in out:
+        out["spend_limits"] = {"state": answer["spend_limits"]["state"]}
+        out["cost_note"] = "the price of a clip is not settled yet" if answer["per_video_microcredits"] is None else "the platform sees the amount"
+    return presenter_words(p, out)
 
 
 def build_media_router(svc: SandboxService) -> APIRouter:
@@ -706,7 +721,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
                                        run_id=body.run_id)
         if held is not None and held.new and (res.get("duplicate") or not res.get("job")):  # nothing new was ordered
             wc.end_order(svc.db, p.scope.tenant_id, held, 0, "the clip was there already")
-        return presenter_words(p, res)
+        return presenter_sum(p, res)
 
     # ---- home lane B: presenter video jobs (status, cancel, reconcile-by-id, readiness) -------------------------
     from brain_nexus.media import presenter_models as PM
@@ -811,15 +826,15 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         from brain_nexus.media.render.presenter_video import estimate
 
         p, b = scope(authorization, body.brand_id)
-        return presenter_words(p, estimate(_gateway(True), p.scope.tenant_id, b, _service_id(body.provider_id), body.script,
-                                           speed=body.speed, max_clips=body.max_clips))
+        return presenter_sum(p, estimate(_gateway(True), p.scope.tenant_id, b, _service_id(body.provider_id), body.script,
+                                         speed=body.speed, max_clips=body.max_clips))
 
     @r.get("/video/presenter/jobs", response_model=PM.PresenterJobList)
     def presenter_jobs(brand_id: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200),
                        authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, brand_id)
-        return presenter_words(p, {"items": [_job_view(b, j) for j in vjobs.VideoJobStore(svc.db).list(p.scope.tenant_id, b,
-                                                                                                       limit=limit)]})
+        return presenter_sum(p, {"items": [_job_view(b, j) for j in vjobs.VideoJobStore(svc.db).list(p.scope.tenant_id, b,
+                                                                                                     limit=limit)]})
 
     def _status_readers(gw: Any) -> dict[str, Any]:
         """Provider status readers for reconciliation by id (free reads; never a create). Only with real execution
@@ -859,7 +874,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             ingest=lambda job, got: pv.reconcile_ingest(ctx, job["provider_id"],
                                                         ingest_readers.get(job["provider_id"]))(job, got),
             consent_check=vjobs.consent_checker(pv.consents_for(svc.db, p.scope.tenant_id, b, "heygen")), actor_id=p.actor_id)
-        return presenter_words(p, {**out, "provider_reads": "ENABLED" if readers else "DISABLED"})
+        return presenter_sum(p, {**out, "provider_reads": "ENABLED" if readers else "DISABLED"})
 
     @r.get("/video/presenter/jobs/{job_id}", response_model=PM.PresenterJobDetail)
     def presenter_job(job_id: str, brand_id: str | None = Query(default=None),
@@ -868,7 +883,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         st = vjobs.VideoJobStore(svc.db)
         job = st.get(p.scope.tenant_id, b, job_id)
         view = _job_view(b, job)
-        return presenter_words(p, {"job": view, "events": st.events(p.scope.tenant_id, b, job_id)})
+        return presenter_sum(p, {"job": view, "events": st.events(p.scope.tenant_id, b, job_id)})
 
     @r.post("/video/presenter/jobs/{job_id}/cancel", response_model=PM.PresenterCancelResponse)
     def presenter_cancel(job_id: str, body: _Body, authorization: str | None = Header(default=None)
@@ -878,7 +893,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
             out = vjobs.cancel(vjobs.VideoJobStore(svc.db), p.scope.tenant_id, b, job_id, actor_id=p.actor_id)
         except vjobs.JobError as e:
             raise SandboxError(e.status, e.code, e.message) from e
-        return presenter_words(p, {**out, "job": _job_view(b, out["job"])})
+        return presenter_sum(p, {**out, "job": _job_view(b, out["job"])})
 
     # ---- Mission 37 lane A3/I: presenter timeline assembly + script -> presenter orchestration -------------------
     def _timeline_refused(e: Any) -> SandboxError:
@@ -931,7 +946,7 @@ def build_media_router(svc: SandboxService) -> APIRouter:
         readers = _status_readers(gw)
         ing = {k: v[1] for k, v in readers.items()}
         try:
-            return presenter_words(p, po.orchestrate(
+            return presenter_sum(p, po.orchestrate(
                 ctx, svc.db, chunks=[c.model_dump() for c in body.chunks], script_sha256=body.script_sha256,
                 workflow_id=body.workflow_id, provider_id=_service_id(body.provider_id), avatar_id=body.avatar_id,
                 voice_id=body.voice_id, run_id=body.run_id, task_prefix=body.task_prefix,

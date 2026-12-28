@@ -4,7 +4,8 @@
 ``record`` is called by the provider gateway whenever an order reaches an end (``ProviderGateway._pr_update``), in the same
 transaction. It writes ``usage_records`` lines (contract K19): how many billable requests, and the units and credits the
 provider reported. A quantity that nobody reported gets no line; an outcome that is not known has an unknown quantity, never
-zero. When a person settles an unclear order later, new lines take the place of the old ones; nothing is changed.
+zero. Input that the provider served from its cache is a part of the input: it is kept as a figure of its own and never priced a
+second time. When a person settles an unclear order later, new lines take the place of the old ones; nothing is changed.
 
 Money is not in these lines. What an order cost is told by ``cost`` from the gateway's own records, in this order: corrected or
 reconciled by a person, measured by the provider's figures, estimated, unknown. ``usage_price_locks`` keeps the exchange rate
@@ -86,6 +87,7 @@ def lines_of(o: dict[str, Any], trace: dict[str, Any] | None = None) -> list[dic
     unit, again = UNIT.get(o["operation"], "token"), o["state"] == "RECONCILED"
     requests = 0 if not_charged(o) else None if o["state"] == "UNCERTAIN" else 1
     figures = [("order", "requests", "request", requests), ("input", "input_units", unit, o["input_units"]),
+               ("cached", "cached_input_units", unit, o.get("cached_input_units")),
                ("output", "output_units", unit, o["output_units"]), ("credits", "provider_credits", "credit", o["credits_used"])]
     out = []
     for name, meter, u, q in figures:
@@ -115,9 +117,10 @@ def account_of(provider_id: str, env: Mapping[str, str] | None = None) -> str | 
     return name or None
 
 
-def write(conn: Connection, request_id: Any, *, now: bool = False) -> int:
+def write(conn: Connection, request_id: Any, *, now: bool = False, cached: int | None = None) -> int:
     """The lines of one ended order, once. The transaction is in the scope of its client (and brand). Returns the new lines.
-    ``now``: the order has just ended, so the account named today is the one it used; for an older order it stays unknown."""
+    ``now``: the order has just ended, so the account named today is the one it used; for an older order it stays unknown.
+    ``cached``: the part of the input from the provider's cache, which only the answer itself tells; a later settlement keeps it."""
     r = conn.execute(text(f"SELECT {ORDER_COLS} FROM provider_requests WHERE request_id=:r"), {"r": request_id}).mappings().first()
     if r is None or r["state"] not in OUTCOME:
         return 0
@@ -126,6 +129,10 @@ def write(conn: Connection, request_id: Any, *, now: bool = False) -> int:
         told = conn.execute(text("SELECT provider_account_ref FROM usage_records WHERE tenant_id=:t AND request_id=:r AND line_id='order'"),
                             {"t": o["tenant_id"], "r": str(o["request_id"])}).first()
         o["account"] = told[0] if told else account_of(o["provider_id"]) if now else None
+    if cached is None and o["state"] == "RECONCILED":
+        cached = conn.execute(text("SELECT CAST(quantity AS bigint) FROM usage_records WHERE tenant_id=:t AND request_id=:r AND line_id='cached'"),
+                              {"t": o["tenant_id"], "r": str(o["request_id"])}).scalar()
+    o["cached_input_units"] = cached
     for x in lines_of(o, trace_of(conn, o)):
         new += conn.execute(text(
             "INSERT INTO usage_records (usage_record_id, tenant_id, brand_id, property_id, provider_id, request_id, line_id, meter,"
@@ -140,12 +147,12 @@ def write(conn: Connection, request_id: Any, *, now: bool = False) -> int:
     return new
 
 
-def record(conn: Connection, request_id: Any) -> None:
+def record(conn: Connection, request_id: Any, cached: int | None = None) -> None:
     """For the gateway: a fault here never undoes what the gateway has to write about money. The page of the costs finds the
     order without its line and writes it (``catch_up``)."""
     try:
         with conn.begin_nested():
-            write(conn, request_id, now=True)
+            write(conn, request_id, now=True, cached=cached)
     except Exception:  # noqa: BLE001 - see above
         log.exception("the usage line of provider request %s was not written", request_id)
 
@@ -203,6 +210,8 @@ def _by_rate(cards: list[dict[str, Any]], o: dict[str, Any]) -> tuple[str, str, 
     """``(reference, currency, amount in millionths, example)`` from the recorded rates of that moment, or nothing."""
     total, refs, currency, example = Decimal(0), [], None, False
     for x in lines_of(o):
+        if x["meter"] in um.PART_OF:
+            continue
         c = um.select_rate(cards, o["provider_id"], x["meter"], x["occurred_at"])
         if c is None or c["unit"] != x["unit"] or x["quantity"] is None or c["currency"] not in CARD_CURRENCIES:
             continue

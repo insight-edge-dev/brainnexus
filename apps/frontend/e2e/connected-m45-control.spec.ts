@@ -7,6 +7,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
 import { err, installM37, posts, type Handler } from "./fixtures/m37-backend";
+import { baseFixtures } from "./fixtures/connected-backend";
 import { CID, m41Gets, portalMe, serveMedia } from "./fixtures/m41-backend";
 import * as w from "./fixtures/work";
 
@@ -434,6 +435,26 @@ test("a draft without a page of its own shows all its words; who cannot hand out
   await expect(page.getByTestId("access-denied")).toHaveCount(0);
   await expect(page.getByTestId("decision-bound")).not.toContainText("not reported");
   await fits(page, "decision-text");
+});
+
+test("a working step says what was found and what an approval does, without the numbers of our parts", async ({ page }) => {
+  const sha = "ab".repeat(32);
+  const words = `Metric report for W18 (A38 C045): 3 usable.\nPolicy hash ${sha}; parent none.\nApprove to keep it; reject to discard it.`;
+  const said = /Metric report for the workflow: 3 usable\..*Approve to keep it; reject to discard it\./s;
+  const base = baseFixtures().approvals as { items: Record<string, unknown>[] };
+  const step = { ...base.items[0], approval_id: "fx-approval-c1", group: "working_step", display_title: "Metric report (SYNTHETIC_ONLY)", decision: "PENDING", why_not: null,
+    about: { content_id: null, execution: { kind: "workflow", id: "fx-run" }, workflow: "Metrics", format_label: null, status_label: null, thumbnail_sha256: null, media_status: null, words } };
+  await open(page, "approver", "/approvals/fx-approval-c1", { approvals: { ...base, items: [step], next_cursor: null, counts: null } }, (c) =>
+    c.path === CARD ? { body: w.decision({ content_id: null, text: words, title: "Metric report (SYNTHETIC_ONLY)", group: "working_step", bound_to: { ...(w.decision() as { bound_to: object }).bound_to, piece_version: null, files: null } } as never) } : undefined);
+  await expect(page.locator("h1")).toHaveText("Metric report (synthetic only)");
+  await expect(page.getByTestId("decision-text")).toHaveText(said);
+  await expect(page.getByTestId("decision-text")).not.toContainText(/abab|\b[ACW]\d{2,3}\b/);
+  await expect(page.locator("main")).toContainText("The stored record keeps them.");
+  await fits(page, "decision-text");
+  await page.goto("/approvals");
+  await page.getByTestId("approval-title").first().click();
+  await expect(page.getByTestId("approval-detail").getByTestId("approval-draft")).toHaveText(said);
+  await expect(page.getByTestId("approval-no-preview")).toHaveCount(0);
 });
 
 // ---- on hold ------------------------------------------------------------------------------------------------------------

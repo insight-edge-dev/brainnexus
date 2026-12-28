@@ -38,6 +38,31 @@ def change(admin_engine, sql, **kw):
         assert c.execute(text(sql), kw).rowcount
 
 
+# ---- who reads an amount -------------------------------------------------------------------------------------------------------
+def test_only_who_approves_spending_reads_the_approvals_and_only_who_starts_reads_the_sum(paid, monkeypatch):
+    """Everybody here is signed in for the client. Nobody reads what a supplier takes of a piece."""
+    from dataclasses import replace
+
+    x = paid("eyes")
+    x.allow()
+    body = x.piece()
+    authn, tool = x.svc.authn, x.offer(body)
+    known = authn.authenticate
+    monkeypatch.setattr(authn, "authenticate", lambda a: replace(known(a), session_id="signed-in"))
+    assert tool["by_provider"] and tool["max_microcredits"]
+    mine = x.offer(body)
+    assert mine["by_provider"] == [] and (mine["max_microcredits"], mine["max_usd"], mine["possible"]) == (tool["max_microcredits"], tool["max_usd"], True)
+    looks = x.offer(body, k="approver")  # may decide about the piece, not start it
+    assert not looks["possible"] and "PAID_START_NOT_ALLOWED" in x.missing(looks)
+    assert looks["max_microcredits"] is looks["max_usd"] is None and looks["by_provider"] == []
+    boss = x.see()
+    assert boss["may_approve"] and boss["budgets"][0]["max_microcredits"] == 1_000_000 and boss["in_force"] is None
+    for k in ("maker", "second", "brand_boss"):
+        o = x.see(k)
+        assert o["in_force"] == {"budget": True, "standing": 0} and not o["may_approve"] and o["open"]
+        assert o["budgets"] == o["standing"] == o["runs"] == [] and o["owner_limits"] is None
+
+
 # ---- a piece -----------------------------------------------------------------------------------------------------------------
 @needs_renderer
 def test_an_allowed_client_gets_a_real_piece_and_its_money_is_counted(paid, admin_engine):

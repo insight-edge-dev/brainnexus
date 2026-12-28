@@ -139,6 +139,14 @@ def _what_is_stored(admin_engine) -> None:
         assert len(approvals) >= 3 and all(a[1] for a in approvals)
         # the schedule started the run by itself
         assert ("temporal", "executed") in rows("SELECT source, outcome FROM automation_schedule_fires WHERE tenant_id=:t")
+        # every step in the Automation Studio is in the audit log with the one who did it: the author, another person for the approval, the clock
+        did = {e: set(who) for e, who in rows("SELECT event->'envelope'->>'event_type', array_agg(DISTINCT event->'envelope'->>'actor_id') FROM audit_log"
+                                              " WHERE tenant_id=:t AND event->'envelope'->>'event_type' LIKE 'automation.%' GROUP BY 1")}
+        author = did["automation.created"]
+        assert len(author) == 1 and all(did[f"automation.{e}"] == author for e in (
+            "validated", "active", "schedule_added", "schedule_paused", "schedule_active", "archived")), did
+        assert len(did["automation.version_approved"]) == 1 and did["automation.version_approved"] != author
+        assert all(who.startswith("automation-runner:") for e in ("schedule_fired", "run_queued", "run_finished") for who in did[f"automation.{e}"]), did
         assert rows("SELECT count(*) FROM content_feedback WHERE tenant_id=:t") == [(1,)]
         assert rows("SELECT count(*) FROM audit_log WHERE tenant_id=:t AND event->'envelope'->>'event_type'='approval.decided'")[0][0] >= 3
         # the date: prepared, taken back by a person when Publishing was off again, never more than a preparation

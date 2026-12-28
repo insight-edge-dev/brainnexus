@@ -326,7 +326,10 @@ def test_what_the_engines_delivered_is_counted_per_brand_and_practice_is_never_a
     assert got["lines"] and all(x["practice"] and not x["comparable"] and x["charged_microcredits"] is None for x in got["lines"])
     assert sum(x["delivered"] for x in got["lines"]) >= 1 and all(x["orders"] >= x["delivered"] + x["failed"] + x["unclear"] for x in got["lines"])
     assert eng(h(TWO), ONE).status_code == 403
-    assert A.ok(eng(W.h("padmin1"), ONE, tenant_id=ONE))["lines"] == got["lines"]
+    ours, theirs = A.ok(eng(W.h("padmin1"), ONE, tenant_id=ONE))["lines"], got["lines"]
+    assert [{**x, "model_id": None} for x in ours] == [{**x, "model_id": None} for x in theirs]  # the same orders and figures, and one difference:
+    assert {x["model_id"] for x in ours} >= {"mock-image", "mock-text"} and all(re.fullmatch(r"Model \d+", x["model_id"]) for x in theirs)  # who makes a model is ours
+    assert len({(x["provider_id"], x["model_id"]) for x in theirs}) == len({(x["provider_id"], x["model_id"]) for x in ours})  # two models stay two
 
 
 def test_the_platform_writes_and_tests_a_draft_for_one_client_and_nobody_else_may_name_a_client(c, db):

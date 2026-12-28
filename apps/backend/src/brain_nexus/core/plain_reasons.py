@@ -12,7 +12,12 @@ CLEAR = {  # what the code of a stage means, and what a person does
                                "the platform allows a category for the client, then the client chooses the niche of the brand"),
     "CALENDAR_CONFLICT": ("The time is taken, or the topic is already planned on this channel.", "choose another time or topic, then ask for a new version"),
     "ILLEGAL_TRANSITION": ("The plan of this piece was not approved when the work on it began.", "approve the plan, then ask for a new version"),
+    "REAL_PIECE_NOT_MADE": ("The real media could not be made when this version was produced, so its approval was withdrawn.",
+                            "find the cause, then ask for a new version"),
+    "MEDIA_MADE_LATER": ("The real media could not be made when this version was produced, so its approval was withdrawn. The files shown"
+                         " here were made later; nobody has approved them.", "look at the files, then ask for a new version"),
 }
+WITHDRAWN = "APPROVAL_WITHDRAWN"  # the record of an approval that was withdrawn, with its own reason behind it
 NEARLY_PLANNED = "TOPIC_NEARLY_PLANNED"
 _LEAD = re.compile(r"^(?:HTTP \d{3} (?:\(expected \([\d, ]*\)\) )?)?([A-Z][A-Z0-9_]{3,60}): (.*)$", re.S)
 _CHECKS = re.compile(r"^(copy|cover) checks failing: (.*)$", re.S)
@@ -22,6 +27,9 @@ def clear(reason: str, action: str | None) -> tuple[str, str | None]:
     """The stored reason of a stage in words for people. An unknown reason stays as it is, without its code."""
     m = _LEAD.match(reason)
     code, said = (m[1], m[2]) if m else ("", reason)
+    if code == WITHDRAWN:
+        inner = _LEAD.match(said)
+        return ("The approval was withdrawn. " + (inner[2] if inner else said)[:300]).strip(), "ask for a new version"
     if code in CLEAR:
         return CLEAR[code]
     if code == NEARLY_PLANNED:  # it names the other piece

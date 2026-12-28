@@ -22,6 +22,7 @@ import { APPROVAL_QUEUE } from "../../mock/data";
 import { formatUtc, humanize, parseSubject, platformLabel, shortId } from "../../lib/format";
 import { WHY_NOT_DECIDE, whoCan } from "../../lib/who-decides";
 import { decisionHref } from "../../lib/work-client";
+import { RECORD_NOTE, reasonText, recordText } from "../../lib/plain-text";
 import { contentApi, contentHref, contentMediaUrl } from "../../lib/content-client";
 import { executionHref } from "../../lib/executions-client";
 import { STAND_IN } from "../../lib/studio-words";
@@ -138,7 +139,10 @@ function OfflineApprovals() {
 const GROUP: Record<string, string> = { content: "Content", draft: "Draft", working_step: "Working step" };
 
 /** The title a person knows; the stored reference stays in the details. */
-const titleOf = (i: ApiApproval): string => i.display_title ?? parseSubject(i.title).title;
+const titleOf = (i: ApiApproval): string => {
+  const title = i.display_title ?? parseSubject(i.title).title;
+  return i.group === "working_step" ? reasonText(title) : title;
+};
 
 /** The files of the content item this approval is about, in the viewer every page uses. */
 function ItemPreview({ contentId }: { contentId: string }) {
@@ -281,8 +285,9 @@ function DetailPanel({ item, request, onClose, roles, onChanged }: { item: ApiAp
           <StudioDraft key={request.request_id} requestId={request.request_id} />
         ) : about?.words ? (
           <div>
-            <div className="field-label" style={{ marginBottom: "0.4rem" }}>The words</div>
-            <div className="draft" data-testid="approval-draft">{about.words}</div>
+            <div className="field-label" style={{ marginBottom: "0.4rem" }}>{item.group === "working_step" ? "What is decided" : "The words"}</div>
+            <div className="draft" data-testid="approval-draft">{item.group === "working_step" ? recordText(about.words) : about.words}</div>
+            {item.group === "working_step" ? <p className="small muted mt-1">{RECORD_NOTE}</p> : null}
           </div>
         ) : about?.content_id ? null : (
           <p className="small muted" data-testid="approval-no-preview">

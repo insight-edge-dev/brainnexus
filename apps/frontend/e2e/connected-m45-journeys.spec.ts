@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { usable } from "./fixtures/a11y";
 import { baseFixtures } from "./fixtures/connected-backend";
 import { CTX_ADMIN, CTX_EDITOR, CTX_VIEWER, installM37, m37Gets, posts, type Call } from "./fixtures/m37-backend";
+import { portalMe } from "./fixtures/m41-backend";
 
 const JOB = "11111111-2222-4333-8444-555555555555";
 const PAGE = "https://shop.example/course";
@@ -299,6 +300,48 @@ test("a registered page says what depends on it before somebody revokes it", asy
   await expect(page.getByTestId("registry-used-by")).toHaveText(["Used by: 2 published, 1 waiting to be published, 1 journey", "Not used yet"]);
 });
 
+test("somebody limited to one property reads the entries of the whole brand and records journeys of its own publications", async ({ page }) => {
+  const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
+  const entry = { entry_id: JOB, registry: "destination", subject_key: PAGE, action: "RECORD", value: { regulated: false }, note: null, author_id: "fx-other", author_role: "publisher", synthetic: false, entry_sha256: "a".repeat(64), created_at: T, review: null, current: true, status: "PENDING_REVIEW", published: false, may_decide: false, why_not: "OTHER_PROPERTY" };
+  const open = async (more: Record<string, unknown>, ctx: Parameters<typeof m37Gets>[0], at = "/policy") => {
+    await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, "conversions/choices": CHOICES, "brand-policy": policy, "registries/consent/entries": { items: [], next_cursor: null }, "registries/journey/entries": { items: [], next_cursor: null }, "registries/destination/entries": { items: [entry], next_cursor: null }, ...more }, (c) =>
+      c.method === "GET" && /polic/.test(c.path) ? { body: policy } : undefined);
+    await page.goto(at);
+    await page.getByTestId("registry-tab-destination").click();
+    await expect(page.getByTestId("registries-panel")).toContainText(PAGE);
+  };
+  await open({ "portal/me": { ...portalMe("editor"), property_id: "fx-prop-a" } }, { ...CTX_EDITOR, roles: [...CTX_EDITOR.roles, "sandbox_approver"], limited_to_property: "fx-prop-a" });
+  await expect(page.getByTestId("registry-submit-block")).toContainText("belongs to the whole brand");
+  await expect(page.getByTestId("registry-submit")).toBeDisabled();
+  await expect(page.getByTestId("registry-review-block")).toContainText("somebody who works for the whole brand checks it");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `at ${width}`).toBeLessThanOrEqual(1);
+  }
+  await page.getByTestId("registry-tab-journey").click();
+  await expect(page.getByTestId("registry-property")).toContainText("change only what belongs to it");
+  await expect(page.getByTestId("registry-submit-block")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await open({ "portal/me": portalMe("editor") }, CTX_EDITOR); // somebody of the whole brand
+  await expect(page.getByTestId("registry-submit-block")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await open({ "portal/me": portalMe("admin") }, CTX_ADMIN, "/policy?tenant=fx-client-a&brand=fx-brand-1");
+  await expect(page.getByTestId("registry-submit")).toHaveCount(0);
+  await expect(page.getByTestId("registry-property")).toHaveCount(0);
+});
+
+test("somebody limited to one property is told on the page of results what it may change", async ({ page }) => {
+  await growth(page, { ...CTX_EDITOR, limited_to_property: "fx-prop-a" }, { "portal/me": { ...portalMe("editor"), property_id: "fx-prop-a" } });
+  for (const id of ["next-steps", "journey-record"]) await page.getByTestId(id).locator("> summary").click();
+  await expect(page.getByTestId("next-steps-role")).toContainText("change only what belongs to it");
+  await expect(page.getByTestId("journey-record-role")).toContainText("change only what belongs to it");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await growth(page, CTX_EDITOR, { "portal/me": portalMe("editor") });
+  for (const id of ["next-steps", "journey-record"]) await page.getByTestId(id).locator("> summary").click();
+  await expect(page.getByTestId("journey-record-go")).toBeVisible();
+  for (const id of ["next-steps-role", "journey-record-role"]) await expect(page.getByTestId(id), id).toHaveCount(0);
+});
+
 test("a page is registered with its notice and with what its forms may ask for", async ({ page }) => {
   const policy = { brand_id: "fx-brand-1", current: null, versions: [], disabled_platforms: [], next_cursor: null, synthetic: true };
   const log = await installM37(page, { ...m37Gets(CTX_EDITOR), brands: baseFixtures().brands, "brand-policy": policy, "registries/consent/entries": { items: [], next_cursor: null }, "registries/destination/entries": { items: [], next_cursor: null } }, (c) =>
@@ -372,8 +415,8 @@ const GROWTH = {
   ],
 };
 
-async function growth(page: Page, ctx: Parameters<typeof m37Gets>[0]) {
-  const log = await installM37(page, { ...m37Gets(ctx), brands: baseFixtures().brands, conversions: REPORT, "conversions/choices": CHOICES, "conversions/learning": LEARNING, "next-steps": STEPS, "channel-growth": GROWTH, accounts: { items: [ACCOUNT], next_cursor: null, total: 1 }, "registries/discovery/entries": { items: [LOOK("d-1", {}), LOOK("d-2", { status: "PENDING_REVIEW", review: null, value: { ...LOOK("x", {}).value, words: "stock tips", found: false, position: null } })], next_cursor: null }, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } }, (c) =>
+async function growth(page: Page, ctx: Parameters<typeof m37Gets>[0], more: Record<string, unknown> = {}) {
+  const log = await installM37(page, { ...m37Gets(ctx), ...more, brands: baseFixtures().brands, conversions: REPORT, "conversions/choices": CHOICES, "conversions/learning": LEARNING, "next-steps": STEPS, "channel-growth": GROWTH, accounts: { items: [ACCOUNT], next_cursor: null, total: 1 }, "registries/discovery/entries": { items: [LOOK("d-1", {}), LOOK("d-2", { status: "PENDING_REVIEW", review: null, value: { ...LOOK("x", {}).value, words: "stock tips", found: false, position: null } })], next_cursor: null }, "analytics/runs": { items: [], next_cursor: null, synthetic: true }, "analytics/proposals": { items: [], next_cursor: null, synthetic: true } }, (c) =>
     c.method === "POST" && c.path.startsWith("registries/") ? { status: 201, body: LOOK("new", { status: "PENDING_REVIEW", review: null }) } : undefined);
   await page.goto("/analytics");
   await expect(page.getByTestId("journey-results")).not.toContainText("Loading"); // what stands above has its height now

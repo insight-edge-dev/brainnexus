@@ -114,9 +114,9 @@ class CommandOverview:
                     " count(*) FILTER (WHERE created_at >= :start AND status <> 'cancelled' AND origin = 'TEST_FIXTURE') AS test,"
                     " count(*) FILTER (WHERE created_at < :start AND created_at >= :before AND status <> 'cancelled') AS made_before,"
                     " count(*) FILTER (WHERE created_at >= :start AND ended) AS ended,"
-                    " count(*) FILTER (WHERE created_at >= :start AND ended AND NOT stuck) AS good,"
+                    " count(*) FILTER (WHERE created_at >= :start AND ended AND fine) AS good,"
                     " count(*) FILTER (WHERE created_at < :start AND created_at >= :before AND ended) AS ended_before,"
-                    " count(*) FILTER (WHERE created_at < :start AND created_at >= :before AND ended AND NOT stuck) AS good_before,"
+                    " count(*) FILTER (WHERE created_at < :start AND created_at >= :before AND ended AND fine) AS good_before,"
                     " count(*) FILTER (WHERE making AND updated_at >= :silent) AS running,"
                     " count(*) FILTER (WHERE making AND updated_at < :silent) AS silent,"
                     " count(*) FILTER (WHERE stuck) AS stuck,"
@@ -124,7 +124,10 @@ class CommandOverview:
                     " count(*) FILTER (WHERE status = 'scheduled') AS scheduled, max(updated_at) AS last,"
                     " min(updated_at) FILTER (WHERE status = 'awaiting_approval') AS waiting_since"
                     " FROM (SELECT *, status = ANY(:making) AS making, status = ANY(:stuck) AS stuck,"
-                    "       NOT (status = ANY(:making)) AND status <> 'cancelled' AS ended"
+                    "       NOT (status = ANY(:making)) AND status <> 'cancelled' AS ended,"
+                    # refused or withdrawn, or a picture or film without a file: ended, but not without a problem (a post may be words alone)
+                    "       NOT (status = ANY(:stuck)) AND status <> 'revision_required' AND (origin IS NOT NULL OR"
+                    "         coalesce(format, '') NOT IN ('shorts', 'longform', 'static', 'carousel')) AS fine"
                     f"       FROM content_index WHERE {_S}) c GROUP BY brand_id, platform"), a).mappings().all()
                 accounts = conn.execute(text(
                     "SELECT brand_id, platform, count(*) AS n FROM social_accounts WHERE tenant_id = :t AND status <> 'archived'"

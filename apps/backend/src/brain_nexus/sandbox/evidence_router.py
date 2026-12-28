@@ -34,7 +34,7 @@ from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, channels_for_brand
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
-NOTE = ("Sandbox definitions and methods are planning configuration, not statements of any platform's current "
+NOTE = ("These definitions and methods are our own settings for planning, not statements of any platform's current "
         "features, terms or metric definitions; verify them before any real use.")
 
 
