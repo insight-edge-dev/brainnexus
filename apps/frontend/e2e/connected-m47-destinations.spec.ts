@@ -22,7 +22,7 @@ const CLIENTS = { items: [{ tenant_id: "fx-client-a", name: "Fixture Client A", 
 test("the Super Admin closes YouTube for everybody with a reason; what has no connection cannot be opened", async ({ page }) => {
   let now = view(none, null);
   const log = await installM37(page, { ...m41Gets("admin"), channels: { items: [] }, "platform/clients": CLIENTS }, (c) => {
-    if (c.path === "platforms/switches") return { body: c.search.includes("tenant_id=fx-client-a") ? view(none, none) : now };
+    if (c.path === "platforms/switches") return { body: c.search.includes("client=fx-client-a") ? view(none, none) : now };
     if (c.path === "platforms/switches/youtube") {
       now = view({ open: false, version: 1, reason: "the platform asks for a check", set_by: "fx-admin", created_at: T }, null,
         [{ level: "installation", platform: "youtube", version: 1, open: false, reason: "the platform asks for a check", set_by: "fx-admin", created_at: T }]);
@@ -36,7 +36,7 @@ test("the Super Admin closes YouTube for everybody with a reason; what has no co
   await expect(youtube).toHaveAttribute("data-open", "true");
   await expect(card.locator('[data-platform="telegram"]')).toContainText("It stays closed. Missing: A connection to Telegram.");
   await expect(card.locator('[data-platform="telegram"]').getByRole("button")).toHaveCount(0);
-  await usable(page);
+  await usable(page, "the platforms of the Super Admin");
   await youtube.getByTestId("switch-set").click();
   await expect(page.getByTestId("switch-dialog")).toContainText("also an upload that is running now stops");
   await expect(page.getByTestId("switch-dialog-submit")).toBeDisabled();

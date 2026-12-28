@@ -508,9 +508,10 @@ def build_platforms_router(svc: SandboxService) -> APIRouter:
         return {"items": [d.model_dump() for d in now(svc.principal(authorization).scope.tenant_id).values()], "live_publishing_enabled": False}
 
     @r.get("/switches", response_model=PlatformSwitchesView)
-    def switches_view(tenant_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        """Super Admin: which platform is open for the installation and for one client, who decided it and why."""
-        return said(PlatformSwitches(svc.db, svc.settings).read, svc.principal(authorization), tenant_id)
+    def switches_view(client: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Super Admin: which platform is open for the installation and for one client, who decided it and why. ``client`` and not ``tenant_id``:
+        this is a page of the Super Admin and not a look at a page of the client."""
+        return said(PlatformSwitches(svc.db, svc.settings).read, svc.principal(authorization), client)
 
     @r.post("/switches/{platform}", response_model=PlatformSwitchesView)
     def switch(platform: str, body: PlatformSwitchBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:

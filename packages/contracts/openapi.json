@@ -245211,9 +245211,25 @@
     },
     "/sandbox/v1/platforms/switches": {
       "get": {
-        "description": "Super Admin: which platform is open for the installation and for one client, who decided it and why.",
+        "description": "Super Admin: which platform is open for the installation and for one client, who decided it and why. ``client`` and not ``tenant_id``:\nthis is a page of the Super Admin and not a look at a page of the client.",
         "operationId": "switches_view_sandbox_v1_platforms_switches_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "client",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client"
+            }
+          },
           {
             "description": "Platform administrators only: read this client (GET only, audited). Needs brand_id.",
             "in": "query",

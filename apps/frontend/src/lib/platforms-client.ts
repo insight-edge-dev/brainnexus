@@ -37,7 +37,7 @@ const seg = (s: string) => encodeURIComponent(s);
 
 export const platformsApi = {
   connectors: () => sandboxGet<PlatformConnectorList>("platforms/connectors"),
-  switches: (client: string | null) => sandboxGet<PlatformSwitchesView>(`platforms/switches${client ? `?${q({ tenant_id: client })}` : ""}`),
+  switches: (client: string | null) => sandboxGet<PlatformSwitchesView>(`platforms/switches${client ? `?${q({ client })}` : ""}`),
   setSwitch: (platform: string, body: PlatformSwitchBody) => sandboxPost<PlatformSwitchesView>(`platforms/switches/${seg(platform)}`, body, `platform-switch-${platform}-${crypto.randomUUID()}`),
   limits: () => sandboxGet<PlatformLimitList>("platforms/format-limits"),
   readiness: (b: string) => sandboxGet<PlatformReadinessView>(`platforms/readiness?${q({ brand_id: b })}`),

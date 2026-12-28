@@ -22,7 +22,7 @@ SW = "/sandbox/v1/platforms/switches"
 
 
 def _now(c, platform="youtube", tenant=None) -> dict:
-    r = c.get(SW, headers=H_PLATFORM, params={"tenant_id": tenant} if tenant else {})
+    r = c.get(SW, headers=H_PLATFORM, params={"client": tenant} if tenant else {})
     assert r.status_code == 200, r.text
     return next(x for x in r.json()["items"] if x["platform"] == platform)
 
@@ -35,8 +35,11 @@ def _set(c, open_: bool, platform="youtube", tenant=None, headers=H_PLATFORM, ve
 
 
 def _acc(c, account: str, headers=H, **params) -> dict:
-    return next(x for x in c.get("/sandbox/v1/accounts", headers=headers, params={"q": account, "limit": 100, **params}).json()["items"]
-                if x["account_id"] == account)
+    for offset in range(0, 1000, 100):
+        for x in c.get("/sandbox/v1/accounts", headers=headers, params={"limit": 100, "offset": offset, **params}).json()["items"]:
+            if x["account_id"] == account:
+                return x
+    raise AssertionError(f"{account} is not in the list")
 
 
 def _to(c, account: str, status: str, headers=H, **params):
@@ -77,7 +80,7 @@ def test_only_the_super_admin_sees_and_sets_it(env):  # noqa: F811
         assert _set(c, False, headers=headers, version=0, tenant=T1).status_code == 403
     assert _now(c)["open"] is True
     assert _set(c, False, "nowhere", version=0).status_code == 404
-    assert c.get(SW, headers=H_PLATFORM, params={"tenant_id": "no-such-client"}).status_code == 404
+    assert c.get(SW, headers=H_PLATFORM, params={"client": "no-such-client"}).status_code == 404
     r = _set(c, False, reason="the key is sk-" + "a" * 40)
     assert r.json()["error_code"] == "SECRET_REFUSED"
 
