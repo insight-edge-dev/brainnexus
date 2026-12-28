@@ -38,7 +38,7 @@ its own data, separated in the API and by forced row-level security in PostgreSQ
 | Topic | State on 2026-12-26 |
 |---|---|
 | Application, both dashboards | works on the development computer |
-| Database | head migration `0078_content_archive` |
+| Database | head migration `0123_media_made_later` (28 December) |
 | API | prototype contract, prefix `/sandbox/v1`; `packages/contracts/openapi.json` |
 | Images | API, website and media worker built from commit `525d550`; checks under staging rules passed |
 | Real AI content | 4 test pieces, paid once by the owner, about USD 3.42. First versions **rejected**; new versions composed from the same paid voice and presenter files. **Owner acceptance: PENDING** |
@@ -308,7 +308,7 @@ Steps: [handover/PUBLISHING_ACTIVATION_GUIDE.md](handover/PUBLISHING_ACTIVATION_
 | WhatsApp Channels, posting by hand | **Production activation required** | built; closed until ADR-0075 is accepted, then T47, T50, T51 |
 | Plans and limits | **Partially implemented** | credit allocation is display only; a changed plan does not change limits; no billing |
 | Release signature | **Partially implemented** | `tools/release/manifest.py`; UNSIGNED until the owner has a key |
-| Presenter Short on stop-loss | **Known defect** | presenter visible 29.6 % of the time, 45 % needed (`P-PRESENTER-TIME`) |
+| Presenter Short on stop-loss | **Known defect** | the newer version shows the presenter 49 % of the time (45 % needed); held for the rights decision and the brand kit |
 | "Create content" and "Plan" in the dashboard | **Partially implemented** | they start simulated runs only |
 | Others | **Known defect** | `handover/KNOWN_ISSUES_AND_REMAINING_WORK.md` |
 | Server, domain, sign-in provider, backup bucket, ledger bucket, alert receiver, Google project | **External configuration required** | owner |
@@ -380,7 +380,7 @@ More cases with causes and tests: `docs/sandbox/DEFECT_REGISTER_M44.md`; inciden
 | when due | internal certificates: valid 365 days unless `internal_certs.example.sh` gets another number, so note the end date; client secret; metrics token |
 
 **Changing code:** branch `feat/<ID>-<slug>`, tests with `./dev.sh test …` on a development computer (never against a server database), pull request, human
-review. A database change is a new migration after `0061`; existing ones are never edited. After an API change run `apps/backend/scripts/export_openapi.py`, then
+review. A database change is a new migration after the head (`0123_media_made_later` on 28 December) with a number not used yet; existing ones are never edited. After an API change run `apps/backend/scripts/export_openapi.py`, then
 `npm run gen:api` in `apps/frontend`.
 
 ---

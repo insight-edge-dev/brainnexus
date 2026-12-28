@@ -83,7 +83,7 @@ function BrandHealth({ d, admin, onChoose }: { d: CommandOverviewOut; admin: boo
   return (
     <section className="card" aria-labelledby="brands-h" data-testid="brand-health">
       <div className="card-head">
-        <div><h2 id="brands-h">Brand health</h2><p>Share of the ended pieces that neither failed nor were stopped</p></div>
+        <div><h2 id="brands-h">Brand health</h2><p>Share of the ended pieces that were made and neither stopped nor refused</p></div>
         {admin ? <Link className="btn btn-sm" href="/platform/clients">All clients</Link> : null}
       </div>
       {d.brands.length === 0 ? <p className="card-body muted">No brand yet.</p> : (
@@ -143,7 +143,7 @@ function Pulse({ d, admin, href }: { d: CommandOverviewOut; admin: boolean; href
   if (admin) {
     const p = services.state.data?.available ? services.state.data.data.items.filter((x) => x.kind === "real") : null;
     const set = p?.filter((x) => x.configured).length ?? 0, off = p?.filter((x) => x.configured && x.circuit_state === "OPEN").length ?? 0;
-    tiles.push({ id: "services", href: "/providers", tone: !p ? "idle" : off ? "bad" : "ok", value: services.state.status === "loading" ? "Checking…" : !p ? "Not known" : off ? `${off} of ${set} paused` : `${set} of ${p.length}`, what: off ? "AI services, after errors" : "AI services set up" });
+    tiles.push({ id: "services", href: "/providers", tone: !p?.length ? "idle" : off ? "bad" : set ? "ok" : "warn", value: services.state.status === "loading" ? "Checking…" : !p ? "Not known" : off ? `${off} of ${set} paused` : `${set} of ${p.length}`, what: off ? "AI services, after errors" : "AI services set up" });
     const b = checks.state.data?.available ? checks.state.data.data.measurements.find((m) => m.measure === "backup_age") : undefined;
     const known = b && !b.old && b.value !== null;
     tiles.push({ id: "backup", href: "/health", tone: !b || b.old || b.state === "unknown" ? "idle" : b.state === "ok" ? "ok" : b.state === "warning" ? "warn" : "bad", value: checks.state.status === "loading" ? "Checking…" : known ? hoursAgo(b.value!) : b?.state === "critical" ? "None found" : "Not measured", what: "last backup", title: typeof b?.detail.text === "string" ? b.detail.text : undefined });

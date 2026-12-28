@@ -280,12 +280,13 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
                                    ("request.topic", inp.topic, "request:objective topic")) if txt)
         + brand_voice.model_evidence(inp.voice, tenant, brand))
     told = story.in_order([story.Point(p.item_id, story.name_of(p.text), p.text) for p in inp.key_points])
+    back = story.ending(told)
     mt = run_model_task(rt, task, checks=_opening_checks, fallback=lambda: DraftModelOutput(
         intro=wording.line(brand_voice.say(inp.voice, "note_intro", f"A short learning note on {inp.topic}.", inp.topic), inp.topic),
         points=tuple(Claim(text=p.text, evidence_ids=(p.key,)) for p in told),
         closing=" ".join(x for x in (wording.line(
             brand_voice.say(inp.voice, "note_closing", "Save this note and review it before your next session."),
-            wording.closing(inp.topic)), story.ending(told)) if x)))
+            wording.closing(inp.topic)), back) if x)))
     copy: DraftModelOutput = mt.output  # type: ignore[assignment]
     intro, closing = copy.intro, copy.closing
     # Mission 45 (C020/C021): the model writes the opening itself; without it the opening is made from the points
@@ -321,8 +322,11 @@ def draft_copy(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
                  DraftSentence(text=intro, support=("template:intro",) + (() if mt.fallback_used
                                                                          else ("model_generated",)))]
     sentences += [DraftSentence(text=p.text, support=p.evidence_ids) for p in copy.points]
-    sentences.append(DraftSentence(text=closing, support=("template:closing",) + (() if mt.fallback_used
-                                                                                else ("model_generated",))))
+    ends = [(closing, "template:closing")]
+    if mt.fallback_used and back:  # a line of its own, so that the adaptation can leave it out when the text is too long
+        ends = [(closing.removesuffix(back).rstrip(), "template:closing"), (back, "template:ending")]
+    sentences += [DraftSentence(text=text, support=(kind,) + (() if mt.fallback_used else ("model_generated",)))
+                  for text, kind in ends if text]
     out = DraftOutput(title=inp.title, body=state["body"], sentences=tuple(sentences), opening=first or intro,
                       generation_refs=tuple(state["refs"]), graph_steps=state["steps"], model_task=mt.record())
     return HandlerResult(ResultStatus.DRAFT, out, (), 0.6)
@@ -383,6 +387,13 @@ def adapt_for_channel(rt: StepRuntime, inp: AdaptInput) -> HandlerResult:
                 sentences.remove(last)
                 dropped.append(last.support[0])
                 changes.append(f"dropped point {last.support[0]} to fit {inp.format_limit_chars} chars")
+            # Mission 45: the lines that only tell the story carry no fact; they go before the piece is held for its length
+            for kind, line in (("template:ending", " {}"), ("template:opening", "{}\n\n")):
+                extra = next((s for s in sentences if s.support[:1] == (kind,)), None)
+                if len(payload) > inp.format_limit_chars and extra is not None and line.format(extra.text) in payload:
+                    payload = payload.replace(line.format(extra.text), "", 1)
+                    sentences.remove(extra)
+                    changes.append(f"left out the {kind.split(':')[1]} line to fit {inp.format_limit_chars} chars")
         if not changes:
             changes.append("no automatic fix available")
         rounds.append(AdaptRound(round=n, changes=tuple(changes), length=len(payload)))

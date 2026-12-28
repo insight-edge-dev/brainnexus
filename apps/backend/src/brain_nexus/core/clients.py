@@ -96,8 +96,9 @@ def is_client_person(p: Principal) -> bool:
 
 
 def sees_supplier_costs(p: Principal) -> bool:
-    """What the suppliers cost is for the platform. Nobody signed in for a client sees it, also not its administrator."""
-    return is_platform_admin(p) or (bool(p.roles & ClientStore.INTERNAL_COST_ROLES) and not is_client(p) and not is_client_person(p))
+    """What the suppliers cost is for the platform. Nobody signed in for a client sees it, also not its administrator. A platform
+    administrator who looks at one client (``client_read.narrow``) keeps seeing it."""
+    return is_platform_admin(p) or p.roles == frozenset({"platform_client_reader"}) or (bool(p.roles & ClientStore.INTERNAL_COST_ROLES) and not is_client(p) and not is_client_person(p))
 
 
 def require_platform_admin(p: Principal) -> None:

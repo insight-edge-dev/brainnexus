@@ -70,8 +70,9 @@ test.describe("research (W02/W03) offline", () => {
     await expect(reg.locator("button, input, select")).toHaveCount(0);
     await expect(page.locator("main").getByRole("button", { name: FORBIDDEN })).toHaveCount(0);
     // the form offers only admitted connectors
-    const opts = await page.getByTestId("w02-sources").locator('select[data-field="connector_id"] option').allTextContents();
-    expect(opts.sort()).toEqual(["manual_import", "synthetic_fixture"]);
+    const opts = page.getByTestId("w02-sources").locator('select[data-field="connector_id"] option');
+    expect((await opts.evaluateAll((all) => all.map((x) => (x as HTMLOptionElement).value))).sort()).toEqual(["manual_import", "synthetic_fixture"]);
+    expect((await opts.allTextContents()).sort()).toEqual(["Made-up fixture", "Manual import"]);
   });
 
   test("forms: offline submit disabled; validation errors shown and cleared", async ({ page }) => {

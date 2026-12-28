@@ -220,9 +220,17 @@ def test_an_engine_without_languages_never_gets_a_hindi_order(monkeypatch):
 @pytest.mark.parametrize(("topic", "about", "other"), [
     ("लीवरेज क्या करता है", "लीवरेज के कारण नुकसान भी उतनी ही तेज़ी से बढ़ता है।", "पहले स्टॉप-लॉस की दूरी देखें, यह काम क्या करता है।"),
     ("स्टॉप-लॉस कहाँ लगाएँ", "पहले स्टॉप-लॉस की दूरी देखें।", "लीवरेज कहाँ मदद करता है, यह पहले समझें।"),
-    ("What leverage does", "Leverage makes gains and losses larger.", "What a trading journal does for you.")])
+    ("What leverage does", "Leverage makes gains and losses larger.", "What a trading journal does for you."),
+    ("Leverage explained simply", "Leverage in practice: Leverage increases both potential gains and potential losses.",
+     "Keeping a trading journal, explained simply: write every trade down."),
+    ("SIP explained", "A SIP invests the same sum every month.", "A stop-loss order, explained: it limits a loss.")])
 def test_small_words_never_decide_whether_a_script_is_about_its_topic(topic, about, other):
     assert pd._covers(topic, [about]) and not pd._covers(topic, [other])
+
+
+@pytest.mark.parametrize("topic", ["Explained simply", "The basics: a guide for beginners", "How to do it", "7 tips"])
+def test_a_title_without_a_subject_is_covered_by_nothing(topic):
+    assert not pd._covers(topic, [f"{topic}: Leverage increases both potential gains and potential losses."])
 
 
 @pytest.mark.parametrize("key,want", [(k, w) for k, ws in pd.MAKES.items() for w in ws])

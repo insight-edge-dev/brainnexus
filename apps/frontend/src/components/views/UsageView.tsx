@@ -11,14 +11,16 @@ import { UNKNOWN, usageApi, type UsageControls } from "../../lib/usage-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize, shortId } from "../../lib/format";
-import { OwnRecordsOnly } from "../ClientReadGate";
+import { OwnRecordsOnly, useClientRead } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrandSelect, useActor } from "../forms/shared";
+import { clientLabel, isPlatformAdmin, useWorkspaceScope } from "../m37/common";
 import { RealFigures } from "../m45/commercial/RealFigures";
+import { useShellStatus } from "../shell/ShellStatus";
 import { UsageRecordForm, UsageRunForm } from "./UsageForms";
 import { UsageEvidenceForms } from "./UsageEvidenceForms";
 
@@ -345,6 +347,16 @@ function UsageRun({ r }: { r: UsageRunResult }) {
 const EMPTY_RECORDS: UsageRecordList = { items: [], next_cursor: null, synthetic: true };
 const EMPTY_RUNS: UsageRunList = { items: [], next_cursor: null, synthetic: true };
 
+/** The run of the usage meter for the client a platform administrator looks at; nobody else gets it here. */
+function RunForClient({ brand, actorId, onDone }: { brand: { brand_id: string; name: string } | undefined; actorId: string | null; onDone: () => void }) {
+  const { context } = useShellStatus();
+  const scope = useWorkspaceScope("connected-sandbox");
+  const read = useClientRead();
+  const client = scope.client.state.data;
+  if (!read || !brand || brand.brand_id !== read.brand_id || !client || client.tenant_id !== read.tenant_id || !isPlatformAdmin(context.data)) return null;
+  return <UsageRunForm brandId={read.brand_id} offline={false} actorId={actorId} onDone={onDone} forClient={{ tenantId: read.tenant_id, client: clientLabel(client), brand: brand.name }} />;
+}
+
 export function UsageView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
@@ -396,6 +408,7 @@ export function UsageView({ mode }: { mode: ApiMode }) {
         <RateCards data={rates.state.data} />
         <OwnRecordsOnly><UsageRecordForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
         <OwnRecordsOnly><UsageRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
+        <RunForClient brand={brands.state.data.items.find((b) => b.brand_id === brand)} actorId={actorId} onDone={refresh} />
         <UsageEvidenceForms mode={mode} />
         {runs.state.data.items.length === 0 ? (
           <EmptyState icon="activity" title="No usage metering runs yet" testId="w29-empty">

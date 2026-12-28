@@ -55,7 +55,7 @@ export function MeaningPanel({ mode, brand, levels, blocked }: { mode: ApiMode; 
               </p>
               {s.job ? (
                 <p className="small muted" style={{ margin: 0 }} data-testid="meaning-job">
-                  Last preparation: {s.job.status.toLowerCase()}, {s.job.done} of {s.job.passages} passage(s), {dollars(s.job.spent_microcredits)} spent, started by {s.job.started_by}.{s.job.reason ? ` ${s.job.reason}.` : ""}
+                  Last preparation: {s.job.status.toLowerCase()}, {s.job.done} of {s.job.passages} passage(s), {s.job.spent_microcredits == null ? "" : `${dollars(s.job.spent_microcredits)} spent, `}started by {s.job.started_by}.{s.job.reason ? ` ${s.job.reason}.` : ""}
                 </p>
               ) : null}
               {s.may_start && !blocked ? (

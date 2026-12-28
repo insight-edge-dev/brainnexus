@@ -32,7 +32,7 @@ const FULL = {
   metrics: { units_reserved: 12 }, optimization_proposal: { summary: "A28 C036 for whatsapp", rounds: [{}, {}], synthetic: true },
 };
 const orders = (items: unknown[], total = items.length) => ({ items, total, next_cursor: null, synthetic: true });
-const gets = (admin = false) => ({ ...(admin ? m37Gets(CTX_ADMIN) : m41Gets("editor")), context: admin ? CTX_ADMIN : CTX_EDITOR, "content-requests": orders([LINE], 312), [`content-requests/${RID}`]: FULL });
+const gets = (admin = false) => ({ ...(admin ? m37Gets(CTX_ADMIN) : m41Gets("editor")), context: admin ? CTX_ADMIN : CTX_EDITOR, "creative/video/presenter/jobs": { items: [], publish: "BLOCKED" }, "content-requests": orders([LINE], 312), [`content-requests/${RID}`]: FULL });
 
 async function open(page: Page, admin = false) {
   const log = await installM37(page, gets(admin));

@@ -43,13 +43,14 @@ from brain_nexus.core.clients import CLIENT_REQUIRED, ClientError, ClientStore, 
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.plain_reasons import NEARLY_PLANNED, for_client, lifecycle_for_client, plain, stages_for_client
 from brain_nexus.infra.db import Database
+from brain_nexus.media.asset_roles import is_final
 from brain_nexus.publishing import made_public, progress
 from brain_nexus.publishing.progress import WORDS as PROGRESS
 
 # Alembic head (Mission 41 central merges: 0041 Cloudinary store -> 0042 content items -> 0043 category intelligence).
 # Single constant read by the
 # migration tip tests; the orchestrator updates it when a later migration lands.
-SCHEMA_REVISION = "0121_shared_copy_end"
+SCHEMA_REVISION = "0123_media_made_later"
 
 
 def run_root(key: str) -> str:
@@ -211,6 +212,7 @@ class Facts:
     decision_note: str | None = None         # what the approver wrote with the decision
     revision_feedback: str | None = None     # a reviewer revision request recorded for this version
     withdrawn: str | None = None             # why the approval was withdrawn (approvals.revoked_reason)
+    made_later: bool = False                 # its files were stored after the run, which itself made none (Mission 46)
     edited: bool = False                     # a person's edited version: a person also plans when it goes out (Mission 45)
     taken_over: str | None = None            # who has the piece in hand now
     schedule_state: str | None = None        # schedule_intents.state (PREPARED/CANCELLED/SUPERSEDED)
@@ -233,6 +235,14 @@ def _verified(pb: dict[str, Any]) -> bool:
 
 _TAKEN = "a person of the team has taken over this piece; nothing goes on until it is handed back"
 _HAND_BACK = "the person who has the piece hands it back"
+
+
+def _revoked(f: Facts) -> str:
+    """Why the approval was withdrawn, from its record; a policy change is only named when the record names one."""
+    why = f.withdrawn or ""
+    if why.startswith("REAL_PIECE_NOT_MADE"):
+        return f"MEDIA_MADE_LATER: {why}" if f.made_later else why
+    return "the approval was revoked by a brand policy change" if why.startswith("policy v") else f"APPROVAL_WITHDRAWN: {why}"
 
 
 def derive(f: Facts) -> tuple[str, str, str | None]:
@@ -283,8 +293,7 @@ def derive(f: Facts) -> tuple[str, str, str | None]:
                              else "a person stopped this piece: " + f.withdrawn.partition(": ")[2]), None
     if f.approval in ("REJECTED", "REVOKED"):
         said = f": {f.decision_note}" if f.decision_note else ""
-        why = f.revision_feedback or (f"the approver rejected this version{said}" if f.approval == "REJECTED" else
-                                      "the approval was revoked by a brand policy change")
+        why = f.revision_feedback or (f"the approver rejected this version{said}" if f.approval == "REJECTED" else _revoked(f))
         return "revision_required", why, "regenerate a new version"
     if f.revision_feedback and f.approval != "GO":
         return "revision_required", f.revision_feedback, "regenerate a new version"
@@ -374,6 +383,19 @@ _AUTO_SQL = (
     " WHERE r.tenant_id = :t")
 
 
+ONE_MAKING = timedelta(minutes=10)  # a film and its cover are stored within one rendering
+_LATER_SQL = (  # what was deleted, has expired or is held back is not offered
+    "SELECT u.run, a.sha256 AS sha, a.asset_role AS role, a.mime_type AS mime, a.width, a.height, a.duration_ms, a.synthetic,"
+    " a.created_at AS at FROM media_assets a CROSS JOIN LATERAL (SELECT DISTINCT substring(x.ref FROM"
+    " 'production-run:([0-9a-f-]{36})') AS run FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(a.provenance->'derived_from')"
+    " = 'array' THEN a.provenance->'derived_from' ELSE '[]'::jsonb END) x(ref)) u"
+    " WHERE a.tenant_id = :t AND a.brand_id = :b AND a.asset_role IS NOT NULL AND u.run = ANY(:ids)"
+    " AND (a.expires_at IS NULL OR a.expires_at > now())"
+    " AND coalesce((SELECT e.state_after FROM media_asset_events e WHERE e.asset_id = a.asset_id"
+    "  ORDER BY e.created_at DESC, e.event_id DESC LIMIT 1), 'ACTIVE') = 'ACTIVE'"
+    " ORDER BY a.created_at DESC, a.asset_id")
+
+
 def _norm_stages(raw: Any) -> list[dict[str, Any]]:
     from brain_nexus.agents.central_brain.production_b9c import STAGES
 
@@ -431,7 +453,13 @@ class _Tenant:
     archive: dict[str, dict[str, Any]]    # content_id -> its last archive event
     correcting: set[str] = field(default_factory=set)  # items with an open correction that needs a corrected version
     taken: dict[str, dict[str, Any]] = field(default_factory=dict)  # content_id: who has it in hand (Mission 45)
+    later: dict[str, list[dict[str, Any]]] = field(default_factory=dict)  # run without a file of its own: what was made for it later
     why_not: dict[str, str | None] = field(default_factory=dict)  # open approval -> why the person who looks cannot decide it (Mission 46)
+
+
+def _outside(p: Principal) -> bool:
+    """Nobody signed in for a client is told which engines the platform uses, also not the client's own team."""
+    return is_client(p) or is_client_person(p)
 
 
 def _costs_visible(p: Principal) -> bool:
@@ -566,7 +594,8 @@ class ContentCenter:
                 "SELECT p.content_id, p.production_run_id, p.automation_run_id, coalesce(m.display_name, p.holder) AS name FROM"
                 " piece_takeovers p LEFT JOIN client_team_members m ON m.tenant_id=p.tenant_id AND m.actor_id=p.holder"
                 " WHERE p.tenant_id=:t AND p.active AND p.content_id = ANY(:c)"), {"t": tid, "c": content_ids}).mappings()}
-        return _Tenant(tid, name, brands, prod, auto, revisions, approvals, intents, pubs, accounts, archive, correcting, taken)
+        later = {} if runs_sql is _BRIEF_SQL else self._made_later(tid, prod)
+        return _Tenant(tid, name, brands, prod, auto, revisions, approvals, intents, pubs, accounts, archive, correcting, taken, later)
 
     def summaries(self, p: Principal | None, tid: str, content_ids: list[str], *, brand: str | None = None
                   ) -> dict[str, dict[str, Any]]:
@@ -609,7 +638,7 @@ class ContentCenter:
 
     def _mark_providers(self, p: Principal | None, tid: str, rows: list[dict[str, Any]]) -> None:
         """The engines the shown version ordered media from; ``None`` for a client: which engines are used is for operators."""
-        hidden = p is not None and is_client(p)
+        hidden = p is not None and _outside(p)
         for r in rows:
             r["providers"] = None if hidden else []
         if hidden:
@@ -703,12 +732,41 @@ class ContentCenter:
             has_run=True, run_status=r["run_status"] or "RUNNING", exec_status=r["status"],
             waiting_stage=(r["waiting_for"] or {}).get("stage") if isinstance(r["waiting_for"], dict) else None,
             stages=tuple((s["index"], s["key"], s["status"], s["reason"]) for s in stages),
-            withdrawn=(ap or {}).get("revoked_reason"), edited="manual_edit" in (r["objective"] or {}), taken_over=holder,
+            withdrawn=(ap or {}).get("revoked_reason"), made_later=str(r["execution_id"]) in d.later,
+            edited="manual_edit" in (r["objective"] or {}), taken_over=holder,
             approval=decision, decision_note=(ap or {}).get("decision_note"), revision_feedback=fb,
             schedule_state=intent["state"] if intent else None,
             publications=tuple((p["state"], bool(p["synthetic"]), _verified(p)) for p in pubs),
             progress=(progress.leading(p["progress"] for p in pubs) or {}).get("key"),
             stalled=stalled), ctx
+
+    def _made_later(self, tid: str, prod: dict[str, dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+        """The finished files of runs that recorded none (Mission 46): the film failed in the run and was made afterwards from its
+        script, which the file names as its source. Only the newest making counts. The run, its approval and its state stay as they
+        are: nobody approved these files, and nothing here opens an approval."""
+        empty: dict[str, list[str]] = {}
+        for rid, r in prod.items():
+            if r["brand_id"] and not self._assets(_norm_stages(r["stages"]), r["state"] or {}, 1):
+                empty.setdefault(r["brand_id"], []).append(rid)
+        out: dict[str, list[dict[str, Any]]] = {}
+        for brand, ids in empty.items():
+            with self.db.scoped(tid, brand) as conn:
+                for a in conn.execute(text(_LATER_SQL), {"t": tid, "b": brand, "ids": ids}).mappings():
+                    mine = out.setdefault(a["run"], [])
+                    if is_final(a["role"]) and a["role"] not in {m["role"] for m in mine} and (
+                            not mine or mine[0]["at"] - a["at"] <= ONE_MAKING):
+                        mine.append(dict(a))
+        return {k: v for k, v in out.items() if v}
+
+    @classmethod
+    def _files(cls, d: _Tenant, r: dict[str, Any], stages: list[dict[str, Any]], state: dict[str, Any], version: int
+               ) -> list[dict[str, Any]]:
+        """The files of one version: those its run recorded, else those that were made for it later."""
+        return cls._assets(stages, state, version) or [
+            {"sha256": a["sha"], "role": a["role"], "kind": asset_kind(a["mime"]), "mime_type": a["mime"], "stage_key": "video_composition",
+             "width": a["width"], "height": a["height"], "duration_ms": a["duration_ms"], "synthetic": a["synthetic"],
+             "slide_index": _slide(a["role"]), "previewable": a["mime"] in PREVIEWABLE, "version": version}
+            for a in d.later.get(str(r["execution_id"]), [])]
 
     @staticmethod
     def _assets(stages: list[dict[str, Any]], state: dict[str, Any], version: int) -> list[dict[str, Any]]:
@@ -762,7 +820,7 @@ class ContentCenter:
         state = ctx["state"]
         brand = (r or a or {}).get("brand_id")
         pipeline = obj.get("pipeline") or (a or {}).get("pipeline")
-        assets = self._assets(ctx["stages"], state, len(versions)) if cur.prun else []
+        assets = self._files(d, cur.prun, ctx["stages"], state, len(versions)) if cur.prun else []
         where = phases(facts, ctx["stages"], requested_at=None, requested_by=None)
         gone = d.archive.get(cid)
         archived = bool(gone and gone["event"] == "archive" and gone["content_version"] == len(versions)
@@ -849,7 +907,7 @@ class ContentCenter:
                 for s, n in per_status.items():
                     counts[s] += n
                 found += [(updated, cid, tid, brand) for updated, cid in page]
-        if is_client(p):
+        if _outside(p):
             facets["providers"] = {}
         found.sort(key=lambda f: (f[0], f[1]), reverse=True)
         shown = found[off:off + lim]
@@ -875,7 +933,7 @@ class ContentCenter:
         """What narrows a list or the board, after the checks that belong to it."""
         if p.scope.brand_id is not None and brand_id not in (None, p.scope.brand_id):
             raise ContentError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
-        if provider and is_client(p):
+        if provider and _outside(p):
             raise ContentError(403, "SCOPE_DENIED", "which providers are used is visible to operators only")
         return {"platform": platform or None, "destination": destination or None, "fmt": fmt or None,
                 "automation": automation_id or None, "origin": origin, "release": release,
@@ -955,7 +1013,7 @@ class ContentCenter:
                     counts[k] += n
                 for k, updated, cid in rows:
                     found[k].append((updated, cid, tid, brand))
-        if is_client(p):
+        if _outside(p):
             facets["providers"] = {}
         shown = {k: sorted(v, key=lambda f: (f[0], f[1]), reverse=True)[:top] for k, v in found.items()}
         live = self._live(p, [f for v in shown.values() for f in v])
@@ -1066,7 +1124,7 @@ class ContentCenter:
         for i, v in enumerate(versions, 1):
             if v.prun is not None:
                 vs = stages if i == n else _norm_stages(v.prun["stages"])
-                assets += self._assets(vs, state if i == n else (v.prun["state"] or {}), i)
+                assets += self._files(d, v.prun, vs, state if i == n else (v.prun["state"] or {}), i)
         shown = [{"brand_id": summary["brand_id"], "production_run_id": str(v.prun["execution_id"]) if v.prun else None,
                   "_files": {a["sha256"]: a["synthetic"] for a in assets if a["version"] == i}} for i, v in enumerate(versions, 1)]
         self._mark_outputs(d.tid, shown)
@@ -1166,7 +1224,7 @@ class ContentCenter:
 
         def add(phase: str, kind: str, label: str, shas: list[str] | None = None) -> None:
             outputs[phase].append({"kind": kind, "label": label, "assets": shas or []})
-        assets = self._assets(ctx["stages"], ctx["state"], n) if v.prun else []
+        assets = self._files(d, v.prun, ctx["stages"], ctx["state"], n) if v.prun else []
         index_of = {s["key"]: s["index"] for s in ctx["stages"]}
         for phase, idx in cl.STAGES_OF.items():
             shas = [a["sha256"] for a in assets if index_of.get(a["stage_key"]) in idx]
@@ -1214,7 +1272,7 @@ class ContentCenter:
                 "payload_sha256": state.get("payload_sha256") if isinstance(state.get("payload_sha256"), str) else None,
                 "approval_id": str(ctx["approval"]["approval_id"]) if ctx["approval"] else None,
                 "approval_decision": ctx["approval"]["decision"] if ctx["approval"] else None,
-                "asset_count": len(self._assets(ctx["stages"], state, n)) if r else 0,
+                "asset_count": len(self._files(d, r, ctx["stages"], state, n)) if r else 0,
                 "package_complete": (state.get("package") or {}).get("complete") if state.get("package") else None}
 
     @staticmethod
@@ -1657,7 +1715,7 @@ class ContentCenter:
                 continue
             stages = _norm_stages(v.prun["stages"])
             state = v.prun["state"] or {}
-            for a in self._assets(stages, state, i):
+            for a in self._files(d, v.prun, stages, state, i):
                 if a["sha256"] != sha:
                     continue
                 if audit:
@@ -1730,8 +1788,8 @@ class ContentCenter:
                     media_status.of(conn, v["tenant_id"], v["brand_id"], [v["asset_sha256"]])[v["asset_sha256"]]
         return {"items": page, "total": len(verified), "limit": lim, "offset": off,
                 "not_publications": counts, "live_publishing": "OFF", "explanation": LIVE_OFF,
-                "rule": "listed only with a non-synthetic publication job in state PUBLISHED that carries a platform "
-                        "reference and a receipt; scheduled, prepared, private or synthetic deliveries are never listed"}
+                "rule": "only a real post is listed, with the number the platform gave it and a receipt; what is planned, prepared, "
+                        "private or practice is never listed"}
 
     # ---- overview ------------------------------------------------------------------------------------------------
     def overview(self, p: Principal, *, tenant_id: str | None = None) -> dict[str, Any]:

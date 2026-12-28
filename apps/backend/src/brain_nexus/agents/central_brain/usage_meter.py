@@ -68,6 +68,7 @@ def usage_record_id(tenant_id: str, provider_id: str, request_id: str, line_id: 
     return "ur-" + _sha(["usage", tenant_id, provider_id, request_id, line_id])[:24]
 
 
+PART_OF = {"cached_input_units": "input_units"}  # T29: counted inside the other meter already; kept as a figure, never charged again
 IDENTITY = ("tenant_id", "provider_id", "request_id", "line_id")
 CONTENT = ("brand_id", "meter", "unit", "quantity", "outcome", "execution_id", "task_id", "step_id", "role_id",
            "capability_id", "asset_sha256", "reservation_id", "source", "synthetic", "occurred_at")
@@ -144,14 +145,17 @@ def price_line(line: Mapping[str, Any], rates: Iterable[Mapping[str, Any]],
     at = line.get("occurred_at")
     if not line.get("synthetic", True):  # Mission 45 (T30): an example rate never prices a real order
         rates, fx_records = ([x for x in xs if not x.get("synthetic", True)] for xs in (rates, fx_records))
-    rate = select_rate(rates, str(line.get("provider_id")), str(line.get("meter")), at)
+    whole = PART_OF.get(str(line.get("meter")))
+    rate = select_rate(rates, str(line.get("provider_id")), whole or str(line.get("meter")), at)
+    if whole:
+        reasons.append(f"a part of {whole}, which is priced on its own line")
     if rate is None:
         reasons.append("no supplied rate-card version effective at the usage time" if line.get("synthetic", True) else
                        "no rate that a second person approved; what real orders cost is counted for the platform administrator")
     elif rate.get("unit") and line.get("unit") and rate["unit"] != line["unit"]:
         reasons.append(f"unit mismatch ({line['unit']} vs rate {rate['unit']})")
         rate = None
-    cost = q * dec(rate["rate_per_unit"]) if (q is not None and rate is not None) else None  # type: ignore[operator]
+    cost = None if q is None or rate is None else Decimal(0) if whole else q * dec(rate["rate_per_unit"])  # type: ignore[operator]
     currency = rate.get("currency") if rate else None
     cost_inr: Decimal | None = None
     fx = None

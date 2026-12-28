@@ -13,6 +13,7 @@ import { shortId } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { intentKey } from "../../lib/multiclient-client";
 import { openChecks, passportApi } from "../../lib/passport-client";
+import { RECORD_NOTE, reasonText, recordText } from "../../lib/plain-text";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { decisionHref, localText, placeQuery, workApi } from "../../lib/work-client";
@@ -59,10 +60,11 @@ function Card({ d, mode, tenant, back, onChange }: { d: DecisionCard; mode: ApiM
   const a = useAction();
   const [ask, setAsk] = useState<Option | null>(null);
   const b = d.bound_to;
+  const step = d.group === "working_step"; // the record of our own work, not words somebody publishes
   useTrail([tenant && b.client && { level: "client", label: b.client, href: `/platform${placeQuery({ client: tenant })}` }, b.brand && { level: "brand", label: b.brand }, b.property && { level: "property", label: b.property }]);
   return (
     <div className="stack" data-testid="decision" data-state={d.state} data-version={b.version}>
-      <PageHeader eyebrow="Decisions" title={d.title} subtitle={[b.client, b.brand, b.property].filter(Boolean).join(" · ")} actions={back} />
+      <PageHeader eyebrow="Decisions" title={step ? reasonText(d.title) : d.title} subtitle={[b.client, b.brand, b.property].filter(Boolean).join(" · ")} actions={back} />
       <section className="card card-pad stack" aria-label="State and recommendation">
         <span className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
           <span className={`badge ${STATE[d.state][0]}`} data-testid="decision-badge">{STATE[d.state][1]}</span>
@@ -113,8 +115,8 @@ function Card({ d, mode, tenant, back, onChange }: { d: DecisionCard; mode: ApiM
           </section>
           {d.text ? (
             <section className="card" aria-labelledby="text-h">
-              <div className="card-head"><h2 id="text-h">The text</h2></div>
-              <div className="card-body"><div className="draft" tabIndex={0} role="group" aria-labelledby="text-h" data-testid="decision-text">{d.text}</div></div>
+              <div className="card-head"><h2 id="text-h">{step ? "What is decided" : "The text"}</h2></div>
+              <div className="card-body"><div className="draft" tabIndex={0} role="group" aria-labelledby="text-h" data-testid="decision-text">{step ? recordText(d.text) : d.text}</div>{step ? <p className="small muted mt-1">{RECORD_NOTE}</p> : null}</div>
             </section>
           ) : null}
           {d.options.length ? (

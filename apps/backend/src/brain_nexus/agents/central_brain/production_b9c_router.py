@@ -33,7 +33,14 @@ from brain_nexus.agents.central_brain.production_b9c import (
 )
 from brain_nexus.agents.central_brain.production_b9c_dispatch import forwarded_headers
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.clients import is_client_person
+from brain_nexus.core.supplier_costs import without_amounts
 from brain_nexus.media import presenter_timeline_models as TM  # Mission 37 lane A3/I
+
+
+def told(p: Any, view: dict[str, Any]) -> dict[str, Any]:
+    """A run as this person may read it: what the suppliers took is not for somebody signed in for a client."""
+    return without_amounts(view) if is_client_person(p) else view
 
 
 def build_production_router(svc: Any) -> APIRouter:
@@ -64,7 +71,7 @@ def build_production_router(svc: Any) -> APIRouter:
         cid = getattr(request.state, "correlation_id", "missing-correlation-id")
         svc.require_client_executable(p.scope.tenant_id)  # Mission 37: suspended clients start nothing
         created, view = guarded(lambda: coordinator(request).start(p, body, key.strip(), cid, durable=True))
-        out = ProductionRunOut.model_validate(view).model_dump(mode="json")
+        out = ProductionRunOut.model_validate(told(p, view)).model_dump(mode="json")
         return JSONResponse(status_code=202 if created else 200, content=out)
 
     @r.get("/runs", response_model=ProductionRunList)
@@ -75,7 +82,7 @@ def build_production_router(svc: Any) -> APIRouter:
     @r.get("/runs/{run_id}", response_model=ProductionRunOut)
     def get(run_id: str, request: Request, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        return guarded(lambda: coordinator(request).get(p, run_id))
+        return told(p, guarded(lambda: coordinator(request).get(p, run_id)))
 
     @r.get("/runs/{run_id}/presenter-script")
     def presenter_script(run_id: str, request: Request, provider_id: str = "heygen", avatar_id: str = "<avatar_id>",
@@ -212,13 +219,13 @@ def build_production_router(svc: Any) -> APIRouter:
         co = coordinator(request)
         row = guarded(lambda: co._row(p, run_id))  # noqa: SLF001 - scope-checked read (404 outside the scope)
         state = ((row.get("result") or {}).get("state") or {}).get("presenter_pipeline")
-        return PP.progress_view(str(row["execution_id"]), row["objective"]["pipeline"], state)
+        return told(p, PP.progress_view(str(row["execution_id"]), row["objective"]["pipeline"], state))
 
     @r.post("/runs/{run_id}/advance", response_model=ProductionRunOut)
     def advance(run_id: str, body: ProductionAdvance, request: Request,
                 authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        return guarded(lambda: coordinator(request).advance(p, run_id, body))
+        return told(p, guarded(lambda: coordinator(request).advance(p, run_id, body)))
 
     # Final mission fm-3-brain: bounded recovery (W24) of a FAILED/HELD run's generation execution.
     from pydantic import BaseModel, ConfigDict

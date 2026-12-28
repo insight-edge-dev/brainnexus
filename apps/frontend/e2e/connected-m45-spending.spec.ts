@@ -5,7 +5,8 @@
  */
 import { expect, test } from "@playwright/test";
 import type { ClientSpendingOut, EngineCheck, PaidOffer, ProviderHoldOut, SpendingApproval } from "../src/contracts/generated";
-import { CID, detail, m41Gets, REAL } from "./fixtures/m41-backend";
+import { CID, detail, m41Gets, portalMe, REAL } from "./fixtures/m41-backend";
+import { studioGets } from "./fixtures/studio";
 import { usable } from "./fixtures/a11y";
 import { modeOf } from "../src/lib/spending-client";
 import { CTX_EDITOR, err, installM37, m37Gets, type Call } from "./fixtures/m37-backend";
@@ -47,6 +48,36 @@ test("switched off: the page says why and who can change it, and offers no form"
   await expect(page.getByTestId("budgets-empty")).toBeVisible();
   await expect(page.getByTestId("budget-open")).toHaveCount(0);
 });
+
+for (const [width, height] of [[1440, 900], [390, 844]] as const)
+  test(`at ${width} px a client reads its own limit, and only who approves spending reads the approvals`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const failed: string[] = [];
+    page.on("response", (r) => (r.status() >= 400 && /\/api\/sandbox\/(client-spending|media\/generations)/.test(r.url()) ? failed.push(r.url()) : undefined));
+    const tests = {
+      mode: "development", ready: true, available_here: true, closed_because: null, providers: [], total_limit_microcredits: 3_000_000, total_spent_microcredits: null, total_reserved_microcredits: null,
+      total_remaining_microcredits: 1_250_000, stopped: null, label: "test", rate_verification: "OWNER_VERIFIED_INDEPENDENT_PENDING", counts_as_gate_evidence: false, read_at: T,
+    };
+    await installM37(page, {
+      ...m37Gets(CTX_EDITOR), ...studioGets(), "portal/me": portalMe("editor"), "media/generations/test-mode": tests,
+      "client-spending": overview({ may_approve: false, command: null, owner_limits: null, in_force: { budget: true, standing: 2 } }),
+    });
+    await page.goto("/avatar-studio/engines");
+    const budget = page.getByTestId("test-mode").last();
+    await expect(budget).toContainText("Limit");
+    await expect(budget).toContainText("3.00");
+    await expect(budget).toContainText("1.25");
+    await expect(budget).not.toContainText(/Spent|Reserved|Prices:|undefined|null|NaN/);
+    await expect(page.getByTestId("test-provider")).toHaveCount(0);
+    await page.goto("/spending");
+    await expect(page.getByTestId("spending-no-amounts")).toContainText("2 automations make real pieces within an approved amount.");
+    await expect(page.getByRole("link", { name: "Plan and credits" }).last()).toHaveAttribute("href", "/plan");
+    await expect(page.getByTestId("budgets-empty")).toHaveCount(0); // it does not say that there is none
+    await expect(page.getByTestId("owner-limits")).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText(/USD|undefined|null/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    expect(failed).toEqual([]);
+  });
 
 test("while the account is not known yet the page says that it loads", async ({ page }) => {
   await installM37(page, { ...m37Gets(CTX_EDITOR), "client-spending": overview() });
