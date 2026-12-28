@@ -21,7 +21,7 @@ import { ApprovalLink, ItemList } from "../ui/workflow";
 type Named = (stepId: string) => string;
 
 /** Final mission FM-6: plain-language "what the AI is doing" from the recorded execution (no raw outputs, no amounts). */
-function AiActivityPanel({ a, status, named, approvalId }: { a: AiActivity; status: string; named: Named; approvalId: string | null }) {
+function AiActivityPanel({ a, status, named, approvalId, client }: { a: AiActivity; status: string; named: Named; approvalId: string | null; client: boolean }) {
   return (
     <section className="stack" data-testid="ai-activity" data-active={a.active ? a.active.step_id : "NONE"}>
       <h3 style={{ margin: 0 }}>What the AI is doing</h3>
@@ -44,7 +44,7 @@ function AiActivityPanel({ a, status, named, approvalId }: { a: AiActivity; stat
         <li data-testid="ai-activity-held">Why it stands still: {a.held.length ? a.held.join("; ") : "nothing recorded."}</li>
         <li data-testid="ai-activity-budget">
           Money: {a.reservations.length ? `${a.reservations.length} amount(s) were set aside for it. ` : "nothing was set aside for these steps. "}
-          The amounts are on <Link href="/spend">Spend &amp; Usage</Link>.
+          {client ? null : <>The amounts are on <Link href="/spend">Spend &amp; Usage</Link>.</>}
         </li>
       </ul>
     </section>
@@ -61,7 +61,7 @@ export function BrainExecutionBody({ e, approvalDecision }: { e: BrainExecutionO
   const named: Named = (id) => steps.find((p) => p.step_id === id)?.action ?? "a step without a name";
   return (
     <div className="stack" data-testid="brain-execution" data-status={e.status} data-execution-id={e.execution_id}>
-      <AiActivityPanel a={activity} status={e.status} named={named} approvalId={e.approval_id} />
+      <AiActivityPanel a={activity} status={e.status} named={named} approvalId={e.approval_id} client={client} />
       <dl className="kv">
         <dt>Status</dt>
         <dd>

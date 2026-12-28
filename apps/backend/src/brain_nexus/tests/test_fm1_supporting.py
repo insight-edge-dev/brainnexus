@@ -81,6 +81,15 @@ def test_c010_unavailable_without_permitted_references():
     assert all(m.status == "UNAVAILABLE" for m in o.metrics) and o.applied is False and o.synthetic is True
 
 
+@pytest.mark.parametrize("references", [None, [{}]])
+def test_c010_says_how_many_sources_wait_for_the_answer_about_ai(references):
+    refs = references and [_ref("r1")]
+    ask = {"workflow_id": "W05", "as_of": "2026-12-21", "topics": ["index fund basics"], "references": refs, "owned_inventory": []}
+    said = [f.detail for f in _run("A07", "C010", {**ask, "waiting_sources": 3})[0].output.findings if f.code == "SOURCES_WAIT_FOR_ANSWER"]
+    assert len(said) == 1 and said[0].startswith("3 sources of market research are left out") and "Knowledge Sources" in said[0]
+    assert not [f for f in _run("A07", "C010", ask)[0].output.findings if f.code == "SOURCES_WAIT_FOR_ANSWER"]
+
+
 def test_c010_coverage_gaps_tied_to_evidence():
     refs = [_ref("r1", reported_metrics={"views": 10_000}), _ref("r2", rights_status="unclear"),
             _ref("r3", access_scope="private"), _ref("r4", excerpt_chars=5000),

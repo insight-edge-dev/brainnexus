@@ -13,7 +13,8 @@ and also filters on tenant and brand. No model, no network.
 
 Research is third-party text, so it is data (``Trust.UNTRUSTED``): revoked, quarantined and archived items and items
 of revoked sources are never returned, and instruction-like text is screened again here. Rights are derived from the
-source's recorded permission basis; an item without one is "unclear" and the C010 study discards it.
+source's recorded permission basis; an item without one is "unclear" and the C010 study discards it. What nobody recorded as readable
+for AI (``core.ai_use``) is never returned.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.contracts import ContextItem, ContextStatus, Trust
+from brain_nexus.core import ai_use
 from brain_nexus.infra.db import Database
 
 REFERENCE_WINDOW_DAYS = 90  # sandbox configuration: how far back the reference sample reaches
@@ -34,7 +36,7 @@ SOURCE = "db:research_items+research_sources"
 
 _LIVE = ("i.tenant_id=:t AND i.brand_id=:b AND i.revoked_at IS NULL "
          "AND i.processing_status NOT IN ('quarantined', 'archived') "
-         "AND (s.status IS NULL OR s.status <> 'revoked')")
+         f"AND (s.status IS NULL OR s.status <> 'revoked') AND {ai_use.RESEARCH}")
 _JOIN = ("FROM research_items i LEFT JOIN research_sources s ON s.source_id = i.source_id "
          "AND s.tenant_id = i.tenant_id AND s.brand_id = i.brand_id "
          "LEFT JOIN competitors c ON c.competitor_id = i.competitor_id AND c.tenant_id = i.tenant_id "
@@ -43,6 +45,22 @@ _ACCESS = {"own_property": "authorized", "public_api_terms": "public", "licensed
            "client_supplied": "authorized"}
 _PLATFORM = {"youtube_channel": "youtube", "whatsapp_channel": "whatsapp", "social_account": "social",
              "news_api": "news", "regulatory_filing": "regulator", "financial_data": "market_data"}
+
+
+def waiting_sources(db: Database, tenant_id: str, brand_id: str | None) -> int:
+    """How many places of this brand's research are left out only because nobody has said whether AI may read them (TR15-01)."""
+    if not brand_id:
+        return 0
+    with db.scoped(tenant_id, brand_id) as conn:
+        return int(conn.execute(text(
+            f"SELECT count(DISTINCT coalesce(i.source_id, i.item_id)) {_JOIN}WHERE i.tenant_id=:t AND i.brand_id=:b AND i.revoked_at IS NULL"
+            " AND i.processing_status NOT IN ('quarantined', 'archived') AND (s.status IS NULL OR s.status <> 'revoked')"
+            " AND CASE WHEN i.source_id IS NULL THEN i.ai_use ELSE s.ai_use END = 'unknown'"), {"t": tenant_id, "b": brand_id}).scalar_one())
+
+
+def left_out(n: int) -> str:
+    return (f"{n} {'source' if n == 1 else 'sources'} of market research {'is' if n == 1 else 'are'} left out because nobody has said whether AI may read"
+            f" {'it' if n == 1 else 'them'}; answer \"May AI read it?\" under Knowledge Sources")
 
 
 def _screened(*parts: Any) -> bool:
@@ -134,9 +152,9 @@ def research_context_for_brand(db: Database, tenant_id: str, brand_id: str,
             "SELECT competitor_id, name, description, category, status FROM competitors "
             "WHERE tenant_id=:t AND brand_id=:b AND status IN ('active', 'monitoring') ORDER BY name"), p).mappings().all()
         trends = conn.execute(text(
-            "SELECT signal_id, signal_type, title, confidence, urgency, description, synthetic FROM trend_signals "
+            "SELECT signal_id, signal_type, title, confidence, urgency, description, synthetic FROM trend_signals g "
             "WHERE tenant_id=:t AND brand_id=:b AND status='active' "
-            "AND (expires_at IS NULL OR expires_at > now()) ORDER BY confidence DESC, signal_id LIMIT 10"),
+            f"AND (expires_at IS NULL OR expires_at > now()) AND {ai_use.SIGNAL} ORDER BY confidence DESC, signal_id LIMIT 10"),
             p).mappings().all()
         recent = conn.execute(text(
             f"SELECT i.item_type, count(*) AS cnt, bool_or(i.synthetic) AS synthetic {_JOIN}"
@@ -221,11 +239,13 @@ def evidence_for_topic(db: Database, tenant_id: str, brand_id: str,
 
 
 def brief_context(db: Database, tenant_id: str, brand_id: str) -> tuple[ContextItem, ...]:
-    """The brand's latest generated or reviewed intelligence brief."""
+    """The brand's latest generated or reviewed intelligence brief that AI may read: everything it was made from must be readable itself."""
     with db.scoped(tenant_id, brand_id) as conn:
         row = conn.execute(text(
             "SELECT brief_id, brief_type, title, summary, sections, status, synthetic, generated_at "
-            "FROM intelligence_briefs WHERE tenant_id=:t AND brand_id=:b AND status IN ('generated', 'reviewed') "
+            "FROM intelligence_briefs g WHERE g.tenant_id=:t AND g.brand_id=:b AND g.status IN ('generated', 'reviewed') AND NOT EXISTS "
+            "(SELECT 1 FROM jsonb_array_elements_text(coalesce(g.item_ids, '[]'::jsonb)) AS made(id) WHERE NOT EXISTS "
+            f"(SELECT 1 {_JOIN}WHERE {_LIVE} AND i.item_id::text = made.id)) "
             "ORDER BY created_at DESC, brief_id LIMIT 1"), {"t": tenant_id, "b": brand_id}).mappings().first()
     if row is None:
         return ()
@@ -289,7 +309,9 @@ __all__ = [
     "competitor_mentions",
     "creative_brief_inputs",
     "evidence_for_topic",
+    "left_out",
     "market_research_item",
     "research_context_for_brand",
     "research_reference_sample",
+    "waiting_sources",
 ]

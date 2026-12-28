@@ -3,6 +3,7 @@ approval. Nothing here is published; "published" is a row a test wrote."""
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -12,6 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from brain_nexus.core import approval_decision as AD
 from brain_nexus.core import native_versions as NV
 from brain_nexus.core import own_posts as OP
+from brain_nexus.core.authz import Principal
+from brain_nexus.core.contracts import Scope
 from brain_nexus.media import media_status
 from brain_nexus.tests import m45_content_support as S
 from brain_nexus.tests.conftest import T1
@@ -284,6 +287,57 @@ def test_a_question_is_approved_by_another_person_and_posted_by_hand(c, db, admi
     assert got["revision"] == 2 and any("push" in r for k in got["checks"] for r in k["reasons"])
     got, = ask(c, got)["posts"]
     decide(c, "maker", got, code=403)  # wrote the first revision
+
+
+def test_the_answer_says_who_may_decide_by_the_rules_of_the_decision(c, admin_engine):
+    """Also whoever wrote only an earlier revision: they are told before they try, here and in the list of approvals."""
+    post, = S.call(c, "token", "content/posts/question", poll())["posts"]
+    post, = S.call(c, "editor", f"content/posts/question/{post['native_id']}", poll(revision=1, question="Which topic is next?"))["posts"]
+    post, = ask(c, post, who="editor")["posts"]
+    aid = post["approval"]["approval_id"]
+    assert post["created_by"] == post["approval"]["requested_by"] == "m45c-editor"
+    for who, why in (("approver", None), ("token", "OWN_WORK"), ("editor", "ROLE"), ("maker", "ROLE")):
+        got, = S.call(c, who, "content/posts", brand_id=S.A)["posts"]
+        assert got["approval"]["why_not"] == why, who
+        listed = {x["approval_id"]: x["why_not"] for x in S.call(c, who, "approvals", limit=100, order="newest")["items"]}
+        assert listed[aid] == why, who
+    assert {x["approval_id"]: x["why_not"] for x in S.call(c, "boss", "approvals", limit=100, order="newest")["items"]}[aid] is None  # a person of the whole client
+    with admin_engine.connect() as x:
+        row = dict(x.execute(text("SELECT * FROM approvals WHERE approval_id = CAST(:a AS uuid)"), {"a": aid}).mappings().one())
+        assert AD._forbidden_all(x, T1, [row]) == {aid: AD.forbidden_keys(x, row, None)}
+        user = x.execute(text("INSERT INTO users (issuer, subject) VALUES ('m45c-test', :s) RETURNING user_id"), {"s": uuid.uuid4().hex}).scalar_one()
+        for actor, brand in (("m45c-token", S.A), ("m45c-token-2", None)):  # the first author has a second account
+            x.execute(text("INSERT INTO tenant_memberships (user_id, tenant_id, brand_id, actor_id, roles, kind, created_by) VALUES"
+                           " (:u, :t, :b, :a, ARRAY['sandbox_approver'], 'internal', 'm45c')"), {"u": user, "t": T1, "b": brand, "a": actor})
+        for actor, why in (("m45c-token-2", "OWN_WORK"), ("m45c-approver", None)):
+            p = Principal(actor_id=actor, roles=frozenset({"sandbox_approver"}), human=True, scope=Scope(tenant_id=T1, brand_id=None, property_id=None))
+            assert AD.why_not_all(x, p, T1, [row]) == {aid: why}, actor
+        x.rollback()
+    decide(c, "token", post, code=409, error="SELF_APPROVAL")
+    assert decide(c, "approver", post)["decision"] == "GO"
+    got, = S.call(c, "approver", "content/posts", brand_id=S.A)["posts"]
+    assert got["approval"]["why_not"] == "CLOSED"
+
+
+@pytest.mark.parametrize("instead, end", [("reject", "REJECTED"), ("approve", "GO")])
+def test_who_has_no_account_of_their_own_reads_it_before_they_approve_for_publication(c, instead, end):
+    """The post, the list of approvals and the decision say the same; refusing it, or approving it in the rehearsal, stays possible."""
+    post, = ask(c, S.call(c, "maker", "content/posts/question", poll())["posts"][0])["posts"]
+    aid = post["approval"]["approval_id"]
+
+    def said(who):
+        got, = S.call(c, who, "content/posts", brand_id=S.A)["posts"]
+        row, = (x for x in S.call(c, who, "approvals", limit=100, order="newest")["items"] if x["approval_id"] == aid)
+        here, there = ((x["why_not"], x["why_not_publish"]) for x in (got["approval"], row))
+        assert here == there, who
+        return here
+
+    assert {who: said(who) for who in ("approver", "token", "maker")} == {
+        "approver": (None, None), "token": (None, "NO_ACCOUNT"), "maker": ("ROLE", "ROLE")}
+    decide(c, "token", post, code=403, error="PERSONAL_ACCOUNT_REQUIRED")
+    assert said("token") == (None, "NO_ACCOUNT")  # the refusal stored nothing
+    assert decide(c, "token", post, decision=instead, for_publication=False)["decision"] == end
+    assert said("token") == ("CLOSED", "CLOSED")
 
 
 def test_a_regulated_brand_needs_the_financial_reviewer_here_too(c, admin_engine):

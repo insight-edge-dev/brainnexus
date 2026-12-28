@@ -34,6 +34,7 @@ const AGES = [
   ["365", "Not older than a year"],
 ] as const;
 const LEFT: Record<string, string> = {
+  ai_use: "that AI may not read, or for which nobody said that it may",
   agent: "meant for other agents",
   trust: "trusted less than you asked for",
   age: "too old for your question",

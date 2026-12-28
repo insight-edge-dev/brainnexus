@@ -16,7 +16,6 @@ import { formatUtc } from "../../lib/format";
 import { accountsApi, automationsApi, intentKey } from "../../lib/multiclient-client";
 import { productionApi } from "../../lib/production-client";
 import { forAudience } from "../../lib/audience";
-import { useClientAudience } from "../../lib/use-audience";
 import { choiceName } from "../../lib/provider-selection-client";
 
 import { amountText, languageText, optionText, priceText, providerName, studioApi, totalText, unitsText, type Kind } from "../../lib/studio-client";
@@ -30,6 +29,7 @@ import type { Piece } from "../../lib/create-content";
 import type { Background } from "../../lib/storyboard";
 import { PieceCredits } from "../m45/commercial/PieceCredits";
 import { PersonDialog, PickDialog } from "./PeopleBrowser";
+import { useConsole } from "./desk";
 import { Reasons, WideDialog, type Desk } from "./parts";
 import { RealRun } from "../m45/RealRun";
 
@@ -109,8 +109,44 @@ export function Proposal({ desk, p, onUse, busy = false, onBrowse }: { desk: Des
   );
 }
 
+/** What the piece is made of, for a client: the whole amount only for who may approve it, never what a supplier takes for a step. */
+function Parts({ e }: { e: StudioEstimate }) {
+  return (
+    <div className="stack" data-testid="estimate-parts">
+      {e.expected_usd && e.highest_usd ? (
+        <dl className="as-total">
+          <div><dt>Expected for real generation</dt><dd data-testid="estimate-expected">{e.complete ? "" : "at least "}USD {e.expected_usd}</dd></div>
+          <div><dt>At most</dt><dd data-testid="estimate-highest">{e.complete ? `USD ${e.highest_usd}` : "not known"}</dd></div>
+        </dl>
+      ) : null}
+      {e.within_budget === false ? <Notice tone="warn">More than the limit given for this piece.</Notice> : null}
+      <div className="table-wrap" tabIndex={0} role="region" aria-label="What the piece is made of">
+        <table>
+          <thead><tr><th scope="col">Step</th><th scope="col">Made with</th><th scope="col">Amount</th></tr></thead>
+          <tbody>
+            {e.lines.map((l, i) => (<tr key={i} data-testid="estimate-line"><td>{forAudience(l.label)}</td><td>{l.engine ? optionText(l.engine) : "Made here"}</td><td>{l.requests === 0 ? "none" : unitsText(l.units, l.unit)}</td></tr>))}
+          </tbody>
+        </table>
+      </div>
+      <p className="small muted">A simulated piece costs nothing. For a real one you see and confirm the highest amount before it is started.</p>
+      {e.assumed.length ? <details className="as-filters"><summary>What this assumes</summary><Reasons items={e.assumed} /></details> : null}
+      <Needed e={e} />
+    </div>
+  );
+}
+
+function Needed({ e }: { e: StudioEstimate }) {
+  if (!e.needed_for_real.length) return null;
+  return (
+    <div data-testid="estimate-needed">
+      <h3 className="as-h3">Needed before real generation</h3>
+      <Reasons items={e.needed_for_real} />
+      <p className="small muted">None of this stops simulated work.</p>
+    </div>
+  );
+}
+
 function Cost({ e }: { e: StudioEstimate }) {
-  const client = useClientAudience();
   const t = totalText(e);
   return (
     <div className="stack" data-testid="estimate">
@@ -122,16 +158,16 @@ function Cost({ e }: { e: StudioEstimate }) {
       {e.within_budget === false ? <Notice tone="warn">More than the limit given for this piece.</Notice> : null}
       <div className="table-wrap" tabIndex={0} role="region" aria-label="Cost by step">
         <table>
-          <thead><tr><th scope="col">Step</th><th scope="col">Engine</th><th scope="col">Amount</th>{client ? null : <th scope="col">Price</th>}<th scope="col">Expected</th><th scope="col">At most</th></tr></thead>
+          <thead><tr><th scope="col">Step</th><th scope="col">Engine</th><th scope="col">Amount</th><th scope="col">Price</th><th scope="col">Expected</th><th scope="col">At most</th></tr></thead>
           <tbody>
             {e.lines.map((l, i) => (
-              <tr key={i} data-testid="estimate-line" data-status={l.price.status}>
+              <tr key={i} data-testid="estimate-line" data-status={l.price?.status}>
                 <td>{forAudience(l.label)}</td>
                 <td>{l.engine ? optionText(l.engine) : providerName(l.provider_id)}</td>
-                <td>{l.price.status === "NO_REQUEST" ? "none" : unitsText(l.units, l.unit)}</td>
-                {client ? null : <td>{priceText(l.price)}</td>}
-                <td>{amountText(l.expected_microcredits, l.price.status, "expected")}</td>
-                <td>{amountText(l.highest_microcredits, l.price.status, "highest")}</td>
+                <td>{l.requests === 0 ? "none" : unitsText(l.units, l.unit)}</td>
+                <td>{l.price ? priceText(l.price) : "not known"}</td>
+                <td>{amountText(l.expected_microcredits, l.price?.status ?? "NOT_KNOWN", "expected")}</td>
+                <td>{amountText(l.highest_microcredits, l.price?.status ?? "NOT_KNOWN", "highest")}</td>
               </tr>
             ))}
           </tbody>
@@ -145,13 +181,7 @@ function Cost({ e }: { e: StudioEstimate }) {
       {e.not_confirmed.length ? <p className="small muted">Price not confirmed by the provider: {e.not_confirmed.join(", ")}.</p> : null}
       {e.not_known.length ? <p className="small muted">Price not known: {e.not_known.join(", ")}.</p> : null}
       {e.assumed.length ? <details className="as-filters"><summary>What this assumes</summary><Reasons items={e.assumed} /></details> : null}
-      {e.needed_for_real.length ? (
-        <div data-testid="estimate-needed">
-          <h3 className="as-h3">Needed before real generation</h3>
-          <Reasons items={e.needed_for_real} />
-          <p className="small muted">None of this stops simulated work.</p>
-        </div>
-      ) : null}
+      <Needed e={e} />
     </div>
   );
 }
@@ -166,7 +196,14 @@ export function OverrideDialog({ desk, s, onClose, onSaved }: { desk: Desk; s: S
   const [reason, setReason] = useState("");
   const [picking, setPicking] = useState<Kind | null>(null);
   const a = useAction();
-  const loadModels = useCallback(() => studioApi.speechModels(), []);
+  const ours = useConsole();
+  const { tenant } = desk.at;
+  // the platform chooses among all models; a client among those that were opened to it
+  const loadModels = useCallback(async (): Promise<{ id: string; name: string }[]> => {
+    if (ours) return (await studioApi.speechModels()).items.filter((m) => m.usable).map((m) => ({ id: m.model_id, name: m.name }));
+    const open = (await studioApi.preferences({ tenant, brand: s.brand_id })).settings.find((x) => x.key === "speech_model")?.options ?? [];
+    return open.filter((m) => m !== "automatic").map((m) => ({ id: m, name: optionText(m) }));
+  }, [ours, tenant, s.brand_id]);
   const models = useSandbox(desk.mode, loadModels);
   const body: StudioOverride = { reason: reason.trim(), ...(avatar ? { avatar_id: avatar.person_id } : {}), ...(voice ? { voice_id: voice.person_id } : {}), ...(engine ? { presenter_engine: engine } : {}), ...(model ? { speech_model: model } : {}) };
   const changes = Object.keys(body).length - 1;
@@ -190,7 +227,7 @@ export function OverrideDialog({ desk, s, onClose, onSaved }: { desk: Desk; s: S
         <div className="field"><label htmlFor={`${id}-e`}>Presenter engine</label>
           <select id={`${id}-e`} className="select" value={engine} onChange={(e) => setEngine(e.target.value as typeof engine)}><option value="">Keep</option><option value="avatar_6">{choiceName("avatar_6")}</option><option value="avatar_3">{choiceName("avatar_3")}</option></select></div>
         <div className="field"><label htmlFor={`${id}-m`}>Speech model</label>
-          <select id={`${id}-m`} className="select" value={model} onChange={(e) => setModel(e.target.value)}><option value="">Keep</option><option value="automatic">Automatic</option>{(models.state.data?.items ?? []).filter((m) => m.usable).map((m) => (<option key={m.model_id} value={m.model_id}>{m.name}</option>))}</select></div>
+          <select id={`${id}-m`} className="select" value={model} onChange={(e) => setModel(e.target.value)}><option value="">Keep</option><option value="automatic">Automatic</option>{(models.state.data ?? []).map((m) => (<option key={m.id} value={m.id}>{m.name}</option>))}</select></div>
       </div>
       <div className="field"><label htmlFor={`${id}-r`}>Reason (kept with the choice)</label><textarea id={`${id}-r`} className="textarea" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} data-testid="override-reason" /></div>
       <p className="small muted">The earlier choice stays in the history. Once something was ordered for the piece, its choice can no longer change.</p>
@@ -343,9 +380,9 @@ export function PlanSection({ desk, start: given }: { desk: Desk; start?: { topi
               <Proposal desk={desk} p={result.p} onUse={use} onBrowse={setPicking} busy={a.busy} />
             </div>
           </section>
-          <section className="card" aria-label="Cost">
-            <div className="card-head"><h2>Cost before anything is ordered</h2></div>
-            <div className="card-body stack"><Cost e={result.e} /></div>
+          <section className="card" aria-label={result.e.amounts_visible === false ? "What the piece is made of" : "Cost"}>
+            <div className="card-head"><h2>{result.e.amounts_visible === false ? "What the piece is made of" : "Cost before anything is ordered"}</h2></div>
+            <div className="card-body stack">{result.e.amounts_visible === false ? <Parts e={result.e} /> : <Cost e={result.e} />}</div>
           </section>
           {desk.chooser ? (
             <section className="card" aria-label="Use this choice">

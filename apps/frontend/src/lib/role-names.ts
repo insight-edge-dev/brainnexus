@@ -13,6 +13,8 @@ const ROLE: Record<string, string> = {
   compliance_reviewer: "Compliance reviewer",
   billing_approver: "Billing approver",
   account_owner: "Account owner",
+  release_reviewer: "Release reviewer",
+  release_human: "Release approver",
   viewer: "Viewer",
   client_viewer: "Read-only",
   platform_client_reader: "Reader of this client",
