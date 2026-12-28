@@ -155,8 +155,8 @@ export function automation(over: Record<string, unknown> = {}) {
     version: 5,
     created_by: "fx-editor",
     versions: [
-      { version: 2, state: "VALIDATED", definition_sha256: "a".repeat(64), validation: { valid: true, issues: [] }, estimated_cost_microcredits: 2000, created_by: "fx-editor", created_at: T, approved_by: null, approved_at: null },
-      { version: 1, state: "SUPERSEDED", definition_sha256: "b".repeat(64), validation: {}, estimated_cost_microcredits: null, created_by: "fx-other", created_at: T, approved_by: null, approved_at: null },
+      { version: 2, state: "VALIDATED", definition_sha256: "a".repeat(64), validation: { valid: true, issues: [] }, estimated_cost_microcredits: 2000, created_by: "fx-editor", created_at: T, approved_by: null, approved_at: null, may_decide: true, why_not: null },
+      { version: 1, state: "SUPERSEDED", definition_sha256: "b".repeat(64), validation: {}, estimated_cost_microcredits: null, created_by: "fx-other", created_at: T, approved_by: null, approved_at: null, may_decide: false, why_not: "NOT_OPEN" },
     ],
     latest_definition: DEFINITION,
     schedules: [{ schedule_id: "fx-sched-1", automation_id: "fx-auto-1", kind: "daily", spec: { times: ["09:00"] }, timezone: "Asia/Kolkata", status: "active", next_run_at: T, production_enabled: false, version: 0, missed_policy: "skip", account_id: null }],
@@ -176,6 +176,13 @@ export const TEMPLATES = {
 };
 
 export const VALID = { valid: true, issues: [], warnings: [], order: [], estimate: { basis: "CONFIGURED_CEILING_NOT_A_PRICE", lines: [{ node: "script_generation_2", type: "script_generation", provider: "mock", ceiling_microcredits: 2000 }], ceiling_microcredits: 2000, mock_cost_microcredits: 0, real_execution_authorized: false } };
+
+/** Mission 46: the server says who may approve a version; the author of version 2 reads that it is their own work. */
+const ownVersion = (ctx: unknown) => {
+  const a = automation();
+  const own = (ctx as { actor_id?: string } | null)?.actor_id === "fx-editor";
+  return own ? { ...a, versions: a.versions.map((v) => (v.version === 2 ? { ...v, may_decide: false, why_not: "OWN_WORK" } : v)) } : a;
+};
 
 /** GET fixtures for every Mission 37 page, on top of the shell's base fixtures. */
 export function m37Gets(ctx: unknown = CTX_EDITOR): Record<string, unknown> {
@@ -197,7 +204,7 @@ export function m37Gets(ctx: unknown = CTX_EDITOR): Record<string, unknown> {
     "automations/catalog": CATALOG,
     automations: { items: [{ ...automation(), runs: 2, last_run_at: T }], total: 1, limit: 25, offset: 0 },
     "automations/runs": RUNS,
-    "automations/fx-auto-1": automation(),
+    "automations/fx-auto-1": ownVersion(ctx),
   };
 }
 

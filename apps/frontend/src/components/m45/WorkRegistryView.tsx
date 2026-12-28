@@ -5,6 +5,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import type { ContentFormat, RoleExampleList, WorkAbility, WorkAgent, WorkFlow, WorkRegistry, WorkTool } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
+import { versionText } from "../../lib/plain-text";
 import { useSandbox } from "../../lib/use-sandbox";
 import { STATE_TONE, names, pick, roleExamples, workRegistry, type Kind, type Part } from "../../lib/work-registry";
 import { ActionError, ConnectedOnly, ScopeBar, useWorkspaceScope } from "../m37/common";
@@ -164,7 +165,7 @@ function Registry({ mode, brand, tenant }: { mode: ApiMode; brand: string; tenan
                         { id: "s", head: "State", cell: state },
                         { id: "a", head: "Done by", cell: (c) => c.agent },
                         { id: "f", head: "Figure", cell: (c) => figureText(c, place.platform) },
-                        { id: "v", head: "Version", cell: (c) => c.versions.join(", ") || "none", wide: true },
+                        { id: "v", head: "Version", cell: (c) => c.versions.map(versionText).join(", ") || "none", wide: true },
                         { id: "r", head: "Steps for this brand", cell: used },
                       ])
                     : (
@@ -272,7 +273,7 @@ function Details({ x, d, examples, onChanged, onClose }: { x: Part; d: WorkRegis
               {x.formats?.length ? line("Part of the formats", (d.formats ?? []).filter((f) => x.formats.includes(f.key)).map((f) => `${f.platform}: ${f.name}`).join("; ")) : null}
               {line("Figures", <Figures x={x} />)}
               {line("What comes back", x.figures?.some((f) => f.names.length) ? "These figures of the finished pieces, and the corrections and decisions of people. A figure belongs to the whole piece; it does not prove what one part did." : "The corrections and decisions of people. There is no figure to learn from.")}
-              {line("Version", x.versions.join(", ") || "not built")}
+              {line("Version", x.versions.map(versionText).join(", ") || "not built")}
               {line("Automatic tests", x.tests)}
               {line("Way of working", x.versions.length === 0 ? "not built" : x.asks_a_model ? "may ask a model, within the limits of the brand" : "fixed rules, no model")}
               {line("Tools it uses", x.tools.join(", ") || "none")}

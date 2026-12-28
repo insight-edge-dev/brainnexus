@@ -83,7 +83,7 @@ function Lists({ mode, brandId }: { mode: ApiMode; brandId: string }) {
         const active = v.videos.filter((x) => x.active);
         const channel = (id: string) => v.accounts.find((a) => a.account_id === id)?.name ?? id;
         const known = new Map(v.videos.map((x) => [x.job_id, x]));
-        const few = !v.accounts.length ? "This brand has no YouTube channel yet." : active.length < v.smallest ? `A playlist needs at least ${v.smallest} published videos that are still active. This brand has ${active.length}.` : null;
+        const few = !v.accounts.length ? "No YouTube account is set up for this brand yet." : active.length < v.smallest ? `A playlist needs at least ${v.smallest} published videos that are still active. This brand has ${active.length}.` : null;
         return (
           <div className="stack" data-testid="playlists">
             <Notice tone="info" icon="lock">Lists are kept and approved here. Nothing is made or changed at YouTube: a person does that there, from the approved list.</Notice>

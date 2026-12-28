@@ -191,7 +191,7 @@ def predictive_hypotheses(rt: StepRuntime, inp: OpportunityInput) -> HandlerResu
              f"evidence until {o.expires_at}; falsified if revalidation at or after that time finds no supporting "
              "authorized source; testable only through a W18 bounded experiment (not run here)")
         opps.append(o.model_copy(update={"rationale": (*o.rationale, h)}))
-    out = seal(Opportunities, {"opportunities": tuple(opps), "not_scored": base.not_scored,
+    out = seal(Opportunities, {"opportunities": tuple(opps), "observed": base.observed, "not_scored": base.not_scored,
                                "prior_sha256": base.prior_sha256})
     return HandlerResult(ResultStatus.COMPLETED, out, (), 0.9)
 

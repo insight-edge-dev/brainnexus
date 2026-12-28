@@ -30,6 +30,7 @@ import type { YouTubeOAuthStartView } from "../../contracts/generated";
 import { formatUtc, humanize } from "../../lib/format";
 import { NOT_REPORTED, countText, reported } from "../../lib/reported";
 import { roleBlock } from "../../lib/roles";
+import { transportText } from "../../lib/plain-text";
 import { useSandbox } from "../../lib/use-sandbox";
 import { EmptyState, Notice, StatusBadge } from "../ui/primitives";
 import { SectionState } from "../ui/resource";
@@ -309,7 +310,7 @@ function HealthPanel({ h }: { h: YouTubeHealthView }) {
         <dt>Account status</dt>
         <dd>{humanize(h.account_status)}</dd>
         <dt>Transport</dt>
-        <dd>{h.transport}</dd>
+        <dd>{transportText(h.transport)}</dd>
         <dt>Live</dt>
         <dd>
           <span className="badge badge-hold">OFF</span>
@@ -382,7 +383,7 @@ function Capabilities({ mode }: { mode: ApiMode }) {
                           <td>{yesNo(c.analytics)}</td>
                           <td>{yesNo(c.oauth)}</td>
                           <td>
-                            {c.transport}
+                            {transportText(c.transport)}
                             {c.synthetic ? <span className="badge badge-warn"> test data</span> : null}
                           </td>
                         </tr>

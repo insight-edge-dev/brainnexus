@@ -18,6 +18,12 @@ export function withoutCodes(text: string): string {
     .trim();
 }
 
+/** The version of a part, with its technical ending in words. A part that was never released is still called a test version. */
+export const versionText = (v: string): string => v.replace(/-sandbox$/, " (test version)");
+
+/** How a connection is made, without our name for the stand-in. */
+export const transportText = (t: string): string => (t === "mock" ? "simulated" : t);
+
 /** A reason a check wrote down: fingerprints of files are left out, and names of rules in capitals become words. The record keeps both. */
 export function reasonText(text: string): string {
   return withoutCodes(text)

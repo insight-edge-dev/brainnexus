@@ -92,6 +92,9 @@ test.describe("content page", () => {
     await expect(page.getByTestId("content-generation")).toContainText("Simulated");
     await expect(page.getByTestId("content-agents")).toContainText("Script writer · Writes a script · needs review"); // names, not numbers
     await expect(page.getByTestId("content-agents")).not.toContainText(/[RC]-\d/);
+    await expect(page.getByTestId("content-providers")).toContainText("Research: computed by rules");
+    await expect(page.getByTestId("content-providers")).not.toContainText(/W\d{2}|mock/i);
+    await expect(page.getByTestId("content-providers")).toContainText("Script generation: simulated"); // practice stays said in words
     await expect(page.getByTestId("content-rights")).toContainText("not reported: 1");
     await expect(page.getByTestId("content-link-execution")).toHaveAttribute("href", `/executions/production/${RUN}`);
   });

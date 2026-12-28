@@ -164,8 +164,11 @@ function Body({ mode, tenant, brand, desk, g, view, onView, live, lost, onReconn
         title={g.title}
         subtitle={
           <>
-            <StateChip state={g.state} /> {g.media_status ? <MediaBadge of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null} · started {formatUtc(g.created_at)} · {brand}
-            {g.started_by ? ` · by ${g.started_by}` : ""}
+            <StateChip state={g.state} /> {g.media_status ? <MediaBadge of={g} long /> : null} {g.test_run ? <span className="badge badge-info">Test of a draft</span> : null}
+            <span style={{ display: "block" }} data-testid="execution-when">
+              started {formatUtc(g.created_at)} · {brand}
+              {g.started_by ? ` · by ${g.started_by}` : ""}
+            </span>
           </>
         }
         actions={

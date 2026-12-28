@@ -13,6 +13,7 @@ import type {
   ResearchRunList,
   ResearchRunResult,
   ResearchSignalsCreate,
+  SubjectsFound,
 } from "../contracts/generated";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 import { ANALYTICS_ID, METRIC, RowCheck, duplicateErrors, noteErrors, numOrNull, str, windowErrors } from "./validators";
@@ -26,6 +27,7 @@ export const researchApi = {
     return sandboxGet<ResearchRunList>(`research/runs?${q}`);
   },
   history: (brandId: string) => sandboxGet<ResearchHistory>(`research/history?${new URLSearchParams({ brand_id: brandId })}`),
+  subjects: (brandId: string) => sandboxGet<SubjectsFound>(`research/subjects?${new URLSearchParams({ brand_id: brandId })}`),
   connectors: () => sandboxGet<ResearchConnectorList>("research/connectors"),
   submitBackfill: (body: ResearchBackfillCreate, idempotencyKey: string) => sandboxPost<ResearchRunResult>("research/backfills", body, idempotencyKey),
   submitSignals: (body: ResearchSignalsCreate, idempotencyKey: string) => sandboxPost<ResearchRunResult>("research/signals", body, idempotencyKey),
