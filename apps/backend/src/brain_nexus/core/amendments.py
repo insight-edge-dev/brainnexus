@@ -11,7 +11,7 @@ from sqlalchemy import Connection
 RELEASE_REVIEW, RELEASE_APPROVAL = 1, 2
 
 
-def accepted(conn: Connection, part: int) -> bool | None:
+def accepted(conn: Connection, part: int) -> object | None:
     del conn, part
     return None
 

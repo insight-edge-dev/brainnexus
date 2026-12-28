@@ -84,7 +84,7 @@ class ReleaseCenter:
 
     @staticmethod
     def _accepted(conn: Connection) -> bool:
-        return AM.accepted(conn, AM.RELEASE_REVIEW) is True and AM.accepted(conn, AM.RELEASE_APPROVAL) is True
+        return AM.accepted(conn, AM.RELEASE_REVIEW) is not None and AM.accepted(conn, AM.RELEASE_APPROVAL) is not None
 
     @staticmethod
     def _now(conn: Connection, env: str) -> dict[str, Any]:

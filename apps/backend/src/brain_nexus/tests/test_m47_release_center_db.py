@@ -63,7 +63,7 @@ def s(db, settings, admin_engine, monkeypatch):
     x.conditions = lambda: {c["id"]: c["state"] for c in x.see()["releases"][0]["conditions"]}
 
     def accepted():
-        monkeypatch.setattr(AM, "accepted", lambda _conn, part: part in (AM.RELEASE_REVIEW, AM.RELEASE_APPROVAL))
+        monkeypatch.setattr(AM, "accepted", lambda _conn, part: True if part in (AM.RELEASE_REVIEW, AM.RELEASE_APPROVAL) else None)
         x.reviews = lambda commit, sha: [review(r, commit=commit, package_sha256=sha, at=datetime.now(timezone.utc) - timedelta(hours=1),
                                                 expires_at=datetime.now(timezone.utc) + timedelta(days=1)) for r in RV.ROLES]
         monkeypatch.setattr(RV, "reviews", lambda _conn, commit, sha: x.reviews(commit, sha))

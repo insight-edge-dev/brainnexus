@@ -12,7 +12,7 @@ release_before() { # before the first installation: the code of this machine is 
   docker run -d --name registry -p 127.0.0.1:5000:5000 registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e >/dev/null
   chown -R root:root "$ROOT"; g ci checkout -q --detach
   sed -i 's/^\tadmin localhost:2019/&\n\tlocal_certs\n\tskip_install_trust/' "$ROOT/infra/deploy/proxy/Caddyfile.example"
-  cp "$R/amendments.py" "$R/release_reviews.py" "$ROOT/apps/backend/src/brain_nexus/core/"
+  for n in amendments release_reviews; do cat "$R/$n.py" >>"$ROOT/apps/backend/src/brain_nexus/core/$n.py"; done
   py3 "$R/publish.py" trust "$ROOT" $w/authority $REG
   g ci commit -q -am "REHEARSAL: the first release of this machine"
   g ci branch -f rehearsal-main; git clone -q --bare "$ROOT" /srv/origin.git; git -C /srv/origin.git branch -f main "$(g ci rev-parse HEAD)"

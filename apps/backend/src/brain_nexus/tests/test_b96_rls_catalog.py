@@ -106,6 +106,9 @@ POLICY_EXCEPTIONS = {
     # number and the ceilings of the approval in force, or sums; never a row, a name or a client. The one that reads both tables is not granted.
     **{(t, f"{t}_installation"): ("SELECT", "{" + OWNER_ROLE + "}", "app.development_total")
        for t in ("generation_activations", "release_decisions")},
+    # Mission 47 (0131; PROPOSED ADR-0082): an open critical incident of any client holds the releases of the whole server. Owner-role only SELECT used
+    # solely inside the SECURITY DEFINER function release_incidents: it returns whether one is open and when the newest began, never a row or a client.
+    ("guardian_incidents", "guardian_incidents_release"): ("SELECT", "{" + OWNER_ROLE + "}", "app.release_look"),
 }
 # Mission 45 (0067): the one RESTRICTIVE policy. PostgreSQL ANDs it with the permissive ones, so it can only hide rows (brands
 # that are not open to a person), never show one of another client. Value: (cmd, roles, a fragment that must be in USING).
