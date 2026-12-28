@@ -705,8 +705,11 @@ def youtube_metadata(rt: StepRuntime, inp: MetadataInput) -> HandlerResult:
     rt.use_tool("native-format templates")
     rt.use_tool("metadata validator")
     title = inp.title if len(inp.title) <= TITLE_MAX else inp.title[:TITLE_MAX].rsplit(" ", 1)[0]
-    topic_words = [w for w in re.findall(r"[a-z0-9\u0900-\u097f]+", inp.topic.lower())
-                   if w not in STOPWORDS and len(w) >= 3]
+    from brain_nexus.agents.central_brain.topic_choice import subject_words
+
+    # "Leverage explained simply" is found by its subject, never by "#explained" or "#simply"
+    topic_words = subject_words([w for w in re.findall(r"[a-z0-9\u0900-\u097f]+", inp.topic.lower())
+                                 if w not in STOPWORDS and w != "between" and len(w) >= 3])
     tags: list[str] = []
     for w in [k for k in inp.keywords if k in topic_words] + topic_words:
         if f"#{w}" not in tags and len(tags) < HASHTAG_MAX:
