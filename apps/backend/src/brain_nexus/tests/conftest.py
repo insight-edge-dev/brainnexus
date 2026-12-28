@@ -151,6 +151,10 @@ def _downgrade_past_0067(real):
             if c.execute(text("SELECT to_regclass('work_exceptions')")).scalar():
                 c.execute(text("SET LOCAL session_replication_role = replica"))
                 c.execute(text("DELETE FROM work_exceptions WHERE actor_id = :a"), {"a": EXCEPTION_OF_TESTS})
+            for t, who in (("media_store_activations", "actor_id"), ("compliance_notices", "actor_id")):  # Mission 47 (0126): the same; its guard is proven
+                if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar():  # with a decision of 'guard-...'
+                    c.execute(text("SET LOCAL session_replication_role = replica"))
+                    c.execute(text(f"DELETE FROM {t} WHERE {who} NOT LIKE 'guard-%'"))
         eng.dispose()
         if not str(rev).startswith("0116"):  # test_m45_migration_0116 proves that guard; every way further down passes it first
             from brain_nexus.tests.m44_support import forget_ai_use

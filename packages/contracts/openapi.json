@@ -20999,6 +20999,70 @@
         "title": "CompetitorUpdate",
         "type": "object"
       },
+      "ComplianceNotices": {
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeCategory"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "languages": {
+            "description": "what a notice can be written in",
+            "items": {
+              "$ref": "#/components/schemas/NoticeLanguage"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
+          "longest": {
+            "title": "Longest",
+            "type": "integer"
+          },
+          "max_days": {
+            "title": "Max Days",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "categories",
+          "languages",
+          "missing",
+          "max_days",
+          "longest",
+          "tenant_id",
+          "brand_id"
+        ],
+        "title": "ComplianceNotices",
+        "type": "object"
+      },
       "ComposeIn": {
         "additionalProperties": false,
         "properties": {
@@ -61361,8 +61425,43 @@
             "title": "Files",
             "type": "integer"
           },
+          "managed_different_total": {
+            "title": "Managed Different Total",
+            "type": "integer"
+          },
+          "managed_files": {
+            "title": "Managed Files",
+            "type": "integer"
+          },
+          "managed_missing": {
+            "description": "recorded there, but not listed there; the file on the disk is the copy that is left",
+            "items": {
+              "$ref": "#/components/schemas/LibraryFile"
+            },
+            "title": "Managed Missing",
+            "type": "array"
+          },
+          "managed_missing_total": {
+            "title": "Managed Missing Total",
+            "type": "integer"
+          },
           "managed_not_checked": {
             "title": "Managed Not Checked",
+            "type": "integer"
+          },
+          "managed_state": {
+            "description": "did the managed store itself answer for this comparison",
+            "enum": [
+              "NOT_ASKED",
+              "COMPARED",
+              "PARTLY",
+              "NOT_REACHED"
+            ],
+            "title": "Managed State",
+            "type": "string"
+          },
+          "managed_unregistered_total": {
+            "title": "Managed Unregistered Total",
             "type": "integer"
           },
           "missing_files": {
@@ -61404,6 +61503,12 @@
           "unregistered_files",
           "unregistered_files_total",
           "managed_not_checked",
+          "managed_state",
+          "managed_files",
+          "managed_missing",
+          "managed_missing_total",
+          "managed_unregistered_total",
+          "managed_different_total",
           "repairs_made"
         ],
         "title": "LibraryReconcile",
@@ -67533,6 +67638,119 @@
         "title": "MediaStorageUsage",
         "type": "object"
       },
+      "MediaStoreConnect": {
+        "additionalProperties": false,
+        "properties": {
+          "file_mb": {
+            "maximum": 67.0,
+            "minimum": 1.0,
+            "title": "File Mb",
+            "type": "integer"
+          },
+          "plan_costs_nothing_extra": {
+            "description": "stated by the person; another plan is refused",
+            "title": "Plan Costs Nothing Extra",
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "total_gb": {
+            "maximum": 10000.0,
+            "minimum": 0.001,
+            "title": "Total Gb",
+            "type": "number"
+          },
+          "uploads": {
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Uploads",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "uploads",
+          "total_gb",
+          "file_mb",
+          "plan_costs_nothing_extra",
+          "reason"
+        ],
+        "title": "MediaStoreConnect",
+        "type": "object"
+      },
+      "MediaStoreStop": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "MediaStoreStop",
+        "type": "object"
+      },
+      "MediaStoreView": {
+        "properties": {
+          "bytes_stored": {
+            "title": "Bytes Stored",
+            "type": "integer"
+          },
+          "keys_present": {
+            "title": "Keys Present",
+            "type": "boolean"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoreLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open": {
+            "description": "finished pieces are stored there now",
+            "title": "Open",
+            "type": "boolean"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/StoreProblem"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "switched_on": {
+            "description": "the switch and the place for the keys belong to whoever runs the server",
+            "title": "Switched On",
+            "type": "boolean"
+          },
+          "uploads_used": {
+            "title": "Uploads Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "switched_on",
+          "keys_present",
+          "open",
+          "problems",
+          "limits",
+          "uploads_used",
+          "bytes_stored"
+        ],
+        "title": "MediaStoreView",
+        "type": "object"
+      },
       "MediaWorkersOut": {
         "additionalProperties": false,
         "properties": {
@@ -71961,6 +72179,424 @@
           "why"
         ],
         "title": "NotUsable",
+        "type": "object"
+      },
+      "NoticeCategory": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sides": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeSide"
+            },
+            "title": "Sides",
+            "type": "array"
+          }
+        },
+        "required": [
+          "category",
+          "name",
+          "sides"
+        ],
+        "title": "NoticeCategory",
+        "type": "object"
+      },
+      "NoticeDecision": {
+        "properties": {
+          "decided_at": {
+            "description": "UTC",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "approved",
+              "refused",
+              "withdrawn"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "person_name": {
+            "title": "Person Name",
+            "type": "string"
+          },
+          "qualification_stated": {
+            "description": "as stated by whoever recorded it; nobody checked it",
+            "title": "Qualification Stated",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "platform_admin",
+              "financial_reviewer"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC; only an approval has an end",
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "event_id",
+          "decision",
+          "person_name",
+          "qualification_stated",
+          "reason",
+          "valid_until",
+          "role",
+          "decided_at"
+        ],
+        "title": "NoticeDecision",
+        "type": "object"
+      },
+      "NoticeDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f-]{36}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the decision shown on the page",
+            "title": "After"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "maximum": 730.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how long an approval counts; null: until it is withdrawn or replaced",
+            "title": "Days"
+          },
+          "decision": {
+            "enum": [
+              "approved",
+              "refused",
+              "withdrawn"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "person_name": {
+            "description": "who read the notice and decided",
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Person Name",
+            "type": "string"
+          },
+          "qualification": {
+            "description": "as this person states it",
+            "maxLength": 300,
+            "minLength": 5,
+            "title": "Qualification",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "with brand_id: only for this brand",
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "decision",
+          "person_name",
+          "qualification",
+          "reason"
+        ],
+        "title": "NoticeDecisionIn",
+        "type": "object"
+      },
+      "NoticeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "brand_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "category": {
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Category",
+            "type": "string"
+          },
+          "language": {
+            "description": "one of ``languages``",
+            "pattern": "^[a-z]{2}$",
+            "title": "Language",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 5,
+            "title": "Reason",
+            "type": "string"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "with brand_id: only for this brand",
+            "title": "Tenant Id"
+          },
+          "text": {
+            "maxLength": 200,
+            "minLength": 5,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "language",
+          "text",
+          "reason"
+        ],
+        "title": "NoticeIn",
+        "type": "object"
+      },
+      "NoticeLanguage": {
+        "properties": {
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "name"
+        ],
+        "title": "NoticeLanguage",
+        "type": "object"
+      },
+      "NoticeSide": {
+        "properties": {
+          "in_force": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the digest of the version in force for this place",
+            "title": "In Force"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "language_name": {
+            "title": "Language Name",
+            "type": "string"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why none is in force",
+            "title": "Missing"
+          },
+          "versions": {
+            "description": "newest first; the brand's own come before those for everybody",
+            "items": {
+              "$ref": "#/components/schemas/NoticeVersion"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "language",
+          "language_name",
+          "in_force",
+          "missing",
+          "versions"
+        ],
+        "title": "NoticeSide",
+        "type": "object"
+      },
+      "NoticeVersion": {
+        "properties": {
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoticeDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "for_brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For Brand"
+          },
+          "notice_sha256": {
+            "description": "the digest a decision is about",
+            "title": "Notice Sha256",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "built_in",
+              "page"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "draft",
+              "in_force",
+              "replaced",
+              "refused",
+              "withdrawn",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "written_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written At"
+          },
+          "written_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: a text of the software",
+            "title": "Written By"
+          }
+        },
+        "required": [
+          "version",
+          "text",
+          "notice_sha256",
+          "state",
+          "origin",
+          "for_brand",
+          "written_by",
+          "written_at",
+          "decision"
+        ],
+        "title": "NoticeVersion",
         "type": "object"
       },
       "NotificationList": {
@@ -122990,6 +123626,64 @@
           "next_step"
         ],
         "title": "StoppedPiece",
+        "type": "object"
+      },
+      "StoreLimits": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "max_file_bytes": {
+            "title": "Max File Bytes",
+            "type": "integer"
+          },
+          "max_total_bytes": {
+            "title": "Max Total Bytes",
+            "type": "integer"
+          },
+          "max_uploads": {
+            "title": "Max Uploads",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_uploads",
+          "max_total_bytes",
+          "max_file_bytes",
+          "expires_at",
+          "created_at"
+        ],
+        "title": "StoreLimits",
+        "type": "object"
+      },
+      "StoreProblem": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "text"
+        ],
+        "title": "StoreProblem",
         "type": "object"
       },
       "StoredAsset": {
@@ -216130,7 +216824,7 @@
     },
     "/sandbox/v1/media/library/assets/{sha}/purge": {
       "post": {
-        "description": "Remove one local file for good. Needs PURGE_PENDING, a person, and the file's hash typed as confirmation. A file that could not\nbe removed is answered with FILE_NOT_REMOVED; the same request removes it later (PURGED with ``file_left``).",
+        "description": "Remove one file for good, on a server also from the managed store. Needs PURGE_PENDING, a person, and the file's hash typed as confirmation. A file that could not\nbe removed is answered with FILE_NOT_REMOVED; the same request removes it later (PURGED with ``file_left``).",
         "operationId": "purge_sandbox_v1_media_library_assets__sha__purge_post",
         "parameters": [
           {
@@ -237170,6 +237864,800 @@
         "summary": "Platform Library Use Version",
         "tags": [
           "knowledge-library"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/media-store": {
+      "get": {
+        "operationId": "look_sandbox_v1_platform_media_store_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaStoreView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Look",
+        "tags": [
+          "platform"
+        ]
+      },
+      "post": {
+        "description": "Connect the account, or set new limits.",
+        "operationId": "connect_sandbox_v1_platform_media_store_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaStoreConnect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaStoreView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Connect",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/media-store/stop": {
+      "post": {
+        "description": "No further upload from now on. What lies there stays readable.",
+        "operationId": "stop_sandbox_v1_platform_media_store_stop_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaStoreStop"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaStoreView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Stop",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/notices": {
+      "get": {
+        "operationId": "notices_sandbox_v1_platform_notices_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "brand_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceNotices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Notices",
+        "tags": [
+          "platform"
+        ]
+      },
+      "post": {
+        "description": "A new version as a draft. It changes nothing until another person approves it.",
+        "operationId": "write_sandbox_v1_platform_notices_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceNotices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Write",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/sandbox/v1/platform/notices/{notice_sha256}/decision": {
+      "post": {
+        "operationId": "decide_sandbox_v1_platform_notices__notice_sha256__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notice_sha256",
+            "required": true,
+            "schema": {
+              "title": "Notice Sha256",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticeDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceNotices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden (role, scope, authorization or self-approval)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found (or outside the caller's scope)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict (state, version, duplicate)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Audit or dependency unavailable"
+          }
+        },
+        "summary": "Decide",
+        "tags": [
+          "platform"
         ]
       }
     },

@@ -568,7 +568,7 @@ def job_store(get: Callable[[str], str | None] | None = None, *, db: Any = None,
         env = {k: v for k in (s3_store.BACKEND_ENV, *s3_store.ENV.values()) if (v := g(k))}
         return s3_store.store_from_env(None, env)
     if backend == "cloudinary":
-        names = (s3_store.BACKEND_ENV, "BN_MEDIA_STORE_DIR", cloudinary_store.CONFIG_ENV, cloudinary_store.INDEX_ENV,
+        names = (s3_store.BACKEND_ENV, "BN_MEDIA_STORE_DIR", "BN_ENV", cloudinary_store.ENABLED_ENV, cloudinary_store.CONFIG_ENV, cloudinary_store.INDEX_ENV,
                  cloudinary_store.GRANT_ENV, *cloudinary_store.CRED_ENV)
         env = {k: v for k in names if (v := g(k))}
         return s3_store.store_from_env(shared_store_root(get), env, db=db, index_only=index_only,

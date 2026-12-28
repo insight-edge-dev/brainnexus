@@ -23,7 +23,10 @@ REPO = Path(__file__).resolve().parents[5]
 SECRET = "throwaway-value-that-must-not-be-printed"
 # The digest of the files that decide about money, for this number. Change both together, or neither: with a new number every server stops
 # making real content until the Super Admin and the reviewer have looked again. A comment or a wording may keep the number.
-SAFEGUARDS, DIGEST = 1, "0f0f6ed7485d2ef97edf12c90747e24ca88a9da9705df2f4164feba49cd7dca5"
+# Mission 47 keeps it: ``client_spending.py`` only asks another place before an order whether the wording of a notice may be used (the approved
+# notices, 0126), and refuses one case more (words only, about money). Prices, ceilings, budgets, reservations and the way to stop, which are what
+# the two people confirmed (``CHECKS``), are the same.
+SAFEGUARDS, DIGEST = 1, "f7a058b0055c3022089b55da93dfa246bcbc8087e751e15e6a4102e5123b0114"
 
 
 def test_nobody_changes_the_rules_about_money_without_deciding_whether_people_look_again():

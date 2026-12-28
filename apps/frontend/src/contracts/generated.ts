@@ -3352,6 +3352,17 @@ export interface CompetitorUpdate {
   "website_url"?: string | null;
 }
 
+export interface ComplianceNotices {
+  "brand_id": string | null;
+  "categories": NoticeCategory[];
+  /** what a notice can be written in */
+  "languages": NoticeLanguage[];
+  "longest": number;
+  "max_days": number;
+  "missing": number;
+  "tenant_id": string | null;
+}
+
 export interface ComposeIn {
   "brand_id": string;
   "k"?: number;
@@ -9666,7 +9677,15 @@ export interface LibraryReasonIn {
 
 export interface LibraryReconcile {
   "files": number;
+  "managed_different_total": number;
+  "managed_files": number;
+  /** recorded there, but not listed there; the file on the disk is the copy that is left */
+  "managed_missing": LibraryFile[];
+  "managed_missing_total": number;
   "managed_not_checked": number;
+  /** did the managed store itself answer for this comparison */
+  "managed_state": "NOT_ASKED" | "COMPARED" | "PARTLY" | "NOT_REACHED";
+  "managed_unregistered_total": number;
   "missing_files": LibraryFile[];
   "missing_files_total": number;
   "records": number;
@@ -10657,6 +10676,31 @@ export interface MediaStorageUsage {
   "uploads_uncertain": number;
 }
 
+export interface MediaStoreConnect {
+  "file_mb": number;
+  /** stated by the person; another plan is refused */
+  "plan_costs_nothing_extra": boolean;
+  "reason": string;
+  "total_gb": number;
+  "uploads": number;
+}
+
+export interface MediaStoreStop {
+  "reason": string;
+}
+
+export interface MediaStoreView {
+  "bytes_stored": number;
+  "keys_present": boolean;
+  "limits": StoreLimits | null;
+  /** finished pieces are stored there now */
+  "open": boolean;
+  "problems": StoreProblem[];
+  /** the switch and the place for the keys belong to whoever runs the server */
+  "switched_on": boolean;
+  "uploads_used": number;
+}
+
 export interface MediaWorkersOut {
   "core_pollers": number | null;
   "core_queue": string;
@@ -11335,6 +11379,83 @@ export interface NotUsable {
   "source": string;
   "text": string;
   "why": string;
+}
+
+export interface NoticeCategory {
+  "category": string;
+  "name": string;
+  "sides": NoticeSide[];
+}
+
+export interface NoticeDecision {
+  /** UTC */
+  "decided_at": string;
+  "decision": "approved" | "refused" | "withdrawn";
+  "event_id": string;
+  "person_name": string;
+  /** as stated by whoever recorded it; nobody checked it */
+  "qualification_stated": string;
+  "reason": string;
+  "role": "platform_admin" | "financial_reviewer";
+  /** UTC; only an approval has an end */
+  "valid_until": string | null;
+}
+
+export interface NoticeDecisionIn {
+  /** the decision shown on the page */
+  "after"?: string | null;
+  "brand_id"?: string | null;
+  /** how long an approval counts; null: until it is withdrawn or replaced */
+  "days"?: number | null;
+  "decision": "approved" | "refused" | "withdrawn";
+  /** who read the notice and decided */
+  "person_name": string;
+  /** as this person states it */
+  "qualification": string;
+  "reason": string;
+  /** with brand_id: only for this brand */
+  "tenant_id"?: string | null;
+}
+
+export interface NoticeIn {
+  "brand_id"?: string | null;
+  "category": string;
+  /** one of ``languages`` */
+  "language": string;
+  "reason": string;
+  /** with brand_id: only for this brand */
+  "tenant_id"?: string | null;
+  "text": string;
+}
+
+export interface NoticeLanguage {
+  "language": string;
+  "name": string;
+}
+
+export interface NoticeSide {
+  /** the digest of the version in force for this place */
+  "in_force": string | null;
+  "language": string;
+  "language_name": string;
+  /** why none is in force */
+  "missing": string | null;
+  /** newest first; the brand's own come before those for everybody */
+  "versions": NoticeVersion[];
+}
+
+export interface NoticeVersion {
+  "decision": NoticeDecision | null;
+  "for_brand": string | null;
+  /** the digest a decision is about */
+  "notice_sha256": string;
+  "origin": "built_in" | "page";
+  "state": "draft" | "in_force" | "replaced" | "refused" | "withdrawn" | "ended";
+  "text": string;
+  "version": number;
+  "written_at": string | null;
+  /** null: a text of the software */
+  "written_by": string | null;
 }
 
 export interface NotificationList {
@@ -19541,6 +19662,19 @@ export interface StoppedPiece {
   "next_step": string | null;
   "reason": string;
   "status": "held" | "failed" | "cancelled";
+}
+
+export interface StoreLimits {
+  "created_at": string;
+  "expires_at": string | null;
+  "max_file_bytes": number;
+  "max_total_bytes": number;
+  "max_uploads": number;
+}
+
+export interface StoreProblem {
+  "code": string;
+  "text": string;
 }
 
 export interface StoredAsset {
