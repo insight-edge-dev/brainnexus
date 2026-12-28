@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, property_in_scope
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.core.separation import is_same_person, own_accounts, verdict
 from brain_nexus.infra.db import Database
@@ -230,6 +230,33 @@ def _facts(conn: Any, tenant: str, brand: str, registry: str, subject: str, valu
             raise RegistryError(409, "ACCOUNT_OF_ANOTHER_BRAND", "another brand already uses this account of the provider")
 
 
+NOT_YOURS = "this does not belong to your property alone: somebody who works for the whole brand changes it"
+
+
+def _property(conn: Any, tenant: str, brand: str, registry: str, subject: str, value: dict[str, Any]) -> str | None:
+    """The property of the publication, the channel or the piece an entry is about; ``None``: it is about the whole brand."""
+    job = subject if registry == "made_public" else value.get("job_id") if registry in ("journey", "origin") else None
+    account = subject if registry == "audience" else value.get("account_id") if registry in ("discovery", "playlist") else None
+    run = growth._run(conn, tenant, brand, subject) if registry == "next_step" and growth.PIECE.fullmatch(subject) else None
+    table, key, ref = (("publication_jobs", "job_id", job) if job else ("social_accounts", "account_id", account) if account else
+                       ("brain_executions", "execution_id", str(run["execution_id"]) if run else None))
+    if ref is None:
+        return None
+    return conn.execute(text(f"SELECT property_id FROM {table} WHERE tenant_id=:t AND brand_id=:b AND {key}::text=:r"),
+                        {"t": tenant, "b": brand, "r": ref}).scalar()
+
+
+def theirs(conn: Any, p: Principal, brand: str, registry: str, subject: str, value: dict[str, Any] | None = None) -> bool:
+    """May this person change this entry? Somebody limited to a property: only when everything ever recorded under this name, and what
+    is recorded now, is about that property. What is about the whole brand is changed by people of the whole brand."""
+    if property_in_scope(p, None):
+        return True
+    t = p.scope.tenant_id
+    known = list(conn.execute(text("SELECT value FROM registry_entries WHERE tenant_id=:t AND brand_id=:b AND registry=:r AND subject_key=:s AND"
+                                   " action='RECORD' AND NOT synthetic"), {"t": t, "b": brand, "r": registry, "s": subject}).scalars())
+    return all(property_in_scope(p, _property(conn, t, brand, registry, subject, v)) for v in [*known, *([value] if value else [])] or [{}])
+
+
 def _author_role(p: Principal) -> str:
     if not p.human:
         raise RegistryError(403, "FORBIDDEN", "registry entries are made by a human only")
@@ -254,6 +281,8 @@ class RegistryStore:
                 "subject_key": subject_key, "action": action, "value": val, "note": note, "author_id": p.actor_id,
                 "synthetic": synthetic}
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            if not synthetic and not theirs(conn, p, brand_id, registry, subject_key, val):
+                raise RegistryError(403, "SCOPE_DENIED", NOT_YOURS)
             if action == "RECORD" and not synthetic:
                 _facts(conn, p.scope.tenant_id, brand_id, registry, subject_key, val, bind=True)
             conn.execute(text(
@@ -290,10 +319,13 @@ class RegistryStore:
         with self.db.scoped(tenant_id, brand_id) as conn:
             rows = conn.execute(text(self._SELECT + " WHERE e.entry_id = ANY(:i)"), {"i": [uuid.UUID(str(x["entry_id"])) for x in records]}).mappings()
             known = {e["entry_id"]: e for e in map(self._view, rows)}
-            own = own_accounts(conn, tenant_id, p, {e["author_id"] for e in known.values() if self._why_not(p, tenant_id, e, ()) is None})
+            mine = [e for e in known.values() if self._why_not(p, tenant_id, e, ()) is None]
+            own = own_accounts(conn, tenant_id, p, {e["author_id"] for e in mine})
+            other = {e["entry_id"] for e in mine if not theirs(conn, p, brand_id, e["registry"], e["subject_key"])}
         for x in records:
             e = known.get(str(x["entry_id"]))
-            x.update(verdict("NOT_OPEN" if e is None else self._why_not(p, tenant_id, e, own)))
+            why = "NOT_OPEN" if e is None else self._why_not(p, tenant_id, e, own)
+            x.update(verdict("OTHER_PROPERTY" if why is None and str(x["entry_id"]) in other else why))
 
     def review(self, p: Principal, brand_id: str, entry_id: str, decision: Literal["APPROVED", "REJECTED"],
                note: str | None = None, *, synthetic: bool = False) -> dict[str, Any]:
@@ -303,6 +335,8 @@ class RegistryStore:
         if e is None:
             raise RegistryError(404, "NOT_FOUND", "registry entry not found")
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            if not synthetic and not theirs(conn, p, brand_id, e["registry"], e["subject_key"]):
+                raise RegistryError(403, "SCOPE_DENIED", NOT_YOURS)
             own = (e["author_id"],) if is_same_person(conn, p.scope.tenant_id, p, e["author_id"]) else ()
         why = self._why_not(p, p.scope.tenant_id, e, own, synthetic=synthetic)
         if why == "OWN_WORK":
