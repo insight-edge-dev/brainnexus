@@ -140,6 +140,12 @@ def check(env: Mapping[str, str]) -> dict[str, Any]:
         if missing:
             refusals.append("BN_YOUTUBE_CONNECT_ENABLED=1 needs " + ", ".join(missing))
 
+    # Mission 47: accounts of people at the sign-in service (core/sign_in_accounts.py)
+    people = _present(env, "BN_IDP_PEOPLE_URL")
+    out["people_accounts"] = {"enabled": people}
+    if people and len((env.get("BN_IDP_PEOPLE_SECRET") or "").strip()) < 32:
+        refusals.append("BN_IDP_PEOPLE_URL needs BN_IDP_PEOPLE_SECRET (32 or more characters)")
+
     if name in DEPLOYED and (env.get("BN_LOG_FORMAT") or "").strip().lower() == "text":
         warnings.append(f"{name} with BN_LOG_FORMAT=text: logs are not structured (JSON is the default)")
     out["refusals"], out["warnings"] = refusals, warnings

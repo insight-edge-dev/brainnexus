@@ -705,6 +705,16 @@
             "title": "Revoked Sessions",
             "type": "integer"
           },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -53017,6 +53027,17 @@
             "title": "Roles",
             "type": "array"
           },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what happened at the sign-in service, after a change"
+          },
           "status": {
             "enum": [
               "pending",
@@ -53106,6 +53127,11 @@
             "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
             "title": "Actor Id",
             "type": "string"
+          },
+          "address_checked": {
+            "default": false,
+            "title": "Address Checked",
+            "type": "boolean"
           },
           "brand_id": {
             "anyOf": [
@@ -53290,6 +53316,17 @@
             },
             "title": "Roles",
             "type": "array"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what happened at the sign-in service, after a change"
           },
           "status": {
             "enum": [
@@ -68892,6 +68929,16 @@
             "title": "Roles",
             "type": "array"
           },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "enum": [
               "invited",
@@ -69167,6 +69214,16 @@
             },
             "title": "Roles",
             "type": "array"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "subject": {
             "title": "Subject",
@@ -79728,6 +79785,115 @@
           "acted"
         ],
         "title": "PaymentEventOut",
+        "type": "object"
+      },
+      "PeopleActivityItem": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "roles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roles"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "at",
+          "by",
+          "action",
+          "person",
+          "client",
+          "roles",
+          "reason"
+        ],
+        "title": "PeopleActivityItem",
+        "type": "object"
+      },
+      "PeopleActivityList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PeopleActivityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "PeopleActivityList",
         "type": "object"
       },
       "PeopleOut": {
@@ -113993,6 +114159,73 @@
         "title": "RoleResources",
         "type": "object"
       },
+      "RolesIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "roles",
+          "expected_version"
+        ],
+        "title": "RolesIn",
+        "type": "object"
+      },
+      "RolesOut": {
+        "properties": {
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "revoked_sessions": {
+            "title": "Revoked Sessions",
+            "type": "integer"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actor_id",
+          "roles",
+          "version",
+          "revoked_sessions",
+          "sign_in"
+        ],
+        "title": "RolesOut",
+        "type": "object"
+      },
       "RolesUpdate": {
         "additionalProperties": false,
         "properties": {
@@ -119550,6 +119783,165 @@
           "safe_zone_ok"
         ],
         "title": "Shot",
+        "type": "object"
+      },
+      "SignInAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "repeat",
+              "renew"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "address_checked": {
+            "default": false,
+            "title": "Address Checked",
+            "type": "boolean"
+          },
+          "spoke_with_person": {
+            "default": false,
+            "title": "Spoke With Person",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "SignInAction",
+        "type": "object"
+      },
+      "SignInResult": {
+        "properties": {
+          "done": {
+            "description": "false: the application did its part, the sign-in service did not; it can be repeated",
+            "title": "Done",
+            "type": "boolean"
+          },
+          "one_time_password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "only without an e-mail service, only here and only once",
+            "title": "One Time Password"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "done",
+          "text",
+          "one_time_password"
+        ],
+        "title": "SignInResult",
+        "type": "object"
+      },
+      "SignInService": {
+        "properties": {
+          "mail": {
+            "title": "Mail",
+            "type": "boolean"
+          },
+          "managed": {
+            "description": "false: this installation does not make accounts at the sign-in service",
+            "title": "Managed",
+            "type": "boolean"
+          },
+          "may_invite": {
+            "description": "false: without an e-mail service the platform administrator does it",
+            "title": "May Invite",
+            "type": "boolean"
+          },
+          "roles": {
+            "description": "roles that can be given here",
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "managed",
+          "mail",
+          "roles",
+          "may_invite"
+        ],
+        "title": "SignInService",
+        "type": "object"
+      },
+      "SignInState": {
+        "properties": {
+          "account": {
+            "enum": [
+              "unknown",
+              "none",
+              "invited",
+              "waiting",
+              "ready",
+              "off",
+              "administrator"
+            ],
+            "title": "Account",
+            "type": "string"
+          },
+          "fits": {
+            "description": "the sign-in service gives exactly what the application says",
+            "title": "Fits",
+            "type": "boolean"
+          },
+          "mail": {
+            "title": "Mail",
+            "type": "boolean"
+          },
+          "managed": {
+            "title": "Managed",
+            "type": "boolean"
+          },
+          "may_renew": {
+            "title": "May Renew",
+            "type": "boolean"
+          },
+          "may_repair": {
+            "title": "May Repair",
+            "type": "boolean"
+          },
+          "second_step": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Step"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "managed",
+          "mail",
+          "account",
+          "second_step",
+          "fits",
+          "may_repair",
+          "may_renew",
+          "text"
+        ],
+        "title": "SignInState",
         "type": "object"
       },
       "SignalApprove": {
@@ -134500,6 +134892,132 @@
           "updated_at"
         ],
         "title": "TeamMember",
+        "type": "object"
+      },
+      "TeamMemberChanged": {
+        "properties": {
+          "access_expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access Expires At"
+          },
+          "access_mode": {
+            "enum": [
+              "all",
+              "selected"
+            ],
+            "title": "Access Mode",
+            "type": "string"
+          },
+          "account_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Ids"
+          },
+          "actor_id": {
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "brand_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Id"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "include_new_brands": {
+            "title": "Include New Brands",
+            "type": "boolean"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "invited",
+              "active",
+              "suspended",
+              "removed",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actor_id",
+          "display_name",
+          "roles",
+          "brand_id",
+          "status",
+          "access_mode",
+          "include_new_brands",
+          "access_expires_at",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "TeamMemberChanged",
         "type": "object"
       },
       "TeamMemberIn": {
@@ -173060,6 +173578,88 @@
         ]
       }
     },
+    "/sandbox/v1/clients/{tenant_id}/people-activity": {
+      "get": {
+        "operationId": "activity_sandbox_v1_clients__tenant_id__people_activity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleActivityList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activity",
+        "tags": [
+          "client-onboarding"
+        ]
+      }
+    },
     "/sandbox/v1/clients/{tenant_id}/places": {
       "get": {
         "description": "The whole map of places: each property on each platform. Reads only.",
@@ -175522,6 +176122,64 @@
         ]
       }
     },
+    "/sandbox/v1/clients/{tenant_id}/sign-in-service": {
+      "get": {
+        "operationId": "service_sandbox_v1_clients__tenant_id__sign_in_service_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInService"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Service",
+        "tags": [
+          "client-onboarding"
+        ]
+      }
+    },
     "/sandbox/v1/clients/{tenant_id}/taxonomy": {
       "get": {
         "operationId": "client_taxonomy_sandbox_v1_clients__tenant_id__taxonomy_get",
@@ -175948,7 +176606,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TeamMember"
+                  "$ref": "#/components/schemas/TeamMemberChanged"
                 }
               }
             },
@@ -176579,6 +177237,225 @@
           }
         },
         "summary": "Member Lifecycle",
+        "tags": [
+          "client-onboarding"
+        ]
+      }
+    },
+    "/sandbox/v1/clients/{tenant_id}/team/{actor_id}/roles": {
+      "post": {
+        "operationId": "roles_sandbox_v1_clients__tenant_id__team__actor_id__roles_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "actor_id",
+            "required": true,
+            "schema": {
+              "title": "Actor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Roles",
+        "tags": [
+          "client-onboarding"
+        ]
+      }
+    },
+    "/sandbox/v1/clients/{tenant_id}/team/{actor_id}/sign-in": {
+      "get": {
+        "operationId": "state_sandbox_v1_clients__tenant_id__team__actor_id__sign_in_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "actor_id",
+            "required": true,
+            "schema": {
+              "title": "Actor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "State",
+        "tags": [
+          "client-onboarding"
+        ]
+      },
+      "post": {
+        "operationId": "act_sandbox_v1_clients__tenant_id__team__actor_id__sign_in_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "actor_id",
+            "required": true,
+            "schema": {
+              "title": "Actor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Act",
         "tags": [
           "client-onboarding"
         ]

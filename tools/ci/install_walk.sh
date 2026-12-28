@@ -60,6 +60,18 @@ first() { bn run --rm --no-deps -T backend python scripts/deploy_identity.py boo
 first "$sub" | grep -q '"created": true' || fail "first Super Admin"
 first another-person >/dev/null 2>&1 && fail "a second first administrator"; say "first Super Admin made once, the second time refused"
 idp_admin.sh list | sed 's/^/walk: account /'
+# with the installer's own files (the certificate here is a throwaway one, so only this call does not check it)
+bn exec -T backend python - <<'PY' || fail "the application cannot manage the accounts of people"
+import os, httpx
+from brain_nexus.config.environment import resolve_sources
+from brain_nexus.core.oidc import InMemoryMembershipStore, build_authenticator
+from brain_nexus.core.sign_in_accounts import AccountsConfig, Provider
+src = resolve_sources()
+cfg = AccountsConfig.from_sources(src, build_authenticator(src, memberships=InMemoryMembershipStore(), environ=os.environ))
+p = Provider(cfg, httpx.HTTPTransport(verify=False))
+assert p.find("owner@bn.test").groups == {"bn-platform-admins"} and all(p.group_id(g) for g in cfg.groups.values())
+PY
+say "the application reaches the accounts of people with its own account"
 
 if [ "$PART" = operate ]; then
 say "a reboot: everything stops and comes back by itself"

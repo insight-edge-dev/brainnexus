@@ -236,7 +236,46 @@ class TeamStore:
         if ADMIN not in roles and brand is None:
             access_grants.start_all_of_today(conn, tid, actor_id, by, closed=closed)
 
-    def update(self, p: Principal, tenant_id: str, actor_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    def status_of(self, tenant_id: str, actor_id: str) -> str:
+        with self.db.scoped(tenant_id) as conn:
+            st = conn.execute(text("SELECT status FROM client_team_members WHERE tenant_id=:t AND actor_id=:a"), {"t": tenant_id, "a": actor_id}).scalar()
+        if st is None:
+            raise ClientError(404, "MEMBER_NOT_FOUND", "team member not found")
+        return st
+
+    def is_self(self, p: Principal, tenant_id: str, actor_id: str) -> bool:
+        with self.db.scoped(tenant_id) as conn:
+            return is_same_person(conn, tenant_id, p, actor_id)
+
+    def set_roles(self, p: Principal, tenant_id: str, actor_id: str, roles: list[str], expected_version: int) -> dict[str, Any]:
+        """Mission 47 (PROPOSED ADR-0086): exactly these roles from now on, more or fewer. The team list alone can only take away; here the
+        membership is replaced too, in the same transaction, and the open sessions end. Never for oneself."""
+        ended: list[int] = []
+        out = self.update(p, tenant_id, actor_id, {"roles": roles, "expected_version": expected_version}, _replaced=ended)
+        return {"actor_id": actor_id, "roles": out["roles"], "version": out["version"], "revoked_sessions": sum(ended)}
+
+    def _replace_memberships(self, conn: Connection, p: Principal, tid: str, actor_id: str, roles: list[str]) -> int:
+        from brain_nexus.core.identity_store import revoke_sessions_where
+
+        rows = conn.execute(text("SELECT membership_id, user_id, brand_id, property_id, roles FROM tenant_memberships WHERE tenant_id=:t AND"
+                                 " actor_id=:a AND active FOR UPDATE"), {"t": tid, "a": actor_id}).mappings().all()
+        whole = ADMIN in roles  # an administrator is there for the whole client
+        scopes = {(None, None)} if whole and rows else {(r["brand_id"], r["property_id"]) for r in rows}
+        if all(sorted(r["roles"]) == roles for r in rows) and scopes == {(r["brand_id"], r["property_id"]) for r in rows}:
+            return 0
+        conn.execute(text("UPDATE tenant_memberships SET active=false, revoked_at=now(), revoked_by=:by WHERE tenant_id=:t AND actor_id=:a AND"
+                          " active"), {"by": p.actor_id, "t": tid, "a": actor_id})
+        n = revoke_sessions_where(conn, self.settings, tid, user_id=str(rows[0]["user_id"]), by=p.actor_id, cause="role change")
+        for b, prop in sorted(scopes, key=str):
+            conn.execute(text("INSERT INTO tenant_memberships (user_id, tenant_id, brand_id, property_id, actor_id, roles, kind, human, created_by)"
+                              " VALUES (:u, :t, :b, :p, :a, :r, :k, true, :c)"),
+                         {"u": rows[0]["user_id"], "t": tid, "b": b, "p": prop, "a": actor_id, "r": roles,
+                          "k": "client" if roles == ["client_viewer"] else "internal", "c": p.actor_id})
+        self._clients()._audit_both(conn, p, tid, "identity.membership_roles_changed", {
+            "member": actor_id, "previous_roles": sorted({x for r in rows for x in r["roles"]}), "roles": roles, "revoked_sessions": n})
+        return n
+
+    def update(self, p: Principal, tenant_id: str, actor_id: str, body: dict[str, Any], *, _replaced: list[int] | None = None) -> dict[str, Any]:
         tid = target_tenant(p, tenant_id)
         require_client_admin(p, tid)
         with self.db.scoped(tid) as conn:
@@ -268,6 +307,8 @@ class TeamStore:
             if client_status == "suspended" and (added or widened or reactivated):
                 raise ClientError(403, "CLIENT_SUSPENDED",
                                   "a suspended client can only narrow or disable team access")
+            if _replaced is not None and is_same_person(conn, tid, p, actor_id):
+                raise ClientError(403, "SELF_ESCALATION", "nobody changes their own roles; another administrator does it")
             if not is_platform_admin(p) and is_same_person(conn, tid, p, actor_id):
                 if added or widened or reactivated:
                     raise ClientError(403, "SELF_ESCALATION", "a member cannot widen its own access",
@@ -295,6 +336,8 @@ class TeamStore:
                 self.first_access(conn, tid, actor_id, roles, None, p.actor_id)
             if status != cur["status"]:
                 self._event(conn, tid, actor_id, cur["status"], status, cur["version"] + 1, p.actor_id, None)
+            if _replaced is not None:
+                _replaced.append(self._replace_memberships(conn, p, tid, actor_id, roles))
             # (narrowing takes effect on the member's next request: ``overlay`` runs on every request)
             self._clients()._audit_both(conn, p, tid, "team.member_updated", {
                 "member": actor_id, "roles_before": sorted(cur["roles"]), "roles": roles,

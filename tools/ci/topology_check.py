@@ -85,6 +85,8 @@ GUARDIAN_EGRESS = "guardian-egress"  # the way out of the core worker for its ch
 GUARDIAN_SWITCHES = ("BN_DESTINATION_CHECKS_ENABLED", "BN_ALERT_DELIVERY_ENABLED")
 # the switch for connecting a channel and the key for the stored grants: the API alone (compose.youtube-connect.yml)
 CONNECT_ONLY = ("BN_YOUTUBE_CONNECT_ENABLED", "BN_YOUTUBE_TOKEN_KEY")
+# the account with which the API manages people at the sign-in provider (compose.idp.yml)
+PEOPLE_ONLY, PEOPLE_PORT = ("BN_IDP_PEOPLE_URL", "BN_IDP_PEOPLE_SECRET"), "8443"
 SECRET_NAME = re.compile(r"(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|HMAC_KEY|_PWD)$")
 SECRET_NAME_OK = re.compile(r"(_FILE|_KEY_ID|_DIR|_REF)$")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -296,6 +298,16 @@ def check_project(cfg: dict[str, Any], *, kind: str, mesh_addr: str | None = Non
             v.append("P15 idp has no fixed https host name that the proxy answers for on the edge network")
         if "sslmode=verify-full" not in str((idp.get("environment") or {}).get("KC_DB_URL")):
             v.append("P15 idp does not verify the certificate of its database")
+        # the way on which the API manages people (Mission 47, PROPOSED): over the proxy, on a port nobody can reach from outside
+        url = str(((services.get("backend") or {}).get("environment") or {}).get("BN_IDP_PEOPLE_URL") or "")
+        if url != f"{host}:{PEOPLE_PORT}":
+            v.append("P15 the API does not manage people over the inner https address of the proxy")
+        if any(str(p.get("target") if isinstance(p, dict) else str(p).rsplit(":", 1)[-1]).split("/")[0] == PEOPLE_PORT
+               for s in services.values() for p in s.get("ports") or []):
+            v.append(f"P15 port {PEOPLE_PORT}, which manages people, is published")
+    for name, svc in services.items():
+        if name not in ("backend", "idp") and (held := [k for k in PEOPLE_ONLY if k in (svc.get("environment") or {})]):
+            v.append(f"P15 {name} receives {held}, which only the API may hold")
     # P16 connecting YouTube channels: the API alone (Mission 45, PROPOSED)
     for name, svc in services.items():
         senv = svc.get("environment") or {}
@@ -586,9 +598,16 @@ def run_all() -> dict[str, Any]:
             # the sign-in provider (opt-in overlay, PROPOSED), on top of the full application host
             label = "app: compose + workers + proxy + db-tls + sign-in provider (opt-in)"
             ienv = render_env(TOPO / "idp.env.example", tmp)
-            ienv.write_text(env.read_text(encoding="utf-8") + ienv.read_text(encoding="utf-8"), encoding="utf-8")
+            keys = tmp / "BN_IDP_PEOPLE_SECRETS_FILE.placeholder"  # its one secret filled in (fake value)
+            keys.write_text(f"BN_IDP_PEOPLE_SECRET={'x' * 40}\n", encoding="utf-8")
+            ienv.write_text(env.read_text(encoding="utf-8") + ienv.read_text(encoding="utf-8")
+                            + f"BN_IDP_PEOPLE_SECRETS_FILE={keys.as_posix()}\n", encoding="utf-8")
             cfg = compose_config([base, workers, *mtls, proxy, dbtls, TOPO / "compose.idp.yml"], ienv, profiles)
-            found = check_project(cfg, kind="app", env_name=env_name)
+            # P6 looks for values written into the compose files; this one comes from its own file
+            found = [x for x in check_project(cfg, kind="app", env_name=env_name)
+                     if not (x.startswith("P6 ") and "secret-like BN_IDP_PEOPLE_SECRET " in x)]
+            if not (cfg["services"]["backend"].get("environment") or {}).get("BN_IDP_PEOPLE_SECRET"):
+                found.append("P15 the API does not receive the secret of its account that manages people")
             if "idp" not in cfg["services"]:
                 found.append("P15 idp is not in the rendered project")
             realm = [str(x.get("source")) for x in cfg["services"].get("idp", {}).get("volumes") or []
