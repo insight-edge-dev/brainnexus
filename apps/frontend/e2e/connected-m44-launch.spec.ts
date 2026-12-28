@@ -4,7 +4,7 @@
  * signs the hashes that the person saw. Fixtures are synthetic; the rules themselves are tested in the backend.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { CTX_APPROVER, CTX_EDITOR, installM37, posts, type Call } from "./fixtures/m37-backend";
+import { CTX_APPROVER, CTX_EDITOR, err, installM37, posts, type Call } from "./fixtures/m37-backend";
 import { job, m39Gets } from "./fixtures/m39-backend";
 import { CID, detail, m41Gets, serveMedia } from "./fixtures/m41-backend";
 
@@ -54,14 +54,12 @@ test("open: the publisher asks for a release of one channel", async ({ page }) =
   await page.getByTestId("wa-release-reason").fill("first canary");
   await page.getByTestId("wa-release-next").click();
   await expect.poll(() => posts(log.calls, `whatsapp/jobs/${ID}/release`).length).toBe(1);
-  expect(posts(log.calls, `whatsapp/jobs/${ID}/release`)[0].body).toEqual({ channel_url: CH, reason: "first canary" });
+  expect(posts(log.calls, `whatsapp/jobs/${ID}/release`)[0].body).toEqual({ channel_url: CH, reason: "first canary", way: "by_hand" });
 });
 
 test("open: a person without the reviewer role reads the release but cannot sign it", async ({ page }) => {
   await open(page, CTX_APPROVER, { ...CLOSED, open: true, reasons: [], release: release("REQUESTED") });
   await expect(page.getByTestId("wa-release")).toContainText("Waiting for the independent reviewer.");
-  await page.getByTestId("wa-release-ref").fill("private folder, review 1");
-  await page.getByTestId("wa-release-sha").fill("d".repeat(64));
   await page.getByTestId("wa-release-reason").fill("checked");
   await expect(page.getByTestId("wa-release-next")).toBeDisabled();
   await expect(page.getByTestId("wa-release-role-note")).toContainText("needs this role: Release reviewer");
@@ -87,6 +85,17 @@ test("item page: a piece approved for publication becomes a job for the chosen c
   await page.getByTestId("content-wa-plan-go").click();
   await expect(page.getByTestId("content-wa-plan-done")).toContainText("Nothing was posted.");
   expect(posts(log.calls, "whatsapp/jobs/from-approval").map((c) => c.body)).toEqual([{ approval_id: "fx-approval-c1", account_id: "fx-acc-wa" }]);
+});
+
+test("item page: a post about the whole brand waits for the property of its channel, and the page leads there", async ({ page }) => {
+  await installM37(page, m41Gets("editor", { [`content/items/${CID}`]: approved("HUMAN_PUBLICATION"), accounts: { items: [channel], total: 1, limit: 50, offset: 0 } }), (c) =>
+    c.method === "POST" && c.path === "whatsapp/jobs/from-approval" ? err(409, "PROPERTY_NOT_CHOSEN", "This channel is not given to exactly one property: choose it in the workspace under Accounts.") : undefined);
+  await serveMedia(page);
+  await page.goto(`/content/${CID}`);
+  await expect(page.getByTestId("content-wa-assign")).toHaveCount(0);
+  await page.getByTestId("content-wa-plan-go").click();
+  await expect(page.getByTestId("content-wa-plan-error")).toContainText("not given to exactly one property");
+  await expect(page.getByTestId("content-wa-assign")).toHaveAttribute("href", "/workspace?tab=accounts&brand=fx-brand-a");
 });
 
 test("item page: a piece approved for the rehearsal has no such button", async ({ page }) => {

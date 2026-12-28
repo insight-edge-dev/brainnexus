@@ -228,7 +228,7 @@ def test_a_worker_that_only_looked_dead_stops_and_changes_nothing(env, db, setti
     ("approval expired", "APPROVAL_EXPIRED"), ("approval of another file", "ASSET_HASH_MISMATCH"),
     ("job changed", "JOB_CHANGED"), ("kill switch", "KILL_SWITCH"), ("owner toggle", "OWNER_TOGGLE_OFF"),
     ("account suspended", "ACCOUNT_SUSPENDED"), ("channel changed", "DESTINATION_CHANGED"),
-    ("channel disconnected", "ACCOUNT_NEEDS_REAUTH")])
+    ("channel disconnected", "ACCOUNT_NEEDS_REAUTH"), ("platform closed", "PLATFORM_CLOSED"), ("platform closed for this client", "PLATFORM_CLOSED")])
 def test_a_change_during_the_upload_stops_it_before_the_last_chunk(env, db, settings, admin_engine, monkeypatch,  # noqa: F811
                                                                    kill_switch, change, code):
     mock, s = env["mock"], _worker(env, db, settings)
@@ -255,6 +255,10 @@ def test_a_change_during_the_upload_stops_it_before_the_last_chunk(env, db, sett
         elif change == "owner toggle":
             _toggle(db, settings, "OFF")
             undo.append(lambda: _toggle(db, settings, "ON"))
+        elif change.startswith("platform closed"):
+            whose = T1 if "client" in change else None
+            _switch(db, settings, whose, False)
+            undo.append(lambda: _switch(db, settings, whose, True))
         elif change == "account suspended":
             _sql(admin_engine, "UPDATE social_accounts SET status='suspended' WHERE account_id=:a", a=account)
             undo.append(("UPDATE social_accounts SET status='draft' WHERE account_id=:a", {"a": account}))
@@ -295,6 +299,17 @@ def _toggle(db, settings, requested: str) -> None:
     OwnerToggles(db, settings).set(admin, {"scope_kind": "platform", "scope_key": "youtube", "brand_id": B,
                                            "requested": requested, "reason": "owner decision (test)"},
                                    f"m44pub-{uuid.uuid4()}")
+
+
+def _switch(db, settings, tenant: str | None, open_: bool) -> None:
+    from brain_nexus.core.clients import operator_tenant
+    from brain_nexus.publishing.platforms.switches import PlatformSwitches
+
+    boss = Principal("m44pub-super-admin", frozenset({"platform_admin"}), Scope(tenant_id=operator_tenant(), brand_id=None, property_id=None),
+                     human=True)
+    sw = PlatformSwitches(db, settings)
+    now = next(x for x in sw.read(boss, tenant)["items"] if x["platform"] == "youtube")["client" if tenant else "installation"]
+    sw.set(boss, "youtube", tenant_id=tenant, open_=open_, reason="a decision in a test", expected_version=now["version"])
 
 
 def test_no_transaction_is_open_while_sending(env, db, settings, admin_engine, monkeypatch):  # noqa: F811
@@ -383,7 +398,8 @@ def test_publications_are_registered_on_the_publisher_only():
 
 def test_real_publishing_is_impossible_with_every_switch_on(env, db, settings, admin_engine, monkeypatch):  # noqa: F811
     """Negative proof: all flags on, a transport that is not a mock, and still not one request."""
-    for k in ("BN_LIVE_PUBLISHING", "BN_PROVIDER_REAL_ENABLED", "BN_YOUTUBE_REAL_TRANSPORT", "BN_PUBLISHER_WORKER_ENABLED"):
+    for k in ("BN_LIVE_PUBLISHING", "BN_PROVIDER_REAL_ENABLED", "BN_YOUTUBE_REAL_TRANSPORT", "BN_PUBLISHER_WORKER_ENABLED", "BN_YOUTUBE_PUBLISH_ENABLED",
+              "BN_YOUTUBE_CONNECT_ENABLED", "BN_MANUAL_RELEASE_ENABLED"):  # Mission 47: with the switches for uploads by the application
         monkeypatch.setenv(k, "1")
     calls: list[str] = []
 

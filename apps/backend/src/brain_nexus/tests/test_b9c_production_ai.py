@@ -71,7 +71,8 @@ def _real(handles: list, **kw) -> StageAI:
 def test_stage_model_has_nineteen_stages_and_seven_intelligence_tasks():
     m = stage_model()
     assert [s["index"] for s in m["stages"]] == list(range(1, 20)) and len(STAGES) == 19
-    assert set(m["pipelines"]) == {"whatsapp", "shorts", "longform", "static", "carousel"}
+    # "article": RC4 C065, the article a workflow writes for the website; made and approved here, never posted (PROPOSED ADR-0084 C)
+    assert set(m["pipelines"]) == {"whatsapp", "shorts", "longform", "static", "carousel", "article"}
     assert m["provenance_kinds"] == ["deterministic", "mock", "real"]
     assert set(PRODUCTION_TASKS) <= {k for _, k, _ in STAGES}
 

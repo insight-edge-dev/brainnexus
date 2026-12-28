@@ -25,7 +25,7 @@ test.describe("platform administrators", () => {
       return { body: c.path.endsWith("/sessions/end") ? { revoked_sessions: 2 } : admins() };
     });
     await page.goto("/admin");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Administrators");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("People & access");
     for (const gone of ["admin-memberships", "admin-sessions", "admin-denials", "padmins-only-one"]) await expect(page.getByTestId(gone)).toHaveCount(0);
     const me = page.locator('[data-testid="padmin-row"][data-actor="fx-admin"]');
     await expect(me.getByRole("button")).toHaveCount(0);
@@ -188,10 +188,10 @@ test.describe("a seen incident", () => {
   });
 });
 
-test("the Super Admin reads who connects channels, and gets no button for it", async ({ page }) => {
+test("the Super Admin works on the channels of a client and reads who may sign in", async ({ page }) => {
   await installM37(page, { ...m38Gets(CTX_ADMIN), "platform/clients": { items: [{ ...summary(1), tenant_id: "fx-client-a" }], total: 1, limit: 100, offset: 0 } });
   await page.goto("/workspace?tab=connections&tenant=fx-client-a");
-  await expect(page.getByTestId("yt-foreign-tenant")).toContainText("Only the client's own people connect its channels.");
-  await expect(page.getByTestId("yt-connections")).toHaveCount(0);
+  await expect(page.getByTestId("yt-foreign-tenant")).toContainText("must be the owner or a manager of the channel");
+  await expect(page.getByTestId("yt-connections")).toBeVisible();
   await expect(page.getByTestId("wa-panel")).toHaveCount(0);
 });

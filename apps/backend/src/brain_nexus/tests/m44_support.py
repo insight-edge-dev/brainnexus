@@ -14,7 +14,7 @@ from sqlalchemy import text
 
 STUDIO = ("studio_selections", "studio_favourites", "studio_rights", "studio_collection_clients", "studio_collection_items",
           "studio_collections")
-M45 = ("client_spend_ledger", "client_paid_run_ends", "client_paid_runs", "client_spend_approvals", "paid_start_codes", "generation_activations")
+M45 = ("client_spend_ledger", "client_paid_run_ends", "client_paid_runs", "client_spend_approvals", "paid_start_codes", "generation_activations", "provider_credential_checks", "provider_credentials")
 M47_FINANCE = ("trading_signal_events", "trading_signals", "finance_record_events", "finance_records")  # migration 0130
 DEVELOPMENT = ("development_ledger", "development_shutdowns", "development_authorizations")
 CONTENT = ("broadcast_plans", "content_passport_approvals", "content_passports", "content_relations", "content_correction_items", "content_corrections",
@@ -26,6 +26,7 @@ GUARDIAN = ("guardian_end_items", "guardian_endings", "guardian_deliveries", "gu
             "guardian_alert_events", "guardian_alerts", "provider_plan_waits", "provider_plan_records", "connector_records", "event_keeping")  # Mission 45
 PLANS = ("prompt_trial_pieces", "prompt_trial_events", "prompt_trials", "prompt_model_tests", "brand_planning_decisions", "brand_planning_entries")  # Mission 45, 0088
 RELEASES = ("release_events", "release_decisions", "release_records")
+UPLOADS = ("application_uploads", "routine_approvals", "publishing_policies", "upload_authorization_ends", "upload_authorizations")  # Mission 47, 0127
 
 
 def drop_file_leftovers(c) -> None:
@@ -272,7 +273,7 @@ def drop_m44_rows(engine, *, keep: tuple[str, ...] = ()) -> None:
                   *RELEASES, *GUARDIAN, "access_refusals", "published_reviews", "role_judgements", "role_evaluations", *PLANS, *M45, *M47_FINANCE, "competitor_notes", "platform_admin_requests", "incident_acknowledgements", "voice_pronunciations", "content_strategies", "client_provider_choices", "provider_request_links", *STUDIO, *DEVELOPMENT, *CONTENT):
             if t not in keep and c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
-        for t in ("manual_release_decisions", "manual_releases"):  # 0059, 0064: a release that another file recorded
+        for t in (*UPLOADS, "platform_switches", "manual_release_decisions", "manual_releases"):  # 0059, 0064: a release that another file recorded; 0134
             if c.execute(text("SELECT to_regclass(:t)"), {"t": t}).scalar() is not None:
                 c.execute(text(f"DELETE FROM {t}"))
         if c.execute(text("SELECT to_regclass('provider_credit_readings')")).scalar() is not None:

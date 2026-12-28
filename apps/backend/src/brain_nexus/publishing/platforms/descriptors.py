@@ -11,16 +11,19 @@ decides whether a platform may be touched at all:
 * ``website``: PENDING_SCOPE. It belongs to the scope (G46-09): its contract is built and tried with a stand-in (``publishing.website``).
   What is missing is the real site, the program that builds it and its key; until then nothing reaches it.
 
-``require_enabled`` is the single deny point every platform entry point calls first.
+``require_enabled`` is the single deny point every platform entry point calls first. Mission 47: with the transaction of the caller it also reads
+whether a Super Admin closed the platform (``switches``); what is not built here stays closed whatever a switch says.
 """
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-PlatformState = Literal["ENABLED_PLANNING", "DISABLED_BY_SCOPE", "EXCLUDED", "PENDING_SCOPE"]
+PlatformState = Literal["ENABLED_PLANNING", "DISABLED_BY_SCOPE", "EXCLUDED", "PENDING_SCOPE", "CLOSED"]
+CLOSED: Literal["CLOSED"] = "CLOSED"
+CLOSED_CODE = "PLATFORM_CLOSED"  # a Super Admin closed it; work that waited goes on when it is open again
 PublishingMethod = Literal["MANUAL_ADMIN", "API_PREPARED_DISABLED", "NONE"]
 ACCESSED = "2026-12-21"
 
@@ -97,8 +100,9 @@ def descriptor(platform: str) -> ConnectorDescriptor | None:
     return DESCRIPTORS.get(platform)
 
 
-def require_enabled(platform: str) -> ConnectorDescriptor:
-    """The deny point. Unknown -> UNKNOWN_PLATFORM; anything not ENABLED_PLANNING -> its own refusal code."""
+def require_enabled(platform: str, conn: Any = None, tenant: str | None = None) -> ConnectorDescriptor:
+    """The deny point. Unknown -> UNKNOWN_PLATFORM; anything not ENABLED_PLANNING -> its own refusal code. With ``conn`` (which carries the claim of
+    ``tenant``) also PLATFORM_CLOSED while a Super Admin keeps it closed. Without one only the built scope is asked: such a caller sends nothing."""
     d = DESCRIPTORS.get(platform)
     if d is None:
         raise PlatformDenied(platform, "UNKNOWN_PLATFORM", f"unknown platform {platform!r}")
@@ -106,8 +110,13 @@ def require_enabled(platform: str) -> ConnectorDescriptor:
         raise PlatformDenied(platform, "WEBSITE_SCOPE_PENDING", d.reason)
     if d.state != "ENABLED_PLANNING":
         raise PlatformDenied(platform, "PLATFORM_DISABLED", d.reason)
+    if conn is not None and tenant is not None:
+        from brain_nexus.publishing.platforms import switches
+
+        if (why := switches.closed(conn, tenant, platform)):
+            raise PlatformDenied(platform, CLOSED_CODE, why)
     return d
 
 
-__all__ = ["ConnectorDescriptor", "DESCRIPTORS", "ENABLED", "PlatformDenied", "SourceRef", "descriptor",
+__all__ = ["CLOSED", "CLOSED_CODE", "ConnectorDescriptor", "DESCRIPTORS", "ENABLED", "PlatformDenied", "SourceRef", "descriptor",
            "require_enabled", "ACCESSED"]

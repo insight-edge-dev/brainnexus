@@ -206,31 +206,34 @@ The Super Admin then opens `https://console.example.com/sign-in?client=platform-
 app. **Without an e-mail service this first sign-in ends with a refusal. That is correct:** a new authenticator is no proof yet. Sign in once more with
 password and code.
 
-**Make a second Super Admin soon**, or the loss of one account costs a day and two people: `idp_admin.sh add EMAIL bn-platform-admins`, then
-`deploy_identity.py request-admin`, confirmed by the first one on the page `/admin`. Exact commands:
+**Make a second Super Admin soon**, or the loss of one account costs a day and two people: `idp_admin.sh add EMAIL bn-platform-admins` prints the next command
+(`request-admin`, only the names and the reason are missing), and the first one confirms on the page `/admin`. More:
 [handover/SUPER_ADMIN_SETUP.md](handover/SUPER_ADMIN_SETUP.md), section 5. Never delete a Super Admin's account in Keycloak.
 
-**Other people:** the Super Admin makes the client under **Platform → Clients**. Then for each person:
+**Other people: no command on the server.** The Super Admin makes the client under **Platform → Clients**, then opens its team page (**People & Access** lists every client) →
+**Invitations**: name, e-mail address, role. In the same step the application makes the account in Keycloak with the matching group. The person gets the link to choose a password by
+e-mail; without an e-mail service the page shows a password that works once, to the Super Admin only. The invitation link is shown once: send it to that person. The independent
+reviewer of the platform is invited on **People & Access** itself.
 
-```bash
-sudo -E idp_admin.sh add PERSON@EXAMPLE.COM bn-client-admins    # the group from this table; without e-mail add --address-checked
-```
-
-| Group in Keycloak | Role to choose in the invitation | May | Authenticator |
+| Role in the invitation | Group the application gives in Keycloak | May | Authenticator |
 |---|---|---|---|
-| `bn-platform-admins` | platform administrator (not by invitation, see above) | run the platform: clients, plans, health. No approval of a client's content | required |
-| `bn-client-admins` | `tenant_admin` | run one client: people, brands, settings | required |
-| `bn-client-approvers` | `sandbox_approver` | approve content | required |
-| `bn-financial-reviewers` | `financial_reviewer` | review financial content | required |
-| `bn-client-editors` | `brand_editor` | make and edit content | if set up |
-| `bn-client-publishers` | `publisher` | plan publications | if set up |
-| `bn-client-reviewers` | `sandbox_reviewer` | review | if set up |
-| `bn-client-viewers` | `client_viewer` | read only; removes every other role | if set up |
+| platform administrator: not by invitation, see above | `bn-platform-admins` | run the platform: clients, plans, health. No approval of a client's content | required |
+| Administrator | `bn-client-admins` | run one client: people, brands, settings | required |
+| Approver | `bn-client-approvers` | approve content | required |
+| Financial reviewer | `bn-financial-reviewers` | review financial content | required |
+| Editor | `bn-client-editors` | make and edit content | if set up |
+| Publisher | `bn-client-publishers` | plan publications | if set up |
+| Reviewer | `bn-client-reviewers` | review | if set up |
+| Read-only | `bn-client-viewers` | read only; needs an address of its own | if set up |
 
-In the application: the client's team page → **Invitations** → the same e-mail address and the matching role → send the link that is shown once. The person
-first sets the password, then opens the invitation. The one who makes a piece cannot approve it, so a client needs at least two people.
+A client's administrator does the same for their own client; on a server without an e-mail service they change roles and suspend, and the Super Admin invites. The person first sets the
+password, then opens the invitation. The one who makes a piece cannot approve it, so a client needs at least two people.
 
-**Lost phone, lost password, leaving people, a misused account:** [handover/SUPER_ADMIN_SETUP.md](handover/SUPER_ADMIN_SETUP.md), sections 5 and 8.
+Roles, brands and pages, suspend, take back, remove, a lost phone or password: all on the team page; each changes both sides. When Keycloak did not answer, the page says so and
+**Repeat** finishes it. What administrators did stands on **People & Access**. A server that was installed before this release gets the needed account by `files` and `start` of the normal
+update (section 10); accounts made earlier by command stay and are managed from the page too.
+
+**A lost or misused account of a Super Admin:** [handover/SUPER_ADMIN_SETUP.md](handover/SUPER_ADMIN_SETUP.md), sections 5 and 8.
 Keycloak's own console is closed from outside: `ssh -L 18080:127.0.0.1:18080 ops@SERVER`, then `http://localhost:18080/admin/`.
 
 ## 7. Check that it works
@@ -306,7 +309,7 @@ sudo bn run --rm --no-deps backend python scripts/deploy_identity.py request-adm
 sudo bn run --rm --no-deps backend python scripts/deploy_identity.py confirm-admin --request <request id> --confirmed-by "Full Name"
 ```
 
-The wait protects against somebody who takes over a server; it is not a fault. Then remove the old administrator under **Administrators**, and invite the
+The wait protects against somebody who takes over a server; it is not a fault. Then remove the old administrator under **People & Access**, and invite the
 other people again (section 6).
 
 Accounts and orders of the old installation are **held** until a person has compared them (Workspace, Publishing; Spending). Nothing is published or paid because of
@@ -403,7 +406,8 @@ $I files /root/brain-nexus-setup/server.env && sudo bn up -d --force-recreate --
 | `BN_DEPLOY_ENV=production` | the release gates are not signed. The program starts, but nobody has allowed it | **T19** staging test signed by an independent tester → **T47** independent review → **T50** GO of a named person, in this order |
 | Real AI content (OpenAI, ElevenLabs, HeyGen) | the switches are `0`, and with `1` nothing is ordered until two people opened it. Content runs end as marked test pieces | the Super Admin and a second person, the reviewer, on the page **Spending Approvals**. Not T19, T47 or T50 on `staging`; on `production` one release with T19 and T47 passed. Step by step: [handover/REAL_CONTENT_ACTIVATION.md](handover/REAL_CONTENT_ACTIVATION.md) |
 | Spending | no client has a budget | the Super Admin, for each client and provider, in the dashboard (same guide, section 6) |
-| Publishing | `BN_LIVE_PUBLISHING` is refused everywhere; no live upload to YouTube exists | the gates above, then **T51** one single post. [Publishing guide](handover/PUBLISHING_ACTIVATION_GUIDE.md) |
+| Uploads to YouTube by the application | built, switched off (PROPOSED). `BN_LIVE_PUBLISHING` stays refused everywhere | a security review, `BN_YOUTUBE_PUBLISH_ENABLED=1` in the form, the recorded **T19** and **T47** and a GO (**T50**), then **T51** one single private upload. [Publishing guide](handover/PUBLISHING_ACTIVATION_GUIDE.md) |
+| Posting by hand (WhatsApp, YouTube) | built, switched off | the gates above and `BN_MANUAL_RELEASE_ENABLED=1` (same guide, section 9) |
 | Connecting YouTube channels | built, switched off | a security review, then `BN_YOUTUBE_CONNECT_ENABLED=1` in the form |
 | Cloudinary | the server keeps media on its own disk | the three keys and `BN_CLOUDINARY_ENABLED=1` in the form, `install.sh files`, `check`, `start`, then once the Super Admin connects it on the page "Media Storage" (or one person at the terminal: `install.sh cloudinary`). Works with and without real AI content: [Cloudinary](handover/PROVIDER_CONFIGURATION_GUIDE.md#cloudinary-private-media-storage) |
 | Alerts to people | need a way out and a receiver | `topology/compose.guardian-egress.yml`; monitoring: [docs/operations/MONITORING.md](docs/operations/MONITORING.md) |
@@ -443,7 +447,7 @@ First `sudo bn ps`, then `sudo bn logs --tail 100 <service>`. Messages name the 
 | Keycloak not healthy at the first start | it needs 2 to 4 minutes and about 1 GB | wait, repeat `start`; `sudo bn logs idp` |
 | Signed in at Keycloak, refused by the application | group and role do not fit, no authenticator used, or no invitation accepted | section 6; reasons on the page `/admin`. After the very first sign-in: sign in once more |
 | `PLATFORM_ADMIN_EXISTS` | the first Super Admin already exists | sign in as that person, or `request-admin` |
-| Invitation: `EMAIL_MISMATCH`, `IDP_ROLES_MISSING`, `EMAIL_NOT_VERIFIED` | another address, another group, address never confirmed | correct it in Keycloak with `idp_admin.sh`, invite again |
+| Invitation: `EMAIL_MISMATCH`, `IDP_ROLES_MISSING`, `EMAIL_NOT_VERIFIED` | another address, another group, address never confirmed | team page → the person → **Check sign-in**; or revoke the invitation and invite again |
 | A run stays queued | a worker is down | `sudo bn ps`; `sudo bn restart worker-core`. The run continues by itself |
 | A run is HELD | a check found something, or an input is missing | the reason is at the top of its page |
 | Media does not open, 503 | `BN_MEDIA_ACCESS_SIGNING_KEY` missing | `files` makes it, then `start` |

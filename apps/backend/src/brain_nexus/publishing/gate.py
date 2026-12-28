@@ -13,7 +13,8 @@ Order (first failure wins; every outcome audited):
      ``core.approval_decision.publish_authorization`` (GO bound to this asset hash, unexpired, not fenced by a
      manual takeover, and the brand's independent-approval requirement satisfied, e.g. two distinct humans for
      ``dual_independent``) -> otherwise HOLD
-  5. live mode: evidence must be non-synthetic; then live publishing is OFF -> DENY
+  5. live mode: evidence must be non-synthetic; then live publishing is OFF -> DENY, unless ``publishing.live_upload`` finds every permission
+     for exactly this upload (Mission 47, PROPOSED; closed by default)
   6. sandbox mode: mock delivery, receipt ``synthetic: true`` (can never satisfy a gate)
 
 Mission 39 lane YT: ``publish(..., delivery=...)`` lets the universal publishing engine (``publishing.engine``) hand
@@ -32,7 +33,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 from sqlalchemy import Connection, text
 
@@ -49,7 +50,9 @@ from brain_nexus.core.release_records import live_refusal
 from brain_nexus.core.separation import is_self_decision
 from brain_nexus.infra.db import Database
 from brain_nexus.memory import revocation
-from brain_nexus.publishing import day_limit, destinations, near_repeat, platform_rules
+from brain_nexus.publishing import day_limit, destinations, near_repeat, platform_rules, routine
+from brain_nexus.publishing.platforms import switches
+from brain_nexus.publishing.platforms.descriptors import CLOSED_CODE
 
 
 def _is_workload(p: Principal) -> bool:
@@ -96,6 +99,7 @@ class PublishGate:
     db: Database
     settings: Settings
     delivery: MockDelivery = field(default_factory=MockDelivery)
+    live: Any = None  # ``live_upload.LiveUploads`` (Mission 47); without it every live request is refused
 
     def _audit(self, conn: Connection, p: Principal, req: PublishRequest, outcome: PublishOutcome,
                event_type: str = "publication.decided") -> None:
@@ -164,6 +168,8 @@ class PublishGate:
         s = req.route.scope
         if row is None or (row["tenant_id"], row["brand_id"]) != (s.tenant_id, s.brand_id):
             return "APPROVAL_NOT_FOUND"
+        if row["decision"] == "PENDING" and not routine.covered(conn, req.approval_id, req.asset_sha256, req.route.account_id):
+            return "APPROVAL_NOT_GO"  # Mission 47: an authorization covers a piece on its own channel only
         return AD.publish_authorization(conn, row, req.asset_sha256,
                                         regulated_slugs=self.settings.regulated_properties)
 
@@ -172,6 +178,8 @@ class PublishGate:
         platform = req.route.platform
         if platform not in self.settings.platforms.in_planning_scope:
             return PublishOutcome(Decision.DENY, "PLATFORM_DISABLED")
+        if switches.closed(conn, p.scope.tenant_id, platform):  # Mission 47: read again before every request, so closing stops a running upload too
+            return PublishOutcome(Decision.DENY, CLOSED_CODE)
         killed = conn.execute(
             text("SELECT 1 FROM kill_switches WHERE enabled=false AND ((level='global' AND key='*')"
                  " OR (level='tenant' AND key=:t) OR (level='brand' AND key=:b) OR (level='platform' AND key=:pl))"),
@@ -245,8 +253,8 @@ class PublishGate:
             if (why := media_status.publication_refusal(conn, p.scope.tenant_id, req.route.scope.brand_id, req.asset_sha256,
                                                         req.approval_id)):
                 return PublishOutcome(Decision.DENY, why)
-            # Live/paid OFF globally and no live adapter exists: every real publish is denied.
-            return PublishOutcome(Decision.DENY, "LIVE_PUBLISHING_OFF")
+            if (why := self.live.at_the_gate(conn, req) if self.live is not None else "LIVE_PUBLISHING_OFF"):
+                return PublishOutcome(Decision.DENY if why == "LIVE_PUBLISHING_OFF" else Decision.HOLD, why)
         if (wait := day_limit.not_now(conn, req)):
             return PublishOutcome(Decision.HOLD, wait)  # Mission 45: later it may go
         return PublishOutcome(Decision.ALLOW, RESERVED)
@@ -269,7 +277,10 @@ class PublishGate:
         receipt = delivery.deliver(req)
         if (why := receipt.get("refused")):  # a later check of the adapter said no; nothing exists on the platform
             return PublishOutcome(Decision(why["decision"]), str(why["code"]))
-        if receipt.get("synthetic") is not True:  # sandbox deliveries are synthetic by construction
+        if req.mode is PublishMode.live:  # Mission 47: a stand-in never answers for a real upload
+            if receipt.get("synthetic") is not False:
+                return PublishOutcome(Decision.DENY, "SYNTHETIC_LIVE_RECEIPT")
+        elif receipt.get("synthetic") is not True:  # sandbox deliveries are synthetic by construction
             return PublishOutcome(Decision.DENY, "NON_SYNTHETIC_SANDBOX_RECEIPT")
         return PublishOutcome(Decision.ALLOW, str(receipt.get("gate_reason") or "SANDBOX_DELIVERED"), receipt=receipt)
 
@@ -301,15 +312,15 @@ class PublishGate:
                                       " WHERE tenant_id=:t AND idempotency_key=:k"),
                                  {"t": s.tenant_id, "k": req.idempotency_key})
                     outcome = PublishOutcome(Decision.ALLOW, prior["reason"], duplicate=True,
-                                             receipt={"delivery_ref": prior["delivery_ref"], "synthetic": True})
+                                             receipt={"delivery_ref": prior["delivery_ref"], "synthetic": req.mode is PublishMode.sandbox})
                     self._audit(conn, p, req, outcome)
                     return outcome
             outcome = self._evaluate(conn, p, req)
-            reserved = outcome.decision is Decision.ALLOW
+            reserved, practice = outcome.decision is Decision.ALLOW, req.mode is PublishMode.sandbox
             params = {
                 "t": s.tenant_id, "k": req.idempotency_key, "b": s.brand_id, "p": s.property_id,
                 "pl": req.route.platform, "h": req.asset_sha256, "m": req.mode.value,
-                "d": outcome.decision.value, "r": outcome.reason, "ref": None, "syn": reserved,
+                "d": outcome.decision.value, "r": outcome.reason, "ref": None, "syn": reserved and practice,
             }
             if prior is None:
                 conn.execute(text(
@@ -330,7 +341,7 @@ class PublishGate:
                 "UPDATE publish_records SET decision=:d, reason=:r, delivery_ref=:ref, synthetic=:syn"
                 " WHERE tenant_id=:t AND idempotency_key=:k"),
                 {"t": s.tenant_id, "k": req.idempotency_key, "d": outcome.decision.value, "r": outcome.reason,
-                 "ref": outcome.receipt["delivery_ref"] if outcome.receipt else None, "syn": bool(outcome.receipt)})
+                 "ref": outcome.receipt["delivery_ref"] if outcome.receipt else None, "syn": bool(outcome.receipt) and practice})
             self._audit(conn, p, req, outcome)
         return outcome
 
@@ -341,7 +352,7 @@ class PublishGate:
 
     def open_manual_release(self, conn: Connection, p: Principal, req: PublishRequest, release_id: uuid.UUID
                             ) -> PublishOutcome:
-        """Record that one person may post one released update by hand. Sends nothing; ``publish`` stays sandbox-only.
+        """Record that one person may post one released update by hand. Sends nothing.
         The caller (``publishing.manual_release``) has just made every check of the release in this transaction; the gate
         checks the common refusals and the GO again itself and hands out each key once."""
         s = req.route.scope
@@ -367,7 +378,7 @@ class PublishGate:
             return PublishOutcome(Decision.DENY, why)
         go = conn.execute(text(
             "SELECT 1 FROM manual_releases WHERE release_id=:r AND tenant_id=:t AND brand_id=:b AND asset_sha256=:h"
-            " AND approval_id=:a AND state='GO' AND expires_at > clock_timestamp()"),
+            " AND approval_id=:a AND (state='GO' OR (state='REQUESTED' AND authorization_id IS NOT NULL)) AND expires_at > clock_timestamp()"),
             {"r": release_id, "t": s.tenant_id, "b": s.brand_id, "h": req.asset_sha256, "a": req.approval_id}).first()
         if go is None or req.mode is not PublishMode.live or req.route.platform not in ("whatsapp", "youtube"):
             return PublishOutcome(Decision.DENY, "RELEASE_NOT_GO")

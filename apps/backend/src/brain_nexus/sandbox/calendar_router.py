@@ -37,7 +37,7 @@ from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, channels_for_brand
 
 AROUND = timedelta(days=3)  # the largest gap (a day) and the widest difference of two time zones
-OUT = ("PUBLISHED", "PUBLISHED_BY_HAND", "UPLOADED_PRIVATE", "MADE_PUBLIC", "CORRECTING", "CORRECTED", "WITHDRAWN")
+OUT = ("PUBLISHED", "PUBLISHED_BY_HAND", "UPLOADED_PRIVATE", "UPLOADED_BY_APP", "KEPT_PRIVATE", "MADE_PUBLIC", "CORRECTING", "CORRECTED", "WITHDRAWN")
 OPEN_DRAFT = ("DRAFTING", "AWAITING_APPROVAL")
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 WORKFLOW_FOR = {"whatsapp": "W12", "youtube": "W09"}

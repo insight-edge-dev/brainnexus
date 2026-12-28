@@ -28,13 +28,15 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
 
 from brain_nexus.core.authz import is_client
-from brain_nexus.core.clients import PLATFORM_ADMIN_ROLE, is_platform_admin
+from brain_nexus.core.clients import PLATFORM_ADMIN_ROLE, ClientError, is_platform_admin
 from brain_nexus.core.contracts import UtcTimestamp
 from brain_nexus.core.identity_admin import ADMIN_ROLE, STATUSES, AdminContext, AdminError, IdentityAdmin
 from brain_nexus.core.platform_admins import PlatformAdmins
 from brain_nexus.core.sessions import SessionError
+from brain_nexus.sandbox.people_sign_in import SignInResult, accounts_of, follow
 from brain_nexus.sandbox.service import SandboxError
 
 Id = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
@@ -98,6 +100,7 @@ class MembershipOut(BaseModel):
     mfa_required_roles: list[str]
     revoked_sessions: int = 0
     previous_membership_id: str | None = None
+    sign_in: SignInResult | None = None  # Mission 47: what happened at the sign-in service
 
 
 class MembershipList(BaseModel):
@@ -110,6 +113,7 @@ class AccountStatusOut(BaseModel):
     status: str
     previous_status: str
     revoked_sessions: int
+    sign_in: SignInResult | None = None
 
 
 class AdminSessionOut(BaseModel):
@@ -264,6 +268,19 @@ def build_auth_admin_router(svc: Any, rt: Any, admin: IdentityAdmin) -> APIRoute
         except AdminError as e:
             raise SandboxError(e.status, e.code, e.message) from None
 
+    def _gives(authorization: str | None, roles: list[str]) -> None:
+        """Mission 47: before something is given that the sign-in service has to give too."""
+        if (acc := accounts_of(svc)) is not None:
+            try:
+                acc.may_give(svc.principal(authorization))
+                acc.check_roles(roles)
+            except ClientError as e:
+                raise SandboxError(e.status, e.code, e.message, details=e.details) from None
+
+    def _followed(authorization: str | None, a: AdminContext, out: dict[str, Any], actor_id: str | None) -> dict[str, Any]:
+        """``a``: the person who did it. Somebody who took away their own last access is not here."""
+        return {**out, "sign_in": follow(svc, svc.principal(authorization), a.tenant_id, actor_id) if actor_id else None}
+
     @r.get("/access", response_model=AdminAccess)
     def access(authorization: str | None = Header(default=None)):
         pol = admin.policy
@@ -286,24 +303,35 @@ def build_auth_admin_router(svc: Any, rt: Any, admin: IdentityAdmin) -> APIRoute
     @r.post("/memberships", response_model=MembershipOut, status_code=201)
     def create(body: MembershipCreate, authorization: str | None = Header(default=None)):
         a = _admin(authorization)
+        _gives(authorization, body.roles)
         out = _run(admin.grant, a, subject=body.subject, actor_id=body.actor_id, brand_id=body.brand_id,
                    property_id=body.property_id, roles=body.roles, kind=body.kind, issuer=body.issuer)
+        out = _followed(authorization, a, out, out["actor_id"])
         return JSONResponse(status_code=201, content=MembershipOut(**out).model_dump(mode="json"))
 
     @r.put("/memberships/{membership_id}/roles", response_model=MembershipOut)
     def update_roles(membership_id: str, body: RolesUpdate, authorization: str | None = Header(default=None)):
         a = _admin(authorization)
-        return _run(admin.update_roles, a, membership_id, body.roles)
+        _gives(authorization, body.roles)
+        out = _run(admin.update_roles, a, membership_id, body.roles)
+        return _followed(authorization, a, out, out["actor_id"])
 
     @r.post("/memberships/{membership_id}/remove", response_model=MembershipOut)
     def remove(membership_id: str, authorization: str | None = Header(default=None)):
         a = _admin(authorization)
-        return _run(admin.remove, a, membership_id)
+        out = _run(admin.remove, a, membership_id)
+        return _followed(authorization, a, out, out["actor_id"])
 
     @r.put("/accounts/{user_id}/status", response_model=AccountStatusOut)
     def status(user_id: str, body: StatusUpdate, authorization: str | None = Header(default=None)):
         a = _admin(authorization)
-        return _run(admin.set_status, a, user_id, body.status, body.reason)
+        if body.status == "active":
+            _gives(authorization, [])
+        out = _run(admin.set_status, a, user_id, body.status, body.reason)
+        with svc.db.scoped(a.tenant_id) as conn:
+            actor = conn.execute(text("SELECT actor_id FROM tenant_memberships WHERE tenant_id = :t AND user_id = CAST(:u AS uuid) ORDER BY active"
+                                      " DESC, created_at DESC LIMIT 1"), {"t": a.tenant_id, "u": user_id}).scalar()
+        return _followed(authorization, a, out, actor)
 
     @r.get("/sessions", response_model=AdminSessionList)
     def sessions(authorization: str | None = Header(default=None)):

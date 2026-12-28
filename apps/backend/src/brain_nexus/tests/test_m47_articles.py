@@ -25,7 +25,7 @@ from brain_nexus.scenarios.runner import SCENARIOS
 from brain_nexus.tests import m44_real as MR
 from brain_nexus.tests.conftest import T1
 from brain_nexus.tests.m45_paid import paid_client
-from brain_nexus.tests.m44_support import approve_waiting
+from brain_nexus.tests.m44_support import COMMERCIAL, approve_waiting
 from brain_nexus.tests.test_m41_le_benchmark_live_db import (  # noqa: F401 - fixtures
     _no_network, calls, fakes, live_gw, people, rows, scope)
 from brain_nexus.tests.test_m44_activate_benchmark import desk  # noqa: F401 - fixture
@@ -199,6 +199,24 @@ def test_an_article_needs_an_approved_credit_price(db, settings, fresh, world, a
             return S.hold_piece(conn, A, f"{A}-one", key, "article", "x", work_kind="production_run")
 
     start(fresh)
+    assert "Article" in refused("PLAN_KIND_NOT_INCLUDED", hold, "k1").message  # the plan names its kinds, and an article is none of them
+    old = next(x for x in world.plans(BOSS)["items"] if x["plan_id"] == "m45c-basic")
+    n, terms = old["history"][0]["version"], old["terms"]["terms"]
+
+    def agree(version, kinds):
+        world.set_terms(BOSS, "m45c-basic", {"person_name": "Example Person", "reason": "with articles", "status": "EXAMPLE",
+                                             "expected_version": version, "terms": {**terms, "pipelines": kinds}})
+        approve_waiting(db, settings)
+
+    agree(n, [*terms["pipelines"], "article"])
+    with admin_engine.begin() as c:  # the client begins again, now with this plan
+        c.execute(text("SET LOCAL session_replication_role = replica"))
+        for t in COMMERCIAL:
+            if t not in ("plan_terms", "credit_price_versions", "shared_cost_shares", "shared_costs", "billing_cases", "billing_case_decisions"):
+                c.execute(text(f"DELETE FROM {t} WHERE tenant_id = :t"), {"t": A})
+        for t in ("credit_ledger_entries", "credit_reservations", "credit_wallets"):
+            c.execute(text(f"DELETE FROM {t} WHERE tenant_id = :t"), {"t": A})
+    start(fresh)
     refused("CREDIT_PRICE_UNKNOWN", hold, "k1")
     last = world.price_versions(BOSS)["items"][0]["version"]
     world.add_price(BOSS, price_body(last, charges={**CHARGES, "article": 3 * M}))
@@ -214,3 +232,4 @@ def test_an_article_needs_an_approved_credit_price(db, settings, fresh, world, a
             c.execute(text("SET LOCAL session_replication_role = replica"))
             c.execute(text("DELETE FROM price_decisions WHERE kind='CREDIT_PRICE' AND ref=:v"), {"v": str(last + 1)})
             c.execute(text("DELETE FROM credit_price_versions WHERE version=:v"), {"v": last + 1})
+        agree(n + 1, terms["pipelines"])

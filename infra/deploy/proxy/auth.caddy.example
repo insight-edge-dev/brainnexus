@@ -1,4 +1,5 @@
-# BRAIN NEXUS site of the sign-in provider (compose.idp.yml, PROPOSED). Imported by Caddyfile.example. PREPARED, NOT DEPLOYED.
+# BRAIN NEXUS sites of the sign-in provider (compose.idp.yml, PROPOSED). Imported by Caddyfile.example. PREPARED, NOT DEPLOYED.
+# First the public one. The second, on port 8443, is inside the server only: for the API, which manages the accounts of people.
 # Only what a sign-in needs passes: form, code exchange, keys, sign-out, one-time links and the pictures of those pages.
 # Everything else answers 404 here: /admin, the `master` realm, account pages, client registration, metrics, health.
 
@@ -42,5 +43,55 @@
 			resp_headers>Location delete
 			wrap json
 		}
+	}
+}
+
+# Inside the server only (ADR-0086, PROPOSED): port 8443 is published nowhere (rule P15 of tools/ci/topology_check.py). Same name and
+# certificate. The API makes, changes and switches off the accounts of people here, with an account of its own that can manage
+# people of this realm and nothing else. Method AND address must fit: no deleting of an account, no roles, clients, keys or realm.
+https://{$BN_AUTH_HOST}:8443 {
+	header -Server
+
+	request_body {
+		max_size 64KB
+	}
+
+	@token {
+		method POST
+		path /realms/brain-nexus/protocol/openid-connect/token
+	}
+	@read {
+		method GET
+		path_regexp ^/admin/realms/brain-nexus/(groups|users|users/[0-9a-f-]+|users/[0-9a-f-]+/(groups|credentials))$
+	}
+	@make {
+		method POST
+		path_regexp ^/admin/realms/brain-nexus/(users|users/[0-9a-f-]+/logout)$
+	}
+	@change {
+		method PUT
+		path_regexp ^/admin/realms/brain-nexus/users/[0-9a-f-]+(/groups/[0-9a-f-]+|/reset-password|/execute-actions-email)?$
+	}
+	@take {
+		method DELETE
+		path_regexp ^/admin/realms/brain-nexus/users/[0-9a-f-]+/(groups|credentials)/[0-9a-f-]+$
+	}
+	handle @token {
+		reverse_proxy {$BN_IDP_UPSTREAM:127.0.0.1:18080}
+	}
+	handle @read {
+		reverse_proxy {$BN_IDP_UPSTREAM:127.0.0.1:18080}
+	}
+	handle @make {
+		reverse_proxy {$BN_IDP_UPSTREAM:127.0.0.1:18080}
+	}
+	handle @change {
+		reverse_proxy {$BN_IDP_UPSTREAM:127.0.0.1:18080}
+	}
+	handle @take {
+		reverse_proxy {$BN_IDP_UPSTREAM:127.0.0.1:18080}
+	}
+	handle {
+		respond 404
 	}
 }

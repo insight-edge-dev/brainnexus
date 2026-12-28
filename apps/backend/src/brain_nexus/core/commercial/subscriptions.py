@@ -218,7 +218,7 @@ def check_piece(sub: dict[str, Any], pipeline: str, platform: str | None) -> int
     """The credits one piece uses, when the plan includes its kind and its platform."""
     t = sub["terms"]
     if t.get("pipelines") is not None and pipeline not in t["pipelines"]:
-        raise ClientError(403, "PLAN_KIND_NOT_INCLUDED", f"the plan does not include this kind of content: {PIPELINES.get(pipeline, pipeline)}",
+        raise ClientError(403, "PLAN_KIND_NOT_INCLUDED", f"the plan does not include this kind of content: {(PIPELINES | ARTICLE).get(pipeline, pipeline)}",
                           {"included": t["pipelines"]})
     check_platform(sub, platform)
     if pipeline not in sub["charges"]:

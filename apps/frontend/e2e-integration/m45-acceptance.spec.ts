@@ -427,15 +427,13 @@ test("the Super Admin sets up a client, and its people bring the content to the 
     await eve.getByTestId("acc-platform").selectOption("whatsapp");
     await eve.getByTestId("acc-handle").fill("harbour-bakery-practice");
     await eve.getByTestId("acc-name").fill("Harbour Bakery practice channel");
-    await eve.getByTestId("acc-cred").fill("vault://clients/harbour/whatsapp/practice"); // a place, no key; nothing is kept there
+    await expect(eve.getByTestId("acc-cred")).toHaveCount(0); // a person posts by hand: there is no key
     await eve.getByTestId("acc-submit").click();
-    for (const to of ["pending_authorization", "connected_synthetic"]) {
-      await eve.getByTestId("acc-transition").selectOption(to);
-      if (to === "connected_synthetic") await expect(eve.getByTestId("acc-transition-dialog")).toContainText("no real platform authorization is made and live publishing stays OFF");
-      await reason(eve, "acc-transition-dialog", "practice only");
-      await expect(eve.getByTestId("acc-transition-dialog")).toHaveCount(0);
-    }
-    await expect(eve.getByTestId("ws-accounts")).toContainText("Connected for testing");
+    await eve.getByTestId("acc-by-hand").click();
+    await expect(eve.getByTestId("acc-transition-dialog")).toContainText("Nothing is sent by a program");
+    await reason(eve, "acc-transition-dialog", "practice only");
+    await expect(eve.getByTestId("acc-transition-dialog")).toHaveCount(0);
+    await expect(eve.getByTestId("ws-accounts")).toContainText("Posted by hand");
     await expect(eve.getByTestId("ws-accounts")).toContainText(/posting for real OFF/i);
     // without its property the gate refuses everything from this account: the page says it and leads to the choice
     const row = eve.getByTestId("acc-row");

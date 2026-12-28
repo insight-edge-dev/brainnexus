@@ -11,6 +11,7 @@ import type { ContentItemDetail } from "../../contracts/generated";
 import { useSandbox } from "../../lib/use-sandbox";
 import { accountsApi, intentKey } from "../../lib/multiclient-client";
 import { whatsappApi } from "../../lib/whatsapp-client";
+import { SandboxApiError } from "../../lib/sandbox-client";
 import { ActionError, ActionStatus, useAction } from "../m37/common";
 
 export function PlanWhatsApp({ d, onDone }: { d: ContentItemDetail; onDone: () => void }) {
@@ -72,6 +73,11 @@ export function WhatsAppPlan({ approvalId, brandId, onDone }: { approvalId: stri
         </>
       ) : null}
       <ActionStatus a={act} testId="content-wa-plan" />
+      {act.error instanceof SandboxApiError && act.error.errorCode === "PROPERTY_NOT_CHOSEN" ? (
+        <Link className="btn btn-sm" href={`/workspace?tab=accounts&brand=${encodeURIComponent(brandId)}`} data-testid="content-wa-assign">
+          Choose the property of the channel
+        </Link>
+      ) : null}
     </div>
   );
 }

@@ -14,6 +14,14 @@ import type {
   FormatSettingBody,
   FormatSettingSaved,
   FormatSettingsView,
+  ChannelPolicy,
+  ChannelPolicyList,
+  HandOverList,
+  PolicyBody,
+  ReleaseView,
+  UploadPermissionBody,
+  UploadPermissionView,
+  UploadsView,
   PiecePerformanceView,
   VideoViewing,
   PublicationEventList,
@@ -204,20 +212,53 @@ export const publishingApi = {
   saveFormatSetting: (accountId: string, format: string, body: FormatSettingBody) => sandboxPut<FormatSettingSaved>(`publishing/format-settings/${seg(accountId)}/${seg(format)}`, body),
 };
 
+/** What may go out on a channel by itself, its emergency stop, and finished updates a person takes over (Mission 47, PROPOSED). */
+export const channelApi = {
+  uploads: (accountId: string) => sandboxGet<UploadsView>(`publishing/channels/${seg(accountId)}/uploads`),
+  permit: (accountId: string, body: UploadPermissionBody) => sandboxPost<UploadPermissionView>(`publishing/channels/${seg(accountId)}/permissions`, body, intentKey("yt-permit")),
+  endPermit: (id: string, reason: string) => sandboxPost<UploadPermissionView>(`publishing/permissions/${seg(id)}/end`, { reason }, intentKey("yt-permit-end")),
+  policies: (brandId: string) => sandboxGet<ChannelPolicyList>(`publishing/policies${qs({ brand_id: brandId })}`),
+  savePolicy: (accountId: string, body: PolicyBody) => sandboxPut<ChannelPolicy>(`publishing/policies/${seg(accountId)}`, body),
+  stop: (accountId: string, reason: string) => sandboxPost<ChannelPolicy>(`publishing/policies/${seg(accountId)}/stop`, { reason }, intentKey("pub-stop")),
+  handOvers: (brandId: string) => sandboxGet<HandOverList>(`publishing/hand-overs${qs({ brand_id: brandId })}`),
+  takeOver: (approvalId: string, accountId: string) => sandboxPost<ReleaseView>("publishing/hand-overs", { approval_id: approvalId, account_id: accountId }, intentKey("pub-take")),
+};
+
+const STARTED = "bn_yt_client";
+/** A Super Admin who connects the channel of a client comes back from Google to a page that knows only the state: which client it was stays in this tab. */
+export function rememberClient(state: string, client: string | null): void {
+  try {
+    if (client) window.sessionStorage.setItem(STARTED, JSON.stringify({ state, client }));
+    else window.sessionStorage.removeItem(STARTED);
+  } catch {
+    /* without it the answer is refused: the sign-in is started again */
+  }
+}
+export function clientOfState(state: string): string | null {
+  try {
+    const x = JSON.parse(window.sessionStorage.getItem(STARTED) ?? "null") as { state?: unknown; client?: unknown } | null;
+    window.sessionStorage.removeItem(STARTED);
+    return x?.state === state && typeof x.client === "string" ? x.client : null;
+  } catch {
+    return null;
+  }
+}
+
 export const youtubeApi = {
   readiness: () => sandboxGet<YouTubeReadinessView>("youtube/readiness"),
   quota: (day?: string | null) => sandboxGet<YouTubeQuotaView>(`youtube/quota${qs({ day })}`),
-  connections: (brandId?: string | null) => sandboxGet<YouTubeConnectionList>(`youtube/connections${qs({ brand_id: brandId })}`),
-  health: (accountId: string) => sandboxGet<YouTubeHealthView>(`youtube/accounts/${seg(accountId)}/health`),
+  /** ``client``: only for the Super Admin, who works on the channel of that client. */
+  connections: (brandId?: string | null, client?: string | null) => sandboxGet<YouTubeConnectionList>(`youtube/connections${qs({ brand_id: brandId, tenant_id: client })}`),
+  health: (accountId: string, client?: string | null) => sandboxGet<YouTubeHealthView>(`youtube/accounts/${seg(accountId)}/health${qs({ tenant_id: client })}`),
   /** The backend validates the redirect URI against its exact-match allowlist (REDIRECT_URI_NOT_ALLOWED otherwise). */
-  startOAuth: (accountId: string, redirectUri: string) =>
-    sandboxPost<YouTubeOAuthStartView>(`youtube/accounts/${seg(accountId)}/oauth/start`, { redirect_uri: redirectUri }, intentKey("yt-oauth-start")),
+  startOAuth: (accountId: string, redirectUri: string, client?: string | null) =>
+    sandboxPost<YouTubeOAuthStartView>(`youtube/accounts/${seg(accountId)}/oauth/start${qs({ tenant_id: client })}`, { redirect_uri: redirectUri }, intentKey("yt-oauth-start")),
   /** Sandbox only: simulates Google's consent screen for a started session (mock transport; 409 otherwise). */
-  mockConsent: (state: string) => sandboxPost<YouTubeMockConsentView>("youtube/oauth/mock-consent", { state }, intentKey("yt-mock-consent")),
-  callback: (body: { state: string; code?: string | null; error?: string | null; redirect_uri?: string | null }) =>
-    sandboxPost<YouTubeConnectionView>("youtube/oauth/callback", body, intentKey("yt-oauth-callback")),
-  refresh: (accountId: string) => sandboxPost<YouTubeHealthView>(`youtube/accounts/${seg(accountId)}/refresh`, {}, intentKey("yt-refresh")),
-  revoke: (accountId: string, reason: string) => sandboxPost<YouTubeConnectionView>(`youtube/accounts/${seg(accountId)}/revoke`, { reason }, intentKey("yt-revoke")),
+  mockConsent: (state: string, client?: string | null) => sandboxPost<YouTubeMockConsentView>(`youtube/oauth/mock-consent${qs({ tenant_id: client })}`, { state }, intentKey("yt-mock-consent")),
+  callback: (body: { state: string; code?: string | null; error?: string | null; redirect_uri?: string | null }, client?: string | null) =>
+    sandboxPost<YouTubeConnectionView>(`youtube/oauth/callback${qs({ tenant_id: client })}`, body, intentKey("yt-oauth-callback")),
+  refresh: (accountId: string, client?: string | null) => sandboxPost<YouTubeHealthView>(`youtube/accounts/${seg(accountId)}/refresh${qs({ tenant_id: client })}`, {}, intentKey("yt-refresh")),
+  revoke: (accountId: string, reason: string, client?: string | null) => sandboxPost<YouTubeConnectionView>(`youtube/accounts/${seg(accountId)}/revoke${qs({ tenant_id: client })}`, { reason }, intentKey("yt-revoke")),
   ingest: (accountId: string, body: { start: string; end: string; video_id?: string | null }) =>
     sandboxPost<YouTubeSnapshotView>(`youtube/accounts/${seg(accountId)}/analytics/ingest`, body, intentKey("yt-ingest")),
   /** Every video over the same days after its publication, beside comparable ones; the second call asks YouTube for what is missing. */
@@ -244,6 +285,7 @@ export function youtubePackageUrl(jobId: string): string | null {
 /** Plain-language hints for the publishing / YouTube refusal codes (the backend message is shown too). */
 export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
   HUMAN_PUBLISHER_REQUIRED: "Only a person with the publisher role can decide about a result that is unknown.",
+  PLATFORM_CLOSED: "The Super Admin closed this platform for now. What waits goes on when it is open again.",
   DAILY_LIMIT_REACHED: "The day limit of this format on the channel is reached. It can go out on another day, or a person changes the limit in the calendar.",
   NOT_UPLOADED: "Only a video that a person really uploaded and recorded can have been made public.",
   PUBLIC_TIME: "The time must be after the upload and not in the future.",
@@ -295,7 +337,28 @@ export const PUBLISHING_ERROR_TEXT: Record<string, string> = {
   NOT_A_YOUTUBE_ACCOUNT: "This account is not a YouTube account.",
   ACCOUNT_NOT_CONNECTABLE: "The account cannot be connected in its current status.",
   ANALYTICS_SCOPE_NOT_GRANTED: "The grant does not include yt-analytics.readonly: reconnect to allow analytics.",
-  LIVE_PUBLISHING_OFF: "Live publishing is OFF in this build.",
+  LIVE_PUBLISHING_OFF: "Real publishing is switched off on this installation.",
+  RELEASE_NEEDED: "Every upload needs the GO of a named person, or a standing permission.",
+  UPLOADS_RUN_IN_WORKER: "The publisher worker of the server uploads this by itself at its time.",
+  ACCOUNT_NOT_CONNECTED: "No real YouTube channel is connected to this account.",
+  RELEASE_NOT_CLEARED: "The installed version is not cleared for this place yet: see the page Releases.",
+  INCIDENT_OPEN: "An incident is open. Uploads wait until people have repaired and closed it.",
+  TRIAL_WAITS: "The first upload of this place is made. The next one waits until the trial is recorded as passed.",
+  TRIAL_WITHOUT_UPLOAD: "The trial of this version was passed without an upload by the application. A new trial has to be started.",
+  TRIAL_PRIVATE_ONLY: "The first upload of a place is private. Plan it again as private.",
+  NEEDS_GO: "Nobody has released exactly this video yet.",
+  GO_PENDING: "People still have to review the release and give the GO.",
+  GO_FOR_SOMETHING_ELSE: "Something changed after the GO. It needs a new one.",
+  NEEDS_OWN_GO: "This video never goes out on a standing permission. It needs its own GO.",
+  AUTHORIZATION_ENDED: "The standing permission was ended or is over.",
+  AUTHORIZATION_USED_UP: "The standing permission is used up.",
+  AUTHORIZATION_DAY_FULL: "The standing permission allows no more uploads today.",
+  AI_CHECK_MISSING: "The AI review has not passed exactly this version yet, or its result is no longer current.",
+  OTHER_CATEGORY: "The category of the brand changed after the standing permission was given.",
+  CATEGORY_NOT_ON_RECORD: "No category is set for this brand.",
+  AUTHORIZATION_NEEDS_TIME: "A standing permission covers only videos planned after it was given.",
+  PERMISSION_CHANGED: "The permission changed while the upload was prepared. It is looked at again.",
+  DATE_PASSED: "The planned time passed while nothing could be sent. Choose a new time.",
   QUOTA_EXCEEDED: "The project's YouTube quota for the day is used up.",
   SCOPES_INSUFFICIENT: "The grant lacks a required scope (youtube.upload and youtube.readonly).",
   ACCOUNT_NEEDS_REAUTH: "The grant expired or was revoked: reconnect the channel.",

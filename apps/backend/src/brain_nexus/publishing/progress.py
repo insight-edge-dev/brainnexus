@@ -18,11 +18,14 @@ from brain_nexus.publishing import made_public
 
 HUMAN = "HUMAN_PUBLICATION"
 WORDS: dict[str, tuple[str, str]] = {
-    "PLANNED": ("Planned", "A time is planned. Nothing is published, and a release by hand is needed first."),
+    "PLANNED": ("Planned", "A time is planned. Nothing is published, and people have to release it first."),
     "WAITING_FOR_RELEASE": ("Waiting for release", "The piece is approved. People still have to release it. Nothing is published."),
     "RELEASED": ("Released", "Released for one post by hand. It is not recorded as published."),
     "PUBLISHED_BY_HAND": ("Published by hand", "A person posted it and recorded the link."),
     "UPLOADED_PRIVATE": ("Uploaded by hand, private", "A person uploaded it as a private video. The public cannot see it."),
+    "UPLOADED_BY_APP": ("Uploaded, private", "The application uploaded it as a private video, and YouTube confirmed it. The public cannot see it."),
+    "KEPT_PRIVATE": ("Uploaded, kept private by YouTube", "Another visibility was asked for, and YouTube keeps the video private. The public cannot see it."),
+    "WILL_BE_SENT": ("Released for upload", "People released it. The application uploads it at its time. Nothing is published yet."),
     "MADE_PUBLIC": ("Made public by hand", "A person made it public on the platform and recorded the link. Another person confirmed it."),
     "PUBLISHED": ("Published", "The platform confirmed the publication."),
     "CORRECTING": ("Published, correction open", "It has to be changed or removed on the platform. It may still be visible."),
@@ -84,8 +87,10 @@ def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, 
         if back:
             return back
         if private(job["receipt"]):
-            return "MADE_PUBLIC" if public else "UPLOADED_PRIVATE"
-        return "PUBLISHED_BY_HAND" if r.get("outcome") == "PUBLISHED" else "PUBLISHED"
+            by_app = job["receipt"].get("source") == "PROVIDER"
+            return "MADE_PUBLIC" if public else "UPLOADED_PRIVATE" if not by_app else \
+                "UPLOADED_BY_APP" if job["receipt"].get("requested_privacy", "private") == "private" else "KEPT_PRIVATE"
+        return "PUBLISHED_BY_HAND" if r.get("outcome") == "PUBLISHED" and r.get("way") != "application" else "PUBLISHED"
     if state == "CANCELLED":
         return "CANCELLED"
     if r.get("outcome") == "NOT_PLACED":
@@ -97,6 +102,8 @@ def _key(job: dict[str, Any], kind: str | None, release: dict[str, Any] | None, 
         return "APPROVE_AGAIN"
     if state in UNSENT and kind == HUMAN and other:
         return "PLAN_AGAIN"
+    if r.get("way") == "application" and r.get("state") in ("GO", "PLACED"):
+        return "SENDING" if state == "DELIVERING" else "UNKNOWN" if state == "RECONCILE_REQUIRED" else "WILL_BE_SENT"
     if r.get("state") in ("GO", "PLACED"):
         return "RELEASED"
     if kind != HUMAN:  # a rehearsal: whatever it says on the way, it ends at the stand-in
@@ -122,19 +129,20 @@ def of_jobs(conn: Connection, tenant: str, job_ids: Iterable[Any], now: datetime
     rows = conn.execute(text(
         "SELECT j.job_id, j.brand_id, j.state, j.synthetic, j.platform_ref, j.receipt, j.not_before, j.content_version,"
         " a.approver_kind, a.decision, a.content_version AS approved_version,"
-        " r.state AS r_state, r.outcome, r.expires_at FROM publication_jobs j"
+        " r.state AS r_state, r.outcome, r.expires_at, r.way FROM publication_jobs j"
         " LEFT JOIN approvals a ON a.tenant_id = j.tenant_id AND a.approval_id = j.approval_id"
-        " LEFT JOIN LATERAL (SELECT state, outcome, expires_at FROM manual_releases m WHERE m.tenant_id = j.tenant_id"
+        " LEFT JOIN LATERAL (SELECT state, outcome, expires_at, way FROM manual_releases m WHERE m.tenant_id = j.tenant_id"
         "  AND m.job_id = j.job_id ORDER BY m.created_at DESC LIMIT 1) r ON true"
         " WHERE j.tenant_id = :t AND j.job_id = ANY(CAST(:j AS uuid[]))"), {"t": tenant, "j": ids}).mappings().all() if ids else []
     back = called_back(conn, tenant, [(r["brand_id"], r["job_id"]) for r in rows if r["state"] == "PUBLISHED" and not r["synthetic"]])
     public = made_public.confirmed(conn, tenant, [(r["brand_id"], r["job_id"]) for r in rows if not r["synthetic"] and private(r["receipt"])])
-    return {str(r["job_id"]): of(dict(r), r["approver_kind"], {"state": r["r_state"], "outcome": r["outcome"], "expires_at": r["expires_at"]}
+    return {str(r["job_id"]): of(dict(r), r["approver_kind"], {"state": r["r_state"], "outcome": r["outcome"], "expires_at": r["expires_at"], "way": r["way"]}
                                  if r["r_state"] else None, now, back.get(str(r["job_id"])), str(r["job_id"]) in public) for r in rows}
 
 
 # what the client should see first when a piece has several jobs: what went out, then what is nearest to it
-FIRST = ("CORRECTING", "PUBLISHED", "PUBLISHED_BY_HAND", "MADE_PUBLIC", "CORRECTED", "UPLOADED_PRIVATE", "UNKNOWN", "SENDING", "RELEASED",
+FIRST = ("CORRECTING", "PUBLISHED", "PUBLISHED_BY_HAND", "MADE_PUBLIC", "CORRECTED", "UPLOADED_PRIVATE", "UPLOADED_BY_APP", "KEPT_PRIVATE", "UNKNOWN", "SENDING", "RELEASED",
+         "WILL_BE_SENT",
          "WAITING_FOR_RELEASE", "APPROVE_AGAIN", "PLAN_AGAIN", "PLANNED", "WITHDRAWN", "FAILED",
          "NOT_POSTED", "CANCELLED", "TEST_ONLY")
 

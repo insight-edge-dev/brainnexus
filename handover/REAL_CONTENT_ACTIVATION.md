@@ -7,7 +7,7 @@ At the end a person makes real pieces with OpenAI, ElevenLabs and HeyGen from th
 
 | Who | Does what | How often |
 |---|---|---|
-| Operator | two files and two switches on the server, one sign-in account for the reviewer | once |
+| Operator | two files and two switches on the server | once |
 | Super Admin | approves the most that may be spent on this server, on the page **Spending Approvals** | at most every 92 days |
 | Reviewer | compares the prices and confirms, on the same page | after each approval |
 | Super Admin | gives each client its own budget | when a client starts, or its budget ends |
@@ -17,7 +17,8 @@ for the owner to answer for.
 
 ## 1. Operator: switch the worker on
 
-The server runs as in [DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md) and the existing provider keys are in the form (`install.sh keys`). For English and Hindi speech
+The server runs as in [DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md) and the existing provider keys are in the form (`install.sh keys`), or a Super Admin
+enters them in the application once the worker runs: **Guardian, Providers, Keys**. A key entered there wins over the one in the form. For English and Hindi speech
 the form also needs `ELEVENLABS_VOICE_ID_EN` and `ELEVENLABS_VOICE_ID_HI`. **Choose lasting voices:** ElevenLabs ends its default voices on 31 December 2026.
 
 The owner sends two files from the project folder on their computer: `.local/providers.json` (models and prices) and `.local/provider_gateway.json` (which providers are used). They
@@ -31,15 +32,14 @@ sudo install -d -m 0700 /root/brain-nexus-setup/activation       # copy the two 
 sudo nano /root/brain-nexus-setup/server.env                     # BN_REAL_CONTENT_ENABLED=1 and BN_CLIENT_SPENDING_ENABLED=1. The two publishing switches stay 0
 cd /srv/brain-nexus/release; I="sudo bash infra/deploy/host/install.example.sh"
 $I files /root/brain-nexus-setup/server.env && $I check && $I start && $I health
-sudo -E idp_admin.sh add REVIEWER@EXAMPLE.COM bn-financial-reviewers      # first: export BN_DEPLOY_ENV=staging. Without an e-mail service add --address-checked
 ```
 
 `health` ends with `ok    worker generation takes work`. Nothing can be ordered yet.
 
 ## 2. Super Admin: invite the reviewer (once)
 
-**Spending Approvals** (`https://<host>/spending`) → section **Real AI content on this server** → **Invite the reviewer**: first and last name, the same e-mail address → **Make the invitation**.
-The link is shown once. Send it only to that person. The reviewer sets a password and an authenticator, then opens the link. Later sign-in: button **Platform administration** on the sign-in page.
+**Spending Approvals** (`https://<host>/spending`) → section **Real AI content on this server** → **Invite the reviewer**: first and last name, e-mail address → **Make the invitation**.
+This also makes the reviewer's sign-in; without an e-mail service the page shows a password that works once. The link is shown once. Send it only to that person. The reviewer sets a password and an authenticator, then opens the link. Later sign-in: button **Platform administration** on the sign-in page.
 
 ## 3. Super Admin: approve
 
