@@ -66,6 +66,8 @@ export const CANCELLABLE_RUN_STATUSES = ["queued", "running", "awaiting_approval
 export const RETRYABLE_RUN_STATUSES = ["failed", "held"] as const;
 /** Client team roles a client administrator may grant (display only; the backend refuses others: ROLE_NOT_ALLOWED). */
 export const TEAM_ROLES = ["tenant_admin", "brand_editor", "publisher", "sandbox_reviewer", "sandbox_approver", "financial_reviewer", "billing_approver", "client_viewer"] as const;
+/** A billing approver decides about money of the platform: only the platform administrator offers this role (core/team.by_the_platform). */
+export const mayGive = (role: string, mine: readonly string[] | null | undefined): boolean => role !== "billing_approver" || !!mine?.includes("platform_admin");
 /** BCP-47-ish language tag accepted by the automation settings (mirror of the backend pattern). */
 export const LANGUAGE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
 export const APPROVAL_STAGES = ["content", "compliance", "final"] as const;

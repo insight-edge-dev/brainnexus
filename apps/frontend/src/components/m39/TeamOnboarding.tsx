@@ -13,7 +13,7 @@ import { invitationLink } from "../../lib/sign-in-link";
 import type { BrandOut, InvitationIn } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import { EMAIL, INVITATION_STATUSES, INVITE_ROLES, MEMBER_TRANSITIONS, TTL_MAX_H, TTL_MIN_H, invitationsApi, memberLifecycleApi, type InvitationCreated, type InvitationOut } from "../../lib/onboarding-client";
-import type { TeamMember } from "../../lib/multiclient-client";
+import { mayGive, type TeamMember } from "../../lib/multiclient-client";
 import { formatUtc, humanize } from "../../lib/format";
 import { NOT_REPORTED, reported } from "../../lib/reported";
 import { roleBlock, ROLE_REQUIREMENTS } from "../../lib/roles";
@@ -157,6 +157,7 @@ export function InvitationsPanel({ mode, scope, service = null, offer, onSignIn 
           busy={act.busy}
           service={service}
           offer={offer}
+          mine={scope.roles}
           disabledReason={block ?? (service && !service.may_invite ? "Only the platform administrator can invite people on this server." : null)}
           onSubmit={(body) =>
             void act
@@ -273,7 +274,7 @@ export function TokenOnce({ client, inv, onDismiss }: { client: string; inv: Inv
 /** The person starts without any brand; an administrator then chooses them under Access. */
 const CHOOSE = "*choose";
 
-function InvitationForm({ brands, busy, disabledReason, service, offer, onSubmit }: { brands: BrandOut[]; busy: boolean; disabledReason: string | null; service: SignInService | null; offer?: readonly string[]; onSubmit: (b: InvitationIn) => void }) {
+function InvitationForm({ brands, busy, disabledReason, service, offer, mine, onSubmit }: { brands: BrandOut[]; busy: boolean; disabledReason: string | null; service: SignInService | null; offer?: readonly string[]; mine: readonly string[] | null | undefined; onSubmit: (b: InvitationIn) => void }) {
   const id = useId();
   const [actor, setActor] = useState("");
   const [name, setName] = useState("");
@@ -284,7 +285,7 @@ function InvitationForm({ brands, busy, disabledReason, service, offer, onSubmit
   const [ttl, setTtl] = useState("");
   const [accounts, setAccounts] = useState("");
   const [checked, setChecked] = useState(false);
-  const offered = (offer ?? INVITE_ROLES).filter((r) => !service || service.roles.includes(r));
+  const offered = (offer ?? INVITE_ROLES).filter((r) => (!service || service.roles.includes(r)) && mayGive(r, mine));
   const byHand = !!service && !service.mail; // no e-mail service: whoever invites stands for the address
   const errs = invitationErrors({ actor, name, roles, brand, email, subject, ttl, accounts });
   if (service && !email.trim() && subject.trim()) errs.push("Email: the sign-in is made for this address");
@@ -365,7 +366,7 @@ function InvitationForm({ brands, busy, disabledReason, service, offer, onSubmit
             </label>
           ))}
         </div>
-        <span className="field-hint">{service ? "The sign-in service gets the same roles in the same step. " : "A role counts only when the sign-in service gives it to the person too. "}Administrators, approvers, billing approvers and financial reviewers need a second factor to sign in. The financial reviewer signs content under financial rules.</span>
+        <span className="field-hint">{service ? "The sign-in service gets the same roles in the same step. " : "A role counts only when the sign-in service gives it to the person too. "}Administrators, approvers, billing approvers and financial reviewers need a second factor to sign in. The financial reviewer signs content under financial rules.{offered.some((r) => r === "billing_approver") ? " A billing approver settles orders whose cost is unclear and allows spending, for this organization only." : ""}</span>
       </fieldset>
       {byHand && service.may_invite ? (
         <label className="check-row"><input type="checkbox" data-testid="inv-checked" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> <span>I checked this e-mail address with the person myself. This server sends no e-mail, so nothing else proves it.</span></label>

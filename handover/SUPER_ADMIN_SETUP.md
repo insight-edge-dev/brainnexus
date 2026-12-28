@@ -25,13 +25,15 @@ Production is on HOLD and publishing is OFF. Nothing here changes that.
 | `bn-client-admins` | `tenant_admin` | required |
 | `bn-client-approvers` | `sandbox_approver` | required |
 | `bn-financial-reviewers` | `financial_reviewer` | required |
+| `bn-billing-approvers` | `billing_approver` (only the Super Admin gives it) | required |
 | `bn-client-editors` / `bn-client-publishers` / `bn-client-reviewers` | `brand_editor` / `publisher` / `sandbox_reviewer` | asked for if the person has one |
 | `bn-client-viewers` | `client_viewer` (read only; removes every other role) | asked for if the person has one |
 
 **The reviewer of real AI content** (`bn-financial-reviewers`) is invited by the Super Admin on the page Spending Approvals, into the platform's own organization, and sees
 only that one section: [REAL_CONTENT_ACTIVATION.md](REAL_CONTENT_ACTIVATION.md).
 
-`billing_approver` appears in the team page but has no group: the application's sign-in rules do not know this role today. Do not invite with it.
+**The billing approver** (`bn-billing-approvers`) settles orders whose cost is unclear and may allow spending, for the organization of the invitation only. A Super Admin's address is
+refused for it. A server installed before this group existed gets it with the next `files` and `start`.
 
 ## 2. What to ask the owner
 

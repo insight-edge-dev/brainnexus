@@ -9,7 +9,7 @@ import { CTX_ADMIN, CTX_EDITOR, T, err, installM37, posts, summary } from "./fix
 import { m38Gets, member } from "./fixtures/m38-backend";
 
 const OP = "clients/platform-operator", C = "clients/fx-client-a";
-const ROLES = ["brand_editor", "client_viewer", "financial_reviewer", "publisher", "sandbox_approver", "sandbox_reviewer", "tenant_admin"];
+const ROLES = ["billing_approver", "brand_editor", "client_viewer", "financial_reviewer", "publisher", "sandbox_approver", "sandbox_reviewer", "tenant_admin"];
 const service = (mail: boolean, over: Record<string, unknown> = {}) => ({ managed: true, mail, roles: ROLES, may_invite: true, ...over });
 const said = (text: string, over: Record<string, unknown> = {}) => ({ done: true, text, one_time_password: null, ...over });
 const invitation = (org: string, name: string, sign_in: unknown) => ({
@@ -43,7 +43,9 @@ for (const width of [1440, 390])
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("People & access");
     const form = page.getByTestId("inv-form");
     await expect(form).toContainText("Nothing has to be done anywhere else.");
-    await expect(form.locator('[data-testid^="inv-role-"]')).toHaveCount(1); // the platform's organization has reviewers only
+    await expect(form.locator('[data-testid^="inv-role-"]')).toHaveCount(2); // the platform's organization has reviewers and billing approvers only
+    await expect(form.getByTestId("inv-role-billing_approver")).toBeVisible();
+    await expect(form).toContainText("settles orders whose cost is unclear");
     for (const id of ["inv-brand", "inv-accounts", "inv-subject", "inv-checked"]) await expect(form.getByTestId(id)).toHaveCount(0);
     await expect(page.getByTestId("team-add-form")).toHaveCount(0);
     await form.getByTestId("inv-actor").fill("rita.sample");
@@ -107,7 +109,8 @@ test("a client's administrator changes a role: when only one side is done the pa
   await expect(row.getByTestId("team-disable")).toHaveCount(0); // Suspend does it, with a reason
   await row.getByTestId("team-edit").click();
   const form = page.getByTestId("team-edit-form");
-  await expect(form.getByTestId("team-role-billing_approver")).toHaveCount(0); // the sign-in service has no group for it
+  await expect(form.getByTestId("team-role-billing_approver")).toHaveCount(0); // only the Super Admin gives this one
+  await expect(page.getByTestId("inv-role-billing_approver")).toHaveCount(0);
   await form.getByTestId("team-role-brand_editor").uncheck();
   await form.getByTestId("team-role-publisher").check();
   await form.getByTestId("team-save").click();
@@ -120,6 +123,38 @@ test("a client's administrator changes a role: when only one side is done the pa
   expect(posts(log.calls, `${C}/team/fx-writer/roles`)[0].body).toEqual({ roles: ["publisher"], expected_version: 4 });
   expect(posts(log.calls, `${C}/team/fx-writer/sign-in`)[0].body).toEqual({ action: "repeat" });
   expect(log.calls.some((c) => c.method === "PATCH")).toBe(false);
+});
+
+test("the Super Admin gives the role of a billing approver on the team page of a client", async ({ page }) => {
+  await installM37(page, { ...superAdmin(true), [`${C}/team`]: { items: [member("fx-writer", ["brand_editor"])], total: 1 }, [`${C}/invitations`]: { items: [], total: 0 }, [`${C}/sign-in-service`]: service(true), [`${C}/people-activity`]: DID });
+  await page.goto("/workspace?tenant=fx-client-a&tab=team");
+  await expect(page.getByTestId("inv-role-billing_approver")).toBeVisible();
+  await page.getByTestId("team-edit").click();
+  await expect(page.getByTestId("team-role-billing_approver")).toBeVisible();
+});
+
+test("a billing approver of a client settles its unclear orders under Spending approvals", async ({ page }) => {
+  const id = "00000000-0000-4000-8000-000000000904", path = `guardian/open-orders/${id}/settle`;
+  const order = { request_id: id, tenant_id: "fx-client-a", client_name: "Fixture client", brand_id: "fx-brand-a", brand_name: "Fixture brand", provider_id: "heygen", operation: "video", model_id: "fixture-film", sent_at: T, since: T, needs_person: true, charged: "unknown", provider_ref: null, reserved_micro_usd: 2_000_000, why: "The answer was not clear.", you_may_settle: true };
+  const asked: string[] = [];
+  const spending = { tenant_id: "fx-client-a", open: false, closed_because: null, may_approve: false, code_needed: false, command: null, budgets: [], standing: [], runs: [], automations: [], owner_limits: null };
+  const gets = (roles: string[]) => ({ ...m38Gets({ ...CTX_EDITOR, roles }), "client-spending": spending, "guardian/open-orders": { answer_limit_minutes: 15, items: [order] } });
+  const log = await installM37(page, gets(["billing_approver"]), (c) => (c.path === path ? { body: { request_id: id, settled: true, charged_micro_usd: 0 } } : undefined));
+  await page.goto("/spending");
+  await expect(page.getByTestId("open-order")).toContainText("Fixture client");
+  await usable(page, "unclear orders for a billing approver");
+  await page.getByTestId("open-order-settle").click();
+  await page.getByTestId("settle-no").check();
+  await page.getByTestId("settle-dialog-reason").fill("Bill of December, not on it");
+  await page.getByTestId("settle-dialog-submit").click();
+  await expect(page.getByTestId("settle-done")).toContainText("nothing was charged");
+  expect(posts(log.calls, path)[0].body).toEqual({ tenant_id: "fx-client-a", charged_usd: null, evidence: "Bill of December, not on it" });
+  page.on("request", (r) => (r.url().includes("open-orders") ? asked.push(r.url()) : undefined));
+  await installM37(page, gets(["publisher"]));
+  await page.goto("/spending");
+  await expect(page.getByTestId("budgets-empty")).toBeVisible();
+  await expect(page.getByTestId("open-order")).toHaveCount(0);
+  expect(asked).toEqual([]);
 });
 
 test("a lost phone: only after speaking with the person; one's own sign-in is never changed here", async ({ page }) => {

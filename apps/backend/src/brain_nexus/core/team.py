@@ -32,6 +32,7 @@ Deterministic rules for changes (never an agent):
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -52,7 +53,7 @@ TEAM_ROLES = frozenset({"tenant_admin", "brand_editor", "publisher", "sandbox_re
                         "billing_approver", "client_viewer",
                         "financial_reviewer"})  # Mission 39 lane H: financial/regulated sign-off (approval power)
 APPROVAL_POWERS = frozenset({"sandbox_approver", "billing_approver", "financial_reviewer"})
-ADMIN = "tenant_admin"
+ADMIN, MONEY = "tenant_admin", "billing_approver"
 _COLS = ("actor_id, display_name, roles, brand_id, account_ids, status, status_reason, version, created_at,"
          " updated_at, access_mode, include_new_brands, access_expires_at")
 # Mission 39 lane H: member lifecycle (invited -> active -> suspended -> removed; Mission 38 "disabled" stays valid).
@@ -107,6 +108,13 @@ def check_roles(roles: list[str] | frozenset[str], brand_id: str | None) -> list
         raise ClientError(422, "ADMIN_APPROVER_SEPARATION",
                           "one member cannot hold tenant administration and an approval power")
     return sorted(rs)
+
+
+def by_the_platform(p: Principal, roles: Iterable[str]) -> None:
+    """Mission 47: a billing approver decides about money the platform pays, so an administrator of the client cannot appoint one.
+    Taking the role away stays open to them."""
+    if MONEY in roles and not is_platform_admin(p):
+        raise ClientError(403, "ROLE_BY_PLATFORM", "only the platform administrator makes somebody a billing approver")
 
 
 def overlay(db: Database, p: Principal, asked: Asked | None = None) -> Principal:
@@ -200,6 +208,7 @@ class TeamStore:
         require_client_admin(p, tid)
         brand = body.get("brand_id")
         roles = check_roles(body["roles"], brand)
+        by_the_platform(p, roles)
         if body["actor_id"] == p.actor_id and not is_platform_admin(p) and not set(roles) <= p.roles:
             raise ClientError(403, "SELF_ESCALATION", "a member cannot grant itself roles it does not hold")
         with self.db.scoped(tid) as conn:
@@ -304,6 +313,7 @@ class TeamStore:
             widened = (cur["brand_id"] is not None and brand != cur["brand_id"]) or (
                 cur["account_ids"] is not None and (accts is None or not set(accts) <= set(cur["account_ids"])))
             reactivated = cur["status"] != "active" and status == "active"
+            by_the_platform(p, roles if widened else added)
             if client_status == "suspended" and (added or widened or reactivated):
                 raise ClientError(403, "CLIENT_SUSPENDED",
                                   "a suspended client can only narrow or disable team access")
@@ -429,4 +439,4 @@ class TeamStore:
         return {"items": items, "total": len(items)}
 
 
-__all__ = ["TeamStore", "TEAM_ROLES", "LIFECYCLE", "overlay", "check_roles", "check_accounts"]
+__all__ = ["TeamStore", "TEAM_ROLES", "LIFECYCLE", "overlay", "by_the_platform", "check_roles", "check_accounts"]

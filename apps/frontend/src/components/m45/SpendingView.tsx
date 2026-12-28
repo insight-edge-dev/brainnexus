@@ -20,6 +20,7 @@ import { SectionGate } from "../m41/common";
 import { ScopeRequired } from "../ScopeRequired";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { AfterRestore } from "./AfterRestore";
+import { OpenOrders } from "./GuardianProviders";
 import { CodeField, MissingList } from "./parts";
 import { ServerActivation } from "./ServerActivation";
 import "../avatar-studio/studio.css";
@@ -70,6 +71,7 @@ function Connected({ mode }: { mode: ApiMode }) {
         <>
           <ScopeBar scope={scope} testId="spending-scope" />
           {scope.tenantParam ? null : <AfterRestore mode={mode} part="orders" />}
+          {!scope.tenantParam && scope.roles?.includes("billing_approver") ? <OpenOrders mode={mode} /> : null}
           <Spending key={scope.tenantId ?? ""} mode={mode} scope={scope} />
         </>
       ) : null}
