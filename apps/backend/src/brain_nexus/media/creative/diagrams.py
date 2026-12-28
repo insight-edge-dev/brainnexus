@@ -1165,7 +1165,7 @@ def _compare_bars(s: _Stage) -> None:
     bw = min(col * 0.60, (ground - head) * 0.62)
     top = max(vals)
     for i, (t, v) in enumerate(zip(names, vals, strict=True)):
-        a = 0.04 + 0.62 * i / n
+        a = 0.04 + 0.76 * i / n  # the last column grows until the gap between them is marked
         hot = i == focus
         bh = (ground - head) * v / top
         cx = col * (i + 0.5)

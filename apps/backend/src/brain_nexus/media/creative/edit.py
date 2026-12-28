@@ -818,9 +818,11 @@ def _stands(d: Path, t: Take, fps: int, times: list[float], *, built: int) -> fl
     for f in [*range(0, n - 1, STANDS_STEP), n - 1]:
         im = Image.open(d / f"c_{f:03d}.png").convert("RGBA")
         im = im.resize((270, max(1, round(270 * im.height / im.width))), Image.Resampling.BOX)
-        flat = Image.alpha_composite(Image.new("RGBA", im.size, "#808080"), im).convert("L")
+        flat = Image.alpha_composite(Image.new("RGBA", im.size, "#808080"), im).convert("RGB")
         if before is not None:
-            hist = ImageChops.difference(before, flat).histogram()
+            # in colour: a blue or golden part is as bright as the grey behind it, and in brightness alone it never arrived
+            r, g, b = ImageChops.difference(before, flat).split()
+            hist = ImageChops.lighter(ImageChops.lighter(r, g), b).histogram()
             if sum(hist[MOVED_LEVEL:]) > MOVED_SHARE * flat.width * flat.height * 0.5:
                 best, last = max(best, f / DIAGRAM_FPS - last), f / DIAGRAM_FPS
         before = flat

@@ -486,6 +486,24 @@ def test_a_diagram_never_waits_for_its_next_part(kind):
         assert max(y - x for x, y in itertools.pairwise(waits)) <= 1.2, (kind, a, b)
 
 
+def test_a_coloured_part_that_arrives_is_seen_and_a_picture_that_stands_still_is_not_excused(tmp_path):
+    """Blue squares as bright as the grey they are compared on counted as nothing: whole rows of them arrived unseen."""
+    from PIL import Image
+
+    def film(name, squares):
+        (d := tmp_path / name).mkdir()
+        for f in [*range(0, 74, ED.STANDS_STEP), 74]:
+            im = Image.new("RGBA", (1060, 500))
+            for k in range(squares(f)):
+                im.paste("#3E86C8", (60 + 90 * k, 200, 130 + 90 * k, 270))
+            im.save(d / f"c_{f:03d}.png")
+        return ED._stands(d, SimpleNamespace(frames=150), 30, [], built=75)
+
+    assert abs(Image.new("RGB", (1, 1), "#3E86C8").convert("L").getpixel((0, 0)) - 128) < ED.MOVED_LEVEL
+    assert film("one_after_another", lambda f: 1 + f // 15) <= 1.2
+    assert film("nothing_new", lambda _f: 5) == 5.0
+
+
 @pytest.mark.parametrize("name", sorted(OB.SCENES))
 def test_the_camera_never_pushes_an_object_out_of_the_picture_or_into_the_words(name):
     w, left = 1080.0, 474.0
@@ -590,7 +608,7 @@ def test_a_diagram_after_a_photograph_is_seen_in_two_different_views():
     assert photo.spoken_head and not whole.spoken_head  # it is read out once: the later page keeps its captions
 
 
-@pytest.mark.parametrize("seconds", [13.5, 14.8, 19.8, 26.0, 34.0])
+@pytest.mark.parametrize("seconds", [10.7, 12.4, 13.5, 14.8, 19.8, 26.0, 34.0])
 @pytest.mark.parametrize("picture", [False, True])
 def test_in_a_long_lesson_a_drawing_never_stands_longer_than_it_has_something_to_show(seconds, picture):
     u = brief(units=5).units[2].model_copy(update={"presenter": False})
@@ -601,8 +619,16 @@ def test_in_a_long_lesson_a_drawing_never_stands_longer_than_it_has_something_to
     assert all(a.kind != b.kind for a, b in itertools.pairwise(shots))  # another page stands between two views of it
     assert any(s.kind == "detail" for s in shots) is picture
     assert all(s.head for s in shots if s.kind == "type") and shots[0].head == u.headline
-    assert drawn[-1].part[1] == 1.0 and [s.part[0] for s in drawn[1:]] == [s.part[1] for s in drawn[:-1]]  # it goes on where it was
+    assert all(s.part == D.ALL for s in drawn)  # a finished drawing would only stand there: every view builds it up
     assert shots[-1].end_s == seconds and all(a.end_s == b.start_s for a, b in itertools.pairwise(shots))
+
+
+def test_a_short_scene_of_a_long_lesson_shows_its_drawing_in_two_views_and_no_page_of_words():
+    """A page of words there stood right before the closing pages: three of them in a row."""
+    u = brief(units=5).units[2].model_copy(update={"presenter": False})
+    say = D.estimated(f"{u.headline}. " + "First we look at the plan, then we write it down. " * 2, 8.0)
+    a, b = D.direct(u, 8.0, say, D.Has(diagram=True), rhythm=D.LONG)
+    assert (a.kind, b.kind) == ("diagram", "diagram") and a.look != b.look and a.part[0] < b.part[0] < a.part[1] < b.part[1] == 1.0
 
 
 def _wall(size=(960, 540)):
