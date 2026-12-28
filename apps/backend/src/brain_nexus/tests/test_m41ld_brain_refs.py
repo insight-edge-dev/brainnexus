@@ -112,7 +112,7 @@ def env(c, db, settings):
         t = _tenant(brand)
         _ok(c.put(f"{C}/{t}/brands/{brand}/niches", headers=W.h(f"{t}:admin1"),
                   json={"node_ids": [sour], "primary_node_id": sour}))
-    src = _ok(c.post(f"{P}/knowledge/sources", headers=W.h("padmin1"), json={
+    src = _ok(c.post(f"{P}/knowledge/sources", headers=W.h("padmin1"), json={"ai_use": "allowed",
         "node_id": sour, "name": f"LD br curated baking notes {uuid.uuid4().hex[:6]} (synthetic)", "collector": "manual",
         "permission_basis": "licensed", "compliance_notes": "test licence on file"}), 201)["source_id"]
     shared = []
@@ -123,7 +123,7 @@ def env(c, db, settings):
         _ok(c.post(f"{P}/knowledge/shared/{iid}/review", headers=W.h("padmin2"),
                    json={"decision": "approve", "note": "checked against the licensed source"}))
         shared.append(iid)
-    note = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json={
+    note = _ok(c.post(f"{C}/{A}/client-intelligence", headers=W.h(f"{A}:admin1"), json={"ai_use": "allowed",
         "title": "Bakery customer questions", "content": CLIENT_NOTE, "node_id": sour,
         "source_label": "A support inbox summary (synthetic)", "synthetic": True}), 201)["item_id"]
     _ok(c.post(f"{C}/{A}/client-intelligence/{note}/review", headers=W.h(f"{A}:admin2"),
