@@ -123,6 +123,11 @@ def _said_of(topic: str) -> dict[str, str]:
     return {_stem(w): w for w in topic_key(topic).split() if w not in _TOLD and not w.isdigit()}
 
 
+def subject_words(words: list[str]) -> list[str]:
+    """The words that name the subject, without those that say how it is told; all of them when nothing else is left."""
+    return [w for w in words if w not in _TOLD] or words
+
+
 def _only_how(word: str, topic: str) -> bool:
     """One more word only says how ("with a knife", "daily"). A name, something traded, or what follows "for" or "in" is a subject."""
     m = re.search(rf"(?<!\w){re.escape(word)}(?!\w)", topic, re.I)

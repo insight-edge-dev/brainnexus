@@ -77,8 +77,11 @@ class RenderContext:
     _tmp: list[Path] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        if self.db is not None and not isinstance(self.store, StoreOfPieces):
-            self.store = StoreOfPieces(self.store, self.db)  # type: ignore[assignment]
+        from brain_nexus.media.render.remote import default_db
+
+        db = self.db if self.db is not None else default_db()  # the API's own; a media worker has none, its inputs are asked for before
+        if db is not None and not isinstance(self.store, StoreOfPieces):
+            self.store = StoreOfPieces(self.store, db)  # type: ignore[assignment]
 
     def scratch(self, name: str) -> Path:
         base = self.workdir or Path(tempfile.mkdtemp(prefix="bn-render-"))
