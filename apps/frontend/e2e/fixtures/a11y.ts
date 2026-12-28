@@ -61,3 +61,17 @@ export async function usable(page: Page, name: string): Promise<void> {
   if (before) await page.setViewportSize(before);
   expect(bad).toEqual([]);
 }
+
+/** The buttons a person decides with lie on the screen at both widths: nothing has to be pushed sideways to reach them. */
+export async function inReach(page: Page, table: string, ...buttons: string[]) {
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.getByTestId(table).evaluate((e) => { const wrap = e.closest(".table-wrap")!; return wrap.scrollWidth - wrap.clientWidth; }), `${table} at ${width}`).toBeLessThanOrEqual(1);
+    for (const id of buttons) {
+      const box = (await page.getByTestId(id).boundingBox())!;
+      expect(box.width, `${id} at ${width}`).toBeGreaterThan(0);
+      expect(box.x, `${id} at ${width}`).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, `${id} at ${width}`).toBeLessThanOrEqual(width);
+    }
+  }
+}

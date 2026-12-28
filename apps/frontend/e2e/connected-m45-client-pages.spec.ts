@@ -5,6 +5,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { CLIENT_READ_PAGES } from "../src/lib/client-read";
+import { inReach } from "./fixtures/a11y";
 import { client, installM37, summary, T, type Call } from "./fixtures/m37-backend";
 import { m41Gets } from "./fixtures/m41-backend";
 
@@ -82,6 +83,7 @@ test("the consent list under the brand policy is asked for the chosen client, an
   await expect(page.getByTestId("registry-entry")).toContainText("newsletter-list");
   await expect(page.getByTestId("registry-approve")).toBeDisabled();
   await expect(page.getByTestId("registry-review-block")).toHaveText("Only the client's own team decides here.");
+  await inReach(page, "registry-entries", "registry-approve", "registry-reject");
   await page.getByTestId("registry-tab-journey").click();
   await expect.poll(() => log.calls.filter((c) => c.path === "registries/journey/entries").length).toBeGreaterThan(0);
   await expect(page.getByTestId("registry-form")).toHaveCount(0);

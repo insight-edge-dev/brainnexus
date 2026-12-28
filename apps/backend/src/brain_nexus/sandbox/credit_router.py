@@ -29,7 +29,7 @@ from brain_nexus.agents.central_brain.contracts import CreditLedgerParams
 from brain_nexus.agents.central_brain.skills_credit import CREDIT_DEFINITION
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope, is_client_owner, is_reader
-from brain_nexus.core.clients import ClientError
+from brain_nexus.core.clients import ClientError, is_client_person
 from brain_nexus.core.commercial import subscriptions
 from brain_nexus.core.commercial.common import WORK_UNITS
 from brain_nexus.core.contracts import format_utc
@@ -189,10 +189,11 @@ def build_credit_router(svc: SandboxService) -> APIRouter:
     @r.get("/price-book", response_model=m.CreditPriceBookOut)
     def price_book(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization, client_ok=True)
-        # the most restrictive role wins; a client's own administrator never sees our supplier costs or spread
+        # the most restrictive role wins; nobody signed in for a client sees our supplier costs or spread
         client = bool(p.roles & CLIENT_ROLES) or is_client_owner(p)
         if not client and not (p.roles & READ_ROLES) and not is_reader(p):
             raise SandboxError(403, "FORBIDDEN", "no price-book view for the authenticated roles (deny by default)")
+        client = client or is_client_person(p)
         b = brand_of(p, brand_id)
         from brain_nexus.agents.central_brain.credit_pipeline import book_fact
 
