@@ -70,6 +70,7 @@ import { PieceKeeping } from "../m45/PieceKeeping";
 import { PieceSources } from "../m45/PieceSources";
 import { PieceTrace } from "../m45/PieceTrace";
 import { RealRun } from "../m45/RealRun";
+import { ForTechnicians, StoredReason } from "../m45/StoredReason";
 import { useShellStatus } from "../shell/ShellStatus";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
@@ -587,17 +588,13 @@ function PhaseRow({ p }: { p: ContentPhase }) {
           {p.finished_at ? ` · finished ${formatUtc(p.finished_at)}` : ""}
           {p.duration_ms !== null ? ` · ${durationText(p.duration_ms)}` : ""}
         </span>
-        {p.reason ? <span className="small">{p.reason}</span> : null}
+        {p.reason ? <div className="small"><StoredReason text={p.reason} /></div> : null}
         {p.errors.map((e) => (
           <div key={`${e.stage_index}-${e.code}`} className="notice bad" data-testid="content-phase-error">
             <Icon name="alert" size={14} />
             <div className="small">
-              {e.code ? (
-                <strong>
-                  [{e.stage_index}] {e.code}{" "}
-                </strong>
-              ) : null}
-              {e.message}
+              <StoredReason text={e.message} />
+              {e.code && !e.message.includes(e.code) ? <ForTechnicians text={`Step ${e.stage_index}: ${e.code}`} /> : null}
               {e.recovery ? <div>What to do: {e.recovery}</div> : null}
               <div className="muted">{e.recoverable ? "Recoverable" : "Not recoverable"}</div>
             </div>
@@ -621,7 +618,7 @@ function PhaseRow({ p }: { p: ContentPhase }) {
               {p.stages.map((s) => (
                 <li key={s.index}>
                   [{s.index}] {s.name}: {s.status}
-                  {s.reason ? ` · ${s.reason}` : ""}
+                  {s.reason ? <> · <StoredReason text={s.reason} /></> : null}
                 </li>
               ))}
             </ul>
@@ -643,8 +640,8 @@ function TimelinePanel({ d }: { d: ContentItemDetail }) {
         <div className="card-body" data-testid="content-retry">
           <Notice tone={d.retry.retryable ? "warn" : "info"}>
             Automation run attempt {d.retry.attempt ?? "not reported"} of {d.retry.max_attempts ?? "not reported"} · {d.retry.automation_status ?? "status not reported"}
-            {d.retry.error ? ` · ${d.retry.error}` : ""}
             {d.retry.retryable ? " · can be retried" : ""}
+            {d.retry.error ? <div><StoredReason text={d.retry.error} /></div> : null}
           </Notice>
         </div>
       ) : null}
@@ -746,7 +743,7 @@ function QualityPanel({ d }: { d: ContentItemDetail }) {
             <ul className="small" style={{ margin: 0, paddingLeft: "1rem" }}>
               {q.holds.map((h) => (
                 <li key={h.stage_index}>
-                  [{h.stage_index}] {humanize(h.stage_key)} {h.status}: {h.reason}
+                  [{h.stage_index}] {humanize(h.stage_key)} {h.status}: <StoredReason text={h.reason ?? ""} />
                 </li>
               ))}
             </ul>
