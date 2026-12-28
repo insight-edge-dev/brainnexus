@@ -9,7 +9,7 @@ export function deskOf(mode: ApiMode, scope: WorkspaceScope): Desk {
   // A client administrator is always tenant-wide; the context lists every brand by name, so the role is what tells it.
   const clientAdmin = !scope.admin && !viewer && roles.includes("tenant_admin");
   return {
-    mode, at: { tenant: scope.tenantParam, brand: scope.brandId }, admin: scope.admin, viewer, brandOnly: !scope.admin && !clientAdmin, actorId: scope.actorId,
+    mode, at: { tenant: scope.tenantParam, brand: scope.brandId }, admin: scope.admin, viewer, brandOnly: !scope.admin && !clientAdmin,
     clientAdmin,
     author: !scope.admin && !viewer && (roles.includes("brand_editor") || roles.includes("publisher")),
     chooser: !viewer && ["tenant_admin", "publisher", "brand_editor", "platform_admin"].some((r) => roles.includes(r)),
