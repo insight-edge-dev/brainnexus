@@ -192,6 +192,10 @@ class LocalAssetStore:
         """Is anything of this file still on the disk?"""
         return any(p.exists() for p in self._paths(tenant_id, brand_id, sha))
 
+    def content_there(self, tenant_id: str, brand_id: str, sha: str) -> bool:
+        """Is the content itself on the disk? Its note alone is not the file."""
+        return self._paths(tenant_id, brand_id, sha)[0].is_file()
+
     def cleanup_partials(self, tenant_id: str, brand_id: str) -> int:
         """Recovery: remove in-flight temp files and orphan objects without metadata. Returns the count removed."""
         base, n = self._base(tenant_id, brand_id), 0

@@ -54,6 +54,7 @@ import { ResourceGate } from "../ui/resource";
 import { SettingsCard } from "../m38/AutomationSettings";
 import { SchedulePanel } from "../m38/ScheduleDetail";
 import { VersionHistoryDiff } from "../m38/VersionDiff";
+import { WHOLE_BRAND } from "../forms/shared";
 import { ActionStatus, ConnectedOnly, ReasonDialog, RoleNote, ScopeOnNotFound, TimeZones, useAction, useWorkspaceScope, type WorkspaceScope } from "./common";
 
 function Header({ a, tenant = null }: { a?: AutomationDetail; tenant?: string | null }) {
@@ -702,7 +703,7 @@ function RunNow({ scope, a, accounts, onStarted }: { scope: WorkspaceScope; a: A
   const keys = useRef<Record<string, string>>({});
   const role = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
   const author = role ?? (account && !a.names_accounts ? null : a.not_yours ?? null);
-  const runner = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationRunner);
+  const runner = roleBlock(scope.roles, ROLE_REQUIREMENTS.automationRunner) ?? (scope.property ? WHOLE_BRAND : null);
   const latest = (a.versions ?? []).find((v) => v.version === a.latest_version);
   const start = (trigger: "manual" | "test") =>
     void act.run(async () => {
@@ -1018,7 +1019,7 @@ function TakeoverCard({ mode, scope, a, onChanged }: { mode: ApiMode; scope: Wor
   // The backend refuses it too: only people of the client take over their brand, or hand it back.
   const block = scope.admin
     ? "You can see who has control. Taking over and handing back stay with the client's own people."
-    : roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor);
+    : (roleBlock(scope.roles, ROLE_REQUIREMENTS.automationAuthor) ?? (scope.property ? WHOLE_BRAND : null));
   const d = t.state.data;
   const done = () => {
     t.refresh();

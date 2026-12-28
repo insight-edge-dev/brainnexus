@@ -148,6 +148,33 @@ def test_the_first_unit_of_every_brief_opens_with_its_hook(seed):
                 assert u0.headline.strip() == hook or u0.narration.startswith(hook), (fk, pl, b.topic_key, u0.role)
 
 
+@pytest.mark.parametrize("said", [
+    "Kornblume-loaf: page 1", "Kornblume-loaf: page 1: a visual guide", "Feed the starter (part 2)", "Step 3", "STEP 1. Shape the loaf.", "Lesson 4 - Rest",
+    "The plan, step 2 of 3.", "First the idea\nPart 2\nThen the rest", "रोटी बनाना: भाग २", "चरण 1: आटा मिलाएँ"])
+def test_a_place_in_a_row_is_no_figure(said):
+    assert B.numbers_outside(said, set(), set()) == []
+
+
+@pytest.mark.parametrize("said, figures", [
+    ("Step 2: returns of 15% are typical", ["15"]), ("Step 5 times", ["5"]), ("Part 3 lakh", ["3"]), ("Step 5%", ["5"]), ("Step 1.5", ["1.5"]),
+    ("Page 1,000", ["1,000"]), ("Step 50", ["50"]), ("Step 2x: more", ["2"]), ("Step 1-5%", ["1", "5"]), ("Step 1–5 percent", ["1", "5"]), ("Step 2 of 300", ["2", "300"]),
+    ("One step 5: more", ["5"]), ("We bring you to page 1.", ["1"]), ("Google: page 1.", ["1"]), ("Rank higher: page 1", ["1"]), ("गूगल: पेज 1", ["1"]),
+    ("Number 1: our school", ["1"]), ("The 1st choice", ["1"]), ("Page 1: up 3 points", ["3"]), ("Day 30: ready", ["30"]), ("Point 5: gain", ["5"]), ("$ step 5", ["5"])])
+def test_every_real_figure_stays_refused_beside_such_a_word(said, figures):
+    assert B.numbers_outside(said, set(), set()) == figures
+
+
+def test_a_piece_about_page_one_is_designed_and_a_figure_beside_it_is_not():
+    copy = B.CopyOverride(script_ref="approved-001", headline="Kornblume-loaf: page 1", key_message="Shape it in calm steps.",
+                          points=("Shape the loaf", "Let it rest", "Bake it with steam"), takeaway="Let it cool.", exact=True)
+    b = _batch([_req("Kornblume-loaf: page 1", "carousel", platform="whatsapp", category="general", copy_override=copy)]).briefs[0]
+    assert any("page 1" in u.headline for u in b.units)
+    with pytest.raises(B.BriefRefused) as e:
+        _batch([_req("Kornblume-loaf: page 1", "carousel", platform="whatsapp", category="general",
+                     copy_override=copy.model_copy(update={"headline": "Kornblume-loaf: page 1, 40 percent softer"}))])
+    assert e.value.code == "UNVERIFIED_NUMBER" and "40" in e.value.details["numbers"]
+
+
 def test_numbers_on_screen_come_only_from_the_verified_calculation():
     plan = _batch([_req("SIP compounding", "carousel")])
     b = plan.briefs[0]

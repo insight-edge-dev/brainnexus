@@ -124,6 +124,8 @@ def test_no_word_touches_another_or_leaves_its_picture(tmp_path, lang: str):
             pages.append(RD.Page(name, page, w, h, [RD.Shot(name)]))
     res = RD.render_pages(pages, tmp_path)
     assert {k: v.metrics["chart_collisions"] for k, v in res.items() if v.metrics["chart_collisions"]} == {}
+    # and while it builds up: no name lies on another for a moment, no number leaves its block
+    assert {k: v.metrics["moving_collisions"] for k, v in res.items() if v.metrics["moving_collisions"]} == {}
 
 
 @pytest.mark.skipif(not RD.available(), reason="needs Node with Playwright/Chromium")
