@@ -278,6 +278,8 @@ class NativeApproval(_Out):
     asset_hash: str
     content_version: int
     requested_by: str
+    why_not: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = Field(
+        description="why the person who asks cannot decide, by the rules of the decision itself; empty: they may")
 
 
 class NativeVersion(_Out):
