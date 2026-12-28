@@ -181,3 +181,11 @@ test("start page: one failed part shows its own error, and its second try brings
   await page.getByTestId("command-state").getByRole("button", { name: "Try again" }).click();
   await expect(page.getByTestId("figure-made")).toContainText("6");
 });
+
+test("the browser tab has an icon, and a page asks for no file that is missing", async ({ page, request }) => {
+  await installM37(page, m41Gets("editor"));
+  await page.goto("/");
+  const icon = await page.locator('link[rel="icon"]').first().getAttribute("href");
+  const r = await request.get(String(icon));
+  expect([r.status(), r.headers()["content-type"]]).toEqual([200, "image/svg+xml"]);
+});

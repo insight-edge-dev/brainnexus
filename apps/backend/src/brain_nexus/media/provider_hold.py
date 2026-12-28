@@ -24,7 +24,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 
 from brain_nexus.agents.central_brain.run_recovery import may_decide
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, why_not_property
 from brain_nexus.core.clients import ClientError, target_tenant
 from brain_nexus.core.contracts import Scope
 
@@ -43,7 +43,7 @@ CHECKS = {"engine": "the Super Admin has opened this engine for the client", "ri
 OWN_CHECKS = {"engine": CHECKS["engine"], "words": "whole approved sentences of the brand fill this format",
               "price": "it costs nothing and uses no provider's account"}
 ACCOUNT = re.compile(r"^(ACCOUNT_|PLAN_|PAID_PLAN_|WALLET_|BALANCE_)")
-MONEY = re.compile(r"^(CLIENT_|OWNER_)")
+MONEY = re.compile(r"^(CLIENT_|OWNER_|LIMIT_)")
 
 
 def _stage(row: Mapping[str, Any], n: int) -> dict[str, Any]:
@@ -145,7 +145,7 @@ def view(conn: Connection, p: Principal, row: Mapping[str, Any]) -> dict[str, An
     last = _last(conn, str(row["execution_id"]))
     chosen = last["engine"] if last and last["choice"] == "other_engine" else None
     return {**{k: v for k, v in found.items() if k not in ("role", "words_only")}, "provider": NAMES.get(found["provider_id"], found["provider_id"]),
-            "since": row["updated_at"], "answered_since": again, "may_decide": may_decide(p), "decision": last,
+            "since": row["updated_at"], "answered_since": again, "may_decide": may_decide(p) and why_not_property(p, row["property_id"]) is None, "decision": last,
             "others": [{"engine": e.key, "label": e.label, "provider_id": e.provider_id} for e in _others(found)],
             "piece": piece(row, chosen, found["role"], people_of(conn, row)) if last else None}
 
@@ -163,6 +163,8 @@ class ProviderHold:
             raise ClientError(404, "EXECUTION_NOT_FOUND", "execution not found")
         if not may_decide(p):
             raise ClientError(403, "FORBIDDEN", "the client's team or a platform administrator decides what happens with this piece")
+        if (why := why_not_property(p, row["property_id"])) is not None:  # Mission 46
+            raise ClientError(403, "SCOPE_DENIED", why)
         return row
 
     def checks(self, p: Principal, row: Mapping[str, Any], engine: str, provider: str, role: str) -> list[dict[str, Any]]:

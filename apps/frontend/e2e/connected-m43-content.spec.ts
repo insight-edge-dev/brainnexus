@@ -4,6 +4,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { contentPackageUrl } from "../src/lib/content-client";
+import { splitReason } from "../src/lib/stored-reason";
 import { T, automation, err, installM37, posts, type Call } from "./fixtures/m37-backend";
 import { AUDIO, CID, CID2, RUN, SLIDE1, SLIDE2, detail, lifecycle, list, m41Gets, serveMedia, statusCounts, summary } from "./fixtures/m41-backend";
 
@@ -115,6 +116,34 @@ test.describe("content page", () => {
   });
 });
 
+test("what a program answered is a sentence for people; the stored text is folded, and only the platform team has it", async ({ page }) => {
+  const raw = "HTTP 409 (expected (202,)) ILLEGAL_TRANSITION: entry fx-1 is PROPOSED, not APPROVED";
+  const life = lifecycle("generating", { stopped: "held", stopped_label: "Held" });
+  life.phases = life.phases.map((p) => (p.key === "generating" ? { ...p, note: raw } : p));
+  for (const kind of ["admin", "editor"] as const) {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await installM37(page, { ...m41Gets(kind), [`content/lifecycle/${CID}`]: life });
+    await serveMedia(page);
+    await page.goto(kind === "admin" ? `/content/${CID}?tenant=fx-client-a` : `/content/${CID}`);
+    await expect(page.getByTestId("lifecycle-note")).toHaveText("The plan of this piece was not approved when the work on it began.");
+    const folded = page.getByTestId("lifecycle-detail").getByTestId("stored-reason-technical");
+    if (kind === "editor") {
+      await expect(folded).toHaveCount(0);
+      await expect(page.locator("main")).not.toContainText("ILLEGAL_TRANSITION");
+      continue;
+    }
+    await expect(folded.locator("code")).toBeHidden();
+    await folded.getByText("For technicians").click();
+    await expect(folded.locator("code")).toHaveText(raw);
+  }
+});
+
+test("a stored reason: a plain sentence stays, a code goes, an answer of the server becomes a sentence", () => {
+  expect(splitReason("HOLD for a person: no source")).toEqual({ said: "HOLD for a person: no source", technical: null });
+  expect(splitReason("TOPIC_NEARLY_PLANNED: a piece on this stands already")).toEqual({ said: "A piece on this stands already", technical: "TOPIC_NEARLY_PLANNED: a piece on this stands already" });
+  for (const raw of ["HTTP 500 upstream", "HTTP 422 (expected (200, 202)) SOME_CODE: field x", "SOME_CODE"]) expect(splitReason(raw)).toEqual({ said: "A step was refused, so the work stopped here.", technical: raw });
+});
+
 test.describe("lists", () => {
   test("grid view and the quick view with the item's own actions", async ({ page }) => {
     const log = await installM37(page, m41Gets("approver"), (c) =>
@@ -185,6 +214,7 @@ test.describe("operations center", () => {
     await expect(page.getByTestId("operations-empty")).toContainText("Nothing is published");
     await expect(page.getByTestId("operations-storage")).toContainText("3 (not reported)");
     await expect(page.getByTestId("operations-provider")).toBeVisible();
+    await expect(page.getByTestId("operations-provider-link")).toHaveAttribute("href", "/plan"); // the services are a page of the platform
     await page.getByTestId("operations-brand").selectOption("fx-brand-b");
     await expect.poll(() => log.calls.filter((c) => c.path === "content/items").some((c) => q(c).get("brand_id") === "fx-brand-b" && queue(c) === "published")).toBe(true);
     await page.getByTestId("operations-automation-toggle").first().click();
@@ -214,17 +244,26 @@ test.describe("operations center", () => {
 test.describe("client dashboard", () => {
   test("review in place, automation progress, requests, scheduled and published", async ({ page }) => {
     const gets = m41Gets("viewer");
-    await installM37(page, {
+    const log = await installM37(page, {
       ...gets,
       "content/requests": { can_accept_with_automation: false, can_submit: false, items: [{ content_id: null, content_status: null, content_status_label: null, request_id: "fx-r", requested_by: "fx-colleague", state: "SUBMITTED", topic: "Fixture request" }], limit: 5, offset: 0, state_counts: [], total: 1 },
-      "automations/runs": { items: [{ run_id: RUN, status: "running", trigger: "schedule", created_at: T }], total: 1, limit: 5, offset: 0 },
-    });
+      "automations/runs": { items: [{ run_id: RUN, automation_id: "fx-auto-1", status: "running", trigger: "schedule", created_at: T }, { run_id: CID2, automation_id: "gone", status: "succeeded", trigger: "manual", created_at: T }], total: 2, limit: 5, offset: 0 },
+    }, (c) =>
+      c.path === "content/items" && q(c).get("status") === "scheduled"
+        ? { body: list([["late", "2027-01-09T09:00:00.000Z"], ["no time", null], ["soon", "2027-01-02T09:00:00.000Z"]].map(([title, at], i) => summary({ content_id: `ar-00000000-0000-4000-8000-00000000000${i}`, title: String(title), status: "scheduled", scheduled_at: at }))) }
+        : undefined);
     await serveMedia(page);
     await page.goto("/");
     await expect(page.getByTestId("activity-review").getByTestId("content-row")).toHaveCount(1);
-    await expect(page.getByTestId("activity-run")).toContainText("Running");
+    await expect(page.getByTestId("activity-run").first()).toContainText(`${automation().name}Started by its schedule`);
+    await expect(page.getByTestId("activity-run").first()).toContainText("Running");
+    await expect(page.getByTestId("activity-run").last()).toContainText("Started by hand"); // an automation nobody can name any more
+    await expect(page.getByTestId("activity-scheduled").locator("li .cell-title a")).toHaveText(["soon", "late", "no time"]); // the nearest first
     await expect(page.getByTestId("activity-request")).toContainText("Waiting for an answer");
     await expect(page.getByTestId("activity-published")).toContainText("publishing is switched off");
+    // an account that only reads is not given the list of brands: it is not asked for, and nothing is said about it
+    expect(log.calls.filter((c) => c.path === "brands")).toEqual([]);
+    await expect(page.locator("main")).not.toContainText("could not be read");
     await page.getByTestId("activity-review").getByTestId("content-quick").click();
     await expect(page.getByTestId("quick-view").getByTestId("content-preview-image")).toBeVisible();
   });

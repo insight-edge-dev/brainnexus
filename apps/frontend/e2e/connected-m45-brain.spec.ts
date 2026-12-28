@@ -5,7 +5,7 @@
  * server's own behaviour is covered by tests/test_m45_intelligence_use.py and tests/test_m45_experiments.py.
  */
 import { expect, test, type Page } from "@playwright/test";
-import type { AgentKnowledgeList, ContextPassport, EngineChange, EngineLine, EngineOption, EngineResults, Experiment, ExperimentList, LearningInsightList, PromptDraft, PromptRegistryOut, PromptSpecialists, PromptTargetList, PromptTrial, ResearchHistory, ResourceUse, RoleExampleList, SignalPiece, SubjectsFound, WorkRegistry } from "../src/contracts/generated";
+import type { AgentKnowledgeList, ContextPassport, EngineChange, EngineLine, EngineOption, EngineResults, Experiment, ExperimentList, LearningInsightList, ObservationResultList, PromptDraft, PromptRegistryOut, PromptSpecialists, PromptTargetList, PromptTrial, ResearchHistory, ResourceUse, RoleExampleList, SignalPiece, SubjectsFound, WorkRegistry } from "../src/contracts/generated";
 import { usable } from "./fixtures/a11y";
 import { MOCK_RESEARCH_CONNECTORS } from "../src/mock/research";
 import { portalMe } from "./fixtures/m41-backend";
@@ -129,6 +129,7 @@ const extra: Record<string, unknown> = {
   "prompts/trials": { brand_id: BR, items: [] },
   "prompts/specialists": specialists(),
   "research/subjects": { brand_id: BR, engines: [], items: [] },
+  "research/observations": { brand_id: BR, limited: false, items: [], more: 0, sources: [], pieces_not_recorded: 0 },
   "prompts/versions/compare": { brand_id: BR, items: [{ version_id: null, runs: 2, written_by_model: 0, pieces: [{ execution_id: EXEC, topic: "Feeding a starter", at: T, practice: true }] }] },
   "prompts/registry": { detail: "not in this fixture" },
   [`executions/${EXEC}/contexts`]: { brand_id: BR, execution_id: EXEC, items: [PASSPORT], may_evaluate: true },
@@ -519,6 +520,52 @@ test.describe("Approved figures and signals", () => {
       await expect(rows.nth(1)).toContainText("2 are needed");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `at ${width}`).toBeLessThanOrEqual(1);
     }
+  });
+
+  test("what became of each observation: the times, the piece, its figures or why there are none, and the count per source", async ({ page }) => {
+    const piece = { content_id: `pr-${EXEC}`, title: "The new hall", state: "approved" as const, approved_at: T, results: [], why: "Nothing of it was published, so there are no figures." };
+    const one = { practice: false, seen_by: ["town-page", "local-paper"], confirmed_at: T, begun: true };
+    const became: ObservationResultList = {
+      brand_id: BR,
+      limited: false,
+      more: 0,
+      pieces_not_recorded: 3,
+      items: [
+        { ...one, how: "entered", ref: "a", topic: "A new market hall", first_step_minutes: 45, piece_minutes: 300, why_no_piece: null, pieces: [piece] },
+        { ...one, how: "taken_over", ref: "b", topic: "How interest is counted", seen_by: ["Feed of the town"], first_step_minutes: 4320, piece_minutes: 5760, why_no_piece: null, pieces: [{ ...piece, title: "Interest in three steps", results: [{ label: "Views", value: 1200, platform: "youtube" }], why: null }] },
+        { ...one, how: "found", ref: "c", topic: "Compounding", begun: false, first_step_minutes: null, piece_minutes: null, why_no_piece: "No piece came of it, so there is nothing to measure.", pieces: [] },
+      ],
+      sources: [
+        { source: "Feed of the town", practice: false, approved: 4, with_piece: 1, usual_step_minutes: 4320, usual_piece_minutes: 5760, read_every_minutes: 1440, read_after_minutes: 600 },
+        { source: "town-page", practice: true, approved: 1, with_piece: 0, usual_step_minutes: null, usual_piece_minutes: null, read_every_minutes: null, read_after_minutes: null },
+      ],
+    };
+    const { calls } = await open(page, "/research", CTX_EDITOR, { ...base, "research/history": HISTORY, "research/observations": became });
+    const card = page.getByTestId("observation-results");
+    const rows = card.getByTestId("observation-row");
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText(/A new market hall.*entered by a person: town-page, local-paper.*45 min.*5 hours.*The new hall.*Nothing of it was published/);
+    await expect(rows.nth(0).getByRole("link", { name: "The new hall" })).toHaveAttribute("href", `/content/pr-${EXEC}`);
+    await expect(rows.nth(1)).toContainText(/3 days.*4 days.*Views 1,200 \(YouTube\)/i);
+    await expect(rows.nth(2)).toContainText(/found by the analysis.*nothing was begun.*not available.*No piece came of it/);
+    const sources = card.getByTestId("observation-source-row");
+    await expect(sources.nth(0)).toContainText(/1 of 4.*3 days.*4 days.*Every day.*Usually 10 hours after publication/);
+    await expect(sources.nth(1)).toContainText(/Practice.*0 of 1.*not available.*by people/);
+    await expect(card.getByTestId("observation-not-recorded")).toContainText("3 approved pieces name no observation");
+    await expect(card.getByTestId("observation-limited")).toHaveCount(0);
+    await expect(card.getByRole("button")).toHaveCount(0); // it only shows
+    expect(calls.find((c) => c.path === "research/observations")?.search).toContain(`brand_id=${BR}`);
+    await usable(page, "/research");
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `at ${width}`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("somebody with one property is told that the rest of the brand is not counted", async ({ page }) => {
+    await open(page, "/research", CTX_EDITOR, { ...base, "research/history": HISTORY, "research/observations": { brand_id: BR, limited: true, items: [], more: 0, sources: [], pieces_not_recorded: 0 } });
+    await expect(page.getByTestId("observation-limited")).toContainText("your property only");
+    await expect(page.getByTestId("observations-empty")).toBeVisible();
   });
 
   test("a brand without approved figures is told what has to happen", async ({ page }) => {
@@ -975,4 +1022,31 @@ test("the record of a task names the approved season it was given", async ({ pag
   await page.getByTestId("passport").locator("summary").first().click();
   await expect(page.getByTestId("passport-plans")).toContainText("stollen is in season (15 November to 6 January)");
   await expect(page.getByTestId("passport-plans")).toContainText("Approved by fx-second");
+});
+
+/** Mission 46: somebody limited to one property holds every role here; what acts on the whole brand is still closed, with the reason. */
+test.describe("Somebody of one property", () => {
+  const LIMITED = { ...CTX_EDITOR, roles: ["publisher", "brand_editor", "tenant_admin", "sandbox_approver"], limited_to_property: "fx-prop-a" };
+  const WHY = "This belongs to the whole brand.";
+
+  test("learning: proposing stays, deciding, comparing and setting aside are closed", async ({ page }) => {
+    await open(page, "/learning", LIMITED, { "learning/experiments": experiments([experiment()]) });
+    await expect(page.getByTestId("people-learning-role")).toContainText(WHY);
+    await expect(page.getByTestId("insight-aside").first()).toBeDisabled();
+    await expect(page.getByTestId("insight-open").first()).toBeEnabled();
+    for (const id of ["experiment-approve", "experiment-stop"]) await expect(page.getByTestId(id), id).toBeDisabled();
+    await expect(page.getByTestId("learning-monitor")).toContainText(WHY);
+    await usable(page, "learning-of-one-property");
+  });
+
+  test("instructions: a trial is not stopped, resumed or started and no version is taken back", async ({ page }) => {
+    await open(page, "/prompts", LIMITED, { "prompts/registry": registry(), "prompts/trials": { brand_id: BR, items: [trial()] } });
+    await expect(page.getByTestId("trial-limit")).toContainText(WHY);
+    await expect(page.getByTestId("trial-stop")).toBeDisabled();
+    await page.getByTestId("w21-target-open").click();
+    await expect(page.getByTestId("w21-limit")).toContainText(WHY);
+    await expect(page.getByTestId("w21-rollback-button").first()).toBeDisabled();
+    await expect(page.getByTestId("version-try").first()).toBeDisabled();
+    await usable(page, "instructions-of-one-property");
+  });
 });

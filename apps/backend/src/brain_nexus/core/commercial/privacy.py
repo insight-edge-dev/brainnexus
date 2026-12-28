@@ -24,6 +24,7 @@ Nothing here reaches into backups or the systems of a provider; the result says 
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -48,6 +49,7 @@ from brain_nexus.core.notifications import notify
 from brain_nexus.core.separation import is_same_person
 from brain_nexus.core.taxonomy import node_index, path_label
 from brain_nexus.media import rights_records
+from brain_nexus.sandbox.api_state import forget_client
 
 MIN_WAIT_DAYS, MAX_WAIT_DAYS = 7, 90
 MAX_FILES_BYTES = 500 * 1024 * 1024
@@ -108,7 +110,11 @@ CAME_BACK_LATER = ("Files that two people said are lost: when their storage come
 MARKER = ".bn-storage"  # in the root of each place, with an id: this is the storage that was looked at, and not an empty folder in its stead
 NOT_REACHED_NOW = "FILES_NOT_REACHED"
 MADE = "(objective->>'kind' = 'production_run_b9c' AND jsonb_typeof(result->'state'->'pass') = 'object')"  # a run that wrote into its folder
-PLACES = {"media": "media files", "voice": "list of the recorded voices", "runs": "folders of production runs"}
+PLACES = {"media": "media files", "voice": "list of the recorded voices", "voice_old": "older list of the recorded voices", "runs": "folders of production runs",
+          "paid": "files that suppliers were paid for"}
+PAID_FOR = ("image", "speech", "video", "video_agent")  # orders that are answered with files
+NOT_MATCHED = "FILES_NOT_MATCHED"
+NAMED = 200  # so many single files that were not found are named by their hash; the number is always the whole
 READS = {"platform.client.viewed": "opened the page of your organization", "platform.client_page.read": "read a page of your organization",
          "platform.media_library.read": "looked at your files", "platform.executions.viewed": "looked at how a piece was made",
          "platform.taxonomy.client_viewed": "looked at your topics", "platform.taxonomy.brand_viewed": "looked at the topics of a brand",
@@ -142,10 +148,14 @@ def _root(place: str) -> str | Path | None:
     """Where files of clients lie on this server: the media, the voices, the runs of the production."""
     if place == "media":
         return os.environ.get(STORE_ENV)
-    if place == "voice":
+    if place in ("voice", "voice_old"):
         from brain_nexus.media.voice_tasks import VoiceCache
 
-        return VoiceCache().root
+        return VoiceCache().root if place == "voice" else VoiceCache().older
+    if place == "paid":
+        from brain_nexus.connectors.provider_setup import paid_files_dir
+
+        return paid_files_dir()
     from brain_nexus.agents.central_brain.production_b9c import runs_dir
 
     return runs_dir()
@@ -168,18 +178,20 @@ def _marker(place: str, *, make: bool = False) -> str | None:
         return None
 
 
-def _stored(tenant: str, files: list[tuple[str, str, int]]) -> tuple[int, int]:
-    """How many of these files are there, and their bytes."""
+def _stored(tenant: str, files: list[tuple[str, str, int]]) -> tuple[int, int, list[str]]:
+    """How many of these files are there with their content, their bytes, and the hashes of the others."""
     from brain_nexus.media.store import LocalAssetStore
 
     if not _reached("media"):
-        return 0, 0
+        return 0, 0, sorted(sha for _brand, sha, _size in files)
     store = LocalAssetStore(str(_root("media")))
-    found = [size for brand, sha, size in files if store.left(tenant, brand, sha)]
-    return len(found), sum(found)
+    there = [store.content_there(tenant, brand, sha) for brand, sha, _size in files]
+    return sum(there), sum(f[2] for f, ok in zip(files, there, strict=True) if ok), sorted(f[1] for f, ok in zip(files, there, strict=True) if not ok)
 
 
 def _files_in(folder: Path | None) -> int:
+    if folder is not None and folder.is_file():
+        return 1
     return sum(1 for f in folder.rglob("*") if f.is_file()) if folder is not None and folder.exists() else 0
 
 
@@ -194,6 +206,12 @@ def _sums(folders: list[dict[str, Any]], *, now: bool = False) -> dict[str, int]
 
 def _columns(conn: Connection, table: str) -> set[str]:
     return set(conn.execute(text("SELECT attname FROM pg_attribute WHERE attrelid=to_regclass(:t) AND attnum > 0 AND NOT attisdropped"), {"t": table}).scalars())
+
+
+def deletion_begun(conn: Connection, tenant: str) -> bool:
+    """The records of this client were erased, or are being erased: nothing of it is taken in from elsewhere any more."""
+    return bool(conn.execute(text("SELECT EXISTS (SELECT 1 FROM audit_log WHERE tenant_id=:t AND event->'envelope'->>'event_type' = :e)"),
+                             {"t": tenant, "e": FILES_LISTED}).scalar_one())
 
 
 class Privacy:
@@ -251,7 +269,7 @@ class Privacy:
             if i["kind"] == "DELETION" and i["result"] is None and i["request_id"] in tried:
                 i["result"] = tried[i["request_id"]]
             if client and i["result"]:  # who of the platform said that files are lost stays with the platform
-                i["result"] = {k: v for k, v in i["result"].items() if k not in ("loss", "erased_in", "lost_in")}
+                i["result"] = {k: v for k, v in i["result"].items() if k not in ("loss", "erased_in", "lost_in", "files_not_matched")}
         held = self._held(conn, tenant)
         return {"requests": items, "on_hold": bool(held), "holds": [] if client else held}
 
@@ -287,7 +305,7 @@ class Privacy:
                     add(f"data/{name}.json", json.dumps(rows, ensure_ascii=False, indent=1, default=str).encode())
             with self.db.scoped(t) as conn:
                 docs = {"documents": invoices.of_client(conn, t, client=True),
-                        "subscription": subscriptions._view(conn, subscriptions.advance(conn, t), client=True)}
+                        "subscription": subscriptions.view_of(conn, t, subscriptions.advance(conn, t), client=True)}
             add("data/plan_and_documents.json", json.dumps(docs, ensure_ascii=False, indent=1, default=str).encode())
             for b in {x["brand_id"] for x in media}:  # as it is today: a later clearance, a revocation and an end all count
                 with self.db.scoped(t, b) as conn:
@@ -582,11 +600,11 @@ class Privacy:
             with self.db.scoped(tenant, b) as conn:
                 here += [(b, sha, int(size or 0)) for sha, size in conn.execute(text(
                     "SELECT sha256, byte_size FROM media_assets a WHERE tenant_id=:t AND brand_id=:b AND backend = 'local' AND coalesce((SELECT e.state_after FROM"
-                    " media_asset_events e WHERE e.asset_id=a.asset_id ORDER BY e.event_id DESC LIMIT 1), '') <> 'PURGED'"), {"t": tenant, "b": b})]
+                    " media_asset_events e WHERE e.asset_id=a.asset_id ORDER BY e.created_at DESC, e.event_id DESC LIMIT 1), '') <> 'PURGED'"), {"t": tenant, "b": b})]
                 elsewhere += conn.execute(text(
                     "SELECT count(*) FROM media_assets a WHERE tenant_id=:t AND brand_id=:b AND (backend <> 'local' OR EXISTS (SELECT 1 FROM"
                     " media_storage_objects o WHERE o.asset_id=a.asset_id)) AND coalesce((SELECT e.state_after FROM media_asset_events e WHERE"
-                    " e.asset_id=a.asset_id ORDER BY e.event_id DESC LIMIT 1), '') <> 'PURGED'"), {"t": tenant, "b": b}).scalar_one()
+                    " e.asset_id=a.asset_id ORDER BY e.created_at DESC, e.event_id DESC LIMIT 1), '') <> 'PURGED'"), {"t": tenant, "b": b}).scalar_one()
         with self.db.scoped(tenant) as conn:
             places = self._places(conn, tenant, brands, str(rid), here)
             missing = self._away(conn, tenant, str(rid)) if begun else [m for m in places if not m["found"]]
@@ -603,11 +621,15 @@ class Privacy:
             return before["places"]
         runs = [str(r["execution_id"]) for r in self._rows(tenant, brands, "brain_executions", f"execution_id, {MADE} AS made") if r["made"]]
         voices = any(r["made"] for r in self._rows(tenant, brands, "provider_requests", "NOT synthetic AND operation = 'speech' AND state IN ('SUCCEEDED', 'RECONCILED') AS made"))
-        found, size = _stored(tenant, media)
+        voices, orders = voices or _tree(_root("voice_old"), tenant) is not None, self._orders(tenant, brands, files=True)
+        answered = orders & {ref for ref in self._paid_files().values() if ref}
+        found, size, without = _stored(tenant, media)
         said = {"media": (len(media), sum(m[2] for m in media), found, size),
-                "voice": (int(voices), None, int(_tree(_root("voice"), tenant) is not None), None),
+                "voice": (int(voices), None, int(any(_tree(_root(k), tenant) is not None for k in ("voice", "voice_old"))), None),
+                "paid": (len(orders), None, len(answered), None),
                 "runs": (len(runs), None, sum(_tree(_root("runs"), r) is not None for r in runs), None)}
-        return [{"place": PLACES[k], "records": n, "found": have, "not_found": max(n - have, 0), "bytes_not_found": None if b is None else b - (there or 0)}
+        return [{"place": PLACES[k], "records": n, "found": have, "not_found": max(n - have, 0), "bytes_not_found": None if b is None else b - (there or 0),
+                 **({"files": without[:NAMED]} if k == "media" and found and without else {})}
                 for k, (n, b, have, there) in said.items() if n]
 
     def _away(self, conn: Connection, tenant: str, request_id: str) -> list[dict[str, Any]]:
@@ -629,6 +651,28 @@ class Privacy:
         d = conn.execute(text("SELECT event->'detail' FROM audit_log WHERE tenant_id=:t AND event->'envelope'->>'event_type' = :e AND"
                               " event->'detail'->>'request' = :r ORDER BY chain_index DESC LIMIT 1"), {"t": tenant, "e": FILES_LISTED, "r": request_id}).scalar() or {}
         return {"folders": d.get("folders") or [], "markers": d.get("markers") or {}}
+
+    def _orders(self, tenant: str, brands: list[str], *, files: bool = False) -> set[str]:
+        """The suppliers' references of the orders of a client; with ``files`` only of those that were answered with a file."""
+        what = "provider_request_ref AS ref, operation, state, synthetic"
+        return {str(r["ref"]) for r in self._rows(tenant, brands, "provider_requests", what) if r["ref"] and (
+            not files or (r["operation"] in PAID_FOR and r["state"] in ("SUCCEEDED", "RECONCILED") and not r["synthetic"]))}
+
+    @staticmethod
+    def _paid_files() -> dict[str, str | None]:
+        from brain_nexus.connectors.adapters.mock_media import PaidFileStore
+
+        return PaidFileStore.orders(Path(root)) if (root := _root("paid")) else {}
+
+    def _paid(self, tenant: str, brands: list[str]) -> tuple[list[str], list[str]]:
+        """Paid files of this client, by its orders (which stay on record), and the files of which nobody can say whose they are. A file of
+        another client's order is neither."""
+        orders, files = self._orders(tenant, brands), self._paid_files()
+        mine, rest = [f for f, ref in files.items() if ref in orders], {f: ref for f, ref in files.items() if ref not in orders}
+        for t in {operator_tenant(), *self.clients.tenant_ids()} if any(rest.values()) else ():
+            if t != tenant and (theirs := self._orders(t, self._brands(t))):
+                rest = {f: ref for f, ref in rest.items() if ref not in theirs}
+        return mine, sorted(rest)
 
     def _loss(self, conn: Connection, tenant: str, request_id: str, missing: list[dict[str, Any]]) -> dict[str, Any]:
         """What two people said about exactly these missing files since the last try; another number of missing files, or a storage that was
@@ -670,7 +714,10 @@ class Privacy:
         for r in self._rows(tenant, brands, "brain_executions", f"execution_id, {MADE} AS made"):
             if r["made"] or _tree(_root("runs"), str(r["execution_id"])) is not None:  # a name without its folder too: it may come back
                 known.setdefault(("runs", str(r["execution_id"])), 0)
-        for place, name in [("media", tenant), ("voice", tenant), *(k for k in known if k[0] == "runs")]:
+        for name in self._paid(tenant, brands)[0]:
+            known.setdefault(("paid", name), 0)
+        for place, name in [("media", tenant), ("media", f"_cloudinary/{tenant}"), ("voice", tenant), ("voice_old", tenant),
+                            *(k for k in known if k[0] in ("runs", "paid"))]:
             if (folder := _tree(_root(place), name)) is not None:
                 known[place, name] = max(_files_in(folder), known.get((place, name), 0))
         return [{"place": a, "name": b, "files": n} for (a, b), n in known.items()]
@@ -799,6 +846,7 @@ class Privacy:
                 "tries": before.get("tries", 0) + 1, "erased": total, "left": left, "kept": self._kept(conn, tenant), "rows_erased": sum(total.values()),
                 "files_erased": sum(looked["erased_in"].values()), "files_left": sum(self._rest(sums, looked).values()),
                 "files_not_found": sum(m["not_found"] for m in looked["places"]) + sum(looked["lost_in"].values()), **looked, **said,
+                **{k: before[k] for k in ("old_state_entries_erased",) if k in before},
                 "not_reached": [*NOT_REACHED, *([CAME_BACK_LATER] if said else [])]})
         withdrawals.publish(self.settings, ended)
         return not left
@@ -829,10 +877,10 @@ class Privacy:
         if place == "media":
             objects = [p.stat().st_size for b in self._brands(tenant) for p in Path(str(_root("media")), tenant, b, "objects").glob("*/*") if p.is_file()]
             n, size = len(objects), sum(objects)
-        elif place == "runs":
-            n = sum(_files_in(_tree(_root("runs"), f["name"])) > 0 for f in folders if f["place"] == "runs")
+        elif place in ("runs", "paid"):  # of a paid file, its content and not its note
+            n = sum(_files_in(_tree(_root(place), f["name"])) > 0 for f in folders if f["place"] == place and not f["name"].endswith(".json"))
         found = min(n, m["records"])
-        return {**m, "found": found, "not_found": m["records"] - found, "bytes_not_found": None if m["bytes_not_found"] is None else max(m["bytes_not_found"] - size, 0)}
+        return {**{k: v for k, v in m.items() if k != "files"}, "found": found, "not_found": m["records"] - found, "bytes_not_found": None if m["bytes_not_found"] is None else max(m["bytes_not_found"] - size, 0)}
 
     def _not_finished(self, conn: Connection, p: Principal, tenant: str, rid: uuid.UUID, so_far: dict[str, Any]) -> None:
         audit_both(conn, self.settings, tenant, p.actor_id, NOT_FINISHED, f"privacy:{rid}", {"request": str(rid), "finished": False, **so_far})
@@ -850,7 +898,11 @@ class Privacy:
         """Removes them, and then counts what is left in each place. Only a storage that carries its id before and after the count has told the truth."""
         for f in folders:
             if (folder := _tree(_root(f["place"]), f["name"])) is not None:
-                shutil.rmtree(folder, ignore_errors=True)
+                if folder.is_file():
+                    with contextlib.suppress(OSError):  # counted below
+                        folder.unlink()
+                else:
+                    shutil.rmtree(folder, ignore_errors=True)
         same = lambda: all(_marker(k) == markers[k] for k in {f["place"] for f in folders} & set(markers))  # noqa: E731
         steady = same()
         left, empty = _sums(folders, now=True), sum(_tree(_root(f["place"]), f["name"]) is not None for f in folders)
@@ -875,12 +927,26 @@ class Privacy:
             left, so_far["files_left"] = self._remove(todo, markers)
             so_far["erased_in"] = so_far["erased_in"] | {k: sums[k] - n - so_far["lost_in"].get(k, 0) for k, n in left.items()}
             so_far["files_erased"] = sum(so_far["erased_in"].values())
+            try:
+                so_far["old_state_entries_erased"] = so_far.get("old_state_entries_erased", 0) + forget_client(self.settings.sandbox_state_file, tenant)
+                state_file = True
+            except (OSError, ValueError, KeyError, RuntimeError):
+                state_file = False
+            so_far["files_not_matched"] = self._paid(tenant, self._brands(tenant))[1]
             if so_far != before:
                 with self.db.scoped(tenant) as record:
                     self._not_finished(record, p, tenant, rid, so_far)
             if so_far["files_left"]:
                 raise ClientError(503, "FILES_IN_USE", "the records are erased, but some files are in use; carry it out again later", {"files": so_far["files_left"]})
-            so_far = {k: v for k, v in so_far.items() if k not in ("erased_in", "lost_in")}
+            if not state_file:
+                raise ClientError(503, "FILES_IN_USE", "the records are erased, but the state file of the older installation could not be changed; carry it"
+                                  " out again later")
+            if strange := so_far["files_not_matched"]:
+                raise ClientError(409, NOT_MATCHED, f"the records and the files of the client are erased, but for {len(strange)} paid files no order of any client"
+                                  " is known, so nobody can say whose they are: " + ", ".join(strange[:3]) + (" and more" if len(strange) > 3 else "") +
+                                  ". If an order is running, try again when it is done. Otherwise a person looks at them, removes them or puts them"
+                                  " elsewhere, and then the deletion is carried out again", {"files": strange})
+            so_far = {k: v for k, v in so_far.items() if k not in ("erased_in", "lost_in", "files_not_matched")}
             proof = {"finished": True, **so_far, "kept": self._kept(conn, tenant)}
             proof["sha256"] = hashlib.sha256(_json(proof).encode()).hexdigest()
             conn.execute(text("UPDATE privacy_requests SET state='done', done_by=:a, done_at=clock_timestamp(), result=CAST(:r AS jsonb) WHERE"

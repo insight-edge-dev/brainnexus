@@ -29,7 +29,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.contracts import format_utc, utc_now_ms
 from brain_nexus.media import asset_roles
-from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, whole_brand
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 
@@ -220,6 +220,7 @@ def build_media_production_router(svc: SandboxService) -> APIRouter:
     @r.post("/artifacts/revocation-sweep", response_model=SweepOut)
     def sweep(body: SweepBody, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p, b = scope(authorization, body.brand_id, write=True)
+        whole_brand(p)
         return art.apply_revocation(svc.db, p.scope.tenant_id, b, actor_id=f"system:media-revocation:{p.actor_id}"[:120])
 
     return r

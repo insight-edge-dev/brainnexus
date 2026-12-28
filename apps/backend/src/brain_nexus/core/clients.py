@@ -34,7 +34,7 @@ from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit, brand_words, language_guides, limit_refusals
-from brain_nexus.core.authz import Principal, is_client
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, is_client, property_in_scope
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 
@@ -120,6 +120,13 @@ def require_client_admin(p: Principal, tenant_id: str) -> None:
         raise ClientError(403, "CLIENT_ADMIN_REQUIRED", "a human 'tenant_admin' is required")
     if p.scope.brand_id is not None:
         raise ClientError(403, "ADMIN_SCOPE_REQUIRED", "client administration needs a tenant-wide membership")
+
+
+def require_whole_brand(p: Principal) -> None:
+    """Mission 46: what stops, starts, continues or sets something for a whole brand is for people of the whole brand or the platform.
+    Somebody limited to one property is refused; the refusal is in the audit chain (``access_refusals.Refusals.whole_brand``)."""
+    if not property_in_scope(p, None):
+        raise ClientError(403, "SCOPE_DENIED", WHOLE_BRAND)
 
 
 def target_tenant(p: Principal, tenant_id: str | None) -> str:
@@ -793,8 +800,9 @@ class ClientStore:
             by_brand, by_account, by_automation = grouped("brand_id"), grouped("account_id"), grouped(
                 "automation_id")
             from brain_nexus.connectors import client_spend
+            from brain_nexus.core.generation_activation import price_list
 
-            allowed = client_spend.closed(None, self.settings) is None and client_spend.in_force(conn, tid)
+            allowed = client_spend.closed(None, self.settings, conn, price_list()) is None and client_spend.in_force(conn, tid)
             wallets = [row(r) for r in conn.execute(text(
                 f"SELECT brand_id, granted_microcredits, available_microcredits, reserved_microcredits,"
                 f" consumed_microcredits FROM credit_wallets WHERE tenant_id=:t AND brand_id IS NOT NULL AND {bf} ORDER BY brand_id"),

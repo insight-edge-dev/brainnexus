@@ -166,10 +166,13 @@ function Body({ v, roles, revision, onRevised }: { v: SignoffView; roles: string
   );
 }
 
+/** The server says it in the middle of a sentence. */
+const sentence = (s?: string | null): string | null => (s ? `${s[0].toUpperCase()}${s.slice(1)}.` : null);
+
 /** Regulated content that was approved without its financial review: it can never be released like this (Mission 45). */
 function MissingReview({ v, needs, roles, act, onAsked }: { v: SignoffView; needs: string[]; roles: string[] | null; act: Action; onAsked: () => void }) {
   const [open, setOpen] = useState(false);
-  const block = roleBlock(roles, ASK);
+  const block = roleBlock(roles, ASK) ?? sentence(v.not_yours);
   return (
     <div className="stack" style={{ gap: "0.5rem" }} data-testid="missing-review">
       <Notice tone="warn">This is regulated content. It cannot be released without {needs.join("; ")}. You can ask for it without making the piece again.</Notice>
@@ -212,7 +215,7 @@ function Revision({ v, roles, act, onRevised }: { v: SignoffView; roles: string[
   const id = useId();
   const [open, setOpen] = useState(false);
   const [hash, setHash] = useState("");
-  const block = roleBlock(roles, REVISE);
+  const block = roleBlock(roles, REVISE) ?? sentence(v.not_yours);
   const final = v.decision === "REJECTED" || v.decision === "REVOKED";
   const ok = SHA.test(hash.trim()) && hash.trim() !== v.asset_hash && typeof v.content_version === "number";
   return (

@@ -53,7 +53,7 @@ class _Allow(_In):
     tenant_id: str | None = Field(default=None, pattern=ID, description="the client; needed for a platform administrator only")
     max_microcredits: int = Field(ge=1)
     per_run_max_microcredits: int = Field(ge=1, description="the most one piece may cost of it")
-    days: int = Field(ge=1, le=92, description="after so many days it ends by itself")
+    days: int | None = Field(default=None, ge=1, le=3660, description="after so many days it ends by itself; absent: it has no end")
     full_name: str = Field(min_length=3, max_length=120)
     reason: str = Field(min_length=3, max_length=300)
     code: str | None = CODE
@@ -145,7 +145,7 @@ class ClientPaidRun(BaseModel):
 
 
 class OwnerLimits(BaseModel):
-    provider_microcredits: int
+    by_provider: dict[Provider, int] = Field(description="microcredits")
     total_microcredits: int
     note: str
 

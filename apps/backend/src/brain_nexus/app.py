@@ -18,7 +18,7 @@ from sqlalchemy import text
 
 from brain_nexus.config.settings import Settings, load_settings
 from brain_nexus.core import audit
-from brain_nexus.core.authz import AuthError, DevTokenAuthenticator, authorize_scope
+from brain_nexus.core.authz import OTHER_PROPERTY, WHOLE_BRAND, AuthError, DevTokenAuthenticator, authorize_scope
 from brain_nexus.core.contracts import Ack, AckStatus, Error, ErrorCode, EventStatus, K01Envelope
 from brain_nexus.infra.db import Database
 from brain_nexus.sandbox.router import build_router
@@ -179,6 +179,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         cid = getattr(request.state, "correlation_id", str(uuid.uuid4()))
         if exc.status == 403:
             request.state.refusal = exc.error_code  # Mission 45 (O46): counted by the middleware of the sign-in
+            request.state.not_theirs = exc.message if exc.message in (WHOLE_BRAND, OTHER_PROPERTY) else None  # Mission 46: and recorded in the audit chain of the client
         answer = _sandbox_error(exc.status, exc.error_code, exc.message, cid, exc.retryable, exc.details)
         if exc.status == 429 and exc.details and exc.details.get("retry_after_seconds"):
             answer.headers["Retry-After"] = str(exc.details["retry_after_seconds"])
@@ -377,6 +378,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app.include_router(build_production_router(sandbox))  # Batch 9 lane 3
     from brain_nexus.sandbox.client_spending_router import build_client_spending_router  # Mission 45 (PROPOSED ADR-0076)
     app.include_router(build_client_spending_router(sandbox))  # /sandbox/v1/client-spending: a client's money for real content
+    from brain_nexus.sandbox.generation_activation_router import build_generation_activation_router  # PROPOSED ADR-0078
+    app.include_router(build_generation_activation_router(sandbox))  # …/generation-activation: two people open a server
+    from brain_nexus.sandbox.spending_budgets_router import build_spending_budgets_router  # Mission 47 (PROPOSED ADR-0079)
+    app.include_router(build_spending_budgets_router(sandbox))  # …/spending-budgets: the budgets of the Super Admin
     from brain_nexus.sandbox.content_router import build_content_router  # Mission 41 lane A (operator-approved)
     app.include_router(build_content_router(sandbox))  # /sandbox/v1/content (Command Center) + /portal/me
     from brain_nexus.sandbox.overview_router import build_overview_router  # Mission 45 (PROPOSED)

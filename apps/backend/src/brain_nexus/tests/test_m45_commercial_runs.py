@@ -184,8 +184,11 @@ def test_the_separation_run_asks_for_records_of_others_and_names_nobody(db, sett
 
 
 # ---- W29 ------------------------------------------------------------------------------------------------------------------------
+WHOLE = f"m45r-{uuid.uuid4().hex}"  # the same publisher with the whole brand: the use of a brand is not asked by somebody of one property
+
+
 def usage(client: TestClient, since: datetime) -> dict:
-    r = client.post("/sandbox/v1/usage/runs", headers={"Authorization": f"Bearer {TOKENS['publisher']}", "Idempotency-Key": f"idem-{uuid.uuid4()}"},
+    r = client.post("/sandbox/v1/usage/runs", headers={"Authorization": f"Bearer {WHOLE}", "Idempotency-Key": f"idem-{uuid.uuid4()}"},
                     json={"period_start": format_utc(since), "period_end": format_utc(datetime.now(timezone.utc) + timedelta(minutes=1))})
     assert r.status_code == 202, r.text
     assert not wire_errors(r.json())
@@ -195,7 +198,8 @@ def usage(client: TestClient, since: datetime) -> dict:
 def test_the_lines_of_real_orders_are_metered_without_a_price_of_a_supplier(db, settings, admin_engine, limits, staging_auth):  # noqa: F811
     limits()
     since = datetime.now(timezone.utc).replace(microsecond=0)
-    client = TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator(TOKEN_TABLE)))
+    client = TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator(
+        {**TOKEN_TABLE, WHOLE: {**TOKEN_TABLE[TOKENS["publisher"]], "property_id": None}})))
     fake = CachedReal()  # its input comes partly from the cache: one line more, and still one run without a doubt
     gw, _ = gateway(db, settings, fake)
     p, good, lost = gwt.P(), oreq(), oreq()

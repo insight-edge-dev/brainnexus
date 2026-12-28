@@ -86,7 +86,7 @@ def test_who_may_give_it_and_that_it_has_an_end(robot):
             "automation_id": x.autos[0], "brand_id": x.b, "max_microcredits": 10, "per_run_max_microcredits": 10, "days": 1,
             "full_name": "Maya Maker", "reason": "mine", "code": x.codes["maker"]}, 403)["error_code"] == "CLIENT_APPROVER_REQUIRED"
     assert x.standing(str(uuid.uuid4()), status=404)["error_code"] == "NOT_FOUND"
-    x.standing(x.autos[0], days=93, status=422)
+    x.standing(x.autos[0], days=3661, status=422)
     assert x.standing(x.autos[0], most=41_000_000, status=422)["error_code"] == "CLIENT_LIMIT_INVALID"  # above the owner's wall
     s = x.standing(x.autos[0])
     assert s["period"] == "total" and s["expires_at"] and x.see()["standing"][0]["automation_name"] == "Weekly picture 0"
@@ -131,3 +131,21 @@ def test_the_labels_of_an_automation_run_tell_the_truth():
             "error_code": None}
     assert RunOut.model_validate({**base, "detail": {"result": {"paid": True}}}).synthetic is False
     assert RunOut.model_validate({**base, "detail": {"result": {}}}).synthetic is True and RunOut.model_validate(base).synthetic
+
+
+def test_on_a_server_a_scheduled_run_is_real_only_with_the_two_people_a_budget_and_the_standing_approval(robot, db, settings, monkeypatch):
+    from brain_nexus.tests.m45_paid import server_people
+
+    x = robot("ars")
+    page = server_people(monkeypatch, db, settings)
+    monkeypatch.setenv("BN_ENV", "staging")
+    assert x.standing(x.autos[0], code=None, status=409)["error_code"] == "ACTIVATION_MISSING" and x.asks() == (None, {"CLIENT_STANDING_MISSING"})
+    page.open()
+    x.standing(x.autos[0], code=None)
+    assert x.asks() == (None, {"CLIENT_BUDGET_MISSING"})
+    x.allow(code=None)
+    planned, why = x.asks()
+    assert set(planned) == {"openai"} and not why
+    assert x.asks("manual") == (None, {"CLIENT_STANDING_NOT_BY_HAND"})
+    page.end()
+    assert x.asks() == (None, {"ACTIVATION_ENDED"}) and not x.fake.calls

@@ -1,5 +1,8 @@
 # Super Admin and sign-in: set-up instructions for the deployment
 
+> **Start here: [DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md)** (28 December 2026), one guide from `git clone` to the checks, with one form for all settings and a
+> rehearsed installer. The installer already did sections 2 and 3 of this page; continue with section 4.
+
 For the person or agent who installs the server. Needs only this repository and the runbook `docs/operations/M44_DEPLOY_RUNBOOK.md`
 (sections 1 to 4 come first). `example.com` stands for the owner's domain everywhere. Marks: **[tried]** = done on a development
 computer on 2026-12-26 with the real files, staging rules, https with a temporary certificate authority and throwaway accounts
@@ -24,6 +27,9 @@ Production is on HOLD and publishing is OFF. Nothing here changes that.
 | `bn-financial-reviewers` | `financial_reviewer` | required |
 | `bn-client-editors` / `bn-client-publishers` / `bn-client-reviewers` | `brand_editor` / `publisher` / `sandbox_reviewer` | asked for if the person has one |
 | `bn-client-viewers` | `client_viewer` (read only; removes every other role) | asked for if the person has one |
+
+**The reviewer of real AI content** (`bn-financial-reviewers`) is invited by the Super Admin on the page Spending Approvals, into the platform's own organization, and sees
+only that one section: [REAL_CONTENT_ACTIVATION.md](REAL_CONTENT_ACTIVATION.md).
 
 `billing_approver` appears in the team page but has no group: the application's sign-in rules do not know this role today. Do not invite with it.
 

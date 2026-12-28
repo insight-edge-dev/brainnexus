@@ -36,7 +36,7 @@ from brain_nexus.connectors.provider_types import (
     Usage,
 )
 from brain_nexus.core.contracts import Decision
-from brain_nexus.tests.conftest import B1, P_STD, T1, principal
+from brain_nexus.tests.conftest import B1, T1, principal
 from brain_nexus.tests.test_staging_usage_db import (  # noqa: F401 - batch 6 lane A fixtures/helpers
     BILLING,
     ENV_ON,
@@ -244,7 +244,8 @@ def test_run_ceiling_refuses_before_the_gateway(db, settings, limits, staging_au
 
 # ---- API --------------------------------------------------------------------------------------------------------
 def _tok(actor, roles, human=False, brand=B1):
-    return {"actor_id": actor, "roles": list(roles), "tenant_id": T1, "brand_id": brand, "property_id": P_STD,
+    # Mission 46: the controls hold for the whole brand, so these people are not limited to one property
+    return {"actor_id": actor, "roles": list(roles), "tenant_id": T1, "brand_id": brand, "property_id": None,
             "human": human}
 
 

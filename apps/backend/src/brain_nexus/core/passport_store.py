@@ -38,7 +38,7 @@ class Passports(PieceStore):
         kept = CP.history(conn, it.tid, it.cid)
         last = kept[0] if kept else None
         changed = [CP.LABELS[k] for k in CP.differences(have or last, live)] if live else []
-        why = self.may(p)
+        why = self.may(p) or it.not_theirs
         places = [dict(r) for r in conn.execute(text(
             "SELECT j.job_id, j.platform, j.state, j.platform_ref, j.synthetic, j.receipt IS NOT NULL AS has_receipt, j.updated_at,"
             # COV-02: a receipt proves something about this piece only when its job carried exactly the approved hash for the same property

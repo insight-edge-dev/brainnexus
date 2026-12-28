@@ -248,7 +248,7 @@ export function m41Gets(kind: Portal, over: Record<string, unknown> = {}): Recor
     [`content/lifecycle/${CID}`]: lifecycle(),
     "content/requests": { can_accept_with_automation: false, can_submit: kind !== "viewer" && kind !== "admin", items: [], limit: 5, offset: 0, state_counts: [], total: 0 },
     "content/published": published(),
-    "client-spending": { tenant_id: "fx-client-a", open: false, closed_because: { code: "CLIENT_SPENDING_OFF", provider_id: null, detail: "real AI content for clients is switched off on this installation", who: "the operator" }, may_approve: false, code_needed: true, command: null, budgets: [], standing: [], runs: [], automations: [], owner_limits: { provider_microcredits: 0, total_microcredits: 0, note: "" } },
+    "client-spending": { tenant_id: "fx-client-a", open: false, closed_because: { code: "CLIENT_SPENDING_OFF", provider_id: null, detail: "real AI content for clients is switched off on this installation", who: "the operator" }, may_approve: false, code_needed: true, command: null, budgets: [], standing: [], runs: [], automations: [], owner_limits: { by_provider: { openai: 0, elevenlabs: 0, heygen: 0 }, total_microcredits: 0, note: "" } },
     ...over,
   };
 }

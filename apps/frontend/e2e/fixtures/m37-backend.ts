@@ -5,6 +5,7 @@
  * These are synthetic test fixtures, not evidence of any backend behaviour.
  */
 import type { Page, Request } from "@playwright/test";
+import { NO_SERVER } from "./activation";
 import { baseFixtures } from "./connected-backend";
 import { workGets } from "./work";
 
@@ -190,6 +191,7 @@ export function m37Gets(ctx: unknown = CTX_EDITOR): Record<string, unknown> {
     ...baseFixtures(),
     ...workGets(),
     context: ctx,
+    "generation-activation": NO_SERVER,
     "platform/overview": OVERVIEW,
     "platform/clients": { items: [summary(1), summary(2, "suspended")], total: 2, limit: 25, offset: 0 },
     "platform/plans": PLANS,

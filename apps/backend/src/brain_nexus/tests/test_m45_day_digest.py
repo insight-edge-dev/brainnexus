@@ -123,6 +123,9 @@ def test_the_news_of_a_day_join_word_for_word_with_day_and_sources_and_the_other
     assert "yesterday" not in said and "Asked" not in said
     assert (v["format"], v["day"], v["week"], len(v["news"])) == ("digest", DAY.isoformat(), None, 2)
     assert checks(v) == {"facts": "pass", "words": "pass", "picture": "pass", "technical": "pass", "platform": "pass", "rules": "pass", "delivery": "open"}
+    became = {x["topic"]: x for x in A.ok(c.get("/sandbox/v1/research/observations", headers=W.h(f"{ONE}-one:editor"), params={"brand_id": f"{ONE}-one"}))["items"]}
+    assert [q["content_id"] for q in became["A shared oven"]["pieces"]] == [v["native_id"]] == [q["content_id"] for q in became["The bread fair"]["pieces"]]
+    assert became["A shared oven"]["begun"] and not became["Yesterday's course"]["pieces"]
     assert no(make(c, ONE, oven)) == (409, "NEWS_CANNOT_JOIN")  # it was told
     other = news(c, ONE, "A new mill", "The old mill opens again.")
     assert no(make(c, ONE, other)) == (409, "VERSION_EXISTS")  # one a day

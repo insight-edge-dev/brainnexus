@@ -2,8 +2,9 @@
  * Mission 45 (PROPOSED ADR-0076): a client's money for real AI content. The backend decides everything: who may allow money,
  * what is left, what a piece costs at most and whether it may start. Nothing here orders anything from a provider.
  */
-import type { ApprovalEnd, BudgetAllow, ClientSpendingOut, PaidOffer, PaidPiece, PaidStartBody, ProductionRunOut, SpendingApproval, SpendingMissing, StandingAllow } from "../contracts/generated";
+import type { ActivationApprove, ActivationConfirm, ActivationEnd, ApprovalEnd, BudgetAllow, ClientSpendingOut, GenerationActivationOut, PaidOffer, PaidPiece, PaidStartBody, ProductionRunOut, SpendingApproval, SpendingMissing, StandingAllow } from "../contracts/generated";
 import { intentKey, qs } from "./multiclient-client";
+import { formatUtc } from "./format";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 
 const BASE = "client-spending";
@@ -17,6 +18,23 @@ export const spendingApi = {
   /** `key`: one key for one confirmed piece; the same key again returns the same run and sets no money aside twice. */
   start: (body: PaidStartBody, key: string) => sandboxPost<ProductionRunOut>(`${BASE}/runs`, body, key),
 };
+
+/** Two people open real content on a server (PROPOSED ADR-0078). */
+const SERVER = "generation-activation";
+export const REVIEWER_ROLES: readonly string[] = ["financial_reviewer", "release_reviewer"];
+export const activationApi = {
+  get: () => sandboxGet<GenerationActivationOut>(SERVER),
+  approve: (body: ActivationApprove) => sandboxPost<GenerationActivationOut>(`${SERVER}/approve`, body, intentKey("activation-approve")),
+  confirm: (body: ActivationConfirm) => sandboxPost<GenerationActivationOut>(`${SERVER}/confirm`, body, intentKey("activation-confirm")),
+  end: (body: ActivationEnd) => sandboxPost<GenerationActivationOut>(`${SERVER}/end`, body, intentKey("activation-end")),
+};
+
+/** The day alone: "26 Mar 2027". */
+export const dayOf = (ts: string): string => formatUtc(ts).split(",")[0];
+/** An approval ends on a day, or it counts until somebody ends it or its amount is used up. */
+export const untilText = (ts: string | null | undefined): string => (ts ? `until ${dayOf(ts)}` : "with no end date");
+/** What was typed in "Ends after (days)": nothing is no end; `undefined` is not a number of days. */
+export const daysOf = (v: string): number | null | undefined => (v.trim() === "" ? null : /^[1-9]\d{0,3}$/.test(v.trim()) && Number(v) <= 3660 ? Number(v) : undefined);
 
 /** The exact amount: two places after the point as money is written, more only when there is more. */
 export function usdOf(micro: number | null | undefined): string {
@@ -74,6 +92,20 @@ export function usedText(a: Pick<SpendingApproval, "spent_microcredits" | "reser
 export const SPENDING_ERROR_TEXT: Record<string, string> = {
   CLIENT_SPENDING_OFF: "Real AI content for clients is switched off on this installation.",
   CLIENT_SPENDING_NOT_HERE: "Real AI content for clients is not allowed on this installation.",
+  ACTIVATION_NOT_A_SERVER: "This is for a server. On this computer the development rules apply.",
+  ACTIVATION_MISSING: "Nobody has opened real AI content on this server yet.",
+  ACTIVATION_NOT_CONFIRMED: "The approval of the Super Admin still waits for the reviewer.",
+  ACTIVATION_ENDED: "Real AI content was ended on this server.",
+  ACTIVATION_EXPIRED: "The end date of the approval for this server has passed. The Super Admin approves again.",
+  ACTIVATION_PRICES_CHANGED: "The price list has changed. Load the page again and look at the new prices.",
+  ACTIVATION_SAFEGUARDS_CHANGED: "The rules about money in the program have changed. The Super Admin and the reviewer decide again.",
+  ACTIVATION_RELEASE_NOT_PASSED: "No release has passed both checks on this server yet.",
+  ACTIVATION_SAME_PERSON: "The person who approved cannot confirm it. Another person has to do it, with another account and another name.",
+  ACTIVATION_NOT_OPEN: "This approval was ended, replaced or already confirmed. Load the page again.",
+  ACTIVATION_NOT_POSSIBLE: "These values are not possible.",
+  ACTIVATION_LIMIT_INVALID: "These amounts are not possible.",
+  ACTIVATION_CHECKS_REQUIRED: "Every point has to be checked.",
+  ACTIVATION_REVIEWER_REQUIRED: "The confirmation comes from the reviewer.",
   AGENT_OR_CI_SESSION: "The program was started by an AI or test session, which may never spend money.",
   CLIENT_APPROVER_REQUIRED: "Only the Super Admin or a billing approver of the whole client can do this.",
   START_CODE_REQUIRED: "Type the code from your own terminal.",

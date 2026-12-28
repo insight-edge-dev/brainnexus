@@ -2,7 +2,7 @@
 beyond RC4; sandbox, pre-T00).
 
 * **Budgets** (``allow``, ``end``): the Super Admin or the client's billing approver allows a client, or one brand of it, so
-  much from one provider in each day, week or month, for at most 92 days. Every record is kept and audited.
+  much from one provider in each day, week or month, with or without an end date. Every record is kept and audited.
 * **Standing approvals** (``allow`` with an automation): one automation, one total, an end date. Without one an automation
   only simulates.
 * **Offer and start** (``offer``, ``start``): what a piece may cost at most and what is missing, before anybody confirms. The
@@ -29,6 +29,7 @@ from sqlalchemy import Connection, text
 
 from brain_nexus.connectors import activation_b91 as act
 from brain_nexus.connectors import client_spend as cs
+from brain_nexus.core import provider_prices
 from brain_nexus.core.authz import Principal, is_client
 from brain_nexus.core.clients import (
     CLIENT_ADMIN_ROLE,
@@ -41,11 +42,11 @@ from brain_nexus.core.clients import (
     target_tenant,
 )
 from brain_nexus.core.contracts import Scope
+from brain_nexus.core.generation_activation import claim
 
 APPROVER_ROLE = "billing_approver"
 CODE_HOURS = 12
 CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # none that look alike
-WALL = {"provider": 10_000_000, "total": 40_000_000}  # the owner's ceilings, held by the database (0061, 0062)
 STUDIO = "the Super Admin or the client, in the Avatar & Voice Studio"
 
 
@@ -160,6 +161,8 @@ class ClientSpending:
                 "SELECT DISTINCT ON (coalesce(brand_id, ''), provider_id, automation_id) * FROM client_spend_approvals WHERE"
                 " tenant_id=:t ORDER BY coalesce(brand_id, ''), provider_id, automation_id, seq DESC"), {"t": t}).mappings()]
             items = [self._view(conn, r, gw.provider_config_sha256, now) for r in rows]
+            no = cs.closed(None, self.settings, conn, gw.provider_config_sha256)
+            walls = cs.ceilings(conn, self.settings, gw.provider_config_sha256)
             names = {str(x["automation_id"]): x["name"] for x in conn.execute(text(
                 "SELECT automation_id, name FROM automations WHERE tenant_id=:t"), {"t": t}).mappings()}
             runs = [row(r) for r in conn.execute(text(
@@ -170,7 +173,6 @@ class ClientSpending:
                 " USING (execution_id) WHERE r.tenant_id=:t ORDER BY r.created_at DESC LIMIT 20"), {"t": t}).mappings()]
         for x in items:
             x["automation_name"] = names.get(x["automation_id"] or "")
-        no = cs.closed(None, self.settings)
         if is_client_person(p) and not self.may_approve(p):  # whether real pieces are possible, and no amount
             live = [x for x in items if x["state"] == "in_force"]
             return {"tenant_id": t, "open": no is None, "closed_because": cs.problem(no) if no else None, "may_approve": False,
@@ -184,17 +186,19 @@ class ClientSpending:
                 "budgets": [x for x in items if x["automation_id"] is None],
                 "standing": [x for x in items if x["automation_id"] is not None], "runs": runs,
                 "automations": [{"automation_id": k, "name": v} for k, v in sorted(names.items(), key=lambda kv: kv[1])],
-                "owner_limits": {"provider_microcredits": WALL["provider"], "total_microcredits": WALL["total"],
-                                 "note": "The owner's limits for the whole installation: tests and all clients together, for ever. "
-                                         "Nothing on this page raises them."}}
+                "owner_limits": {"by_provider": {k: walls[k] for k in cs.PROVIDERS}, "total_microcredits": walls["total"],
+                                 "note": "For the whole installation: all clients together, everything it ever ordered. "
+                                         + ("Only a new approval of the Super Admin that the reviewer confirms changes them." if cs.deployed(self.settings)
+                                            else "Nothing on this page raises them.")}}
 
     def _view(self, conn: Connection, r: dict[str, Any], config: str | None, now: datetime) -> dict[str, Any]:
         spent, reserved, unclear, held = conn.execute(text("SELECT * FROM client_spend_used(:b, :p, :d, :s)"), {
             "b": r["brand_id"], "p": r["provider_id"], "d": r["period"],
             "s": r["seq"] if r["automation_id"] else None}).one()
         used = int(spent) + int(reserved) + int(unclear) + int(held)
-        state = "ended" if r["kind"] == "END" else "expired" if r["expires_at"] <= now else \
-            "prices_changed" if r["config_sha256"] != config else "used_up" if used >= r["max_microcredits"] else "in_force"
+        claim(conn, self.settings, config)
+        state = "ended" if r["kind"] == "END" else "expired" if r["expires_at"] is not None and r["expires_at"] <= now else \
+            "prices_changed" if r["config_sha256"] != config and not provider_prices.accepted(conn, r["provider_id"], config, r["config_sha256"]) else "used_up" if used >= r["max_microcredits"] else "in_force"
         return {**{k: row(r)[k] for k in ("seq", "brand_id", "provider_id", "automation_id", "period", "max_microcredits",
                                           "per_run_max_microcredits", "human_name", "human_role", "reason", "expires_at",
                                           "created_at")},
@@ -204,27 +208,26 @@ class ClientSpending:
 
     def allow(self, p: Principal, tenant_id: str | None, *, brand_id: str | None, provider_id: str | None = None,
               automation_id: str | None = None, period: str, max_microcredits: int, per_run_max_microcredits: int,
-              days: int, full_name: str, reason: str, code: str | None) -> dict[str, Any]:
+              days: int | None = None, full_name: str, reason: str, code: str | None) -> dict[str, Any]:
         """A budget (``provider_id``) or a standing approval (``automation_id``); it replaces the one in force for the same
         scope. What was spent in the period keeps counting."""
         t, b = self._scope(p, tenant_id, brand_id)
         role = self._may_approve(p)
-        if (no := cs.closed(None, self.settings)) is not None:
-            raise ClientError(409, no, cs.details([no]))
+        gw = self.gateway()
+        walls = self._open(gw, t)
         if (provider_id is None) == (automation_id is None) or (automation_id is not None and b is None):
             raise ClientError(422, "VALIDATION_FAILED", "name a provider, or one automation with its brand")
         if (period == "total") != (automation_id is not None):
             raise ClientError(422, "VALIDATION_FAILED", "a budget counts by day, week or month; a standing approval is one total")
-        cap = WALL["total"] if automation_id else WALL["provider"]
+        cap = walls[provider_id or "total"]
         if not 0 < per_run_max_microcredits <= max_microcredits <= cap:
             raise ClientError(422, "CLIENT_LIMIT_INVALID", f"the amount for one piece is at most the whole amount, and that is at "
                                                            f"most USD {usd(cap)}: the owner's limit")
-        if not 1 <= days <= cs.MAX_DAYS:
-            raise ClientError(422, "VALIDATION_FAILED", f"an approval ends after 1 to {cs.MAX_DAYS} days")
+        if days is not None and not 1 <= days <= cs.MAX_DAYS:
+            raise ClientError(422, "VALIDATION_FAILED", f"an approval ends after 1 to {cs.MAX_DAYS} days, or has no end")
         if not act.valid_full_name(full_name):
             raise ClientError(422, "FULL_NAME_REQUIRED", "give your first and last name")
         attestation = self._person(p, code, full_name)
-        gw = self.gateway()
         prices, _ = self._prices(gw)
         need = {provider_id} if provider_id else set(cs.PROVIDERS)
         have = {self._provider(e) for e in prices}
@@ -234,7 +237,14 @@ class ClientSpending:
             self._automation(t, str(b), automation_id)
         return self._record(p, t, b, role, "APPROVE", provider_id, automation_id, full_name, reason, period=period,
                             most=max_microcredits, run=per_run_max_microcredits, config=gw.provider_config_sha256, how=attestation,
-                            until=datetime.now(timezone.utc) + timedelta(days=days) - timedelta(minutes=1))
+                            until=None if days is None else datetime.now(timezone.utc) + timedelta(days=days, minutes=-1))
+
+    def _open(self, gw: Any, tenant: str) -> dict[str, int]:
+        """The ceilings of this installation; refused where nothing may be spent."""
+        with self.db.scoped(tenant) as conn:
+            if (no := cs.closed(None, self.settings, conn, gw.provider_config_sha256)) is not None:
+                raise ClientError(409, no, cs.details([no]))
+            return cs.ceilings(conn, self.settings, gw.provider_config_sha256)
 
     def end(self, p: Principal, tenant_id: str | None, seq: int, *, reason: str) -> dict[str, Any]:
         """Stop a budget or a standing approval at once. Always possible, also where nothing may be started."""
@@ -257,6 +267,7 @@ class ClientSpending:
                 name: str, reason: str, *, period: str | None = None, most: int | None = None, run: int | None = None,
                 config: str | None = None, how: str | None = None, until: datetime | None = None) -> dict[str, Any]:
         with self.db.scoped(t, b) as conn:
+            claim(conn, self.settings, config)  # the database holds a budget to the ceilings of this server
             r = dict(conn.execute(text(
                 "INSERT INTO client_spend_approvals (tenant_id, brand_id, provider_id, automation_id, kind, period,"
                 " max_microcredits, per_run_max_microcredits, config_sha256, actor_id, human_name, human_role, human, attestation,"
@@ -462,29 +473,25 @@ class ClientSpending:
     def _offer(self, who: Principal, t: str, b: str, body: Any, automation: str | None = None
                ) -> tuple[dict[str, Any], dict[str, int], str | None]:
         from brain_nexus.agents.central_brain import production_b9c_handover as HO
+        from brain_nexus.media.creative import language as lang
+        from brain_nexus.media.creative.brief import is_financial
 
         fmt = self._format(body)
         gw = self.gateway()
         people, narrator = self._people(gw, who, body, fmt)
         makers = self._makers(who, body)
         planned, codes = self.highest(gw, fmt, narrator, makers)
-        if (no := cs.closed(None, self.settings)) is not None:
-            codes.insert(0, no)
         if automation is None and (not who.human or HO.delegation(who) is None):
             codes.append("PAID_START_NOT_ALLOWED")
         with self.db.scoped(t, b) as conn:
-            codes += [c for c in cs.run_problems(conn, planned, gw.provider_config_sha256, automation) if c not in codes]
-            if automation is None and cs.deployed(self.settings):
-                mine = conn.execute(text(
-                    "SELECT 1 FROM (SELECT DISTINCT ON (coalesce(brand_id, ''), provider_id) kind, actor_id FROM"
-                    " client_spend_approvals WHERE tenant_id=:t AND automation_id IS NULL AND provider_id = ANY(:p) AND"
-                    " (brand_id IS NULL OR brand_id=:b) ORDER BY coalesce(brand_id, ''), provider_id, seq DESC) x"
-                    " WHERE kind='APPROVE' AND lower(actor_id)=lower(:a)"),
-                    {"t": t, "b": b, "p": list(planned), "a": who.actor_id}).first()
-                if mine is not None:
-                    codes.append("CLIENT_APPROVER_IS_STARTER")
+            if (no := cs.closed(None, self.settings, conn, gw.provider_config_sha256)) is not None:
+                codes.insert(0, no)
+            codes += [c for c in cs.run_problems(conn, self.settings, planned, gw.provider_config_sha256, automation, body.pipeline, body.property_id)
+                      if c not in codes]
         if not HO.generation_ready():
             codes.append("GENERATION_WORKER_REQUIRED")
+        if fmt != "text_only" and cs.deployed(self.settings) and lang.drafts(body.language or "en") and is_financial(body.topic or ""):
+            codes.append("WORDING_NOT_APPROVED")  # only a first look: ``generation.open_order`` asks again with the finished words
         # prices nobody confirmed cannot have changed: say it once
         if any(c.startswith("CLIENT_PRICES_NOT_CONFIRMED") for c in codes):
             codes = [c for c in codes if not c.startswith("CLIENT_PRICES_CHANGED")]
@@ -509,8 +516,7 @@ class ClientSpending:
         t, b, who = self._starter(p, body.brand_id)
         if not confirm:
             raise ClientError(409, "CONFIRM_SPEND_REQUIRED", "confirm that this piece may cost money")
-        if (no := cs.closed(None, self.settings)) is not None:
-            raise ClientError(409, no, cs.details([no]))
+        self._open(self.gateway(), t)
         attestation = self._person(who, code)
         body = body.model_copy(update={"ai_mode": "real", "ai_scope": "script", "max_microcredits": max_microcredits})
         if self._known(t, idem):  # a repeat: its money is already set aside, an offer would count it twice
@@ -544,24 +550,28 @@ class ClientSpending:
     def for_automation(self, runner: Principal, body: Any, trigger: str) -> tuple[Any, list[dict[str, Any]]]:
         """``(PaidStart | None, why it is simulated)`` for a run of an automation. Only a standing approval in force makes it
         real; a test of a workflow and a run that a person starts by hand never are. ``runner``: the brand's automation identity, which can order nothing itself."""
+        return self.automatic(runner, body, trigger)[:2]
+
+    def automatic(self, runner: Principal, body: Any, trigger: str) -> tuple[Any, list[dict[str, Any]], dict[str, int]]:
+        """The same with the most this piece may order (provider -> microcredits), which a run that waits for a budget needs later."""
         from brain_nexus.agents.central_brain.production_b9c import PaidStart
 
         t, b, a = runner.scope.tenant_id, str(runner.scope.brand_id), body.automation_id
         if a is None or trigger == "test":
-            return None, []
+            return None, [], {}
         with self.db.scoped(t, b) as conn:
             last = conn.execute(text("SELECT kind FROM client_spend_approvals WHERE tenant_id=:t AND brand_id=:b AND"
                                      " automation_id=:a ORDER BY seq DESC LIMIT 1"), {"t": t, "b": b, "a": a}).scalar()
         if last is None:
-            return None, [cs.problem("CLIENT_STANDING_MISSING")]
+            return None, [cs.problem("CLIENT_STANDING_MISSING")], {}
         if last != "APPROVE":
-            return None, [cs.problem("CLIENT_STANDING_ENDED")]
+            return None, [cs.problem("CLIENT_STANDING_ENDED")], {}
         if trigger == "manual":  # nobody confirmed a price for it; a person makes a real piece under "Create content"
-            return None, [cs.problem("CLIENT_STANDING_NOT_BY_HAND")]
+            return None, [cs.problem("CLIENT_STANDING_NOT_BY_HAND")], {}
         offer, planned, config = self._offer(runner, t, b, body, a)
         if offer["missing"]:
-            return None, offer["missing"]
-        return PaidStart(planned, config, "STANDING_APPROVAL", a), []
+            return None, offer["missing"], planned
+        return PaidStart(planned, config, "STANDING_APPROVAL", a), [], planned
 
 
-__all__ = ["APPROVER_ROLE", "CODE_HOURS", "ClientSpending", "WALL", "new_code", "usd"]
+__all__ = ["APPROVER_ROLE", "CODE_HOURS", "ClientSpending", "new_code", "usd"]

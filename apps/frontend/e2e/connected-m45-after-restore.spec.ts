@@ -18,7 +18,7 @@ const list = (waiting: RestoredItem[], over: Partial<RestoredList> = {}): Restor
 const ALL = [item(1, { kind: "account", last_known_at: T }), item(2, { planned_for: T }), item(3, { kind: "orders", brand_id: null, brand_name: null, platform: null, account_name: null }), item(4, { kind: "paid_run", ref: id(9), started_at: T, most_micro_usd: 500_000 })];
 const spending: ClientSpendingOut = {
   tenant_id: "fx-client-a", open: true, closed_because: null, may_approve: true, code_needed: false, command: "", budgets: [], standing: [], runs: [], automations: [],
-  owner_limits: { provider_microcredits: 1, total_microcredits: 1, note: "" },
+  owner_limits: { by_provider: { openai: 1, elevenlabs: 1, heygen: 1 }, total_microcredits: 1, note: "" },
 };
 
 test("a publisher marks a post as posted already, with its number, and releases the account", async ({ page }) => {
