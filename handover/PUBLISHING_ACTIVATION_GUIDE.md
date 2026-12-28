@@ -14,8 +14,8 @@ at that moment. The rules are **PROPOSED** (ADR-0083) until the owner accepts th
 | YouTube: connect a channel | built, off | `BN_YOUTUBE_CONNECT_ENABLED=1` after a security review (step 2) |
 | YouTube: the application uploads, at the planned time, with receipt and recovery | built, off | `BN_YOUTUBE_PUBLISH_ENABLED=1` **and** everything in sections 3 to 5 |
 | Rules and emergency stop of each channel | works; without rules nothing goes out by itself | section 6 |
-| YouTube: ordinary videos on a standing permission | built, **answers no until the AI review is joined** | section 6 |
-| WhatsApp: finished updates handed over without a GO for each | built, off, same answer | sections 6 and 9 |
+| YouTube: ordinary videos on a standing permission | built, off: needs the switches of this page, the AI review of the brand and part 4 of the amendment | section 6 |
+| WhatsApp: finished updates handed over without a GO for each | built, off, needs the same | sections 6 and 9 |
 | YouTube: figures of a connected channel | built, off | the same switch as uploads |
 | YouTube: one private upload by hand | built, off | `BN_MANUAL_RELEASE_ENABLED=1` (section 9) |
 | WhatsApp Channel, posted by hand with a recorded release | built, off | `BN_MANUAL_RELEASE_ENABLED=1` (section 9). It needs nothing of YouTube |
@@ -155,13 +155,22 @@ A video goes out on it only if **all** of this is true at the moment of sending:
 cleared; and **the AI review has passed exactly this file, and its result is still current**. Regulated content, paid promotion, content for children, an undeclared answer
 or an unclear risk always need a GO of their own.
 
-**What still answers no today**, in `publishing/routine_verdict.py`:
+**What is asked every time**, in `publishing/routine_verdict.py`:
 
 | Question | Answer now | Effect |
 |---|---|---|
-| Has the AI review passed this version? | no, until it is joined | nothing goes out on a standing permission |
-| Is part 4 of the amendment in force? | no | a person approves each piece for publication. With yes, an ordinary piece is planned and sent without that |
+| Has the AI review passed this version? | no, until the brand has it switched on: page of any automation of the brand, **"Check by AI agents"**. A spoken piece also needs one person who listened to it | nothing goes out on a standing permission |
+| Is part 4 of the amendment in force? | no, until the founder, L00 and L06 recorded it (below) | a person approves each piece for publication. With yes, an ordinary piece is planned and sent without that |
 | May a regulated piece go to the countries of this channel? | the rules for financial content answer; no while the compliance check of exactly this piece has not passed | it waits, and says why |
+
+**The AI Governance Center** (Platform, `/platform/ai-governance`) holds what this rests on:
+
+1. **Rules for what pieces say.** A Super Admin writes them for each subject and language, for everybody, one client or one brand; for financial rules another person approves. Until
+   a rule is approved, every piece the agents check waits for a person.
+2. **Changes of the specification.** Each of the three named people signs in with an own account and records an own answer about the same file: the founder decides each part, L00 and
+   L06 record their reviews. Then one person confirms the evidence of a part once. AI sessions are refused. "Withdraw" counts at once.
+3. **Money for these looks.** Three agents also read each new version of the software. They ask a model only after a Super Admin allowed an amount; without it people check alone.
+4. **People with a duty.** Who builds, checks and lets go of a release until somebody ends it. It counts only while part 5 of the amendment is in force.
 
 ## 7. How an upload behaves
 

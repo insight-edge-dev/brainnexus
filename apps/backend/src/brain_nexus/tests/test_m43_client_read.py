@@ -39,11 +39,12 @@ def test_every_plain_read_works_for_the_administrator_and_for_nobody_else(api, b
             "/sandbox/v1/cockpit/snapshot", "/sandbox/v1/media/jobs"} <= set(plain)
     q = {"tenant_id": TN, "brand_id": b}
     # how the installation is set up is no client's page: nobody gets it with a client chosen (test_m45_installation_closed)
-    installation = "/sandbox/v1/media/workers"
-    plain.remove(installation)
-    for who, params, why in (("editor", {"brand_id": b}, "PLATFORM_ONLY"), ("super", q, "PLATFORM_ONLY"), ("other", q, "SCOPE_DENIED")):
-        assert no(c.get(installation, headers=h(who), params=params)) == (403, why), who
-    assert c.get(installation, headers=h("viewer"), params=q).status_code == 403
+    for installation, closed in (("/sandbox/v1/media/workers", "PLATFORM_ONLY"), ("/sandbox/v1/platforms/switches", "PLATFORM_ADMIN_REQUIRED")):
+        plain.remove(installation)
+        for who, params, why in (("editor", {"brand_id": b}, closed), ("super", q, closed), ("other", q, "SCOPE_DENIED")):
+            assert no(c.get(installation, headers=h(who), params=params)) == (403, why), (installation, who)
+        assert c.get(installation, headers=h("viewer"), params=q).status_code == 403
+        assert c.get(installation, headers=h("super")).status_code == 200  # the Super Admin's own page
     for path in plain:
         before = len(reads(db))
         mine = c.get(path, headers=h("editor"), params={"brand_id": b})
