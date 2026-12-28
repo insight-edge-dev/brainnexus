@@ -33,6 +33,7 @@ from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
 from brain_nexus.core.client_words import record
 from brain_nexus.core.clients import ClientError, is_client_person
+from brain_nexus.core.contracts import AnswerTimestamp
 from brain_nexus.core.commercial import work_credits as wc
 from brain_nexus.media import media_jobs as mj
 from brain_nexus.media import asset_scope
@@ -84,11 +85,11 @@ class MediaJobOut(BaseModel):
     workflow_id: str
     correlation_id: str
     created_by: str
-    cancel_requested_at: str | None
-    started_at: str | None
-    finished_at: str | None
-    created_at: str
-    updated_at: str
+    cancel_requested_at: AnswerTimestamp | None
+    started_at: AnswerTimestamp | None
+    finished_at: AnswerTimestamp | None
+    created_at: AnswerTimestamp
+    updated_at: AnswerTimestamp
     live: MediaJobLive | None
     terminal: bool
     synthetic: Literal[True]

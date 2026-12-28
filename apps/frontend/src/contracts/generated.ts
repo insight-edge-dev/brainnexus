@@ -11103,14 +11103,14 @@ export interface MediaJobOut {
   "activity_attempts": number;
   "attempt": number;
   "brand_id": string;
-  "cancel_requested_at": string | null;
+  "cancel_requested_at": UtcTimestamp | null;
   "correlation_id": string;
-  "created_at": string;
+  "created_at": UtcTimestamp;
   "created_by": string;
   "error_code": string | null;
   "error_detail": string | null;
   "events"?: (Record<string, unknown>)[] | null;
-  "finished_at": string | null;
+  "finished_at": UtcTimestamp | null;
   "job_id": string;
   "job_type": string;
   "live": MediaJobLive | null;
@@ -11123,11 +11123,11 @@ export interface MediaJobOut {
   "request_sha256": string;
   "reused_output": boolean;
   "stage": string;
-  "started_at": string | null;
+  "started_at": UtcTimestamp | null;
   "state": "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
   "synthetic": true;
   "terminal": boolean;
-  "updated_at": string;
+  "updated_at": UtcTimestamp;
   "worker_identity": string | null;
   "workflow_id": string;
 }
@@ -14642,13 +14642,13 @@ export interface PresenterJob {
   "attempt": number;
   "avatar_id": string;
   "bound_seconds": number;
-  "cancel_requested_at"?: string | null;
+  "cancel_requested_at"?: UtcTimestamp | null;
   "captions_path"?: string | null;
   "captions_sha256"?: string | null;
-  "completed_at"?: string | null;
+  "completed_at"?: UtcTimestamp | null;
   "consent_expires_on"?: string | null;
   "cost_bound_microcredits"?: number | null;
-  "created_at": string;
+  "created_at": UtcTimestamp;
   "download_path"?: string | null;
   "duration_ms"?: number | null;
   "failure_code"?: string | null;
@@ -14669,7 +14669,7 @@ export interface PresenterJob {
   "task_id": string;
   "thumbnail_path"?: string | null;
   "thumbnail_sha256"?: string | null;
-  "updated_at": string;
+  "updated_at": UtcTimestamp;
   "voice_id": string;
   "warnings": string[];
   "workflow_id"?: string | null;
@@ -14684,7 +14684,7 @@ export interface PresenterJobDetail {
 export interface PresenterJobEvent {
   "actor_id": string;
   "cause": string;
-  "created_at": string;
+  "created_at": UtcTimestamp;
   "from_state"?: string | null;
   "seq": number;
   "to_state": string;

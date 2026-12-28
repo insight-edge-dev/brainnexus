@@ -31,6 +31,7 @@ from brain_nexus.tests.test_b8c_media_api import B, H, M, client  # noqa: F401 -
 from brain_nexus.tests.test_gateway_db import clean_limits, insert_limit, make_gw  # noqa: F401
 from brain_nexus.tests.test_heygen_adapter import FakeTransport, ok
 from brain_nexus.tests.test_heygen_gateway_db import ENGINE, ENV_ON, RATE, heygen_auth, real_gw  # noqa: F401
+from brain_nexus.tests.wire_rules import wire_errors
 
 needs_ffmpeg = pytest.mark.skipif(engine.ffmpeg_path() is None, reason="dev-only FFmpeg not installed")
 H_T2 = {"Authorization": f"Bearer {TOKENS['publisher_t2']}"}
@@ -418,6 +419,7 @@ def test_studio_mock_end_to_end_preview_download_and_duplicate(client):  # noqa:
     assert any(i["job_id"] == job["job_id"] for i in lst["items"])
     det = client.get(f"{M}/video/presenter/jobs/{job['job_id']}", headers=H).json()
     assert [e["to_state"] for e in det["events"]] == ["PREPARED", "COMPLETED"]
+    assert wire_errors(lst) == [] and wire_errors(det) == []  # the console refuses a time in any other form
     # brand and tenant isolation
     assert client.get(f"{M}/video/presenter/jobs/{job['job_id']}", headers=H_A1).status_code in (403, 404)
     assert client.get(f"{M}/video/presenter/jobs/{job['job_id']}", headers=H_T2).status_code in (403, 404)

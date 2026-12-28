@@ -99,6 +99,12 @@ def _apart(conn: Connection, tenant: str, since: datetime) -> int:
                         {"t": tenant, "s": since}).scalar_one()
 
 
+def _failing(conn: Connection, tenant: str) -> set[str]:
+    """Checks that could not run and have not run since. A check that runs leaves no record of its own: the pass of all checks does, and its warning ends by itself."""
+    return {str(f).removeprefix("check:") for f in conn.execute(text(
+        "SELECT fingerprint FROM guardian_alerts WHERE tenant_id = :t AND state = 'open' AND kind = 'check.failed'"), {"t": tenant}).scalars()}
+
+
 class AiResponsibilities:
     def __init__(self, db: Any, settings: Any):
         self.db, self.settings, self.store = db, settings, ClientStore(db, settings)
@@ -106,23 +112,23 @@ class AiResponsibilities:
     def view(self, p: Principal) -> dict[str, Any]:
         from brain_nexus.core.amendments import PARTS, accepted
         from brain_nexus.core.guardian.checks import NAMES, fresh_s
-        from brain_nexus.core.guardian import measure as ME
 
         require_platform_admin(p)
         now, op = datetime.now(timezone.utc), operator_tenant()
-        since, verdicts, steps, apart = now - timedelta(days=DAYS), [], [], 0
+        since, verdicts, steps, apart, failing = now - timedelta(days=DAYS), [], [], 0, set()
         for t in [x for x in self.store.tenant_ids() if x != op]:
             with self.db.scoped(t) as conn:
                 v, s = _of_clients(conn, t, since)
                 verdicts, steps, apart = verdicts + v, steps + s, apart + _apart(conn, t, since)
+                failing |= _failing(conn, t)
         names = sorted({c for d in DUTIES for c in d.checks})
         with self.db.scoped(op) as conn:
             looks = [dict(r) for r in conn.execute(text("SELECT role, verdict, answered, synthetic, count(*) AS n, max(created_at) AS at FROM ai_release_reviews WHERE tenant_id = :t AND"
                                                         " created_at > :s GROUP BY 1, 2, 3, 4"), {"t": op, "s": since}).mappings()]
             reports = conn.execute(text("SELECT count(*), max(created_at) FROM ai_release_reports WHERE tenant_id = :t AND created_at > :s"), {"t": op, "s": since}).one()
-            measured: dict[str, list[dict[str, Any]]] = {}
-            for r in ME.latest(conn, op, ["check"], fresh_s=fresh_s(), now=now):
-                measured.setdefault(str(r["subject"]), []).append(r)
+            failing |= _failing(conn, op)
+            passed = conn.execute(text("SELECT max(measured_at) FROM guardian_measurements WHERE tenant_id = :t AND measure = 'check_pass' AND measured_at > :f"),
+                                  {"t": op, "f": now - timedelta(seconds=fresh_s())}).scalar_one()
             on = {n: accepted(conn, n) is not None for n in PARTS}
         from brain_nexus.agents.central_brain.service import default_registry
 
@@ -131,12 +137,13 @@ class AiResponsibilities:
             rows = [(r["verdict"], r["n"], r["at"], r["synthetic"]) for r in verdicts if r["kind"] in d.verdicts]
             rows += [(r["verdict"].upper() if r["answered"] else "NO_ANSWER", r["n"], r["at"], r["synthetic"]) for r in looks if r["role"] in d.releases]
             done = sum(r[1] for r in rows) + sum(s["n"] for s in steps if s["role_id"] in d.steps) + (reports[0] if d.reports else 0)
-            seen = [r for c in d.checks for r in measured.get(c, [])]
-            at = max((x for x in [*(r[2] for r in rows), *(s["at"] for s in steps if s["role_id"] in d.steps), reports[1] if d.reports else None] if x), default=None)
-            bad = [NAMES[c] for c in d.checks if any(r["state"] not in ("ok", "unknown") or r["detail"].get("error") for r in measured.get(c, []))]
+            seen = bool(d.checks and passed)
+            at = max((x for x in [*(r[2] for r in rows), *(s["at"] for s in steps if s["role_id"] in d.steps), reports[1] if d.reports else None,
+                                  passed if seen else None] if x), default=None)
+            bad = [NAMES[c] for c in d.checks if c in failing]
             out.append({**{k: getattr(d, k) for k in ("key", "title", "role_id", "capability_id", "does", "may", "given", "gives", "knows", "passes_on")}, "agent": agents[d.role_id].name, "instructions": _instructions(d),
                         "done": done, "held": sum(r[1] for r in rows if r[0] != "PASS"), "simulated": sum(r[1] for r in rows if r[3]), "last_at": at,
-                        "checks": [NAMES[c] for c in d.checks], "checks_known": bool(seen), "checks_failed": bad,
+                        "checks": [NAMES[c] for c in d.checks], "checks_known": seen, "checks_failed": bad,
                         "state": "problem" if bad else "works" if done or seen else "no_record"})
         return {"days": DAYS, "items": out, "disagreements": apart, "never_decided_by_ai": list(DECIDES_NOTHING), "counts_as_check": on[4], "releases_count": on[1], "checks": names}
 

@@ -70023,6 +70023,8 @@
           "cancel_requested_at": {
             "anyOf": [
               {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -70036,6 +70038,8 @@
             "type": "string"
           },
           "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Created At",
             "type": "string"
           },
@@ -70083,6 +70087,8 @@
           "finished_at": {
             "anyOf": [
               {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -70179,6 +70185,8 @@
           "started_at": {
             "anyOf": [
               {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -70208,6 +70216,8 @@
             "type": "boolean"
           },
           "updated_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Updated At",
             "type": "string"
           },
@@ -91789,6 +91799,8 @@
           "cancel_requested_at": {
             "anyOf": [
               {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -91822,6 +91834,8 @@
           "completed_at": {
             "anyOf": [
               {
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "type": "string"
               },
               {
@@ -91853,6 +91867,8 @@
             "title": "Cost Bound Microcredits"
           },
           "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Created At",
             "type": "string"
           },
@@ -92027,6 +92043,8 @@
             "title": "Thumbnail Sha256"
           },
           "updated_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Updated At",
             "type": "string"
           },
@@ -92113,6 +92131,8 @@
             "type": "string"
           },
           "created_at": {
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
             "title": "Created At",
             "type": "string"
           },

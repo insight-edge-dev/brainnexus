@@ -91,7 +91,7 @@ def test_a_run_holds_at_the_approved_price_and_nobody_types_an_amount(db, api, p
     # what the pages read: the wallet of the client and the holds and entries of this brand
     w = get(api, "wallet")
     assert w["wallet_of"] == "client" and w["available_microcredits"] == 92 * M and w["price_version"] == priced and w["stop"] is None
-    assert {x["unit"]: x["microcredits"] for x in w["work"]} == UNITS and len(w["open_holds"]) == w["open_reservations"] == 2
+    assert {x["unit"]: x["microcredits"] for x in w["work"]} == {**UNITS, "article": None} and len(w["open_holds"]) == w["open_reservations"] == 2
     assert {h["says"] for h in w["open_holds"]} == {"UNKNOWN"}
     assert get(api, "reconciliation")["state"] == "BALANCED"
     assert [e["kind"] for e in get(api, "ledger")["items"]].count("reserve") == 2

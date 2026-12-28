@@ -123,6 +123,34 @@ def test_the_twelve_duties_show_what_was_really_done_and_only_to_the_platform(c)
     err(c.get("/sandbox/v1/platform/ai-responsibilities", headers=W.h(f"{BK}:admin1")), 403, "PLATFORM_ADMIN_REQUIRED")
 
 
+def test_the_checks_of_the_guardian_count_as_work_and_a_failed_one_only_until_it_runs_again(c, db, settings, admin_engine):
+    from brain_nexus.core.guardian import measure as ME
+    from brain_nexus.core.guardian.checks import Checks
+
+    def duty(key):
+        return next(x for x in c.get("/sandbox/v1/platform/ai-responsibilities", headers=W.h("padmin1")).json()["items"] if x["key"] == key)
+
+    def passed(at=None):
+        with db.scoped(operator_tenant()) as x:
+            ME.store(x, operator_tenant(), "check_pass", "all", 0.0, "failed", "ok", "the pass itself", at)
+
+    with admin_engine.begin() as a:  # a pass of an earlier test file would count as one of now
+        a.execute(text("SET LOCAL session_replication_role = replica"))
+        a.execute(text("DELETE FROM guardian_measurements WHERE measure = 'check_pass'"))
+    assert (duty("incidents")["state"], duty("incidents")["checks_known"]) == ("no_record", False)
+    passed(datetime.now(timezone.utc) - timedelta(days=2))
+    assert duty("incidents")["state"] == "no_record"  # too old to say anything about now
+    passed()
+    d = duty("incidents")
+    assert (d["state"], d["checks_known"], d["checks_failed"]) == ("works", True, []) and d["last_at"]
+    checks, failed = Checks(db, settings), []
+    checks._one("missed_runs", BK, lambda: 1 / 0, failed)  # in the records of one client
+    d = duty("automation")
+    assert failed == [f"missed_runs:{BK}"] and d["state"] == "problem" and len(d["checks_failed"]) == 1
+    checks._one("missed_runs", BK, lambda: None, failed)
+    assert (duty("automation")["checks_failed"], duty("automation")["state"]) == ([], "works")
+
+
 def test_a_client_sees_and_changes_nothing_of_another_client(c, db):
     rid = RUNS[BK]["detail"]["result"]["run_id"]
     err(c.get(f"{G.REVIEW}/pieces/{rid}", headers=W.h(f"{BT}-one:editor")), 404, "NOT_FOUND")

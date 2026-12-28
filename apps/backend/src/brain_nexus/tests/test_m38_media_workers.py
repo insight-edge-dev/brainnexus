@@ -31,6 +31,7 @@ from brain_nexus.media.render.pipelines import RenderContext
 from brain_nexus.media.rights import Provenance
 from brain_nexus.media.store import AssetNotFound, LocalAssetStore
 from brain_nexus.tests.test_m37_a2_distributed_workers import CoreWorkerThread, MediaWorkerProcess, _activity_runs
+from brain_nexus.tests.wire_rules import wire_errors
 
 needs_ffmpeg = pytest.mark.skipif(engine.ffmpeg_path() is None, reason="dev-only FFmpeg not installed")
 J = "/sandbox/v1/media/jobs"
@@ -316,6 +317,7 @@ def test_inprocess_submit_runs_the_job_and_is_idempotent(api, admin_engine):
     assert api.post(J, headers=_h("VIEW"), json=SUBS).status_code == 403  # read-only role cannot submit
     got = api.get(f"{J}/{job['job_id']}?brand_id={B}", headers=h).json()
     assert [e["to_state"] for e in got["events"]] == ["QUEUED", "SUCCEEDED"]
+    assert got["finished_at"] and wire_errors(got) == []  # the console refuses a time in any other form
     lst = api.get(f"{J}?brand_id={B}", headers=h)
     assert lst.status_code == 200, lst.text
     assert any(x["job_id"] == job["job_id"] for x in lst.json()["items"])

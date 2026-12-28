@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from brain_nexus.core.contracts import AnswerTimestamp
+
 JobState = Literal["PREPARED", "SUBMITTED", "PROCESSING", "COMPLETED", "FAILED", "CANCELLED", "UNCERTAIN", "REFUSED",
                    "HELD"]
 
@@ -37,13 +39,13 @@ class PresenterJob(_Out):
     warnings: list[str]
     rights_status: Literal["UNKNOWN"]
     publish_status: Literal["BLOCKED"]
-    cancel_requested_at: str | None = None
+    cancel_requested_at: AnswerTimestamp | None = None
     last_signal: str | None = None
     status_reads: int
     synthetic: bool
-    created_at: str
-    updated_at: str
-    completed_at: str | None = None
+    created_at: AnswerTimestamp
+    updated_at: AnswerTimestamp
+    completed_at: AnswerTimestamp | None = None
     consent_expires_on: str | None = None
     avatar_id: str
     voice_id: str
@@ -60,7 +62,7 @@ class PresenterJobEvent(_Out):
     to_state: str
     cause: str
     actor_id: str
-    created_at: str
+    created_at: AnswerTimestamp
 
 
 class PresenterJobList(_Out):

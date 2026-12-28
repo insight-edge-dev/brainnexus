@@ -17,9 +17,10 @@ export const CLIENT_READ_PAGES = [
   "/creative/dna", "/think-tank", "/memory", "/pipeline", "/production", "/recovery", "/studio", "/runs", "/policy", "/security", "/content/playlists",
 ] as const;
 /** The parts of the interface that answer for the named client (`client_scope` in the backend, test_m45_client_pages.py; `content/items`
- * filters by client and brand itself: without them the results on /analytics counted the pieces of every client). */
+ * filters by client and brand itself: without them the results on /analytics counted the pieces of every client). `platforms/switches`
+ * belongs to the whole installation: the Super Admin names a client in it, and it is never read in a client's place. */
 const COVERED =
-  /^(brands|channels|creative|media|platforms|analytics|cockpit|calendar|intelligence|research|articles|benchmark|credits|usage|evidence|factory|context\/handoffs|continuity|lifecycle|policy|security|content-requests|content\/items|brain\/executions|think-tank|memory|knowledge|pipeline|production|recovery|publishing|registries|conversions|next-steps|channel-growth|result-origins|playlists|platform-rules|seo-diagnostics|journeys|subscriptions|tenancy|monitoring|certification|launch-readiness)(?=[/?]|$)/;
+  /^(brands|channels|creative|media|platforms(?!\/switches)|analytics|cockpit|calendar|intelligence|research|articles|benchmark|credits|usage|evidence|factory|context\/handoffs|continuity|lifecycle|policy|security|content-requests|content\/items|brain\/executions|think-tank|memory|knowledge|pipeline|production|recovery|publishing|registries|conversions|next-steps|channel-growth|result-origins|playlists|platform-rules|seo-diagnostics|journeys|subscriptions|tenancy|monitoring|certification|launch-readiness)(?=[/?]|$)/;
 const ID = /^[A-Za-z0-9_.-]{1,128}$/;
 
 export function isClientReadPage(pathname: string | null | undefined): boolean {
