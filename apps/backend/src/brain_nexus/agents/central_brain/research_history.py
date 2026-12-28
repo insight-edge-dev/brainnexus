@@ -8,11 +8,16 @@ calculation began with nothing. Now the approved entries of the same brand join 
 * practice entries stay marked as practice, as before;
 * figures of different regions, or of a day, a week and a month, are never put into one average;
 * an observed signal counts again only while it has not run out;
-* a call to buy or sell never counts, also one that was approved before this was checked.
+* a call to buy or sell never counts, also one that was approved before this was checked;
+* only what AI may read today (TR15-01): a place without an answer counts as one that AI may not read, also when a person approved the
+  entry before that question existed, and a later no for a source of the same name holds for it too.
 """
 
 from __future__ import annotations
 
+import re
+import unicodedata
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import text
@@ -27,6 +32,8 @@ _APPROVED = text(
     " a.brand_id = e.brand_id AND a.approval_id = e.approval_id AND a.decision = 'GO' WHERE e.tenant_id = :t AND e.brand_id = :b AND e.spec_workflow_id = :w"
     " AND e.objective -> 'research' ->> 'workflow' = :w AND (CAST(:r AS uuid) IS NULL OR e.execution_id = CAST(:r AS uuid)) ORDER BY e.created_at DESC, e.execution_id LIMIT :n")
 
+_REFUSED = text("SELECT name, CAST(source_id AS text) FROM research_sources WHERE tenant_id = :t AND brand_id = :b AND ai_use = 'refused'")
+
 
 def approved_runs(db: Any, tenant: str, brand: str, workflow: str, run_id: str | None = None) -> list[dict[str, Any]]:
     with db.scoped(tenant, brand) as conn:
@@ -34,7 +41,49 @@ def approved_runs(db: Any, tenant: str, brand: str, workflow: str, run_id: str |
 
 
 def approved_in(conn: Any, tenant: str, brand: str, workflow: str, run_id: str | None = None) -> list[dict[str, Any]]:
-    return [dict(r) for r in conn.execute(_APPROVED, {"t": tenant, "b": brand, "w": workflow, "n": MAX_RUNS, "r": run_id}).mappings()]
+    runs = [dict(r) for r in conn.execute(_APPROVED, {"t": tenant, "b": brand, "w": workflow, "n": MAX_RUNS, "r": run_id}).mappings()]
+    if runs:
+        no = {place_key(x) for r in conn.execute(_REFUSED, {"t": tenant, "b": brand}) for x in r} - {""}
+        for r in runs:
+            r["refused_today"] = no
+    return runs
+
+
+def place_key(name: Any) -> str:
+    """The name of a place as the entry form writes it ("Town paper" is "town-paper")."""
+    plain = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")[:80].rstrip("-")
+
+
+def no_ai(run: dict[str, Any], places: Iterable[str]) -> str | None:
+    """``refused`` or ``unknown`` when AI may not read one of these places of a run today, otherwise None. Practice needs no answer."""
+    rows = {str(s.get("source_id")): s for s in (run["result"] or {}).get("sources") or []}
+    said = ["refused" if place_key(p) in run.get("refused_today", ()) else "allowed" if (s := rows.get(p) or {}).get("synthetic") else
+            s.get("ai_use") or "unknown" for p in places]
+    return "refused" if "refused" in said else None if said and set(said) == {"allowed"} else "unknown"
+
+
+def places_of(o: dict[str, Any], c: dict[str, Any]) -> set[str]:
+    """Every place an observation rests on: where it was seen, through what else it came in, and what supports it."""
+    return {str(r["source_id"]) for r in o.get("source_refs") or [] if r.get("source_id")} | {str(c["source_id"])} | {
+        str(e["source_id"]) for e in c.get("evidence") or [] if e.get("stance") == "supports" and e.get("source_id")}
+
+
+def not_read(w02: list[dict[str, Any]], w03: list[dict[str, Any]], now: str) -> list[dict[str, str]]:
+    """The places of approved entries that would count if AI might read them, each once, with why it may not. What ran out, or was
+    entered again with an answer since, is not named."""
+    figures, signals = {period_key(x) for x in records_of(w02)}, {(s["topic"].strip().lower(), s["source_id"]) for s in signals_of(w03)}
+    out: dict[str, str] = {}
+    for r in (*w02, *w03):
+        res = r["result"] or {}
+        held = {str(x["source_id"]) for x in res.get("records") or [] if x.get("usable") and x.get("value") is not None and period_key(x) not in figures}
+        for c in res.get("candidates") or []:
+            if c.get("status") == "CANDIDATE" and c["expires_at"] > now and (c["topic"].strip().lower(), c["source_id"]) not in signals:
+                held |= places_of({}, c)
+        for p in held:
+            if (why := no_ai(r, [p])) is not None and out.get(p) != "refused":
+                out[p] = why
+    return [{"source_id": p, "ai_use": w} for p, w in sorted(out.items())]
 
 
 def period_key(x: Any) -> tuple[str, ...]:
@@ -60,7 +109,7 @@ def records_of(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         reg = res.get("evidence_registry") or {}
         may = {*(reg.get("searchable_after_approval") or []), *(reg.get("synthetic_labelled") or [])}
         for x in res.get("records") or []:
-            if x.get("usable") and x.get("value") is not None and x["record_id"] in may and len(out) < MAX_KEPT:
+            if x.get("usable") and x.get("value") is not None and x["record_id"] in may and len(out) < MAX_KEPT and no_ai(r, [str(x["source_id"])]) is None:
                 out.setdefault(period_key(x), {**x, "run_id": str(r["execution_id"])})
     return sorted(out.values(), key=lambda x: (x["source_id"], x["metric"], x["period_start_at"]))
 
@@ -70,7 +119,8 @@ def signals_of(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out: dict[tuple[str, str], dict[str, Any]] = {}
     for r in runs:
         for c in (r["result"] or {}).get("candidates") or []:
-            if c.get("status") == "CANDIDATE" and len(out) < MAX_KEPT and not is_trade_call(c["topic"], c.get("claim")):
+            if (c.get("status") == "CANDIDATE" and len(out) < MAX_KEPT and not is_trade_call(c["topic"], c.get("claim"))
+                    and no_ai(r, places_of({}, c)) is None):
                 out.setdefault((c["topic"].strip().lower(), c["source_id"]), {
                     **{k: c[k] for k in ("topic", "source_id", "observed_at", "expires_at", "synthetic")}, "run_id": str(r["execution_id"])})
     return list(out.values())
@@ -82,9 +132,10 @@ def wanted_now(runs: list[dict[str, Any]], now: str) -> list[dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for r in runs:
         res = r["result"] or {}
-        calls = {c.get("signal_id") for c in res.get("candidates") or [] if is_trade_call(c.get("topic"), c.get("claim"))}
+        seen = {c.get("signal_id"): c for c in res.get("candidates") or []}
         for o in res.get("opportunities") or []:
-            if o.get("signal_id") in calls - {None} or is_trade_call(o["topic"]):
+            c = seen.get(o.get("signal_id"))
+            if c is None or is_trade_call(o["topic"]) or is_trade_call(c.get("topic"), c.get("claim")) or no_ai(r, places_of(o, c)) is not None:
                 continue
             if not o.get("synthetic") and o["expires_at"] > now and o["topic"].strip().lower() not in out:
                 out[o["topic"].strip().lower()] = {"topic": o["topic"], "score": round(min(1.0, max(0.0, float(o["score"]))), 4),
@@ -116,4 +167,4 @@ def view(db: Any, tenant: str, brand: str, now: str) -> dict[str, Any]:
     return {"brand_id": brand, "approved_runs": len(w02) + len(w03), "series": series(records_of(w02)),
             "signals": [{**{k: s[k] for k in ("topic", "source_id", "observed_at", "expires_at", "run_id")}, "practice": bool(s["synthetic"]),
                          "in_force": s["expires_at"] > now} for s in signals_of(w03)],
-            "pieces": signal_piece.offers(db, tenant, w03, now)}
+            "pieces": signal_piece.offers(db, tenant, w03, now), "held_back": not_read(w02, w03, now)}

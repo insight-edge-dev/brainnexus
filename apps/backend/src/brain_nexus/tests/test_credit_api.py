@@ -15,6 +15,7 @@ import secrets
 import threading
 import time
 import uuid
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -176,6 +177,16 @@ def test_client_never_reads_supplier_cost(client):
     assert seen and all(e["supplier_cost_microcredits"] is None and e["gross_spread"] is None for e in seen)
     assert '"supplier_cost_microcredits":200' not in cv.text.replace(" ", "")  # never in the client body
     assert '"supplier_cost_microcredits":null' in cv.text.replace(" ", "")
+    # whoever is signed in for a client reads the client's price book, whatever they do there (Mission 45)
+    authn = client.app.state.sandbox.authn
+    known = authn.authenticate
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(authn, "authenticate", lambda a: replace(known(a), session_id="signed-in"))
+        for who in (H_ED, H_APP, H_F):
+            said = client.get(f"{CR}/price-book", headers=who)
+            assert said.status_code == 200 and said.json()["audience"] == "client", said.text
+            assert all(e["supplier_cost_microcredits"] is None and e["gross_spread"] is None for e in said.json()["items"])
+            assert '"supplier_cost_microcredits":200' not in said.text.replace(" ", "")
 
 
 def test_concurrent_reservations_cannot_overspend(db):

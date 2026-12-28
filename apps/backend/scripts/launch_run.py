@@ -80,7 +80,7 @@ def _run(a, out, L, state, tests, names, back, facts, problems) -> int:  # noqa:
     if a.check:
         for p in problems:
             print(f"missing: {p}")
-        print(f"{tests['named']} tests by name, {len(abilities['cannot_run'])} uses of abilities cannot run, way back {str(back['before'])[:12]}. "
+        print(f"{tests['named']} tests by name, abilities: {L.uses(abilities)}, way back {str(back['before'])[:12]}. "
               "Nothing was started or written.")
         return 1 if problems else 0
     settings = load_settings()

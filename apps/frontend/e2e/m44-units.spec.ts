@@ -86,7 +86,8 @@ test("content settings: ticking options, safe sample addresses and consent in wo
 
 test("owner decisions: 'later' stays open; a missing development test is not an error, a failure is", async () => {
   const d = (outcome: string) => ({ recordable: true, decision: { outcome } }) as never;
-  expect([isOpen({ recordable: true, decision: null }), isOpen(d("later")), isOpen(d("other")), isOpen({ recordable: false, decision: null })]).toEqual([true, true, false, false]);
+  const terminal = { recordable: false, decision: null }; // typed in a terminal only: open as well, and counted above and in the list
+  expect([isOpen({ decision: null }), isOpen(d("later")), isOpen(d("other")), isOpen(terminal)]).toEqual([true, true, false, true]);
   const gone = new SandboxApiError("Not Found", 404, "HTTP_404", null, false);
   expect(await readTestMode(async () => ["a"], async () => Promise.reject(gone))).toEqual({ status: null });
   await expect(readTestMode(async () => ["a"], async () => Promise.reject(new SandboxApiError("no", 403, "PLATFORM_ADMIN_REQUIRED", null, false)))).rejects.toThrow();

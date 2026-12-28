@@ -71,6 +71,7 @@ def _sha(text_: str) -> str:
 # ---- context facts (prepare) -----------------------------------------------------------------------
 def w06_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest) -> tuple[tuple[ContextItem, ...],
                                                                                     dict[str, Any] | None]:
+    from brain_nexus.agents.central_brain import topic_choice
     from brain_nexus.agents.central_brain.pipeline import _approval_facts
 
     sp = req.standard_pipeline
@@ -110,6 +111,10 @@ def w06_context(brain: CentralBrain, p: Principal, req: ObjectiveRequest) -> tup
         _item("w06_directive", {"round": sp.redraft_round, "redraft_of": sp.redraft_of,
                                 "exclude_item_ids": list(sp.exclude_item_ids)}, "request:standard_pipeline"),
     )
+    with brain.db.scoped(tenant, brand) as conn:
+        waiting = topic_choice.held_back(conn, tenant)
+    if waiting:
+        items = (*items, _item("notes_waiting", waiting, "db:client_intelligence_items (no answer whether AI may read them)"))
     knowledge = None
     if entry["knowledge_item_ids"]:
         knowledge = {"tags": entry["knowledge_tags"], "prefer_ids": entry["knowledge_item_ids"],
@@ -165,7 +170,7 @@ def w06_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, obj: Norma
                            if policy is not None and policy.status is ContextStatus.AVAILABLE else None),
                 "channel_in_scope": chan is not None and chan.status is ContextStatus.AVAILABLE,
                 "knowledge_ids": [k["item_id"] for k in knowledge],
-                "missing_context": [k for k in ctx.missing if k in ESSENTIAL_CONTEXT],
+                "missing_context": [k for k in ctx.missing if k in ESSENTIAL_CONTEXT], "notes_waiting": _val(ctx, "notes_waiting", 0),
                 "context_version": ctx.context_version, "registry_sha256": registry_sha256,
                 "steps": [{"step_id": s.step_id, "index": s.workflow_step_index, "role_id": s.role_id,
                            "capability_id": s.capability_id, "disposition": s.disposition.value} for s in plan.steps],

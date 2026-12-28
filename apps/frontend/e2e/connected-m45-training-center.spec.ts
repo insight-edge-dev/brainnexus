@@ -4,7 +4,7 @@
  */
 import { expect, test } from "@playwright/test";
 import type { AllFeedback, TrainingCenter } from "../src/contracts/generated";
-import { client, installM37, summary } from "./fixtures/m37-backend";
+import { KNOWLEDGE, client, installM37, summary } from "./fixtures/m37-backend";
 import { m41Gets } from "./fixtures/m41-backend";
 
 type Portal = Parameters<typeof m41Gets>[0];
@@ -12,7 +12,7 @@ const AT = "2026-12-20T08:00:00.000Z";
 const RUN = "11111111-1111-4111-8111-111111111111";
 const center = (o: Partial<TrainingCenter> = {}): TrainingCenter => ({
   tenant_id: "fx-client-a", brand_id: "fx-brand-a", team: true,
-  documents: { in_use: 4, expired: 1, not_yet_valid: 0, archived: 2, not_ready: 0, to_approve: 3, failed: 1, changed_at: AT },
+  documents: { in_use: 4, expired: 1, not_yet_valid: 0, archived: 2, not_ready: 0, to_approve: 3, failed: 1, ai_undecided: 2, changed_at: AT },
   work: { running: 0, last_finished_at: AT },
   sources: { active: 2, paused: 0, failing: 1, last_read_at: null },
   client_knowledge_allowed: true,
@@ -51,6 +51,8 @@ test("the overview says what is there, leads to each page, and names what nobody
   }
   await expect(page.getByTestId("center-pieces").getByRole("link", { name: "Spring bread" })).toHaveAttribute("href", `/intelligence/why?execution_id=${RUN}`);
   await expect(page.getByTestId("center-known")).toContainText("2 waiting for a decision");
+  await expect(page.getByTestId("center-ai-use")).toContainText("2");
+  await expect(page.getByTestId("center-ai-use")).toHaveAttribute("href", "/intelligence/sources#ai-use-h");
   for (const width of [390, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -123,4 +125,49 @@ test("answers for a read-only account: no figure of the team, no link to a page 
   await page.goto("/intelligence/feedback?brand=fx-brand-a");
   await expect(page.getByTestId("feedback-row")).toHaveCount(1);
   await expect(page.getByTestId("feedback-row").getByRole("link")).toHaveCount(0);
+});
+
+test("a client's editor decides about a waiting text of the brand and is led to it; no way leads to a page that is closed for them", async ({ page }) => {
+  const known = { ...KNOWLEDGE, brand_id: "fx-brand-a" };
+  const log = await installM37(
+    page,
+    { ...gets("editor", center({ instruction_drafts: 2 }), all({ items: [row({ id: "f3", about: "instruction", led_to: { state: "open", text: "A better instruction was written.", to: "instruction", ref: "d1" } })], total: 1, matching: 1, counts: { instruction: 1 } })), knowledge: known },
+    (c) => (c.method === "POST" && c.path.startsWith("knowledge/chunks/") ? { body: { chunk_id: KNOWLEDGE.chunks[0].chunk_id, review_id: RUN, decision: "APPROVED" } } : undefined),
+  );
+  await page.goto("/intelligence/center?brand=fx-brand-a");
+  await expect(page.getByTestId("center-known")).toContainText("2 open, kept by the platform's team");
+  await expect(page.locator('main a[href^="/prompts"]')).toHaveCount(0);
+  await page.getByTestId("center-memory-waiting").click();
+  await expect(page.getByTestId("ws-tab-knowledge")).toHaveText("Brand knowledge");
+  await expect(page.getByTestId("ws-tab-knowledge")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("kb-role-note")).toHaveCount(0);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  }
+  await page.getByTestId("kb-approve").first().click();
+  await page.getByTestId("kb-review-dialog").getByRole("textbox").fill("Checked against the brand guide.");
+  await page.getByTestId("kb-review-dialog").getByRole("button", { name: "Approve" }).click();
+  await expect.poll(() => log.calls.find((c) => c.method === "POST" && c.path === `knowledge/chunks/${KNOWLEDGE.chunks[0].chunk_id}/review`)?.body).toMatchObject({ brand_id: "fx-brand-a", decision: "APPROVED" });
+  await page.goto("/workspace"); // the section stands on the page without an address by hand
+  await page.getByTestId("ws-tab-knowledge").click();
+  await expect(page.getByTestId("ws-knowledge")).toBeVisible();
+  await page.goto("/intelligence/feedback?brand=fx-brand-a");
+  await expect(page.getByTestId("feedback-row")).toContainText("A better instruction was written.");
+  await expect(page.getByTestId("feedback-row").getByRole("link")).toHaveCount(0);
+});
+
+test("a read-only account is not offered the section of brand knowledge, which the server refuses it", async ({ page }) => {
+  await installM37(page, gets("viewer"));
+  await page.goto("/workspace");
+  await expect(page.getByTestId("ws-tab-brand")).toBeVisible();
+  await expect(page.getByTestId("ws-tab-knowledge")).toHaveCount(0);
+});
+
+test("the Super Admin sees the drafts of instructions with the way to them, and who decides about a text of the brand", async ({ page }) => {
+  await installM37(page, { ...gets("admin", center({ instruction_drafts: 2 })), knowledge: KNOWLEDGE });
+  await page.goto("/intelligence/center?tenant=fx-client-a&brand=fx-brand-a");
+  await expect(page.getByTestId("center-known").getByRole("link", { name: "Drafts of instructions" })).toHaveAttribute("href", "/prompts");
+  await page.goto("/workspace?tenant=fx-client-a&brand=fx-brand-a&tab=knowledge");
+  await expect(page.getByTestId("kb-role-note")).toContainText("needs this role");
 });

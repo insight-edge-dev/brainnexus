@@ -156,7 +156,7 @@ class _Change(BaseModel):
 
 class EngineOption(_Change):
     """A cheaper engine for work the brand may choose the engine of, by real orders and the decisions of people."""
-    state: Literal["ready", "not_open", "fewer_approved"]
+    state: Literal["ready", "not_open", "fewer_approved", "tried_and_worse"]
     per: Literal["order", "second"] = Field(description="what the two charges below are for")
     charged_before_microcredits: int
     charged_after_microcredits: int
@@ -164,12 +164,23 @@ class EngineOption(_Change):
     approved_after_pct: int
     reviewed_before: int
     reviewed_after: int
+    usual_before_ms: int | None = Field(description="the usual time from the order to the file")
+    usual_after_ms: int | None
 
 
 class TakenBack(BaseModel):
     by: str
     reason: str
     at: str
+
+
+class SinceChange(BaseModel):
+    """What people decided about the pieces ordered after the change, beside the engine used before."""
+    state: Literal["not_enough_runs", "as_good", "fewer_approved"]
+    reviewed: int
+    approved_pct: int | None
+    reviewed_before: int
+    approved_before_pct: int | None
 
 
 class EngineChange(_Change):
@@ -180,6 +191,7 @@ class EngineChange(_Change):
     at: str
     taken_back: TakenBack | None = None
     can_go_back: bool = Field(description="this change is the last one and still in force")
+    since: SinceChange | None = Field(default=None, description="only for the change that is in force")
 
 
 class EngineResults(BaseModel):

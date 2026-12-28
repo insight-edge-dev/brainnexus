@@ -310,7 +310,7 @@ export function CorrectionPanel({ mode, contentId, tenant, onChange }: { mode: A
             ))}
             {d.items.some((c) => c.state === "open") ? (
               <Notice>
-                A corrected version is written only from approved knowledge. Correct the wrong entry in the <Link href="/memory">Brand Memory</Link> first (the passport names the entries), then request a new version of
+                A corrected version is written only from approved knowledge. Correct the wrong entry in the <Link href="/workspace?tab=knowledge">Knowledge base</Link> of the brand first (the passport names the entries), then request a new version of
                 this piece and have it approved.
               </Notice>
             ) : (

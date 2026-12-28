@@ -7,7 +7,7 @@ import { JOINED, joinMenu, tabsFor } from "../src/lib/joined";
 import { portalNav } from "../src/lib/portal";
 import { m41Gets, portalMe } from "./fixtures/m41-backend";
 import { CTX_EDITOR, err, installM37, m37Gets } from "./fixtures/m37-backend";
-import { PREFS, studioGets } from "./fixtures/studio";
+import { ESTIMATE, PREFS, PROPOSAL, setting, studioGets } from "./fixtures/studio";
 
 const SERVICES = /heygen|eleven ?labs|openai|cloudinary/i;
 
@@ -71,6 +71,50 @@ test.describe("what a client's people do not read", () => {
     await page.goto("/avatar-studio/engines");
     await expect(page.getByTestId("engines")).toContainText(SERVICES);
   });
+
+  for (const [width, height] of [[1440, 900], [390, 844]] as const)
+    test(`at ${width} px the studio asks for no engine list and no price for a client, and shows none`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const refused: string[] = [];
+      page.on("response", (r) => (r.status() >= 400 && r.url().includes("/api/sandbox/studio/") ? refused.push(r.url()) : undefined));
+      // what the server sends to somebody signed in for a client: no amount, no price, no supplier beside it
+      const estimate = {
+        ...ESTIMATE, amounts_visible: false, expected_microcredits: null, highest_microcredits: null, expected_usd: null, highest_usd: null, complete: null, not_known: [], not_confirmed: [],
+        lines: ESTIMATE.lines.map((l) => ({ ...l, unit: "second", price: null, provider_id: null, engine: "avatar_6", expected_microcredits: null, highest_microcredits: null })),
+      };
+      const proposal = { ...PROPOSAL, engine: { ...PROPOSAL.engine, provider_id: null } };
+      const kept = {
+        selection_id: "5d1c9a10-58a8-4a59-9c5e-2f6b2c1f9a10", tenant_id: "fx-client-a", brand_id: "fx-brand-a", execution_id: null, automation_id: null, account_id: null, mode: "automatic", status: "CHOSEN", simulated: true,
+        avatar_provider: "heygen", avatar_id: "look_b", voice_provider: "elevenlabs", voice_id: "v_a", presenter_engine: "avatar_6", supersedes: null, made_by: "fx-editor", made_by_human: true, created_at: "2026-12-21T10:00:00.000Z", ask: { language: "en", content_format: "youtube_short" }, result: proposal,
+      };
+      const gets: Record<string, unknown> = {
+        ...m37Gets(CTX_EDITOR), ...studioGets(), "portal/me": portalMe("editor"), "studio/selections": { tenant_id: "fx-client-a", brand_id: "fx-brand-a", items: [kept], total: 1, limit: 10, offset: 0 },
+        "studio/preferences": { ...PREFS, settings: [...PREFS.settings, setting("speech_model", "Speech model", { value: "eleven_v3", options: ["automatic", "eleven_v3"] })] },
+      };
+      const log = await installM37(page, gets, (c) =>
+        c.path === "studio/engines" || c.path === "studio/speech-models" ? { status: 403, body: { error_code: "PLATFORM_ONLY", message: "kept by the platform team" } }
+          : c.path === "studio/recommend" ? { body: proposal } : c.path === "studio/estimate" ? { body: estimate } : undefined);
+      await page.goto("/avatar-studio/engines");
+      await expect(page.getByTestId("test-mode")).toBeVisible();
+      await expect(page.getByTestId("engines")).toHaveCount(0);
+      await expect(page.getByTestId("models")).toHaveCount(0);
+      await page.goto("/avatar-studio/plan");
+      await page.getByTestId("plan-work").click();
+      const parts = page.getByTestId("estimate-parts");
+      await expect(parts.getByTestId("estimate-line")).toHaveCount(ESTIMATE.lines.length);
+      await expect(parts).toContainText("30 seconds");
+      await expect(page.getByTestId("estimate")).toHaveCount(0);
+      await expect(page.getByTestId("plan-result")).toContainText("Look B");
+      await expect(parts).not.toContainText(/USD|\$|price|undefined|null/i);
+      await expect(page.locator("main")).not.toContainText(SERVICES);
+      await page.getByTestId("selection-override").click();
+      const dialog = page.getByTestId("override-dialog");
+      await expect(dialog.getByLabel("Speech model").locator("option")).toHaveText(["Keep", "Automatic", "Version 3"]); // what was opened to this client
+      await expect(dialog).not.toContainText(SERVICES);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      expect(refused).toEqual([]);
+      expect(log.calls.filter((c) => /^studio\/(engines|speech-models)/.test(c.path))).toEqual([]);
+    });
 
   test("the menu of a client is a short, fixed list", () => {
     const nav = portalNav("client");

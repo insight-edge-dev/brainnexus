@@ -139,7 +139,6 @@ function RightRow({ desk, r, brandName, onDecided }: { desk: Desk; r: StudioRigh
     setAsk(null);
     if (ok) onDecided(d === "APPROVED" ? `The right for ${r.display_name} is approved.` : d === "REJECTED" ? `The right for ${r.display_name} is rejected.` : `The right for ${r.display_name} is withdrawn.`);
   };
-  const second = r.requested_by === desk.actorId && !["stock", "provider_library"].includes(r.subject);
   const s = r.status === "APPROVED" && !r.in_force ? { t: "Expired", tone: "warn" } : (STATUS[r.status] ?? { t: r.status, tone: "neutral" });
   return (
     <li className="as-right" data-testid="right" data-status={r.status} data-in-force={r.in_force}>
@@ -166,9 +165,9 @@ function RightRow({ desk, r, brandName, onDecided }: { desk: Desk; r: StudioRigh
       <span className="btn-row">
         {desk.admin && r.status === "REQUESTED" ? (
           <>
-            <button type="button" className="btn btn-sm btn-primary" disabled={second} onClick={() => setAsk("APPROVED")} data-testid="right-approve">Approve</button>
+            <button type="button" className="btn btn-sm btn-primary" disabled={!r.may_decide} onClick={() => setAsk("APPROVED")} data-testid="right-approve">Approve</button>
             <button type="button" className="btn btn-sm" onClick={() => setAsk("REJECTED")} data-testid="right-reject">Reject</button>
-            {second ? <span className="small muted">Another Super Admin must approve this: you recorded it yourself.</span> : null}
+            {r.why_not === "OWN_WORK" ? <span className="small muted" data-testid="right-own">Another Super Admin must approve this: you recorded it yourself.</span> : null}
           </>
         ) : null}
         {(desk.admin || desk.clientAdmin) && r.status === "APPROVED" ? <button type="button" className="btn btn-sm btn-danger" onClick={() => setAsk("REVOKED")} data-testid="right-revoke">Withdraw</button> : null}

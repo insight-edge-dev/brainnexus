@@ -30,7 +30,8 @@ const SURFACES: Surface[] = ["prompt", "log", "export", "browser_storage", "inci
 const METHODS: NonNullable<CredentialEventCreate["rotation_method"]>[] = ["provider_console", "oauth_reauthorization", "manual_vault_update"];
 const TOOL = /^[A-Za-z][A-Za-z0-9 -]{1,63}$/;
 
-export function CredentialEventForm({ brandId, offline, actorId, onDone }: { brandId: string; offline: boolean; actorId: string | null; onDone: () => void }) {
+/** `forClient`: an administrator of the platform records it for one brand of a client. */
+export function CredentialEventForm({ brandId, offline, actorId, onDone, forClient = false }: { brandId: string; offline: boolean; actorId: string | null; onDone: () => void; forClient?: boolean }) {
   const id = useId();
   const [event, setEvent] = useState<CredentialEventCreate["event"]>("rotation");
   const [connector, setConnector] = useState("");
@@ -106,6 +107,12 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
       </div>
       <div className="card-body stack">
         {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
+        <div data-testid="w23-limits">
+          <Notice tone="info">
+            This record changes no key: renewing or withdrawing it happens at the platform itself. It names a planned channel of the brand, not the account that is really connected.
+            {forClient ? " It is kept with this client under your name. Somebody of the client who approves decides about it, never the person who recorded it." : ""}
+          </Notice>
+        </div>
         <div className="form-grid">
           <div className="field">
             <label htmlFor={`${id}-event`}>Event</label>

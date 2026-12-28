@@ -83,7 +83,7 @@ def view(brain: Any, tenant: str, brand: str) -> dict[str, Any]:
             "advice": [_advice(reg, x) for x in rows[:200]], "available": sr.available()}
 
 
-def ask(brain: Any, p: Principal, brand: str, execution_id: str, idem: str) -> tuple[dict[str, Any], bool]:
+def ask(brain: Any, p: Principal, brand: str, execution_id: str, idem: str, *, platform: bool = False) -> tuple[dict[str, Any], bool]:
     """One answer per version: asking again shows it."""
     tenant = p.scope.tenant_id
     base = brain.store.get(tenant, brand, execution_id)
@@ -94,7 +94,7 @@ def ask(brain: Any, p: Principal, brand: str, execution_id: str, idem: str) -> t
     created = False
     if not any(a["execution_id"] == execution_id for a in now["advice"]):
         role, _ = choose(target, {s["role_id"]: s["asked_30_days"] for s in now["specialists"]})
-        _, created = sr.request(brain, p, brand, execution_id, role, SPECIALISTS[role], idem)
+        _, created = sr.request(brain, p, brand, execution_id, role, SPECIALISTS[role], idem, platform=platform)
         now = view(brain, tenant, brand)
     return now, created
 

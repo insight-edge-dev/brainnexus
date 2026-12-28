@@ -43,7 +43,7 @@ test("W09 Shorts submits a 9:16 short_presenter segment", () => {
 
 const consent = (status: string, selectable: boolean) => ({ status, reason: selectable ? null : `${status}: x`, allowed_uses: [], voice_ids: [], expires_on: null }) as PresenterCatalog["avatars"][number]["consent"];
 const catalog: PresenterCatalog = {
-  source: "heygen", state: "CACHED", synthetic: false, use: "long_form_intro", note: "cached", voices: [{ voice_id: "voice_xyz", name: "Calm" }],
+  source: "heygen", state: "CACHED", synthetic: false, use: "long_form_intro", note: "cached", fetched: { avatars: "2026-12-20T09:00:00.000Z", voices: null, wallet: null }, voices: [{ voice_id: "voice_xyz", name: "Calm" }],
   avatars: [
     { avatar_id: "look_abc", name: "Studio", supported_api_engines: [], consent: consent("IN_FORCE", true), selectable: true, approved_voice_ids: ["voice_xyz"], blocked_reason: null },
     { avatar_id: "look_other", name: "Other", supported_api_engines: [], consent: consent("MISSING", false), selectable: false, approved_voice_ids: [], blocked_reason: "AVATAR_CONSENT_MISSING: no consent" },

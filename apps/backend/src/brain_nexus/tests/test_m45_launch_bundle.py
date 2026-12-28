@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain.execution_audit import triples
 from brain_nexus.agents.central_brain.service import default_registry
 from brain_nexus.core import launch_bundle as L
 from brain_nexus.tests.conftest import T1
@@ -140,6 +141,16 @@ def test_open_abilities_come_from_the_registry_and_the_list(tmp_path):
     reg = default_registry()
     o, bad = L.open_abilities(reg, None)
     assert bad and o["not_finished"] is None and o["needed"] == len(reg.mappings) and all(g["why"] for g in o["cannot_run"])
+    # the number is the one of the page "Agents & work": what a step, a format or an address really leads to
+    works = {k for k, v in triples(reg).items() if v[0] == "EXECUTABLE"}
+    gone = {(g["role"], g["ability"], g["workflow"]): g for g in o["cannot_run"]}
+    assert o["can_be_used"] == len(works) and not works & set(gone) and len(works) + len(gone) == o["needed"] == 504
+    assert sum(o["reasons"].values()) == len(gone) and set(o["reasons"]) == {*L.WHY.values(), L.NO_PROFILE}
+    assert {(g["ability"], g["workflow"]) for g in o["cannot_run"] if g["why"] == L.NO_PROFILE} == L.WAITS_FOR_PROFILE
+    # a program that only a switched-off proposal reaches is built, and still nobody can use it
+    described = gone[("A15", "C057", "W08")]
+    assert described["built"] and described["why"] == L.WHY["PROPOSED_ONLY"] and not gone[("A15", "C057", "W10")]["built"]
+    assert L.uses(o) == f"{len(works)} of 504 uses can be used; {len(gone)} cannot, {sum(g['built'] for g in gone.values())} of these are built and switched off"
     f = tmp_path / "list.csv"
     f.write_text("id,type,status,remaining_work\nX1,registry.capability,COMPLETE,\nX2,registry.capability,BLOCKED,a person\nX3,registry.role,PARTIAL,\n")
     o, bad = L.open_abilities(reg, f)
@@ -192,4 +203,5 @@ def test_the_launch_run_is_made_once_and_the_bundle_is_kept(repo, tmp_path, db, 
         want, name = line.split("  ")
         assert hashlib.sha256((out / name).read_bytes()).hexdigest() == want
     said = (out / "SUMMARY.txt").read_text(encoding="utf-8")
+    assert L.uses(abilities) in said and "the platform is not in use" in said
     assert "NOT complete" in said and "no GO is recorded" in said and "backup 20261227T010000Z" in said

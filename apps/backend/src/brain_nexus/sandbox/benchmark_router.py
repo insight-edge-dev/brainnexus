@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.clients import is_client_person
 from brain_nexus.core.service_names import told, told_all
 from brain_nexus.media import media_status
 from brain_nexus.media.media_status import MediaStatus
@@ -37,6 +38,19 @@ from brain_nexus.sandbox.service import SandboxError, SandboxService, platform_o
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 RUN_ID = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 READINESS_FILE = ("docs", "sandbox", "M41_PROVIDER_READINESS.json")
+
+
+_MONEY = re.compile(r"cost|usd|price|microcredit|ledger|charge|budget|stage_maximum")
+_AMOUNT = re.compile(r"\busd\b|microcredit|[$€₹]\s?\d", re.I)
+
+
+def without_prices(x: Any) -> Any:
+    """A run or its evidence without what the services cost us: for the people of a client."""
+    if isinstance(x, dict):
+        return {k: without_prices(v) for k, v in x.items() if not _MONEY.search(k)}
+    if isinstance(x, list):
+        return [without_prices(v) for v in x]
+    return "not shown here" if isinstance(x, str) and _AMOUNT.search(x) else x
 
 
 class _Open(BaseModel):
@@ -210,8 +224,8 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
         except BenchmarkError as e:
             raise SandboxError(e.status, e.code, e.message, details=e.details) from e
 
-    def out(view: dict[str, Any]) -> dict[str, Any]:
-        v = dict(view)
+    def out(p: Any, view: dict[str, Any]) -> dict[str, Any]:
+        v = without_prices(view) if is_client_person(p) else dict(view)
         v["created_at"], v["updated_at"] = _ts(v.get("created_at")), _ts(v.get("updated_at"))
         return BenchmarkRunOut.model_validate(v).model_dump(mode="json")
 
@@ -260,7 +274,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
         from brain_nexus.media.benchmark import real as R
         from brain_nexus.media.benchmark.definition import definition
 
-        p = svc.principal(authorization)
+        p = platform_only(svc.principal(authorization), also="team")  # what the services cost us is not for a client's people
         b = p.scope.brand_id or brand_id
         d = definition()
         if mode == "live":
@@ -295,7 +309,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
         status = 202 if created else 200
         if view.get("status") == "DENIED":
             status = 409  # the live preflight refused: every code is in failure.codes; network_calls 0
-        return JSONResponse(status_code=status, content=out(view))
+        return JSONResponse(status_code=status, content=out(p, view))
 
     def finished_later(p: Any, view: dict[str, Any]) -> None:
         """A piece the run paid for but could not put together, and that was put together afterwards from the same brief and
@@ -368,7 +382,7 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
     def get(request: Request, run_id: str = Path(pattern=RUN_ID),
             authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
-        v = out(guarded(lambda: runner(request).get(p, run_id)))
+        v = out(p, guarded(lambda: runner(request).get(p, run_id)))
         recorded(p, v)
         return {**v, "asset_statuses": statuses(p, v)}
 
@@ -379,7 +393,8 @@ def build_benchmark_router(svc: SandboxService, *, gateway: Callable[[], Any] | 
 
         p = svc.principal(authorization)
         view = guarded(lambda: runner(request).get(p, run_id))
-        return ev.build(svc, p, view)
+        found = ev.build(svc, p, view)
+        return without_prices(found) if is_client_person(p) else found
 
     @r.get("/readiness", response_model=BenchmarkReadinessOut)
     def readiness(authorization: str | None = Header(default=None)) -> dict[str, Any]:

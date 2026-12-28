@@ -5,11 +5,19 @@ from __future__ import annotations
 import pytest
 
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.clients import is_client_person, operator_tenant
+from brain_nexus.core.client_read import READER_ROLE
+from brain_nexus.core.clients import is_client_person, operator_tenant, sees_supplier_costs
+from brain_nexus.core.content_items import _costs_visible
 from brain_nexus.core.contracts import Scope
+from brain_nexus.core.work_map import WorkMap
 from brain_nexus.sandbox import watchdog_router
+from brain_nexus.sandbox.benchmark_router import build_benchmark_router, without_prices
+from brain_nexus.sandbox.content_router import portal_view
+from brain_nexus.sandbox.generation_router import without_costs
 from brain_nexus.sandbox.providers_router import build_providers_router
 from brain_nexus.sandbox.service import SandboxError
+from brain_nexus.workflows.automation.store import for_reader
+from brain_nexus.workflows.executions import _sees_costs
 
 
 def person(tenant: str, session: str | None = "s", *roles: str) -> Principal:
@@ -31,7 +39,7 @@ class Service:
     def __init__(self, p: Principal):
         self.p = p
 
-    def principal(self, _authorization):
+    def principal(self, _authorization, *, client_ok: bool = False):
         return self.p
 
 
@@ -55,6 +63,17 @@ def test_nobody_of_the_platform_but_an_administrator_reads_them():
     assert (e.value.status, e.value.error_code) == (403, "PLATFORM_ONLY")
 
 
+@pytest.mark.parametrize("role", ["tenant_admin", "billing_approver", "account_owner", "publisher"])
+def test_nobody_signed_in_for_a_client_sees_what_the_suppliers_cost(role):
+    mine, ours = person("client-a", "s", role), person(operator_tenant(), "s", "platform_admin")
+    for may in (sees_supplier_costs, _costs_visible, _sees_costs, WorkMap._sees_costs):  # the content page, a run, the map: one rule
+        assert may(mine) is False and may(ours) is True
+    order = {"kind": "picture", "status": "completed", "reserved_microcredits": 5, "cost_microcredits": 4}
+    seen = without_costs({"items": [order], "by_provider": [{"provider_id": "openai", "cost_microcredits": 4}], "cost_microcredits": 4, "unsettled": 0, "note": "n"})
+    assert seen == {"items": [{**order, "reserved_microcredits": None, "cost_microcredits": None}], "by_provider": [], "cost_microcredits": None, "unsettled": 0, "note": "n"}
+    assert "costs.supplier" not in portal_view(mine)["permissions"] and "costs.supplier" in portal_view(ours)["permissions"]
+
+
 @pytest.mark.parametrize("role", ["tenant_admin", "publisher", "sandbox_approver"])
 def test_nobody_signed_in_for_a_client_reads_the_state_of_the_servers(role, monkeypatch):
     monkeypatch.setattr(watchdog_router, "read_watchdog_state", lambda _path: {"status": "MISSING"})
@@ -70,8 +89,127 @@ def test_nobody_signed_in_for_a_client_reads_the_state_of_the_servers(role, monk
         state(person("client-a", None))
 
 
+@pytest.mark.parametrize("role", ["tenant_admin", "publisher", "brand_editor", "sandbox_approver"])
+def test_nobody_signed_in_for_a_client_reads_what_a_service_costs(role):
+    def plan(p: Principal, gateway=lambda: pytest.fail("read before the refusal")):
+        found = {r.path: r.endpoint for r in build_benchmark_router(Service(p), gateway=gateway).routes}
+        return found["/sandbox/v1/benchmark/plan"](stage="full", mode="live", brand_id=None, authorization=None)
+
+    with pytest.raises(SandboxError) as e:
+        plan(person("client-a", "s", role))
+    assert (e.value.status, e.value.error_code) == (403, "PLATFORM_ONLY")
+
+
+def test_a_client_reads_its_own_test_run_without_our_prices():
+    run = {"run_id": "r", "plan": {"stage": "full", "costs": {"lines": [{"max_microcredits": 5}], "stage_maximum": "USD 5"}},
+           "samples": [{"sample_id": "S1", "status": "PRODUCED", "max_usd": "5", "cost": {"cost_microcredits": 5}}],
+           "failure": {"code": "CAP_EXCEEDED", "message": "needs USD 5 more", "budget": {"left": 5}, "network_calls": 0},
+           "items": [{"item_id": "D01", "ledger": [{"x": 5}], "reconciled_cost": 5, "usage": {"seconds": 8}, "verdict": "PASS"}]}
+    assert without_prices(run) == {
+        "run_id": "r", "plan": {"stage": "full"}, "samples": [{"sample_id": "S1", "status": "PRODUCED"}],
+        "failure": {"code": "CAP_EXCEEDED", "message": "not shown here", "network_calls": 0},
+        "items": [{"item_id": "D01", "usage": {"seconds": 8}, "verdict": "PASS"}]}
+
+
 def test_an_administrator_and_a_development_token_still_read_them():
     for p in (person(operator_tenant(), "s", "platform_admin"), person("client-a", None)):
         assert routes(p)["/sandbox/v1/providers"](authorization=None)["real_execution"] == "DISABLED"
     assert is_client_person(person("client-a")) and not is_client_person(person("client-a", None))
     assert not is_client_person(person(operator_tenant()))
+
+
+def studio(p: Principal, monkeypatch, said: dict | None = None) -> dict:
+    """The studio's routes for this person, with a settled proposal and a settled estimate behind them."""
+    from brain_nexus.sandbox import studio_router as sr
+
+    class Db:
+        def scoped(self, *_a, **_kw):
+            from contextlib import nullcontext
+
+            return nullcontext(None)
+
+    s = Service(p)
+    s.db, s.settings = Db(), None
+    monkeypatch.setattr(sr.se, "verified_rates", lambda *_a: {})
+    monkeypatch.setattr(sr.sm, "stored", lambda _conn: {})
+    monkeypatch.setattr(sr.pa, "load", lambda: None)
+    monkeypatch.setattr(sr.pa, "problems", lambda *_a: [])
+    monkeypatch.setattr(sr.sc, "balance", lambda *_a: None)
+    monkeypatch.setattr(sr.sc, "voice_rate", lambda *_a: None)
+    monkeypatch.setattr(sr.pp, "resolve_safe", lambda *_a, **_kw: (sr.pp.ProviderPipeline(narration="elevenlabs", presenter="heygen"), None))
+    kept = {"selection_id": "s", "result": said}
+    monkeypatch.setattr(sr.Studio, "propose", lambda *_a, **_kw: said)
+    monkeypatch.setattr(sr.Studio, "store", lambda *_a, **_kw: kept)
+    monkeypatch.setattr(sr.Studio, "override", lambda *_a, **_kw: kept)
+    monkeypatch.setattr(sr.Studio, "history", lambda *_a, **_kw: {"tenant_id": "client-a", "total": 1, "items": [kept]})
+    return {(m, r.path.removeprefix("/sandbox/v1/studio")): r.endpoint for r in sr.build_studio_router(s, reader=object()).routes for m in r.methods}
+
+
+ANSWER = {
+    "tenant_id": "client-a", "brand_id": "one", "narration": "elevenlabs", "speech_model": None, "passed_over": [], "candidates": {"voice": [], "avatar": []},
+    "avatar": {"provider_id": "heygen", "person_id": "look", "name": "Anna", "engines": ["avatar_3"], "reasons": ["the settings name this presenter"], "needed_for_real": []}, "voice": None,
+    "engine": {"engine": "avatar_3", "provider_id": "heygen", "reasons": ["economy quality: the cheaper presenter first"],
+               "passed_over": [{"engine": "avatar_6", "reason": "costs up to 4321 microcredits, 100 are left"}]},
+    "model": {"model_id": "eleven_v3", "automatic": True, "reasons": ["Eleven v3: fast, at half the price"], "passed_over": [{"model_id": "eleven_v4", "reason": "needs 987 credits, 654 are left"}]},
+    "notes": ["No ElevenLabs voice can be used for real generation now, so OpenAI's voice narrates."],
+    "needed_for_real": [{"code": "PAID_PLAN_REQUIRED", "message": "Needs a paid plan of ElevenLabs"}]}
+PRICE_WORDS = ("4321", "987", "654", "cheap", "price", "microcredits,", "USD")
+
+
+@pytest.mark.parametrize("role", ["tenant_admin", "brand_editor"])
+@pytest.mark.parametrize("path", ["/engines", "/speech-models"])
+def test_the_engines_of_the_studio_and_their_prices_are_the_platforms(path, role, monkeypatch):
+    with pytest.raises(SandboxError) as e:
+        studio(person("client-a", "s", role), monkeypatch)[("GET", path)](authorization=None)
+    assert (e.value.status, e.value.error_code) == (403, "PLATFORM_ONLY")
+    assert "heygen" not in e.value.message.lower() and "elevenlabs" not in e.value.message.lower()
+    for ours in (person(operator_tenant(), "s", "platform_admin"), person("client-a", None, READER_ROLE)):  # also while looking at one client (``client_read.narrow``)
+        items = studio(ours, monkeypatch)[("GET", path)](authorization=None)["items"]
+        assert items and all(x["price"]["status"] and x["price"]["source"] for x in items)
+
+
+@pytest.mark.parametrize("role", ["tenant_admin", "brand_editor"])
+def test_a_choice_and_an_estimate_tell_a_client_no_price_of_a_supplier(role, monkeypatch):
+    from brain_nexus.sandbox.studio_router import StudioAsk, StudioEstimate, StudioEstimateBody, StudioOverride
+
+    ask, change = StudioAsk(brand_id="one", content_format="youtube_short"), StudioOverride(presenter_engine="avatar_3", reason="a test")
+    body = StudioEstimateBody(brand_id="one", content_format="youtube_short", seconds=30, characters=400, pictures=3)
+
+    def answers(p: Principal) -> tuple[list, dict]:
+        r = studio(p, monkeypatch, ANSWER)
+        plans = [r[("POST", "/recommend")](ask, None, None), r[("POST", "/selections")](ask, None, None)["result"],
+                 r[("GET", "/selections")](None, None, None, 50, 0, None)["items"][0]["result"], r[("POST", "/selections/{selection_id}/override")]("s", change, None, None, None)["result"]]
+        return plans, r[("POST", "/estimate")](body, None, None)
+
+    plans, cost = answers(person("client-a", "s", role))
+    for plan in plans:
+        words = str(plan)
+        assert not [w for w in PRICE_WORDS if w in words] and plan["engine"]["provider_id"] is None
+        assert (plan["engine"]["engine"], plan["engine"]["passed_over"][0]["reason"]) == ("avatar_3", "is over the limit given for this piece")
+        assert plan["model"]["model_id"] == "eleven_v3" and plan["model"]["reasons"] == ["voice model v3: fast"]
+        assert plan["avatar"] == ANSWER["avatar"]  # who presents, and why, stays
+        assert "ElevenLabs" not in str((plan["notes"], plan["needed_for_real"], plan["engine"])) and "OpenAI" not in str(plan["notes"])
+    StudioEstimate.model_validate(cost)
+    assert cost["amounts_visible"] is False and [x["label"] for x in cost["lines"]] and any(x["units"] == 400 for x in cost["lines"])
+    whole = ("expected_microcredits", "highest_microcredits", "expected_usd", "highest_usd", "complete")
+    assert [cost[k] for k in whole] == [None] * 5  # an administrator and an editor do not decide about this money
+    asked = answers(person("client-a", "s", role, "billing_approver"))[1]
+    StudioEstimate.model_validate(asked)
+    assert asked["highest_microcredits"] > 0 and asked["highest_usd"] and {**asked, **dict.fromkeys(whole)} == cost  # the whole amount, and nothing else
+    for x in cost["lines"]:
+        assert (x["price"], x["provider_id"], x["expected_microcredits"], x["highest_microcredits"]) == (None, None, None, None)
+    assert cost["credits"] is None and "elevenlabs" not in str(cost).lower() and "heygen" not in str(cost).lower()
+
+    plans, cost = answers(person(operator_tenant(), "s", "platform_admin"))
+    assert all(p == ANSWER for p in plans)  # the platform reads everything as it is
+    StudioEstimate.model_validate(cost)
+    assert cost["highest_microcredits"] > 0 and cost["highest_usd"] and all(x["price"]["source"] for x in cost["lines"]) and cost["credits"]
+
+
+@pytest.mark.parametrize("role", ["tenant_admin", "brand_editor", "publisher", "sandbox_approver"])
+def test_a_run_tells_a_client_the_most_it_may_use_and_not_what_the_suppliers_took(role):
+    run = {"run_id": "r", "estimated_cost_microcredits": 900, "actual_cost_microcredits": 321, "detail": {"result": {"published": False, "actual_cost_microcredits": 321, "orders": [{"cost_microcredits": 321}]}}}
+    mine = for_reader(person("client-a", "s", role), run)
+    assert "321" not in str(mine) and (mine["estimated_cost_microcredits"], mine["actual_cost_microcredits"]) == (900, None)
+    assert mine["detail"]["result"] == {"published": False, "orders": [{}]}
+    assert for_reader(person(operator_tenant(), "s", "platform_admin"), run) == run

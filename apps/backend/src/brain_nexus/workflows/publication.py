@@ -14,6 +14,8 @@ Loop (bounded by ``max_rounds``):
     again (``processing_tries``, about 4 hours at most); the lookup then sets the cover of a Short and closes the job
   * a worker that dies stops heartbeating: the workflow does not start a second upload. It waits until the attempt is
     stale (``stale_wait_s``) and then asks the platform (``publication_reconcile``)
+  * a date that passed while no worker ran (more than ``LATE``) is not made up: the job is ``HELD`` (``DATE_PASSED``) until a
+    person chooses a new time or starts it again
   * ``PUBLISHED`` / ``HELD`` / ``DENIED`` / ``FAILED_TERMINAL`` / ``CANCELLED`` -> end
 
 Activities run as the machine principal ``system:publication-worker`` (role ``publisher``, brand scope): takeover
@@ -41,6 +43,8 @@ HEARTBEAT_S, HEARTBEAT_TIMEOUT_S = 10.0, 60.0
 LOOKUP = ("RECONCILE_REQUIRED", "DELIVERING")  # the outcome is not known (yet): look it up, never send again
 PROCESSING = "VIDEO_PROCESSING"  # publishing.youtube.adapter.PROCESSING
 MAX_PROCESSING_WAIT_S = 600.0
+LATE = timedelta(minutes=15)  # as a missed run of an automation (``automation.temporal_schedules.SKIP_CATCHUP``)
+DATE_PASSED = "DATE_PASSED"
 FINAL = frozenset({"PUBLISHED", "HELD", "DENIED", "FAILED_TERMINAL", "CANCELLED"})
 
 
@@ -63,6 +67,7 @@ class PublicationStep:
     tenant_id: str
     brand_id: str
     job_id: str
+    waited: bool = False  # started before its date: the date counts. Whoever starts it afterwards has seen that it passed.
 
 
 @dataclass
@@ -81,11 +86,11 @@ def _parse(ts: str | None) -> datetime | None:
 class PublicationWorkflow:
     @workflow.run
     async def run(self, inp: PublicationInput) -> dict[str, Any]:
-        step = PublicationStep(inp.tenant_id, inp.brand_id, inp.job_id)
         opts: dict[str, Any] = {"start_to_close_timeout": timedelta(hours=6),  # a long video on a slow line
                                 "heartbeat_timeout": timedelta(seconds=HEARTBEAT_TIMEOUT_S),
                                 "retry_policy": RetryPolicy(maximum_attempts=1)}  # the engine owns retries
         nb = _parse(inp.not_before)
+        step = PublicationStep(inp.tenant_id, inp.brand_id, inp.job_id, waited=nb is not None and nb > workflow.info().workflow_start_time)
         if nb is not None and nb > workflow.now():
             await workflow.sleep((nb - workflow.now()).total_seconds())
         history: list[dict[str, Any]] = []
@@ -187,7 +192,8 @@ class PublicationActivities:
         p = machine_principal(step.tenant_id, step.brand_id)
         try:
             with _alive():
-                job = _when_due(lambda: getattr(svc.engine, fn)(p, step.job_id))
+                job = self._too_late(svc.engine, p, step) if fn == "execute" and step.waited else None
+                job = job or _when_due(lambda: getattr(svc.engine, fn)(p, step.job_id))
         except EngineError as e:
             if e.code in ("NOT_DUE", "RETRY_NOT_DUE"):
                 at = (e.details or {}).get("not_before") or (e.details or {}).get("next_attempt_at")
@@ -202,6 +208,15 @@ class PublicationActivities:
                                              job["platform_ref"])
             raise ApplicationError(e.message, type=e.code, non_retryable=True) from None
         return PublicationStepResult(job["state"], job["last_code"], job["next_attempt_at"], job["platform_ref"])
+
+    @staticmethod
+    def _too_late(engine: Any, p: Any, step: PublicationStep) -> dict[str, Any] | None:
+        """Its date (or the time of its next try) is long over: held, not sent at whatever moment the worker comes back."""
+        job = engine.get(p, step.job_id)
+        due = [at for at in (_parse(job["not_before"]), _parse(job["next_attempt_at"])) if at is not None]
+        if not due or engine.clock() - max(due) <= LATE:
+            return None
+        return engine.preflight_hold(p, step.job_id, DATE_PASSED, {"not_before": job["not_before"]})
 
     @activity.defn(name="publication_attempt")
     def publication_attempt(self, step: PublicationStep) -> PublicationStepResult:
