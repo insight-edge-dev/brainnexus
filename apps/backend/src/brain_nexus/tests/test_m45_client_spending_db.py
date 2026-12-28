@@ -310,9 +310,11 @@ def test_a_staging_server_with_the_signed_record_makes_a_real_piece_between_two_
     from brain_nexus.workflows import worker
 
     x = paid("srv")
-    here = settings.load_runtime_config()  # the test's own workflow server has no certificates: only its address stays that of a test
+    # the test has no workflow server with certificates and no separate core worker: only the hand-over to them stays that of a test
+    here, workers = settings.load_runtime_config(), settings.load_worker_config()
     for m in (settings, worker):
         monkeypatch.setattr(m, "load_runtime_config", lambda sources=None: here)
+    monkeypatch.setattr(settings, "load_worker_config", lambda *a, **k: workers)
     monkeypatch.setenv("BN_ENV", "staging")
     assert x.missing(x.offer(x.piece())) >= {"CLIENT_SPENDING_NOT_HERE"}  # no record: closed
     assert x.allow(code=None, status=409)["error_code"] == "CLIENT_SPENDING_NOT_HERE"
@@ -320,6 +322,8 @@ def test_a_staging_server_with_the_signed_record_makes_a_real_piece_between_two_
     x.allow(code=None)
     o = x.offer(x.piece())
     assert o["possible"] and not o["code_needed"] and o["command"] is None, o["missing"]
+    hindi = x.offer({**x.piece(), "topic": "Mutual funds and SIP basics", "language": "hi"})
+    assert "WORDING_NOT_APPROVED" in x.missing(hindi)  # nobody approved the Hindi notice: said before anything is paid
     change(admin_engine, "UPDATE client_spend_approvals SET actor_id = :a WHERE tenant_id=:t", a=f"maker-{x.tn}", t=x.tn)
     assert x.missing(x.offer(x.piece())) == {"CLIENT_APPROVER_IS_STARTER"} and x.pay(code=None, status=409)
     change(admin_engine, "UPDATE client_spend_approvals SET actor_id = :a WHERE tenant_id=:t", a=f"boss-{x.tn}", t=x.tn)

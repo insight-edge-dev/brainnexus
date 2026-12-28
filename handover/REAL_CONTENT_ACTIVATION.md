@@ -143,8 +143,8 @@ before. Already used until 28 December 2026: OpenAI USD 1.47, ElevenLabs USD 0.0
 ## Step 10. The first real piece (the editor, not the person who allowed the money)
 
 **Client Workspace** → choose the brand → "Create content": topic and what is made → **Continue** → "Make it for real" → **What does the real piece cost?** The page shows the highest
-price, or everything that is missing. Then **Make the real piece** and confirm. Begin with one
-picture post, then a narrated piece, then one with a presenter. The finished piece waits for approval; it is not published.
+price, or everything that is missing. Then **Make the real piece** and confirm. Begin in
+English with one picture post, then a narrated piece, then one with a presenter. The finished piece waits for approval; it is not published.
 
 **Scheduled:** the automation makes its next *scheduled* piece for real once it has its standing approval. A run that somebody starts by hand on the automation page is always a simulation.
 
@@ -165,6 +165,7 @@ If an update is urgent and the record is not signed yet: both switches to `0`, u
 | Missing | Kind |
 |---|---|
 | Finished media at Cloudinary together with real content: the worker keeps files on the server's disk, in the nightly backup | development and a review |
+| Hindi pieces about money: the Hindi wording of the financial notice is a draft for tests. A server refuses such a piece before anything is ordered | the decision of a named financial reviewer, then a small reviewed change (`wording.json`) |
 | Ceilings above USD 10 / USD 40 | the owner's decision, then a reviewed change of code and database |
 | A filter that lets the worker reach only the three providers | the reviewer's decision (step 1), then development if wanted |
 | A second provider when one fails | the HeyGen voice exists, but its price is not confirmed |

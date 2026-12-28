@@ -462,6 +462,8 @@ class ClientSpending:
     def _offer(self, who: Principal, t: str, b: str, body: Any, automation: str | None = None
                ) -> tuple[dict[str, Any], dict[str, int], str | None]:
         from brain_nexus.agents.central_brain import production_b9c_handover as HO
+        from brain_nexus.media.creative import language as lang
+        from brain_nexus.media.creative.brief import is_financial
 
         fmt = self._format(body)
         gw = self.gateway()
@@ -485,6 +487,8 @@ class ClientSpending:
                     codes.append("CLIENT_APPROVER_IS_STARTER")
         if not HO.generation_ready():
             codes.append("GENERATION_WORKER_REQUIRED")
+        if fmt != "text_only" and cs.deployed(self.settings) and lang.drafts(body.language or "en") and is_financial(body.topic or ""):
+            codes.append("WORDING_NOT_APPROVED")  # only a first look: ``generation.open_order`` asks again with the finished words
         # prices nobody confirmed cannot have changed: say it once
         if any(c.startswith("CLIENT_PRICES_NOT_CONFIRMED") for c in codes):
             codes = [c for c in codes if not c.startswith("CLIENT_PRICES_CHANGED")]

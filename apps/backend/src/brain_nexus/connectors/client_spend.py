@@ -75,6 +75,8 @@ TEXTS: dict[str, tuple[str, str]] = {
     "CLIENT_STANDING_NOT_BY_HAND": ("a standing approval is for scheduled runs; a run that is started by hand is simulated",
                                     "you: start a real piece under Create content"),
     "CLIENT_STANDING_RUN_LIMIT": ("one piece can cost more than the standing approval allows", APPROVER),
+    "WORDING_NOT_APPROVED": ("the financial notice every page must show has no approved wording in the language of this piece; it "
+                             "may be used for tests only", "a named financial reviewer, who approves the wording"),
     "GENERATION_WORKER_REQUIRED": ("the program that makes real content is not running", OWNER),
     "OWNER_PROVIDER_LIMIT": ("the owner's limit for this provider would be passed", OWNER),
     "OWNER_TOTAL_LIMIT": ("the owner's limit for all providers together would be passed", OWNER),

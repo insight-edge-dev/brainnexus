@@ -5,6 +5,8 @@ Owner decision of 2026-12-25: the Hindi notice is a draft for testing; a financi
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from brain_nexus.media.creative import language as lang
@@ -45,6 +47,25 @@ def test_a_deployed_system_refuses_the_draft_before_anything_is_rendered(tmp_pat
     ok = {**lang._wording()["hi"][NOTICE], "approved_by": "test", "approved_at": "2026-12-25"}
     monkeypatch.setattr(lang, "_wording", lambda: {"hi": {NOTICE: ok}})
     assert P.draft_wording(b) == [] and lang.approved("hi", NOTICE) == ok["text"] and lang.drafts("hi") == {}
+
+
+@pytest.mark.parametrize("env", ["staging", "production"])
+def test_a_deployed_system_orders_no_picture_or_voice_for_a_piece_it_would_refuse_to_draw(monkeypatch, env):
+    from contextlib import nullcontext
+
+    from brain_nexus.media import generation as gen
+    from brain_nexus.media.creative.brief import brief_digest
+
+    b = _hindi()
+    row = (b.model_dump(mode="json"), brief_digest(b))
+    conn = SimpleNamespace(execute=lambda *a: SimpleNamespace(first=lambda: row))
+    db = SimpleNamespace(scoped=lambda *a: nullcontext(conn))
+    who = SimpleNamespace(scope=SimpleNamespace(tenant_id=b.tenant_id, brand_id=b.brand_id))
+    monkeypatch.setattr(gen, "_gateway", lambda *a: pytest.fail("a provider was asked"))
+    monkeypatch.setenv("BN_ENV", env)
+    with pytest.raises(gen.GenerationRefused) as e:
+        gen.open_order(db, None, who, brief_id="x", max_images=4, max_microcredits=1, confirm_spend=True)
+    assert e.value.code == "WORDING_NOT_APPROVED"
 
 
 @pytest.mark.skipif(not R.available(), reason="Node.js with Playwright/Chromium is needed")
