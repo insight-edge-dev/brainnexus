@@ -1,0 +1,10 @@
+# systemd timer TEMPLATE for brain-nexus-release.service: every two minutes, and soon after a restart of the server (an interrupted installation is ended then).
+[Unit]
+Description=BRAIN NEXUS releases, every two minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+
+[Install]
+WantedBy=timers.target
