@@ -1,8 +1,14 @@
-import { PlatformsView } from "../../src/components/views/PlatformsView";
+import { ClientReadGate } from "../../src/components/ClientReadGate";
+import { ChannelsEntry } from "../../src/components/m45/ClientChannels";
 import { getApiMode } from "../../src/lib/mode";
 
 export const dynamic = "force-dynamic";
 
 export default function PlatformsPage() {
-  return <PlatformsView mode={getApiMode()} />;
+  const mode = getApiMode();
+  return (
+    <ClientReadGate mode={mode}>
+      <ChannelsEntry mode={mode} />
+    </ClientReadGate>
+  );
 }

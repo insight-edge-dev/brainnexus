@@ -4,27 +4,29 @@
  * Final mission FM-6 (pass 2): platform connector operations on /platforms over fm-5's /sandbox/v1/platforms/*.
  * Connectors (with the exact blocker of every disabled platform and the website), readiness, channel health, channel
  * config (expected_version; vault reference names only), format limits + validation, YouTube quota check, work orders
- * (create, detail, manual receipt, requeue, cancel; dispatch shows its permanent 409 blocker), recorded imports, native
- * analytics/feedback views and YouTube OAuth start (exchange disabled). Nothing here sends or publishes anything.
+ * (create, detail, manual receipt, requeue, cancel), recorded imports and native analytics/feedback views. A channel is
+ * connected in the client workspace. Nothing here sends or publishes anything.
  */
+import Link from "next/link";
 import { useCallback, useId, useState, type ReactNode } from "react";
 import type {
   BrandList,
   PlatformChannelConfigView,
-  PlatformOAuthStartView,
   PlatformWorkOrderView,
 } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
-import { DISPATCH_BLOCKER, OAUTH_CALLBACK_BLOCKER, parseCredentialRefs, parseObject, parseQuotaOps, platformsApi } from "../../lib/platforms-client";
+import { DISPATCH_BLOCKER, parseCredentialRefs, platformsApi } from "../../lib/platforms-client";
+import { commentRows, EMPTY_COMMENT, EMPTY_FIGURE, EMPTY_POST, figureRows, isoDay, postContent, postErrors, quotaOps, type PostPlatform } from "../../lib/platform-forms";
 import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, shortId } from "../../lib/format";
-import { TS_MS } from "../../lib/validators";
 import { ConnectionError } from "../ConnectionError";
+import { ScopeRequired } from "../ScopeRequired";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { EmptyState, LoadingState, Notice, StatusBadge } from "../ui/primitives";
 import { BrandSelect, errText, newKey, useActorRoles } from "../forms/shared";
+import { ChannelSelect, CommentLines, FigureLines, PostFields, useChannels } from "../m45/PlatformForms";
 
 function hostOf(u: string): string {
   try {
@@ -76,8 +78,12 @@ function useAction<R>() {
       setBusy(false);
     }
   }
-  return { busy, error, result, run };
+  /** Clears a shown confirmation (it describes the saved version, not a later edit). */
+  const clear = () => setResult(null);
+  return { busy, error, result, run, clear };
 }
+
+type LocalAction<R> = ReturnType<typeof useAction<R>>;
 
 function Block({ reason, testId }: { reason: string | null; testId: string }) {
   return reason ? (
@@ -197,7 +203,16 @@ function Readiness({ brand }: { brand: string }) {
   );
 }
 
-function ConfigEditor({ c, brand, block, onSaved }: { c: PlatformChannelConfigView; brand: string; block: string | null; onSaved: () => void }) {
+/**
+ * Mission 42: holds the save action of one channel. A save changes the version, which remounts ConfigEditor with the
+ * new values and would discard its confirmation (same defect as the workflow editor, commit cf905a7).
+ */
+function ChannelConfig(props: { c: PlatformChannelConfigView; brand: string; block: string | null; onSaved: () => void }) {
+  const save = useAction<PlatformChannelConfigView>();
+  return <ConfigEditor key={props.c.version} {...props} act={save} />;
+}
+
+function ConfigEditor({ c, brand, block, act, onSaved }: { c: PlatformChannelConfigView; brand: string; block: string | null; act: LocalAction<PlatformChannelConfigView>; onSaved: () => void }) {
   const id = useId();
   const [name, setName] = useState(c.display_name);
   const [tz, setTz] = useState(c.timezone);
@@ -206,8 +221,10 @@ function ConfigEditor({ c, brand, block, onSaved }: { c: PlatformChannelConfigVi
   const [scopes, setScopes] = useState(c.oauth_scopes.join(" "));
   const [redirect, setRedirect] = useState(c.oauth_redirect_uri ?? "");
   const [events, setEvents] = useState(false);
-  const act = useAction<PlatformChannelConfigView>();
-  const oauth = useAction<PlatformOAuthStartView>();
+  const edit = (set: (v: string) => void) => (e: { target: { value: string } }) => {
+    set(e.target.value);
+    if (act.result) act.clear();
+  };
   const parsedRefs = parseCredentialRefs(refs);
   const errors: string[] = [];
   if (!name.trim()) errors.push("Display name is required");
@@ -225,29 +242,29 @@ function ConfigEditor({ c, brand, block, onSaved }: { c: PlatformChannelConfigVi
       <div className="grid grid-2">
         <div className="field">
           <label htmlFor={`${id}-n`}>Display name</label>
-          <input id={`${id}-n`} className="input" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+          <input id={`${id}-n`} className="input" maxLength={120} value={name} onChange={edit(setName)} data-testid="platform-config-name" />
         </div>
         <div className="field">
           <label htmlFor={`${id}-tz`}>Timezone</label>
-          <input id={`${id}-tz`} className="input" maxLength={64} value={tz} onChange={(e) => setTz(e.target.value)} />
+          <input id={`${id}-tz`} className="input" maxLength={64} value={tz} onChange={edit(setTz)} />
         </div>
         <div className="field">
           <label htmlFor={`${id}-cap`}>Manual daily capacity</label>
-          <input id={`${id}-cap`} className="input" value={cap} onChange={(e) => setCap(e.target.value)} />
+          <input id={`${id}-cap`} className="input" value={cap} onChange={edit(setCap)} />
         </div>
         <div className="field">
           <label htmlFor={`${id}-r`}>Credential references (kind=vault://…, one per line; names only, never secrets)</label>
-          <textarea id={`${id}-r`} className="input" rows={2} value={refs} onChange={(e) => setRefs(e.target.value)} data-testid="platform-config-refs" />
+          <textarea id={`${id}-r`} className="input" rows={2} value={refs} onChange={edit(setRefs)} data-testid="platform-config-refs" />
         </div>
         {c.platform === "youtube" && (
           <>
             <div className="field">
               <label htmlFor={`${id}-s`}>OAuth scopes (space separated)</label>
-              <input id={`${id}-s`} className="input" value={scopes} onChange={(e) => setScopes(e.target.value)} />
+              <input id={`${id}-s`} className="input" value={scopes} onChange={edit(setScopes)} />
             </div>
             <div className="field">
               <label htmlFor={`${id}-u`}>OAuth redirect URI</label>
-              <input id={`${id}-u`} className="input" value={redirect} onChange={(e) => setRedirect(e.target.value)} />
+              <input id={`${id}-u`} className="input" value={redirect} onChange={edit(setRedirect)} />
             </div>
           </>
         )}
@@ -283,25 +300,18 @@ function ConfigEditor({ c, brand, block, onSaved }: { c: PlatformChannelConfigVi
           {events ? "Hide history" : "Change history"}
         </button>
         {c.platform === "youtube" && (
-          <button type="button" className="btn" disabled={oauth.busy || block !== null} onClick={() => oauth.run(() => platformsApi.oauthStart(c.channel_id, brand, newKey()))} data-testid="platform-oauth-start">
-            Start YouTube OAuth (prepare only)
-          </button>
+          <Link className="btn" href="/workspace?tab=connections" data-testid="platform-connect-youtube">
+            Connect with YouTube
+          </Link>
         )}
       </div>
       <Block reason={block} testId="platform-config-block" />
       {act.error && <Notice tone="bad">{act.error}. A version conflict means someone else changed this channel: reload and retry.</Notice>}
-      {act.result && <Notice tone="ok">Saved as version {act.result.version}.</Notice>}
-      {oauth.error && <Notice tone="bad">{oauth.error}</Notice>}
-      {oauth.result && (
-        <Notice tone="warn">
-          <span data-testid="platform-oauth-result">
-            OAuth prepared (state {shortId(oauth.result.state_id)}, PKCE {oauth.result.code_challenge_method}, expires {formatUtc(oauth.result.expires_at)}). Client id reference{" "}
-            <code>{oauth.result.client_id_ref}</code> resolved: {String(oauth.result.client_id_resolved)}; token stored: {String(oauth.result.token_stored)}. Authorization URL template:{" "}
-            <code>{oauth.result.authorization_url_template}</code>. {OAUTH_CALLBACK_BLOCKER}
-          </span>
-        </Notice>
+      {act.result && (
+        <div role="status" data-testid="platform-config-saved">
+          <Notice tone="ok">Saved as version {act.result.version}.</Notice>
+        </div>
       )}
-      {c.platform === "youtube" && !oauth.result && <p className="small muted">{OAUTH_CALLBACK_BLOCKER}</p>}
       {events && (
         <Load load={loadEvents} label="config history">
           {(d) =>
@@ -324,15 +334,14 @@ function ConfigEditor({ c, brand, block, onSaved }: { c: PlatformChannelConfigVi
 }
 
 function Channels({ brand, block }: { brand: string; block: string | null }) {
-  const [n, setN] = useState(0);
   const load = useCallback(() => platformsApi.channels(brand), [brand]);
   return (
-    <Load key={n} load={load} label="channel configuration">
-      {(d) =>
+    <Load load={load} label="channel configuration">
+      {(d, refresh) =>
         d.items.length === 0 ? (
           <p className="muted">No configurable channel (WhatsApp/YouTube) in scope.</p>
         ) : (
-          <>{d.items.map((c) => <ConfigEditor key={`${c.channel_id}-${c.version}`} c={c} brand={brand} block={block} onSaved={() => setN((x) => x + 1)} />)}</>
+          <>{d.items.map((c) => <ChannelConfig key={c.channel_id} c={c} brand={brand} block={block} onSaved={refresh} />)}</>
         )
       }
     </Load>
@@ -341,13 +350,13 @@ function Channels({ brand, block }: { brand: string; block: string | null }) {
 
 function FormatTools() {
   const id = useId();
-  const [platform, setPlatform] = useState("youtube");
-  const [content, setContent] = useState('{"title": "Sample title", "description": "Sample description"}');
-  const [ops, setOps] = useState("videos.insert 2026-12-22T09:00:00.000Z");
+  const [platform, setPlatform] = useState<PostPlatform>("youtube");
+  const [post, setPost] = useState(EMPTY_POST);
+  const [plan, setPlan] = useState(() => ({ day: isoDay(Date.now()), uploads: "1", covers: "1", captions: "1" }));
   const v = useAction<Awaited<ReturnType<typeof platformsApi.validate>>>();
   const qa = useAction<Awaited<ReturnType<typeof platformsApi.quota>>>();
-  const parsed = parseObject(content, "Content");
-  const parsedOps = parseQuotaOps(ops);
+  const missing = postErrors(platform, post);
+  const day = quotaOps(plan);
   return (
     <>
       <Load load={platformsApi.limits} label="format limits">
@@ -378,50 +387,59 @@ function FormatTools() {
           </div>
         )}
       </Load>
-      <div className="grid grid-2">
-        <div className="field">
-          <label htmlFor={`${id}-p`}>Validate for platform</label>
-          <select id={`${id}-p`} className="select" value={platform} onChange={(e) => setPlatform(e.target.value)} data-testid="platform-validate-platform">
-            {["youtube", "whatsapp", "instagram", "facebook", "x", "telegram", "website"].map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-c`}>Content (JSON)</label>
-          <textarea id={`${id}-c`} className="input" rows={2} value={content} onChange={(e) => setContent(e.target.value)} />
-        </div>
+      <h3>Check the words of a post</h3>
+      <div className="field">
+        <label htmlFor={`${id}-p`}>Platform</label>
+        <select id={`${id}-p`} className="select" value={platform} onChange={(e) => (setPlatform(e.target.value as PostPlatform), v.clear())} data-testid="platform-validate-platform">
+          <option value="youtube">YouTube</option>
+          <option value="whatsapp">WhatsApp Channel</option>
+        </select>
       </div>
-      {!parsed.ok && <p className="muted small">{parsed.error}</p>}
+      <PostFields platform={platform} d={post} onChange={(d) => (setPost(d), v.clear())} testId="platform-validate-post" words />
+      {missing.length > 0 && <p className="muted small">{missing.join(". ")}.</p>}
       <div className="btn-row">
-        <button type="button" className="btn" disabled={v.busy || !parsed.ok} onClick={() => parsed.ok && v.run(() => platformsApi.validate(platform, parsed.value, newKey()))} data-testid="platform-validate">
-          Validate format
+        <button type="button" className="btn" disabled={v.busy || missing.length > 0} onClick={() => v.run(() => platformsApi.validate(platform, postContent(platform, post), newKey()))} data-testid="platform-validate">
+          Check
         </button>
       </div>
-      {v.error && <Notice tone="bad">{v.error} (disabled platforms answer PLATFORM_DISABLED; the website answers WEBSITE_SCOPE_PENDING)</Notice>}
+      {v.error && <Notice tone="bad">{v.error}</Notice>}
       {v.result && (
         <Notice tone={v.result.verdict === "INVALID" ? "bad" : "ok"}>
           <span data-testid="platform-validate-result">
-            {v.result.verdict}: {v.result.issues.length ? v.result.issues.map((i) => `${i.severity} ${i.field} ${i.code} — ${i.message}`).join("; ") : "no issues"}
+            {v.result.verdict === "INVALID" ? "Not allowed on this platform. " : "Fits the documented rules. "}
+            {v.result.issues.map((i) => `${humanize(i.field)}: ${i.message}`).join("; ")}
           </span>
         </Notice>
       )}
-      <div className="field">
-        <label htmlFor={`${id}-q`}>YouTube quota check (one &quot;method UTC-timestamp&quot; per line)</label>
-        <textarea id={`${id}-q`} className="input" rows={2} value={ops} onChange={(e) => setOps(e.target.value)} />
+      <h3>Does one day of uploads fit?</h3>
+      <div className="grid grid-2">
+        {(
+          [
+            ["day", "Day", "date"],
+            ["uploads", "Videos", "number"],
+            ["covers", "Cover pictures", "number"],
+            ["captions", "Caption files", "number"],
+          ] as const
+        ).map(([k, label, type]) => (
+          <label key={k} className="field">
+            <span>{label}</span>
+            <input className="input" type={type} min={type === "number" ? 0 : undefined} value={plan[k]} onChange={(e) => (setPlan({ ...plan, [k]: e.target.value }), qa.clear())} data-testid={`platform-quota-${k}`} />
+          </label>
+        ))}
       </div>
-      {!parsedOps.ok && <p className="muted small">{parsedOps.error}</p>}
+      {day.error && <p className="muted small">{day.error}</p>}
       <div className="btn-row">
-        <button type="button" className="btn" disabled={qa.busy || !parsedOps.ok} onClick={() => parsedOps.ok && qa.run(() => platformsApi.quota(parsedOps.value, newKey()))} data-testid="platform-quota">
-          Check quota
+        <button type="button" className="btn" disabled={qa.busy || day.error !== null} onClick={() => qa.run(() => platformsApi.quota(day.ops, newKey()))} data-testid="platform-quota">
+          Check the day
         </button>
       </div>
       {qa.error && <Notice tone="bad">{qa.error}</Notice>}
       {qa.result && (
         <Notice tone={qa.result.ok ? "ok" : "warn"}>
-          {qa.result.code} ({qa.result.quota_source}): {qa.result.days.map((d) => `${d.day} ${d.units} units, ${d.uploads} upload(s) ${d.fits ? "fits" : "exceeds"}`).join("; ")}
+          <span data-testid="platform-quota-result">
+            {qa.result.days.map((d) => `${d.day}: ${d.uploads} upload(s) and ${d.units} further units ${d.fits ? "fit" : "do not fit"}`).join("; ")}. Compared with the standard allowance YouTube documents, not with
+            a figure of your own project.
+          </span>
         </Notice>
       )}
     </>
@@ -433,12 +451,12 @@ function WorkOrderDetail({ w, brand, pub, editor, onChanged }: { w: PlatformWork
   const [reason, setReason] = useState("");
   const [reconciled, setReconciled] = useState(false);
   const [kind, setKind] = useState<"PUBLISHED" | "FAILED">("PUBLISHED");
-  const [observedAt, setObservedAt] = useState(new Date().toISOString().replace(/\.\d{3}Z$/, ".000Z"));
+  const [observedAt, setObservedAt] = useState("");
   const [url, setUrl] = useState("");
   const [failure, setFailure] = useState("TIMEOUT");
   const act = useAction<PlatformWorkOrderView>();
   const reasonOk = reason.trim().length >= 3;
-  const tsOk = TS_MS.test(observedAt);
+  const tsOk = !Number.isNaN(Date.parse(observedAt));
   const done = w.state === "CANCELLED" || w.state === "RECEIPT_RECORDED" || w.state === "FAILED_TERMINAL";
   return (
     <div className="stack" data-testid="work-order-detail" data-state={w.state}>
@@ -453,17 +471,12 @@ function WorkOrderDetail({ w, brand, pub, editor, onChanged }: { w: PlatformWork
             <li key={r.receipt_id}>
               {r.kind} {r.verdict} at {formatUtc(r.observed_at)} by {r.recorded_by}
               {r.failure_code ? ` (${r.failure_code})` : ""}
-              {r.placement_url ? ` · ${r.placement_url}` : ""} · synthetic
+              {r.placement_url ? ` · ${r.placement_url}` : ""} · test
             </li>
           ))}
         </ul>
       )}
-      <div className="btn-row">
-        <button type="button" className="btn" disabled data-testid="work-order-dispatch" aria-describedby={`${id}-d`}>
-          Dispatch
-        </button>
-      </div>
-      <p id={`${id}-d`} className="small muted" data-testid="work-order-dispatch-blocker">
+      <p className="small muted" data-testid="work-order-dispatch-blocker">
         {DISPATCH_BLOCKER}
       </p>
       {!done && (
@@ -477,8 +490,8 @@ function WorkOrderDetail({ w, brand, pub, editor, onChanged }: { w: PlatformWork
               </select>
             </div>
             <div className="field">
-              <label htmlFor={`${id}-o`}>Observed at (UTC)</label>
-              <input id={`${id}-o`} className="input" value={observedAt} onChange={(e) => setObservedAt(e.target.value)} />
+              <label htmlFor={`${id}-o`}>Seen at (your local time)</label>
+              <input id={`${id}-o`} className="input" type="datetime-local" value={observedAt} onChange={(e) => setObservedAt(e.target.value)} />
             </div>
             {kind === "PUBLISHED" ? (
               <div className="field">
@@ -511,7 +524,7 @@ function WorkOrderDetail({ w, brand, pub, editor, onChanged }: { w: PlatformWork
                         brand_id: brand || null,
                         kind,
                         asset_sha256: w.asset_sha256,
-                        observed_at: observedAt,
+                        observed_at: new Date(observedAt).toISOString(),
                         placement_url: kind === "PUBLISHED" ? url.trim() || null : null,
                         failure_code: kind === "FAILED" ? (failure as NonNullable<Parameters<typeof platformsApi.receipt>[1]["failure_code"]>) : null,
                         synthetic: true,
@@ -523,10 +536,10 @@ function WorkOrderDetail({ w, brand, pub, editor, onChanged }: { w: PlatformWork
                 )
               }
             >
-              Record synthetic receipt
+              Record test receipt
             </button>
           </div>
-          {!tsOk && <p className="small muted">Observed at: UTC timestamp like 2026-12-22T09:00:00.000Z.</p>}
+          {!tsOk && <p className="small muted">Say when you saw it.</p>}
           <div className="field">
             <label htmlFor={`${id}-r`}>Reason (requeue / cancel, 3+ characters)</label>
             <input id={`${id}-r`} className="input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="work-order-reason" />
@@ -558,30 +571,25 @@ function WorkOrders({ brand, pub, editor }: { brand: string; pub: string | null;
   const [open, setOpen] = useState<string | null>(null);
   const [channel, setChannel] = useState("");
   const [sha, setSha] = useState("");
-  const [content, setContent] = useState('{"text": "Sample message (synthetic)"}');
+  const [post, setPost] = useState(EMPTY_POST);
+  const channels = useChannels(brand);
+  const platform = channels.state.data?.items.find((c) => c.channel_id === channel)?.platform;
   const create = useAction<PlatformWorkOrderView>();
   const load = useCallback(() => platformsApi.workOrders(brand), [brand]);
-  const parsed = parseObject(content, "Content");
   const errors: string[] = [];
-  if (!channel.trim()) errors.push("Channel id is required");
-  if (!/^[0-9a-f]{64}$/.test(sha.trim())) errors.push("Asset sha256: 64 lowercase hex characters (from the Media Library)");
-  if (!parsed.ok) errors.push(parsed.error);
+  if (!platform) errors.push("Choose a channel");
+  if (!/^[0-9a-f]{64}$/.test(sha.trim())) errors.push("Checksum of the file: copy it from the Media Library");
+  if (platform) errors.push(...postErrors(platform, post));
   return (
     <>
       <div className="grid grid-2">
+        <ChannelSelect s={channels} value={channel} onChange={setChannel} testId="work-order-channel" />
         <div className="field">
-          <label htmlFor={`${id}-c`}>Channel id</label>
-          <input id={`${id}-c`} className="input" value={channel} onChange={(e) => setChannel(e.target.value)} data-testid="work-order-channel" />
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-s`}>Approved asset sha256</label>
-          <input id={`${id}-s`} className="input" value={sha} onChange={(e) => setSha(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-j`}>Content (JSON)</label>
-          <textarea id={`${id}-j`} className="input" rows={2} value={content} onChange={(e) => setContent(e.target.value)} />
+          <label htmlFor={`${id}-s`}>Checksum of the approved file</label>
+          <input id={`${id}-s`} className="input" value={sha} onChange={(e) => setSha(e.target.value)} data-testid="work-order-sha" />
         </div>
       </div>
+      {platform ? <PostFields platform={platform} d={post} onChange={setPost} testId="work-order-post" /> : null}
       {errors.length > 0 && <ul className="muted small" data-testid="work-order-errors">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
       <div className="btn-row">
         <button
@@ -589,7 +597,7 @@ function WorkOrders({ brand, pub, editor }: { brand: string; pub: string | null;
           className="btn btn-primary"
           disabled={create.busy || errors.length > 0 || editor !== null}
           data-testid="work-order-create"
-          onClick={() => parsed.ok && create.run(() => platformsApi.createWorkOrder({ brand_id: brand || null, channel_id: channel.trim(), asset_sha256: sha.trim(), content: parsed.value, intent_id: null }, newKey()), () => setN((x) => x + 1))}
+          onClick={() => platform && create.run(() => platformsApi.createWorkOrder({ brand_id: brand || null, channel_id: channel, asset_sha256: sha.trim(), content: postContent(platform, post, sha), intent_id: null }, newKey()), () => setN((x) => x + 1))}
         >
           Prepare work order (held, never sent)
         </button>
@@ -632,24 +640,16 @@ function ImportsAndNative({ brand, editor }: { brand: string; editor: string | n
   const [n, setN] = useState(0);
   const [channel, setChannel] = useState("");
   const [kind, setKind] = useState<"analytics" | "feedback">("analytics");
-  const [start, setStart] = useState("2026-12-01T00:00:00.000Z");
-  const [end, setEnd] = useState("2026-12-08T00:00:00.000Z");
-  const [rows, setRows] = useState('[{"metric": "views", "value": 10}]');
+  const [start, setStart] = useState(() => isoDay(Date.now() - 7 * 86_400_000));
+  const [end, setEnd] = useState(() => isoDay(Date.now() - 86_400_000));
+  const [figures, setFigures] = useState([EMPTY_FIGURE]);
+  const [comments, setComments] = useState([EMPTY_COMMENT]);
+  const channels = useChannels(brand);
   const create = useAction<Awaited<ReturnType<typeof platformsApi.createImport>>>();
   const load = useCallback(() => platformsApi.imports(brand), [brand]);
   const loadA = useCallback(() => Promise.all([platformsApi.nativeAnalytics("youtube", brand), platformsApi.nativeAnalytics("whatsapp", brand), platformsApi.nativeFeedback("youtube", brand), platformsApi.nativeFeedback("whatsapp", brand)]), [brand]);
-  let parsedRows: Record<string, unknown>[] | null = null;
-  try {
-    const v: unknown = JSON.parse(rows);
-    if (Array.isArray(v) && v.every((x) => x && typeof x === "object" && !Array.isArray(x))) parsedRows = v as Record<string, unknown>[];
-  } catch {
-    parsedRows = null;
-  }
-  const errors: string[] = [];
-  if (!channel.trim()) errors.push("Channel id is required");
-  if (!TS_MS.test(start) || !TS_MS.test(end)) errors.push("Period: UTC timestamps with milliseconds");
-  else if (Date.parse(end) <= Date.parse(start)) errors.push("Period end must be after period start");
-  if (!parsedRows) errors.push("Rows: a JSON array of objects");
+  const said = kind === "analytics" ? figureRows(figures) : commentRows(comments);
+  const errors = [...(channel ? [] : ["Choose a channel"]), ...(start && end && start <= end ? [] : ["Choose the first and the last day, in this order"]), ...said.errors];
   return (
     <>
       <Load load={loadA} label="native analytics and feedback">
@@ -666,40 +666,34 @@ function ImportsAndNative({ brand, editor }: { brand: string; editor: string | n
         )}
       </Load>
       <div className="grid grid-2">
-        <div className="field">
-          <label htmlFor={`${id}-c`}>Channel id</label>
-          <input id={`${id}-c`} className="input" value={channel} onChange={(e) => setChannel(e.target.value)} />
-        </div>
+        <ChannelSelect s={channels} value={channel} onChange={setChannel} testId="platform-import-channel" />
         <div className="field">
           <label htmlFor={`${id}-k`}>Kind</label>
-          <select id={`${id}-k`} className="select" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-            <option value="analytics">analytics</option>
-            <option value="feedback">feedback</option>
+          <select id={`${id}-k`} className="select" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} data-testid="platform-import-kind">
+            <option value="analytics">Figures</option>
+            <option value="feedback">Comments</option>
           </select>
         </div>
         <div className="field">
-          <label htmlFor={`${id}-s`}>Period start (UTC)</label>
-          <input id={`${id}-s`} className="input" value={start} onChange={(e) => setStart(e.target.value)} />
+          <label htmlFor={`${id}-s`}>First day</label>
+          <input id={`${id}-s`} type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor={`${id}-e`}>Period end (UTC)</label>
-          <input id={`${id}-e`} className="input" value={end} onChange={(e) => setEnd(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor={`${id}-r`}>Rows (JSON array; personal data is removed by the backend)</label>
-          <textarea id={`${id}-r`} className="input" rows={2} value={rows} onChange={(e) => setRows(e.target.value)} />
+          <label htmlFor={`${id}-e`}>Last day</label>
+          <input id={`${id}-e`} type="date" className="input" value={end} onChange={(e) => setEnd(e.target.value)} />
         </div>
       </div>
+      {kind === "analytics" ? <FigureLines rows={figures} onChange={setFigures} /> : <CommentLines rows={comments} onChange={setComments} />}
       {errors.length > 0 && <ul className="muted small">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
       <div className="btn-row">
         <button
           type="button"
           className="btn"
           disabled={create.busy || errors.length > 0 || editor !== null}
-          onClick={() => parsedRows && create.run(() => platformsApi.createImport({ brand_id: brand || null, channel_id: channel.trim(), kind, period_start: start, period_end: end, rows: parsedRows!, synthetic: true }, newKey()), () => setN((x) => x + 1))}
+          onClick={() => create.run(() => platformsApi.createImport({ brand_id: brand || null, channel_id: channel, kind, period_start: start, period_end: end, rows: said.rows, synthetic: true }, newKey()), () => setN((x) => x + 1))}
           data-testid="platform-import-create"
         >
-          Record synthetic import
+          Record test import
         </button>
       </div>
       <Block reason={editor} testId="platform-import-block" />
@@ -713,7 +707,7 @@ function ImportsAndNative({ brand, editor }: { brand: string; editor: string | n
             <ul className="small" data-testid="platform-imports">
               {d.items.map((i) => (
                 <li key={i.import_id}>
-                  {i.platform} {i.kind} · {i.channel_id} · {i.row_count} row(s) · {formatUtc(i.period_start)}–{formatUtc(i.period_end)} by {i.recorded_by} · synthetic
+                  {i.platform} {i.kind} · {i.channel_id} · {i.row_count} row(s) · {formatUtc(i.period_start)}–{formatUtc(i.period_end)} by {i.recorded_by} · test
                 </li>
               ))}
             </ul>
@@ -733,27 +727,53 @@ function Connected() {
   const brand = chosen || brands.state.data.items[0]?.brand_id || "";
   const pub = roleBlock(roles, ROLE_REQUIREMENTS.platformPublisher);
   const editor = roleBlock(roles, ROLE_REQUIREMENTS.platformEditor);
+  // Mission 42: only these two cards need no brand; every other request would just be refused.
+  if (!brand)
+    return (
+      <div className="stack" data-testid="platform-ops">
+        <ScopeRequired missing="brand" />
+        <Card title="State of each platform" sub="What works and what is still missing." testId="platform-connectors-card">
+          <Connectors />
+        </Card>
+        <Card title="Format limits" sub="The documented limits of each platform with their source. A check here sends nothing." testId="platform-format-card">
+          <FormatTools />
+        </Card>
+      </div>
+    );
   return (
     <div className="stack" data-testid="platform-ops" key={brand}>
       <BrandSelect id="platform-ops-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
-      <Card title="Connectors" sub="Every platform with its state and the exact blocker; disabled platforms and the website provably deny." testId="platform-connectors-card">
-        <Connectors />
-      </Card>
-      <Card title="Readiness & channel health" sub="What is configured and what still blocks each platform. Live publishing stays OFF." testId="platform-readiness-card">
-        <Readiness brand={brand} />
-      </Card>
-      <Card title="Channel configuration" sub="Human publisher only; optimistic concurrency (expected_version); credentials are vault reference names, never values." testId="platform-channels-card">
+      <Notice tone="info">
+        <span data-testid="platform-practice-note">
+          Channel settings, deliveries and entries on this page are practice of the platform: real publishing does not read them, and a receipt or an entry is stored as a test. The people of a client work with the real
+          ones on their own pages: accounts under Brand &amp; account, posting times and limits in the Calendar, a delivery on the approved piece and under Publishing history, figures under Performance. Real comments
+          cannot be entered yet: the permission to read them from YouTube is missing, or the owner&apos;s decision that a person may enter them.
+        </span>
+      </Notice>
+      <Card title="Settings of each channel" sub="Settings of the practice deliveries on this page: name, time zone, deliveries a day. A change needs the publisher role and gets a new version." testId="platform-channels-card">
         <Channels brand={brand} block={pub} />
       </Card>
-      <Card title="Format limits, validation & quota" sub="Documented limits with sources; validation and quota checks are local and send nothing." testId="platform-format-card">
-        <FormatTools />
-      </Card>
-      <Card title="Publishing work orders" sub="Prepared and held; a human publishes manually and records a synthetic receipt. Dispatch is always refused." testId="platform-work-orders-card">
-        <WorkOrders brand={brand} pub={pub} editor={editor} />
-      </Card>
-      <Card title="Native analytics, feedback & imports" sub="Native sources are disabled; recorded imports are synthetic and never presented as platform data." testId="platform-imports-card">
-        <ImportsAndNative brand={brand} editor={editor} />
-      </Card>
+      {/* what an engineer or publisher needs now and then: not the first thing on the page (Mission 45) */}
+      <details className="card fold">
+        <summary>Technical state, format limits, manual delivery and figures entered by hand</summary>
+        <div className="card-body stack">
+          <Card title="State of each platform" sub="What works and what is still missing." testId="platform-connectors-card">
+            <Connectors />
+          </Card>
+          <Card title="Ready to use?" sub="What is set up and what still blocks each platform. Publishing stays switched off." testId="platform-readiness-card">
+            <Readiness brand={brand} />
+          </Card>
+          <Card title="Format limits" sub="The documented limits of each platform with their source. A check here sends nothing." testId="platform-format-card">
+            <FormatTools />
+          </Card>
+          <Card title="Delivery by hand" sub="Practice: an order is prepared and a test receipt is recorded. Nothing is sent from here." testId="platform-work-orders-card">
+            <WorkOrders brand={brand} pub={pub} editor={editor} />
+          </Card>
+          <Card title="Figures and comments entered by hand" sub="Practice: they are stored as test entries and are never shown as figures of the platform." testId="platform-imports-card">
+            <ImportsAndNative brand={brand} editor={editor} />
+          </Card>
+        </div>
+      </details>
     </div>
   );
 }
@@ -763,7 +783,7 @@ export function PlatformsOps({ mode }: { mode: ApiMode }) {
     return (
       <Notice tone="warn">
         <span data-testid="platform-ops-offline">
-          Connector operations (configuration, work orders, receipts, imports, OAuth preparation) need the local backend; Offline Demo Mode shows none. {DISPATCH_BLOCKER}
+          Orders, receipts and imports are not part of the offline demonstration. {DISPATCH_BLOCKER}
         </span>
       </Notice>
     );

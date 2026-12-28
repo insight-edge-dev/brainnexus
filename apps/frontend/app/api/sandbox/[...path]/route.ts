@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sameOrigin } from "../../../../src/lib/bff-origin";
-import { DEV_PRINCIPAL_COOKIE, tokenFor } from "../../../../src/lib/dev-principal";
+import { withClientAddress } from "../../../../src/lib/client-address";
+import { DEV_PRINCIPAL_COOKIE, sessionOnly, tokenFor } from "../../../../src/lib/dev-principal";
 import { proxyRange } from "../../../../src/lib/http-range";
 
 /**
@@ -55,11 +56,19 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   }
   // Batch 7: a signed-in browser session (opaque HttpOnly cookie) acts as itself; the server-only dev token is used
   // only when there is no session. Cookie-authenticated unsafe calls carry this frontend's own Origin (backend CSRF).
-  const session = req.cookies.get("__Host-bn_session")?.value;
+  // Mission 45: somebody who wants to become a client has no sign-in. These calls carry no identity at all.
+  const nobody = path[0] === "sign-up" && (path.length === 1 || (path.length === 2 && path[1] === "state"));
+  const session = nobody ? undefined : req.cookies.get("__Host-bn_session")?.value;
+  if (sessionOnly()) {
+    if (!session && !nobody) return unavailable("Sign in required.", 401, "UNAUTHENTICATED");
+    if (!["GET", "HEAD"].includes(req.method) && !sameOrigin(req)) {
+      return unavailable("Same-origin request required.", 403, "ORIGIN_REQUIRED");
+    }
+  }
   // Batch 9 lane 5: the dev token may be one of the server-configured named principals (label cookie only; unknown
   // labels fall back to the default token). Each token is pinned to its own scope by the backend.
-  const token = tokenFor(req.cookies.get(DEV_PRINCIPAL_COOKIE)?.value)?.token;
-  if (!token && !session) {
+  const token = nobody ? undefined : tokenFor(req.cookies.get(DEV_PRINCIPAL_COOKIE)?.value)?.token;
+  if (!token && !session && !nobody) {
     return unavailable(
       "Connected Sandbox Mode needs a server-only backend dev token. Set BN_SANDBOX_API_TOKEN.",
       503,
@@ -71,36 +80,51 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   target.search = incoming.search;
 
   // Binary media reads (asset bytes, inline previews) accept any type; every other call is JSON.
-  const binary = req.method === "GET" && ["download", "content", "preview"].includes(path[path.length - 1]);
+  // Mission 44: the studio names the part after it (…/preview/image, /video, /audio).
+  const studioPreview = path[0] === "studio" && (path[path.length - 2] === "preview" || path[path.length - 1] === "preview");
+  const binary = req.method === "GET" && (studioPreview || ["download", "content", "preview"].includes(path[path.length - 1]));
   const headers: Record<string, string> = { accept: binary ? "*/*" : "application/json" };
   if (session) {
     headers.cookie = `__Host-bn_session=${session}`;
     const origin = sameOrigin(req);
     if (origin) headers.origin = origin;
-  } else {
+  } else if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
+  withClientAddress(headers, req);
   const cid = req.headers.get("x-correlation-id");
   if (cid) headers["X-Correlation-ID"] = cid;
   // FM-6: media seeking. The Range header is forwarded on binary reads; a backend that already answers 206/416 is
   // passed through, and a full 200 is sliced here (the proxy buffers the body anyway) so <video>/<audio> can seek.
   const range = binary ? req.headers.get("range") : null;
   if (range) headers.Range = range;
+  // Mission 45: the brand and property that are open on the page. The backend checks them; they never give a right.
+  for (const h of ["X-BN-Brand", "X-BN-Property"]) {
+    const v = req.headers.get(h);
+    if (v && /^[A-Za-z0-9_.:-]{1,128}$/.test(v)) headers[h] = v;
+  }
   const idem = req.headers.get("idempotency-key");
   if (idem) headers["Idempotency-Key"] = idem;
   let body: string | ArrayBuffer | undefined;
-  // FM-6 pass 2: POST /creative/assets is a raw-bytes upload (no JSON body in the contract); forward the bytes as-is.
-  const rawUpload = req.method === "POST" && path.length === 2 && path[0] === "creative" && path[1] === "assets";
+  // FM-6 pass 2: POST /creative/assets and /creative/references/logo are raw-bytes uploads (no JSON body in the contract).
+  const rawUpload = req.method === "POST" && ["creative/assets", "creative/references/logo"].includes(path.join("/"));
   if (rawUpload) {
     headers["content-type"] = "application/octet-stream";
     body = await req.arrayBuffer();
-  } else if (req.method === "POST" || req.method === "PUT") {
+  } else if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
     headers["content-type"] = "application/json";
     body = await req.text();
   }
 
+  // Mission 45: the live events of an open page are handed on as they come, and end with the page.
+  const live = req.method === "GET" && path.length === 1 && path[0] === "live";
+  if (live) headers.accept = "text/event-stream";
+
   try {
-    const res = await fetch(target, { method: req.method, headers, body, cache: "no-store" });
+    const res = await fetch(target, { method: req.method, headers, body, cache: "no-store", signal: live ? req.signal : undefined });
+    if (live && res.ok && res.body && (res.headers.get("content-type") ?? "").startsWith("text/event-stream")) {
+      return new NextResponse(res.body, { status: 200, headers: { "content-type": "text/event-stream", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff" } });
+    }
     const data = await res.arrayBuffer();
     const outHeaders: Record<string, string> = {
       "content-type": res.headers.get("content-type") ?? "application/json",
@@ -114,6 +138,10 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
       const disp = res.headers.get("content-disposition");
       if (disp && /^(attachment|inline)(;[^\r\n]*)?$/i.test(disp)) outHeaders["Content-Disposition"] = disp;
       if (binary) {
+        for (const h of ["X-Preview-Source", "X-Preview-Stored-At"]) {
+          const v = studioPreview ? res.headers.get(h) : null;
+          if (v) outHeaders[h] = v;
+        }
         outHeaders["Accept-Ranges"] = "bytes";
         outHeaders["Cache-Control"] = "private, no-store, no-transform";
         const out = proxyRange(res.status, res.headers.get("content-range"), data, range);
@@ -124,7 +152,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     return new NextResponse(data, { status: res.status, headers: outHeaders });
   } catch {
     return unavailable(
-      `Cannot reach the local sandbox backend at ${base}. Start the backend and retry.`,
+      "The service behind this page does not answer.",
       503,
       "BACKEND_UNAVAILABLE",
     );
@@ -134,4 +162,6 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
 export const GET = proxy;
 export const POST = proxy;
 export const PUT = proxy;
+// Mission 37: client, brand and account updates are PATCH with an expected_version (optimistic concurrency).
+export const PATCH = proxy;
 export const dynamic = "force-dynamic";

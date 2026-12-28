@@ -4,15 +4,18 @@
 |---|---|
 | ``/sandbox/v1/seo-diagnostics`` | W13 organic SEO diagnostics (analysis only; website scope HOLD) |
 | ``/sandbox/v1/journeys`` | W15 audience journey and CTA (preparation only; step 6 prepare-only) |
-| ``/sandbox/v1/subscriptions`` | W31 subscription & entitlements (sandbox calculation; inputs PENDING_OWNER) |
-| ``/sandbox/v1/tenancy`` | W32 multi-tenant self-service (isolation, onboarding, privacy evidence) |
-| ``/sandbox/v1/monitoring`` | W33 multiverse monitoring (cockpit, views, optimization proposals) |
+| ``/sandbox/v1/subscriptions`` | W31 subscription & entitlements (sandbox calculation; inputs PENDING_OWNER); with ``from_records``
+  (Mission 45) the plan, payments and documents of the client as they are stored |
+| ``/sandbox/v1/tenancy`` | W32 multi-tenant self-service (isolation, onboarding, privacy evidence); ``from_records`` likewise |
+| ``/sandbox/v1/monitoring`` | W33 multiverse monitoring (cockpit, views, optimization proposals); with ``from_records``
+  (Mission 45) the server reads everything from the stored records of the brand |
 | ``/sandbox/v1/certification`` | W34 final engineering certification (checklists; T19/T47/T50/T51/T48 PENDING) |
 | ``/sandbox/v1/launch-readiness`` | W25 launch gate preparation (Batch 7 lane E; go/no-go request only, canary BLOCKED) |
 
 ``POST <prefix>/runs`` (202, Idempotency-Key required) starts one run; ``GET <prefix>/runs`` lists the brand's runs.
 Each run ends PENDING an independent named human in Approvals (never the requester) or HELD. Client principals are
-refused on every endpoint. Nothing is applied, billed, minted, deployed, released or published.
+refused on every endpoint. Nothing is applied, billed, minted, deployed, released or published, except that the approval of a
+W33 run read ``from_records`` may put a cheaper engine into force for its brand (``core.engine_change``).
 """
 
 # no "from __future__ import annotations": FastAPI must see the per-workflow body model object
@@ -21,7 +24,7 @@ import hashlib
 import json
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
@@ -37,9 +40,14 @@ from brain_nexus.agents.central_brain.b6f_params import (
     W34Input,
     W25Input,
 )
+from brain_nexus.core import engine_change, monitoring_records
 from brain_nexus.core.authz import Principal
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.core.client_read import client_scope
+from brain_nexus.core.commercial import commercial_records
+from brain_nexus.core.service_names import Told
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
+READ = {"W33": monitoring_records.read, **commercial_records.READ}
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 
 
@@ -85,6 +93,8 @@ class B6FStepSummary(BaseModel):
     status: str
     findings: list[str] = []
     holds: list[str] = []
+    checks: list[str] = Field(default=[], description="what the server read from the records and found good (W31 and W32 from_records)")
+    compared: list[Told] = Field(default=[], description="W33 from_records: every engine that was compared, and why it is not put forward")
 
 
 class B6FRunResult(BaseModel):
@@ -105,8 +115,10 @@ class B6FRunResult(BaseModel):
     gates_pending: list[str] = []
     created_at: str | None = None
     acceptance_evidence: Literal[False] = False
-    applied: Literal[False] = False
+    applied: bool = Field(default=False, description="true only for a cheaper engine that an approval put into force (Mission 45)")
+    engine_change: str | None = Field(default=None, description="what the approval of this run changes, in one sentence")
     published: Literal[False] = False
+    from_records: bool = False
     synthetic: Literal[True] = True
 
 
@@ -121,7 +133,9 @@ def run_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, 
     res, fail = view.get("result") or {}, view.get("failure") or {}
     wf = view.get("spec_workflow_id") or ((view.get("objective") or {}).get("b6f") or {}).get("workflow")
     steps = [{"step": o.get("step"), "capability_id": o.get("capability_id"), "status": o.get("status"),
-              "findings": list(o.get("findings") or [])[:20], "holds": list(o.get("holds") or [])}
+              "findings": list(o.get("findings") or [])[:20], "holds": list(o.get("holds") or []),
+              "checks": [f"{r['what']}: {r['text']}" for r in o.get("rows") or [] if r.get("state") == "GOOD" and "what" in r],
+              "compared": [r["text"] for r in o.get("rows") or [] if "comparison_id" in r]}
              for o in res.get("steps") or []]
     return {"execution_id": view["execution_id"], "status": view["status"],
             "spec_workflow_id": view.get("spec_workflow_id"), "workflow": wf, "approval_id": view.get("approval_id"),
@@ -130,11 +144,12 @@ def run_summary(view: dict[str, Any], decision: str | None = None) -> dict[str, 
             "approval_level": res.get("approval_level"), "payload": res.get("payload"), "steps": steps,
             "holds": list(res.get("holds") or []), "gates_pending": list(res.get("gates_pending") or []),
             "created_at": view.get("created_at"), "acceptance_evidence": False, "applied": False,
-            "published": False, "synthetic": True}
+            "engine_change": (res.get("engine_change") or {}).get("text"), "published": False, "from_records": bool((((view.get("objective") or {}).get("b6f") or {}).get(INPUT_FIELD.get(wf or "", "")) or {}).get("from_records")),
+            "synthetic": True}
 
 
 def _build(svc: SandboxService, prefix: str, workflow: str, body_model: Any) -> APIRouter:
-    r = APIRouter(prefix=prefix)
+    r = APIRouter(prefix=prefix, dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
@@ -144,7 +159,7 @@ def _build(svc: SandboxService, prefix: str, workflow: str, body_model: Any) -> 
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
@@ -157,8 +172,12 @@ def _build(svc: SandboxService, prefix: str, workflow: str, body_model: Any) -> 
         if not (p.roles & WRITE_ROLES):
             raise SandboxError(403, "FORBIDDEN", f"{workflow} runs need the publisher or brand_editor role")
         b = brand_of(p, body.brand_id)
+        data = body.model_dump(exclude={"brand_id", "note"})
+        if data.get("from_records"):
+            if body.model_fields_set - {"brand_id", "note", "from_records"}:
+                raise SandboxError(422, "VALIDATION_FAILED", "from_records reads everything itself: send nothing else")
+            data |= READ[workflow](svc.db, svc.settings, p.scope.tenant_id, b)
         try:
-            data = body.model_dump(exclude={"brand_id", "note"})
             params = B6FParams.model_validate({"workflow": workflow, "note": body.note, INPUT_FIELD[workflow]: data})
         except ValidationError as e:
             raise SandboxError(422, "VALIDATION_FAILED", "; ".join(
@@ -195,6 +214,11 @@ def _build(svc: SandboxService, prefix: str, workflow: str, body_model: Any) -> 
         for x in rows:
             v = svc.brain.view(x, include_events=False)
             items.append(run_summary(v, dec.get(v["approval_id"] or "")))
+        if any(x["engine_change"] and x["approval_decision"] == "GO" for x in items):
+            with svc.db.scoped(p.scope.tenant_id, b) as conn:
+                done = {x["execution_id"] for x in engine_change.history(conn, p.scope.tenant_id, b) if x["applied"]}
+            for x in items:
+                x["applied"] = x["execution_id"] in done
         return {"items": items, "next_cursor": None, "synthetic": True}
 
     return r

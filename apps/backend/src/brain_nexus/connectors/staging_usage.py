@@ -44,7 +44,11 @@ SHUTDOWN_ENV = "BN_STAGING_EVAL_SHUTDOWN"
 # Providers a staging evaluation may ever target (code allow-list; the DB authorization narrows it to models).
 # 2026-12-21 office HeyGen lane: heygen (P06 SCOPE_AFTER_APPROVAL) added so a named human CAN authorize a bounded
 # HeyGen staging evaluation; nothing is authorized by this line (DB authorization + activation records still required).
-ALLOWED_PROVIDERS = frozenset({"openai", "heygen"})
+# Mission 39 lane E: elevenlabs (P07 SCOPE_AFTER_APPROVAL) on the same terms: allow-listed for a named-human
+# authorization only; nothing is authorized by this line.
+# Mission 41 lane B: cloudinary (operator OP-12, the managed media store) on the same terms: a named human may record
+# its activation; nothing is authorized by this line (activation records + the owner-verified store config required).
+ALLOWED_PROVIDERS = frozenset({"openai", "heygen", "elevenlabs", "cloudinary"})
 # PROPOSED (owner decision pending): who may write a staging-evaluation authorization or resume after shutdown.
 AUTHORIZER_ROLES = frozenset({"account_owner"})
 # PROPOSAL ONLY, never read by any gate: the initial staging cap the owner may approve. The approved cap is 0.
@@ -282,7 +286,7 @@ def correct(db: Any, settings: Any, p: Any, *, corrects_seq: int, cost_microcred
     """Append a CORRECTION row for an existing record (never an UPDATE). ``billing_approver`` only, with evidence;
     the requester of the original request can never correct it (R16-02)."""
     from brain_nexus.core.contracts import EventStatus
-    from brain_nexus.core.separation import is_self_decision
+    from brain_nexus.core.separation import is_same_person
 
     if "billing_approver" not in p.roles:
         raise StagingUsageError("NOT_AUTHORIZED", "corrections require the billing_approver role")
@@ -298,7 +302,7 @@ def correct(db: Any, settings: Any, p: Any, *, corrects_seq: int, cost_microcred
         reserved = conn.execute(text("SELECT actor_id FROM staging_usage_records WHERE tenant_id=:t AND"
                                      " request_key=:k AND kind='RESERVED'"),
                                 {"t": p.scope.tenant_id, "k": orig["request_key"]}).first()
-        if reserved is not None and is_self_decision(reserved[0], p.actor_id):
+        if reserved is not None and is_same_person(conn, p.scope.tenant_id, p, reserved[0]):
             raise StagingUsageError("SELF_APPROVAL", "the requester cannot correct its own usage (R16-02)")
         variance = None
         if cost_microcredits is not None and orig["estimate_microcredits"] is not None:

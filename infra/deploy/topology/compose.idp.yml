@@ -1,0 +1,101 @@
+# BRAIN NEXUS sign-in provider (Keycloak): OPTIONAL OVERLAY on infra/deploy/compose.yml. PROPOSED (Mission 44; the choice
+# of provider stays with the owner), PREPARED, NOT DEPLOYED. Needs compose.workers.yml, compose.db-tls.yml and
+# compose.proxy.yml: the provider is only reachable over https through the proxy, and its database only over TLS.
+#
+#   … -f infra/deploy/topology/compose.proxy.yml -f infra/deploy/topology/compose.idp.yml --env-file /etc/brain-nexus/deploy.env
+#
+# What it adds (rule P15 of tools/ci/topology_check.py):
+#   - the provider on two networks of its own: `idp-web` with the proxy (and the way out for its e-mail) and `idp-db` with
+#     PostgreSQL. It shares no network with the API, the website, the workers or Temporal;
+#   - a second https name at the proxy (proxy/auth.caddy.example): only the paths a sign-in needs. The administration
+#     console, the `master` realm and the metrics are not among them;
+#   - the console on 127.0.0.1 of the server only:  ssh -L 18080:127.0.0.1:18080 ops@server , then http://localhost:18080/admin/
+# The realm (idp/realm.json) is imported once, at the first start, and holds no password and no real address. Accounts,
+# e-mail settings, first administrator: host/idp_admin.example.sh.
+services:
+  idp:
+    # 26.8.4: newest stable release on 2026-12-26; digest read from quay.io the same day. Update: this digest AND the
+    # name of the `idp-build` volume below, then back up the database `keycloak` before the start.
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    restart: unless-stopped
+    user: "1000:1000"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:size=128m", "/opt/keycloak/data:size=64m,uid=1000,gid=1000,mode=0700"]
+    command: ["start", "--import-realm"]
+    env_file:
+      - ${BN_IDP_SECRETS_FILE:?path to the secrets file of the sign-in provider (outside the repo)}
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://${BN_PG_HOST:?}:${BN_PG_PORT:-5432}/keycloak?sslmode=verify-full&sslrootcert=/run/brain-nexus/pg-ca/ca.crt
+      KC_DB_USERNAME: keycloak
+      KC_DB_POOL_INITIAL_SIZE: "2"
+      KC_DB_POOL_MAX_SIZE: "10"
+      KC_CACHE: local
+      # The public name is fixed: a forged Host header can never end up in a token or in an e-mailed link.
+      KC_HOSTNAME: https://${BN_AUTH_HOST:?public host name of the sign-in provider, e.g. auth.<domain>}
+      KC_HOSTNAME_ADMIN: http://localhost:${BN_IDP_ADMIN_PORT:-18080}
+      # Plain http inside the server only; the proxy ends https and says so in X-Forwarded-*.
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_FEATURES_DISABLED: impersonation,device-flow,ciba,kerberos
+      JAVA_OPTS_KC_HEAP: -XX:InitialRAMPercentage=20 -XX:MaxRAMPercentage=50
+      # Service account of host/idp_admin.example.sh (made at the first start; its secret is in the secrets file).
+      KC_BOOTSTRAP_ADMIN_CLIENT_ID: brain-nexus-host-admin
+      # Filled into idp/realm.json at the import; the addresses are exact, without wildcards.
+      BN_PUBLIC_HOST: ${BN_PUBLIC_HOST:?}
+      BN_IDP_SMTP_HOST: ${BN_IDP_SMTP_HOST:-}
+      BN_IDP_SMTP_PORT: ${BN_IDP_SMTP_PORT:-587}
+      BN_IDP_SMTP_FROM: ${BN_IDP_SMTP_FROM:-}
+      BN_IDP_SMTP_STARTTLS: ${BN_IDP_SMTP_STARTTLS:-true}
+      BN_IDP_SMTP_AUTH: ${BN_IDP_SMTP_AUTH:-true}
+    volumes:
+      - ./idp/realm.json:/opt/keycloak/data/import/realm.json:ro
+      - idp-build:/opt/keycloak/lib/quarkus
+      - ${BN_PG_CA_FILE:?CA certificate of the database}:/run/brain-nexus/pg-ca/ca.crt:ro
+    networks: [idp-web, idp-db]
+    ports: ["127.0.0.1:${BN_IDP_ADMIN_PORT:-18080}:8080"]
+    # The image has no curl. 9000 is the management port, never published.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 180s
+    stop_grace_period: 30s
+    logging:
+      driver: local
+      options: { max-size: "20m", max-file: "5" }
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: "${BN_IDP_MEMORY:-1g}", pids: 512 }
+
+  postgres:
+    networks: [idp-db]
+
+  proxy:
+    environment:
+      BN_AUTH_HOST: ${BN_AUTH_HOST:?}
+      BN_IDP_UPSTREAM: idp:8080
+    volumes:
+      - ${BN_IDP_CADDYFILE:?path to the site of the sign-in provider (copy of infra/deploy/proxy/auth.caddy.example)}:/etc/caddy/sites/auth.caddy:ro
+    networks:
+      # The API asks the provider for its keys and exchanges the code over the public https name. Inside the server that
+      # name is this proxy, so the call never leaves the server and still checks the public certificate.
+      edge:
+        aliases: ["${BN_AUTH_HOST:?}"]
+      idp-web:
+
+networks:
+  idp-web:
+    name: brain-nexus-${BN_DEPLOY_ENV}-idp-web
+  idp-db:
+    name: brain-nexus-${BN_DEPLOY_ENV}-idp-db
+    internal: true
+
+volumes:
+  # What the provider prepares for PostgreSQL at the first start of a version. No data: the root filesystem is read-only.
+  idp-build:
+    name: brain-nexus-${BN_DEPLOY_ENV}-idp-build-26-8-4

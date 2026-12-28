@@ -1,0 +1,217 @@
+{
+  "schema": "brain-nexus.rc4-placement-decisions.v1",
+  "release": "5.0.2-RC4",
+  "classification": "sandbox, pre-T00. AI-prepared decision records: nothing here is decided, approved or gate evidence.",
+  "purpose": "RC4 (role, capability, workflow) triples from the RC4 roleMappings that the engineering lanes could not place truthfully as a runtime path. tools/sandbox/rc4_partials_m40r.py classifies every listed triple that still blocks a partial capability as 'unplaced' with the reason below. This file can only make a triple 'unplaced'; it never improves a row's status.",
+  "reference": "RC4 roleMappings and workflow steps: reference/frozen_rc4 (requirements tree and V5.0.1 execution registry), cited by ID only; no reference text is reproduced here.",
+  "fields": {
+    "triple": "role/capability/workflow (an RC4 roleMapping)",
+    "step": "the workflow step the role owns (1-based); null when the role owns no step of the workflow",
+    "lane": "the lane that found the triple could not be placed",
+    "source": "where the lane recorded it",
+    "reason": "why no truthful runtime path exists today",
+    "unblocked_by": "the decision that would make a placement possible (or rule the triple out of scope)",
+    "decision_needed": "owner/L00 for every entry",
+    "status": "PENDING until a named owner/L00 decision is recorded (never set by an AI agent)"
+  },
+  "decisions": [
+    {
+      "triple": "A16/C019/W06", "step": 4, "lane": "M40R S6A", "source": "commit cb9b310 (lane S6A report)",
+      "reason": "Batch 9 decision \"W06 keeps C038\": W06 step 4 stays with A16 C038, so C019 cannot take the step without reopening that decision.",
+      "unblocked_by": "an owner/L00 decision that revisits the Batch 9 W06 step 4 decision (or a mapping correction)",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A18/C022/W06", "step": 5, "lane": "M40R S6A", "source": "commit cb9b310 (lane S6A report)",
+      "reason": "W06 is reached only through the closed calendar formats, and selecting C022 at step 5 would change today's WhatsApp carousel plans.",
+      "unblocked_by": "owner/L00 approval of that plan change, or a new calendar format (API + frontend change)",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A18/C023/W07", "step": 4, "lane": "M40R S6A", "source": "commit cb9b310 (lane S6A report)",
+      "reason": "the Think Tank format is fixed to \"decision\", so no request can select a C023 variant at W07 step 4 without a new API field.",
+      "unblocked_by": "an L00-approved ThinkTankParams field (API contract change)",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A19/C052/W09", "step": 3, "lane": "M40R S6A", "source": "commit cb9b310 (lane S6A report)",
+      "reason": "a long-form cut has no truthful meaning in the Shorts workflow (at most 60 s).",
+      "unblocked_by": "an owner/L00 definition of C052 for W09, or a mapping correction",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A42/C037/W04", "step": 1, "lane": "M40R S6B", "source": "commit 913547a (lane S6B report)",
+      "reason": "no asset or approval subject exists in this data flow; C046 already decides permissions at step 1.",
+      "unblocked_by": "an owner/L00 definition of what C037 would review in W04, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A42/C037/W16", "step": 1, "lane": "M40R S6B", "source": "commit 913547a (lane S6B report)",
+      "reason": "no asset or approval subject exists in this data flow; C046 already decides permissions at step 1.",
+      "unblocked_by": "an owner/L00 definition of what C037 would review in W16, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A42/C037/W26", "step": 1, "lane": "M40R S6B", "source": "commit 913547a (lane S6B report)",
+      "reason": "no asset or approval subject exists in this data flow; C046 already decides permissions at step 1 and W26 step 2 (A43 C034) already revokes stale approvals.",
+      "unblocked_by": "an owner/L00 definition of what C037 would review in W26, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A42/C046/W14", "step": 2, "lane": "M40R S6B", "source": "commit 913547a (lane S6B report)",
+      "reason": "the W14 format slot already carries the content format and the schedule endpoint has no body; the W14 context has no source-permission records or policy-version facts.",
+      "unblocked_by": "an owner/L00 decision on a W14 request field and the permission facts C046 would check (API contract change)",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A35/C060/W18", "step": 5, "lane": "M40R S6B", "source": "commit 913547a (lane S6B report)",
+      "reason": "C060 is YouTube-only and the analytics planning labels exclude YouTube (planner: platform 'YouTube' does not match analytics).",
+      "unblocked_by": "an owner/L00 decision to admit the YouTube label on the analytics planning platform for this step (a platform-isolation control), or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A35/C121/W18", "step": 5, "lane": "M40R S6B", "source": "commit 913547a (lane S6B report)",
+      "reason": "W18 has no CTA destination or form input: it reads only approved W16/W17 runs.",
+      "unblocked_by": "an owner/L00 decision on a W18 CTA input (API contract change), or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C062/W13", "step": 6, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "C062 is labelled YouTube and the W13 planning platform (seo) admits only 'Google / Search' (planner: platform 'YouTube' does not match seo); W13 carries owned-site data (page audits and links, queries, Search Console exports, videos embedded on owned pages) and no YouTube channel or YouTube search data to diagnose.",
+      "unblocked_by": "an owner/L00 decision to admit the YouTube label on the seo planning platform together with a YouTube search input to W13 (API contract change), or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C062/W16", "step": 3, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "C062 is labelled YouTube and the analytics planning platform admits only 'Own Website / First-party' (planner: platform 'YouTube' does not match analytics); the label filter applies before any step pin (same cause as A35/C060/W18).",
+      "unblocked_by": "an owner/L00 decision to admit the YouTube label on the analytics planning platform for W16 step 3 (a platform-isolation control), or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C062/W17", "step": 3, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "C062 is labelled YouTube and the analytics planning platform admits only 'Own Website / First-party' (planner: platform 'YouTube' does not match analytics); W17 carries first-party events only (website scope PENDING).",
+      "unblocked_by": "an owner/L00 decision to admit the YouTube label on the analytics planning platform for W17 step 3, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C062/W18", "step": 1, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "C062 is labelled YouTube and the analytics planning platform admits only 'Own Website / First-party' (planner: platform 'YouTube' does not match analytics).",
+      "unblocked_by": "an owner/L00 decision to admit the YouTube label on the analytics planning platform for W18 step 1, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C062/W19", "step": 2, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "the W19 planning platform (cockpit) admits no channel label (planner: platform 'YouTube' does not match cockpit), and W19 has no platform metrics: platform reach and engagement are MISSING (no authorized provider analytics).",
+      "unblocked_by": "an owner/L00 decision on authorized provider analytics for the cockpit (external authorization) and the cockpit labels, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C103/W13", "step": 6, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "C103 is labelled 'WhatsApp Channels' and the W13 planning platform (seo) admits only 'Google / Search' (planner: platform 'WhatsApp Channels' does not match seo); W13 carries no WhatsApp channel data.",
+      "unblocked_by": "an owner/L00 decision on a WhatsApp channel input to W13 and the seo labels, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C103/W16", "step": 3, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "C103 is labelled 'WhatsApp Channels' and the analytics planning platform admits only 'Own Website / First-party' (planner: platform 'WhatsApp Channels' does not match analytics).",
+      "unblocked_by": "an owner/L00 decision to admit the WhatsApp Channels label on the analytics planning platform for W16 step 3, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C103/W17", "step": 3, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "C103 is labelled 'WhatsApp Channels' and the analytics planning platform admits only 'Own Website / First-party' (planner: platform 'WhatsApp Channels' does not match analytics); W17 carries first-party events only.",
+      "unblocked_by": "an owner/L00 decision to admit the WhatsApp Channels label on the analytics planning platform for W17 step 3, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C103/W18", "step": 1, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "C103 is labelled 'WhatsApp Channels' and the analytics planning platform admits only 'Own Website / First-party' (planner: platform 'WhatsApp Channels' does not match analytics).",
+      "unblocked_by": "an owner/L00 decision to admit the WhatsApp Channels label on the analytics planning platform for W18 step 1, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C103/W19", "step": 2, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "the W19 planning platform (cockpit) admits no channel label (planner: platform 'WhatsApp Channels' does not match cockpit), and W19 has no platform metrics: platform reach and engagement are MISSING (no authorized provider analytics).",
+      "unblocked_by": "an owner/L00 decision on authorized provider analytics for the cockpit (external authorization) and the cockpit labels, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C127/W04", "step": 3, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "C127 is labelled 'Own Website / First-party' and W04 runs on WhatsApp and YouTube channels whose labels exclude it (planner: platform 'Own Website / First-party' does not match whatsapp / youtube); the W04 manual metric registry has no first-party metric and the website scope is PENDING an owner decision.",
+      "unblocked_by": "an owner decision on the website / first-party scope (a website W04 channel and its metric definitions), or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C127/W13", "step": 6, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "C127 is labelled 'Own Website / First-party' and the W13 planning platform (seo) admits only 'Google / Search' (planner: platform 'Own Website / First-party' does not match seo); W13 has no first-party (website) cohort because the website scope is PENDING.",
+      "unblocked_by": "an owner decision on the website / first-party scope and the seo labels, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A38/C127/W19", "step": 2, "lane": "M41 S7", "source": "lane S7 report (feat/M41-S7-rc4-placements)",
+      "reason": "the W19 planning platform (cockpit) admits no channel label (planner: platform 'Own Website / First-party' does not match cockpit), and W19 has no first-party or platform metrics: platform reach and engagement are MISSING (no authorized provider analytics).",
+      "unblocked_by": "an owner decision on the website / first-party scope and authorized analytics for the cockpit, or a ruling that the triple is out of scope",
+      "decision_needed": "owner/L00", "status": "PENDING"
+    },
+    {
+      "triple": "A11/C007/W05",
+      "step": null,
+      "lane": "M42",
+      "source": "RC4 registry, checked by test_m41_s7_placements.py",
+      "reason": "A11 owns no step of W05 (its steps belong to A10, A12, A13, A04, A03), so no plan of W05 can reach the capability. C007 runs in W03 step 4.",
+      "unblocked_by": "an owner/L00 decision that gives A11 a step in W05 (a workflow change), that W05 may use the W03 result as input, or that the triple is out of scope",
+      "decision_needed": "owner/L00",
+      "status": "PENDING"
+    },
+    {
+      "triple": "A11/C007/W18",
+      "step": null,
+      "lane": "M42",
+      "source": "RC4 registry, checked by test_m41_s7_placements.py",
+      "reason": "A11 owns no step of W18 (its steps belong to A38, A37, A04, A39, A35, A40, A48), so no plan of W18 can reach the capability. C007 runs in W03 step 4.",
+      "unblocked_by": "an owner/L00 decision that gives A11 a step in W18 (a workflow change), that W18 may use the W03 result as input, or that the triple is out of scope",
+      "decision_needed": "owner/L00",
+      "status": "PENDING"
+    },
+    {
+      "triple": "A08/C008/W05",
+      "step": null,
+      "lane": "M42",
+      "source": "RC4 registry, checked by test_m41_s7_placements.py",
+      "reason": "A08 owns no step of W05 (its steps belong to A10, A12, A13, A04, A03), so no plan of W05 can reach the capability. C008 runs in W03 step 3.",
+      "unblocked_by": "an owner/L00 decision that gives A08 a step in W05 (a workflow change), that W05 may use the W03 result as input, or that the triple is out of scope",
+      "decision_needed": "owner/L00",
+      "status": "PENDING"
+    },
+    {
+      "triple": "A08/C009/W05",
+      "step": null,
+      "lane": "M42",
+      "source": "RC4 registry, checked by test_m41_s7_placements.py",
+      "reason": "A08 owns no step of W05 (its steps belong to A10, A12, A13, A04, A03), so no plan of W05 can reach the capability. C009 runs in W03 step 3.",
+      "unblocked_by": "an owner/L00 decision that gives A08 a step in W05 (a workflow change), that W05 may use the W03 result as input, or that the triple is out of scope",
+      "decision_needed": "owner/L00",
+      "status": "PENDING"
+    },
+    {
+      "triple": "A11/C015/W05",
+      "step": null,
+      "lane": "M42",
+      "source": "RC4 registry, checked by test_m41_s7_placements.py",
+      "reason": "A11 owns no step of W05 (its steps belong to A10, A12, A13, A04, A03), so no plan of W05 can reach the capability. C015 runs in W03 step 4. W05 step 1 (A10 C011) already orders the opportunities that W03 step 4 scored.",
+      "unblocked_by": "an owner/L00 decision that gives A11 a step in W05 (a workflow change), that W05 may use the W03 result as input, or that the triple is out of scope",
+      "decision_needed": "owner/L00",
+      "status": "PENDING"
+    },
+    {
+      "triple": "A33/C059/W08",
+      "step": null,
+      "lane": "M42",
+      "source": "RC4 registry, checked by test_m41_s7_placements.py",
+      "reason": "A33 owns no step of W08 (its steps belong to A15, A18, A19, A21, A20, A28, A22), so no plan of W08 can reach the capability. C059 runs in W15 step 1. C059 works on approved, active videos, which exist only after a W08 master is approved and packaged.",
+      "unblocked_by": "an owner/L00 decision that gives A33 a step in W08 (a workflow change), that W08 may use the W15 result as input, or that the triple is out of scope",
+      "decision_needed": "owner/L00",
+      "status": "PENDING"
+    }
+  ]
+}

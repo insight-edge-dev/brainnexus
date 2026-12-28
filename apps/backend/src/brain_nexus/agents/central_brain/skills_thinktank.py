@@ -47,7 +47,7 @@ from pydantic import Field
 
 from brain_nexus.agents.central_brain.compliance import CTA_PATTERNS, LINK, PREDICTIVE, brand_policy_findings
 from brain_nexus.agents.central_brain.contracts import ResultStatus
-from brain_nexus.agents.central_brain.intent import PROMOTION_PATTERNS, SIGNAL_PATTERNS
+from brain_nexus.agents.central_brain.intent import PROMOTION_PATTERNS, signal_hits
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
 from brain_nexus.agents.central_brain.skills_portfolio import STOP
@@ -77,12 +77,12 @@ HYPE_WORDS = frozenset({"amazing", "insane", "secret", "shocking", "viral", "unb
 SEVERITY_RANK = {"BLOCK": 3, "HOLD": 2, "NOTE": 1}
 DIRECTION_RULE_KINDS = ("prohibited_phrase", "license_expired", "platform_disabled")  # apply to a direction
 W07_GATES = (
-    "Participant roles from existing pool; no extra permanent processes, allocate only required agents.",
-    "Use same scoped evidence; participants cannot expand permissions or execution authority.",
-    "Maximum default two rounds; no majority-vote replacement for evidence.",
-    "Owner documents tradeoffs, remaining uncertainty and required validation.",
-    "QA cannot be delegated to same proposing execution worker for high-impact decisions.",
-    "No private chain-of-thought capture; retain bounded decision summaries only.",
+    "The participants come from the roles that exist, only as many as needed; no lasting processes are added.",
+    "Everybody works with the same evidence and gains no further rights.",
+    "Two rounds at most by default; votes do not replace evidence.",
+    "The owner writes down trade-offs, open doubts and what still needs checking.",
+    "In weighty decisions the checker is never the one who made the proposal.",
+    "Only a short summary of the decision is kept, no inner reasoning.",
 )
 UNMEASURED_METRICS = ("decision overturn rate", "measured lift")  # unavailable in the sandbox, never zero
 
@@ -107,7 +107,7 @@ def direction_findings(text: str, *, financial: bool, rules: tuple[dict[str, Any
     content and are checked by that content workflow's review."""
     low = text.lower()
     out: list[dict[str, str]] = []
-    if any(re.search(p, low) for p in SIGNAL_PATTERNS):
+    if signal_hits(low):
         out.append({"rule": "no_actionable_signals", "severity": "BLOCK", "detail": "actionable buy/sell signal"})
     if any(re.search(p, low) for p in PROMOTION_PATTERNS):
         out.append({"rule": "no_guaranteed_outcomes", "severity": "BLOCK",

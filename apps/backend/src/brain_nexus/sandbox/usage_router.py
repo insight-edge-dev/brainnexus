@@ -12,6 +12,12 @@ Append-only evidence intake (deterministic code, audited, RLS-scoped; nothing is
   is updated or deleted.
 * ``POST /runs`` runs W29 through the Central Brain (five executable steps) and ends PENDING a named human;
   invoice discrepancies are recorded as OPEN escalations for the billing owner. ``GET`` lists everything.
+* ``GET /basis/stored-size`` (Mission 45): what each brand of the client stores now. A run with ``basis_from`` =
+  ``stored_size`` measures it again itself and shares the common cost by it. Only for a person of the whole client: the
+  figures of the other brands are not for a person of one brand.
+* ``POST /sandbox/v1/platform/usage/runs`` (Mission 46): the same run, started by a platform administrator for one named brand
+  of one named client. /usage is a page of the platform, so nobody else can start it there. Its record, its stored-size basis and
+  its approval stay with the client; both audit chains say who started it. A decision the owner can take back.
 """
 
 from __future__ import annotations
@@ -21,18 +27,24 @@ import json
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import usage_meter as um
 from brain_nexus.agents.central_brain.contracts import UsageMeteringParams
 from brain_nexus.agents.central_brain.skills_usage import BILLING_OWNER, W29_EXCEPTIONS, W29_GATES
+from brain_nexus.agents.central_brain.usage_pipeline import for_reader
+from brain_nexus.connectors.provider_gateway import MockProvider
 from brain_nexus.core import audit
+from brain_nexus.core.access_scope import READING
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope, for_client
+from brain_nexus.core.clients import ClientError, ClientStore, operator_tenant, require_platform_admin
 from brain_nexus.core.contracts import EventStatus
+from brain_nexus.media import stored_size
 from brain_nexus.sandbox import models as m
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 NOTE = ("Usage, rates, FX and invoices are recorded or synthetic evidence supplied to the sandbox; nothing is fetched "
@@ -61,6 +73,7 @@ def record_out(r: dict[str, Any], duplicate: bool = False) -> dict[str, Any]:
             "capability_id": r.get("capability_id"), "asset_sha256": r.get("asset_sha256"),
             "reservation_id": str(r["reservation_id"]) if r.get("reservation_id") else None,
             "source": r["source"], "occurred_at": _ts(r.get("occurred_at")), "record_sha256": r["record_sha256"],
+            "provider_account_ref": r.get("provider_account_ref"),
             "created_at": _ts(r.get("created_at")), "duplicate": duplicate, "synthetic": bool(r["synthetic"])}
 
 
@@ -93,8 +106,10 @@ def usage_summary(view: dict[str, Any], decision: str | None = None) -> dict[str
             "incomplete_lines": len(c["incomplete_line_ids"]) if "incomplete_line_ids" in c else None,
             "unknown_lines": len(pr["unknown_line_ids"]) if "unknown_line_ids" in pr else None,
             "total_inr": d.get("total_inr"), "known_total_inr": d.get("known_total_inr"),
+            "client_credits_used_microcredits": sum(u["microcredits"] for u in used) if (used := res.get("client_credits_used")) else None,
             "cost_dna_reconciled": (d.get("decision") == "RECONCILED") if d else None,
             "allocation_decision": al.get("decision"), "allocation_balanced": al.get("balanced"),
+            "allocation_basis_from": al.get("basis_from"), "allocation_basis_measured_at": al.get("basis_measured_at"),
             "shares": [{"brand_id": s["brand_id"], "share_inr": s["share_inr"], "weight": s["weight"]}
                        for s in al.get("shares") or []],
             "others_redacted": al.get("others_redacted"), "escalations": esc, "problems": problems,
@@ -102,7 +117,13 @@ def usage_summary(view: dict[str, Any], decision: str | None = None) -> dict[str
 
 
 def build_usage_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/usage")
+    out = APIRouter()
+    out.include_router(_usage_router(svc, out))
+    return out
+
+
+def _usage_router(svc: SandboxService, platform: APIRouter) -> APIRouter:
+    r = APIRouter(prefix="/sandbox/v1/usage", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
@@ -112,7 +133,7 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
@@ -170,7 +191,8 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(422, "TRACE_REQUIRED", "a usage line must trace to an execution_id or a task_id")
         if body.source != "RECORDED_EXPORT" and not body.synthetic:
             raise SandboxError(422, "SYNTHETIC_REQUIRED", "mock-gateway and synthetic usage is always synthetic")
-        line = {**body.model_dump(), "tenant_id": t, "brand_id": b}
+        account = body.provider_account_ref or (MockProvider.account_ref if body.source == "MOCK_GATEWAY" else None)
+        line = {**body.model_dump(), "tenant_id": t, "brand_id": b, "provider_account_ref": account}
         rid = um.usage_record_id(t, body.provider_id, body.request_id, body.line_id)
         line["usage_record_id"] = rid
         sha = um.record_sha256(line)
@@ -193,16 +215,17 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
             ins = conn.execute(text(
                 "INSERT INTO usage_records (usage_record_id, tenant_id, brand_id, property_id, provider_id, request_id,"
                 " line_id, meter, unit, quantity, outcome, execution_id, task_id, step_id, role_id, capability_id,"
-                " asset_sha256, reservation_id, source, synthetic, occurred_at, record_sha256, recorded_by)"
+                " asset_sha256, reservation_id, source, synthetic, occurred_at, record_sha256, recorded_by,"
+                " provider_account_ref)"
                 " VALUES (:id, :t, :b, :pr, :prov, :req, :line, :meter, :unit, CAST(:q AS numeric), :out, :e, :task,"
-                " :step, :role, :cap, :asset, CAST(:res AS uuid), :src, :syn, CAST(:occ AS timestamptz), :sha, :by)"
+                " :step, :role, :cap, :asset, CAST(:res AS uuid), :src, :syn, CAST(:occ AS timestamptz), :sha, :by, :acc)"
                 " ON CONFLICT (tenant_id, provider_id, request_id, line_id) DO NOTHING RETURNING usage_record_id"),
                 {"id": rid, "t": t, "b": b, "pr": p.scope.property_id, "prov": body.provider_id,
                  "req": body.request_id, "line": body.line_id, "meter": body.meter, "unit": body.unit,
                  "q": body.quantity, "out": body.outcome, "e": body.execution_id, "task": body.task_id,
                  "step": body.step_id, "role": body.role_id, "cap": body.capability_id, "asset": body.asset_sha256,
                  "res": body.reservation_id, "src": body.source, "syn": body.synthetic, "occ": body.occurred_at,
-                 "sha": sha, "by": p.actor_id}).first()
+                 "sha": sha, "by": p.actor_id, "acc": account}).first()
             row = dict(conn.execute(text("SELECT * FROM usage_records WHERE tenant_id=:t AND provider_id=:p AND"
                                          " request_id=:r AND line_id=:l"),
                                     {"t": t, "p": body.provider_id, "r": body.request_id, "l": body.line_id})
@@ -223,11 +246,18 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             rows = [dict(x) for x in conn.execute(text(
                 "SELECT * FROM usage_records WHERE tenant_id=:t AND (brand_id=:b OR (:s AND brand_id IS NULL))"
+                " AND source <> 'PROVIDER_GATEWAY'"  # Mission 45: what we really order is for the platform administrator only
                 " ORDER BY occurred_at DESC, usage_record_id LIMIT :n"),
                 {"t": p.scope.tenant_id, "b": b, "s": include_shared, "n": max(1, min(limit, 500))}).mappings()]
         return {"items": [record_out(x) for x in rows], "next_cursor": None, "synthetic": True}
 
     # ---- rate cards / FX / invoices ---------------------------------------------------------------
+    def examples_only(synthetic: bool, what: str) -> None:
+        """Mission 45 (T30): one person of a client's team enters examples here; a real rate needs two administrators."""
+        if not synthetic:
+            raise SandboxError(409, "SECOND_PERSON_NEEDED", f"a real {what} is entered by a platform administrator under Supplier rates and"
+                               " counts after another one approved it; here only examples can be entered")
+
     def rate_out(x: dict[str, Any], duplicate: bool = False) -> dict[str, Any]:
         return {"rate_card_id": x["rate_card_id"], "provider_id": x["provider_id"], "meter": x["meter"],
                 "unit": x["unit"], "version": int(x["version"]), "rate_per_unit": str(um.dec(x["rate_per_unit"])),
@@ -241,6 +271,7 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
         key = key_of(request)
         if body.source == "SYNTHETIC" and not body.synthetic:
             raise SandboxError(422, "SYNTHETIC_REQUIRED", "a synthetic rate card is always synthetic")
+        examples_only(body.synthetic, "rate of a supplier")
         t = p.scope.tenant_id
         with svc.db.scoped(t, p.scope.brand_id) as conn:
             ins = conn.execute(text(
@@ -282,6 +313,7 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
         key = key_of(request)
         if body.source == "SYNTHETIC" and not body.synthetic:
             raise SandboxError(422, "SYNTHETIC_REQUIRED", "synthetic FX evidence is always synthetic")
+        examples_only(body.synthetic, "exchange rate")
         if um.dec(body.rate) is None or um.dec(body.rate) <= 0:  # type: ignore[operator]
             raise SandboxError(422, "VALIDATION_FAILED", "FX rate must be > 0")
         t = p.scope.tenant_id
@@ -347,6 +379,15 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
         return JSONResponse(status_code=200 if dup is not None else 201, content=out)
 
     # ---- W29 runs ---------------------------------------------------------------------------------
+    def measured(p: Principal) -> dict[str, Any]:
+        if p.scope.brand_id is not None or READING.get() is not None:
+            raise SandboxError(403, "SCOPE_DENIED", "sharing by stored size needs a person of the whole client: it shows what every brand stores")
+        return stored_size.measure(svc.db, p.scope.tenant_id)
+
+    @r.get("/basis/stored-size", response_model=m.UsageStoredSizeOut)
+    def stored_size_basis(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        return measured(svc.principal(authorization))
+
     @r.get("/runs", response_model=m.UsageRunList)
     def runs(brand_id: str | None = None, limit: int = 50,
              authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -356,7 +397,7 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
         dec = decisions(p.scope.tenant_id, b, [x["approval_id"] for x in rows if x.get("approval_id")])
         items = []
         for x in rows:
-            v = svc.brain.view(x, include_events=False)
+            v = for_reader(svc.brain.view(x, include_events=False), p)
             items.append(usage_summary(v, dec.get(v["approval_id"] or "")))
         return {"items": items, "next_cursor": None, "synthetic": True}
 
@@ -364,9 +405,28 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
     def create_run(body: m.UsageRunCreate, request: Request, authorization: str | None = Header(default=None)):
         p = svc.principal(authorization)
         writer(p)
-        b = brand_of(p, body.brand_id)
-        params = UsageMeteringParams(**body.model_dump(exclude={"brand_id"}), tenant_wide=p.scope.brand_id is None)
+        return start(p, brand_of(p, body.brand_id), body, request)
+
+    @platform.post("/sandbox/v1/platform/usage/runs", status_code=202, response_model=m.UsageRunResult)
+    def create_run_for_client(body: m.UsageRunForClient, request: Request, authorization: str | None = Header(default=None)):
+        """Platform administrators only: count the use of one brand of a client. Another person approves it."""
+        who = svc.principal(authorization)
+        try:
+            require_platform_admin(who)
+            if body.tenant_id == operator_tenant():
+                raise ClientError(404, "NOT_FOUND", "client or brand not found")
+            return start(for_client(svc.db, who, body.tenant_id, body.brand_id), body.brand_id, body, request, by=who)
+        except ClientError as e:
+            raise SandboxError(e.status, e.code, e.message) from e
+
+    def start(p: Principal, b: str, body: m.UsageRunCreate, request: Request, by: Principal | None = None) -> JSONResponse:
+        """``by``: the platform administrator who starts it for the client; they see the share of the named brand only."""
         key = key_of(request)
+        sizes = None
+        if body.basis_from == "stored_size":
+            if body.allocation_basis:
+                raise SandboxError(422, "VALIDATION_FAILED", "the server measures the stored size itself: send no weights with it")
+            sizes = stored_size.measure(svc.db, p.scope.tenant_id) if by else measured(p)
         op = "usage_metering"
         h = hashlib.sha256(json.dumps({"op": op, "path": request.url.path, "body": body.model_dump(mode="json")},
                                       sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -374,8 +434,20 @@ def build_usage_router(svc: SandboxService) -> APIRouter:
             prior = svc._check_idem(p, op, key, h)
             if prior is not None:
                 return JSONResponse(status_code=prior[0], content=prior[1])
+            basis = stored_size.weights(sizes) if sizes else body.model_dump()["allocation_basis"]
+            if len(basis) > stored_size.MOST:
+                raise SandboxError(422, "TOO_MANY_BRANDS", f"a cost can be shared between at most {stored_size.MOST} brands")
+            params = UsageMeteringParams(**body.model_dump(exclude={"tenant_id", "brand_id", "allocation_basis"}), allocation_basis=basis,
+                                         basis_measured_at=sizes["measured_at"] if sizes else None, tenant_wide=p.scope.brand_id is None)
             _, view = svc._brain_call(svc.brain.submit_usage_metering, p, b, params, key, corr(request))
-            result = usage_summary(view)
+            result = usage_summary(for_reader(view, p, costs=by is not None))
+            if by is not None:
+                store = ClientStore(svc.db, svc.settings)
+                store.ensure_operator()
+                with svc.db.scoped(p.scope.tenant_id, b) as conn:
+                    store._audit_both(conn, by, p.scope.tenant_id, "usage.run.started_by_platform_administrator", {
+                        "execution_id": result["execution_id"], "approval_id": result["approval_id"], "brand": b,
+                        "basis_from": body.basis_from, "for_client": p.scope.tenant_id}, brand=b)
             svc._save_idem(p, op, key, h, 202, result)
             return JSONResponse(status_code=202, content=result)
 

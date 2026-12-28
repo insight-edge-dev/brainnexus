@@ -86,9 +86,14 @@ def collect(db: Database, tenant_id: str, brand_id: str, window_days: int,
             return None
 
     def executions(conn):
+        from brain_nexus.workflows.execution_graph import PERSON_ENDED_SQL, WAITS_FOR_A_PERSON_SQL
+
         rows = conn.execute(text(
-            "SELECT execution_id, brand_id, spec_workflow_id, status, failure, approval_id, synthetic, updated_at,"
-            " CASE WHEN spec_workflow_id='W04' THEN result END AS w04_result FROM brain_executions"
+            "SELECT execution_id, brand_id, spec_workflow_id, failure, approval_id, synthetic, updated_at,"
+            # Mission 45: a piece a person stopped or edited is not held; nobody has to decide about it
+            f" CASE WHEN status='HELD' AND {PERSON_ENDED_SQL} THEN 'CANCELLED'"
+            f" WHEN {WAITS_FOR_A_PERSON_SQL} THEN 'AWAITING_APPROVAL' ELSE status END AS status,"
+            " CASE WHEN spec_workflow_id='W04' THEN result END AS w04_result FROM brain_executions e"
             " WHERE tenant_id=:t AND brand_id=:b AND updated_at >= :since ORDER BY updated_at DESC LIMIT :n"),
             p).mappings().all()
         recs, gaps = [], []
@@ -146,7 +151,7 @@ def collect(db: Database, tenant_id: str, brand_id: str, window_days: int,
         rows = conn.execute(text(
             "SELECT entry_id, brand_id, channel_id, platform, planned_date, topic, priority, status, approval_id,"
             " last_error, version, synthetic, updated_at FROM content_calendar_entries"
-            " WHERE tenant_id=:t AND brand_id=:b AND status NOT IN ('CANCELLED','DISCARDED')"
+            " WHERE tenant_id=:t AND brand_id=:b AND NOT test_run AND status NOT IN ('CANCELLED','DISCARDED')"
             " ORDER BY planned_date, entry_id LIMIT :n"), p).mappings().all()
         recs = [{"entry_id": str(r["entry_id"]), "brand_id": r["brand_id"], "channel_id": r["channel_id"],
                  "platform": r["platform"], "planned_date": r["planned_date"].isoformat(), "topic": r["topic"],
@@ -161,7 +166,7 @@ def collect(db: Database, tenant_id: str, brand_id: str, window_days: int,
             "SELECT e.execution_id, x.brand_id, x.spec_workflow_id, e.seq, e.kind, e.to_status, e.step_id,"
             " e.role_id, e.capability_id, e.created_at FROM brain_execution_events e"
             " JOIN brain_executions x ON x.execution_id = e.execution_id"
-            " WHERE x.tenant_id=:t AND x.brand_id=:b AND e.created_at >= :since"
+            " WHERE x.tenant_id=:t AND x.brand_id=:b AND e.created_at >= :since AND e.kind <> 'step_started'"
             " ORDER BY e.created_at DESC, e.event_id DESC LIMIT 50"), p).mappings().all()
         last = conn.execute(text(
             "SELECT max(e.created_at) FROM brain_execution_events e JOIN brain_executions x"

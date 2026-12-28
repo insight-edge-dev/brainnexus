@@ -29,6 +29,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import create_engine, text
 
+from brain_nexus.core.property_gate import ALL_ON
 from brain_nexus.scenarios.api import Api, ApiError, Identity
 from brain_nexus.scenarios.records import ScenarioReport, StageRecord, StageStatus
 from brain_nexus.scenarios.runner import SCENARIOS, STAGES, ScenarioRunner
@@ -152,9 +153,10 @@ def seed_demo(settings: Any, db: Any, cfg: DemoBrand, *, allow_persistent_sandbo
             c.execute(text("INSERT INTO brands (brand_id, tenant_id, name) VALUES (:b, :t, :n)"
                            " ON CONFLICT (brand_id) DO NOTHING"),
                       {"b": cfg.brand_id, "t": cfg.tenant_id, "n": cfg.brand_name})
-            c.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class)"
-                           " VALUES (:p, :t, :b, :s, 'STANDARD') ON CONFLICT (property_id) DO NOTHING"),
-                      {"p": cfg.property_id, "t": cfg.tenant_id, "b": cfg.brand_id, "s": cfg.property_slug})
+            c.execute(text("INSERT INTO properties (property_id, tenant_id, brand_id, slug, risk_class, status, switches)"
+                           " VALUES (:p, :t, :b, :s, 'STANDARD', 'active', CAST(:on AS jsonb)) ON CONFLICT (property_id) DO NOTHING"),
+                      {"p": cfg.property_id, "t": cfg.tenant_id, "b": cfg.brand_id, "s": cfg.property_slug,
+                       "on": ALL_ON})
             owner = c.execute(text("SELECT tenant_id FROM brands WHERE brand_id=:b"), {"b": cfg.brand_id}).scalar_one()
         if owner != cfg.tenant_id:
             raise ValueError(f"brand {cfg.brand_id} already exists in another tenant: refused")
@@ -236,6 +238,15 @@ class DemoRunner(ScenarioRunner):
                          property_id=cfg.property_id, out_dir=out_dir, topic=cfg.topics[0], run_tag=run_tag)
         self.cfg, self.run_id = cfg, run_id or self.run_tag
         self._login: StageRecord | None = None
+
+    def _category_fallback(self) -> dict[str, Any] | None:
+        """Mission 41 Lane G (journey finding 11): the synthetic demo brand's category as its config declares it,
+        used only when the taxonomy holds nothing for the demo brand. A config that does not name a category
+        explicitly gets none (the model's field default is not a declaration), so the run HOLDs honestly."""
+        if "category" not in self.cfg.model_fields_set or not self.cfg.category.strip():
+            return None
+        return {"value": self.cfg.category.strip()[:40], "source": "demo_config", "node_id": None,
+                "path_label": None, "note": "declared by the synthetic demo brand config (not a taxonomy record)"}
 
     # ---- stage 1: login ----------------------------------------------------------------------------------------
     def login(self) -> StageRecord:

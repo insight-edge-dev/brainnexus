@@ -29,14 +29,17 @@ from brain_nexus.tests.conftest import B1, B2, P_B2, T1, TOKEN_TABLE, TOKENS, pr
 
 PUB = secrets.token_urlsafe(32)
 APPR = secrets.token_urlsafe(32)
+WHOLE = secrets.token_urlsafe(32)
 TABLE = {
     **TOKEN_TABLE,
     PUB: {"actor_id": "actor-cal-pub", "roles": ["publisher"], "tenant_id": T1, "brand_id": B2,
           "property_id": P_B2},
     APPR: {"actor_id": "actor-cal-approver", "roles": ["sandbox_approver"], "tenant_id": T1, "brand_id": B2,
            "property_id": None},
+    WHOLE: {"actor_id": "actor-cal-whole", "roles": ["publisher"], "tenant_id": T1, "brand_id": B2, "property_id": None},
 }
 H = {"Authorization": f"Bearer {PUB}"}
+H_WHOLE = {"Authorization": f"Bearer {WHOLE}"}  # the same role without a limit to one property
 H_APP = {"Authorization": f"Bearer {APPR}"}
 H1 = {"Authorization": f"Bearer {TOKENS['publisher']}"}        # T1 / B1
 H_T2 = {"Authorization": f"Bearer {TOKENS['publisher_t2']}"}   # T2 / B3
@@ -193,6 +196,8 @@ def test_youtube_entry_drafts_w09_grounded_in_entry(client, planned):
 
 
 def test_whatsapp_entry_full_pipeline_prepares_never_publishes(client, planned, admin_engine):
+    with admin_engine.connect() as c:  # other test files may have left records: only a new one counts
+        published_before = c.execute(text("SELECT count(*) FROM publish_records")).scalar_one()
     _, entries = planned
     wa = sorted((e for e in entries if e["platform"] == "whatsapp"), key=lambda e: e["planned_date"])
     assert len(wa) >= 2
@@ -231,7 +236,7 @@ def test_whatsapp_entry_full_pipeline_prepares_never_publishes(client, planned, 
     with pytest.raises(DBAPIError), admin_engine.begin() as c:
         c.execute(text("UPDATE calendar_events SET kind='x' WHERE entry_id=:e"), {"e": uuid.UUID(first["entry_id"])})
     with admin_engine.connect() as c:
-        assert c.execute(text("SELECT count(*) FROM publish_records")).scalar_one() == 0
+        assert c.execute(text("SELECT count(*) FROM publish_records")).scalar_one() == published_before
 
     # gap conflict: a second approved entry moved 30 minutes after the prepared one is HELD, nothing prepared
     _draft_and_approve(client, second["entry_id"])
@@ -315,6 +320,8 @@ def test_carousel_entry_runs_w10_specs_then_prepares_never_publishes(client, adm
     """W10: a manual carousel entry -> 6 executable steps (specifications only, nothing rendered) -> human
     approval of the exact package hash -> W14 preparation. A static post on YouTube is accepted; a text
     post format is refused for YouTube."""
+    with admin_engine.connect() as c:  # other test files may have left records: only a new one counts
+        published_before = c.execute(text("SELECT count(*) FROM publish_records")).scalar_one()
     day = (START + timedelta(days=80)).isoformat()
     body = {"brand_id": B2, "property_id": P_B2, "channel_id": WA3, "planned_date": day, "slot_local": "12:00",
             "topic": "Risk management for forex beginners", "category": "forex", "format": "carousel"}
@@ -345,7 +352,7 @@ def test_carousel_entry_runs_w10_specs_then_prepares_never_publishes(client, adm
     sx = r.json()["execution"]
     assert sx["spec_workflow_id"] == "W14" and sx["status"] == "PREPARED" and sx["published"] is False, sx
     with admin_engine.connect() as c:
-        assert c.execute(text("SELECT count(*) FROM publish_records")).scalar_one() == 0
+        assert c.execute(text("SELECT count(*) FROM publish_records")).scalar_one() == published_before
 
 
 def test_channel_config(client):
@@ -353,14 +360,17 @@ def test_channel_config(client):
     assert r.status_code == 200
     items = r.json()["items"]
     assert len(items) == 10 and {i["platform"] for i in items} == {"whatsapp", "youtube"}
-    r = client.put(f"{BASE}/config/{WA3}", headers=H, json={"timezone": "Asia/Kolkata", "posts_per_week": 5,
-                                                               "slots": ["08:00", "19:30"], "min_gap_minutes": 90})
+    body = {"timezone": "Asia/Kolkata", "posts_per_week": 5, "slots": ["08:00", "19:30"], "min_gap_minutes": 90}
+    no = client.put(f"{BASE}/config/{WA3}", headers=H, json=body)  # the times of a channel belong to the whole brand
+    assert no.status_code == 403 and no.json()["error_code"] == "SCOPE_DENIED", no.text
+    assert client.get(f"{BASE}/config", headers=H).json()["items"] == items
+    r = client.put(f"{BASE}/config/{WA3}", headers=H_WHOLE, json=body)
     assert r.status_code == 200, r.text
     assert r.json()["source"] == "configured" and r.json()["slots"] == ["08:00", "19:30"]
-    bad = client.put(f"{BASE}/config/{WA3}", headers=H, json={"timezone": "Mars/Base", "posts_per_week": 5,
+    bad = client.put(f"{BASE}/config/{WA3}", headers=H_WHOLE, json={"timezone": "Mars/Base", "posts_per_week": 5,
                                                                  "slots": ["08:00"]})
     assert bad.status_code == 422
-    off = client.put(f"{BASE}/config/{B2}-website", headers=H, json={"timezone": "UTC", "posts_per_week": 1,
+    off = client.put(f"{BASE}/config/{B2}-website", headers=H_WHOLE, json={"timezone": "UTC", "posts_per_week": 1,
                                                                         "slots": ["08:00"]})
     assert off.status_code == 403
 

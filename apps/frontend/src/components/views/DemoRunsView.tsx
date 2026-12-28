@@ -33,7 +33,7 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
     <PageHeader
       eyebrow="Workspace"
       title="Demo Runs"
-      subtitle="End-to-end demonstration runs for the synthetic demo brand: login, research, Central Brain plan, content, claims, compliance, creative, local rendering, independent approval, scheduling preparation, synthetic receipt, recorded synthetic analytics and the optimization hold."
+      subtitle="One complete demonstration run for the demo brand, from sign-in and research to an approved piece and its planned time. Everything in it is made up."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh} data-testid="demo-refresh">
@@ -194,7 +194,7 @@ export function DemoRunsView({ mode }: { mode: ApiMode }) {
       <Header onRefresh={loadRuns} />
       <div className="stack" data-testid="demo-runs" data-state={runs.status}>
         <Notice tone="info">
-          Demo runs are local, synthetic sandbox output for the <strong>Demo Brand (SYNTHETIC)</strong>: it is not an approved brand, voice or palette. Nothing was published, spent or sent to a real provider; approvals are SANDBOX_SYNTHETIC and analytics are recorded synthetic observations.
+          Demo runs are made-up test output for the <strong>Demo Brand (SYNTHETIC)</strong>: it is not an approved brand, voice or palette. Nothing was published, spent or sent to a real provider; the approvals and the figures in it are test data.
           {mode === "offline-demo" ? " Offline demo mode: this page still reads the local run directory only." : null}
         </Notice>
         {runs.status === "loading" ? <LoadingState label="Reading demo runs…" rows={2} /> : null}
@@ -215,7 +215,7 @@ export function DemoRunsView({ mode }: { mode: ApiMode }) {
         {runs.status === "ok" && runs.data.items.length > 0 ? (
           <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
             <label htmlFor="demo-run-select">Run</label>
-            <select id="demo-run-select" value={selected ?? ""} onChange={(e) => setSelected(e.target.value)} data-testid="demo-run-select">
+            <select id="demo-run-select" className="select" style={{ flex: "0 1 auto", width: "auto", minWidth: 0, maxWidth: "100%" }} value={selected ?? ""} onChange={(e) => setSelected(e.target.value)} data-testid="demo-run-select">
               {runs.data.items.map((r) => (
                 <option key={r.run_id} value={r.run_id}>
                   {r.run_id} · {r.scenarios.map((s) => `${s.scenario} ${s.outcome}`).join(", ")}

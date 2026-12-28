@@ -15,9 +15,10 @@ GO                 named human (``account_owner``) != operator  one bounded run:
 REVOKE             anyone in the tenant (stopping is free)      ends one kind or ALL
 =================  ==========================================  ==============================================
 
-Hard ceilings (``PROPOSED_BUDGET``) live in code and in a DB CHECK (total <= 5,000,000 microcredits = USD 5 at the
-PROPOSED 1 microcredit = 1e-6 USD): a lower approval is always possible, a higher one needs a reviewed code and
-migration change (a new approval). Expiry <= 7 days (DB CHECK); a GO expires within 24 hours.
+Hard ceilings (``proposed_budget``) live in code, per provider (total <= 10,000,000 microcredits = USD 10 at the PROPOSED
+1 microcredit = 1e-6 USD), with a wider DB CHECK behind them (15,000,000; migration ``0050_benchmark_limits``): a lower approval is always
+possible, a higher one needs a reviewed code and migration change (a new approval). They are planning limits, never an
+approval. Expiry <= 7 days (DB CHECK); a GO expires within 24 hours.
 
 Identity: a record carries the actor id, the typed full name, the role and the attestation (``TTY_TYPED_PHRASE``
 from the local CLI ``scripts/openai_activation.py``, or ``OIDC_MFA``). The CLI attestation proves an interactive
@@ -44,7 +45,10 @@ BILLING_ROLES = frozenset({"billing_approver"})
 GO_ROLES = frozenset({"account_owner"})             # PROPOSED
 MAX_EXPIRY = timedelta(days=7)
 GO_MAX_EXPIRY = timedelta(hours=24)
-GO_MAX_REQUESTS = 10
+CLOCK_SKEW = timedelta(seconds=5)  # tolerated difference between the caller's clock and the database's
+# Mission 44: enough for the full benchmark stage with its bounded repairs (``media/benchmark/costs``), for one provider
+# and one day; the table's own CHECK allows at most 100.
+GO_MAX_REQUESTS = 60
 
 
 @dataclass(frozen=True)
@@ -57,11 +61,22 @@ class Budget:
     daily_max_microcredits: int
 
 
-# PROPOSAL (owner input 2026-12-20: "proposed initial evaluation budget $5"; actual cap 0 until approved).
-# The split per request / run / day is an AI-proposed conservative default: lower values are always allowed.
-PROPOSED_BUDGET = Budget(usd_total="5.00", usd_per_microcredit="0.000001", max_microcredits=5_000_000,
-                         per_request_max_microcredits=50_000, per_run_max_microcredits=500_000,
-                         daily_max_microcredits=1_000_000)
+# PROPOSAL (the owner's written test budget of 2026-12-26: USD 10 for each of OpenAI, ElevenLabs and HeyGen, HyperFrames
+# included in the last; before that USD 15 and USD 5). The actual cap is 0 until a billing approver records one. The split per request / run / day is an
+# AI-proposed default sized to the benchmark plan: lower values are always allowed.
+PROPOSED_BUDGET = Budget(usd_total="10.00", usd_per_microcredit="0.000001", max_microcredits=10_000_000,
+                         per_request_max_microcredits=100_000, per_run_max_microcredits=5_000_000,
+                         daily_max_microcredits=5_000_000)
+# One presenter clip of a minute costs far more than a picture or a paragraph of speech: at the upper bound of an
+# unconfirmed price (``media/benchmark/costs.PRICES``) the longest clip of the benchmark is USD 6.10.
+HEYGEN_BUDGET = Budget(usd_total="10.00", usd_per_microcredit="0.000001", max_microcredits=10_000_000,
+                       per_request_max_microcredits=6_500_000, per_run_max_microcredits=10_000_000,
+                       daily_max_microcredits=10_000_000)
+
+
+def proposed_budget(provider_id: str) -> Budget:
+    """The ceilings no approval of this provider may exceed."""
+    return HEYGEN_BUDGET if provider_id == "heygen" else PROPOSED_BUDGET
 
 
 class ActivationError(PermissionError):
@@ -249,16 +264,21 @@ def _check_human(p: Any, h: Human, roles: frozenset[str]) -> None:
         raise ActivationError("ACTOR_MISMATCH", "the actor id must be the principal's own id")
 
 
-def _expiry(now: datetime, expires_at: datetime, ceiling: timedelta) -> datetime:
+def _expiry(db: Any, p: Any, expires_at: datetime, ceiling: timedelta) -> datetime:
+    """The table's CHECK measures the ceiling with the DATABASE clock, so the exact limit is decided with it. A caller
+    whose clock runs slightly ahead asks for a hair more than the ceiling: shortened to the ceiling, never extended.
+    What no such difference can explain is refused first, without a database."""
     if expires_at.tzinfo is None:
         raise ActivationError("EXPIRY_INVALID", "expires_at must carry a timezone")
-    if expires_at <= now or expires_at - now > ceiling:
-        raise ActivationError("EXPIRY_INVALID", f"expires_at must be in the future and within {ceiling}")
-    return expires_at
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    refused = ActivationError("EXPIRY_INVALID", f"expires_at must be in the future and within {ceiling}")
+    local = datetime.now(timezone.utc)
+    if expires_at <= local - CLOCK_SKEW or expires_at - local > ceiling + 2 * CLOCK_SKEW:
+        raise refused
+    with db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
+        now = conn.execute(text("SELECT clock_timestamp()")).scalar_one()
+    if expires_at <= now or expires_at - now > ceiling + CLOCK_SKEW:
+        raise refused
+    return min(expires_at, now + ceiling)
 
 
 def owner_verify(db: Any, settings: Any, p: Any, h: Human, *, provider_id: str, config_sha256: str,
@@ -272,7 +292,7 @@ def owner_verify(db: Any, settings: Any, p: Any, h: Human, *, provider_id: str, 
             "human_role": h.role, "human": True, "attestation": h.attestation, "config_sha256": config_sha256,
             "allowed_models": sorted(set(models)), "scope": "owner verification of model ids and prices (staging)",
             "evidence_ref": _clean(evidence_ref, "evidence reference"),
-            "expires_at": _expiry(_now(), expires_at, MAX_EXPIRY)})
+            "expires_at": _expiry(db, p, expires_at, MAX_EXPIRY)})
 
 
 def provider_approve(db: Any, settings: Any, p: Any, h: Human, *, provider_id: str, allowed_models: list[str],
@@ -284,7 +304,7 @@ def provider_approve(db: Any, settings: Any, p: Any, h: Human, *, provider_id: s
         raise ActivationError("MODEL_NOT_ALLOWLISTED", "at least one model id is required")
     if provider_id not in su.ALLOWED_PROVIDERS:
         raise ActivationError("PROVIDER_NOT_ALLOWLISTED", "provider is not a staging-evaluation provider")
-    exp = _expiry(_now(), expires_at, MAX_EXPIRY)
+    exp = _expiry(db, p, expires_at, MAX_EXPIRY)
     ref = _clean(evidence_ref, "evidence reference")
     with db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
         seq = _insert(conn, settings, p, {
@@ -300,9 +320,10 @@ def provider_approve(db: Any, settings: Any, p: Any, h: Human, *, provider_id: s
 def billing_approve(db: Any, settings: Any, p: Any, h: Human, *, provider_id: str, operator_actor_id: str,
                     operator_name: str, max_microcredits: int, per_request_max_microcredits: int,
                     per_run_max_microcredits: int, daily_max_microcredits: int, expires_at: datetime,
-                    evidence_ref: str, budget: Budget = PROPOSED_BUDGET) -> int:
+                    evidence_ref: str, budget: Budget | None = None) -> int:
     """The independent billing approval. Refused above the proposal, or when the approver is the authorizer or the
     operator (by actor id or by full name, case-insensitive)."""
+    budget = budget or proposed_budget(provider_id)
     _check_human(p, h, BILLING_ROLES)
     if not valid_full_name(operator_name) or not operator_actor_id.strip():
         raise ActivationError("OPERATOR_REQUIRED", "the operator's actor id and full name are required")
@@ -319,7 +340,7 @@ def billing_approve(db: Any, settings: Any, p: Any, h: Human, *, provider_id: st
         raise ActivationError("LIMIT_INVALID", "require per_request <= per_run <= total and daily <= total")
     if same_person(h.actor_id, h.full_name, operator_actor_id, operator_name):
         raise ActivationError("SELF_APPROVAL", "the billing approver cannot be the operator (requester)")
-    exp = _expiry(_now(), expires_at, MAX_EXPIRY)
+    exp = _expiry(db, p, expires_at, MAX_EXPIRY)
     with db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
         pa = latest(conn, p.scope.tenant_id, provider_id, "PROVIDER_APPROVE")
         if pa is None:
@@ -345,7 +366,7 @@ def go(db: Any, settings: Any, p: Any, h: Human, *, provider_id: str, operator_a
     _check_human(p, h, GO_ROLES)
     if not isinstance(max_requests, int) or not 1 <= max_requests <= GO_MAX_REQUESTS:
         raise ActivationError("GO_INVALID", f"max_requests must be 1..{GO_MAX_REQUESTS}")
-    exp = _expiry(_now(), expires_at, GO_MAX_EXPIRY)
+    exp = _expiry(db, p, expires_at, GO_MAX_EXPIRY)
     with db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
         bl = billing_limit(conn, p.scope.tenant_id, provider_id)
         if bl is None:
@@ -387,4 +408,4 @@ def revoke(db: Any, settings: Any, p: Any, *, provider_id: str, what: str, reaso
 
 __all__ = ["ATTESTATIONS", "ActivationError", "Budget", "Human", "KINDS", "PROPOSED_BUDGET", "activation_problem",
            "activation_problems", "billing_approve", "billing_limit", "go", "latest", "norm_name", "owner_verify",
-           "provider_approve", "revoke", "same_person", "status", "valid_full_name"]
+           "proposed_budget", "provider_approve", "revoke", "same_person", "status", "valid_full_name"]

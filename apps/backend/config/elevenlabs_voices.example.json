@@ -1,0 +1,29 @@
+{
+  "_comment": "TEMPLATE. Copy to .local/elevenlabs_voices.json (git-ignored) and fill in with a NAMED HUMAN. One entry per consented ElevenLabs voice. subject: self | employee | contractor | provider_library (provider_library = a premade/library voice used under the provider's terms). consent_ref points to the signed consent or licence record (non-secret reference). languages: two-letter codes the consent covers. allowed_uses: narration | short_narration | presenter_audio (presenter_audio = narration lip-synced onto a HeyGen avatar). Revoke by setting revoked_on (and revoked_reason): every later submission and every cached reuse is refused. Code never grants consent; an entry recorded by an AI identity is refused.",
+  "voices": [
+    {
+      "voice_id": "<voice id for English>",
+      "consent_ref": "<dated signed consent / licence reference>",
+      "subject": "provider_library",
+      "recorded_by": "<full name of the person recording this>",
+      "brands": ["<brand id>"],
+      "languages": ["en"],
+      "allowed_uses": ["narration", "short_narration"],
+      "expires_on": "2027-12-31",
+      "revoked_on": null,
+      "revoked_reason": null
+    },
+    {
+      "voice_id": "<voice id for Hindi>",
+      "consent_ref": "<dated signed consent / licence reference>",
+      "subject": "provider_library",
+      "recorded_by": "<full name of the person recording this>",
+      "brands": ["<brand id>"],
+      "languages": ["hi"],
+      "allowed_uses": ["narration", "short_narration"],
+      "expires_on": "2027-12-31",
+      "revoked_on": null,
+      "revoked_reason": null
+    }
+  ]
+}

@@ -3,10 +3,11 @@
  * The session is an opaque HttpOnly cookie: nothing here reads, stores or sends a token. Roles in a session are
  * display only; the backend decides every authorization.
  */
-import type { AuthStatus, CallbackRequest, LoginStartRequest, LoginStartResponse, LogoutResponse } from "../contracts/generated";
+import type { AcceptCompleteIn, AcceptStartIn, AcceptStartOut, AuthStatus, CallbackRequest, LoginStartRequest, LoginStartResponse, LogoutResponse } from "../contracts/generated";
 import { validateWire } from "../contracts/validate";
 import { absentReason, type Optional } from "./optional";
 import { SandboxApiError } from "./sandbox-client";
+import { CLIENT_ID } from "./sign-in-link";
 import { readSession, type ReadSession } from "./session-reader";
 
 /** The backend reason when an identity provider is not configured (lane E core/oidc IDP_DECISION_PENDING). */
@@ -24,7 +25,7 @@ async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fet
       credentials: "include",
     });
   } catch {
-    throw new SandboxApiError("Cannot reach the frontend proxy for the local backend.", 0, "NETWORK_ERROR", null, true);
+    throw new SandboxApiError("The server cannot be reached.", 0, "NETWORK_ERROR", null, true);
   }
   let json: unknown = null;
   try {
@@ -36,8 +37,8 @@ async function call<T>(method: "GET" | "POST", name: string, body?: unknown, fet
     const o = (json && typeof json === "object" ? json : {}) as Record<string, unknown>;
     const code = typeof o.error_code === "string" ? o.error_code : `HTTP_${res.status}`;
     const reason = typeof o.reason === "string" ? o.reason : null;
-    const msg = typeof o.message === "string" && o.message ? o.message : `Request failed with HTTP ${res.status}`;
-    throw new SandboxApiError(reason && reason !== code ? `${msg} (${reason})` : msg, res.status, code, typeof o.correlation_id === "string" ? o.correlation_id : null, o.retryable === true);
+    const msg = typeof o.message === "string" && o.message ? o.message : `The server gave no reason (code ${res.status}).`;
+    throw new SandboxApiError(reason && reason !== code ? `${msg} (${reason})` : msg, res.status, code, typeof o.correlation_id === "string" ? o.correlation_id : null, o.retryable === true, json);
   }
   const v = validateWire(json);
   if (!v.ok) throw new SandboxApiError(`Response violates the snake_case/UTC wire contract: ${v.errors[0]}`, res.status, "WIRE_CONTRACT", null, false);
@@ -53,6 +54,18 @@ function parse(json: unknown): ReadSession {
   } catch (e) {
     throw new SandboxApiError(`Session response violates the contract: ${e instanceof Error ? e.message : "unreadable"}`, 200, "WIRE_CONTRACT", null, false);
   }
+}
+
+export interface OwnBrand {
+  brand_id: string;
+  name: string;
+}
+
+/** The brands a refused sign-in offers: the person belongs to single brands of the client, and none was named. */
+export function ownBrands(e: unknown): OwnBrand[] {
+  const a = e instanceof SandboxApiError && e.status === 403 ? (e.answer as { reason?: unknown; brands?: unknown } | null) : null;
+  if (a?.reason !== "BRAND_REQUIRED" || !Array.isArray(a.brands)) return [];
+  return (a.brands as OwnBrand[]).filter((b) => CLIENT_ID.test(b?.brand_id ?? "") && typeof b.name === "string");
 }
 
 export const authApi = {
@@ -77,6 +90,9 @@ export const authApi = {
   },
   login: (body: LoginStartRequest) => call<LoginStartResponse>("POST", "login", body),
   callback: async (body: CallbackRequest) => parse(await call<unknown>("POST", "callback", body)),
+  /** An invited person signs in with the identity provider and takes the invitation up; the answer is their first session. */
+  invitationStart: (body: AcceptStartIn) => call<AcceptStartOut>("POST", "invitation/start", body),
+  invitationComplete: async (body: AcceptCompleteIn) => parse((await call<{ session: unknown }>("POST", "invitation/complete", body)).session),
   /** `everywhere`: revoke every session of this actor in this tenant (backend `?everywhere=true`). */
   logout: (everywhere = false) => call<LogoutResponse>("POST", everywhere ? "logout?everywhere=true" : "logout", {}),
   /** New opaque session cookie for the same session and deadline (POST /auth/v1/session/rotate). */

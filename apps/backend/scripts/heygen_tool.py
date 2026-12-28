@@ -8,6 +8,14 @@
   catalog avatars|voices|wallet [--public]
                             HUMAN ONLY (interactive terminal, no AI/CI marker): free, read-only HeyGen API reads to
                             choose consented avatars/voices and check the prepaid balance. Real network calls.
+                            home lane B: the response shapes are validated and cached (git-ignored
+                            .local/heygen_catalog.json) for Content Studio selection; ``--no-cache`` prints only.
+  catalog-show              offline summary of the cached catalog (zero network).
+
+  smoke-plan --brand B --avatar A --voice V [--usd-per-minute X] [--write]
+                            home lane B: PREPARE (never execute) the smallest real smoke test: one clip, the shortest
+                            script, its duration + cost bound, the prerequisite checks and the exact human commands.
+                            ``--write`` stores the request body in .local/heygen_smoke_request.json. Zero network.
 
 Human records reuse the guarded activation CLI: ``./dev.sh heygen owner-verify|authorize|billing-approve|go|...``
 (``scripts/openai_activation.py --provider heygen``).
@@ -187,6 +195,70 @@ def estimate(chars: int, *, speed: float, increment: int, usd_per_minute: float 
     return out
 
 
+# ---- smoke-plan (home lane B) ---------------------------------------------------------------------------------------
+SMOKE_SCRIPT = "This is a short test clip for a sandbox check. Educational content only."
+SMOKE_TASK_ID = "heygen-smoke-1"
+
+
+def smoke_plan(*, brand: str, avatar: str, voice: str, usd_per_minute: float | None, data: dict[str, Any] | None,
+               consents: dict[str, Any], env: Any) -> dict[str, Any]:
+    """The one-clip smoke test, fully specified and gated. Never sends anything."""
+    inc = ((data or {}).get("providers", {}).get("heygen", {}) or {}).get("billing_increment_s", 60)
+    inc = inc if isinstance(inc, int) and not isinstance(inc, bool) and 1 <= inc <= 60 else 60
+    est = estimate(len(SMOKE_SCRIPT), speed=1.0, increment=inc, usd_per_minute=usd_per_minute, clips=1, data=data)
+    body = {"brand_id": brand, "provider_id": "heygen", "submit": True, "workflow_id": "W08",
+            "video": {"task_id": SMOKE_TASK_ID, "script": SMOKE_SCRIPT, "avatar_id": avatar, "voice_id": voice,
+                      "aspect_ratio": "16:9", "use": "presenter_segment"}}
+    ready = readiness(env, data=data, consents=consents, db_codes=None)
+    bound_usd = (est.get("configured_rate") or {}).get("worst_case_usd_per_clip")
+    max_micro = (est.get("configured_rate") or {}).get("worst_case_microcredits_per_clip")
+    commands = [
+        "./dev.sh sandbox backup",
+        "./dev.sh heygen readiness --db            # must be READY except BN_PROVIDER_REAL_ENABLED",
+        "./dev.sh heygen smoke-plan --brand <brand> --avatar <avatar_id> --voice <voice_id> --write",
+        f"./dev.sh heygen billing-approve ... --max-microcredits {max_micro or '<bound x rate>'} --per-request "
+        f"{max_micro or '<bound x rate>'} ...   # independent billing approver",
+        f"./dev.sh heygen go ... --max-requests 1 --max-microcredits {max_micro or '<bound x rate>'}   # owner",
+        "# operator, ONE request, then immediately unset the flag and restart without it:",
+        "BN_PROVIDER_REAL_ENABLED=1 ./dev.sh up",
+        "curl -sS -X POST http://127.0.0.1:8000/sandbox/v1/creative/video/presenter "
+        "-H \"Authorization: Bearer $BN_SANDBOX_TOKEN\" -H 'Content-Type: application/json' "
+        "--data @.local/heygen_smoke_request.json",
+        "./dev.sh stop && ./dev.sh up              # flag unset again",
+        "curl -sS 'http://127.0.0.1:8000/sandbox/v1/creative/video/presenter/jobs?brand_id=<brand>' "
+        "-H \"Authorization: Bearer $BN_SANDBOX_TOKEN\"",
+        "./dev.sh heygen reconcile ... --request-key <media:video:...> --actual-microcredits <from the HeyGen wallet>",
+    ]
+    return {"event": "heygen-smoke-plan", "executed": False, "network_calls": 0, "clips": 1,
+            "script_chars": len(SMOKE_SCRIPT), "bound_seconds": est["bound_seconds"],
+            "typical_seconds": est["typical_seconds"], "configured_rate": est.get("configured_rate"),
+            "planning_rate": est.get("planning_rate"), "worst_case_usd": bound_usd,
+            "consent_recorded": avatar in consents, "readiness": {"ready": ready["ready"],
+                                                                   "missing": ready.get("missing", [])},
+            "request_body": body, "commands": commands,
+            "stop": ["./dev.sh heygen kill --reason ...", "./dev.sh heygen revoke --what ALL --reason ..."],
+            "note": "PREPARED ONLY. Running it needs the owner purchase, consent, owner-verified rate, billing "
+                    "approval and named-human GO; the AI never runs it."}
+
+
+def cmd_smoke_plan(args: argparse.Namespace) -> int:
+    from brain_nexus.media.video_tasks import load_consents
+
+    try:
+        consents = load_consents(_consents_path())
+    except ValueError:
+        consents = {}
+    out = smoke_plan(brand=args.brand, avatar=args.avatar, voice=args.voice, usd_per_minute=args.usd_per_minute,
+                     data=_load(_config_path()), consents=consents, env=os.environ)
+    if args.write:
+        target = _repo_root() / ".local" / "heygen_smoke_request.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(out["request_body"], indent=2) + "\n", encoding="utf-8")
+        out["written"] = ".local/heygen_smoke_request.json"
+    emit(out)
+    return EXIT_OK
+
+
 # ---- prepare-config ----------------------------------------------------------------------------------------------------
 def merge_heygen_section(data: dict[str, Any], *, force: bool) -> tuple[dict[str, Any], bool]:
     import copy
@@ -260,9 +332,11 @@ def cmd_catalog(args: argparse.Namespace) -> int:  # pragma: no cover - real net
     if not client.configured:
         emit({"event": "refused", "codes": ["CREDENTIAL_ABSENT"], "network_calls": 0})
         return EXIT_MISSING
+    more = None
     try:
         if args.what == "avatars":
-            rows = [vars(a) for a in client.list_avatar_looks(ownership=None if args.public else "private")]
+            looks, _bad, more = client.read_avatar_looks(ownership="public" if args.public else "private")
+            rows = [vars(a) for a in looks]
         elif args.what == "voices":
             rows = [vars(v) for v in client.list_voices(voice_type="public" if args.public else "private")]
         else:
@@ -270,8 +344,48 @@ def cmd_catalog(args: argparse.Namespace) -> int:  # pragma: no cover - real net
     except ProviderError as e:
         emit({"event": "error", "kind": e.kind.value, "message": e.message})
         return EXIT_MISSING
-    emit({"event": f"heygen-catalog-{args.what}", "count": len(rows), "items": rows,
-          "note": "free read-only API call; choosing an avatar still requires recorded consent"})
+    return finish_catalog(args.what, rows, scope="public" if args.public else "private", cache=not args.no_cache,
+                          complete=None if more is None else not more)
+
+
+def finish_catalog(what: str, rows: list[dict[str, Any]], *, scope: str, cache: bool,
+                   path: Path | None = None, complete: bool | None = None) -> int:
+    """Validate the response shapes; cache them (git-ignored ``.local/heygen_catalog.json``) unless ``--no-cache``.
+    Runs after a HUMAN-run read only; also used by the tests with fake rows (no network)."""
+    from brain_nexus.media import presenter_catalog as pc
+
+    try:
+        items, skipped = pc.keep_valid(what, rows) if what != "wallet" else (pc.validate_rows(what, rows), 0)
+        if rows and not items:
+            raise pc.CatalogError("no usable row")
+    except pc.CatalogError as e:
+        emit({"event": "refused", "codes": ["CATALOG_SHAPE_INVALID"], "reasons": [str(e)[:200]],
+              "note": "the response did not match the expected shape; nothing was cached"})
+        return EXIT_MISSING
+    out: dict[str, Any] = {"event": f"heygen-catalog-{what}", "count": len(items), "skipped": skipped, "items": items,
+                           "note": "free read-only API call; choosing an avatar still requires recorded consent"}
+    if cache:
+        out["cache"] = pc.write_cache(what, items, scope=scope, path=path, complete=complete)
+    emit(out)
+    return EXIT_OK
+
+
+def cmd_catalog_show(args: argparse.Namespace) -> int:
+    """Offline: summary of the cached catalog (no network, no key)."""
+    from brain_nexus.media import presenter_catalog as pc
+
+    try:
+        cache = pc.load_cache()
+    except pc.CatalogError as e:
+        emit({"event": "catalog-show", "state": "INVALID", "reason": str(e)[:200], "network_calls": 0})
+        return EXIT_MISSING
+    if cache is None:
+        emit({"event": "catalog-show", "state": "UNAVAILABLE", "network_calls": 0,
+              "next": "a human runs ./dev.sh heygen catalog avatars|voices|wallet"})
+        return EXIT_MISSING
+    emit({"event": "catalog-show", "state": "CACHED", "network_calls": 0,
+          **{k: {"count": len(cache[k]["items"]), "fetched_at": cache[k]["fetched_at"], "scope": cache[k]["scope"]}
+             for k in ("avatars", "voices", "wallet") if k in cache}})
     return EXIT_OK
 
 
@@ -291,9 +405,17 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--clips", type=int, default=1)
     p = sub.add_parser("prepare-config")
     p.add_argument("--force", action="store_true")
+    s = sub.add_parser("smoke-plan")
+    s.add_argument("--brand", required=True)
+    s.add_argument("--avatar", required=True)
+    s.add_argument("--voice", required=True)
+    s.add_argument("--usd-per-minute", type=float)
+    s.add_argument("--write", action="store_true")
     c = sub.add_parser("catalog")
     c.add_argument("what", choices=["avatars", "voices", "wallet"])
     c.add_argument("--public", action="store_true")
+    c.add_argument("--no-cache", action="store_true", help="print only; do not write .local/heygen_catalog.json")
+    sub.add_parser("catalog-show")
     return ap
 
 
@@ -325,6 +447,10 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
     if args.cmd == "prepare-config":
         return cmd_prepare_config(args)
+    if args.cmd == "smoke-plan":
+        return cmd_smoke_plan(args)
+    if args.cmd == "catalog-show":
+        return cmd_catalog_show(args)
     return cmd_catalog(args)
 
 

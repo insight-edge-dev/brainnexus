@@ -55,7 +55,7 @@ def client(db, settings, admin_engine):
 
 def src(sid="s-man", connector="manual_import", method="export", authorization="owner_export", **over):
     base = {"source_id": sid, "category": "search_demand", "connector_id": connector, "method": method,
-            "authorization": authorization, "authorization_ref": "owner-export:2026-12"}
+            "authorization": authorization, "authorization_ref": "owner-export:2026-12", "ai_use": "allowed"}
     base.update(over)
     return base
 
@@ -133,9 +133,35 @@ def test_w03_queue_pending_and_cross_run_replay(client):
     q = out["report"]["queue"][0]
     assert q["dispatch"] == "NOT_DISPATCHED" and q["requires_human_approval"] is True
     again = _signals(client, signals=[sig(f"v-{tag}")]).json()
-    assert again["status"] == "HELD" and again["failure_code"] == "NO_CANDIDATE_SIGNAL", again  # deduplicated
+    assert again["status"] == "HELD" and again["failure_code"] == "SIGNAL_ENTERED_BEFORE", again  # deduplicated
     pending = _signals(client, signals=[sig(f"p-{tag}", evidence_source="unknown")]).json()
     assert pending["status"] == "HELD" and pending["failure_code"] == "PENDING_EVIDENCE"
+
+
+def test_w03_what_still_waits_blocks_and_says_where_what_was_refused_can_be_entered_again(client):
+    tag = uuid.uuid4().hex[:8]
+
+    def enter(n, **over):  # the same announcement, each time under its own number as the page sends it
+        return _signals(client, signals=[{**sig(f"{tag}-{n}"), "topic": f"Rye week {tag}", "claim": f"The guild holds rye week {tag} in May",
+                                          "evidence": [{"evidence_ref": f"notice {tag}", "source_id": "s-news", "stance": "supports"}], **over}]).json()
+
+    first = enter(1)
+    assert first["status"] == "AWAITING_APPROVAL", first
+    held = enter(2)
+    assert (held["status"], held["failure_code"], held["route_to"], held["approval_id"]) == ("HELD", "SIGNAL_ENTERED_BEFORE", None, None), held
+    said = held["failure_message"]
+    assert f"Rye week {tag}" in said and "waits for the decision of a second person" in said and 'under Approvals as "Observed demand (1)"' in said, said
+    listed = next(i for i in client.get("/sandbox/v1/approvals", headers=H_APP).json()["items"] if i["approval_id"] == first["approval_id"])
+    assert listed["display_title"] == "Observed demand (1)"  # the title the message names is the one the page shows
+    # refused: the same words, and even the same number, are a new entry that needs its own decision
+    assert _decide(client, first["approval_id"], H_APP, "reject").status_code == 200
+    second = enter(1)
+    assert second["status"] == "AWAITING_APPROVAL" and second["queued"] == 1 and second["approval_id"] != first["approval_id"], second
+    assert enter(3)["failure_code"] == "SIGNAL_ENTERED_BEFORE"  # the new one waits now
+    # approved: it counts once, and the message says so
+    assert _decide(client, second["approval_id"], H_APP).status_code == 200
+    done = enter(4)
+    assert (done["failure_code"], done["approval_id"]) == ("SIGNAL_ENTERED_BEFORE", None) and "is approved already" in done["failure_message"], done
 
 
 def test_research_denies_other_brand_other_tenant_client_and_non_writer(client):
@@ -171,3 +197,25 @@ def test_connector_registry_lists_names_only_and_real_disabled(client):
     assert wire_errors(out) == [] and out["real_adapters_enabled"] is False
     real = [r for r in out["items"] if r["kind"] == "real"]
     assert real and not any(r["admitted_now"] for r in real)
+
+
+@pytest.mark.parametrize("variant,capability,step", [
+    ("weekly_trend_synthesis", "C003", 6), ("monthly_theme_synthesis", "C004", 6), ("emerging_signals", "C006", 1),
+    ("unanswered_questions", "C009", 3), ("predictive_hypotheses", "C007", 4)])
+def test_a_research_run_can_name_a_format_variant(client, variant, capability, step):
+    """Mission 43: these variants were implemented, but no request could name them."""
+    tag = uuid.uuid4().hex[:6]
+    r = (_backfill(client, variant=variant, records=[rec(f"m{tag}{i}", i, value=40.0 + i) for i in range(4)])
+         if step == 6 else _signals(client, variant=variant, signals=[sig(f"m-{tag}")]))
+    assert r.status_code == 202, r.text
+    out = r.json()
+    assert out["status"] in ("AWAITING_APPROVAL", "HELD") and out["published"] is False, out
+    x = client.get(f"/sandbox/v1/brain/executions/{out['execution_id']}", headers=H).json()
+    assert next(s for s in x["plan"]["steps"] if s["workflow_step_index"] == step)["capability_id"] == capability
+    done = {s["step_id"]: s["status"] for s in x["steps"]}
+    assert "FAILED" not in done.values() and len(done) >= step, x["steps"]
+
+
+def test_a_research_variant_belongs_to_one_workflow(client):
+    assert _backfill(client, variant="emerging_signals").status_code == 422
+    assert _signals(client, variant="weekly_trend_synthesis", signals=[sig("wrong")]).status_code == 422

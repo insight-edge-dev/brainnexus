@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +29,8 @@ from brain_nexus.agents.central_brain.contracts import ContextItem, ExecutionCon
 from brain_nexus.agents.central_brain.intent import sanitize
 from brain_nexus.agents.central_brain.skills_analytics import chain_ok
 from brain_nexus.config import commercial_pending as cp
+from brain_nexus.core import engine_change
+from brain_nexus.core.service_names import plain
 
 if TYPE_CHECKING:
     from brain_nexus.agents.central_brain.service import CentralBrain
@@ -58,7 +61,8 @@ def request_fact(req: ObjectiveRequest) -> dict[str, Any]:
 
 def b6f_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[ContextItem, ...]:
     fact = request_fact(req)
-    items = [_item("b6f_request", fact, f"request:{fact['workflow']} (caller data)", Trust.UNTRUSTED),
+    read = (fact.get(fact["workflow"].lower()) or {}).get("from_records")
+    items = [_item("b6f_request", fact, f"request:{fact['workflow']} ({'stored records, read by the server' if read else 'caller data'})", Trust.UNTRUSTED),
              _item("as_of", {"utc": _now()}, "system:clock")]
     if fact["workflow"] == "W31":
         items.append(_item("commercial_config", {"plan_catalog": cp.PLAN_CATALOG, "payment_gateway": cp.PAYMENT_GATEWAY,
@@ -179,11 +183,28 @@ def _db_facts(brain: CentralBrain, tenant: str) -> dict[str, Any]:
     return facts
 
 
+def restore_drill(now: datetime | None = None) -> dict[str, Any] | None:
+    """The newest restore check as its own record says (Mission 45, O47). A failed one fails, and one that is too old counts as
+    not run. None: this installation has no record, so what a person states is all there is."""
+    from brain_nexus.core.guardian import backups
+
+    at = now or datetime.now(timezone.utc)
+    b = backups.read(at)
+    if b["restore_at"] is None:
+        return None
+    state = backups.judge(b, at)["restore_check"]["state"]
+    day = b["restore_at"].strftime("%Y%m%dT%H%M%SZ")
+    return {"drill_id": f"restore-check-{day}", "kind": "backup_restore", "environment": "sandbox", "real_side_effect": False,
+            "result": {"ok": "PASS", "critical": "FAIL"}.get(state, "NOT_RUN"), "evidence_kind": "manual",
+            "ref": f"record of the restore check {day}"}
+
+
 def w25_context(brain: CentralBrain, fact: dict[str, Any], tenant: str | None) -> list[ContextItem]:
     d = fact.get("w25") or {}
     s = brain.settings
     heads = migration_heads()
     items = [
+        _item("w25_restore", {"drill": restore_drill()}, "backups:record of the newest restore check (read-only)"),
         _item("w25_coverage", {"lanes": _coverage(brain, list(d.get("launch_lanes", [])))},
               "registry:pinned snapshot (mappings, handlers, tests, sandbox policy)"),
         _item("w25_platforms", {"known": sorted(s.platforms.known),
@@ -207,6 +228,12 @@ def _rows(out: dict[str, Any], key: str, value: str) -> list[dict[str, Any]]:
     return [r for r in out.get("rows") or [] if r.get(key) == value]
 
 
+# the fields a step needs by its contract; with stored records they stay empty and are not looked at
+RECORDED_BLANK: dict[str, dict[int, dict[str, Any]]] = {
+    "W31": {1: {"plan_catalog": None, "subscription": None, "requests": []}, 2: {"gateway": None, "webhooks": []}, 3: {"invoice_policy": None, "invoices": []}},
+    "W32": {1: {"niche_config": {}, "lanes": []}, 2: {"probes": []}, 3: {}}}
+
+
 def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dict[str, dict[str, Any]],
                 execution_id: str = "") -> dict[str, Any]:
     wf = plan.workflow_id
@@ -216,6 +243,9 @@ def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: di
     by = {s.workflow_step_index: prior.get(s.step_id) or {} for s in plan.steps}
     idx = step.workflow_step_index
     prev = (by.get(idx - 1) or {}).get("sha256") if idx > 1 else None
+    if wf in ("W31", "W32") and d.get("from_records"):  # Mission 45: what the server read, nothing typed
+        return {"scope": scope, "recorded": d.get("recorded", []), **RECORDED_BLANK[wf][idx], **({"prior_sha256": prev} if idx > 1 else {}),
+                **({} if wf == "W32" and idx < 3 else {"as_of": as_of})}
     if wf == "W13":
         if idx == 1:
             return {"scope": scope, "queries": d.get("queries", [])}
@@ -299,7 +329,8 @@ def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: di
             return {"scope": scope, "viewer": d.get("viewer", "team"), "records": d.get("records", []),
                     "decision_actions": d.get("decision_actions", []), "prior_sha256": prev}
         if idx == 3:
-            return {"scope": scope, "candidates": d.get("candidates", []), "prior_sha256": prev}
+            return {"scope": scope, "candidates": d.get("candidates", []), "compared": d.get("compared", []),
+                    "prior_sha256": prev}
     if wf == "W34":
         if idx == 1:
             return {"scope": scope, "known_ids": _val(ctx, "registry_ids", {}).get("ids", []),
@@ -329,7 +360,10 @@ def w25_step_inputs(idx: int, ctx: ExecutionContext, d: dict[str, Any], scope: d
                 "role_superuser": db.get("role_superuser"), "role_bypassrls": db.get("role_bypassrls"),
                 "tests": d.get("security_tests", []), "prior_sha256": prev}
     if idx == 3:
-        return {"scope": scope, "drills": d.get("drills", []),
+        drills, measured = list(d.get("drills", [])), (_val(ctx, "w25_restore", {}) or {}).get("drill")
+        if measured:  # the record counts, not what somebody typed about the same drill
+            drills = [x for x in drills if x["kind"] != measured["kind"]] + [measured]
+        return {"scope": scope, "drills": drills,
                 "revision_head": (_val(ctx, "w25_migrations", {}) or {}).get("head"),
                 "revision_current": (_val(ctx, "w25_db", {}) or {}).get("revision_current"), "prior_sha256": prev}
     if idx == 4:
@@ -369,7 +403,13 @@ def finalize_b6f(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
              + (f"; first hold: {o['holds'][0][:160]}" if o["holds"] else "")  # Batch 7 lane E: actionable
              + (f"; first finding: {o['findings'][0][:160]}" if o["findings"] and not o["holds"] else "")
              for o in outs]
-    lines.append("Approve to accept this evidence; nothing is applied, billed, deployed, released or published."
+    # Mission 45: figures the server read itself may propose a cheaper engine; the text a person approves says so
+    change = None if holds or p0 else engine_change.proposed((((row.get("objective") or {}).get("b6f") or {}).get("w33") or {}), outs) \
+        if wf == "W33" else None
+    lines += [plain(r["text"]) for o in outs for r in o["rows"] if "comparison_id" in r]  # W33: who decides reads what was compared
+    if change:
+        lines.append(change["text"])
+    lines.append(f"Approve to accept this evidence; nothing {'else ' if change else ''}is applied, billed, deployed, released or published."
                  if not (holds or "P0_OPEN" in statuses) else
                  "Held for an independent named human: resolve the holds above; nothing is applied, billed, "
                  "deployed, released or published.")
@@ -380,14 +420,15 @@ def finalize_b6f(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
               "approval_level": plan.approval.level, "independent_approval_required": True,
               "acceptance_evidence": False,
               "gates_pending": list(GATE_ORDER) + ["T48"] if wf == "W34" else list(GATE_ORDER) if wf == "W25" else [],
-              "findings": [], "claims": [], "applied": False, "published": False, "synthetic": True}
+              "findings": [], "claims": [], "applied": False, "published": False, "synthetic": True,
+              **({"engine_change": change} if change else {})}
     if p0 or holds:
         code = "P0_OPEN" if p0 else "PENDING_OWNER" if overall == "PENDING_OWNER" else "HUMAN_GATE_HELD"
         msg = ("P0 open: " + "; ".join(f for o in outs if o["status"] == "P0_OPEN" for f in o["findings"])) if p0 \
             else "held for an independent human: " + "; ".join(holds[:6])
         return "HELD", {"result": result, "failure": {"failure_class": "POLICY_HOLD", "code": code,
                                                       "message": msg[:1000]}}, {"status": overall}
-    approval_id = _insert_approval(brain, row, psha, f"{TITLES[wf]} {overall}", plan.approval.level)
+    approval_id = _insert_approval(brain, row, psha, change["title"] if change else f"{TITLES[wf]} {overall}", plan.approval.level)
     return "AWAITING_APPROVAL", {"approval_id": approval_id, "result": result}, {
         "approval_id": str(approval_id), "asset_sha256": psha, "status": overall}
 
@@ -540,5 +581,48 @@ def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext,  # noqa: 
 
 # Pre-existing defect on base 4c9027e: DECISIONS.md gained ADR-0041..0044 (PROPOSED) but the pinned id list did not,
 # so W34 would report them as orphans (test_b7e_w25::test_pinned_task_and_adr_ids_match_the_sources failed on base).
-ADR_IDS = tuple(f"ADR-{i:04d}" for i in range(1, 56))  # final mission: + ADR-0045..0055 (PROPOSED)
+ADR_IDS = tuple(f"ADR-{i:04d}" for i in (*range(1, 56), 59, 60, 61, 62, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77))  # home session: + ADR-0059..0062, 0065..0068; Mission 38: + ADR-0069..0071; Mission 44: + ADR-0072..0076, Mission 45: + ADR-0077 (PROPOSED; 0056..0058, 0063, 0064 unused)
 # end Batch 9 lane 2
+
+# Mission 40 recovery S6B: W15 format variants ``cta_copy_placement`` (A35 C044, step 3), ``conversion_ingestion``
+# (A36 C125, step 5) and ``attribution_privacy`` (A36 C126, step 5) (skills_m40r_journey). Each receives exactly its
+# default capability's inputs (C121 / C122) plus facts this run already holds: the request's CTA intents, target
+# platform and funnel order/counts, the step-1 accepted stages, brand-policy disabled platforms and the ACTIVE registry
+# entries resolved above (consent purpose, destination verification, link rule). Other runs: unchanged.
+_S6B_W15_STEPS = frozenset({("W15", 3, "C044"), ("W15", 5, "C125"), ("W15", 5, "C126")})
+_s6b_step_inputs_before = step_inputs
+
+
+def step_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext,  # noqa: F811
+                prior: dict[str, dict[str, Any]], execution_id: str = "") -> dict[str, Any]:
+    out = _s6b_step_inputs_before(plan, step, ctx, prior, execution_id)
+    key = (plan.workflow_id, step.workflow_step_index, step.capability_id)
+    if key not in _S6B_W15_STEPS:
+        return out
+    from brain_nexus.agents.central_brain.compliance import disabled_platforms
+
+    d = (_val(ctx, "b6f_request", {}) or {}).get("w15") or {}
+    by = {s.workflow_step_index: prior.get(s.step_id) or {} for s in plan.steps}
+    rf = _val(ctx, "registry_facts", {}) or {}  # ACTIVE registry entries only (fail closed: unknown)
+    stages = [r["stage_id"] for r in by[1].get("rows") or [] if r.get("stage_id")]
+    if key[1] == 3:
+        lr = rf.get("link_rule")
+        rules = (_val(ctx, "brand_policy", {}) or {}).get("rules") or []
+        return {**out, "asset_intent": d.get("asset_intent"), "cta_intents": d.get("cta_intents", []),
+                "accepted_stage_ids": stages, "target_platform": d.get("target_platform", ""),
+                "disabled_platforms": sorted(disabled_platforms(rules)),
+                "links_allowed": lr["links_allowed"] if lr else None}
+    c = rf.get("consent")
+    out = {**out, "consent_purpose": c["purpose"] if c else None, "funnel_events": d.get("funnel_events", [])}
+    if key[2] == "C125":
+        dest = rf.get("destinations") or {}
+        url_of = {x["cta_id"]: x["url"] for x in d.get("ctas", [])}
+        regulated = {x["cta_id"] for x in d.get("destinations", []) if x.get("regulated_destination")}
+        order = d.get("funnel_stage_order", [])
+        return {**out, "outcome_stage": order[-1] if order else None, "destinations": [
+            {"cta_id": cid, "url": url_of.get(cid), "verified": url_of.get(cid) in dest,
+             "regulated": cid in regulated or bool((dest.get(url_of.get(cid) or "") or {}).get("regulated"))}
+            for cid in out["proposed_cta_ids"]]}
+    return {**out, "stage_order": d.get("funnel_stage_order", []), "accepted_stage_ids": stages,
+            "cta_stages": [{"cta_id": x["cta_id"], "stage_id": x["stage_id"]} for x in d.get("cta_intents", [])]}
+# end Mission 40 recovery S6B

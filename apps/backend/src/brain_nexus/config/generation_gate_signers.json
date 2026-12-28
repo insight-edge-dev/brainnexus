@@ -1,0 +1,4 @@
+{
+  "about": "Public keys of the people who may sign the record that lets a server make real AI content for clients (PROPOSED ADR-0076). Empty until the owner adds keys by a reviewed change: every record is then refused. Entry: key_id, public_key_pem (Ed25519), role (account_owner, independent_reviewer or release_human), person_ref (one code for each person, never a personal name), revoked_at.",
+  "signers": []
+}

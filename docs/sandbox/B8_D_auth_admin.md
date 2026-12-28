@@ -9,7 +9,7 @@ External IdP activation stays PENDING (owner decision: vendor, issuer, client, M
 |---|---|
 | Tenant admin API `/sandbox/v1/admin/*` (access, memberships list/grant/roles/remove, account status, sessions list/revoke/revoke-actor, login denials) | `sandbox/auth_admin_router.py` (mounted by `install_auth`; no `app.py` change) |
 | Admin rules + denied-login audit + subject hash | `core/identity_admin.py` |
-| IdP configuration readiness (check ids + fixed reasons, never values) `GET /auth/v1/readiness` | `core/identity_readiness.py`, `sandbox/auth_router.py` |
+| IdP configuration readiness (check ids + fixed reasons, never values; only the people of the platform read the checks, everybody else READY or NOT_READY) `GET /auth/v1/readiness` | `core/identity_readiness.py`, `sandbox/auth_router.py` |
 | Account status on login (`ACCOUNT_SUSPENDED`/`ACCOUNT_DISABLED`) and on every session request | `core/identity_store.py` |
 | `tenant_admin` role (internal, privileged ⇒ MFA); denial context on login errors | `core/oidc.py` |
 | Privileged roles stripped from any session without MFA on **every** request | `sandbox/auth_router.session_principal` |

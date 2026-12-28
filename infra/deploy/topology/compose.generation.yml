@@ -1,0 +1,124 @@
+# BRAIN NEXUS worker for real AI content: OVERLAY after compose.workers.yml. PREPARED, NOT DEPLOYED, OFF BY DEFAULT.
+# PROPOSED ADR-0076 (extends PROPOSED ADR-0073). Production HOLD (T19 -> T47 -> T50 -> T51). This file authorizes nothing.
+#
+#   docker compose -f infra/deploy/compose.yml -f infra/deploy/topology/compose.workers.yml \
+#     -f infra/deploy/topology/compose.generation.yml --env-file /etc/brain-nexus/deploy.env config --quiet
+#
+# What keeps it off, each by itself: this overlay is in no default command; the service has the profile `generation`; the
+# switches below are 0; worker_main refuses to start without a gate record that people signed (BN_GENERATION_GATE_FILE,
+# config/generation_gate.py), and no signer is registered in the code; without an approved budget of the client every order is
+# refused by the database.
+#
+# worker-generation polls proto-generation (GenerationRunWorkflow only). It alone holds the three provider keys
+# (BN_GENERATION_SECRETS_FILE, a file no other service loads; the existing keys). It has a way out in a network of its own.
+# Docker cannot limit it to the providers: the host or provider firewall must, before the first start (443 to api.openai.com,
+# api.elevenlabs.io, api.heygen.com, files.heygen.ai and the storage host HeyGen names for its files; nothing else).
+# On production add its client certificate (topology.production.env.example), as for the publisher worker.
+#
+# Finished media goes to the shared `media` volume. With the Cloudinary overlay (compose.media-egress.yml) this worker holds no
+# Cloudinary key and refuses to store: decide that together with the review of that overlay.
+#
+# The API and the core worker get the same settings without any key: they say what a piece costs, what is missing, and hand the
+# run over. Both keep BN_PROVIDER_REAL_ENABLED=0.
+x-client-spending: &client-spending
+  BN_CLIENT_SPENDING_ENABLED: ${BN_CLIENT_SPENDING_ENABLED:-0}
+  BN_GENERATION_GATE_FILE: /run/brain-nexus/generation/gate.json
+  BN_PROVIDER_CONFIG: /var/lib/brainnexus/generation/providers.json
+  BN_PROVIDER_ACCOUNTS: /run/brain-nexus/generation/accounts.json
+x-client-spending-files:
+  - &gate ${BN_GENERATION_GATE_FILE:?the signed gate record (no secret)}:/run/brain-nexus/generation/gate.json:ro
+  - &accounts ${BN_PROVIDER_ACCOUNTS_FILE:?what was read of the provider accounts (no secret)}:/run/brain-nexus/generation/accounts.json:ro
+  - &config ${BN_PROVIDER_CONFIG_FILE:?owner-verified models and prices (no secret)}:/var/lib/brainnexus/generation/providers.json:ro
+
+services:
+  backend:
+    environment: *client-spending
+    volumes: [*gate, *accounts, *config]
+  worker-core:
+    environment: *client-spending
+    volumes: [*gate, *accounts, *config]
+  worker-generation:
+    profiles: ["generation"]
+    # the media image: speech and clips are measured with FFmpeg before the next order depends on them
+    image: ${BN_MEDIA_WORKER_IMAGE:?set to brain-nexus-media@sha256:... (target media of apps/backend/Dockerfile)}
+    command: ["python", "-m", "brain_nexus.workflows.worker_main", "run", "--role", "generation", "--health-host", "0.0.0.0"]
+    restart: "on-failure:3"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:size=${BN_MEDIA_SCRATCH_SIZE:-1536m}"]
+    logging:
+      driver: local
+      options: { max-size: "20m", max-file: "5" }
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8091/livez', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    environment:
+      <<: *client-spending
+      BN_ENV: ${BN_DEPLOY_ENV}
+      BN_GENERATION_WORKER_ENABLED: ${BN_GENERATION_WORKER_ENABLED:-0}
+      BN_PROVIDER_REAL_ENABLED: ${BN_GENERATION_REAL_ENABLED:-0}
+      BN_LIVE_PUBLISHING: "0"
+      BN_YOUTUBE_REAL_TRANSPORT: "0"
+      BN_PG_HOST: ${BN_PG_HOST:?}
+      BN_PG_PORT: ${BN_PG_PORT:-5432}
+      BN_DB_NAME: ${BN_DB_NAME:?}
+      BN_DB_OWNER_ROLE: ${BN_DB_OWNER_ROLE:?}
+      BN_DB_APP_ROLE: ${BN_DB_APP_ROLE:?}
+      BN_TEMPORAL_TARGET: ${BN_TEMPORAL_TARGET:?}
+      BN_TEMPORAL_NAMESPACE: ${BN_TEMPORAL_NAMESPACE:?}
+      BN_OBJECTSTORE_ENDPOINT: ${BN_OBJECTSTORE_ENDPOINT:?}
+      BN_WATCHDOG_URL: http://watchdog:8090/
+      BN_WORKER_MAX_ACTIVITIES: ${BN_WORKER_GENERATION_MAX_ACTIVITIES:-1}
+      BN_MEDIA_FFMPEG_LICENSE_POLICY: lgpl_only
+      BN_MEDIA_STORE_DIR: /var/lib/brainnexus/media
+      BN_PRODUCTION_RUNS_DIR: /var/lib/brainnexus/production-runs
+      PGSSLMODE: ${BN_PG_SSLMODE:-prefer}
+      PGSSLROOTCERT: ${BN_PG_SSLROOTCERT:-}
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+      # Names the shared app secrets file may hold but this worker must not: an empty value here wins over the file. The three
+      # provider keys are not listed: they come from its own file, which is loaded last.
+      BN_TOMBSTONE_S3_ACCESS_KEY_ID: ""
+      BN_TOMBSTONE_S3_SECRET_ACCESS_KEY: ""
+      HEYGEN_WEBHOOK_SECRET: ""
+      GOOGLE_CLIENT_SECRET: ""
+      YOUTUBE_API_KEY: ""
+      CLOUDINARY_CLOUD_NAME: ""
+      CLOUDINARY_API_KEY: ""
+      CLOUDINARY_API_SECRET: ""
+      BN_IDP_CLIENT_SECRET_VALUE: ""
+      BN_TEMPORAL_TLS_CA_FILE: ${BN_WORKER_GENERATION_TLS_CA_FILE:-}
+      BN_TEMPORAL_TLS_CERT_FILE: ${BN_WORKER_GENERATION_TLS_CERT_FILE:-}
+      BN_TEMPORAL_TLS_KEY_FILE: ${BN_WORKER_GENERATION_TLS_KEY_FILE:-}
+      BN_TEMPORAL_TLS_SERVER_NAME: ${BN_TEMPORAL_TLS_SERVER_NAME:-}
+    volumes:
+      # what a provider answered with is on this volume before anything else happens to it: back it up with the media
+      - generation-paid:/var/lib/brainnexus/generation
+      - *config
+      - *gate
+      - *accounts
+      - media:/var/lib/brainnexus/media
+      - production-runs:/var/lib/brainnexus/production-runs
+      - ${BN_WORKER_GENERATION_TLS_DIR:-/etc/brain-nexus/temporal-tls/worker-generation}:/run/brain-nexus/temporal-tls:ro
+      - ${BN_PG_CA_FILE:-/dev/null}:/run/brain-nexus/pg-ca/ca.crt:ro
+    env_file:
+      - ${BN_BACKEND_CONFIG_FILE:?path to the non-secret backend config env file (outside the repo)}
+      - ${BN_APP_SECRETS_FILE:?path to the app secrets env file (outside the repo)}
+      - ${BN_GENERATION_SECRETS_FILE:-/etc/brain-nexus/secrets/generation.env}
+    networks: [db, temporal-rpc, generation-egress]
+    deploy:
+      resources:
+        limits: { cpus: "${BN_WORKER_GENERATION_CPUS:-2.0}", memory: "${BN_WORKER_GENERATION_MEMORY:-4g}", pids: 512 }
+
+networks:
+  generation-egress:
+    name: brain-nexus-${BN_DEPLOY_ENV}-generation-egress
+
+volumes:
+  generation-paid:
+    name: brain-nexus-${BN_DEPLOY_ENV}-generation-paid

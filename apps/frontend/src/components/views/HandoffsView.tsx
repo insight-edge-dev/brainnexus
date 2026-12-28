@@ -11,6 +11,7 @@ import type {
   ContextHandoffOut,
   ContextHandoffResult,
 } from "../../contracts/generated";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
@@ -18,19 +19,33 @@ import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+import { countText } from "../../lib/reported";
+import { AssignPerson } from "../m45/AssignPerson";
 
 type Target = ContextHandoffCreate["target_workflow_id"];
+
+/** W20 passport counts exactly as reported; an absent count reads "not reported", never 0. */
+export function handoffPassportSummary(r: ContextHandoffResult): string {
+  return (
+    `${countText(r.sources)} source(s), ${countText(r.hypotheses)} labelled hypothes(i/e)s, ${countText(r.decisions)} decision(s), ` +
+    `${countText(r.excluded)} excluded, ${countText(r.conflicts)} conflict ticket(s)`
+  );
+}
 const TARGETS: { value: Target; label: string }[] = [
-  { value: "W12", label: "W12 · WhatsApp text update" },
-  { value: "W09", label: "W09 · YouTube Short (specs only)" },
-  { value: "W10", label: "W10 · Static image / carousel (specs only)" },
-  { value: "W14", label: "W14 · Scheduling preparation (never publishes)" },
+  { value: "W12", label: "WhatsApp text" },
+  { value: "W09", label: "YouTube Short (plan only)" },
+  { value: "W10", label: "Image or carousel (plan only)" },
+  { value: "W14", label: "Preparing a date (never publishes)" },
 ];
+/** What the receiving part does; its code stands in the title for whoever has to look it up. */
+const targetText = (id: string): string => TARGETS.find((t) => t.value === id)?.label ?? "Another part of the system";
 const STATUS_LABEL: Record<string, string> = {
   PENDING_ACCEPTANCE: "Pending acceptance",
   ACCEPTED: "Accepted",
   REJECTED: "Rejected",
 };
+/** A handoff whose due date passed without a decision ran out by itself; it can only be rejected (Mission 45). */
+const statusOf = (h: { status: string; expired?: boolean }) => (h.expired ? { value: "rejected", label: "Ran out, not accepted in time" } : { value: STATUS_TONE[h.status] ?? h.status, label: STATUS_LABEL[h.status] ?? h.status });
 const STATUS_TONE: Record<string, string> = { PENDING_ACCEPTANCE: "pending", ACCEPTED: "accepted", REJECTED: "rejected" };
 
 function newKey(): string {
@@ -51,9 +66,9 @@ function isoDay(offset: number): string {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Memory"
+      eyebrow="System"
       title="Context Handoffs"
-      subtitle="W20: before a calendar entry or an earlier run is handed to the next workflow, the Knowledge & Memory Agent builds a Context Passport of references (approved sources, labelled hypotheses, prior decisions, policy version). Security narrows it to a deny-by-default envelope for the registry owner of the next step. Orchestration writes a durable task record and checks the receipt. A human accepts each handoff. Nothing is published."
+      subtitle="What one workflow passes on to the next: the approved sources, earlier decisions and rules that belong to a piece. A person accepts each handover."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -107,7 +122,7 @@ function HandoffForm({ brandId, onDone }: { brandId: string; onDone: () => void 
       <div className="card-head">
         <div>
           <h2>Prepare a context handoff</h2>
-          <p>The receiver is resolved from the registry (owner of the target workflow&apos;s first step). It is never chosen here.</p>
+          <p>The system knows which part receives it. A person is named afterwards, on the handover itself.</p>
         </div>
       </div>
       <div className="card-body stack">
@@ -154,7 +169,7 @@ function HandoffForm({ brandId, onDone }: { brandId: string; onDone: () => void 
         </div>
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !brandId || !ready} data-testid="handoff-submit">
-            <Icon name="layers" size={14} /> {busy ? "Preparing…" : "Prepare handoff (W20)"}
+            <Icon name="layers" size={14} /> {busy ? "Preparing…" : "Prepare handoff"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
@@ -162,8 +177,7 @@ function HandoffForm({ brandId, onDone }: { brandId: string; onDone: () => void 
           <div role="status" data-testid="handoff-result" data-status={result.status}>
             {result.status === "AWAITING_APPROVAL" ? (
               <Notice tone="ok" icon="layers">
-                Passport ready for {result.receiver_role_id} / {result.receiver_capability_id}: {result.sources ?? 0} source(s), {result.hypotheses ?? 0} labelled
-                hypothes(i/e)s, {result.decisions ?? 0} decision(s), {result.excluded ?? 0} excluded, {result.conflicts ?? 0} conflict ticket(s). Nothing was published.{" "}
+                The handover is ready: {handoffPassportSummary(result)}. Nothing was published.{" "}
                 <Link href="/approvals">Accept or reject the handoff in Approvals</Link>.
               </Notice>
             ) : (
@@ -215,22 +229,28 @@ function HandoffDetail({ taskId }: { taskId: string }) {
   const load = useCallback(() => sandboxApi.contextHandoff(taskId), [taskId]);
   const h = useSandbox<ContextHandoffOut>("connected-sandbox", load);
   if (h.state.status === "error" && h.state.error) return <ConnectionError error={h.state.error} onRetry={h.retry} />;
-  if (!h.state.data) return <LoadingState label="Loading passport…" rows={3} />;
+  if (!h.state.data) return <LoadingState label="Loading the handover…" rows={3} />;
   const d = h.state.data;
   const failed = Object.entries(d.receipt_checks).filter(([, ok]) => !ok);
   return (
     <section className="card" data-testid="handoff-detail">
       <div className="card-head">
         <div>
-          <h2>Passport {d.passport_id} <SyntheticLabel /></h2>
+          <h2>One handover <SyntheticLabel /></h2>
           <p>
-            {humanize(d.subject_kind)} <code title={d.subject_id}>{shortId(d.subject_id)}</code> → {d.target_workflow_id} · receiver {d.receiver_role_id} / {d.receiver_capability_id} ·
-            policy v{d.policy_version} · {d.objective || "no purpose given"}
+            {humanize(d.subject_kind)} <code title={d.subject_id}>{shortId(d.subject_id)}</code> → <span title={`${d.target_workflow_id}, ${d.receiver_role_id}, ${d.receiver_capability_id}`}>{targetText(d.target_workflow_id)}</span> ·
+            rules version {d.policy_version} · {d.objective || "no purpose given"}
+            {d.due_date ? ` · due ${d.due_date}` : ""}
           </p>
         </div>
-        <StatusBadge value={STATUS_TONE[d.status] ?? d.status} label={STATUS_LABEL[d.status] ?? d.status} />
+        <StatusBadge {...statusOf(d)} />
       </div>
       <div className="card-body stack">
+        {d.expired ? <Notice tone="warn">The due date has passed, so this handoff can no longer be accepted. Reject it in Approvals and prepare a new one from the present sources.</Notice> : null}
+        <div className="stack" style={{ gap: "0.4rem" }}>
+          <h3 style={{ margin: 0 }}>Who takes care of this task</h3>
+          <AssignPerson kind="task" refId={d.task_id} tenant={null} />
+        </div>
         <Notice tone={failed.length ? "bad" : "ok"} icon="check">
           Receipt {failed.length ? `failed: ${failed.map(([k]) => humanize(k)).join(", ")}` : `checks passed (${Object.keys(d.receipt_checks).length})`}. Seal{" "}
           <code title={d.receipt_sha256}>{shortId(d.receipt_sha256)}</code>: {d.seal_kind}.
@@ -310,7 +330,7 @@ function ConnectedHandoffs() {
     );
   }
   const items = list.state.data.items;
-  const count = (s: string) => items.filter((i) => i.status === s).length;
+  const count = (s: string) => items.filter((i) => i.status === s && !i.expired).length;
   const selected = shown ?? items[0]?.task_id ?? null;
   return (
     <>
@@ -329,7 +349,7 @@ function ConnectedHandoffs() {
           <KpiCard label="Accepted" value={count("ACCEPTED")} note="Durable task records" icon="check" />
           <KpiCard label="Rejected" value={count("REJECTED")} note="Discarded, never reused" icon="ban" />
         </div>
-        <HandoffForm brandId={brand} onDone={list.refresh} />
+        <OwnRecordsOnly><HandoffForm brandId={brand} onDone={list.refresh} /></OwnRecordsOnly>
         <section className="card" data-testid="handoff-list">
           <div className="card-head">
             <div>
@@ -352,18 +372,19 @@ function ConnectedHandoffs() {
                       <th scope="col">To</th>
                       <th scope="col">Context</th>
                       <th scope="col">Recorded</th>
-                      <th scope="col"><span className="sr-only">Passport</span></th>
+                      <th scope="col"><span className="sr-only">Open</span></th>
                     </tr>
                   </thead>
                   <tbody>
                     {items.map((i) => (
-                      <tr key={i.task_id} data-testid="handoff-row" data-status={i.status}>
-                        <td><StatusBadge value={STATUS_TONE[i.status] ?? i.status} label={STATUS_LABEL[i.status] ?? i.status} /></td>
+                      <tr key={i.task_id} data-testid="handoff-row" data-status={i.expired ? "EXPIRED" : i.status}>
+                        <td><StatusBadge {...statusOf(i)} /></td>
                         <td>
                           {humanize(i.subject_kind)} <code title={i.subject_id}>{shortId(i.subject_id)}</code>
                         </td>
                         <td>
-                          {i.target_workflow_id} · {i.receiver_role_id} / {i.receiver_capability_id}
+                          <span title={`${i.target_workflow_id}, ${i.receiver_role_id}, ${i.receiver_capability_id}`}>{targetText(i.target_workflow_id)}</span>
+                          {i.due_date ? <div className="cell-sub">due {i.due_date}</div> : null}
                         </td>
                         <td className="muted">
                           {i.sources.length} sources · {i.hypotheses.length} hypotheses · {i.decisions.length} decisions · {i.excluded.length} excluded
@@ -371,7 +392,7 @@ function ConnectedHandoffs() {
                         <td className="nowrap"><time dateTime={i.created_at}>{formatUtc(i.created_at)}</time></td>
                         <td>
                           <button type="button" className="btn btn-sm" onClick={() => setShown(i.task_id)} aria-pressed={selected === i.task_id}>
-                            Passport
+                            Open
                           </button>
                         </td>
                       </tr>
@@ -393,7 +414,7 @@ export function HandoffsView({ mode }: { mode: ApiMode }) {
     return (
       <>
         <Header />
-        <Notice tone="warn">Context handoffs and their task records are stored by the local backend. Offline Demo Mode has none to show.</Notice>
+        <Notice tone="warn">Context handoffs and their task records are stored by the system. Offline Demo Mode has none to show.</Notice>
       </>
     );
   }

@@ -32,6 +32,7 @@ export const analyticsApi = {
 
 // ---- W18 request validation (mirrors AnalyticsOptimizationCreate / AnalyticsParams; the backend re-validates) ----
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const REGION = /^[A-Z]{2}(-[A-Z0-9]{1,3})?$/;
 const METRIC = /^[a-z][a-z0-9_]{1,47}$/;
 
 export function parseSourceIds(raw: string): string[] {
@@ -43,8 +44,8 @@ export function parseSourceIds(raw: string): string[] {
 
 export function optimizationErrors(brandId: string, ids: string[], metric: string, note: string): string[] {
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
-  if (ids.length === 0) errors.push("Source runs: name at least one approved W16/W17 execution ID");
+  if (!brandId) errors.push("Choose a brand first");
+  if (ids.length === 0) errors.push("Reports: name at least one approved report");
   if (ids.length > 4) errors.push("Source runs: at most 4 execution IDs");
   if (ids.some((x) => !UUID.test(x))) errors.push("Source runs: each must be a lowercase UUID");
   if (new Set(ids).size !== ids.length) errors.push("Source runs: duplicate execution ID");
@@ -62,6 +63,10 @@ import type { Row } from "../components/forms/RowEditor";
 import { ANALYTICS_ID, LINK_TAG, RowCheck, noteErrors, numOrNull, str, windowErrors } from "./validators";
 
 export const W16_TRIGGERS = ["manual_import", "scheduled_cadence", "first_party_event"] as const;
+/** Mission 43: specific results a W16, W17 or W18 request can ask for (its `variant`); none means the standard one. */
+export const W16_VARIANTS = ["first_party_interaction_facts"] as const;
+export const W17_VARIANTS = ["link_tag_validation", "funnel_metric_definitions"] as const;
+export const W18_VARIANTS = ["first_party_interaction_signal"] as const;
 export const W17_TRIGGERS = ["verified_outcome", "authorized_click", "journey_event", "qualified_visit"] as const;
 export const OBS_PLATFORMS = ["whatsapp", "youtube", "website", "instagram", "facebook", "x", "linkedin", "telegram", "tiktok"] as const;
 export const OBS_UNITS = ["count", "percent", "ratio", "seconds", "minutes"] as const;
@@ -83,16 +88,17 @@ export const OBS_FIELDS = [
   { key: "window_start_at", label: "Window start (UTC)", kind: "text", maxLength: 24 },
   { key: "window_end_at", label: "Window end (UTC)", kind: "text", maxLength: 24 },
   { key: "observed_at", label: "Observed at (UTC)", kind: "text", maxLength: 24 },
-  { key: "source", label: "Source (synthetic flag follows it)", kind: "select", options: OBS_SOURCES },
+  { key: "source", label: "Source", kind: "select", options: OBS_SOURCES },
   { key: "evidence_ref", label: "Evidence reference", kind: "text", maxLength: 200 },
   { key: "missing_reason", label: "Missing reason", kind: "text", maxLength: 200, hint: "only when the value is blank" },
+  { key: "region", label: "Region", kind: "text", maxLength: 6, hint: "optional: IN or IN-MH; blank = the whole channel" },
 ] as const;
 
 export const EVENT_FIELDS = [
   { key: "event_id", label: "Event id", kind: "text", maxLength: 80 },
   { key: "kind", label: "Kind", kind: "select", options: EVENT_KINDS },
   { key: "occurred_at", label: "Occurred at (UTC)", kind: "text", maxLength: 24 },
-  { key: "source", label: "Source (synthetic flag follows it)", kind: "select", options: EVENT_SOURCES },
+  { key: "source", label: "Source", kind: "select", options: EVENT_SOURCES },
   { key: "evidence_ref", label: "Evidence reference", kind: "text", maxLength: 200 },
   { key: "consent", label: "Consent", kind: "select", options: CONSENTS },
   { key: "link_tag", label: "Link tag", kind: "text", maxLength: 60, hint: "optional" },
@@ -115,6 +121,7 @@ export function obsRow(i: number): Row {
     source: "synthetic",
     evidence_ref: `synthetic:obs-${i + 1}`,
     missing_reason: "",
+    region: "",
   };
 }
 
@@ -150,6 +157,7 @@ function obsErrors(rows: Row[]): string[] {
         .oneOf("source", "source", OBS_SOURCES)
         .len("evidence_ref", "evidence reference", 3, 200)
         .missingValue("value", "missing_reason")
+        .pattern("region", "region (a country as two capital letters, or a part of it like IN-MH)", REGION, false)
         .after("window_start_at", "window_end_at", "window end must be after window start").errors,
     );
   });
@@ -159,6 +167,7 @@ function obsErrors(rows: Row[]): string[] {
 export interface MetricsDraft {
   brandId: string;
   trigger: string;
+  variant?: string;
   start: string;
   end: string;
   observations: Row[];
@@ -167,8 +176,8 @@ export interface MetricsDraft {
 
 export function metricsErrors(d: MetricsDraft): string[] {
   const out: string[] = [];
-  if (!d.brandId) out.push("No brand in scope");
-  if (!(W16_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Trigger: not a W16 trigger");
+  if (!d.brandId) out.push("Choose a brand first");
+  if (!(W16_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Why now: choose one of the list");
   out.push(...windowErrors("Reporting window", d.start, d.end));
   out.push(...obsErrors(d.observations));
   out.push(...noteErrors(d.note));
@@ -192,6 +201,7 @@ function obsBody(r: Row): Record<string, unknown> {
     evidence_ref: str(r, "evidence_ref"),
     synthetic: str(r, "source") === "synthetic",
     missing_reason: value === null ? str(r, "missing_reason") : null,
+    ...(str(r, "region") ? { region: str(r, "region") } : {}),
   };
 }
 
@@ -199,6 +209,7 @@ export function metricsBody(d: MetricsDraft): AnalyticsMetricsCreate {
   return {
     brand_id: d.brandId,
     trigger: d.trigger as AnalyticsMetricsCreate["trigger"],
+    ...(d.variant ? { variant: d.variant as AnalyticsMetricsCreate["variant"] } : {}),
     window_start_at: d.start.trim(),
     window_end_at: d.end.trim(),
     observations: d.observations.map(obsBody),
@@ -209,22 +220,26 @@ export function metricsBody(d: MetricsDraft): AnalyticsMetricsCreate {
 export interface AttributionDraft {
   brandId: string;
   trigger: string;
+  variant?: string;
   start: string;
   end: string;
   compStart: string;
   compEnd: string;
   events: Row[];
   note: string;
+  /** Mission 45: the server reads the brand's stored visits and results itself; no typed event is sent. */
+  fromRecords?: boolean;
 }
 
 export function attributionErrors(d: AttributionDraft): string[] {
   const out: string[] = [];
-  if (!d.brandId) out.push("No brand in scope");
-  if (!(W17_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Trigger: not a W17 trigger");
+  if (!d.brandId) out.push("Choose a brand first");
+  if (!(W17_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Why now: choose one of the list");
   out.push(...windowErrors("Reporting window", d.start, d.end));
   out.push(...windowErrors("Comparison window", d.compStart, d.compEnd, false));
-  if (d.events.length > 200) out.push("Events: at most 200");
-  d.events.forEach((r, i) => {
+  const typed = d.fromRecords ? [] : d.events;
+  if (typed.length > 200) out.push("Events: at most 200");
+  typed.forEach((r, i) => {
     out.push(
       ...new RowCheck(r, `Event ${i + 1}`)
         .pattern("event_id", "event id", ANALYTICS_ID)
@@ -246,11 +261,13 @@ export function attributionBody(d: AttributionDraft): AnalyticsAttributionCreate
   return {
     brand_id: d.brandId,
     trigger: d.trigger as AnalyticsAttributionCreate["trigger"],
+    ...(d.variant ? { variant: d.variant as AnalyticsAttributionCreate["variant"] } : {}),
     window_start_at: d.start.trim(),
     window_end_at: d.end.trim(),
     comparison_window_start_at: d.compStart.trim() || null,
     comparison_window_end_at: d.compEnd.trim() || null,
-    events: d.events.map((r) => ({
+    ...(d.fromRecords ? { from_records: true } : {}),
+    events: (d.fromRecords ? [] : d.events).map((r) => ({
       event_id: str(r, "event_id"),
       kind: str(r, "kind"),
       occurred_at: str(r, "occurred_at"),

@@ -35,7 +35,7 @@ for (const path of ["/usage", "/credits"] as const) {
       const banner = page.getByRole("region", { name: "Safety status" });
       await expect(banner).toContainText("Production HOLD");
       await expect(banner).toContainText("Paid usage OFF");
-      await expect(banner).toContainText(/Spend cap ₹0/);
+      await expect(banner).not.toContainText(/₹|\$|USD/);
       await expect(page.locator("h1")).toHaveCount(1);
       await expect(page.getByTestId("offline-sample-notice")).toBeVisible();
       await expect(page.getByTestId("synthetic-label").first()).toBeVisible();
@@ -109,7 +109,7 @@ test("credits (W30) offline: synthetic wallet, ledger, reservations, reconciliat
   const calls = await noBackend(page);
   await page.goto("/credits");
   const wallet = page.getByTestId("w30-wallet");
-  await expect(wallet).toContainText("Synthetic test credits");
+  await expect(wallet).toContainText("Credits for tests");
   await expect(wallet).toContainText("Not money");
   await expect(wallet.getByTestId("w30-balances")).toContainText("600,000 µcr");
   await expect(wallet).not.toContainText("₹");

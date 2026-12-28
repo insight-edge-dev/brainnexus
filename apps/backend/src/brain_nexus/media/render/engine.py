@@ -106,9 +106,170 @@ def require_ffmpeg() -> str:
     return p
 
 
+class JobControl:
+    """Per media-job control of the FFmpeg subprocesses it starts (Mission 38 lane B; sandbox, pre-T00).
+
+    Bound with ``bind_job_control`` (a context variable, so it follows the render into its helper thread when the
+    caller copies the context). While bound, ``run_ffmpeg``:
+
+    * caps every ``-threads N`` argument at ``threads`` (calls without one keep FFmpeg's default);
+    * bounds the call by the job deadline as well as its own timeout;
+    * starts FFmpeg in its own process group / session and registers it, so ``cancel`` can kill the whole process tree
+      (``taskkill /T /F`` on Windows, ``killpg(SIGKILL)`` on POSIX) while the activity is cancelled, timed out, over its
+      temp-disk quota or handed back on worker shutdown. A cancelled call raises ``RenderError("ffmpeg cancelled ...")``.
+    """
+
+    def __init__(self, *, threads: int | None = None, deadline: float | None = None):
+        import threading
+
+        self.threads = threads
+        self.deadline = deadline  # time.monotonic() value
+        self.reason: str | None = None
+        self._lock = threading.Lock()
+        self._procs: set[subprocess.Popen] = set()
+        self.started = 0  # FFmpeg processes started under this control (observability/tests)
+        self.killed = 0
+
+    @property
+    def cancelled(self) -> bool:
+        return self.reason is not None
+
+    def cancel(self, reason: str) -> int:
+        """Mark cancelled and kill every running FFmpeg process tree. Returns how many were killed."""
+        with self._lock:
+            if self.reason is None:
+                self.reason = reason
+            procs = [p for p in self._procs if p.poll() is None]
+        for p in procs:
+            kill_process_tree(p)
+        with self._lock:
+            self.killed += len(procs)
+        return len(procs)
+
+    def running(self) -> int:
+        with self._lock:
+            return sum(1 for p in self._procs if p.poll() is None)
+
+    def apply_threads(self, args: list[str]) -> list[str]:
+        if not self.threads:
+            return list(args)
+        out = list(args)
+        for i, a in enumerate(out[:-1]):
+            if a == "-threads":
+                try:
+                    out[i + 1] = str(max(1, min(int(out[i + 1]) or self.threads, self.threads)))
+                except ValueError:
+                    out[i + 1] = str(self.threads)
+        return out
+
+    def _register(self, p: subprocess.Popen) -> None:
+        with self._lock:
+            self._procs.add(p)
+            self.started += 1
+        if self.reason is not None:  # cancelled between the check and the start
+            kill_process_tree(p)
+
+    def _forget(self, p: subprocess.Popen) -> None:
+        with self._lock:
+            self._procs.discard(p)
+
+
+def kill_process_tree(p: subprocess.Popen) -> None:
+    """Kill ``p`` and its descendants. Best effort; never raises."""
+    import signal
+    import sys
+
+    if p.poll() is not None:
+        return
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, timeout=15,  # noqa: S603,S607
+                           check=False, stdin=subprocess.DEVNULL)
+        else:
+            os.killpg(p.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        p.kill()
+    except OSError:
+        pass
+
+
+_CONTROL = None  # created lazily (contextvars import kept local to the bound path)
+
+
+def _control_var():
+    global _CONTROL
+    if _CONTROL is None:
+        import contextvars
+
+        _CONTROL = contextvars.ContextVar("bn_media_job_control", default=None)
+    return _CONTROL
+
+
+def bind_job_control(ctl: JobControl | None):
+    """Bind ``ctl`` to the current context; returns the token for ``unbind_job_control``."""
+    return _control_var().set(ctl)
+
+
+def unbind_job_control(token) -> None:
+    _control_var().reset(token)
+
+
+def current_job_control() -> JobControl | None:
+    return _control_var().get()
+
+
+def _run_controlled(ctl: JobControl, cmd: list[str], cwd: Path, timeout_s: float) -> tuple[int, str]:
+    import sys
+    import time
+
+    if ctl.cancelled:
+        raise RenderError(f"ffmpeg cancelled before start: {ctl.reason}")
+    if ctl.deadline is not None:
+        timeout_s = min(timeout_s, max(0.0, ctl.deadline - time.monotonic()))
+        if timeout_s <= 0:
+            raise RenderError("ffmpeg not started: the media job deadline has passed")
+    kw: dict = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else \
+        {"start_new_session": True}
+    p = subprocess.Popen(cmd, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE,  # noqa: S603
+                         stdin=subprocess.DEVNULL, **kw)
+    ctl._register(p)
+    end = time.monotonic() + timeout_s
+    try:
+        while True:
+            try:
+                _out, err = p.communicate(timeout=0.25)
+                break
+            except subprocess.TimeoutExpired:
+                if ctl.cancelled:
+                    kill_process_tree(p)
+                    p.communicate()
+                    raise RenderError(f"ffmpeg cancelled: {ctl.reason}") from None
+                if time.monotonic() >= end:
+                    kill_process_tree(p)
+                    p.communicate()
+                    raise RenderError(f"ffmpeg timed out after {timeout_s:.0f}s") from None
+    finally:
+        ctl._forget(p)
+    if ctl.cancelled:
+        raise RenderError(f"ffmpeg cancelled: {ctl.reason}")
+    return p.returncode, (err or b"").decode("utf-8", "replace")
+
+
 def run_ffmpeg(args: list[str], *, cwd: Path, timeout_s: int = DEFAULT_TIMEOUT_S) -> str:
-    """Run FFmpeg with an argument list in ``cwd``; returns stderr. Raises RenderError on non-zero exit/timeout."""
+    """Run FFmpeg with an argument list in ``cwd``; returns stderr. Raises RenderError on non-zero exit/timeout.
+
+    Under a bound ``JobControl`` (media worker jobs) the call is thread-capped, deadline-bounded and cancellable."""
     exe = require_ffmpeg()
+    ctl = current_job_control()
+    if ctl is not None:
+        cmd = [exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file,pipe",
+               *ctl.apply_threads(args)]
+        rc, err = _run_controlled(ctl, cmd, cwd, timeout_s)
+        if rc != 0:
+            raise RenderError(f"ffmpeg exited {rc}: {err.strip()[-400:]}")
+        return err
     cmd = [exe, "-hide_banner", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file,pipe", *args]
     try:
         cp = subprocess.run(cmd, cwd=str(cwd), capture_output=True, timeout=timeout_s, check=False,  # noqa: S603

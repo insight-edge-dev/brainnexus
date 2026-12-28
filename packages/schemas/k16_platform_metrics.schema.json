@@ -1,0 +1,120 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K16 schema generated from brain_nexus.analytics.native_b8e.NativeSnapshot (the implementing model itself); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$defs": {
+    "NativeMetric": {
+      "additionalProperties": false,
+      "properties": {
+        "definition": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Definition",
+          "type": "string"
+        },
+        "metric": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Metric",
+          "type": "string"
+        },
+        "segment": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Segment"
+        },
+        "synthetic": {
+          "title": "Synthetic",
+          "type": "boolean"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "metric",
+        "value",
+        "definition",
+        "synthetic"
+      ],
+      "title": "NativeMetric",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "brand_id": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Brand Id",
+      "type": "string"
+    },
+    "coverage": {
+      "enum": [
+        "NONE",
+        "SYNTHETIC",
+        "AUTHORIZED"
+      ],
+      "title": "Coverage",
+      "type": "string"
+    },
+    "metrics": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/NativeMetric"
+      },
+      "title": "Metrics",
+      "type": "array"
+    },
+    "platform": {
+      "enum": [
+        "youtube",
+        "whatsapp"
+      ],
+      "title": "Platform",
+      "type": "string"
+    },
+    "reason": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+    },
+    "synthetic": {
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "tenant_id": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Tenant Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tenant_id",
+    "brand_id",
+    "platform",
+    "coverage",
+    "reason",
+    "synthetic"
+  ],
+  "title": "NativeSnapshot",
+  "type": "object"
+}

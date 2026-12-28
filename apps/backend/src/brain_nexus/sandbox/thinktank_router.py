@@ -16,7 +16,7 @@ import hashlib
 import json
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -33,8 +33,9 @@ from brain_nexus.agents.central_brain.skills_thinktank import (
     W07_GATES,
 )
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 from brain_nexus.sandbox.step_summary import execution_steps, vote_counts
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
@@ -91,7 +92,7 @@ def think_tank_summary(view: dict[str, Any], decision: str | None = None) -> dic
 
 
 def build_thinktank_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/think-tank")
+    r = APIRouter(prefix="/sandbox/v1/think-tank", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
@@ -101,7 +102,7 @@ def build_thinktank_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:

@@ -135,8 +135,11 @@ _COMMON = (
 TASK_INSTRUCTIONS: dict[str, str] = {
     "editorial_brief": _COMMON + " Task: write a short editorial brief for the selected idea (already chosen by "
                                  "deterministic ranking) and list the key claims with their evidence ids.",
-    "draft_copy": _COMMON + " Task: write a short educational post: one intro sentence, one sentence per evidence "
-                            "point (paraphrase faithfully, keep its evidence id), and one neutral closing sentence.",
+    "draft_copy": _COMMON + " Task: write a short educational post that is told as one story. intro: the opening, one line of "
+                            "at most 160 characters made for this subject, a question or a contrast that makes a beginner curious, "
+                            "true to the evidence, not an announcement of the text. points: one sentence per evidence point "
+                            "(paraphrase faithfully, keep its evidence id), in the order in which each builds on the one before. "
+                            "closing: one neutral sentence that takes up the opening again.",
 }
 
 
@@ -207,10 +210,12 @@ def _block(item: EvidenceItem, text: str) -> str:
 
 
 def assemble(task_kind: str, parameters: dict[str, str | int | bool], evidence: tuple[EvidenceItem, ...], *,
-             tenant_id: str, brand_id: str | None, max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS
-             ) -> AssembledPrompt:
+             tenant_id: str, brand_id: str | None, max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
+             additions: str | None = None, examples: str | None = None) -> AssembledPrompt:
     """Build the message list for one task. ``parameters`` are deterministic, code-derived values (platform, counts,
-    ids); user-supplied text (topic, brief) must be passed as an *untrusted evidence item*, not as a parameter."""
+    ids); user-supplied text (topic, brief) must be passed as an *untrusted evidence item*, not as a parameter.
+    ``additions``: the approved prompt version of the task (``prompt_release``), sent after the rules, never instead.
+    ``examples``: a good and a bad example of the role (``role_examples``), after everything else that is trusted; they are no evidence and cannot be cited."""
     if task_kind not in TASK_INSTRUCTIONS:
         raise KeyError(f"no trusted instructions for task kind {task_kind!r}")
     for it in evidence:  # brand isolation: the passport of THIS run only
@@ -258,9 +263,11 @@ def assemble(task_kind: str, parameters: dict[str, str | int | bool], evidence: 
 
     params = "\n".join(f"{k}={json.dumps(v)}" for k, v in sorted(parameters.items()))
     msgs = [Message(role="system", trusted=True, parts=(ContentPart(kind="text", text=TASK_INSTRUCTIONS[task_kind]),)),
+            *([Message(role="developer", trusted=True, parts=(ContentPart(kind="text", text=additions),))] if additions else []),
             Message(role="developer", trusted=True,
                     parts=(ContentPart(kind="text", text=f"Task parameters (deterministic):\n{params or '(none)'}\n"
-                                                         f"Allowed evidence ids: {json.dumps(included)}"),))]
+                                                         f"Allowed evidence ids: {json.dumps(included)}"),)),
+            *([Message(role="developer", trusted=True, parts=(ContentPart(kind="text", text=examples),))] if examples else [])]
     if kept[True]:
         msgs.append(Message(role="user", trusted=True,
                             parts=(ContentPart(kind="text", text="Approved brand knowledge (data):\n\n"

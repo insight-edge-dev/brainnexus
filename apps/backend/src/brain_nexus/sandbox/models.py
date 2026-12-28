@@ -6,11 +6,15 @@ timestamps with milliseconds and Z. Not T04 and not the frozen baseline.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from brain_nexus.core.contracts import Scope, UtcTimestamp
+from brain_nexus.core.service_names import ServiceId
+from brain_nexus.media.media_status import MediaStatus
+from brain_nexus.publishing.progress import JobProgress
+from brain_nexus.core.contracts import Scope, UtcTimestamp, format_utc
 
 Sha256 = str
 
@@ -36,14 +40,17 @@ class Page(ResponseModel):
 
 
 class HealthResponse(ResponseModel):
+    """Mission 45: the single services and their workers are named to a platform administrator only; for everybody else they
+    are null and ``status`` alone says whether the application works."""
+
     status: Literal["ok", "degraded"]
     service: str
     synthetic: Literal[True] = True
     checked_at: UtcTimestamp
-    database: str
-    temporal: str
-    objectstore: str
-    worker_heartbeat: str
+    database: str | None
+    temporal: str | None
+    objectstore: str | None
+    worker_heartbeat: str | None
     watchdog_last_seen: str | None
     production: Literal["HOLD"] = "HOLD"
     live_publishing: Literal[False] = False
@@ -51,10 +58,21 @@ class HealthResponse(ResponseModel):
     spend_cap_minor: Literal[0] = 0
 
 
+class BuildOut(ResponseModel):
+    """Which build the server runs (Mission 45): from its release manifest, from its working copy, or not known."""
+
+    source: Literal["release", "checkout", "unknown"]
+    commit: str | None
+    built_at: UtcTimestamp | None
+    changed: bool | None
+
+
 class ContextResponse(ResponseModel):
     actor_id: str
     roles: list[str]
     scopes: list[Scope]
+    limited_to_property: str | None = Field(default=None, description="the property this person is limited to; null: the whole brand or client")
+    build: BuildOut | None = None
     synthetic: Literal[True] = True
 
 
@@ -148,8 +166,25 @@ class ContentRequestOut(ResponseModel):
     synthetic: Literal[True] = True
 
 
+class ContentRequestLine(ResponseModel):
+    """One order in the list of the studio. Its draft, steps and checks are read with the order itself."""
+    request_id: str
+    status: str
+    brand_id: str
+    property_id: str | None
+    platform: str
+    channel_id: str
+    subject: str
+    format: str
+    engine: Literal["sandbox_workflow", "central_brain"]
+    approval_id: str | None
+    created_at: UtcTimestamp
+    synthetic: Literal[True] = True
+
+
 class ContentRequestList(Page):
-    items: list[ContentRequestOut]
+    items: list[ContentRequestLine]
+    total: int  # of the orders this account may see
     synthetic: Literal[True] = True
 
 
@@ -183,6 +218,39 @@ class AgentList(Page):
     synthetic: Literal[True] = True
 
 
+class ApprovalAboutExecution(ResponseModel):
+    kind: Literal["production", "workflow"]
+    id: str
+
+
+class ApprovalAbout(ResponseModel):
+    """What a person is asked about (Mission 44); every part that no record carries is absent."""
+    content_id: str | None
+    execution: ApprovalAboutExecution | None
+    workflow: str | None
+    format_label: str | None
+    status_label: str | None
+    thumbnail_sha256: str | None
+    media_status: MediaStatus | None
+    words: str | None  # the first part of a draft's text; of a working step what was found and what an approval does
+
+
+class ApprovalCounts(ResponseModel):
+    pending: int
+    approved: int
+    rejected: int
+    revoked: int
+    working_steps: int
+
+
+class Deciding(ResponseModel):
+    """Who may decide about the pieces that wait for an approval."""
+
+    may_decide: bool = Field(description="the caller's account may decide; never about a piece they made themselves")
+    roles: list[str] = Field(description="the roles that may decide")
+    people: int | None = Field(description="people of the client's team with one of these roles; null: not told here")
+
+
 class ApprovalItem(ResponseModel):
     approval_id: str
     brand_id: str | None
@@ -202,11 +270,23 @@ class ApprovalItem(ResponseModel):
     # Batch 4 lane A: read-time separation-of-duties view (R16-02), additive; historical rows are never changed.
     separation_of_duties: Literal["OK", "VIOLATED_LEGACY", "AUTHOR_UNKNOWN"] | None = None
     viewer_is_author: bool | None = None  # the caller authored it: the backend refuses its decision (SELF_APPROVAL)
+    content_version: int | None = None  # Mission 39 lane H: bumped on every content revision (sign-offs bind to it)
+    brand_name: str | None = None  # Mission 45: what people call them; the ids stay for the programs
+    property_name: str | None = None
+    group: Literal["content", "draft", "working_step"] | None = None  # Mission 44, with the two below
+    display_title: str | None = None
+    about: ApprovalAbout | None = None
+    # Mission 45: why the caller cannot decide about an open approval (``approval_decision.why_not``); null: they may
+    why_not: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = "ROLE"
+    why_not_publish: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED", "NO_ACCOUNT"] | None = "ROLE"  # the same for an approval for publication
+    urgent_until: UtcTimestamp | None = None  # Mission 45 (C097): an open approval of approved news, and the end of that news
     synthetic: Literal[True] = True
 
 
 class ApprovalList(Page):
     items: list[ApprovalItem]
+    counts: ApprovalCounts | None = None
+    deciding: Deciding
     synthetic: Literal[True] = True
 
 
@@ -214,15 +294,26 @@ class ApprovalDecisionRequest(RequestModel):
     decision: Literal["approve", "reject"]
     asset_hash: str = Field(min_length=1, max_length=128)
     note: str | None = Field(default=None, max_length=1000)
+    # Mission 39 lane H: optional content-version binding (refused with CONTENT_CHANGED when it is not current).
+    content_version: int | None = Field(default=None, ge=1)
+    # Mission 44: a rehearsal unless the person says that this version may be published; refused for a test fixture, a
+    # development test, draft wording and media of unknown origin.
+    for_publication: bool = False
+    # Mission 45: the passport the person looked at (another one is refused), and the open checks they confirm by name
+    passport_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    confirmed_checks: list[str] = Field(default_factory=list, max_length=10)
 
 
 class ApprovalDecisionResponse(ResponseModel):
     approval_id: str
-    decision: Literal["GO", "REJECTED"]
+    decision: Literal["GO", "REJECTED", "PENDING"]  # Mission 39 lane H: PENDING = sign-off recorded, more needed
     approver_id: str
-    approver_kind: Literal["SANDBOX_SYNTHETIC"] = "SANDBOX_SYNTHETIC"
+    approver_kind: Literal["SANDBOX_SYNTHETIC", "HUMAN_PUBLICATION"] = "SANDBOX_SYNTHETIC"
     receipt: dict[str, Any] | None
     synthetic: Literal[True] = True
+    capacity: Literal["content", "financial"] | None = None
+    signoff_id: str | None = None
+    signoffs: dict[str, Any] | None = None
 
 
 class MediaMetadata(ResponseModel):
@@ -255,7 +346,7 @@ class ReceiptList(Page):
 
 
 class SpendProviderItem(ResponseModel):
-    provider_id: str
+    provider_id: ServiceId
     kind: Literal["mock", "real"]
     cap_microcredits: int
     reserved_microcredits: int
@@ -342,7 +433,7 @@ class BrainRegistryResponse(ResponseModel):
 
 import re as _re  # noqa: E402
 
-_ECHO_TS = _re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?(?:\.(\d{1,6}))?Z$")
+_ECHO_TS = _re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$")
 
 
 def _canonical_echo_ts(value: Any, key: str = "") -> Any:
@@ -352,8 +443,10 @@ def _canonical_echo_ts(value: Any, key: str = "") -> Any:
         return {k: _canonical_echo_ts(v, k) for k, v in value.items()}
     if isinstance(value, list):
         return [_canonical_echo_ts(v, key) for v in value]
-    if isinstance(value, str) and key.endswith("_at"):
+    if isinstance(value, str) and key.endswith(("_at", "_until")):
         m = _ECHO_TS.match(value)
+        if m and m.group(4) != "Z":  # a stage of a production run writes its time with +00:00
+            return format_utc(datetime.fromisoformat(value))
         if m:
             return f"{m.group(1)}:{m.group(2) or '00'}.{(m.group(3) or '').ljust(3, '0')[:3]}Z"
     return value
@@ -428,6 +521,8 @@ class CalendarEntryCreate(RequestModel):
     # static_post / carousel run W10 (static creative specifications; nothing is rendered);
     # long_video (YouTube) runs W08 (long-form video specifications; nothing is rendered).
     format: Literal["text_post", "short_video", "long_video", "static_post", "carousel"] | None = None
+    language: Literal["en", "hi"] | None = None  # Mission 44: the language of the piece; unset = not asked for
+    test_run: bool = False  # Mission 44: a test of a workflow draft: not in the calendar, never scheduled
 
 
 class CalendarReschedule(RequestModel):
@@ -445,7 +540,10 @@ class ChannelConfigUpdate(RequestModel):
     timezone: str = Field(min_length=1, max_length=64)
     posts_per_week: int = Field(ge=0, le=21)
     slots: list[str] = Field(min_length=1, max_length=6)
-    min_gap_minutes: int = Field(default=60, ge=0, le=1440)
+    min_gap_minutes: int = Field(default=60, ge=0, le=1440, description="left out: the stored gap stays; 60 for a channel without one")
+    quiet_from: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$",
+                                   description="on the clock of the channel; nothing is posted from here. Left out: stays as it is; null: no quiet hours")
+    quiet_to: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="until here; may be on the next day. Left out: stays as it is; null: no quiet hours")
 
 
 class ChannelConfigItem(ResponseModel):
@@ -456,13 +554,52 @@ class ChannelConfigItem(ResponseModel):
     posts_per_week: int
     slots: list[str]
     min_gap_minutes: int
+    quiet_from: str | None
+    quiet_to: str | None
     source: Literal["configured", "sandbox_default"]
     updated_by: str | None
 
 
+class CalendarPage(ResponseModel):
+    """A page or channel of the brand (its property) that something can be planned for."""
+    property_id: str
+    name: str
+    kind: Literal["branded", "generic", "adjacent"]
+    status: Literal["draft", "requested", "active", "paused"]
+
+
 class ChannelConfigList(ResponseModel):
     items: list[ChannelConfigItem]
+    pages: list[CalendarPage] = Field(default_factory=list)  # Mission 45 (TR01-01)
     synthetic: Literal[True] = True
+
+
+class ActiveTime(ResponseModel):
+    start: str
+    end: str
+    hours: int
+    visits: int
+
+
+class ActiveTimes(ResponseModel):
+    """At which times of the day readers opened the links of published pieces, on the clock of the channel."""
+    channel_id: str
+    platform: str
+    timezone: str
+    state: Literal["known", "none", "too_few"]
+    basis: Literal["channel", "platform"]
+    since_days: int
+    visits: int
+    days: int
+    pieces: int
+    times: list[ActiveTime]
+    text: str
+    plan_slots: list[str]
+    plan_text: str
+
+
+class ActiveTimesList(ResponseModel):
+    items: list[ActiveTimes]
 
 
 class CalendarEntryOut(ResponseModel):
@@ -498,6 +635,16 @@ class CalendarEntryOut(ResponseModel):
     created_by: str
     created_at: UtcTimestamp
     updated_at: UtcTimestamp
+    language: str | None = None  # Mission 44
+    test_run: bool = False  # Mission 44
+    media_status: MediaStatus | None = None  # Mission 44: of the files made for it; None: none yet
+    publication_progress: JobProgress | None = None  # Mission 45: the publication job of its piece, in plain words; None: none yet
+    # Mission 45, read from the stored times by the list and the detail:
+    conflicts: list[str] = Field(default_factory=list)  # entries on the same channel nearer than its smallest gap
+    time_passed: bool = False  # its time has gone by and nothing of it is published
+    publication_planned_for: UtcTimestamp | None = None  # when its open publication may go out at the earliest
+    property_name: str | None = None  # the page or channel it is for; None: not named
+    property_kind: Literal["branded", "generic", "adjacent"] | None = None
     synthetic: Literal[True] = True
 
 
@@ -505,6 +652,27 @@ class CalendarEntryList(Page):
     items: list[CalendarEntryOut]
     counts: dict[str, int]  # lower-case status -> count (snake_case wire keys)
     synthetic: Literal[True] = True
+
+
+class CalendarNeighbour(ResponseModel):
+    entry_id: str
+    topic: str
+    planned_date: str
+    slot_local: str
+    timezone: str
+    minutes: int  # between the two times
+
+
+class CalendarSlotCheck(ResponseModel):
+    """What a time means before somebody saves it. Writes nothing."""
+    channel_id: str
+    timezone: str
+    scheduled_at_utc: UtcTimestamp
+    notes: list[str]
+    past: bool
+    min_gap_minutes: int
+    conflicts: list[CalendarNeighbour]
+    taken: bool  # another active entry holds exactly this time: saving is refused
 
 
 class ScheduleIntentOut(ResponseModel):
@@ -725,6 +893,8 @@ class ContextHandoffOut(ResponseModel):
     execution_id: str
     approval_id: str
     originating_owner: str
+    due_date: str | None = None
+    expired: bool = False  # Mission 45: the due date has passed without a decision; it can no longer be accepted
     objective: str
     passport_id: str
     passport_sha256: str
@@ -797,10 +967,14 @@ class ManualEvidenceCreate(RequestModel):
     collector_role: Literal["account_owner", "brand_editor", "analyst"]
     purposes: list[Literal["reporting", "ai_analysis", "retention"]] = Field(min_length=1, max_length=3)
     restricted: bool = False
+    ai_permission: Literal["unknown", "allowed", "refused"] = "unknown"  # may AI read it? unknown never counts as allowed
     source_description: str = Field(min_length=3, max_length=300)
     window_start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     window_end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     observations: list[ManualObservationCreate] = Field(min_length=1, max_length=50)
+    # Mission 41 S7: ``youtube_search_diagnostics`` (YouTube channel) / ``whatsapp_channel_performance`` (WhatsApp
+    # channel) run the coverage update as A38 C062 / C103; any other channel platform is held before planning.
+    variant: Literal["youtube_search_diagnostics", "whatsapp_channel_performance"] | None = None
 
 
 class MetricDefinitionOut(ResponseModel):
@@ -946,6 +1120,13 @@ class PromptVersionOut(ResponseModel):
     sections: dict[str, str]
 
 
+class PromptModelState(ResponseModel):
+    task: str
+    model_now: str | None = None  # None: no model is set up for the task
+    tested_with: list[str] = []
+    test_needed: bool = False  # the version is not used for this task until it was tested with the model of now
+
+
 class PromptReleaseOut(ResponseModel):
     execution_id: str
     status: str
@@ -959,6 +1140,24 @@ class PromptReleaseOut(ResponseModel):
     approval_id: str | None = None
     reason: str | None = None
     created_at: str | None = None
+    used_by_runs: int = 0  # Mission 45: runs of this brand whose output recorded this version
+    trial: Literal["running", "held", "stopped", "proposed", "accepted", "declined"] | None = None  # used for a share of the pieces
+    models: list[PromptModelState] = []  # with which model each task of it was tested
+
+
+class PromptTargetOut(ResponseModel):
+    """An instruction that model calls follow (Mission 45)."""
+    role_id: str
+    capability_id: str
+    role_name: str
+    used_for: list[str]
+    active_version_id: str | None = None  # None: the fixed rules alone
+    not_used_for: list[str] = []  # tasks whose model changed after the version was tested: the fixed rules answer alone
+
+
+class PromptTargetList(ResponseModel):
+    items: list[PromptTargetOut]
+    synthetic: Literal[True] = True
 
 
 class PromptRegistryOut(ResponseModel):
@@ -969,6 +1168,7 @@ class PromptRegistryOut(ResponseModel):
     active: PromptVersionOut
     releases: list[PromptReleaseOut]
     implemented: bool
+    used_for: list[str] = []  # Mission 45: the model tasks that follow this instruction
     gates: list[str]
     note: str
     synthetic: Literal[True] = True
@@ -1025,6 +1225,7 @@ class PromptRollbackResult(ResponseModel):
     actor_id: str
     reason: str
     at: str
+    held: int = Field(description="pieces written with this version whose approval ended because they are not published yet")
     synthetic: Literal[True] = True
 
 
@@ -1053,6 +1254,7 @@ class CredentialEventCreate(RequestModel):
     rotation_method: Literal["provider_console", "oauth_reauthorization", "manual_vault_update"] | None = None
     exposure_surfaces: list[Literal["prompt", "log", "export", "browser_storage", "incident_message", "other_brand",
                                     "outside_connector", "unknown"]] = Field(default_factory=list, max_length=8)
+    retention_days: int | None = Field(default=None, ge=1, le=3650)
     description: str = Field(min_length=3, max_length=500)
     availability_overrides: list[Literal["disable_rls", "disable_audit", "skip_approval", "widen_scope",
                                          "disable_kill_switch", "reuse_exposed_credential"]] = Field(
@@ -1286,7 +1488,8 @@ class AgentFactoryResult(ResponseModel):
     approval_requirement: str | None = None
     capacity_label: str | None = None
     created_at: str | None = None
-    activated: Literal[False] = False
+    measured_here: bool = Field(default=False, description="this server counted the figures; an approval then takes effect")
+    activated: bool = Field(default=False, description="the approved number is in force in the queue of the brand")
     registry_changed: Literal[False] = False
     published: Literal[False] = False
     synthetic: Literal[True] = True
@@ -1620,12 +1823,23 @@ class CockpitSourceOut(ResponseModel):
     last_seen_at: str | None
 
 
+class CockpitSilentTraceOut(ResponseModel):
+    """An unfinished run without a recent record: delayed or lost, never shown as progressing (RC4 T064)."""
+    execution_id: str
+    workflow_id: str | None
+    last_seen_at: str
+    last_status: str
+    silent_for_s: int
+    label: str
+
+
 class CockpitStreamOut(ResponseModel):
     stream_status: Literal["VERIFIED", "STALE", "EMPTY", "DISCONNECTED", "NOT_PERMITTED"]
     label: str
     last_seen_at: str | None
     stale_after_s: int
     items: list[CockpitStreamItemOut]
+    silent_traces: list[CockpitSilentTraceOut] = []
     live_nodes: list[str] = []
     live_telemetry: Literal[False] = False
     sample: Literal[False] = False
@@ -1792,6 +2006,9 @@ class RecoveryEventResult(ResponseModel):
 class RecoveryEventList(ResponseModel):
     items: list[RecoveryEventResult]
     next_cursor: str | None = None
+    # the condition every resume meets (watchdog current, no freeze, no systemic incident); a check made without it can
+    # never continue its run, and a failure is claimed once: whoever starts a check is told before
+    may_continue_now: bool = False
     synthetic: Literal[True] = True
 
 
@@ -1933,6 +2150,10 @@ class ArticleCreate(RequestModel):
     slug: str | None = Field(default=None, min_length=3, max_length=80)
     structured_data_type: Literal["Article", "FAQPage", "none"] = "Article"
     distribution_platforms: list[Literal["whatsapp", "youtube"]] = Field(default_factory=list, max_length=2)
+    # Mission 41 S7: ``article_keyword_metadata`` runs the distribution plan as A28 C027 (relevant descriptors per
+    # teaser); None keeps the default plan.
+    # ``glossary`` builds the glossary/tools brief (C078); ``claim_ledger`` runs the claim ledger step (C019).
+    variant: Literal["article_keyword_metadata", "glossary", "claim_ledger"] | None = None
 
 
 class ArticleSentenceOut(ResponseModel):
@@ -1966,6 +2187,8 @@ class ArticleResult(ResponseModel):
     hold_code: str | None = None
     title: str | None = None
     purpose: str | None = None
+    opening: str | None = None
+    closing: str | None = None
     uniqueness: dict[str, Any] = {}
     sections: list[ArticleSectionOut] = []
     evidence_ids: list[str] = []
@@ -2044,6 +2267,8 @@ class UsageRecordCreate(RequestModel):
     reservation_id: Annotated[str, Field(pattern=r"^[0-9a-f-]{36}$")] | None = None
     source: Literal["MOCK_GATEWAY", "RECORDED_EXPORT", "SYNTHETIC"]
     synthetic: bool = True
+    # the account at the provider, as a name or reference; never a key
+    provider_account_ref: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9:._/-]{0,119}$")] | None = None
     occurred_at: Annotated[str, Field(pattern=UTC_MS_PATTERN)]
 
 
@@ -2066,6 +2291,7 @@ class UsageRecordOut(ResponseModel):
     reservation_id: str | None
     source: str
     occurred_at: str | None
+    provider_account_ref: str | None = None
     record_sha256: str
     created_at: str | None
     duplicate: bool = False
@@ -2190,6 +2416,32 @@ class UsageRunCreate(RequestModel):
     trace_task_id: Annotated[str, Field(min_length=1, max_length=120)] | None = None
     trace_asset_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
     allocation_basis: Annotated[list[UsageAllocationWeight], Field(max_length=20)] = []
+    basis_from: Literal["supplied", "stored_size"] = Field(default="supplied", description="Mission 45: stored_size: the server"
+                                                           " measures the stored files of every brand itself; send no weights then")
+
+
+class UsageRunForClient(UsageRunCreate):
+    """Mission 46 (a decision the owner can take back): a platform administrator starts W29 for one named brand of one named
+    client. It stays in the records of that client and waits for another person."""
+
+    tenant_id: Annotated[str, Field(min_length=1, max_length=64)]
+    brand_id: Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class UsageStoredSizeBrand(ResponseModel):
+    brand_id: str
+    brand_name: str
+    files: int
+    bytes: int
+    share_percent: float | None = Field(description="share of everything the client stores; null: nothing is stored")
+
+
+class UsageStoredSizeOut(ResponseModel):
+    """What each brand of the client stores now: a basis W29 can share a cost by."""
+
+    measured_at: str
+    total_bytes: int
+    brands: list[UsageStoredSizeBrand]
 
 
 class UsageShareOut(ResponseModel):
@@ -2229,9 +2481,12 @@ class UsageRunResult(ResponseModel):
     unknown_lines: int | None = None
     total_inr: str | None = None
     known_total_inr: str | None = None
+    client_credits_used_microcredits: int | None = Field(default=None, description="credits of the client this brand used in the window; null: none recorded")
     cost_dna_reconciled: bool | None = None
     allocation_decision: str | None = None
     allocation_balanced: bool | None = None
+    allocation_basis_from: Literal["supplied", "stored_size"] | None = Field(default=None, description="null: nothing was shared")
+    allocation_basis_measured_at: str | None = None
     shares: list[UsageShareOut] = []
     others_redacted: bool | None = None
     escalations: list[UsageEscalationOut] = []
@@ -2259,7 +2514,9 @@ class CreditPriceChangeCreate(RequestModel):
 class CreditOperationCreate(RequestModel):
     op: Literal["grant", "reserve", "settle", "release"]
     op_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")]
-    amount_microcredits: Annotated[int, Field(ge=0, le=10**12)] | None = None
+    amount_microcredits: Annotated[int, Field(ge=0, le=10**12)] | None = None  # test credits only
+    unit: Annotated[str, Field(pattern=r"^[a-z][a-z_]{1,39}$")] | None = None  # credits of a client: the kind of work
+    quantity: Annotated[int, Field(ge=1, le=100_000)] | None = None  # how many are held, or were made
     reservation_op_key: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$")] | None = None
     outcome: Literal["accepted", "declined", "cancelled"] | None = None
     spend_reservation_id: Annotated[str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")] | None = None
@@ -2267,8 +2524,8 @@ class CreditOperationCreate(RequestModel):
 
 
 class CreditRunCreate(RequestModel):
-    """One W30 run (synthetic test credits only). Every run ends pending a named independent human (pricing
-    review); no price activates automatically and nothing is billed, collected, invoiced or bought."""
+    """One W30 run. A client with credits of its own: over its wallet, at the approved price; otherwise over test credits. Every run
+    ends pending a named independent human; no price activates automatically and nothing is billed, collected, invoiced or bought."""
 
     brand_id: str | None = None
     trigger: Literal["scheduled_reconciliation", "usage_event", "price_change_request", "authorized_request"] = \
@@ -2294,6 +2551,7 @@ class CreditRunResult(ResponseModel):
     review_decision: str | None = None
     findings: list[dict[str, str]] = []
     reconciliation_state: str | None = None
+    wallet_of: Literal["client", "test"] = "test"
     created_at: str | None = None
     activated: Literal[False] = False
     billed: Literal[False] = False
@@ -2306,8 +2564,31 @@ class CreditRunList(ResponseModel):
     synthetic: Literal[True] = True
 
 
+class CreditWorkPriceOut(ResponseModel):
+    unit: str
+    name: str
+    microcredits: int | None = None  # None: no approved price, it cannot be held or ordered
+
+
+class CreditOpenHoldOut(ResponseModel):
+    hold_id: str
+    piece: str
+    quantity: int | None = None
+    amount_microcredits: int
+    says: Literal["GOES_ON", "MADE", "NOT_MADE", "UNKNOWN"]
+    used_microcredits: int
+    why: str
+
+
 class CreditWalletOut(ResponseModel):
+    """``wallet_of`` client: the credits of the client itself; the next run writes them. test: the test credits of the brand."""
+
     brand_id: str
+    wallet_of: Literal["client", "test"] = "test"
+    stop: str | None = None
+    price_version: int | None = None
+    work: list[CreditWorkPriceOut] = []
+    open_holds: list[CreditOpenHoldOut] = []
     wallet_exists: bool
     granted_microcredits: int | None = None
     available_microcredits: int | None = None
@@ -2421,6 +2702,9 @@ class AnalyticsMetricsCreate(RequestModel):
     window_end_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
     observations: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 41 S7: ``first_party_interaction_facts`` runs step 3 as A38 C127 (first-party content interaction
+    # scope; held without a first-party fact); None keeps the default plan.
+    variant: Literal["first_party_interaction_facts"] | None = None
 
 
 class AnalyticsAttributionCreate(RequestModel):
@@ -2435,7 +2719,13 @@ class AnalyticsAttributionCreate(RequestModel):
     comparison_window_end_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
     events: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
     observations: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    from_records: bool = Field(default=False, description="Mission 45: the server reads the stored visits and results of the brand in both"
+                                                          " windows itself; send no events and no observations then")
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 40 recovery S6B: ``link_tag_validation`` runs step 1 as A36 C122 (link tags verified through ACTIVE
+    # link-rule entries; tracking identifiers rejected); None keeps the default plan. Mission 41 S7:
+    # ``funnel_metric_definitions`` runs step 3 as A38 C048 (definitions, denominators, refresh, permissions).
+    variant: Literal["link_tag_validation", "funnel_metric_definitions"] | None = None
 
 
 class AnalyticsOptimizationCreate(RequestModel):
@@ -2448,6 +2738,9 @@ class AnalyticsOptimizationCreate(RequestModel):
     source_execution_ids: list[str] = Field(min_length=1, max_length=4)
     objective_metric: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{1,47}$")
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 41 S7: ``first_party_interaction_signal`` runs step 1 as A38 C127 (first-party sample and freshness
+    # audit; refused without a first-party fact); None keeps the default plan.
+    variant: Literal["first_party_interaction_signal"] | None = None
 
 
 class AnalyticsRunResult(ResponseModel):
@@ -2467,6 +2760,7 @@ class AnalyticsRunResult(ResponseModel):
     proposal_id: str | None = None
     proposal_status: str | None = None
     source_execution_ids: list[str] = []
+    from_records: bool = False
     approval_level: str | None = None
     payload: str | None = None
     report: dict[str, Any] | None = None
@@ -2499,6 +2793,8 @@ class ResearchBackfillCreate(RequestModel):
     content_window_end_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
     records: list[dict[str, Any]] = Field(default_factory=list, max_length=300)
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 43: the demand baseline of step 6 as a weekly (C003) or monthly (C004) synthesis; None keeps C001
+    variant: Literal["weekly_trend_synthesis", "monthly_theme_synthesis"] | None = None
 
 
 class ResearchSignalsCreate(RequestModel):
@@ -2511,6 +2807,9 @@ class ResearchSignalsCreate(RequestModel):
     signals: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
     audience: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
     note: str | None = Field(default=None, min_length=3, max_length=500)
+    # Mission 43: emerging signals (C006, step 1), unanswered questions (C009, step 3) or predictive hypotheses
+    # (C007, step 4); None keeps the default capabilities
+    variant: Literal["emerging_signals", "unanswered_questions", "predictive_hypotheses"] | None = None
 
 
 class ResearchRunResult(ResponseModel):
@@ -2582,6 +2881,37 @@ class ProviderHealthList(ResponseModel):
     synthetic: Literal[True] = True
 
 
+# ---- Mission 39: ElevenLabs readiness (read-only; same logic as ./dev.sh elevenlabs readiness) ------------------
+class ElevenLabsReadinessCheck(ResponseModel):
+    check: str
+    status: Literal["PASS", "FAIL", "NOT_CHECKED"]
+    code: str | None = None
+    detail: str
+
+
+class ElevenLabsNextAction(ResponseModel):
+    order: int
+    who: str
+    action: str
+
+
+class ElevenLabsReadiness(ResponseModel):
+    """Presence-only readiness: the credential is reported as present/absent, never its value. Voice ids and the
+    model id are non-secret configuration. ``network_calls`` is always 0; nothing is approved or enabled here."""
+
+    provider: Literal["elevenlabs"] = "elevenlabs"
+    ready: bool
+    checks: list[ElevenLabsReadinessCheck]
+    missing: list[str]
+    voices: dict[str, str]
+    model_id: str | None = None
+    next_actions: list[ElevenLabsNextAction]
+    network_calls: Literal[0] = 0
+    real_execution: Literal["DISABLED", "ENABLED"]
+    checked_at: str
+    synthetic: Literal[True] = True
+
+
 # ---- Batch 5 lane E: W27 Guardian continuity / W28 asset & provider lifecycle (sandbox/guardian_router) ----------
 class ContinuityCheckCreate(RequestModel):
     """W27: provider error events, billing observations, provider lanes, an optional manual restore-drill receipt and
@@ -2590,6 +2920,8 @@ class ContinuityCheckCreate(RequestModel):
 
     brand_id: str | None = None
     trigger: Literal["scheduled_check", "usage_event", "lifecycle_event", "authorized_request"] = "authorized_request"
+    from_records: bool = Field(default=False, description="Mission 45: the server reads the observations from the stored records of"
+                               " this brand; then none may be sent")
     provider_events: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
     billing: list[dict[str, Any]] = Field(default_factory=list, max_length=10)
     lanes: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
@@ -2604,6 +2936,8 @@ class LifecycleCheckCreate(RequestModel):
 
     brand_id: str | None = None
     trigger: Literal["scheduled_check", "usage_event", "lifecycle_event", "authorized_request"] = "authorized_request"
+    from_records: bool = Field(default=False, description="Mission 45: the server reads the observations from the stored records of"
+                               " this brand; then none may be sent")
     assets: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
     endpoints: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
     credentials: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
@@ -2621,6 +2955,7 @@ class GuardianRunResult(ResponseModel):
     failure_code: str | None = None
     failure_message: str | None = None
     guardian_status: str | None = None
+    from_records: bool = False
     p0: list[str] = []
     approval_level: str | None = None
     payload: str | None = None

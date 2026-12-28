@@ -17,6 +17,7 @@ import hashlib
 import re
 import unicodedata
 
+from brain_nexus.agents.central_brain import wording
 from brain_nexus.agents.central_brain.contracts import (
     IntentClassification,
     IntentKind,
@@ -43,13 +44,67 @@ FINANCE_TERMS = {
     "leverage": "finance.trading", "market": "finance.trading", "markets": "finance.trading",
 }
 SIGNAL_PATTERNS = (
-    r"\b(buy|sell|short|long)\b[^.]{0,40}\b(signal|entry|target|now|today|at \d)", r"\btrading signals?\b",
+    r"\b(buy|sell|short|long)\b[^.]{0,40}(\b(signal|entry|target|now|today|at \d)|@\s*[₹$€£]?\s*\d)", r"\btrading signals?\b",
     r"\b(buy|sell) signals?\b", r"\b(entry|target|stop) price\b", r"\btake[- ]profit at\b", r"\bdaily (calls|tips)\b",
 )
+# "Long" and "short" are also ordinary words ("long queues today", "a short video for today"). Such a use is taken out before the
+# patterns above are read, and only where the grammar shows it: at the start of a sentence or after a small word, straight before a
+# thing nobody trades. After a name ("Tesla short break today") or after "go" it stays, and so does everything else in the text.
+_PLAIN_THING = (
+    r"(?:queues?|lines?|waits?|waiting (?:times?|lists?|rooms?)|opening hours|hours?|days?|nights?|weeks?|weekends?|months?|years?|while|breaks?|pauses?|"
+    r"walks?|runs?|rides?|workouts?|warm-?ups?|cool-?downs?|stretch(?:es)?|naps?|sleeps?|rests?|shifts?|visits?|appointments?|consultations?|notice|"
+    r"videos?|clips?|reels?|films?|lessons?|class(?:es)?|courses?|webinars?|sessions?|guides?|explainers?|explanations?|introductions?|intros?|overviews?|"
+    r"summar(?:y|ies)|articles?|posts?|notes?|messages?|updates?|stor(?:y|ies)|scripts?|texts?|captions?|sentences?|words?|answers?|questions?|"
+    r"recipes?|lists?|reads?|formats?|versions?|proofs?|proofing|fermentation|sleeves?|hair|legs|arms|corridors?|distances?|journeys?|trips?)")
+_PLAIN_BETWEEN = (r"(?:(?:and|warm|slow|quiet|easy|simple|clear|free|new|weekly|daily|morning|evening|lunch|home|educational|animated|vertical|live|"
+                  r"funny|friendly|practical|written)\s+)")
+_PLAIN = re.compile(
+    rf"(?P<before>(?:^|[.!?;:,(\n])\W*|\b(?:a|an|the|our|your|my|their|his|her|this|that|these|those|no|some|any|many|every|for(?!\s+(?:long|short)\s+runs?\b)|with|of|in|and|or|very|"
+    rf"such|one|two|three)\s+)(?:long|short),?(?:\s+|-){_PLAIN_BETWEEN}{{0,2}}{_PLAIN_THING}\b"
+    r"(?!\s+(?:stocks?|shares?|futures|options?|trad\w*|positions?|set-?ups?|sell\w*|entry|signals?))"
+    rf"|\b{_PLAIN_THING}\s+(?:is|are|was|were|gets?|will be)\s+(?:very |too |so |quite )?(?:long|short)\b"
+    r"|\b(?:how|too)\s+(?:long|short)\b|\bas (?:long|short) as\b|\ball (?:day|week|night|year|morning|summer|winter) long\b|\blong (?:ago|enough|overdue)\b"
+    r"|\b(?:long|short)-(?:lived|lasting|standing|awaited|sighted|distance|form|haul|sleeved)\b"
+    r"|\b(?:long|short)[- ]term\s+(?:goals?|plans?|planning|thinking|health|care|effects?|memory|relationships?|habits?|learning)\b")
+
+# The same words are a call when the sentence names a price level ("short breaks below 22,000 today"), or when a thing that a price can do as
+# well ("a long ride", "a short run") stands beside a traded thing. "A short video on forex for today" stays ordinary.
+_END = re.compile(r"[.!?;।]\s+|\n")
+_LEVEL = re.compile(r"\b(?:entry|targets?|stop[- ]?loss|sl|tp ?\d?|support|resistance)\b[^.?!]{0,12}\d|\b(?:above|below|at|under|over|near|through|crosses|hits)\s*[₹$€£]?\s*\d[\d,]*[\d.]*\d{2}\b"
+                    r"(?!\s*(?:people|patients|members|guests|customers|clients|students|families|years|days|hours|minutes|steps|words|calories|metres|meters|km|kg|grams|loaves|am|pm))")
+_PRICE_MOVES = re.compile(r"\b(?:lines?|breaks?|pauses?|runs?|rides?|sessions?|hours?|days?|nights?|weeks?|weekends?|months?|years?|while|shifts?|trips?|journeys?|distances?|notice)\b")
+_TRADED_WORD = re.compile(r"\b(?:(?:eur|usd|gbp|jpy|chf|aud|nzd|cad|inr|xau|xag|btc|eth)[ /-]?(?:eur|usd|usdt|gbp|jpy|chf|aud|nzd|cad|inr)|xau|xag|btc|bitcoin|ethereum|crypto\w*|"
+                          r"nifty|bank ?nifty|sensex|nasdaq|shares|stocks|futures|forex|crude|support|resistance|gold|silver)\b")
+
+
+def signal_hits(text: str) -> list[str]:
+    """The SIGNAL_PATTERNS a text meets, with "long" and "short" as ordinary words left aside. Every check on calls to trade asks here."""
+    said = text.lower()
+
+    def ordinary(m: re.Match[str]) -> str:
+        first = max((e.end() for e in _END.finditer(said, 0, m.start("before") if m["before"] else m.start())), default=0)
+        last = _END.search(said, m.end())
+        sentence = said[first:last.start() if last else len(said)]
+        call = _LEVEL.search(sentence) or (_PRICE_MOVES.search(m[0]) and _TRADED_WORD.search(sentence))
+        return m[0] if call else f"{m['before'] or ''} ... "
+
+    low = _PLAIN.sub(ordinary, said)
+    return [p for p in SIGNAL_PATTERNS if re.search(p, low)]
+
+
 PROMOTION_PATTERNS = (
     r"\bguarantee(d|s)?\b", r"\brisk[- ]free\b", r"\bdouble your (money|account)\b", r"\bsure[- ]shot\b",
     r"\b100% (win|profit|accurate)\b", r"\bget rich\b", r"\bopen an? (trading )?account\b", r"\bdeposit now\b",
 )
+
+
+def promotion_hit(text: str) -> bool:
+    """PROMOTION_PATTERNS after neutralising proven risk disclosures (``disclosure_rules``, PENDING compliance-owner
+    review): "returns are not guaranteed" is a disclosure, "returns are guaranteed" is a promotion."""
+    from brain_nexus.agents.central_brain.disclosure_rules import neutralize_disclosures
+
+    low = neutralize_disclosures(text).lower()
+    return any(re.search(p, low) for p in PROMOTION_PATTERNS)
 EDUCATIONAL_MARKERS = ("explain", "explaining", "educational", "education", "basics", "basic", "learn", "beginner",
                        "beginners", "introduction", "guide", "understand", "understanding", "what is", "how to",
                        "lesson", "explainer", "teach")
@@ -79,12 +134,13 @@ def sanitize(text: str) -> tuple[str, list[str]]:
     return t, notes
 
 
+def words_of(low: str) -> tuple[str, ...]:
+    """Every word of an order that says something, once, in its order."""
+    return tuple(dict.fromkeys(t for t in re.findall(r"[a-z][a-z0-9/-]{2,}", low) if t not in STOPWORDS))
+
+
 def _keywords(low: str) -> tuple[str, ...]:
-    out: list[str] = []
-    for tok in re.findall(r"[a-z][a-z0-9/-]{2,}", low):
-        if tok not in STOPWORDS and tok not in out:
-            out.append(tok)
-    return tuple(out[:12])
+    return words_of(low)[:12]
 
 
 def _topic(low: str, keywords: tuple[str, ...]) -> str:
@@ -104,13 +160,16 @@ def classify(text: str, property_regulated: bool = False, topic_hint: str | None
             domain = dom
             rules.append(f"finance_term:{term}")
             break
+    if domain == "general" and wording.financial_hi(text):  # Mission 44: a Hindi topic gets the same care
+        domain = "finance.investing"
+        rules.append("finance_term:hi")
     keywords = _keywords(low)
     topic = topic_hint.strip().rstrip(".")[:120].lower() if topic_hint and topic_hint.strip() else _topic(low, keywords)
-    if any(re.search(p, low) for p in SIGNAL_PATTERNS):
+    if signal_hits(low):
         rules.append("actionable_signal_request")
         return IntentClassification(intent=IntentKind.TRADING_SIGNAL, topic=topic, domain=domain,
                                     risk=RiskClass.PROHIBITED, matched_rules=tuple(rules))
-    if any(re.search(p, low) for p in PROMOTION_PATTERNS):
+    if promotion_hit(low) or wording.prohibited_hi(text):
         rules.append("guaranteed_outcome_or_regulated_promotion")
         return IntentClassification(intent=IntentKind.PROMOTION, topic=topic, domain=domain,
                                     risk=RiskClass.PROHIBITED, matched_rules=tuple(rules))

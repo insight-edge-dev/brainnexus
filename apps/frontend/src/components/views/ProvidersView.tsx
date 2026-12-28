@@ -7,26 +7,30 @@
  * disable, configure or test-call control on this page, and nothing here can send a request to a provider.
  */
 import { useCallback } from "react";
+import { usdText } from "../../lib/executions-client";
 import type { ApiMode } from "../../lib/mode";
 import { providersApi, type ProviderHealthItem, type ProviderHealthList, type ProvidersResult } from "../../lib/providers-client";
 import { MOCK_PROVIDERS } from "../../mock/providers";
 import { useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize } from "../../lib/format";
+import { providerName } from "../../lib/studio-client";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { OfflineSampleNotice } from "../ui/workflow";
 import { StagingReadiness } from "./StagingReadiness";
+import { ProviderReadinessCards } from "./ProviderReadinessCards";
+import { BenchmarkReadinessPanel } from "../m41le/BenchmarkReadinessPanel"; // Mission 41 Lane E
 
 const SAMPLE: ProvidersResult = { available: true, data: MOCK_PROVIDERS };
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Insights · Provider gateway"
+      eyebrow="System"
       title="Provider Readiness"
-      subtitle="Read-only health of the provider gateway: which providers exist, their registry decision, circuit state and approved cap. Real provider execution is disabled and the real spend cap is 0; this page cannot enable, configure or call a provider."
+      subtitle="The connected AI services: whether each one is ready, switched on and within its limit. This page only reads; nothing can be switched on or started here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -49,12 +53,12 @@ function Cap({ v, mock }: { v: number | null | undefined; mock: boolean }) {
   if (mock)
     return (
       <span data-testid="provider-cap" data-state="SYNTHETIC">
-        {v.toLocaleString("en-US")} µcr (synthetic sandbox credits, not spend)
+        {usdText(v)} (test credits, not money)
       </span>
     );
   return (
     <span data-testid="provider-cap" data-state={v === 0 ? "ZERO" : "NONZERO"}>
-      {v.toLocaleString("en-US")} µcr{v === 0 ? " (no approved spend)" : ""}
+      {usdText(v)}{v === 0 ? " (no approved spend)" : ""}
     </span>
   );
 }
@@ -64,9 +68,9 @@ function ProviderRow({ p }: { p: ProviderHealthItem }) {
   return (
     <tr data-testid="provider-row" data-provider={p.provider_id} data-kind={p.kind} data-enabled={String(p.enabled === true)}>
       <th scope="row">
-        <code>{p.provider_id}</code> {p.synthetic !== false ? <SyntheticLabel /> : null}
+        {providerName(p.provider_id)} {p.synthetic !== false ? <SyntheticLabel /> : null}
       </th>
-      <td data-testid="provider-kind">{p.kind === "mock" ? "Mock (synthetic)" : p.kind === "real" ? "Real (disabled)" : humanize(p.kind)}</td>
+      <td data-testid="provider-kind">{p.kind === "mock" ? "Simulated (test data)" : p.kind === "real" ? "Real (disabled)" : humanize(p.kind)}</td>
       <td data-testid="provider-decision">{p.decision ? humanize(p.decision) : "Unknown"}</td>
       <td data-testid="provider-enabled">{yesNo(p.enabled, "Enabled", "Disabled")}</td>
       <td data-testid="provider-configured" title="Whether a credential reference exists; the value is never shown">
@@ -94,14 +98,15 @@ function Providers({ d }: { d: ProviderHealthList }) {
         <div>
           Real provider execution: <strong>{d.real_execution ?? "Unknown"}</strong>.{" "}
           {disabled
-            ? "No request can reach a real provider: paid usage is OFF, the real spend cap is 0 and every real adapter ships disabled."
-            : "The backend reports real execution as enabled; this console still offers no control over it."}
+            ? "No request can reach a real provider: real orders are switched off for the whole installation."
+            : "Real use is switched on. It cannot be changed on this page."}
           {d.checked_at ? <> Checked {formatUtc(d.checked_at)}.</> : null}
         </div>
       </div>
+      <ProviderReadinessCards list={d} />
       {d.items.length === 0 ? (
         <EmptyState icon="plug" title="No providers registered" testId="providers-empty">
-          The provider gateway returned no providers.
+          The server named no provider.
         </EmptyState>
       ) : (
         <section className="card" data-testid="providers">
@@ -110,7 +115,7 @@ function Providers({ d }: { d: ProviderHealthList }) {
               <h2>
                 Providers <SyntheticLabel />
               </h2>
-              <p>As returned by the gateway. A credential is shown only as whether a reference exists, never its value.</p>
+              <p>As the server reports it. Of a key only is shown whether it is set, never its value.</p>
             </div>
           </div>
           <div className="card-body">
@@ -154,8 +159,7 @@ export function ProvidersView({ mode }: { mode: ApiMode }) {
       <div className="stack">
         {offline && <OfflineSampleNotice what="provider readiness rows" />}
         <p className="muted">
-          Rules: no provider is enabled from this console; the approved cap stays 0 until a separately authorized staging usage mode exists; synthetic mock output is never
-          real evidence. <SyntheticLabel />
+          No service is switched on from this page. A simulated result is never evidence. <SyntheticLabel />
         </p>
         {r.available ? (
           <Providers d={r.data} />
@@ -165,6 +169,9 @@ export function ProvidersView({ mode }: { mode: ApiMode }) {
           </div>
         )}
         <StagingReadiness mode={mode} />
+        {/* ---- Mission 41 Lane E (operator-approved beyond RC4): real-provider benchmark readiness matrix ---- */}
+        <BenchmarkReadinessPanel mode={mode} />
+        {/* ---- end Mission 41 Lane E ---- */}
       </div>
     </>
         );

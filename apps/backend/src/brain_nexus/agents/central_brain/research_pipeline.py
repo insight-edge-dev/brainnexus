@@ -6,7 +6,11 @@ Context (prepare), read in the requester's tenant/brand scope (forced RLS):
   note is sanitized). Nothing is fetched: every source goes through the source connector gateway (real disabled).
 * ``as_of``: the system clock (expiry and SLA are computed against it).
 * ``research_seen``: record ids (W02) or signal ids (W03) of this brand's earlier live runs of the same workflow,
-  per execution (the input builder excludes the current one): repeated ids are replays, never double counted.
+  per execution (the input builder excludes the current one): repeated ids are replays, never double counted. A run
+  a person refused or took back is no live run: what it held can be entered again.
+* ``research_entered`` (W03, only when there is any): what became of each of those runs, for the person who enters one again.
+* ``research_history`` (Mission 45, only when there is any): the usable entries of runs a person approved; they join the
+  baseline and the trends of the next run (``research_history.py``).
 
 Finalize checks the sealed hash chain of every step, then writes one PENDING approval (author = the requester) or
 ends HELD: W02 with no admissible source at all (connector stopped, routed to W04); W03 with nothing to queue
@@ -17,20 +21,24 @@ published, dispatched or written to memory, even after GO.
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import research_history
 from brain_nexus.agents.central_brain.analytics_pipeline import _insert_approval, _item, _now, _val
 from brain_nexus.agents.central_brain.contracts import ContextItem, ExecutionContext, ExecutionPlan, ObjectiveRequest, Trust
 from brain_nexus.agents.central_brain.intent import sanitize
 from brain_nexus.agents.central_brain.skills_analytics import chain_ok
+from brain_nexus.agents.central_brain.skills_research import ENTERED_BEFORE, TRADE_CALL, announcement_keys
 
 if TYPE_CHECKING:
     from brain_nexus.agents.central_brain.service import CentralBrain
 
 MAX_SEEN_RUNS = 100
 LIVE_STATUSES = ("RECEIVED", "PLANNED", "RUNNING", "AWAITING_APPROVAL", "COMPLETED", "DRAFT", "NEEDS_REVIEW")
+TURNED_DOWN = ("REJECTED", "REVOKED")  # the decision; the run itself keeps its status
 STEPS = {"W02": 6, "W03": 5}
 PENDING_TEXT = {"W02": "historical backfill evidence recorded; pending independent human approval",
                 "W03": "verified opportunities queued; pending independent human approval (nothing dispatched)"}
@@ -49,10 +57,26 @@ def seen_from_rows(rows: list[dict[str, Any]], workflow: str) -> dict[str, list[
     out: dict[str, list[str]] = {}
     for r in rows:
         a = (r.get("objective") or {}).get("research") or {}
-        if a.get("workflow") != workflow or r.get("status") not in LIVE_STATUSES:
+        if a.get("workflow") != workflow or r.get("status") not in LIVE_STATUSES or r.get("approval_decision") in TURNED_DOWN:
             continue
         key, idk = ("records", "record_id") if workflow == "W02" else ("signals", "signal_id")
-        out[str(r["execution_id"])] = [x[idk] for x in a.get(key) or []]
+        rows_in = a.get(key) or []
+        if workflow == "W03" and r.get("result"):  # held back for want of an answer about AI: it may be entered again with the answer
+            rows_in = [x for x in rows_in if research_history.no_ai(r, [str(x["source_id"])]) is None]
+        out[str(r["execution_id"])] = [x[idk] for x in rows_in] + ([k for x in rows_in for k in announcement_keys(x)] if workflow == "W03" else [])
+    return out
+
+
+def entered_from_rows(rows: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
+    """What became of each run: it waits for a decision, is approved or still runs, under which title and since when."""
+    out = {}
+    for r in rows:
+        decision, at = r.get("approval_decision"), r.get("created_at")
+        at = at.astimezone(timezone.utc) if isinstance(at, datetime) else None
+        state = ("approved" if decision == "GO" else "waiting" if decision == "PENDING" else
+                 "running" if r.get("status") in ("RECEIVED", "PLANNED", "RUNNING") else "entered")
+        out[str(r["execution_id"])] = {"state": state, "title": str((r.get("result") or {}).get("title") or "Observed demand"),
+                                       "since": f"{at.day} {at:%B %Y, %H:%M} UTC" if at else "an earlier day"}
     return out
 
 
@@ -61,7 +85,8 @@ def research_rows(brain: CentralBrain, tenant: str, brand: str, workflow: str) -
 
     with brain.db.scoped(tenant, brand) as conn:
         return [dict(r) for r in conn.execute(text(
-            f"SELECT {COLUMNS} FROM brain_executions WHERE tenant_id=:t AND brand_id=:b"
+            f"SELECT {COLUMNS}, (SELECT a.decision FROM approvals a WHERE a.approval_id = brain_executions.approval_id AND"
+            " a.tenant_id = brain_executions.tenant_id) AS approval_decision FROM brain_executions WHERE tenant_id=:t AND brand_id=:b"
             " AND objective->'research'->>'workflow' = :w ORDER BY created_at DESC LIMIT :n"),
             {"t": tenant, "b": brand, "w": workflow, "n": MAX_SEEN_RUNS}).mappings().all()]
 
@@ -70,10 +95,17 @@ def research_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tupl
     tenant, brand = p.scope.tenant_id, req.brand_id
     fact = request_fact(req)
     wf = fact["workflow"]
-    return (_item("research_request", fact, "request:research (sources/records/signals/note are data)",
+    runs = research_history.approved_runs(brain.db, tenant, brand, wf)
+    earlier = research_history.records_of(runs) if wf == "W02" else research_history.signals_of(runs)
+    known = (_item("research_history", earlier, f"db:brain_executions ({wf} runs of this brand a person approved)"),) if earlier else ()
+    rows = research_rows(brain, tenant, brand, wf)
+    entered = entered_from_rows(rows) if wf == "W03" else {}
+    if entered:
+        known = (*known, _item("research_entered", entered, "db:brain_executions, approvals (what became of the earlier entries)"))
+    return (*known, _item("research_request", fact, "request:research (sources/records/signals/note are data)",
                   Trust.UNTRUSTED),
             _item("as_of", {"utc": _now()}, "system:clock"),
-            _item("research_seen", seen_from_rows(research_rows(brain, tenant, brand, wf), wf),
+            _item("research_seen", seen_from_rows(rows, wf),
                   f"db:brain_executions ({wf} runs of this brand; replay detection)"))
 
 
@@ -87,6 +119,15 @@ def _seen(ctx: ExecutionContext, execution_id: str) -> list[str]:
     return sorted({i for eid, ids in seen.items() if eid != execution_id for i in ids})
 
 
+def _entered(ctx: ExecutionContext, execution_id: str) -> dict[str, dict[str, str]]:
+    """Every id and announcement of the earlier runs with what became of it."""
+    of_run, out = _val(ctx, "research_entered", {}) or {}, {}
+    for eid, ids in (_val(ctx, "research_seen", {}) or {}).items():
+        for i in ids if eid != execution_id and eid in of_run else ():
+            out.setdefault(i, of_run[eid])
+    return out
+
+
 def w02_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dict[str, dict[str, Any]],
                execution_id: str = "") -> dict[str, Any]:
     req = _val(ctx, "research_request", {})
@@ -96,6 +137,7 @@ def w02_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
                "content_end_at": req.get("content_window_end_at")}
     by = {s.workflow_step_index: prior.get(s.step_id) or {} for s in plan.steps}
     idx = step.workflow_step_index
+    known = [{k: v for k, v in x.items() if k != "run_id"} for x in _val(ctx, "research_history", [])]
     if idx == 1:
         return {"scope": scope, "as_of": as_of, "sources": list(req.get("sources") or [])}
     if idx == 2:
@@ -104,12 +146,13 @@ def w02_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
         return {"scope": scope, "as_of": as_of, "sources": list(req.get("sources") or []),
                 "records": list(req.get("records") or []), "queue": by[2]}
     if idx == 4:
-        return {"scope": scope, "as_of": as_of, "seen_record_ids": _seen(ctx, execution_id), "manifests": by[3]}
+        return {"scope": scope, "as_of": as_of, "seen_record_ids": _seen(ctx, execution_id), "manifests": by[3], "history": known}
     if idx == 5:
         return {"scope": scope, "as_of": as_of, "authorization": by[1], "validated": by[4]}
     if idx == 6:
         return {"scope": scope, "as_of": as_of, "windows": windows, "validated": by[4], "registry": by[5],
-                "route_to_w04": list(by[1].get("route_to_w04") or [])}
+                "route_to_w04": list(by[1].get("route_to_w04") or []),
+                "history": known}
     raise KeyError((step.role_id, step.capability_id))
 
 
@@ -122,13 +165,15 @@ def w03_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
     idx = step.workflow_step_index
     if idx == 1:
         return {"scope": scope, "as_of": as_of, "sources": list(req.get("sources") or []),
-                "signals": list(req.get("signals") or []), "seen_signal_ids": _seen(ctx, execution_id)}
+                "signals": list(req.get("signals") or []), "seen_signal_ids": _seen(ctx, execution_id), "entered": _entered(ctx, execution_id),
+                "earlier": [{k: v for k, v in x.items() if k != "run_id"} for x in _val(ctx, "research_history", [])]}
     if idx == 2:
         return {"scope": scope, "candidates": by[1]}
     if idx == 3:
         return {"scope": scope, "audience": list(req.get("audience") or []), "verification": by[2]}
     if idx == 4:
-        return {"scope": scope, "as_of": as_of, "candidates": by[1], "verification": by[2], "audience": by[3]}
+        return {"scope": scope, "as_of": as_of, "regulated": prop.get("risk_class") == "REGULATED", "candidates": by[1],
+                "verification": by[2], "audience": by[3]}
     if idx == 5:
         return {"scope": scope, "as_of": as_of, "regulated": prop.get("risk_class") == "REGULATED",
                 "opportunities": by[4], "audience": by[3]}
@@ -218,23 +263,27 @@ def finalize_w03(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
                  "dispatched automatically.")
     payload = "\n".join(lines)
     psha = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    result = {"kind": "signal_opportunities", "workflow": "W03", "title": f"Live signal queue ({len(q['items'])})",
+    result = {"kind": "signal_opportunities", "workflow": "W03", "title": f"Observed demand ({len(q['items'])})",
               "payload": payload, "payload_sha256": psha, "candidates": cand["candidates"],
               "sources": cand["sources"], "polling_targets": cand["polling_targets"], "fetches": cand["fetches"],
               "route_to_w04": cand["route_to_w04"], "dossiers": ver["dossiers"], "audience": aud,
-              "opportunities": opp["opportunities"], "not_scored": opp["not_scored"], "queue": q["items"],
+              "opportunities": opp["opportunities"], "observed": opp.get("observed") or [], "not_scored": opp["not_scored"], "queue": q["items"],
               "held_for_clarification": [d["signal_id"] for d in held], "evidence_synthetic_only": synthetic_only,
               "approval_level": plan.approval.level, "independent_approval_required": True, "findings": [],
               "claims": [], "applied": False, "published": False, "synthetic": True}
+    again = list(dict.fromkeys(c["reasons"][1] for c in cand["candidates"] if ENTERED_BEFORE in c["reasons"][:1]))
     if not q["items"]:
         code, msg = (("CONFLICTING_EVIDENCE", "conflicting evidence: held; clarification requested") if held else
                      ("PENDING_EVIDENCE", "no verified signal: pending evidence (route to W04 manual evidence)")
                      if ver["pending"] else
+                     ("TRADE_CALL_REFUSED", "the observation reads like a call to buy or sell; that is never used")
+                     if any(TRADE_CALL in c["reasons"] for c in cand["candidates"]) else
+                     ("SIGNAL_ENTERED_BEFORE", " ".join(again[:3])) if again else
                      ("NO_CANDIDATE_SIGNAL", "no admissible, unexpired candidate signal (nothing to queue)"))
         return "HELD", {"result": result, "failure": {"failure_class": "POLICY_HOLD", "code": code, "message": msg,
-                                                      "route_to": "W04" if code != "CONFLICTING_EVIDENCE" else None}}, {
+                                                      "route_to": "W04" if code not in ("CONFLICTING_EVIDENCE", "TRADE_CALL_REFUSED", "SIGNAL_ENTERED_BEFORE") else None}}, {
             "queued": 0}
-    approval_id = _insert_approval(brain, row, psha, f"Live signal queue ({len(q['items'])})", plan.approval.level)
+    approval_id = _insert_approval(brain, row, psha, f"Observed demand ({len(q['items'])})", plan.approval.level)
     return "AWAITING_APPROVAL", {"approval_id": approval_id, "result": result}, {
         "approval_id": str(approval_id), "asset_sha256": psha, "queued": len(q["items"])}
 
@@ -251,4 +300,4 @@ def on_research_decision(row: dict[str, Any], actor: str, decision: str) -> dict
 
 
 __all__ = ["research_context", "step_inputs", "finalize_research", "on_research_decision", "request_fact",
-           "seen_from_rows", "PENDING_TEXT"]
+           "entered_from_rows", "seen_from_rows", "PENDING_TEXT"]

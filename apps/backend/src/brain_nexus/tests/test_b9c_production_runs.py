@@ -44,9 +44,12 @@ def env(db, settings, admin_engine, tmp_path_factory):
     other = secrets.token_urlsafe(32)
     pr.table[other] = {"actor_id": "b9c-other-brand", "roles": ["publisher", "brand_editor"], "tenant_id": T1,
                        "brand_id": "brand-b9c-other", "property_id": None}
+    whole = secrets.token_urlsafe(32)
+    pr.table[whole] = {"actor_id": "b9c-whole-brand", "roles": ["publisher", "brand_editor"], "tenant_id": T1, "brand_id": B,
+                       "property_id": None}
     inprocess.seed_brand(settings, db, tenant_id=T1, brand_id=B, property_id=P)
     with inprocess.build_client(settings, db, pr.table) as c:
-        yield {"c": c, "pr": pr, "other": other}
+        yield {"c": c, "pr": pr, "other": other, "whole": whole}
     mp.undo()
 
 
@@ -109,6 +112,21 @@ def runs(env):
 
 def _st(view: dict) -> dict[int, dict]:
     return {s["index"]: s for s in view["stages"]}
+
+
+def test_orders_are_never_moved_to_another_scope():
+    from brain_nexus.agents.central_brain.production_b9c import _within
+    from brain_nexus.core.authz import Principal
+    from brain_nexus.core.contracts import Scope
+
+    row = {"tenant_id": T1, "brand_id": B, "property_id": P}
+    who = lambda t, b, p: Principal(actor_id="a", roles=frozenset({"publisher"}), scope=Scope(tenant_id=t, brand_id=b, property_id=p))  # noqa: E731
+    for given in ((T1, B, None), (T1, None, None), (T1, B, P)):
+        s = _within(who(*given), row).scope
+        assert (s.tenant_id, s.brand_id, s.property_id) == (T1, B, P)
+    for foreign in (("another-client", B, P), ("another-client", None, None), (T1, "another-brand", None), (T1, B, "another-property")):
+        p = who(*foreign)
+        assert _within(p, row) is p
 
 
 @pytest.mark.parametrize("key", PIPES)
@@ -230,13 +248,20 @@ def test_real_mode_fails_closed_without_any_provider_request(env, admin_engine):
     codes = {x["code"] for x in v["ai"]["real_gate_refusals"]}
     assert v["ai"]["effective_mode"] == "deterministic" and "TEST_ENVIRONMENT" in codes, v["ai"]
     st = _st(v)
-    assert v["run_status"] == "AWAITING_APPROVAL", [(i, s["status"], s["reason"][:200]) for i, s in st.items()]
+    # Mission 44: a real run whose words no model may write stops at its script. It never goes on with sample words, and
+    # nothing of it waits for an approval.
+    assert v["run_status"] == "COMPLETED_WITH_HOLDS", [(i, s["status"], s["reason"][:200]) for i, s in st.items()]
+    assert st[6]["status"] == "BLOCKED" and st[6]["reason"].startswith("REAL_SCRIPT_MISSING"), st[6]
+    assert "TEST_ENVIRONMENT" in st[6]["reason"]
+    assert {s["status"] for i, s in st.items() if i > 6} == {"BLOCKED"}, {i: s["status"] for i, s in st.items()}
     for i in AI_STAGES:
-        p = st[i]["provenance"]
-        assert p["kind"] == "deterministic" and p["requests"] == [] and p["reservation"] is None, (i, p)
-        assert p["fallback_reason"].startswith("REAL_GATES_CLOSED"), p
-    assert st[12]["status"] == "HELD" and st[12]["reason"].startswith("IMAGE_GENERATION_REFUSED"), st[12]
-    assert st[12]["provenance"]["kind"] == "deterministic"
+        p = st[i]["provenance"] or {}
+        assert p.get("kind") in (None, "deterministic") and not p.get("requests") and p.get("reservation") is None, (i, p)
+        if i < 6 and p.get("fallback_reason"):
+            assert p["fallback_reason"].startswith("REAL_GATES_CLOSED"), p
+    with admin_engine.connect() as conn:
+        n = conn.execute(text("SELECT count(*) FROM provider_requests WHERE brand_id=:b AND NOT synthetic"), {"b": B}).scalar_one()
+    assert n == 0
 
 
 def test_database_confirms_no_publication_no_real_request_no_real_spend(runs, admin_engine):
@@ -252,3 +277,15 @@ def test_database_confirms_no_publication_no_real_request_no_real_spend(runs, ad
                  "'production_run_b9c'") >= 5
         assert q("SELECT count(*) FROM brain_execution_events e JOIN brain_executions x USING (execution_id)"
                  " WHERE x.brand_id=:b AND e.kind='step' AND e.payload ? 'production_stage'") >= 5 * 19
+
+
+def test_a_sign_in_for_the_whole_brand_makes_a_piece_of_one_property(env):
+    """Mission 45: the gateway wants the exact scope; the orders are narrowed to the piece's property."""
+    r = env["c"].post("/sandbox/v1/production/runs", headers=_h(env["whole"], "b9c-whole-brand"), json={
+        "brand_id": B, "property_id": P, "pipeline": "whatsapp", "topic": "Keeping a trading journal as a beginner",
+        "planned_date": (date.today() + timedelta(days=190)).isoformat()})
+    assert r.status_code == 202, r.text
+    v = r.json()
+    assert "SCOPE_MISMATCH" not in r.text and v["run_status"] == "AWAITING_APPROVAL", [
+        (s["key"], s["status"], s["reason"]) for s in v["stages"] if s["status"] not in ("PASS", "NOT_APPLICABLE")]
+    assert all(_st(v)[i]["status"] == "PASS" for i in (2, 3, 4, 8, 10, 11))

@@ -12,11 +12,8 @@ provider, an LLM or a live telemetry feed, and no step approves, releases, retri
 | A45 Systems Operations Agent | C045 (W19 variant) | 4 | Verified activity stream (recorded events only) |
 | A37 Performance Director Agent | C050 Executive exception review (new) | 5 | Approved reporting view, held for a human |
 
-Gates (registry wording): founder internal, team authorized assigned work, clients only permitted brand views,
-no browser-only security; no artificial universal ranking or missing values disguised as zero; require
-versioned approval, hold or escalation, no cosmetic simulated approval as real; disconnected or sample stream
-clearly labelled, never fabricate live nodes; client sees approved subset, no confidential rationale across
-brands. A38's platform-analytics capabilities (C062 C079 C088 C094 C103 C119 C127) need provider data and stay
+Gates: the registry (``W19_GATES``): each audience sees its own part, decided by the server; no made-up ranking, zero or
+approval; a sample stream says so. A38's platform-analytics capabilities (C062 C079 C088 C094 C103 C119 C127) need provider data and stay
 unimplemented: their measures are reported MISSING with that reason.
 """
 
@@ -42,18 +39,21 @@ CLIENT_SECTIONS = ("approved_reporting_view",)
 CLIENT_MEASURES = ("approved_items", "pending_approvals", "calendar_entries_by_status", "platform_reach",
                    "platform_engagement")
 STALE_AFTER_S = 24 * 3600
+SILENT_AFTER_S = 15 * 60  # an unfinished run without any record for this long is marked, never shown as progressing
+OPEN_STATUSES = frozenset({"RECEIVED", "PLANNED", "RUNNING"})
 MAX_CARDS = 50
 MAX_STREAM = 50
 PROVIDER_ANALYTICS_CAPS = ("C062", "C079", "C088", "C094", "C103", "C119", "C127")
-NO_PROVIDER = ("no authorized provider analytics in the sandbox: A38 platform-analytics capabilities "
-               f"({', '.join(PROVIDER_ANALYTICS_CAPS)}) are not implemented and the spend cap is 0")
+NO_PROVIDER = ("this report does not read figures of the platforms yet "
+               f"(not built for it: {', '.join(PROVIDER_ANALYTICS_CAPS)})")
 SEVERITY_ORDER = {"BLOCKING": 0, "ATTENTION": 1, "INFO": 2}
 W19_GATES = (
-    "Founder internal, team authorized assigned work, clients only permitted brand views; no browser-only security.",
-    "No artificial universal ranking or missing values disguised as zero.",
-    "Require versioned approval, hold or escalation; no cosmetic simulated approval as real.",
-    "Disconnected or sample stream clearly labeled; never fabricate live nodes.",
-    "Client sees approved subset; no confidential rationale across brands.",
+    "The server decides what each audience sees: the founder internal data, the team its assigned work, a client "
+    "its permitted brands.",
+    "No made-up overall ranking; a missing value is not shown as zero.",
+    "A decision is a versioned approval, hold or escalation; a simulated one is never shown as real.",
+    "A sample or disconnected stream says so; live nodes are not made up.",
+    "Clients see what was approved for them and no internal reasons of other brands.",
 )
 KNOWLEDGE_MARKERS = ("knowledge", "grounding", "fabricated facts")
 
@@ -384,11 +384,29 @@ def decision_card_view(scope: dict[str, Any], measures: dict[str, Any], executio
     return {**out, "cards_sha256": _sha(out)}
 
 
+def silent_traces(events: list[dict[str, Any]], as_of: str) -> list[dict[str, Any]]:
+    """Runs whose newest recorded status is unfinished and whose newest record is old (RC4 T064). ``events`` come newest
+    first by time and sequence, whatever order they arrived in."""
+    now = _parse(as_of)
+    seen: dict[str, dict[str, Any]] = {}
+    for e in events:
+        t = seen.setdefault(e["execution_id"], {"execution_id": e["execution_id"], "workflow_id": e.get("workflow_id"),
+                                                "last_seen_at": e["created_at"], "last_status": None})
+        t["last_status"] = t["last_status"] or e.get("to_status")
+    out = []
+    for t in seen.values():
+        last = _parse(t["last_seen_at"])
+        if t["last_status"] in OPEN_STATUSES and now and last and (now - last).total_seconds() > SILENT_AFTER_S:
+            out.append({**t, "silent_for_s": int((now - last).total_seconds()),
+                        "label": "no record for a while: delayed or lost, progress unknown"})
+    return out
+
+
 def activity_view(scope: dict[str, Any], events: list[dict[str, Any]], sources: dict[str, dict[str, Any]],
                   as_of: str, stale_after_s: int = STALE_AFTER_S) -> dict[str, Any]:
     src = _src(sources, "events")
     if scope.get("decision") != "ALLOW" or scope.get("audience") == "client":
-        status, items = "NOT_PERMITTED", []
+        status, items, silent = "NOT_PERMITTED", [], []
     else:
         mine = sorted(_mine(events, scope["brand_id"])[0], key=lambda e: (e["created_at"], e["seq"]), reverse=True)
         items = [{"event_ref": f"{e['execution_id']}:{e['seq']}", "execution_id": e["execution_id"],
@@ -396,10 +414,11 @@ def activity_view(scope: dict[str, Any], events: list[dict[str, Any]], sources: 
                   "step_id": e.get("step_id"), "role_id": e.get("role_id"), "capability_id": e.get("capability_id"),
                   "created_at": e["created_at"], "recorded": True, "source": "db:brain_execution_events"}
                  for e in mine[:MAX_STREAM]]
+        silent = silent_traces(mine, as_of)
         last = _parse(src.get("last_seen_at"))
         now = _parse(as_of)
         if not src.get("readable"):
-            status, items = "DISCONNECTED", []
+            status, items, silent = "DISCONNECTED", [], []
         elif last is None:
             status = "EMPTY"
         elif now is not None and (now - last).total_seconds() > stale_after_s:
@@ -412,7 +431,7 @@ def activity_view(scope: dict[str, Any], events: list[dict[str, Any]], sources: 
               "DISCONNECTED": "Disconnected: the execution store could not be read; nothing is shown",
               "NOT_PERMITTED": "Not part of the permitted view"}
     out = {"stream_status": status, "label": labels[status], "last_seen_at": src.get("last_seen_at"),
-           "stale_after_s": stale_after_s, "items": items, "live_nodes": [], "live_telemetry": False,
+           "stale_after_s": stale_after_s, "items": items, "silent_traces": silent, "live_nodes": [], "live_telemetry": False,
            "sample": False, "synthetic": True,
            "sources": [{k: s.get(k) for k in ("source", "readable", "rows", "last_seen_at")}
                        for _, s in sorted(sources.items())]}
@@ -571,6 +590,7 @@ class StreamOutput(SkillModel):
     last_seen_at: str | None
     stale_after_s: int
     items: tuple[dict[str, Any], ...]
+    silent_traces: tuple[dict[str, Any], ...] = ()  # unfinished runs without a recent record
     live_nodes: tuple[str, ...] = Field(default=(), max_length=0)  # never fabricated
     live_telemetry: Literal[False]
     sample: Literal[False]

@@ -8,8 +8,14 @@ object storage (``s3://``) is a later, separately approved integration.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import json
+import logging
+import os
+import re
 import threading
+from pathlib import Path
 from typing import Any
 
 from brain_nexus.connectors.provider_types import MediaAssetRef, MediaKind
@@ -64,3 +70,49 @@ class MockAssetStore:
 
     def __bool__(self) -> bool:  # an empty store is still a store (``store or default`` must not replace it)
         return True
+
+
+class PaidFileStore(MockAssetStore):
+    """The files real providers answered with (Mission 44, D-56). A provider hands a picture over once: it is on disk before
+    anything else happens to it, so an ended program or a refused later step never loses what was paid for.
+
+    One file per content hash in ``folder`` (git-ignored, next to the provider configuration) with a small note of its
+    origin. Reading falls back to the disk, also in another process. The brand's media store stays the place a piece is
+    made from; nothing here is served to anyone."""
+
+    def __init__(self, folder: Path, *, max_bytes: int = 400 * 1024 * 1024):
+        super().__init__(synthetic=False, max_bytes=max_bytes)
+        self.folder = Path(folder)
+
+    def _path(self, sha256: str) -> Path:
+        if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+            raise LookupError("not a content hash")
+        return self.folder / sha256[:2] / sha256
+
+    def sink(self, data: bytes, mime: str, meta: dict[str, Any]) -> MediaAssetRef:
+        ref = super().sink(data, mime, meta)
+        if ref.synthetic:
+            return ref
+        try:
+            p = self._path(ref.sha256)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            for path, body in ((p, bytes(data)), (p.with_suffix(".json"), json.dumps(
+                    ref.model_dump(mode="json"), indent=1, sort_keys=True).encode("utf-8"))):
+                if not path.is_file():
+                    tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.part")
+                    tmp.write_bytes(body)
+                    os.replace(tmp, path)
+        except OSError as e:  # the answer is paid for and still in memory: a full disk must not turn it into a failure
+            logging.getLogger(__name__).error("a paid file could not be kept on disk (%s)", type(e).__name__)
+        return ref
+
+    def reader(self, ref: MediaAssetRef) -> bytes:
+        with contextlib.suppress(LookupError):
+            return super().reader(ref)
+        try:
+            data = self._path(ref.sha256).read_bytes()
+        except OSError:
+            raise LookupError("the paid file is not kept on this computer") from None
+        if hashlib.sha256(data).hexdigest() != ref.sha256 or len(data) != ref.byte_size:
+            raise LookupError("asset checksum mismatch")
+        return data

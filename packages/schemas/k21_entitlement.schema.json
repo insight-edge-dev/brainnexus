@@ -1,0 +1,87 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K21 schema generated from brain_nexus.core.rc4_contracts.K21ClientEntitlement (thin typed mirror of table client_entitlements); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One client organization's entitlement row (``client_entitlements``), as JSON. No price exists.",
+  "properties": {
+    "credit_allocation_microcredits": {
+      "minimum": 0,
+      "title": "Credit Allocation Microcredits",
+      "type": "integer"
+    },
+    "max_accounts": {
+      "minimum": 0,
+      "title": "Max Accounts",
+      "type": "integer"
+    },
+    "max_automations": {
+      "minimum": 0,
+      "title": "Max Automations",
+      "type": "integer"
+    },
+    "max_brands": {
+      "minimum": 0,
+      "title": "Max Brands",
+      "type": "integer"
+    },
+    "max_concurrent_runs": {
+      "minimum": 0,
+      "title": "Max Concurrent Runs",
+      "type": "integer"
+    },
+    "overrides": {
+      "additionalProperties": true,
+      "title": "Overrides",
+      "type": "object"
+    },
+    "plan_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Plan Id"
+    },
+    "spend_limit_microcredits": {
+      "minimum": 0,
+      "title": "Spend Limit Microcredits",
+      "type": "integer"
+    },
+    "tenant_id": {
+      "title": "Tenant Id",
+      "type": "string"
+    },
+    "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+    },
+    "updated_by": {
+      "title": "Updated By",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 0,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tenant_id",
+    "plan_id",
+    "overrides",
+    "credit_allocation_microcredits",
+    "spend_limit_microcredits",
+    "max_brands",
+    "max_accounts",
+    "max_automations",
+    "max_concurrent_runs",
+    "version",
+    "updated_by",
+    "updated_at"
+  ],
+  "title": "K21ClientEntitlement",
+  "type": "object"
+}

@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import prompt_release, prompt_trials
 from brain_nexus.agents.central_brain.context import ContextScopeError
 from brain_nexus.agents.central_brain.contracts import (
     ContextItem,
@@ -105,9 +106,10 @@ def releases_from_rows(rows: list[dict[str, Any]], decisions: dict[str, str],
 
 
 def resolve_active(baseline: RegisteredPrompt, releases: list[dict[str, Any]]) -> RegisteredPrompt:
-    """The active version: the newest APPROVED release (not rolled back), else the registry baseline."""
+    """The active version: the newest APPROVED release (not rolled back), else the registry baseline. A release that is or was
+    on trial (``prompt_trials``) counts only after its result was accepted."""
     for r in releases:  # newest first
-        if r.get("state") == "APPROVED" and prompt_sha(r["sections"]) == r["prompt_sha256"]:
+        if r.get("state") == "APPROVED" and r.get("trial") in (None, "accepted") and prompt_sha(r["sections"]) == r["prompt_sha256"]:
             return RegisteredPrompt(version_id=r["version_id"], role_id=baseline.role_id,
                                     capability_id=baseline.capability_id, sections=r["sections"],
                                     prompt_sha256=r["prompt_sha256"], registry_sha256=baseline.registry_sha256,
@@ -133,7 +135,8 @@ def load_releases(brain: CentralBrain, tenant: str, brand: str, role_id: str, ca
                     " AND execution_id = ANY(:ids) ORDER BY seq"), {"ids": eids}).all():
                 if (payload or {}).get("action") == ROLLBACK_ACTION:
                     rollbacks[str(e)] = payload
-    return releases_from_rows(rows, decisions, rollbacks, role_id, capability_id)
+        trials = prompt_trials.states(conn, [str(e) for e in eids])
+    return [{**r, "trial": (trials.get(r["execution_id"]) or {}).get("state")} for r in releases_from_rows(rows, decisions, rollbacks, role_id, capability_id)]
 
 
 # ---- context facts (prepare) -----------------------------------------------------------------------
@@ -242,8 +245,11 @@ def finalize_w21(brain: CentralBrain, row: dict[str, Any], plan: ExecutionPlan,
                  + "; ".join(g["required_approvals"]) + ".")
     lines.append(f"Rollback target {rel['rollback']['target_version_id']}; triggers: "
                  + "; ".join(rel["rollback"]["triggers"]) + ".")
-    lines.append("Approve to make this version the active registry entry for the role (sandbox registry only: "
-                 "no runtime effect, no canary, production HOLD); reject to keep the incumbent.")
+    used = [prompt_release.TITLES[k] for k in prompt_release.tasks_of(d["target_role_id"], d["target_capability_id"])]
+    lines.append(("Approve to make this version the active one of this brand: from the next model call on it is added to the fixed "
+                  f"rules of: {', '.join(used)}. It can be rolled back at any time." if used else
+                  "Approve to make this version the active one of this brand. No model task follows this instruction yet, so it is "
+                  "kept as a record only.") + " Reject to keep the present version.")
     payload = "\n".join(lines)
     psha = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     approval_id = uuid.uuid5(uuid.NAMESPACE_URL, f"bn-central-brain:approval:{eid}:{psha}")
@@ -282,7 +288,8 @@ def on_prompt_decision(row: dict[str, Any], decision: str) -> dict[str, Any]:
     approved = decision == "GO"
     return {"release_id": rel["release_id"], "approved": approved,
             "active_version_id": rel["version_id"] if approved else rel["parent_version_id"],
-            "runtime_effect": "none: sandbox handlers are deterministic; production HOLD"}
+            "runtime_effect": prompt_release.tasks_of(row["result"].get("target_role_id") or "",
+                                                      row["result"].get("target_capability_id") or "") if approved else []}
 
 
 # ---- rollback (human action) ------------------------------------------------------------------------
@@ -311,6 +318,9 @@ def rollback_payload(row: dict[str, Any], decision: str | None, already: bool, a
 
 
 def rollback_release(brain: CentralBrain, p: Principal, brand: str, execution_id: str, reason: str) -> dict[str, Any]:
+    """The version ends for the next call, and what was written with it and is not published is held, in one transaction."""
+    from brain_nexus.core import prompt_recall
+
     tenant = p.scope.tenant_id
     row = brain.store.get(tenant, brand, execution_id)
     if row is None:
@@ -323,7 +333,9 @@ def rollback_release(brain: CentralBrain, p: Principal, brand: str, execution_id
     already = any(e["kind"] == "policy" and (e.get("payload") or {}).get("action") == ROLLBACK_ACTION
                   for e in row.get("events", []))
     payload = rollback_payload(row, decision, already, p.actor_id, reason)
-    brain.store.record(tenant, brand, execution_id, "policy", payload, audit_type="brain.prompt.rollback")
+    brain.store.record(tenant, brand, execution_id, "policy", payload, audit_type="brain.prompt.rollback",
+                       also=lambda conn: {"held": prompt_recall.hold(conn, brain.db, brain.settings, tenant, brand, payload["quarantined_version_id"],
+                                                                     payload["reason"], p.actor_id)})
     return payload
 
 

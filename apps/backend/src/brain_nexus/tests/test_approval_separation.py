@@ -133,6 +133,12 @@ def test_different_named_approver_succeeds_then_decision_is_final(client, admin_
     assert r.status_code == 409 and r.json()["error_code"] == "ALREADY_DECIDED"
     assert _row(admin_engine, aid)[:2] == ("GO", "sod-reviewer")
     assert len(client.get("/sandbox/v1/receipts?limit=100", headers=_h(OTHER_APPROVER)).json()["items"]) == n
+    # the history names the person who decided, once, and nobody's refused second try
+    with admin_engine.begin() as c:
+        got = [e["envelope"] for (e,) in c.execute(text(
+            "SELECT event FROM audit_log WHERE event->'envelope'->>'event_type'='approval.decided' AND event->'envelope'->>'task_id'=:a"),
+            {"a": str(aid)})]
+    assert [(e["actor_id"], e["brand_id"], e["payload_ref"]) for e in got] == [("sod-reviewer", B1, f"approval:{aid}")]
 
 
 def test_author_is_always_recorded(admin_engine):
@@ -159,6 +165,37 @@ def test_cross_brand_and_cross_tenant_decisions_denied(client, admin_engine):
     for tok in (B2_APPROVER, T2_APPROVER):
         items = client.get("/sandbox/v1/approvals?limit=100", headers=_h(tok)).json()["items"]
         assert not any(i["approval_id"] == str(aid) for i in items)
+
+
+def test_the_list_says_who_may_decide_as_the_decision_itself_does(client, admin_engine):
+    """Mission 45: the page asks the server, not the names of the roles."""
+    aid, sha = _pending(admin_engine, "sandbox:content:sod-rights")
+    for tok, may, why in ((OTHER_APPROVER, True, None), (AUTHOR_APPROVER, True, "OWN_WORK"), (PUBLISHER_ONLY, False, "ROLE")):
+        got = client.get("/sandbox/v1/approvals?limit=100&order=newest", headers=_h(tok)).json()
+        assert got["deciding"]["may_decide"] is may and got["deciding"]["roles"] == ["sandbox_approver", "financial_reviewer"]
+        assert isinstance(got["deciding"]["people"], int)
+        assert next(i for i in got["items"] if i["approval_id"] == str(aid))["why_not"] == why
+        if why:
+            r = client.post(f"/sandbox/v1/approvals/{aid}/decision", headers=_h(tok), json={"decision": "approve", "asset_hash": sha})
+            assert r.status_code in (403, 409)
+    r = client.post(f"/sandbox/v1/approvals/{aid}/decision", headers=_h(OTHER_APPROVER), json={"decision": "approve", "asset_hash": sha})
+    assert r.status_code == 200, r.text
+    got = client.get("/sandbox/v1/approvals?limit=100&order=newest", headers=_h(OTHER_APPROVER)).json()["items"]
+    assert next(i for i in got if i["approval_id"] == str(aid))["why_not"] == "CLOSED"
+
+
+def test_the_person_who_asked_a_run_for_something_cannot_decide_about_it(client, admin_engine):
+    """The author of a run's output is the agent; the list still knows who asked for it."""
+    run = uuid.uuid4()
+    with admin_engine.begin() as c:
+        c.execute(text("INSERT INTO brain_executions (execution_id, tenant_id, brand_id, property_id, actor_id, correlation_id,"
+                       " idempotency_key, request_sha256, temporal_workflow_id, spec_workflow_id, status, objective, result) VALUES"
+                       " (:e, :t, :b, NULL, 'sod-reviewer', 'c', :k, :h, :k, 'W14', 'RUNNING', '{}', '{}')"),
+                  {"e": run, "t": T1, "b": B1, "k": f"sod-{run}", "h": "0" * 64})
+    aid, _sha = _pending(admin_engine, f"brain:{run}:W14", author_id="agent:A15")
+    for tok, why in ((OTHER_APPROVER, "OWN_WORK"), (AUTHOR_APPROVER, None)):
+        got = client.get("/sandbox/v1/approvals?limit=100&order=newest", headers=_h(tok)).json()["items"]
+        assert next(i for i in got if i["approval_id"] == str(aid))["why_not"] == why
 
 
 def test_non_approver_and_client_principals_denied(client, admin_engine):

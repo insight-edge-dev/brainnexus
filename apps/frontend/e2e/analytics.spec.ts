@@ -66,7 +66,7 @@ test.describe("analytics (W16/W17/W18) offline console", () => {
     const report = page.getByTestId("w16-run").first();
     const synthetic = report.locator('[data-testid="evidence-class"][data-class="synthetic"]');
     await expect(synthetic).toHaveCount(2);
-    for (let i = 0; i < 2; i++) await expect(synthetic.nth(i).getByTestId("synthetic-label")).toHaveText("SYNTHETIC");
+    for (let i = 0; i < 2; i++) await expect(synthetic.nth(i).getByTestId("synthetic-label")).toHaveText("TEST DATA");
     await expect(report.locator('[data-testid="evidence-class"][data-class="manual"]').first()).toHaveText("Manual evidence");
     await expect(report.getByTestId("provenance").first()).toContainText("offline-sample:");
     await expect(report.getByTestId("w16-conflicts")).toContainText("14 and 16");
@@ -126,9 +126,11 @@ test("W18 form offline: visible, cannot submit, states that self-approval is ref
   const calls = await noBackend(page);
   await page.goto("/analytics");
   const form = page.getByTestId("w18-form");
+  await expect(form).toBeHidden(); // results first, the forms behind them
+  await page.getByText("Ask for a proposal").click();
   await expect(form).toBeVisible();
-  await expect(form).toContainText("Offline Demo Mode: submitting is disabled");
-  await expect(form.getByTestId("requester-notice")).toContainText("SELF_APPROVAL");
+  await expect(form).toContainText("not possible in the offline demonstration");
+  await expect(form.getByTestId("requester-notice")).toContainText("refuses a decision by the requester");
   await expect(page.getByTestId("w18-submit")).toBeDisabled();
   await expect(page.getByTestId("w18-sources")).toBeDisabled();
   expect(calls).toEqual([]);
@@ -140,7 +142,7 @@ test("W18 client validation mirrors the backend request rules", () => {
   expect(parseSourceIds(` ${a}, ${b}\n`)).toEqual([a, b]);
   expect(optimizationErrors("brand-a", [a], "", "")).toEqual([]);
   expect(optimizationErrors("brand-a", [a], "verified_outcomes", "a note")).toEqual([]);
-  expect(optimizationErrors("", [a], "", "")).toContain("No brand in scope");
+  expect(optimizationErrors("", [a], "", "")).toContain("Choose a brand first");
   expect(optimizationErrors("brand-a", [], "", "").join()).toContain("at least one");
   expect(optimizationErrors("brand-a", [a, b, a, b, a], "", "").join()).toContain("at most 4");
   expect(optimizationErrors("brand-a", [a, a], "", "").join()).toContain("duplicate");

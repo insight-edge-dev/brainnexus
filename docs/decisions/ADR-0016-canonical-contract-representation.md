@@ -5,26 +5,26 @@
 | Status | **PROPOSED** — awaiting L00 decision + named independent reviewer (both PENDING) |
 | Task | T04 Canonical API contracts (lane L00, owner role A45) — must be decided before the T04 freeze |
 | Blocker | B-25 (`docs/h0/BLOCKERS_REGISTER.csv`) |
-| Machine view | `docs/spec_analysis/B25_contract_conflicts.csv` (one row per conflict) |
-| Prior analysis | `docs/spec_analysis/batch_A_contracts_api.md`, `docs/tasks/T04_CANONICAL_API_CONTRACTS.md` |
+| Machine view | `B25_contract_conflicts.csv` (one row per conflict; kept privately, see `docs/spec_analysis/README.md`) |
+| Prior analysis | analysis batch A and task pack T04 (kept privately) |
 
 Path abbreviations: `B/` = `reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC2_LOCKED_HANDOFF/V501_LOCKED_BASELINE/`; `RC3T` = `reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/requirements/TEAM_REQUIREMENTS_TREE_RC3.json`; `RC3O/` = `reference/frozen_rc4/RC3_LOCKED_HANDOFF/RC3_CORRECTIVE_OVERLAY/`; `v501` = `B/contracts/openapi-v501.json`; `legacy` = `B/contracts/openapi.json`; JSON pointers abbreviate `…/requestBody/content/application~1json/schema` as `…`. Lines = 1-based line in the file.
 
 ## 1. Context and precedence check
 
-The T04 deliverable (`RC3T#/executionTasks[id=T04]/deliverable`, identical in `B/executionV501.json`) requires: *"Reconcile K01–K16 with machine types, snake_case canonical event, scoped identity, typed endpoints and errors. Generated schemas in contracts/. Freeze schema versions; adapters translate legacy camelCase at boundary only. … preserve older 24 API contracts as baseline."* Acceptance: *"Schema validation, request/response integration and version conflict tests; no incompatible silent migration."* plus leaves QA501-Q01-01, QA501-Q08-01.
+The T04 deliverable (`RC3T#/executionTasks[id=T04]/deliverable`, identical in `B/executionV501.json`) asks for one snake_case model for K01–K16 with typed identity, endpoints and errors, generated and versioned schemas, translation of old camelCase only at the boundary, and the 24 older operations kept as the baseline; acceptance is by schema, integration and version-conflict tests. Leaves: QA501-Q01-01, QA501-Q08-01.
 
 Superseding sources checked:
-- `reference/current_handoff/` — no contract-representation statement; `CLIENT_SCOPE_CONFIRMATION.md` L13: *"The pinned Client Studio deliverables, pricing, capability and rights contracts are unchanged."* (relevant to C-05).
-- RC4 overlay — `RC4_CLOSURE_ADDENDUM.md` L1–2: *"RC4 corrective contract — extends, does not replace RC3 … Existing RC3 contracts, roles, approvals and production gates remain effective."* No representation rule changed; IR10-C (*"Numeric equivalent native time-window boundaries share the same canonical series"*) assumes numeric time boundaries in the offline reference.
-- RC3 overlay — adds `RC3O/corrective_files/contracts/openapi-v502-rc3.json` (9 POST `/v502/*` ops; info.description *"Synthetic in-process only. Real spend 0. Legacy V501 schema unchanged."*). It repeats the v501 conventions (epoch `number`, 3-item `scope`, `generation` ≥1, snake_case) and declares **no** `security` block.
+- `reference/current_handoff/` — no contract-representation statement; `CLIENT_SCOPE_CONFIRMATION.md` L13 leaves the Client Studio contracts as they are (relevant to C-05).
+- RC4 overlay — `RC4_CLOSURE_ADDENDUM.md` L1–2: it adds to RC3 and replaces nothing. No representation rule changed; IR10-C assumes numeric time boundaries in the offline reference.
+- RC3 overlay — adds `RC3O/corrective_files/contracts/openapi-v502-rc3.json` (9 POST `/v502/*` ops; synthetic, in process). It repeats the v501 conventions (epoch `number`, 3-item `scope`, `generation` ≥1, snake_case) and declares **no** `security` block.
 - RC3 tree (level 3): `contracts` = 24 entries K01–K24; only text sources for K01–K16. No `openapi`, `epoch`, `date-time` or `camelCase` rule beyond the T04 deliverable.
 
 Result: **no higher-precedence source resolves B-25**; it is a genuine T04 design decision.
 
 ## 2. Decision principle (proposed)
 
-Separate the **canonical model** (Pydantic v2 in `core/contracts`, generated JSON Schema + OpenAPI in `contracts/`, used by the DB, Temporal payloads, K01 events and every new endpoint) from **compatibility adapters** (`/v501`+`/v502` reference command parity, legacy 4.3.0 shapes, Studio receipt). Adapters live only at the boundary, convert one way into the canonical model, are strict (unknown/duplicate/mixed keys reject) and are parity-tested against the reference fixtures. This is the literal T04 instruction ("adapters translate legacy camelCase at boundary only") generalised to all four conflicts.
+Separate the **canonical model** (Pydantic v2 in `core/contracts`, generated JSON Schema + OpenAPI in `contracts/`, used by the DB, Temporal payloads, K01 events and every new endpoint) from **compatibility adapters** (`/v501`+`/v502` reference command parity, legacy 4.3.0 shapes, Studio receipt). Adapters live only at the boundary, convert one way into the canonical model, are strict (unknown/duplicate/mixed keys reject) and are parity-tested against the reference fixtures. This is the literal T04 instruction (translate only at the boundary) generalised to all four conflicts.
 
 ## 3. Conflicts, options, recommendation
 
@@ -42,7 +42,7 @@ Options: (A) RFC 3339 UTC strings everywhere, adapters for epoch; (B) epoch numb
 Open: rounding rule for sub-ms epoch input (proposal: reject sub-ms rather than round, to keep hash/idempotency stable) — **L00 to confirm**.
 
 ### C-05, C-06 Field naming: snake_case vs camelCase
-Evidence: T04 deliverable (above) mandates *"snake_case canonical event … adapters translate legacy camelCase at boundary only"*. camelCase survives in `legacy#/components/schemas/task|result|source|approval` (e.g. `taskId`, `tenantId`, `leaseFence`, `createdAt`, `expiresAt`), in legacy query params of `GET /tasks/{taskId}` (`tenantId` L662) — while `GET /assets/{id}` in the **same file** uses `tenant_id` (L1260) — and in the Studio receipt (`createdAt`). v501 (52 ops) and v502 (9 ops): zero camelCase keys (scripted scan). K01–K24 all snake_case. `B/runtime/contract_semantics.py` rejects mixed aliases (*"conflicting scope aliases"*, per batch A).
+Evidence: T04 deliverable (above) requires a snake_case event and translation only at the boundary. camelCase survives in `legacy#/components/schemas/task|result|source|approval` (e.g. `taskId`, `tenantId`, `leaseFence`, `createdAt`, `expiresAt`), in legacy query params of `GET /tasks/{taskId}` (`tenantId` L662) — while `GET /assets/{id}` in the **same file** uses `tenant_id` (L1260) — and in the Studio receipt (`createdAt`). v501 (52 ops) and v502 (9 ops): zero camelCase keys (scripted scan). K01–K24 all snake_case. `B/runtime/contract_semantics.py` rejects mixed aliases (*"conflicting scope aliases"*, per batch A).
 **Recommend**: snake_case for all canonical models, events, query params and generated TS types. Boundary adapter only for (i) legacy 4.3.0 camelCase schemas and (ii) the pinned Studio receipt (kept camelCase on its own wire because `CLIENT_SCOPE_CONFIRMATION.md` pins it unchanged). Any payload carrying both `x_y` and `xY` for one field rejects. Impact on /v501: none.
 
 ### C-07, C-08, C-09 Scope shapes
@@ -59,11 +59,11 @@ Evidence: v501 `configure` (L63), `approve` (L547), `dispatch` (L662) `generatio
 **Recommend**: canonical `generation: int, 1 ≤ g ≤ 2^63−1` (an established config generation). The compare-and-swap input of configure becomes `expected_generation: int ≥ 0` (0 = "no prior config"). Adapter maps v501 `configure.generation` → `expected_generation`; tightening approve/dispatch to ≥1 changes no accepted behaviour (0 already fails at runtime) — parity tests must prove this.
 
 ### C-11 K02–K16 have no machine schemas
-Evidence: only K17–K24 schema files exist (`find reference -name '*.schema.json'`: 15 files, none K01–K16); K01 exists only as `legacy#/components/schemas/event`. `RC3T#/contracts[1..10]` (K02–K11) have `fields` as name→prose maps (e.g. K02 `version: "Integer"`, K06 `lease_until: "UTC"`); `contracts[11..15]` (K12–K16) have **no `fields`** — keys are `components/proposedDefaults`, `interfaces/open`, `views/visuals`, `matrix/fallback`, `platformMetrics`. K13 `open`: *"Engineering selects actual framework, schema language, database, queue and API conventions."*
+Evidence: only K17–K24 schema files exist (`find reference -name '*.schema.json'`: 15 files, none K01–K16); K01 exists only as `legacy#/components/schemas/event`. `RC3T#/contracts[1..10]` (K02–K11) have `fields` as name→prose maps (e.g. K02 `version: "Integer"`, K06 `lease_until: "UTC"`); `contracts[11..15]` (K12–K16) have **no `fields`** — keys are `components/proposedDefaults`, `interfaces/open`, `views/visuals`, `matrix/fallback`, `platformMetrics`. K13 `open` leaves framework, schema language, database, queue and API conventions to engineering.
 **Recommend**: (1) K01–K11: author typed Pydantic models from the field lists; every type not stated in the source is recorded in a per-contract `TYPING_NOTES` table with status `PROPOSED` and reviewed by L00 (no silent invention). (2) K12, K14, K15, K16: typed **registry/config documents** (not events), versioned and loaded as data. (3) K13: realised by the canonical endpoint set + the 24-operation baseline (§4). (4) Version all as `contracts/VERSION` major 1 at freeze; breaking change ⇒ major bump (version-conflict test).
 
 ### C-13 Typed errors / acks (related to "typed endpoints and errors")
-Evidence: v501 responses are description-only (`200/400/403/409`, e.g. L143–145 *"Offline command result, never production evidence"*); v502 only `200/409`; legacy `AckV41` (L5585, `record_id, status ∈ accepted|duplicate|held, trace_id, schema_version`) and `ErrorV41` (L5617, `code, message, trace_id, retryable`) on `200/400/401/403/404/409/429/503`.
+Evidence: v501 responses are description-only (`200/400/403/409`, e.g. L143–145 offline results); v502 only `200/409`; legacy `AckV41` (L5585, `record_id, status ∈ accepted|duplicate|held, trace_id, schema_version`) and `ErrorV41` (L5617, `code, message, trace_id, retryable`) on `200/400/401/403/404/409/429/503`.
 **Recommend**: adopt AckV41/ErrorV41 field sets as canonical `Ack`/`Error` (snake_case already), add enumerated `code` (deny reasons for QA501-Q01-01 evidence); 404 also used for concealed scope (*"Not found or concealed scope"*).
 
 ### C-15 Minor: `version` typing
@@ -71,7 +71,7 @@ K02 `version` *"Integer"*; K03 *"Immutable version"*; K17–K24 `version` *"Cont
 
 ## 4. Meaning of "preserve older 24 API contracts as baseline" (C-12)
 
-Exact count (scripted over `legacy#/paths`, `info.version` = `4.3.0`, title *"Nexus V4 scoped internal API design"*, description *"Frozen internal design contracts, not deployed API"*): **24 operations = 17 POST + 7 GET**, on 24 distinct method/path pairs. `B/runtime/validate_contracts.py` L17–24 counts the operations of this file and asserts `count==24`.
+Exact count (scripted over `legacy#/paths`, `info.version` = `4.3.0`): **24 operations = 17 POST + 7 GET**, on 24 distinct method/path pairs. `B/runtime/validate_contracts.py` L17–24 counts the operations of this file and asserts `count==24`.
 
 | # | Op | operationId | Group |
 |---|---|---|---|

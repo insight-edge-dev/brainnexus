@@ -40,8 +40,26 @@ def provider_config_path(environ: Mapping[str, str] | None = None) -> Path:
     return _resolve_path(env.get(PROVIDER_CONFIG_ENV) or DEFAULT_PROVIDER_CONFIG)
 
 
-def configure_gateway(gw, environ: Mapping[str, str] | None = None):
-    """Apply local settings, routes, rates and the OpenAI factory to ``gw``. Returns ``gw``. Never under BN_ENV=test."""
+def in_force(gw):
+    """``gw``, or a new one when a person changed the prices or models since it was made (Mission 45): a program that runs for weeks would
+    otherwise refuse every order as "prices changed", also after the budget was approved again. A file that cannot be read changes
+    nothing: the old gateway keeps the old prices, and no approval of the new ones fits it."""
+    import hashlib
+
+    if os.environ.get("BN_ENV", "dev") == "test":
+        return gw
+    try:
+        now = hashlib.sha256(provider_config_path().read_bytes()).hexdigest()
+        if now == gw.provider_config_sha256:
+            return gw
+        return configure_gateway(type(gw)(gw.db, gw.settings, worker_id=gw.worker_id))
+    except (OSError, ValueError):  # a file that is gone, or not (yet) a valid one
+        return gw
+
+
+def configure_gateway(gw, environ: Mapping[str, str] | None = None, *, audio_source=None):
+    """Apply local settings, routes, rates and the OpenAI factory to ``gw``. Returns ``gw``. Never under BN_ENV=test.
+    ``audio_source`` (sha256 -> bytes, MIME type): the brand's stored narration an avatar clip may be lip-synced to."""
     env = os.environ if environ is None else environ
     if env.get("BN_ENV", "dev") == "test":
         return gw
@@ -76,16 +94,25 @@ def configure_gateway(gw, environ: Mapping[str, str] | None = None):
         return routed
 
     gw.route_resolver = resolver
+    from brain_nexus.connectors.adapters.mock_media import PaidFileStore
+
+    files = gw.paid_files = PaidFileStore(cfg.parent / "paid-media")  # D-56: on disk before anything else happens to it
     if "openai" in real_providers:
         from brain_nexus.connectors.adapters.openai_adapter import OpenAIAdapter, adapter_config_from
 
         config = adapter_config_from(data)
-        gw.register_adapter_factory("openai", lambda: OpenAIAdapter(config),
+        gw.register_adapter_factory("openai", lambda: OpenAIAdapter(config, asset_store=files),
                                     supported_operations=OpenAIAdapter.supported_operations)
     if "heygen" in real_providers:  # 2026-12-21 office HeyGen lane: P06, ships disabled (providers.heygen.enabled)
         from brain_nexus.connectors.adapters.heygen_adapter import HeyGenAdapter, heygen_config_from
 
         hcfg = heygen_config_from(data)
-        gw.register_adapter_factory("heygen", lambda: HeyGenAdapter(hcfg),
+        gw.register_adapter_factory("heygen", lambda: HeyGenAdapter(hcfg, audio_source=audio_source, asset_store=files),
                                     supported_operations=HeyGenAdapter.supported_operations)
+    if "elevenlabs" in real_providers:  # Mission 39 lane E: P07, ships disabled (providers.elevenlabs.enabled)
+        from brain_nexus.connectors.adapters.elevenlabs_adapter import ElevenLabsAdapter, elevenlabs_config_from
+
+        ecfg = elevenlabs_config_from(data, environ=env)
+        gw.register_adapter_factory("elevenlabs", lambda: ElevenLabsAdapter(ecfg, asset_store=files),
+                                    supported_operations=ElevenLabsAdapter.supported_operations)
     return gw

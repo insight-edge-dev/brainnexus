@@ -190,6 +190,18 @@ def test_c019_holds_unsupported_conflicting_and_dropped_caveats():
         _c019(text, [], [], author_role="A16")
 
 
+@pytest.mark.parametrize("said,verdict", [("Inflation in India rose to 5% in March 2024.", "UNVERIFIED"), ("Inflation in Japan rose to 5% in March 2024.", "SUPPORTED")])
+def test_a_figure_of_another_place_is_held(said, verdict):
+    """Every number and almost every word is in the source, but it speaks about another country (QA501-Q06-04)."""
+    source = "Inflation in Japan rose to 5% in March 2024."
+    lexical, same_numbers = match(said, source)
+    assert lexical >= 0.5 and same_numbers  # the words alone would let it pass
+    hr, rows = _c019(said, [(said, ["k-jp"])], [("k-jp", source)])
+    r = rows[said[:30]]
+    assert (r["verdict"], r["decision"]) == (verdict, "MAPPED" if verdict == "SUPPORTED" else "HOLD")
+    assert (hr.status is ResultStatus.HELD) == (verdict != "SUPPORTED")
+
+
 def test_c019_routes_only_for_claim_ledger_format():
     from brain_nexus.tests import test_cb_article_skills as at
 
@@ -276,3 +288,42 @@ def test_wired_steps_registered_and_mapped():
         assert impl is not None and REG.is_mapped(role, cap, wf) and impl.uses_provider is False
         assert "claims_pipeline" in impl.output_model.model_fields
     assert SEMANTIC_MIN > 0.5  # stricter than the lexical MATCH_MIN
+
+
+# ---- home integration (2026-12-21): a bare heading is not contradicted by an unrelated "not" ---------------------
+E_SIZING = ("Position size should follow from the distance to your stop-loss and the amount you are prepared to risk, "
+            "not from how confident you feel.")
+
+
+def test_unrelated_negated_clause_does_not_contradict_a_heading():
+    r = semantic_match("Placing a stop-loss.", E_SIZING)
+    assert not r.negation_mismatch and not r.contradicts, r  # the "not" belongs to another clause
+    assert not contradicts("Placing a stop-loss.", E_SIZING)
+
+
+def test_overlapping_negated_clause_still_counts():
+    r = semantic_match("Returns on this fund are guaranteed every year.", "Returns on this fund, however, are not guaranteed every year.")
+    assert r.negation_mismatch and r.contradicts and not r.matches, r
+    r2 = semantic_match("Inflation did not rise to 5% in March 2024.", E_CPI)
+    assert r2.negation_mismatch and r2.contradicts and not r2.matches, r2
+
+
+def test_a_claims_own_unrelated_denial_is_no_contradiction_and_no_support():
+    """Mission 43: two approved sentences about position size must not contradict each other."""
+    other = ("Position sizing links the distance to your stop-loss with the amount you are willing to risk, so every "
+             "trade risks a similar, planned share of the account balance.")
+    r = semantic_match(E_SIZING, other)
+    assert not r.contradicts and not r.matches and r.negation_mismatch, r  # it needs its own approved source
+    assert semantic_match(E_SIZING, E_SIZING).matches
+    # a denial that shares the subject is a contradiction, wherever the clause stands
+    r2 = semantic_match("For a beginner, returns on this fund are not guaranteed.", "Returns on this fund are guaranteed.")
+    assert r2.contradicts and not r2.matches, r2
+    # and an added denial of its own is never supported by a source that does not state it
+    r3 = semantic_match("A stop-loss order limits a loss, so an account never disappears.",
+                        "A stop-loss order limits a loss.")
+    assert not r3.matches, r3
+
+
+def test_direction_and_value_conflicts_unchanged():
+    assert semantic_match("Inflation fell to 5 per cent in March 2024.", E_CPI).direction_conflict
+    assert semantic_match("Inflation rose to 6% in March 2024.", E_CPI).value_conflict

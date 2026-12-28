@@ -60,7 +60,8 @@ def test_website_and_unknown_platforms_deny():
 # ---- formats --------------------------------------------------------------------------------------------------
 def test_every_verified_limit_cites_an_official_url_and_pending_limits_have_no_value():
     for lim in formats.LIMITS:
-        assert lim.source_url.startswith("https://") and lim.accessed == "2026-12-21"
+        read = "2026-12-28" if lim.platform == "youtube" and lim.field in ("poll_options", "poll_option") else "2026-12-21"
+        assert lim.source_url.startswith("https://") and lim.accessed == read, (lim.platform, lim.field)  # the day the source was read
         assert (lim.value is None) == (lim.status == "PENDING")
     assert {(x.platform, x.field) for x in formats.LIMITS if x.status == "PENDING"} == {
         ("whatsapp", "text"), ("whatsapp", "poll_options")}

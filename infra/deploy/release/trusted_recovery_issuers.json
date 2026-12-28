@@ -1,0 +1,10 @@
+{
+  "schema": "bn.trusted-recovery-issuers.v1",
+  "status": "PENDING_OWNER",
+  "approval_reference": null,
+  "repository": null,
+  "environment": "production",
+  "deployment_target": null,
+  "issuers": [],
+  "_comment": "Mission 38 (K-S5). Reviewed list of GitHub Apps allowed to publish backup-readiness / rollback-readiness evidence. Fails closed until an owner sets status APPROVED with an approval reference, the repository (OWNER/NAME), the deployment target id and at least one dedicated recovery app (app_id, app_slug, operator_logins: named humans holding its private key). GitHub-operated apps (github-actions, dependabot, ...) are always refused by tools/ci/recovery_evidence.py. Changing this file requires independent review (CODEOWNERS / L00)."
+}

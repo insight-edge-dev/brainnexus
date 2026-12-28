@@ -457,8 +457,8 @@ class _FakeRegistry:
                 n += 1
         return n
 
-    def list(self, tenant_id, brand_id, limit=500):
-        return self.items
+    def in_state(self, tenant_id, brand_id, state):
+        return [a for a in self.items if a["state"] == state]
 
     def transition(self, tenant_id, brand_id, sha, action, *, actor_id, actor_human, reason=None):
         self.transitions.append((sha, action, actor_human))

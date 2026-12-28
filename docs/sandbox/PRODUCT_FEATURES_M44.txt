@@ -1,0 +1,117 @@
+# id | feature | api regex | pages | test regex (test function or file names) | known gap (empty: none recorded) | class override
+# The owner's acceptance list of 2026-12-25 (Mission 44 final directive). Beyond RC4 where no RC4 id exists.
+P02A-01 | Super Admin accounts and sign-in | auth/v1/login;portal/me | /session | auth_hardening;oidc
+P02A-02 | Client organizations: create, plan, limits | platform/clients;platform/plans;clients/\{tenant_id\}/limits | /platform/clients;/platform/plans | client_maturity;m37
+P02A-03 | Several brands per client | clients/\{tenant_id\}/brands | /workspace;/onboarding | two_brands
+P02A-04 | Several channels and accounts per brand | platforms/channels;accounts | /platforms | channel
+P02A-05 | Invitations and memberships | invitations;admin/memberships | /admin;/workspace | invitation;membership
+P02A-06 | Role-based access, account permissions | admin/access;admin/memberships | /admin | rbac;permission;forbidden
+P02A-07 | Suspend and reactivate a client | platform/clients/\{tenant_id\}/status | /platform/clients | suspend
+P02A-08 | Suspend and reactivate a brand | clients/\{tenant_id\}/brands/\{brand_id\}:.*H | /workspace | brand_unpause;brand.*pause;pause.*brand;cascade
+P02A-09 | Usage allocation and budget limits | limits;usage;spend | /budget;/usage;/spend | budget;limits
+P02A-10 | Audit history | audit | /security;/workspace | audit
+P02A-11 | Sessions: list, rotate, revoke | admin/sessions;session/rotate | /admin;/security | session
+P02A-12 | Tenant isolation, attacked at run time | . |  | isolation;rls_catalog;cross_tenant
+P02B-01 | Operations monitor: all permitted executions | executions;brain-monitor | /executions;/operations;/intelligence/brain | execution_graph;brain_monitor
+P02B-02 | Provider availability, models, avatars, voices | platform/provider-selections;studio/engines;studio/speech-models | /platform/provider-selection;/studio | provider_selection;studio
+P02B-03 | Approved collections | studio/collections | /studio | studio
+P02B-04 | Category tree and research sources | platform/taxonomy;platform/knowledge/sources | /platform/taxonomy;/platform/knowledge | taxonomy;knowledge_source
+P02B-05 | Generated and published content of all clients | content/items;content/published | /content;/content/published | content_api
+P02B-06 | Provider usage and cost | media/generations/usage;usage;spend | /usage;/spend;/providers | usage;ledger
+P02B-07 | Emergency stops and production activation | owner-toggles;test-mode/stop;kill-switch;recovery/controls | /recovery;/readiness | kill_switch;owner_toggles;emergency
+P02B-08 | Infrastructure health | system/health;watchdog;media/workers | /health;/operations | watchdog;health
+P02B-09 | Owner decisions | platform/decisions | /platform/decisions | decision
+P02C-01 | Client overview with real figures | content/overview;clients/\{tenant_id\}/analytics | / | dashboard;overview
+P02C-02 | Content strategy | content-strategy;platform/content-strategies | /workspace/strategy;/platform/strategies | content_strategy
+P02C-03 | Content calendar | calendar | /calendar | calendar
+P02C-04 | Notifications | notification | /workspace | notification
+P02C-05 | Brand preferences and settings | provider-options;studio/preferences;clients/\{tenant_id\}/brands/\{brand_id\}:.*H | /settings/content;/workspace | preferences;content_settings
+P02C-06 | Performance analytics | analytics;youtube/.*analytics | /analytics | analytics
+P03-01 | Agent and capability registry | brain/registry;agents | /factory;/intelligence/brain | registry
+P03-02 | Routing, delegation, context handoffs | brain/executions;context/handoffs | /runs;/handoffs | planner;handoff
+P03-03 | Brand and category context, retrieval used in content | category-knowledge/compose;why | /intelligence/why | why;knowledge
+P03-04 | Opportunity scoring and planning | intelligence/opportunities;calendar/plan | /intelligence;/calendar | opportunit
+P03-05 | Scripts and copy written by OpenAI in a real run | production/runs | /production | without_the_model_there_is_no_script;approves_the_words_that_were_written | built: a real run uses only words from the model or stops; no run has been ordered with real OpenAI words yet, it needs the owner's authorization | BLOCKED_AUTHORIZATION
+P03-06 | Financial claim validation | production/runs | /production | claim
+P03-07 | Model, provider, avatar and voice selection | studio/recommend;provider-options | /studio | recommend;selection
+P03-08 | Asset planning per scene | creative/lab | /creative/briefs | m44_asset_plan | 
+P03-09 | Quality assessment and bounded repair | creative/lab/qc | /creative/qc | repair;media_quality
+P03-10 | Failure recovery | runs/\{run_id\}/recovery;automations/runs/\{run_id\}/retry | /recovery;/runs | recover
+P03-11 | Learning proposals | learning/proposals | /learning | learning
+P03-12 | Cost optimization | spend;studio/estimate | /spend | cache;cost
+P03-13 | 64 executable roles take part in work (A32 is governance only) | agents | /factory | registry;all_roles
+P04-01 | Industry to niche hierarchy | platform/taxonomy | /platform/taxonomy;/workspace/niches | taxonomy
+P04-02 | Competitor profiles | intelligence/competitors | /intelligence | competitor
+P04-03 | Website, RSS, API and licensed sources | knowledge-sources;intelligence/sources | /intelligence;/platform/knowledge | source
+P04-04 | YouTube and other social sources through permitted APIs | research/connectors | /research | connector | adapters exist; real collection needs the owner's permission per source | BLOCKED_AUTHORIZATION
+P04-05 | Manually submitted and licensed documents | knowledge-sources/\{source_id\}/documents;knowledge/documents | /intelligence/knowledge | document
+P04-06 | Backfill, schedule, incremental collection | research/backfills;sources/\{source_id\}/schedule | /research | backfill;incremental;t006
+P04-07 | Provenance, deduplication, freshness, reliability | intelligence/freshness;source-health | /intelligence | freshness;dedup;provenance
+P04-08 | Extraction, facts, embeddings, semantic search | memory/search;intelligence/analysis | /memory;/intelligence | embedding;search
+P04-09 | Embeddings from a real model: search by meaning | category-knowledge/semantic-index;category-knowledge/search-state | /intelligence/knowledge;/platform/knowledge | m44_search | built and tested with a stand-in; no real embedding was ever ordered: it needs the owner's authorization for an embedding model | BLOCKED_AUTHORIZATION
+P04-15 | Search by words in English and Hindi, editable word groups | category-knowledge/compose;platform/search-terms | /intelligence/knowledge;/platform/knowledge | m44_search
+P04-10 | Trends, opportunities, creative references | intelligence/trends;creative-references;creative/lab/dna | /intelligence;/creative/dna | trend;dna
+P04-11 | Retention, revocation, deletion | retention/apply;revoke;library/assets/\{sha\}/purge | /memory;/media/library | revocation;retention;purge
+P04-12 | Collected knowledge changes later content; feedback becomes proposals | category-knowledge;learning | /intelligence/why;/learning | learning_effect
+P05-01 | Templates and own workflows | automations/templates;automations | /automations | template
+P05-02 | Visual editor with node settings | automations/catalog;versions | /automations/[id] | workflow_editor
+P05-03 | Triggers and schedules | automations/schedules;automation-events | /automations | schedule;trigger
+P05-04 | Branches and conditions | automations/validate | /automations/[id] | condition;branch
+P05-05 | Parallel independent steps | automations/validate | /automations/[id] | parallel_steps
+P05-06 | Mandatory compliance, approval and budget steps cannot be removed | automations/validate | /automations/[id] | mandatory;cannot_be_removed;required_node
+P05-07 | Versions, compare, restore, approval of a version | versions/\{version\}/restore;compare | /automations/[id] | versions;compare
+P05-08 | Test a draft without publishing | versions/\{version\}/test-run;test-definition | /automations/[id] | draft
+P05-09 | Pause, resume, takeover | automations/\{automation_id\}/status;takeovers | /automations | takeover;pause
+P05-10 | Live monitoring, history, retry limits | executions/\{kind\};automations/runs | /executions | execution
+P05-11 | Three clients run on their own Temporal schedules | automations/schedules | /automations | two_clients;three_clients;scheduler
+P06-01 | OpenAI text and structured output through the gateway | staging-eval | /providers | openai | adapter ready, never called for real | BLOCKED_AUTHORIZATION
+P06-02 | OpenAI pictures | media/generations | /providers;/benchmark | openai_image;image | adapter ready, never called for real | BLOCKED_AUTHORIZATION
+P06-03 | OpenAI image understanding for review of finished frames |  | /creative/qc | test_ | no code sends a picture to a model for review; not built: the price of picture input is not confirmed and the test budget's orders are used up. A person looks at every piece | MISSING
+P06-04 | OpenAI embeddings |  |  | embedding | see P04-09 | PARTIALLY_IMPLEMENTED
+P06-05 | ElevenLabs models, voices, previews, credits | studio/speech-models;studio/library-voices;elevenlabs/readiness | /studio | speech_models;elevenlabs
+P06-06 | ElevenLabs narration English and Hindi with timing | media/generations | /studio | speech | adapter ready, never called for real | BLOCKED_AUTHORIZATION
+P06-07 | HeyGen catalogue and previews, kept in an outage | studio/people;studio/catalogue | /studio | catalogue
+P06-08 | HeyGen Avatar 6, Avatar 3, Video 1, HyperFrames | media/generations;webhooks/heygen | /benchmark | heygen;clip_tasks | adapter ready, never called for real; HeyGen names only starting prices | BLOCKED_AUTHORIZATION
+P06-09 | No duplicate order after a crash or timeout | media/generations |  | uncertain;idempot;crash
+P06-10 | Cloudinary private storage and delivery | media/library | /media/library | cloudinary | adapter ready; no upload authorized | BLOCKED_AUTHORIZATION
+P06-11 | YouTube connection, upload, schedule, reconciliation, analytics | youtube;publishing/jobs | /platforms | yt_;youtube | code complete against test doubles; real accounts and publishing are not authorized | BLOCKED_AUTHORIZATION
+P06-12 | WhatsApp gateway (experimental) and manual fallback | whatsapp;manual-receipt | /platforms | wa_ | runs on simulated engines; not an official WhatsApp interface | BLOCKED_AUTHORIZATION
+P06-13 | Disabled platforms refuse | platforms/health | /platforms | disabled_platform;disabled
+P07-01 | Browse, search, filter, page through people and voices | studio/people | /studio | studio
+P07-02 | Picture, video and voice previews | studio/people/.*/preview | /studio | preview
+P07-03 | Favourites, recents, collections | studio/favourites;studio/recent;studio/collections | /studio | studio
+P07-04 | Preferences from platform down to one request | studio/preferences | /studio | preferences
+P07-05 | Automatic choice with reasons, manual override | studio/recommend;selections/\{selection_id\}/override | /studio | recommend;override
+P07-06 | Cost estimate, rights and availability | studio/estimate;studio/rights | /studio | estimate;rights
+P07-07 | The stored choice is used by the run | production/runs | /studio;/production | studio_run
+P08-01 | Scene and shot plan, variety | creative/lab | /creative/briefs | m44_direction;media_quality | shot-by-shot edit is in the product and passes the repetition check with stand-in pictures; not yet judged with real pictures and a real voice | PARTIALLY_IMPLEMENTED
+P08-02 | Typography and composition at professional level | creative/lab | /creative/briefs | m44_static_pages;media_quality;required_notice | new type and layouts looked at with stand-in pictures; the owner's look at real pieces is still open | PARTIALLY_IMPLEMENTED
+P08-03 | Charts and figures from verified calculations | creative/lab | /creative/briefs | chart;calculation;dataset
+P08-04 | Presenter, B-roll and motion clips in the final cut | media/generations | /creative/briefs | presenter | clips of every kind can be scenes; no real clip exists | PARTIALLY_IMPLEMENTED
+P08-05 | Audio mix, narration and caption timing | creative/audio;creative/subtitles | /content/[contentId] | speech;caption;subtitle
+P08-06 | Aspect ratios, thumbnails, carousels | creative/render | /creative/briefs | thumbnail;carousel;aspect
+P08-07 | Rights and disclosures | creative/assets/\{sha\}/rights;rights/check | /media/library | rights;disclosure
+P08-08 | A real run never contains a stand-in | production/runs |  | without_the_model_there_is_no_script;missing_asset_names_itself | 
+P09-01 | Real benchmark, small stage of four pieces | benchmark | /benchmark | real_benchmark | ready to start; it needs the owner's typed permission | BLOCKED_AUTHORIZATION
+P09-02 | Real benchmark, all formats | benchmark | /benchmark | real_benchmark | 16 of 18 pieces pass their checks with stand-ins; then after the small stage is accepted | BLOCKED_AUTHORIZATION
+P10-01 | Checks look at the finished file; a serious defect blocks | creative/lab/qc | /creative/qc | media_quality
+P10-02 | A person's acceptance is separate from the score | content/items/\{content_id\}/approve | /content/[contentId] | approve
+P11-01 | Request to archive: whole life of a piece | content/lifecycle;content/requests | /content;/content/requests | content_lifecycle;lifecycle
+P11-02 | Play, view, download | media/\{sha\}/preview;package/download | /content/[contentId];/media/library | preview;download
+P11-03 | Compare versions, request a revision, regenerate | content/items/\{content_id\}/revision;content/items/\{content_id\}/regenerate | /content/[contentId] | revision;regenerat
+P11-04 | Approval of the real words and the final file | content/items/\{content_id\}/approve | /content/[contentId];/approvals | content_change_invalidates;approves_the_words_that_were_written | 
+P11-05 | Publication history | content/published | /content/published | published
+P12-01 | Sign-in, roles, isolation | auth | /session | auth
+P12-02 | Secrets, credential encryption, OAuth state | youtube/oauth;security/credentials | /security | vault;encrypt;oauth
+P12-03 | Webhook signatures | webhooks/heygen |  | webhook
+P12-04 | Rate limits and input checks | . |  | rate_limit;validation
+P12-05 | SSRF and prompt injection | category-knowledge/url-check |  | ssrf;egress;injection
+P12-06 | Spending limits, provider and publishing kill switches | test-mode/stop;owner-toggles | /budget;/recovery | cap;kill
+P12-07 | Backup and restore | . |  | restore
+P12-08 | Worker supervision and restart | media/workers | /operations | worker.*kill;restart;heartbeat
+P12-09 | Dependency and licence review | . |  | supply_chain;sbom
+P12-10 | Deployment configuration | . |  | deploy | no server exists; configuration is checked only | BLOCKED_EXTERNAL
+P12-11 | Independent human review of each requirement | . |  | . | no independent reviewer is named | BLOCKED_AUTHORIZATION
+P12-12 | Release manifest, SBOM and signature | platform/release | /platform/release | release_manifest | every release is unsigned until the owner creates and registers a key | PARTIALLY_IMPLEMENTED
+P12-13 | Continue or end a run whose program stopped | executions/workflow | /executions | run_recovery
+P12-14 | RC4 contract records with a value or a reason for every field | contract-records |  | rc4_contract_conformance;rc4_stored_records

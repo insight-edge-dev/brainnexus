@@ -26,14 +26,16 @@ from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
 
-W29_GATES = ("Dedup request+meter line; failed actual usage recorded; trace to task and asset.",
-             "Rate change never rewrites historical entries; missing quantity/rate/FX stays unknown.",
-             "Video trace totals reconcile to unique request lines; failed or incomplete records visible; no zero for "
+W29_GATES = ("Each usage line counts once, failed calls too, and leads to its task and piece.",
+             "A new price does not change old entries; without quantity, price or exchange rate the cost is "
              "unknown.",
-             "No double-charge across brands; sum allocated shares equals source total; unauthorized data never shared.",
-             "Duplicate invoice ignored; correction retains old entries; discrepancy routed to billing owner.")
-W29_EXCEPTIONS = ("Unknown/denied/ambiguous: hold affected lane, reconcile, notify owner; no blind retry or financial "
-                  "commitment.")
+             "The total of a video matches its single usage lines; failed and unknown parts are shown, not "
+             "counted as zero.",
+             "Brands do not pay twice, the shares add up to the total, and nobody sees data of others.",
+             "A repeated invoice is ignored, a correction keeps the old entry, and differences go to the billing "
+             "owner.")
+W29_EXCEPTIONS = ("Unknown, denied or unclear: the affected lane waits, the owner is told and the facts are "
+                  "reconciled. No blind retry and no payment promise.")
 BILLING_OWNER = "billing_owner"
 Dict = dict[str, Any]
 
@@ -81,7 +83,8 @@ def usage_capture(rt: StepRuntime, inp: CaptureInput) -> HandlerResult:
         if ln.get("tenant_id") != inp.scope.tenant_id or ln.get("brand_id") not in (None, inp.scope.brand_id):
             problems.append(f"{ln['usage_record_id']}: outside the run scope")
         ok, why = um.spend_cap_decision(bool(ln.get("synthetic")), ln.get("quantity"))
-        if not ok:
+        # the gateway decided about its own orders before they were sent; the database accepts such a line from nobody else
+        if not ok and ln.get("source") != "PROVIDER_GATEWAY":
             problems.append(f"{ln['usage_record_id']}: {why}")
         rid = ln.get("reservation_id")
         if rid:
@@ -215,7 +218,9 @@ class AllocationInput(SkillModel):
     scope: ScopeRef
     tenant_wide: bool
     tenant_brands: tuple[str, ...]
-    basis: tuple[Dict, ...]  # [{"brand_id", "weight"}] supplied by the requester (explicit, never inferred)
+    basis: tuple[Dict, ...]  # [{"brand_id", "weight"}] supplied by the requester or measured by the server, never guessed
+    basis_from: Literal["supplied", "stored_size"] = "supplied"
+    basis_measured_at: str | None = None
     capture: Capture
     pricing: Pricing
     dna: CostDna
@@ -232,6 +237,8 @@ class Allocation(SkillModel):
     problems: tuple[str, ...]
     hashes: Dict
     allocation_sha256: str
+    basis_from: Literal["supplied", "stored_size"] | None = None  # None: nothing was shared, or a record from before
+    basis_measured_at: str | None = None
 
 
 def shared_allocation(rt: StepRuntime, inp: AllocationInput) -> HandlerResult:
@@ -257,7 +264,9 @@ def shared_allocation(rt: StepRuntime, inp: AllocationInput) -> HandlerResult:
         else:
             weights[bid] = b.get("weight")
     if not weights:
-        problems.append("shared usage present but no allocation basis supplied (allocation held, never guessed)")
+        problems.append("nothing is stored for any brand of this client: the stored size gives no basis (allocation held, never guessed)"
+                        if inp.basis_from == "stored_size" else
+                        "shared usage present but no allocation basis supplied (allocation held, never guessed)")
     unknown = any(um.dec(p.get("cost_inr")) is None for p in shared)
     src = um.UNKNOWN if unknown else um.fmt(sum((um.dec(p["cost_inr"]) for p in shared), um.dec("0")))  # type: ignore[misc]
     res = um.allocate(src, weights) if weights else {"shares": {}, "sum": um.UNKNOWN, "balanced": False,
@@ -273,7 +282,8 @@ def shared_allocation(rt: StepRuntime, inp: AllocationInput) -> HandlerResult:
     body = {"decision": "HOLD" if problems else "ALLOCATED",
             "shared_line_ids": tuple(p["usage_record_id"] for p in shared), "source_total_inr": src,
             "shares": tuple(shares), "shares_sum_inr": res["sum"], "balanced": bool(res["balanced"]),
-            "others_redacted": redact, "problems": tuple(problems), "hashes": hashes}
+            "others_redacted": redact, "problems": tuple(problems), "hashes": hashes,
+            "basis_from": inp.basis_from, "basis_measured_at": inp.basis_measured_at}
     out = Allocation(**body, allocation_sha256=_sha(body))
     return HandlerResult(ResultStatus.HELD if problems else ResultStatus.COMPLETED, out, tuple(problems), 1.0)
 

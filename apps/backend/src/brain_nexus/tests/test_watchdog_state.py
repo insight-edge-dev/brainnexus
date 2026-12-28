@@ -116,6 +116,19 @@ def test_invalid_for_a_directory_an_oversized_or_a_corrupt_file(tmp_path, monkey
     assert out["status"] == "INVALID" and "could not be read" in out["reason"]
 
 
+def test_the_journal_of_a_long_time_is_still_read(tmp_path):
+    """The heartbeats are never deleted. After some weeks a working watchdog was called unreadable, and that is a critical alarm."""
+    path, store = _state(tmp_path)
+    with store.tx() as c:  # a hundred days of one service every 15 seconds
+        c.execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600000)"
+                  " INSERT INTO heartbeats (service_id, at_ms, source) SELECT 'backend-api', ? - i * 15000, 'probe' FROM n", (T0,))
+    assert path.stat().st_size > 32 * 1024 * 1024  # the old limit
+    began = time.perf_counter()
+    out = wr.read_watchdog_state(str(path), T0 + 10_000)
+    assert out["status"] == "OK" and out["services"][0]["last_heartbeat_at"] == "2027-01-15T08:00:00.000Z", out["reason"]
+    assert time.perf_counter() - began < 1  # through the index, not through every row
+
+
 def test_invalid_for_values_outside_the_allowlist_and_a_future_timestamp(tmp_path):
     path, _ = _state(tmp_path)
     with sqlite3.connect(path) as c:  # a tampered row: never passed through
@@ -176,21 +189,24 @@ def api(monkeypatch):
     from brain_nexus.config.settings import load_settings
     from brain_nexus.core.authz import DevTokenAuthenticator
 
-    ops, cli = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-    table = {ops: {"actor_id": "actor-wd-ops", "roles": ["brand_editor"], "tenant_id": "tenant-a",
-                   "brand_id": "brand-a1"},
+    ops, cli, team = (secrets.token_urlsafe(32) for _ in range(3))
+    table = {ops: {"actor_id": "actor-wd-ops", "roles": ["platform_admin"], "tenant_id": "platform-operator",
+                   "brand_id": None, "human": True},
+             team: {"actor_id": "actor-wd-team", "roles": ["tenant_admin"], "tenant_id": "tenant-a", "brand_id": None,
+                    "human": True},
              cli: {"actor_id": "actor-wd-client", "roles": ["client_viewer"], "tenant_id": "tenant-a",
                    "brand_id": "brand-a1"}}
     app = create_app(settings=load_settings(), authn=DevTokenAuthenticator(table))  # no DB is opened here
-    return TestClient(app), {"Authorization": f"Bearer {ops}"}, {"Authorization": f"Bearer {cli}"}
+    return TestClient(app), {"Authorization": f"Bearer {ops}"}, {"Authorization": f"Bearer {cli}"}, {"Authorization": f"Bearer {team}"}
 
 
 def test_api_internal_only_and_path_only_from_the_environment(api, tmp_path, monkeypatch):
-    client, ops, cli = api
+    client, ops, cli, team = api
     url = "/sandbox/v1/watchdog/state"
     monkeypatch.delenv(wr.WATCHDOG_ENV, raising=False)
     assert client.get(url).status_code == 401
     assert client.get(url, headers=cli).status_code == 403  # client principals see no internal records
+    assert client.get(url, headers=team).json()["error_code"] == "PLATFORM_ONLY"  # nor the team of a client (Mission 45)
     r = client.get(url, headers=ops)
     assert r.status_code == 200 and r.json()["status"] == "MISSING"
     now = int(time.time() * 1000)  # the API reads against the real clock

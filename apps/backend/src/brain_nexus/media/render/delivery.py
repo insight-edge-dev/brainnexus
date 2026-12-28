@@ -166,6 +166,20 @@ def transcode_delivery(ctx: Any, *, asset_sha256: str, profile_id: str | None = 
     if ffmpeg_path() is None:
         return {"status": "RENDERER_UNAVAILABLE", "reason": "RENDERER_UNAVAILABLE: no usable FFmpeg", "profile": prof,
                 "asset": None, "probe": None}
+    from brain_nexus.media.render import remote
+
+    if remote.should_dispatch(ctx):  # Mission 39 lane F: queue mode -> transcode on a media worker
+        from brain_nexus.media.render.pipelines import RenderedAsset
+
+        try:
+            res = remote.run_job(ctx, "delivery_transcode", {"asset_sha256": asset_sha256, "profile_id": pid},
+                                 input_shas=[asset_sha256])
+        except remote.MediaJobFailed as e:
+            st = {"RENDERER_UNAVAILABLE": "RENDERER_UNAVAILABLE", "INPUT_INVALID": "INPUT_INVALID"}.get(e.code, "FAILED")
+            return {"status": st, "reason": f"media job {e.job_id} {e.code}: {e.detail}"[:500], "profile": prof,
+                    "asset": None, "probe": None}
+        return {"status": res["status"], "reason": res["reason"], "profile": prof,
+                "asset": RenderedAsset.model_validate(res["asset"]), "probe": res.get("probe")}
     rec = ctx.store.head(ctx.tenant_id, ctx.brand_id, asset_sha256)
     data = ctx.store.get(ctx.tenant_id, ctx.brand_id, asset_sha256)
     if rec.info.kind != "video":

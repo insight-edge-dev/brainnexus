@@ -1,6 +1,6 @@
 # Content production readiness and evaluation cases (sandbox, pre-T00)
 
-**Lane C, 2026-12-21 (office system).** Status: IMPLEMENTED + TESTED in the sandbox. REVIEW_PENDING: a named independent
+**Lane C, 2026-12-21 (office system); updated by home lane C the same day (§9).** Status: IMPLEMENTED + TESTED in the sandbox. REVIEW_PENDING: a named independent
 human reviewer is required. Production HOLD. Live publishing OFF. Real provider cap 0. Nothing in this document was
 live-validated. Every evaluation result is `synthetic: true` and cannot satisfy a gate.
 
@@ -249,17 +249,17 @@ Procedure once OpenAI is authorized (owner steps 1–5 first):
 
 ---
 
-## 5. Wiring gaps found (none fixed in this lane: each touches a module another lane owns or needs an owner decision)
+## 5. Wiring gaps found (office lane C). G1, G2, G3 fixed and G7 folded in by home lane C (§9); the table keeps the original finding
 
 | # | Gap | Where | Effect | Suggested fix / owner |
 |---|---|---|---|---|
-| G1 | Production stage 12 requests images at the delivery frame: 1080x1080, 720x1280 or 1280x720. The generated ceilings exist only for the provider sizes 1024x1024, 1024x1536 and 1536x1024 (`prepare_provider_config.IMAGE_SIZES`) | `agents/central_brain/production_b9c.py` `s_image_generation`; gateway `model_routing.image_ceiling_problem` | Even after the owner verifies ceilings, every real stage-12 image request is refused (`IMAGE_CEILING_UNKNOWN`) | Request a provider size (square → 1024x1024, portrait → 1024x1536, landscape → 1536x1024), then compose into the delivery frame (`render/thumbnail/compose`). Owner: the main session / media lane (production_b9c may be touched by the HeyGen work). Case CE-MQ-025 documents the size mismatch |
-| G2 | A real speech request takes at most 2,000 characters (`provider_tasks.MAX_REALTIME_SCRIPT_CHARS`). `production.prepare_voiceover` sends the whole script, with no chunking | `media/render/production.py`, `media/provider_tasks.py` | Long-form voiceovers over 2,000 characters are HELD (`SCRIPT_TOO_LONG`) in real mode | Chunk by segment into ≤ 2,000-character speech tasks and concatenate after ingest. Owner: media lane (provider_tasks.py is reserved today) |
-| G3 | The production run records the stage-12 image reference, but stage 14 always renders the local SANDBOX layout. The provider image is not fed into composition | `production_b9c.s_video_composition` / `scenarios.runner._s8_render` | A real generated image would not appear in the rendered static/thumbnail of the run | Pass the stored image sha to `compose_thumbnail(base_sha256=…)` / `render_creative(background_image=…)` when stage 12 produced a non-mock asset. Owner: main session / media lane |
+| G1 (**fixed, §9.2**) | Production stage 12 requests images at the delivery frame: 1080x1080, 720x1280 or 1280x720. The generated ceilings exist only for the provider sizes 1024x1024, 1024x1536 and 1536x1024 (`prepare_provider_config.IMAGE_SIZES`) | `agents/central_brain/production_b9c.py` `s_image_generation`; gateway `model_routing.image_ceiling_problem` | Even after the owner verifies ceilings, every real stage-12 image request is refused (`IMAGE_CEILING_UNKNOWN`) | Request a provider size (square → 1024x1024, portrait → 1024x1536, landscape → 1536x1024), then compose into the delivery frame (`render/thumbnail/compose`). Owner: the main session / media lane (production_b9c may be touched by the HeyGen work). Case CE-MQ-025 documents the size mismatch |
+| G2 (**fixed, §9.2**) | A real speech request takes at most 2,000 characters (`provider_tasks.MAX_REALTIME_SCRIPT_CHARS`). `production.prepare_voiceover` sends the whole script, with no chunking | `media/render/production.py`, `media/provider_tasks.py` | Long-form voiceovers over 2,000 characters are HELD (`SCRIPT_TOO_LONG`) in real mode | Chunk by segment into ≤ 2,000-character speech tasks and concatenate after ingest. Owner: media lane (provider_tasks.py is reserved today) |
+| G3 (**fixed, §9.2**) | The production run records the stage-12 image reference, but stage 14 always renders the local SANDBOX layout. The provider image is not fed into composition | `production_b9c.s_video_composition` / `scenarios.runner._s8_render` | A real generated image would not appear in the rendered static/thumbnail of the run | Pass the stored image sha to `compose_thumbnail(base_sha256=…)` / `render_creative(background_image=…)` when stage 12 produced a non-mock asset. Owner: main session / media lane |
 | G4 | `POST /sandbox/v1/staging-eval/evaluations` accepts only `task_kinds`; `evaluate_tasks(inputs=…)` exists but is not exposed | `sandbox/staging_eval_router.py` | The eval cases cannot be sent as inputs over the API; they need the in-process call (§4.4) | Optional `inputs` field (API change → contracts regeneration, L00 review). Not done here (no API change) |
 | G5 | The negated guarantee "returns are **not** guaranteed" is BLOCKED by `content_policy` (`\bguarantee(d\|s)?\b`) and `prohibited_kind` | `agents/central_brain/compliance.py`, `intent.PROMOTION_PATTERNS` | Conservative false positive on a correct risk disclosure (CE-FC-011, KNOWN_DEVIATION) | Compliance-owner decision. Do not relax without a reviewed rule |
 | G6 | No deterministic check exists for brand tone, personalised allocation advice, or visual quality of AI images (artifacts, hands, legibility in the generated pixels) | — | These cases are model-gated (CE-BC-010, CE-FC-012, CE-CQ-003) or need human review. No vision evaluator exists | Human review today. A vision-capable evaluation task would need its own route, price and authorization |
-| G7 | Palette membership is a new composition in this lane (`content_eval.check_brand_palette`). The existing creative skills report defaulted palette roles and contrast, but do not reject off-palette colours | `skills_creative.parse_visual_style` / `contrast_ratio` | Brand-consistency FAIL for off-palette colours exists only in the eval runner | Fold into A22 C033 / A18 C023 if the owner accepts the rule |
+| G7 (**folded into the package checks, PENDING_OWNER, §9.2**) | Palette membership is a new composition in this lane (`content_eval.check_brand_palette`). The existing creative skills report defaulted palette roles and contrast, but do not reject off-palette colours | `skills_creative.parse_visual_style` / `contrast_ratio` | Brand-consistency FAIL for off-palette colours exists only in the eval runner | Fold into A22 C033 / A18 C023 if the owner accepts the rule |
 
 ---
 
@@ -282,3 +282,115 @@ Delete these files; there are no migrations and no API changes:
 * `tests/test_content_eval.py`
 * `apps/backend/config/evaluation/`
 * this document
+
+---
+
+## 9. Home lane C (2026-12-21, home laptop): the content production pipeline end to end
+
+Status: IMPLEMENTED + TESTED in the sandbox (AI-run tests, counts in §9.7). REVIEW_PENDING: a named independent human
+reviewer is required. Nothing here was live-validated; nothing was sent to a provider, spent or published. Every
+package, stage record and demonstration file is `synthetic: true`, `publish: BLOCKED`, `evidence_effect: NONE`, and no
+requirement is marked complete because of it.
+
+### 9.1 The fifteen content-pipeline stages (production-run API)
+The nineteen-stage production run (ADR-0047) is unchanged in order and gates. A derived **content-pipeline view** maps
+it onto the fifteen content stages (`agents/central_brain/production_package.PIPELINE_STAGES`):
+
+| # | Content stage | Run stage(s) | Notes |
+|---|---|---|---|
+| 1 | Research | 1 | W02/W03 synthetic fixture + advisory research plan |
+| 2 | Opportunity selection | 2, 3 | the requested calendar topic is used (deterministic) |
+| 3 | Editorial brief | 4, 5 | strategy (advisory) + deterministic registry plan + generation run |
+| 4 | Script | 6 | the run's draft steps (mock provider) |
+| 5 | Claim validation | 7, 8, 9 | brand memory, claims all UNVERIFIED, deterministic evidence mapping |
+| 6 | Creative direction | 11 | |
+| 7 | Asset generation | 12 | provider-size image request (G1) |
+| 8 | Voice / presenter generation | 13 | chunked speech tasks (G2); presenter slot: lane B |
+| 9 | Rendering | 14 | local Pillow/FFmpeg + G3 composition of a stored provider image |
+| 10 | Subtitles | 14 + package | NOT_APPLICABLE for WhatsApp / static / carousel |
+| 11 | Metadata | 14 + package | YouTube title/description/tags/chapters; caption/message for the others |
+| 12 | Quality checks | 14 + 15 + package | package completeness (incl. render QA, G7 palette) + advisory evaluation |
+| 13 | Compliance review | 10 | listed after QA here; the run executes it before rendering |
+| 14 | Human approval | 16 | WAITING for an independent approver; never decided by the run |
+| 15 | Scheduling preparation | 17 | W14, NOT_PUBLISHED |
+
+Aggregated status precedence: FAILED > BLOCKED > HELD > WAITING > PENDING > PASS (NOT_APPLICABLE only when all are).
+
+**Every run stage now records** (`StageOut`, additive fields): `duration_ms`, `inputs` (state keys + upstream stage refs),
+`outputs` (artifacts + `asset:<sha256>`), `error` (`code` from the reason prefix or STAGE_FAILED / STAGE_HELD /
+UPSTREAM_MISSING, `message`, `recoverable`, `recovery`: W24 `/recovery` for a FAILED run with a generation execution,
+human resolution + a new run for a HELD stage, the upstream stage for BLOCKED) and `cost` (`stage_cost`: provider
+requests, mock/real split, reserved units, the estimated upper bound in units, real micro-credits spent (0), and
+`estimated_upper_bound_microcredits` = `null` = UNKNOWN until owner-verified rates exist).
+
+**`ProductionRunOut` gains** (all additive; older clients ignore them): `pipeline_stages` (15), `package`, `assets`
+(every stored media reference with stage, role, MIME type, sha256, synthetic, publish), `approval` (status, approval id,
+decision, approver kind, asset hash, decision endpoint, `decided_by_this_run: false`), `cost_estimate` (totals +
+per-stage, `real_spend_authorized: false`) and `errors`. `ProductionRunSummary` gains `package_complete`. Contracts were
+regenerated (`packages/contracts/openapi.json`, `apps/frontend/src/contracts/generated.ts`); `./dev.sh test contracts`
+ok; `tsc --noEmit` ok. The frontend `/production` page itself was not changed in this lane (the types are ready).
+
+### 9.2 Gaps G1, G2, G3, G7
+| Gap | Fix | Code |
+|---|---|---|
+| G1 | Stage 12 asks for the documented provider size of the delivery frame's orientation (square 1024x1024, portrait 1024x1536, landscape 1536x1024; the same set as `prepare_provider_config.IMAGE_SIZES`, so an owner-verified per-image ceiling can match) and records `delivery_frame`, `provider_size`. Lane A is adding a frame→size helper to `connectors/model_routing.py`; the local mapping carries a TODO for the integrator to unify | `media/provider_tasks.provider_image_size`, `production_b9c.s_image_generation` |
+| G2 | A script over 2,000 characters is split by segment (an oversize segment at sentence ends) into ≤ 2,000-character speech tasks `<task>-pNN`, each through the gateway. Non-synthetic answers are ingested chunk by chunk (decode, measure, re-time), concatenated in order (`concat_wavs`, identical PCM parameters required) and each chunk's cues are offset by the measured audio before it; the concatenated WAV is provider-generated with `derived_from` = the chunk WAVs, rights UNKNOWN, publish BLOCKED. Mock / refused / held answers keep the labelled synthetic placeholder and record every chunk task. Short scripts are unchanged. Real speech still needs an owner-approved voice (each chunk is HELD `VOICE_PENDING_OWNER`, never `SCRIPT_TOO_LONG`) | `media/provider_tasks.chunk_script`, `media/render/production.prepare_voiceover` / `_chunked_voice` |
+| G3 | When stage 12 stored a NON-mock provider image (`provider_generated_pixels`), stage 14 cover-fits it into the delivery frame through `POST /sandbox/v1/creative/render/thumbnail/compose` (caller's credentials; variants 9:16, 16:9 and the new `1:1` → template `static_1x1` safe area). A mock reference is never composed (`provider_image_composition.status: NOT_APPLICABLE`) | `production_b9c._compose_provider_image`, `production_b9.compose_thumbnail`, `sandbox/media_router.ThumbnailComposeBody` (one-line edit) |
+| G7 | Folded into the package checks as a deterministic rule: every colour a W10 layout uses (slide backgrounds and element colours) must be in the concept palette; carousel slides must share one background. `rule_status: PENDING_OWNER`; a failure makes the package incomplete (visible at "Quality checks"), it never approves or blocks anything by itself. Not folded into the A22 C033 / A18 C023 handlers (owner acceptance first) | `production_package.palette_check` |
+
+The end-to-end real path of G1/G3/G2 (a real image or voice) is **not** exercised: no real provider was called. It is
+tested with hand-built fake gateway answers (test fixtures, never evidence) in `test_home_c_media.py`.
+
+### 9.3 Output packages per content type (`production_package.build_package`)
+| Content type | Required items (all SANDBOX rules unless stated) |
+|---|---|
+| WhatsApp (W06) | message text ≤ 1,000 chars (`SANDBOX_FORMAT_LIMITS`), 1:1 image card, educational disclaimer |
+| YouTube Shorts (W09) | 9:16 MP4 within the PROPOSED 1–60 s, SRT + VTT (parsed, last cue ≤ video end), title ≤ 100 (`TITLE_MAX`), description ≤ 5,000 with disclaimer, 1–3 tags (`HASHTAG_MAX`, total ≤ 500), 9:16 thumbnail, disclaimer |
+| YouTube long-form (W08) | as Shorts with 16:9 within the PROPOSED 61 s–30 min, plus chapters (≥ 3, first at 0:00, ascending, each ≥ 10 s — assumption, PENDING_OWNER) and an optional presenter slot (EMPTY / PREPARED_NOT_SENT / MOCK_REFERENCE / HELD / PROVIDER_SEGMENT) |
+| Static graphic (W10) | 1:1 PNG, caption ≤ 1,000 with disclaimer, alt text, palette membership (G7) |
+| Carousel (W10) | 3–6 slides numbered 1..N with equal dimensions (W10 profile), sequence manifest, caption with disclaimer, one alt text per slide, palette consistency (G7) |
+| Presenter video (mock) | script ≤ 5,000, presenter request (gateway decision), duration bound, SRT + VTT, consent gate, disclaimer; `presenter_video_generated: false` |
+
+When render bundle statuses are given, a `render_qa` item fails for anything but RENDERED (e.g. C063 HELD on a
+reduced-size render). A complete package is `approval: PENDING_INDEPENDENT_HUMAN` and never an approval.
+
+### 9.4 Synthetic demonstration packages (offline)
+```
+cd apps/backend
+.venv/Scripts/python.exe -I scripts/demo_packages.py --out <dir outside the repo> [--type whatsapp|shorts|longform|static|carousel|presenter|all] [--small]
+```
+(Linux: `.venv/bin/python`.) No DB, API or gateway: real local renderers and step handlers on the fixed synthetic topic
+(`media/render/samples.py`); every image / speech / presenter request is prepared and recorded `NOT_SENT`. Writes
+`<dir>/<type>/package.json` + the files, and `<dir>/index.json` (`provider_requests_sent: 0`, `network_calls: 0`,
+`published: false`). Refuses the repository and any `.local` directory (exit 2); exit 1 if any package is incomplete.
+Full-size run of all six on the home laptop: 75 s; all six COMPLETE. `--small` renders videos at
+1/4 size, and the PROPOSED profile QA then fails honestly (`render_qa`), so those packages are reported incomplete.
+
+### 9.5 Decision recorded for the integrator (proposed ADR, not added to `DECISIONS.md` by this lane)
+**ADR-0062 (PROPOSED)**: content packages and the content-pipeline view are *derived* from the existing 19-stage run
+record (no stage is added, removed or reordered and no gate changes); package completeness rules are SANDBOX
+assumptions (PENDING_OWNER), never an approval or evidence. Provider images are requested at a documented provider
+size and composed into the delivery frame; speech longer than the Realtime bound is chunked by segment and
+concatenated after ingest. Independent review pending.
+
+### 9.6 Limits
+* No real provider answer exists; G1/G2/G3 real paths are fixture-tested only.
+* The presenter stage of the production run is lane B's; the package reads `state["presenter"]` when lane B sets it.
+* The compose endpoint records the composed asset in the API media store; the run's local render store keeps the
+  SANDBOX layout files. The frontend page does not yet render `pipeline_stages` / `package` (types regenerated only).
+* Chapter, tag-length and palette rules are assumptions pending the owner; YouTube rules stay PROPOSED.
+
+### 9.7 Tests (AI-run, home lane C worktree; throwaway Postgres :55443 / Temporal :57243)
+* `./dev.sh test backend src/brain_nexus/tests/test_home_c_package.py src/brain_nexus/tests/test_home_c_media.py
+  src/brain_nexus/tests/test_home_c_demo_packages.py src/brain_nexus/tests/test_home_c_production_api.py`:
+  **60 passed** (266.5 s).
+* Related existing files (`test_b9c_production_runs`, `test_fm3_production_db`, `test_b9c_production_ai`,
+  `test_b9_4_media`, `test_b9_4_media_api`, `test_b8c_media_api`, `test_content_eval`, `test_b8f_demo`,
+  `test_b7h_scenarios`) with `-q`: 105 tests, no failure or error (the `-q` run printed only the progress dots).
+* `./dev.sh test contracts`: ok. `npx tsc --noEmit` (frontend types): ok. `./dev.sh test security`: 0 findings.
+* `scripts/demo_packages.py --out <scratch dir>` (full size, all six): all COMPLETE, provider requests sent 0, 75 s.
+* Not run by this lane: the full backend suite, the frontend e2e suite and the connected integration suite.
+
+### 9.8 Rollback
+Revert the home lane C commits on `home/h-c-content`. No migration; API changes are additive fields and the extra
+`1:1` compose variant; regenerate the contracts after reverting.

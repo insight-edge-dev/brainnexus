@@ -17,17 +17,21 @@ from __future__ import annotations
 
 import contextvars
 import json
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Cookie, Request, Response
+from fastapi import APIRouter, Cookie, Header, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from brain_nexus.core.authz import AuthError
 from brain_nexus.core.contracts import ErrorCode, Scope
+from brain_nexus.core.foreign_ids import MAX_BODY
 from brain_nexus.core.oidc import IDP_DECISION_PENDING, OidcAuthenticator, OidcError
+from brain_nexus.core.rate_limit import note_authenticated, note_issued_credential
 from brain_nexus.core.sessions import SESSION_COOKIE, SessionError, SessionStore
 
 _STATUS = {ErrorCode.UNAUTHENTICATED: 401, ErrorCode.FORBIDDEN: 403, ErrorCode.VALIDATION_FAILED: 422}
@@ -111,10 +115,11 @@ class ReadinessCheck(_Strict):  # batch 8 lane D
 
 
 class IdpReadiness(_Strict):  # batch 8 lane D
-    status: str  # READY | NOT_READY | PENDING
-    env: str
-    checks: list[ReadinessCheck]
-    missing: list[str]
+    """Mission 45: only the people of the platform read more than whether it is ready."""
+    status: str  # READY | NOT_READY | PENDING (the last one only for the people of the platform)
+    env: str | None = None
+    checks: list[ReadinessCheck] | None = None
+    missing: list[str] | None = None
 
 
 class LogoutResponse(_Strict):
@@ -139,7 +144,7 @@ def _pending() -> JSONResponse:
 
 def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
                       env: str, memberships: Any = None, origins: frozenset[str] | None = None,
-                      on_denied: Any = None, readiness: Any = None) -> APIRouter:
+                      on_denied: Any = None, readiness: Any = None, sees_checks: Any = None) -> APIRouter:
     r = APIRouter(prefix="/auth/v1")
     dev_ok = env in ("development", "test")
     allowed_origins = origins if origins is not None else _default_origins(authenticator)
@@ -160,6 +165,7 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
     def _set_cookie(resp: Response, token: str) -> None:
         resp.set_cookie(SESSION_COOKIE, token, max_age=sessions.absolute_timeout_s, path="/", secure=True,
                         httponly=True, samesite="lax")
+        note_issued_credential(token)  # Mission 40 recovery: a server-issued session is verified from its first use
 
     @r.get("/status", response_model=AuthStatus)
     def status() -> dict[str, Any]:
@@ -169,15 +175,20 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
                 "rp_logout_available": bool(a and a.config.end_session_endpoint),
                 "session_cookie": SESSION_COOKIE, "dev_tokens_allowed": dev_ok}
 
-    @r.get("/readiness", response_model=IdpReadiness)
-    def idp_readiness_view() -> dict[str, Any]:
-        """Batch 8 lane D: static IdP configuration checks (check ids and fixed reasons only, never values)."""
+    @r.get("/readiness", response_model=IdpReadiness, response_model_exclude_none=True)
+    def idp_readiness_view(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Batch 8 lane D: static IdP configuration checks (check ids and fixed reasons only, never values). Whoever does not
+        work for the platform reads READY or NOT_READY and nothing else (Mission 45)."""
         if readiness is None:
             from brain_nexus.config.environment import bootstrap_environment
             from brain_nexus.core.identity_readiness import idp_readiness
 
-            return idp_readiness(bootstrap_environment())
-        return readiness()
+            found = idp_readiness(bootstrap_environment())
+        else:
+            found = readiness()
+        if sees_checks is not None and sees_checks(authorization):
+            return found
+        return {"status": "READY" if found["status"] == "READY" else "NOT_READY"}
 
     @r.post("/login", response_model=LoginStartResponse)
     def login(body: LoginStartRequest):
@@ -202,6 +213,13 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
         except AuthError as e:
             if on_denied is not None:  # batch 8 lane D: denied-login audit (reason + subject hash only)
                 on_denied(e)
+            brands = getattr(e, "own_brands", None)
+            if brands:  # Mission 45: which of their own brands; no session exists yet
+                names = memberships.brand_names(e.login_scope.tenant_id, brands) if hasattr(memberships, "brand_names") else {}
+                return JSONResponse(status_code=403, content={
+                    "error_code": e.code.value, "reason": "BRAND_REQUIRED",
+                    "message": "choose one of your brands of this client to sign in",
+                    "brands": [{"brand_id": b, "name": names.get(b) or b} for b in brands]})
             return _auth_error(e)
         sessions.revoke(bn_session)  # never reuse a pre-login session (fixation)
         m = res.membership
@@ -220,6 +238,7 @@ def build_auth_router(authenticator: OidcAuthenticator | None, sessions: Any, *,
             rec = sessions.validate(bn_session)
         except SessionError as e:
             return _auth_error(e)
+        note_authenticated()  # Mission 40 recovery: verified session (own rate-limit bucket)
         return _view(rec)
 
     @r.post("/session/rotate", response_model=SessionView)
@@ -282,6 +301,7 @@ def build_default_auth_router() -> APIRouter:
 
 # ---- Batch 7 lane B: app wiring + principal-resolution hook ---------------------------------------------------
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+from brain_nexus.core.access_scope import ASKED, asked_of  # noqa: E402  Mission 45
 from brain_nexus.core.oidc import DEFAULT_PRIVILEGED_ROLES as _DEFAULT_PRIVILEGED  # noqa: E402  batch 8 lane D
 
 
@@ -290,9 +310,21 @@ class _RequestAuth:
     cookie: str | None = field(repr=False)
     method: str
     origin: str | None
+    activity: bool = True  # False: a program of the page looks, not the person; the sign-in may still end meanwhile
 
 
 _REQUEST_AUTH: contextvars.ContextVar[_RequestAuth | None] = contextvars.ContextVar("bn_request_auth", default=None)
+
+
+@contextmanager
+def not_as_activity() -> Iterator[None]:
+    """Mission 45: checks the sign-in in full without extending it (an open live stream)."""
+    now = _REQUEST_AUTH.get()
+    tok = _REQUEST_AUTH.set(replace(now, activity=False) if now else None)
+    try:
+        yield
+    finally:
+        _REQUEST_AUTH.reset(tok)
 
 
 @dataclass
@@ -327,11 +359,24 @@ def _origins_from_env(src: Any, authenticator: OidcAuthenticator | None) -> froz
     return frozenset(val)
 
 
-def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = None) -> AuthRuntime:
+def _small_json(headers: Any) -> bool:
+    size = headers.get("content-length", "")
+    return "json" in headers.get("content-type", "") and size.isdigit() and int(size) <= MAX_BODY
+
+
+def _parsed(body: bytes) -> Any:
+    try:
+        return json.loads(body) if body else None
+    except ValueError:
+        return None
+
+
+def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = None,
+                 signs_in: bool = True) -> AuthRuntime:
     """Mount /auth/v1, register the cookie middleware and attach the runtime to the sandbox service.
 
     Sessions and memberships are DB-backed (migration 0013). Staging/production without an IdP raise
-    ``IDP_DECISION_PENDING`` at startup (unchanged)."""
+    ``IDP_DECISION_PENDING`` at startup (unchanged). ``signs_in=False``: see ``core.oidc.build_authenticator``."""
     from brain_nexus.config.environment import bootstrap_environment, canonical_env
     from brain_nexus.core.identity_store import DbMembershipStore, DbSessionStore
     from brain_nexus.core.oidc import build_authenticator
@@ -347,7 +392,7 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
 
         raise ConfigError("BN_AUTH_SESSION_IDLE_S / BN_AUTH_SESSION_ABSOLUTE_S must be integers") from None
     sessions = DbSessionStore(sandbox.db, sandbox.settings, idle_timeout_s=idle, absolute_timeout_s=absolute)
-    auth = build_authenticator(src, memberships=memberships, transport=transport)
+    auth = build_authenticator(src, memberships=memberships, transport=transport, signs_in=signs_in)
     rt = AuthRuntime(env=env, sessions=sessions, authenticator=auth, memberships=memberships,
                      origins=_origins_from_env(src, auth))
     sandbox.auth_runtime = rt
@@ -364,19 +409,58 @@ def install_auth(app: Any, sandbox: Any, *, src: Any = None, transport: Any = No
                             property_id=sc.property_id if sc else None,
                             issuer=auth.config.issuer if auth else None, subject=getattr(e, "login_subject", None))
 
+    def _sees_checks(authorization: str | None) -> bool:
+        from brain_nexus.sandbox.service import SandboxError, platform_only
+
+        ctx = _REQUEST_AUTH.get()
+        if not authorization and not (ctx and ctx.cookie):
+            return False
+        try:
+            platform_only(sandbox.principal(authorization, client_ok=True), also="team")
+        except SandboxError:
+            return False
+        return True
+
     app.include_router(build_auth_router(auth, sessions, env=env, memberships=memberships, origins=rt.origins,
-                                         on_denied=_on_denied, readiness=lambda: idp_readiness(src)))
+                                         on_denied=_on_denied, readiness=lambda: idp_readiness(src), sees_checks=_sees_checks))
     rt.admin = IdentityAdmin(sandbox.db, sandbox.settings, sessions, AdminPolicy.from_sources(src, auth))
     app.include_router(build_auth_admin_router(sandbox, rt, rt.admin))
     # ---- end Batch 8 lane D ----
+
+    from starlette.concurrency import run_in_threadpool
+
+    from brain_nexus.core import access_refusals as AX
+    from brain_nexus.core.rate_limit import internal_call
+
+    refusals = AX.Refusals(sandbox.db, sandbox.settings)
 
     @app.middleware("http")
     async def _bn_session_cookie(request: Request, call_next):
         tok = _REQUEST_AUTH.set(_RequestAuth(cookie=request.cookies.get(SESSION_COOKIE),
                                              method=request.method.upper(), origin=request.headers.get("origin")))
+        # Mission 45: the brand this request names; ``SandboxService.principal`` compares it with the person's access
+        asked = ASKED.set(asked_of(request.method, request.url.path, request.query_params, request.headers))
+        asker = AX.Asker()
+        who = AX.ASKER.set(asker)
+        body = b""
         try:
-            return await call_next(request)
+            if request.method in ("POST", "PUT", "PATCH", "DELETE") and _small_json(request.headers):
+                body = await request.body()  # read once, kept for the route
+            response = await call_next(request)
+            code = getattr(request.state, "refusal", None)
+            if response.status_code == 403 and code and asker.person is not None and not internal_call(request.scope):
+                route = getattr(request.scope.get("route"), "path", None) or "unmatched"  # the pattern: no ids, no content
+                await run_in_threadpool(refusals.record, asker.person, code, f"{request.method} {route}",
+                                        AX.named_client(request.url.path, request.query_params, _parsed(body)))
+            elif response.status_code == 404 and asker.person is not None and not internal_call(request.scope) and (
+                    route := getattr(request.scope.get("route"), "path", None)):
+                sent = _parsed(body)
+                refusals.not_found(asker.person, f"{request.method} {route}", AX.named_client(request.url.path, request.query_params, sent),
+                                   dict(request.path_params), dict(request.query_params), sent)
+            return response
         finally:
+            AX.ASKER.reset(who)
+            ASKED.reset(asked)
             _REQUEST_AUTH.reset(tok)
 
     return rt
@@ -404,7 +488,7 @@ def session_principal(svc: Any, authorization: str | None):
             raise SandboxError(401, "UNAUTHENTICATED", "no session: sign in")
         return None
     try:
-        rec = rt.sessions.validate(ctx.cookie)
+        rec = rt.sessions.validate(ctx.cookie, touch=ctx.activity)
     except SessionError as e:
         raise SandboxError(401, "UNAUTHENTICATED", e.message, details={"reason": e.reason}) from None
     if ctx.method not in SAFE_METHODS and ctx.origin not in rt.origins:
@@ -412,11 +496,10 @@ def session_principal(svc: Any, authorization: str | None):
     # Batch 8 lane D: privileged roles need MFA on every request, not only at login (defence in depth: a session
     # without MFA never carries them, whatever was stored).
     privileged = rt.authenticator.config.mfa.privileged_roles if rt.authenticator else _DEFAULT_PRIVILEGED
+    sid = rec.session_id if isinstance(rec.session_id, str) and len(rec.session_id) <= 64 else None
     if not rec.mfa and rec.principal.roles & privileged:
-        from dataclasses import replace
-
-        return replace(rec.principal, roles=rec.principal.roles - privileged)
-    return rec.principal
+        return replace(rec.principal, roles=rec.principal.roles - privileged, session_id=sid)
+    return replace(rec.principal, session_id=sid)  # Mission 39 lane J: sign-offs record the session handle
 
 
 __all__ = ["build_auth_router", "build_default_auth_router", "LoginStartRequest", "LoginStartResponse",

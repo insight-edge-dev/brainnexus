@@ -9,7 +9,9 @@ Approvals (the requester cannot). ``GET /credentials`` derives each connector's 
 human-approved W23 records; ``GET /events`` lists the brand's W23 runs; ``GET /controls`` the sandbox
 operation registry, gates and rotation rules.
 
-Writes need the ``publisher`` or ``brand_editor`` role and an ``Idempotency-Key``. No secret value is
+Writes need the ``publisher`` or ``brand_editor`` role and an ``Idempotency-Key``. Mission 45: a platform administrator may record
+an event for one named brand of one named client (``tenant_id``): it is kept with that client under the administrator's name, noted in
+the audit chains of both, and an approver of that client decides. Every other write about a client stays refused. No secret value is
 accepted, stored, logged or returned (references and fingerprints only); nothing is applied to a vault,
 provider or connector, and nothing is published.
 """
@@ -21,7 +23,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -42,8 +44,10 @@ from brain_nexus.agents.central_brain.skills_security import (
     wire_ts,
 )
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope, for_client
+from brain_nexus.core.clients import ClientError, ClientStore
 from brain_nexus.sandbox import models as m
-from brain_nexus.sandbox.service import SandboxError, SandboxService, channels_for_brand
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService, channels_for_brand
 from brain_nexus.sandbox.step_summary import execution_steps
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
@@ -114,6 +118,7 @@ def _flags(issued: str | None, expires: str | None, now: datetime) -> tuple[list
 
 def build_security_router(svc: SandboxService) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1/security")
+    reads = [Depends(client_scope)]  # an administrator of the platform reads one client's brand (GET only, recorded)
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
@@ -123,14 +128,14 @@ def build_security_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
                 raise SandboxError(404, "NOT_FOUND", "brand not found")
         return b
 
-    @r.get("/controls", response_model=m.SecurityControlsOut)
+    @r.get("/controls", response_model=m.SecurityControlsOut, dependencies=reads)
     def controls(authorization: str | None = Header(default=None)) -> dict[str, Any]:
         svc.principal(authorization)
         ops = [{"operation": k, "description": v, "grantable": True} for k, v in OPERATIONS.items()]
@@ -140,7 +145,7 @@ def build_security_router(svc: SandboxService) -> APIRouter:
                 "notify_roles": list(NOTIFY_ROLES), "controls_kept": list(CONTROLS_KEPT), "note": NOTE,
                 "synthetic": True}
 
-    @r.get("/credentials", response_model=m.CredentialRegistryOut)
+    @r.get("/credentials", response_model=m.CredentialRegistryOut, dependencies=reads)
     def credentials(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         b = brand_of(p, brand_id)
@@ -168,7 +173,7 @@ def build_security_router(svc: SandboxService) -> APIRouter:
         return {"brand_id": b, "connectors": out, "rotation_max_days": ROTATION_MAX_DAYS, "note": NOTE,
                 "synthetic": True}
 
-    @r.get("/events", response_model=m.CredentialEventList)
+    @r.get("/events", response_model=m.CredentialEventList, dependencies=reads)
     def events(brand_id: str | None = None, limit: int = 50,
                authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
@@ -188,9 +193,20 @@ def build_security_router(svc: SandboxService) -> APIRouter:
         return {"items": items, "next_cursor": None, "synthetic": True}
 
     @r.post("/credential-events", status_code=202, response_model=m.CredentialEventResult)
-    def create(body: m.CredentialEventCreate, request: Request, authorization: str | None = Header(default=None)):
-        p = svc.principal(authorization)
-        if not (p.roles & WRITE_ROLES):
+    def create(body: m.CredentialEventCreate, request: Request,
+               tenant_id: str | None = Query(default=None, min_length=1, max_length=128, description=(
+                   "Platform administrators only: record it for this client. The brand is the one of the body.")),
+               brand_id: str | None = Query(default=None, max_length=128), authorization: str | None = Header(default=None)):
+        who = p = svc.principal(authorization)
+        client = tenant_id is not None and tenant_id != who.scope.tenant_id
+        if brand_id not in (None, body.brand_id):
+            raise SandboxError(422, "VALIDATION_FAILED", "the address and the record name different brands")
+        if client:
+            try:
+                p = for_client(svc.db, who, tenant_id, body.brand_id)  # nobody but a platform administrator gets past this
+            except ClientError as e:
+                raise SandboxError(e.status, e.code, e.message) from None
+        elif not (p.roles & WRITE_ROLES):
             raise SandboxError(403, "FORBIDDEN", "credential lifecycle events need the publisher or brand_editor role")
         b = brand_of(p, body.brand_id)
         if not any(c["channel_id"] == body.connector_id for c in channels_for_brand(b)):
@@ -212,6 +228,10 @@ def build_security_router(svc: SandboxService) -> APIRouter:
                 result["connector_id"] = body.connector_id
             if not result["event"]:
                 result["event"] = body.event
+            if client:
+                with svc.db.scoped(p.scope.tenant_id, b) as conn:
+                    ClientStore(svc.db, svc.settings)._audit_both(conn, who, p.scope.tenant_id, "platform.credential_event_recorded", {
+                        "execution_id": result["execution_id"], "event": body.event, "connector_id": body.connector_id}, brand=b)
             svc._save_idem(p, op, key, h, 202, result)
             return JSONResponse(status_code=202, content=result)
 

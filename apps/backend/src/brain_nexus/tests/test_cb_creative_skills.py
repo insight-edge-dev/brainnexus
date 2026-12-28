@@ -174,6 +174,14 @@ def test_copy_deck_drops_overlong_points():
     assert "kL" in r.output.dropped_points and r.status is ResultStatus.DRAFT
     assert [s.slide_no for s in r.output.slides] == list(range(1, len(r.output.slides) + 1))  # renumbered
     assert all(s.index_label == f"{s.slide_no}/{len(r.output.slides)}" for s in r.output.slides)
+    # a static post leaves out whole points until its caption fits; the point on the image always stays
+    concept = _concept("static_post").output
+    full = _copy(concept, "static_post", limit=5000).output
+    fits = _copy(concept, "static_post", limit=len(full.caption) - 1)
+    assert not full.dropped_points and fits.status is ResultStatus.DRAFT and fits.output.checks["caption_length_ok"]
+    assert len(fits.output.dropped_points) == 1 and fits.output.slides[0].support[0] not in fits.output.dropped_points
+    kept = [p.text for p in PTS if p.item_id not in fits.output.dropped_points]
+    assert all(f"• {t}" in fits.output.caption for t in kept) and len(kept) == len(PTS) - 1
     tight = _copy(_concept("static_post").output, "static_post", limit=200)
     assert tight.status is ResultStatus.HELD and tight.output.checks["caption_length_ok"] is False
 
@@ -330,7 +338,9 @@ def test_w10_plan_routes_six_steps_for_creative_formats(reg, fmt, platform):
     assert sum(s.timeout_s * s.max_attempts for s in plan.steps) <= plan.limits.total_timeout_s
     assert plan.approval.level == "L4_qualified_human"  # forex topic is regulated
     s1 = plan.steps[0].routing
-    assert any(r.capability_id == "C022" and "W09" in r.reason for r in s1.rejected)  # storyboard is W09 only
+    # Mission 40 recovery S6A: A18 C022 now also declares W10 (the ``carousel_storyboard`` format variant), so for
+    # these formats it is rejected by the step pin instead of "not declared for W10"; still never selected here
+    assert any(r.capability_id == "C022" and "(step pin)" in r.reason for r in s1.rejected)
 
 
 def test_w10_text_formats_keep_their_workflows(reg):
@@ -343,7 +353,10 @@ def test_registry_variants_are_per_workflow(reg):
     assert w12 is not None and w10 is not None and w12.input_model is not w10.input_model
     assert reg.declared_workflows("A43", "C034") == ("W10", "W12", "W26")
     assert reg.authorize_step("A28", "C036", "W10").decision is Decision.ALLOW
-    assert reg.authorize_step("A20", "C024", "W09").policy_id == "registry.workflow_not_declared"
+    # Mission 40 recovery S6A placed (A20, C024, W09) (``short_video_graphic_cover``); a mapped triple the pair
+    # still does not declare keeps proving the refusal
+    assert reg.authorize_step("A20", "C024", "W09").decision is Decision.ALLOW
+    assert reg.authorize_step("A18", "C022", "W06").policy_id == "registry.workflow_not_declared"
     dup = c.CREATIVE_IMPLEMENTATIONS[0]
     with pytest.raises(RegistryValidationError) as e:
         CentralRegistry(pinned_snapshot(), IMPLEMENTATIONS + (dup,), SANDBOX_EXECUTION_POLICY)

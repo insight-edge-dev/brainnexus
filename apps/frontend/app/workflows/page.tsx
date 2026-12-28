@@ -1,8 +1,6 @@
-import { WorkflowsView } from "../../src/components/views/WorkflowsView";
-import { getApiMode } from "../../src/lib/mode";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
+/** Mission 45: the list of all runs shows the same with a search, filters and further pages. */
 export default function WorkflowsPage() {
-  return <WorkflowsView mode={getApiMode()} />;
+  redirect("/executions");
 }

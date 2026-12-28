@@ -16,6 +16,10 @@ Synthetic users (ids are also the ``login_hint`` values; subjects are fixed, syn
   dev-approver        groups bn-approvers                amr pwd+mfa  -> independent approver with MFA
   dev-approver-nomfa  groups bn-approvers                amr pwd      -> approver role withheld (no MFA)
   dev-suspended       groups bn-publishers               amr pwd+mfa  -> seeded as suspended: login refused
+  dev-platform-admin  groups bn-platform-admins          amr pwd+mfa  -> platform_admin (Super Admin portal; operator
+                                                                         tenant, tenant-wide; Mission 41 lane I)
+  dev-client-viewer   groups bn-client-viewers           amr pwd+mfa  -> client_viewer (read-only Client portal;
+                                                                         client membership; Mission 41 lane I)
 
 Usage (``./dev.sh idp up`` runs this in the background):
   python scripts/dev_oidc_provider.py [--host 127.0.0.1] [--port 8189] [--client-id bn-dev-web]
@@ -58,8 +62,38 @@ SYNTHETIC_USERS: dict[str, dict] = {
                            "label": "Approver without MFA (role withheld)"},
     "dev-suspended": {"sub": "dev-sub-suspended-0005", "groups": ["bn-publishers"], "amr": ["pwd", "mfa"],
                       "label": "Suspended user (login refused)"},
+    # Mission 41 lane I (operator instruction 2026-12-24: working Super Admin and Client portal sign-in; development
+    # only). Sign in to the operator tenant (tenant-wide) as the platform admin, to the client brand as the viewer.
+    "dev-platform-admin": {"sub": "dev-sub-platform-admin-0006", "groups": ["bn-platform-admins"],
+                           "amr": ["pwd", "mfa"], "label": "Super Admin: platform admin (MFA; operator tenant)"},
+    "dev-client-viewer": {"sub": "dev-sub-client-viewer-0007", "groups": ["bn-client-viewers"], "amr": ["pwd", "mfa"],
+                          "label": "Client viewer (read-only Client portal)"},
 }
-ROLE_MAP = {"bn-admins": ["tenant_admin"], "bn-publishers": ["publisher"], "bn-approvers": ["sandbox_approver"]}
+# Mission 43: the people of the three synthetic demo clients (``./dev.sh demo clients``), one per role and client.
+DEMO_CLIENTS = {"demo-forex": "Northlight FX School (synthetic demo)",
+                "demo-bakery": "Hearth and Crumb Bakery (synthetic demo)",
+                "demo-fitness": "Steady Home Fitness (synthetic demo)"}
+DEMO_PEOPLE: dict[str, dict] = {
+    "owner": {"groups": ["bn-admins"], "roles": ("tenant_admin",), "wide": True, "kind": "internal",
+              "label": "Client administrator"},
+    "manager": {"groups": ["bn-admins"], "roles": ("tenant_admin",), "wide": True, "kind": "internal",
+                "label": "Second administrator (reviews the owner's notes)"},
+    "editor": {"groups": ["bn-editors", "bn-publishers"], "roles": ("brand_editor", "publisher"), "wide": False,
+               "kind": "internal", "label": "Editor: automations and content"},
+    "reviewer": {"groups": ["bn-editors"], "roles": ("brand_editor",), "wide": False, "kind": "internal",
+                 "label": "Second editor (reviews knowledge)"},
+    "approver": {"groups": ["bn-approvers"], "roles": ("sandbox_approver",), "wide": False, "kind": "internal",
+                 "label": "Independent approver"},
+    "viewer": {"groups": ["bn-client-viewers"], "roles": ("client_viewer",), "wide": False, "kind": "client",
+               "label": "Read-only client user"},
+}
+SYNTHETIC_USERS |= {f"{c}-{p}": {"sub": f"dev-sub-{c}-{p}", "groups": s["groups"], "amr": ["pwd", "mfa"],
+                                 "label": f"{n.split(' (')[0]}: {s['label']}"}
+                    for c, n in DEMO_CLIENTS.items() for p, s in DEMO_PEOPLE.items()}
+ROLE_MAP = {"bn-admins": ["tenant_admin"], "bn-publishers": ["publisher"], "bn-approvers": ["sandbox_approver"],
+            "bn-platform-admins": ["platform_admin"],  # Mission 41 lane I
+            "bn-editors": ["brand_editor"]}  # Mission 43: the demo clients' editors
+CLIENT_ROLE_MAP = {"bn-client-viewers": ["client_viewer"]}  # Mission 41 lane I: client roles only
 
 
 class RefusedToStart(RuntimeError):
@@ -129,7 +163,7 @@ class DevOidcProvider:
                 "response_types_supported": ["code"], "grant_types_supported": ["authorization_code"],
                 "subject_types_supported": ["public"], "id_token_signing_alg_values_supported": ["RS256"],
                 "code_challenge_methods_supported": ["S256"], "token_endpoint_auth_methods_supported": ["none"],
-                "scopes_supported": ["openid"], "claims_supported": ["sub", "groups", "amr", "nonce"]}
+                "scopes_supported": ["openid"], "claims_supported": ["sub", "groups", "amr", "nonce", "email", "email_verified"]}
 
     def issue_code(self, q: dict[str, str], user_id: str) -> str:
         code = secrets.token_urlsafe(24)
@@ -155,6 +189,9 @@ class DevOidcProvider:
                   "exp": now + TOKEN_TTL_S, "groups": list(u["groups"]), "amr": list(u["amr"])}
         if grant["nonce"]:
             claims["nonce"] = grant["nonce"]
+        if u.get("email"):  # Mission 39 lane H: optional synthetic e-mail claims (invitation acceptance tests)
+            claims["email"] = u["email"]
+            claims["email_verified"] = bool(u.get("email_verified", True))
         return 200, {"token_type": "Bearer", "id_token": self.key.sign(claims), "expires_in": TOKEN_TTL_S}
 
     def _handler(self):
@@ -262,7 +299,7 @@ def backend_env(issuer: str, client_id: str = DEFAULT_CLIENT_ID, redirects: tupl
             "BN_OIDC_REDIRECT_ALLOWLIST": json.dumps(list(redirects)),
             "BN_OIDC_POST_LOGOUT_REDIRECT_ALLOWLIST": json.dumps(list(post_logout)),
             "BN_OIDC_ROLE_CLAIM": "groups", "BN_OIDC_ROLE_MAP": json.dumps(ROLE_MAP),
-            "BN_OIDC_CLIENT_ROLE_MAP": json.dumps({})}
+            "BN_OIDC_CLIENT_ROLE_MAP": json.dumps(CLIENT_ROLE_MAP)}
 
 
 def main(argv: list[str] | None = None) -> int:

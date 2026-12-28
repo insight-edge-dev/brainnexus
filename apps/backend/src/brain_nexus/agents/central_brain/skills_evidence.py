@@ -78,10 +78,10 @@ METRIC_DEFINITIONS: dict[str, tuple[_D, ...]] = {
          "aggregation": "ratio", "denominator": "impressions"},
     ),
 }
-W04_GATES = ("No restriction bypass or assumed AI ingestion.",
-             "Must not claim manual observation as live API, exact full-market data or access unavailable.",
-             "Manual gap cannot silently map to zero; no transformations of restricted data.",
-             "Restricted raw data excluded from AI index.")
+W04_GATES = ("Restrictions are respected, and nobody presumes that AI may read the data.",
+             "What a person noted is not presented as live or complete market data.",
+             "A gap is shown as a gap, never as zero; restricted data stays as it is.",
+             "Restricted raw data does not enter the AI index.")
 
 
 def _sha(obj: Any) -> str:
@@ -118,6 +118,7 @@ class PermissionInput(SkillModel):
     collector_role: Literal["account_owner", "brand_editor", "analyst"]
     purposes: tuple[Literal["reporting", "ai_analysis", "retention"], ...] = Field(min_length=1)
     restricted: bool
+    ai_permission: Literal["unknown", "allowed", "refused"] = "unknown"  # what a person recorded about AI and this source
     requested_metrics: tuple[str, ...] = Field(min_length=1)
     window_start: str
     window_end: str
@@ -201,6 +202,9 @@ def source_permission(rt: StepRuntime, inp: PermissionInput) -> HandlerResult:
     for pur in dict.fromkeys(inp.purposes):
         if pur == "ai_analysis" and (inp.restricted or inp.access_reason == "restricted"):
             denied_p.append({"purpose": pur, "reason": "restricted data is never AI-eligible"})
+        elif pur == "ai_analysis" and inp.ai_permission != "allowed":
+            denied_p.append({"purpose": pur, "reason": "the source does not allow AI use" if inp.ai_permission == "refused" else
+                             "nobody recorded whether AI may use this source, so it may not"})
         else:
             allowed_p.append(pur)
     if "reporting" not in allowed_p and decision == "ALLOW":

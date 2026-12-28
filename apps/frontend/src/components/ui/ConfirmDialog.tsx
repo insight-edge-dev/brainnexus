@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { useModal } from "../../lib/use-modal";
 
 /** Accessible confirmation dialog built on the native <dialog> element (focus trap + Esc). */
 export function ConfirmDialog({
@@ -9,6 +10,7 @@ export function ConfirmDialog({
   confirmLabel,
   confirmTone = "primary",
   busy,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
   testId = "confirm-dialog",
@@ -18,18 +20,14 @@ export function ConfirmDialog({
   confirmLabel: string;
   confirmTone?: "primary" | "success" | "danger";
   busy?: boolean;
+  /** something is still missing in the dialog (Mission 45) */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
   testId?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    return () => {
-      if (d?.open) d.close();
-    };
-  }, []);
+  useModal(ref);
   return (
     <dialog
       ref={ref}
@@ -45,7 +43,7 @@ export function ConfirmDialog({
         method="dialog"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy) onConfirm();
+          if (!busy && !confirmDisabled) onConfirm();
         }}
       >
         <div className="modal-head">
@@ -56,7 +54,7 @@ export function ConfirmDialog({
           <button type="button" className="btn" onClick={onCancel} disabled={busy} data-testid="confirm-cancel">
             Cancel
           </button>
-          <button type="submit" className={`btn btn-${confirmTone}`} disabled={busy} data-testid="confirm-submit">
+          <button type="submit" className={`btn btn-${confirmTone}`} disabled={busy || confirmDisabled} data-testid="confirm-submit">
             {busy ? "Working…" : confirmLabel}
           </button>
         </div>

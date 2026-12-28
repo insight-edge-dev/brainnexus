@@ -339,9 +339,12 @@ def route_for(data: dict[str, Any] | None, request: ProviderRequest) -> tuple[st
 
 def real_run_refusals(gateway: Any, principal: Any, data: dict[str, Any] | None, config_problem: str | None,
                       model_ids: list[str | None], route_refusals: list[str], max_microcredits: int | None,
-                      environ: Mapping[str, str] | None = None) -> list[GateItem]:
+                      environ: Mapping[str, str] | None = None,
+                      instead: tuple[int, list[dict[str, str]]] | None = None) -> list[GateItem]:
     """Every missing pre-condition of a REAL staging-evaluation run (not only the first). Empty = all local and DB
-    gates pass; the gateway still re-checks everything per request. Never builds an adapter or calls a provider."""
+    gates pass; the gateway still re-checks everything per request. Never builds an adapter or calls a provider.
+    ``instead``: ``(approved limit, record problems)`` when another authorization than the staging records decides (a
+    production run under the owner's development authorization); a staging evaluation never passes it."""
     from brain_nexus.config import environment as cfg_env
 
     env = os.environ if environ is None else environ
@@ -378,7 +381,7 @@ def real_run_refusals(gateway: Any, principal: Any, data: dict[str, Any] | None,
         miss("MAX_MICROCREDITS_MISSING", "a positive run ceiling (max_microcredits) is required")
     tenant = principal.scope.tenant_id
     try:
-        cap = int(gateway.approved_cap(tenant, "openai"))
+        cap = int(gateway.approved_cap(tenant, "openai")) if instead is None else instead[0]
     except Exception:  # noqa: BLE001 - an unreadable cap is no cap
         cap = 0
     if cap <= 0:
@@ -386,7 +389,7 @@ def real_run_refusals(gateway: Any, principal: Any, data: dict[str, Any] | None,
     elif max_microcredits is not None and max_microcredits > cap:
         miss("CEILING_EXCEEDS_APPROVED_CAP", "max_microcredits exceeds the approved spend limit")
     try:
-        for m in gateway.staging_readiness(tenant, "openai", model_ids):
+        for m in gateway.staging_readiness(tenant, "openai", model_ids) if instead is None else instead[1]:
             if not any(g.code == m["code"] for g in out):
                 miss(m["code"], m["detail"])
     except Exception as e:  # noqa: BLE001

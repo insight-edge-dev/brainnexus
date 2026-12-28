@@ -1,0 +1,107 @@
+"use client";
+
+/**
+ * Mission 41 Lane D (operator-approved beyond RC4; sandbox, pre-T00): shared pieces for the category-intelligence
+ * pages. Super Admin pages: /platform/taxonomy, /platform/taxonomy/authorizations, /platform/knowledge. Client pages:
+ * /workspace/niches, /intelligence/knowledge, /intelligence/why, /learning. Every page talks to the backend only
+ * through the BFF; Offline Demo Mode shows that it needs Connected Sandbox Mode instead of sample data.
+ */
+import type { ReactNode } from "react";
+import { LD_LABEL, ldExplain, levelTitle, type Tone } from "../../lib/category-intel";
+import { ChooseClient, type WorkspaceScope } from "../m37/common";
+import { Icon } from "../ui/Icon";
+import { SupportDetails } from "../ui/SupportDetails";
+import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
+import { SyntheticLabel } from "../SyntheticLabel";
+
+export function LdHeader({ title, subtitle, actions, area }: { title: ReactNode; subtitle: ReactNode; actions?: ReactNode; area: "platform" | "client" }) {
+  return (
+    <PageHeader
+      eyebrow={area === "platform" ? `Platform · ${LD_LABEL}` : LD_LABEL}
+      title={title}
+      subtitle={subtitle}
+      actions={actions}
+    />
+  );
+}
+
+/** A refused or failed action: the backend code, its message and a plain-language hint. */
+export function LdError({ error, testId = "ld-error" }: { error: unknown; testId?: string }) {
+  const e = ldExplain(error);
+  return (
+    <div className="notice bad" role="alert" data-testid={testId} data-code={e.code}>
+      <Icon name="alert" size={16} />
+      <div>
+        <strong>{e.hint ?? "The system refused the request."}</strong> {e.message}
+        <SupportDetails error={{ error_code: e.code, correlation_id: e.correlationId }} />
+      </div>
+    </div>
+  );
+}
+
+export function LdStatus({ a, testId = "ld-action" }: { a: { done: string | null; error: unknown }; testId?: string }) {
+  return (
+    <>
+      {a.done ? (
+        <div role="status" data-testid={`${testId}-done`}>
+          <Notice tone="ok">{a.done}</Notice>
+        </div>
+      ) : null}
+      {a.error ? <LdError error={a.error} testId={`${testId}-error`} /> : null}
+    </>
+  );
+}
+
+const BADGE: Record<Tone, string> = { ok: "badge-ok", warn: "badge-warn", bad: "badge-bad", idle: "badge-neutral" };
+
+export function ToneBadge({ tone, children, testId }: { tone: Tone; children: ReactNode; testId?: string }) {
+  return (
+    <span className={`badge ${BADGE[tone]}`} data-testid={testId}>
+      {children}
+    </span>
+  );
+}
+
+const LEVEL_CLASS: Record<string, string> = { shared: "badge-info", client: "badge-accent", brand: "badge-ok" };
+
+export function LevelBadge({ level }: { level: string | null | undefined }) {
+  return (
+    <span className={`badge ${LEVEL_CLASS[level ?? ""] ?? "badge-neutral"}`} data-testid="ld-level" data-level={level ?? ""}>
+      {levelTitle(level)}
+    </span>
+  );
+}
+
+/** Shown only when the backend says the record is synthetic; absent → "not reported", never assumed real. */
+export function SyntheticMark({ synthetic }: { synthetic: boolean | null | undefined }) {
+  if (synthetic === true) return <SyntheticLabel />;
+  if (synthetic === false) return null;
+  return <span className="small muted">synthetic: not reported</span>;
+}
+
+export function ScopeNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="small muted" style={{ margin: 0 }}>
+      <Icon name="shield" size={13} /> {children}
+    </p>
+  );
+}
+
+export function LabelLine() {
+  return (
+    <p className="small muted" data-testid="ld-label" style={{ margin: 0 }}>
+      Here real collectors, AI services and publishing stay switched off.
+    </p>
+  );
+}
+
+/** No brand to show: an administrator has not chosen a client, the client's brands are loading, or there are none. */
+export function NoBrandInScope({ scope, testId, children }: { scope: WorkspaceScope; testId: string; children?: ReactNode }) {
+  if (scope.choose) return <ChooseClient testId={testId} />;
+  if (!scope.settled || scope.client.state.status === "loading") return <LoadingState label="Loading the client's brands…" rows={1} />;
+  return (
+    <EmptyState icon="brand" title="No brand to show" testId={testId}>
+      {scope.tenantParam ? "This client has no brand yet." : children}
+    </EmptyState>
+  );
+}

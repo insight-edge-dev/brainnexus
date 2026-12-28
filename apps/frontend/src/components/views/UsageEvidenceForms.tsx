@@ -139,13 +139,13 @@ const INV0: InvoiceDraft = { providerId: "mock-llm", invoiceId: "inv-synthetic-1
 export function UsageEvidenceForms({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const roles = useActorRoles(mode);
-  const blocked = offline ? "Offline Demo Mode: submitting is disabled (no backend). The fields stay editable so the validation can be checked." : roleBlock(roles, ROLE_REQUIREMENTS.usageEvidence);
+  const blocked = offline ? "Offline Demo Mode: nothing can be sent. The fields stay editable so the validation can be checked." : roleBlock(roles, ROLE_REQUIREMENTS.usageEvidence);
   const dup = (d?: boolean) => (d ? " (duplicate: the identical record already existed; nothing new stored)" : "");
   return (
     <>
       <EvidenceForm
-        title="Record a rate-card version (W29)"
-        intro="A supplied price for one provider meter. Versions are append-only: a correction is a new version. Without a rate card, cost stays Unknown, never 0."
+        title="Enter an example rate of a supplier"
+        intro="An example for test usage only: it never prices a real order. A correction is a new version. A real rate is entered by a platform administrator under Supplier rates and counts after another one approved it."
         testId="w29-rate-form"
         initial={RATE0}
         blocked={blocked}
@@ -161,14 +161,12 @@ export function UsageEvidenceForms({ mode }: { mode: ApiMode }) {
           { key: "rate", label: "Rate per unit" },
           { key: "currency", label: "Currency" },
           { key: "effectiveFrom", label: "Effective from (UTC)" },
-          { key: "source", label: "Source", options: ["SYNTHETIC", "RECORDED"] },
           { key: "sourceRef", label: "Source reference" },
-          { key: "synthetic", label: "Synthetic", check: true },
         ]}
       />
       <EvidenceForm
-        title="Record an FX rate to INR (W29)"
-        intro="One currency conversion at one time. A missing FX keeps the converted total Unknown; no rate is ever assumed."
+        title="Enter an example exchange rate to INR"
+        intro="An example for test usage only. A real exchange rate is entered under Supplier rates and approved by a second administrator. A missing one keeps the total Unknown."
         testId="w29-fx-form"
         initial={FX0}
         blocked={blocked}
@@ -179,13 +177,11 @@ export function UsageEvidenceForms({ mode }: { mode: ApiMode }) {
           { key: "fromCurrency", label: "From currency" },
           { key: "rate", label: "Rate (INR per unit)", hint: "required, > 0" },
           { key: "asOf", label: "As of (UTC)" },
-          { key: "source", label: "Source", options: ["SYNTHETIC", "RECORDED"] },
           { key: "sourceRef", label: "Source reference" },
-          { key: "synthetic", label: "Synthetic", check: true },
         ]}
       />
       <EvidenceForm
-        title="Record a provider invoice line (W29)"
+        title="Record a provider invoice line"
         intro="A line from a provider invoice export, used for reconciliation. Blank quantity or amount stays Unknown. Nothing is paid."
         testId="w29-invoice-form"
         initial={INV0}

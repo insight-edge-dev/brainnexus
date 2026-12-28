@@ -13,14 +13,15 @@ import hashlib
 import json
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.contracts import ContextHandoffParams
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 REF_KEYS = tuple(m.HandoffRefOut.model_fields)
@@ -35,6 +36,7 @@ def handoff_out(r: dict[str, Any]) -> dict[str, Any]:
         "receiver_role_id", "receiver_capability_id", "subject_kind", "subject_id", "execution_id", "approval_id",
         "originating_owner", "passport_sha256", "envelope_sha256", "record_sha256", "receipt_sha256",
         "context_version", "policy_version", "decided_by", "decided_at", "created_at")} | {
+        "due_date": rec.get("due_date"), "expired": bool(r.get("expired")),
         "objective": rec.get("objective") or "", "passport_id": pp.get("passport_id") or "",
         "seal_kind": rcpt.get("seal_kind") or "",
         "sources": [{k: s.get(k) for k in REF_KEYS} for s in pp.get("sources", [])],
@@ -62,7 +64,7 @@ def handoff_summary(view: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_context_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/context")
+    r = APIRouter(prefix="/sandbox/v1/context", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
@@ -72,7 +74,7 @@ def build_context_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:

@@ -1,6 +1,6 @@
 """Sandbox implementations for W23 "Security isolation and credentials lifecycle".
 
-Trigger: tenant onboarding, connector credential rotation, access change or suspected leak. Five steps
+Trigger: a new tenant, a connector credential that is replaced, changed access, or signs of a leak. Five steps
 in the spec's order (A46 owns steps 1 and 5; the same handler serves both, selected by ``stage``):
 
 | Step | Role | Capability | Output (spec wording) |
@@ -73,14 +73,14 @@ NOTIFY_ROLES = ("security_owner", "brand_admin")  # authorized humans, resolved 
 RLS_TABLES = ("brain_executions", "approvals", "memory_items", "audit_log", "brands")
 HIGH_SURFACES = frozenset({"prompt", "log", "export", "browser_storage", "incident_message", "other_brand",
                            "outside_connector"})
-W23_GATES = ("No plaintext tokens in prompts, logs, exports or browser storage; independent approval for privilege "
-             "expansion.",
-             "No token copied to other brands or used outside connector.",
-             "Any leakage blocks production.",
-             "No credentials in incident messages; affected action paused.",
-             "Do not remove security controls to restore availability.")
-W23_EXCEPTIONS = "Unauthorized attempt -> deny/log; expired token -> pause connector; suspected breach -> contain " \
-                 "and escalate."
+W23_GATES = ("Tokens never appear in prompts, logs, exports or the browser; someone independent approves more "
+             "rights.",
+             "A token stays with its brand and its connector.",
+             "Any leak stops production.",
+             "Incident messages hold no credentials; the affected action is paused.",
+             "Security controls stay on, even when that delays recovery.")
+W23_EXCEPTIONS = ("Unauthorized try: deny and log. Token expired: pause the connector. Suspected break-in: "
+                  "contain it and escalate.")
 _REF = re.compile(VAULT_REF)
 _PARTS = re.compile(r"^vault://sandbox/([^/]+)/([^/]+)/([^/]+)/([^/]+)$")
 
@@ -173,6 +173,7 @@ class CredentialRequest(SkillModel):
     tools: tuple[str, ...] = ()
     issued_at: str | None = None
     expires_at: str | None = None
+    retention_days: int | None = None
     rotation_method: str | None = None
     exposure_surfaces: tuple[str, ...] = ()
     description: str = ""
@@ -202,6 +203,7 @@ class CurrentGrant(SkillModel):
     grantee_role_id: str | None = None
     issued_at: str | None = None
     expires_at: str | None = None
+    retention_rule: str | None = None
     execution_id: str
     status: Literal["ACTIVE", "REVOKED"] = "ACTIVE"
 
@@ -232,6 +234,7 @@ class GrantRecord(SkillModel):
     usable_by: dict[str, str]
     issued_at: str | None
     expires_at: str | None
+    retention_rule: str | None = None  # Mission 45 (K11): "delete_after_days:<n>", as the requester stated it
     least_privilege: dict[str, bool]
     secret_value_seen: Literal[False] = False
     secrets_resolved: Literal[False] = False
@@ -482,13 +485,16 @@ def _grant(rt: StepRuntime, inp: AccessInput) -> HandlerResult:
     body = {"scope": sc.model_dump(), "event": req.event, "action": action, "decision": decision,
             "connector": req.connector_id, "ref": fingerprint(ref), "grantee": req.grantee_role_id, "ops": ops,
             "tools": tools, "issued": issued, "expires": expires, "reasons": reasons}
+    keep = f"delete_after_days:{req.retention_days}" if req.retention_days else (cur.retention_rule if cur else None)
+    if keep:  # the approval covers it; without one the digest is what it always was
+        body["retention"] = keep
     sha = _sha(body)
     grant = GrantRecord(
         grant_id=f"grant-{sha[:16]}", event=req.event, action=action, decision=decision, reasons=tuple(reasons),
         connector_id=req.connector_id, platform=conn.platform, credential_ref=ref, ref_fingerprint=fingerprint(ref),
         previous_ref_fingerprint=fingerprint(cur.credential_ref) if cur and req.event == "rotation" else None,
         grantee_role_id=req.grantee_role_id, operations=ops, tools=tools, added=added, removed=removed,
-        privilege_expansion=expansion, issued_at=issued, expires_at=expires,
+        privilege_expansion=expansion, issued_at=issued, expires_at=expires, retention_rule=keep,
         usable_by={"tenant_id": sc.tenant_id, "brand_id": sc.brand_id, "connector_id": req.connector_id,
                    "via": "the connector gateway only (never in prompts, logs, exports or browser storage)"},
         least_privilege={"tools_within_role_allowlist": not outside, "operations_within_registry": not refused_ops},

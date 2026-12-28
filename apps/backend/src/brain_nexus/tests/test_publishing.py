@@ -50,7 +50,7 @@ def test_every_platform_disabled_or_live_off(gate, platform, mode):
     if platform not in POLICY.in_planning_scope:
         assert (out.decision, out.reason) == (Decision.DENY, "PLATFORM_DISABLED")
     elif mode == "live":
-        assert (out.decision, out.reason) == (Decision.DENY, "LIVE_PUBLISHING_OFF")
+        assert (out.decision, out.reason) == (Decision.DENY, "NOT_APPROVED_FOR_PUBLICATION")  # Mission 44: asked first
     else:
         assert out.decision is Decision.ALLOW and out.receipt["synthetic"] is True
     assert not gate.delivery.deliveries or all(d["synthetic"] for d in gate.delivery.deliveries)
@@ -184,7 +184,7 @@ def test_regulated_with_exact_human_approval_sandbox_only(gate, admin_engine):
     out = gate.publish(P(P_REG), req(prop=P_REG, approval_id=aid))
     assert out.decision is Decision.ALLOW and out.receipt["synthetic"] is True
     live = gate.publish(P(P_REG), req(prop=P_REG, approval_id=aid, mode="live", evidence=[REAL_EVIDENCE]))
-    assert (live.decision, live.reason) == (Decision.DENY, "LIVE_PUBLISHING_OFF")
+    assert (live.decision, live.reason) == (Decision.DENY, "NOT_APPROVED_FOR_PUBLICATION")  # a rehearsal approval; Mission 44
 
 
 def test_held_item_can_proceed_after_approval_without_double_delivery(gate, admin_engine):

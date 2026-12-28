@@ -39,7 +39,7 @@ test.describe("research (W02/W03) offline", () => {
     }
     const sna = page.locator('[data-testid="research-held"][data-code="SOURCE_NOT_AUTHORIZED"]');
     await expect(sna).toHaveAttribute("data-route-to", "W04");
-    await expect(sna.getByTestId("research-route")).toContainText("W04");
+    await expect(sna.getByTestId("research-route")).toContainText("entered by hand");
     await expect(page.locator('[data-testid="research-held"][data-code="CONFLICTING_EVIDENCE"]')).toHaveAttribute("data-route-to", "");
     const coverage = page.getByTestId("w02-coverage");
     await expect(coverage.getByTestId("research-missing")).toHaveCount(2);
@@ -49,7 +49,7 @@ test.describe("research (W02/W03) offline", () => {
     }
     await expect(page.getByTestId("w02-records-table").getByTestId("research-missing")).toHaveCount(1);
     await expect(page.getByTestId("w03-queue").getByTestId("queue-dispatch")).toHaveText("Not dispatched");
-    await expect(page.getByTestId("w03-held-clarification")).toContainText("sig-sample-2");
+    await expect(page.getByTestId("w03-held-clarification")).toContainText("sample contested topic");
     await expect(page.getByTestId("synthetic-label").first()).toBeVisible();
     expect(calls).toEqual([]);
   });
@@ -61,24 +61,25 @@ test.describe("research (W02/W03) offline", () => {
     await expect(reg).toHaveAttribute("data-real-enabled", "false");
     await expect(reg.locator('[data-testid="research-connector"][data-admitted="true"]')).toHaveCount(2);
     const real = reg.locator('[data-testid="research-connector"][data-kind="real"]');
-    await expect(real).toHaveCount(7);
+    await expect(real).toHaveCount(12);
     for (const r of await real.all()) {
       await expect(r).toHaveAttribute("data-admitted", "false");
       await expect(r).toHaveAttribute("data-entitlement", "UNKNOWN_PENDING_OWNER");
-      await expect(r.getByTestId("connector-admitted")).toHaveText("Disabled");
+      await expect(r.getByTestId("connector-admitted")).toHaveText("Switched off");
     }
     await expect(reg.locator("button, input, select")).toHaveCount(0);
     await expect(page.locator("main").getByRole("button", { name: FORBIDDEN })).toHaveCount(0);
     // the form offers only admitted connectors
-    const opts = await page.getByTestId("w02-sources").locator('select[data-field="connector_id"] option').allTextContents();
-    expect(opts.sort()).toEqual(["manual_import", "synthetic_fixture"]);
+    const opts = page.getByTestId("w02-sources").locator('select[data-field="connector_id"] option');
+    expect((await opts.evaluateAll((all) => all.map((x) => (x as HTMLOptionElement).value))).sort()).toEqual(["manual_import", "synthetic_fixture"]);
+    expect((await opts.allTextContents()).sort()).toEqual(["Made-up fixture", "Manual import"]);
   });
 
   test("forms: offline submit disabled; validation errors shown and cleared", async ({ page }) => {
     const calls = await noBackend(page);
     await page.goto("/research");
     const w02 = page.getByTestId("w02-form");
-    await expect(w02).toContainText("Offline Demo Mode: submitting is disabled");
+    await expect(w02).toContainText("not possible in the offline demonstration");
     await expect(page.getByTestId("w02-submit")).toBeDisabled();
     await expect(page.getByTestId("w02-form-errors")).toHaveCount(0);
     await page.getByTestId("w02-demand-end").fill("2020-01-01T00:00:00.000Z");
@@ -104,7 +105,8 @@ test.describe("providers offline", () => {
     await expect(page.getByTestId("real-execution")).toHaveAttribute("data-state", "DISABLED");
     await expect(page.getByTestId("real-execution")).toContainText("DISABLED");
     const rows = page.getByTestId("provider-row");
-    await expect(rows).toHaveCount(2);
+    // 3 since home lane E: the offline sample mirrors the backend registry, which now includes the HeyGen pilot row.
+    await expect(rows).toHaveCount(3);
     // Real providers: approved cap 0. The mock's cap is the synthetic sandbox allowance, labelled as such.
     for (const r of await page.locator('[data-testid="provider-row"][data-kind="real"]').all())
       await expect(r.getByTestId("provider-cap")).toHaveAttribute("data-state", "ZERO");
@@ -124,6 +126,8 @@ test.describe("analytics W16/W17 and usage/credit forms offline", () => {
   test("W16/W17 forms render, cannot submit offline, and show validation errors", async ({ page }) => {
     const calls = await noBackend(page);
     await page.goto("/analytics");
+    await page.getByText("Enter figures by hand").click();
+    await page.getByText("Enter visits and enquiries by hand").click();
     await expect(page.getByTestId("w16-form")).toBeVisible();
     await expect(page.getByTestId("w17-form")).toBeVisible();
     await expect(page.getByTestId("w16-submit")).toBeDisabled();
@@ -145,7 +149,7 @@ test.describe("analytics W16/W17 and usage/credit forms offline", () => {
     await expect(page.getByTestId("w29-record-form-errors")).toHaveCount(0);
     await page.getByTestId("w29-form-source").selectOption("RECORDED_EXPORT");
     await page.getByTestId("w29-form-synthetic").uncheck();
-    await expect(page.getByTestId("w29-record-form-errors")).toContainText("REAL_SPEND_DENIED");
+    await expect(page.getByTestId("w29-record-form-errors")).toContainText("real spending is switched off");
     await page.getByTestId("w29-form-quantity").fill("0");
     await expect(page.getByTestId("w29-record-form-errors")).toHaveCount(0);
     await page.getByTestId("w29-form-task").fill("");
@@ -178,7 +182,7 @@ test.describe("lane D client validators mirror the backend", () => {
     expect(backfillErrors({ ...ok, demandStart: "2026-02-30T00:00:00.000Z" }).join()).toContain("Demand window: start");
     const sig = { brandId: B, trigger: "manual_observation", sources: [sourceRow(0)], signals: [{ ...signalRow(0), topic: "abc", claim: "abc" }], note: "" };
     expect(signalsErrors(sig)).toEqual([]);
-    expect(signalsErrors({ ...sig, trigger: "missing_coverage" }).join()).toContain("not a W03 trigger");
+    expect(signalsErrors({ ...sig, trigger: "missing_coverage" }).join()).toContain("choose one of the list");
     expect(signalsErrors({ ...sig, note: "no" }).join()).toContain("Note");
   });
 
@@ -195,9 +199,9 @@ test.describe("lane D client validators mirror the backend", () => {
   test("usage and credits", () => {
     const r = { brandId: B, providerId: "mock-llm", requestId: "r1", lineId: "l1", meter: "m", unit: "u", quantity: "5", outcome: "SUCCEEDED", taskId: "t1", executionId: "", roleId: "", capabilityId: "", source: "SYNTHETIC", synthetic: true, occurredAt: "2026-12-18T09:00:00.000Z" };
     expect(usageRecordErrors(r)).toEqual([]);
-    expect(usageRecordErrors({ ...r, synthetic: false }).join()).toContain("SYNTHETIC_REQUIRED");
-    expect(usageRecordErrors({ ...r, source: "RECORDED_EXPORT", synthetic: false }).join()).toContain("REAL_SPEND_DENIED");
-    expect(usageRecordErrors({ ...r, source: "RECORDED_EXPORT", synthetic: false, quantity: "" }).join()).toContain("REAL_SPEND_DENIED");
+    expect(usageRecordErrors({ ...r, synthetic: false }).join()).toContain("marked as test data");
+    expect(usageRecordErrors({ ...r, source: "RECORDED_EXPORT", synthetic: false }).join()).toContain("real spending is switched off");
+    expect(usageRecordErrors({ ...r, source: "RECORDED_EXPORT", synthetic: false, quantity: "" }).join()).toContain("real spending is switched off");
     expect(usageRecordErrors({ ...r, source: "RECORDED_EXPORT", synthetic: false, quantity: "0.000" })).toEqual([]);
     expect(usageRecordErrors({ ...r, taskId: "" }).join()).toContain("TRACE_REQUIRED");
     expect(usageRunErrors({ brandId: B, trigger: "authorized_request", start: "2026-12-02T00:00:00.000Z", end: "2026-12-01T00:00:00.000Z", traceTaskId: "", traceExecutionId: "", weights: [] }).join()).toContain("end must be after start");

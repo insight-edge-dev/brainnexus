@@ -1,0 +1,222 @@
+capability_id,requirement_count,workflow_count,platforms,best_classification,has_executable,test_count_approx
+-,463,35,-|analytics|article|cockpit|commercial|context|credits|facebook|factory|google_seo|guardian|instagram|journey|onboarding|policy|portfolio|prompt|recovery|release|research|security|seo|telegram|think_tank|usage|website|whatsapp|whatsapp_channels|x|youtube,Implemented and tested,False,0
+C001,1,1,Cross-platform,Implemented and tested,True,4
+C001 C003 C004 C005,1,1,-,Implemented and tested,False,2
+C002,1,1,Cross-platform,Implemented and tested,True,2
+C002 C006,1,1,-,Implemented and tested,False,1
+C003,1,1,Cross-platform,Implemented and tested,True,6
+C004,1,1,Cross-platform,Implemented and tested,True,6
+C005,1,1,Cross-platform,Implemented and tested,True,2
+C006,1,1,Cross-platform,Implemented and tested,True,4
+C007,1,4,Cross-platform,Implemented and tested,True,4
+C007 C015,1,1,-,Implemented and tested,False,2
+C008,1,3,Cross-platform,Implemented and tested,True,2
+C008 C009,1,1,-,Implemented and tested,False,1
+C009,1,3,Cross-platform,Implemented and tested,True,6
+C010,2,4,-|Cross-platform,Pending formal acceptance,True,20
+C011,2,2,-|Cross-platform,Implemented and tested,True,6
+C012,1,1,Cross-platform,Blocked by external authorization,False,0
+C013,2,2,-|Cross-platform,Implemented and tested,True,3
+C014,1,1,Cross-platform,Implemented and tested,True,10
+C014 C078,1,1,-,Implemented and tested,False,5
+C015,1,3,Cross-platform,Implemented and tested,True,2
+C016,2,2,-|Cross-platform,Implemented and tested,True,6
+C017,2,2,-|Cross-platform,Implemented and tested,True,3
+C018,2,4,-|Cross-platform,Implemented but not live-validated,True,11
+C019,1,3,Cross-platform,Implemented and tested,True,6
+C019 C038,1,1,-,Implemented and tested,False,3
+C020,1,7,Cross-platform,Implemented but not live-validated,True,4
+C020 C021 C026 C057 C058 C065 C096,1,1,-,Implemented but not live-validated,False,2
+C021,1,7,Cross-platform,Implemented but not live-validated,True,11
+C022,1,6,Cross-platform,Implemented and tested,True,5
+C022 C023,1,1,-,Implemented and tested,False,1
+C023,1,6,Cross-platform,Implemented and tested,True,11
+C024,1,4,Cross-platform,Implemented and tested,True,4
+C024 C025 C056,1,1,-,Implemented and tested,False,2
+C025,1,4,Cross-platform,Implemented and tested,True,4
+C026,1,8,Cross-platform,Implemented but not live-validated,True,4
+C027,1,8,Cross-platform,Implemented and tested,True,9
+C027 C036,1,1,-,Implemented and tested,False,3
+C028,1,3,Cross-platform,Implemented and tested,True,3
+C028 C051 C052,1,1,-,Implemented and tested,False,1
+C029,1,3,Cross-platform,Implemented and tested,True,3
+C029 C031 C032,1,1,-,Implemented and tested,False,1
+C030,1,4,Cross-platform,Implemented and tested,True,3
+C030 C034,1,1,-,Implemented and tested,False,1
+C031,1,3,Cross-platform,Implemented and tested,True,4
+C032,1,3,Cross-platform,Implemented and tested,True,3
+C033,1,4,Cross-platform,Implemented and tested,True,6
+C033 C039 C063,1,1,-,Implemented and tested,False,3
+C034,1,4,Cross-platform,Implemented and tested,True,12
+C035,2,10,-|Cross-platform,Implemented and tested,True,15
+C036,1,8,Cross-platform,Implemented and tested,True,11
+C037,1,5,Cross-platform,Implemented and tested,True,4
+C037 C046,1,1,-,Implemented and tested,False,2
+C038,1,3,Cross-platform,Implemented and tested,True,27
+C039,1,4,Cross-platform,Implemented and tested,True,8
+C040,1,7,Cross-platform,Implemented and tested,True,4
+C040 C041,1,1,-,Implemented and tested,False,1
+C041,1,7,Cross-platform,Implemented and tested,True,4
+C042,1,5,Cross-platform,Implemented and tested,True,6
+C042 V4C14 V4C18 V4C21 V4C28 V4C29,1,1,-,Implemented and tested,False,1
+C043,1,1,Cross-platform,Implemented and tested,True,2
+C043 C059 C101,1,1,-,Implemented and tested,False,1
+C044,1,3,Cross-platform,Implemented and tested,True,2
+C044 C060 C121,1,1,-,Implemented and tested,False,1
+C045,1,11,Cross-platform,Implemented and tested,True,12
+C045 V4C02 V4C06 V4C07 V4C16 V4C17 V4C20,1,1,-,Implemented and tested,False,1
+C046,1,5,Cross-platform,Implemented and tested,True,9
+C047,2,6,-|Cross-platform,Implemented and tested,True,8
+C048,1,9,Cross-platform,Implemented and tested,True,7
+C048 C062 C079 C103 C127 V4C10 V4C11 V4C13,1,1,-,Implemented and tested,False,1
+C049,2,2,-|Cross-platform,Implemented and tested,True,3
+C050,1,6,Cross-platform,Implemented and tested,True,10
+C050 V4C26,1,1,-,Implemented and tested,False,2
+C051,1,3,YouTube,Implemented and tested,True,4
+C052,1,3,YouTube,Implemented and tested,True,2
+C053,1,3,YouTube,Blocked by external authorization,False,0
+C054,1,1,YouTube,Blocked by external authorization,False,0
+C055,2,4,-|YouTube,Pending formal acceptance,True,15
+C056,1,4,YouTube,Implemented and tested,True,4
+C057,1,8,YouTube,Pending formal acceptance,True,9
+C058,1,7,YouTube,Implemented but not live-validated,True,8
+C059,1,3,YouTube,Implemented and tested,True,2
+C060,1,3,YouTube,Implemented and tested,True,2
+C061,1,3,YouTube,Pending formal acceptance,True,10
+C061 C095,1,1,-,Pending formal acceptance,False,5
+C062,1,9,YouTube,Implemented and tested,True,2
+C063,1,4,YouTube,Implemented and tested,True,3
+C064,1,1,Google / Search,Pending formal acceptance,True,2
+C064 C076,1,1,-,Pending formal acceptance,False,1
+C065,1,7,Google / Search,Pending formal acceptance,True,4
+C066,1,3,Google / Search,Pending formal acceptance,True,8
+C066 C070 C072 C073 C075,1,1,-,Pending formal acceptance,False,4
+C067,1,3,Google / Search,Pending formal acceptance,True,4
+C067 C068 C069 C071 C074,1,1,-,Pending formal acceptance,False,2
+C068,1,3,Google / Search,Pending formal acceptance,True,2
+C069,1,3,Google / Search,Pending formal acceptance,True,2
+C070,1,3,Google / Search,Pending formal acceptance,True,2
+C071,1,3,Google / Search,Pending formal acceptance,True,2
+C072,1,3,Google / Search,Pending formal acceptance,True,2
+C073,1,3,Google / Search,Pending formal acceptance,True,2
+C074,1,3,Google / Search,Pending formal acceptance,True,2
+C075,1,3,Google / Search,Pending formal acceptance,True,2
+C076,1,1,Google / Search,Pending formal acceptance,True,2
+C077,2,2,-|Google / Search,Pending formal acceptance,True,3
+C078,1,1,Google / Search,Pending formal acceptance,True,6
+C079,1,9,Google / Search,Pending formal acceptance,True,2
+C080,1,3,Instagram,Disabled by scope,False,0
+C081,1,4,Instagram,Disabled by scope,False,0
+C082,1,4,Instagram,Disabled by scope,False,0
+C083,1,4,Instagram,Disabled by scope,False,0
+C084,1,1,Instagram,Disabled by scope,False,0
+C085,1,8,Instagram,Disabled by scope,False,0
+C086,1,3,Instagram,Disabled by scope,False,0
+C087,1,5,Instagram,Disabled by scope,False,0
+C088,1,9,Instagram,Disabled by scope,False,0
+C089,1,7,Facebook,Disabled by scope,False,0
+C090,1,3,Facebook,Disabled by scope,False,0
+C091,1,1,Facebook,Disabled by scope,False,0
+C092,1,3,Facebook,Disabled by scope,False,0
+C093,1,8,Facebook,Disabled by scope,False,0
+C094,1,9,Facebook,Disabled by scope,False,0
+C095,1,3,WhatsApp Channels,Pending formal acceptance,True,15
+C096,1,7,WhatsApp Channels,Implemented but not live-validated,True,5
+C097,1,1,WhatsApp Channels,Blocked by external authorization,False,0
+C098,1,1,WhatsApp Channels,Blocked by external authorization,False,0
+C099,1,3,WhatsApp Channels,Blocked by external authorization,False,0
+C100,1,3,WhatsApp Channels,Blocked by external authorization,False,0
+C101,1,1,WhatsApp Channels,Implemented and tested,True,6
+C102,1,7,WhatsApp Channels,Blocked by external authorization,False,0
+C103,1,9,WhatsApp Channels,Implemented and tested,True,2
+C104,1,3,Telegram,Disabled by scope,False,0
+C105,1,4,Telegram,Disabled by scope,False,0
+C106,1,7,Telegram,Disabled by scope,False,0
+C107,1,1,Telegram,Disabled by scope,False,0
+C108,1,7,Telegram,Disabled by scope,False,0
+C109,1,5,Telegram,Disabled by scope,False,0
+C110,1,3,Telegram,Disabled by scope,False,0
+C111,1,1,Telegram,Disabled by scope,False,0
+C112,1,1,X,Disabled by scope,False,0
+C113,1,7,X,Disabled by scope,False,0
+C114,1,7,X,Disabled by scope,False,0
+C115,1,4,X,Disabled by scope,False,0
+C116,1,1,X,Disabled by scope,False,0
+C117,1,8,X,Disabled by scope,False,0
+C118,1,5,X,Disabled by scope,False,0
+C119,1,9,X,Disabled by scope,False,0
+C120,1,1,Own Website / First-party,Blocked by external authorization,False,0
+C121,1,3,Own Website / First-party,Implemented and tested,True,2
+C122,1,3,Own Website / First-party,Implemented and tested,True,2
+C122 C125 C126 V4C12,1,1,-,Implemented and tested,False,1
+C123,1,3,Own Website / First-party,Blocked by external authorization,False,0
+C124,1,1,Own Website / First-party,Blocked by external authorization,False,0
+C125,1,3,Own Website / First-party,Implemented and tested,True,2
+C126,1,3,Own Website / First-party,Implemented and tested,True,2
+C127,1,9,Own Website / First-party,Implemented and tested,True,3
+C128,1,1,Own Website / First-party,Blocked by external authorization,False,0
+C129,1,3,Own Website / First-party,Blocked by external authorization,False,0
+O01,1,3,Shared operations,Implemented and tested,True,5
+O01 V4C15,1,1,-,Implemented and tested,False,2
+O02,1,1,Shared operations,Implemented and tested,True,4
+O02 V4C19 V4C22,1,1,-,Implemented and tested,False,2
+O03,1,7,Shared operations,Implemented and tested,True,14
+O03 V4C04 V4C30,1,1,-,Implemented and tested,False,2
+O04,1,5,Shared operations,Implemented and tested,True,9
+O04 V4C25,1,1,-,Implemented and tested,False,1
+O27,2,2,-|Shared operations,Implemented and tested,True,6
+O40,1,4,Shared operations,Implemented and tested,True,3
+O40 V4C27,1,1,-,Implemented and tested,False,1
+O41,2,9,-|Shared operations,Implemented and tested,True,14
+O46,1,8,Shared operations,Implemented and tested,True,16
+O46 V4C08 V4C23 V4C24,1,1,-,Implemented and tested,False,2
+O47,1,4,Shared operations,Implemented and tested,True,8
+O47 V4C01 V4C03 V4C05,1,1,-,Implemented and tested,False,1
+O49,2,2,-|Shared operations,Pending formal acceptance,True,12
+O50,2,2,-|Shared operations,Implemented and tested,True,6
+O51,2,2,-|Shared operations,Implemented and tested,True,6
+O52,2,2,-|Shared operations,Implemented and tested,True,12
+O53,2,2,-|Shared operations,Implemented and tested,True,6
+O54,2,2,-|Shared operations,Implemented and tested,True,3
+O55,2,2,-|Shared operations,Implemented and tested,True,9
+O56,2,7,-|Shared operations,Pending formal acceptance,True,12
+O57,2,5,-|Shared operations,Pending formal acceptance,True,12
+O58,2,4,-|Shared operations,Pending formal acceptance,True,12
+O59,2,4,-|Shared operations,Pending formal acceptance,True,12
+O60,2,5,-|Shared operations,Pending formal acceptance,True,12
+O61,2,2,-|Shared operations,Implemented and tested,True,9
+O62,2,2,-|Shared operations,Implemented and tested,True,6
+O63,1,1,Shared operations,Implemented and tested,True,6
+O63 V4C09,1,1,-,Implemented and tested,False,3
+O64,2,2,-|Shared operations,Implemented and tested,True,6
+O65,2,2,-|Shared operations,Implemented and tested,True,6
+V4C01,1,1,Shared operations,Implemented and tested,True,2
+V4C02,1,1,Shared operations,Implemented and tested,True,2
+V4C03,1,1,Shared operations,Implemented and tested,True,2
+V4C04,1,1,Shared operations,Implemented and tested,True,2
+V4C05,1,1,Shared operations,Implemented and tested,True,4
+V4C06,1,1,Shared operations,Implemented and tested,True,2
+V4C07,1,1,Shared operations,Implemented and tested,True,2
+V4C08,1,1,Shared operations,Implemented and tested,True,2
+V4C09,1,1,Shared operations,Implemented and tested,True,4
+V4C10,1,1,Shared operations,Implemented and tested,True,4
+V4C11,1,1,Shared operations,Implemented and tested,True,4
+V4C12,1,1,Shared operations,Implemented and tested,True,2
+V4C13,1,1,Shared operations,Implemented and tested,True,4
+V4C14,1,1,Shared operations,Implemented and tested,True,4
+V4C15,1,1,Shared operations,Implemented and tested,True,6
+V4C16,1,1,Shared operations,Implemented and tested,True,2
+V4C17,1,1,Shared operations,Implemented and tested,True,2
+V4C18,1,1,Shared operations,Implemented and tested,True,4
+V4C19,1,1,Shared operations,Implemented and tested,True,2
+V4C20,1,1,Shared operations,Implemented and tested,True,2
+V4C21,1,1,Shared operations,Implemented and tested,True,2
+V4C22,1,1,Shared operations,Implemented and tested,True,2
+V4C23,1,1,Shared operations,Implemented and tested,True,2
+V4C24,1,1,Shared operations,Implemented and tested,True,2
+V4C25,1,1,Shared operations,Implemented and tested,True,2
+V4C26,1,1,Shared operations,Implemented and tested,True,2
+V4C27,1,1,Shared operations,Implemented and tested,True,2
+V4C28,1,1,Shared operations,Implemented and tested,True,2
+V4C29,1,1,Shared operations,Implemented and tested,True,2
+V4C30,1,1,Shared operations,Implemented and tested,True,2

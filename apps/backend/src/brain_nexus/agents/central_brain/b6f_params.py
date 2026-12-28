@@ -68,6 +68,15 @@ class LifecycleEvent(_Row):
     to_plan_id: S | None = None
 
 
+class RecordedCheck(_Row):
+    """Mission 45: one question the server answered from the stored records (``core.commercial.commercial_records``)."""
+
+    step: Literal[1, 2, 3]
+    what: S
+    state: Literal["GOOD", "PROBLEM", "URGENT", "UNKNOWN"]
+    text: S
+
+
 class Lane(_Row):
     lane_id: S
     platform: S
@@ -137,6 +146,14 @@ class OptimizationCandidate(_Row):
     independent_regression: Literal["PASS", "FAIL"] | None
     regression_run_by: S | None = None
     proposed_by: S
+
+
+class EngineComparison(_Row):
+    """Mission 45 (T46): one engine beside the one in use, from stored orders and the decisions of people."""
+    comparison_id: S
+    state: Literal["ready", "not_open", "fewer_approved", "not_cheaper", "not_measured", "not_enough_runs", "nothing_to_compare",
+                   "tried_and_worse", "worse_since_the_change"]
+    text: Annotated[str, Field(min_length=1, max_length=600)]
 
 
 class InheritedDecision(_Row):
@@ -336,9 +353,10 @@ class W13Input(_Row):
     actions: _many(RequestedAction, 50) = ()  # type: ignore[valid-type]
     search_console_rows: _many(GscRow, 400) = ()  # type: ignore[valid-type]
     design: Literal["none", "pre_post", "controlled"] = "none"
-    # Batch 8 lane E: one W13 format variant (skills_b8e_seo); None keeps the default capabilities
+    # Batch 8 lane E: one W13 format variant (skills_b8e_seo); None keeps the default capabilities. Mission 41 S7:
+    # ``followup_metric_definitions`` runs step 6 as A38 C048 (skills_m41_s7)
     variant: Literal["cannibalization", "sitemap", "structured_data", "page_experience", "image_seo", "video_seo",
-                     "content_freshness"] | None = None
+                     "content_freshness", "followup_metric_definitions"] | None = None
 
 
 class InviteIn(_Row):
@@ -373,12 +391,29 @@ class W15Input(_Row):
     funnel_events: _many(FunnelEvent, 50) = ()  # type: ignore[valid-type]
     # Batch 8 lane E: one W15 format variant (skills_b8e_journey); None keeps the default capabilities
     # Batch 9 lane 2: + "whatsapp_invite" (A33 C101, skills_b9b_journey) and its optional ``invites`` rows
+    # Mission 40 recovery S6B: + "cta_copy_placement" (A35 C044), "conversion_ingestion" (A36 C125) and
+    # "attribution_privacy" (A36 C126) (skills_m40r_journey; no new request rows)
     variant: Literal["playlists", "end_screen", "youtube_diagnostics", "whatsapp_channel_review",
-                     "whatsapp_invite"] | None = None
+                     "whatsapp_invite", "cta_copy_placement", "conversion_ingestion",
+                     "attribution_privacy"] | None = None
     invites: _many(InviteIn, 20) = ()  # type: ignore[valid-type]
 
 
-class W31Input(_Row):
+FROM_RECORDS = "Mission 45: the server reads everything below from the stored records; send none of it then"
+
+
+class _Recorded(_Row):
+    from_records: bool = Field(default=False, description=FROM_RECORDS)
+    recorded: _many(RecordedCheck, 100) = Field(default=(), description="filled by the server, never by a request")  # type: ignore[valid-type]
+
+    @model_validator(mode="after")
+    def _only_the_server_records(self) -> "_Recorded":
+        if self.recorded and not self.from_records:
+            raise ValueError("recorded is filled by the server")
+        return self
+
+
+class W31Input(_Recorded):
     subscription: Subscription | None = None
     requests: _many(ServerRequest, 200) = ()  # type: ignore[valid-type]
     webhooks: _many(Webhook, 100) = ()  # type: ignore[valid-type]
@@ -387,8 +422,8 @@ class W31Input(_Row):
     lifecycle: _many(LifecycleEvent, 50) = ()  # type: ignore[valid-type]
 
 
-class W32Input(_Row):
-    niche_config: Annotated[dict[str, Any], Field(max_length=20)]
+class W32Input(_Recorded):
+    niche_config: Annotated[dict[str, Any] | None, Field(max_length=20)] = None  # needed unless the server reads the records
     lanes: _many(Lane, 30) = ()  # type: ignore[valid-type]
     probes: _many(AccessProbe, 100) = ()  # type: ignore[valid-type]
     revocations: _many(Revocation, 50) = ()  # type: ignore[valid-type]
@@ -397,14 +432,23 @@ class W32Input(_Row):
     deletions: _many(DeletionRequest, 100) = ()  # type: ignore[valid-type]
     provider_rights: _many(ProviderRight, 200) = ()  # type: ignore[valid-type]
 
+    @model_validator(mode="after")
+    def _configuration(self) -> "W32Input":
+        if self.niche_config is None and not self.from_records:
+            raise ValueError("niche_config is required")
+        return self
+
 
 class W33Input(_Row):
+    from_records: bool = Field(default=False, description="Mission 45: the server reads everything below from the stored records"
+                                                          " of the brand; send none of it then")
     viewer: Literal["client", "team"] = "team"
     metrics: _many(CockpitMetric, 100) = ()  # type: ignore[valid-type]
     actions: _many(CockpitActionIn, 50) = ()  # type: ignore[valid-type]
     records: _many(OpsRecord, 200) = ()  # type: ignore[valid-type]
     decision_actions: _many(S, 50) = ()  # type: ignore[valid-type]
     candidates: _many(OptimizationCandidate, 50) = ()  # type: ignore[valid-type]
+    compared: _many(EngineComparison, 50) = ()  # type: ignore[valid-type]
 
 
 class W34Input(_Row):

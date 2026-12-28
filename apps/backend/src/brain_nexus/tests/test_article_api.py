@@ -170,3 +170,25 @@ def test_publish_gate_denies_article_and_website(db, settings, admin_engine, pla
                         {"k": req.idempotency_key}).one()
         assert (row.decision, row.delivery_ref) == ("DENY", None)
         c.execute(text("DELETE FROM publish_records WHERE idempotency_key=:k"), {"k": req.idempotency_key})
+
+
+@pytest.mark.parametrize("variant,capability,step", [("glossary", "C078", 1), ("claim_ledger", "C019", 3)])
+def test_an_article_can_name_a_format_variant(db, settings, admin_engine, variant, capability, step):
+    """Mission 43: these variants were implemented, but no request could name them. A brand of its own, because a
+    second article on the same knowledge is held as a near-copy."""
+    brand, token = f"brand-t11-{variant.replace('_', '-')}", secrets.token_urlsafe(32)
+    with admin_engine.begin() as c:
+        c.execute(text("INSERT INTO brands VALUES (:b, :t, :b) ON CONFLICT DO NOTHING"), {"b": brand, "t": T1})
+    ed = principal(actor=f"editor-{brand}", roles=("brand_editor",), brand=brand, prop=None, human=True)
+    for kind, title, content, tags in seed.ITEMS:
+        BrandMemory(db).add_knowledge(ed, brand, kind=kind, title=title, content=content, source_ref=seed.SOURCE_REF,
+                                      tags=tags)
+    own = TestClient(create_app(settings=settings, db=db, authn=DevTokenAuthenticator(
+        {token: {"actor_id": f"pub-{brand}", "roles": ["publisher"], "tenant_id": T1, "brand_id": brand}})))
+    h = {"Authorization": f"Bearer {token}"}
+    r = own.post(AR, headers={**h, **_idem()}, json=_body(brand=brand, variant=variant))
+    assert r.status_code == 202, r.text
+    out = r.json()
+    assert out["status"] == "AWAITING_APPROVAL", out
+    x = own.get(f"/sandbox/v1/brain/executions/{out['execution_id']}", headers=h).json()
+    assert next(s for s in x["plan"]["steps"] if s["workflow_step_index"] == step)["capability_id"] == capability

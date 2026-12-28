@@ -602,7 +602,9 @@ def plan_model_bounds(case: Case) -> list[dict[str, Any]]:
     prices = _docs_read_prices()
     rows: list[dict[str, Any]] = []
     for t in case.evaluator.model_tasks:
-        spec = BRAIN_TASKS[t.task_kind]
+        from brain_nexus.agents.central_brain.intelligence.evaluation import as_measurement
+
+        spec = as_measurement(BRAIN_TASKS[t.task_kind])  # Mission 38: same requests; plan-only capture never HOLDs
         cap = _CaptureHandle()
         binding = TaskBinding(tenant_id="tenant-eval", brand_id="brand-eval", workflow_id=case.workflow_id or "W12",
                               step_id="content-eval", run_id=f"plan-{case.case_id}", correlation_id=case.case_id,

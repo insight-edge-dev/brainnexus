@@ -38,6 +38,7 @@ from typing import Literal
 from brain_nexus.agents.central_brain.contracts import ResultStatus
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, StepRuntime
+from brain_nexus.agents.central_brain.research_history import covers, region_key
 from brain_nexus.agents.central_brain.skills_analytics import parse_ts, seal
 from brain_nexus.agents.central_brain.skills_research import (
     BaselineInput,
@@ -87,21 +88,23 @@ def _adjacent(prev: str, last: str, grain: Grain) -> bool:
 
 def synthesize(inp: BaselineInput, grain: Grain) -> tuple[list[str], int]:
     """Synthesis statements for admitted demand records, and the number of records not resolvable at ``grain``."""
-    eligible = set(inp.registry.searchable_after_approval) | set(inp.registry.synthetic_labelled)
     label = "week" if grain == "week" else "month"
     series: dict[tuple[str, ...], dict[str, list[float]]] = {}
     sources: dict[tuple[str, ...], set[str]] = {}
     unresolved = 0
-    for x in inp.validated.records:
-        if x.kind != "demand" or x.record_id not in eligible or x.value is None:
+    for x in inp.counted()[0]:
+        if x.kind != "demand" or x.value is None:
             continue
         b = bucket_of(x.period_start_at, x.period_end_at, grain)
         if b is None:
             unresolved += 1
             continue
         # weekly trend: one series per source and metric; monthly theme: one theme per metric across sources
-        key = ((x.source_id, x.metric, x.unit, "synthetic" if x.synthetic else "recorded") if grain == "week"
-               else (x.metric, x.unit, "synthetic" if x.synthetic else "recorded"))
+        # another region, or a day beside a week, is a series of its own and is named so
+        span = covers(x.period_start_at, x.period_end_at)
+        own = (*((region_key(x.region),) if x.region else ()), *((f"per {span}",) if span != label else ()))
+        key = ((x.source_id, x.metric, *own, x.unit, "synthetic" if x.synthetic else "recorded") if grain == "week"
+               else (x.metric, *own, x.unit, "synthetic" if x.synthetic else "recorded"))
         series.setdefault(key, {}).setdefault(b, []).append(x.value)
         sources.setdefault(key, set()).add(x.source_id)
     title = "Weekly trend synthesis" if grain == "week" else "Monthly theme synthesis"
@@ -110,7 +113,7 @@ def synthesize(inp: BaselineInput, grain: Grain) -> tuple[list[str], int]:
         buckets = sorted(series[key].items())
         name = "/".join(key[:-2]) + f" ({key[-1]}, {key[-2]})"
         if grain == "month":
-            name = f"theme '{key[0]}' ({key[-1]}, {key[-2]}; {len(sources[key])} source(s))"
+            name = f"theme '{'/'.join(key[:-2])}' ({key[-1]}, {key[-2]}; {len(sources[key])} source(s))"
         if len(buckets) < 2:
             out.append(f"{title}: {name}: {len(buckets)} {label}(s): INSUFFICIENT_HISTORY (no direction stated).")
             continue
@@ -163,8 +166,14 @@ def emerging_signals(rt: StepRuntime, inp: SignalsInput) -> HandlerResult:
         if c.status != "CANDIDATE":
             marked.append(c)
             continue
-        n = len(topic_sources[c.topic.strip().lower()])
-        note = (f"EMERGING: 1 admitted source for this topic in this run; corroboration pending (A09 verifies)"
+        topic = c.topic.strip().lower()
+        n = len(topic_sources[topic])
+        # Mission 45: other sources that observed the subject in approved runs, as long as their signal has not run out;
+        # practice never supports a real signal
+        before = {str(e["source_id"]) for e in inp.earlier if str(e["topic"]).strip().lower() == topic and e["expires_at"] > inp.as_of
+                  and (c.synthetic or not e["synthetic"])} - topic_sources[topic]
+        note = (f"ESTABLISHED: {n + len(before)} admitted sources observed this topic, {len(before)} of them in earlier approved runs" if before
+                else "EMERGING: 1 admitted source for this topic in this run; corroboration pending (A09 verifies)"
                 if n == 1 else f"ESTABLISHED: {n} admitted sources observed this topic in this run")
         marked.append(c.model_copy(update={"reasons": (*c.reasons, note)}))
     out = seal(CandidateSignals, {"candidates": tuple(marked), "sources": base.sources,
@@ -182,7 +191,7 @@ def predictive_hypotheses(rt: StepRuntime, inp: OpportunityInput) -> HandlerResu
              f"evidence until {o.expires_at}; falsified if revalidation at or after that time finds no supporting "
              "authorized source; testable only through a W18 bounded experiment (not run here)")
         opps.append(o.model_copy(update={"rationale": (*o.rationale, h)}))
-    out = seal(Opportunities, {"opportunities": tuple(opps), "not_scored": base.not_scored,
+    out = seal(Opportunities, {"opportunities": tuple(opps), "observed": base.observed, "not_scored": base.not_scored,
                                "prior_sha256": base.prior_sha256})
     return HandlerResult(ResultStatus.COMPLETED, out, (), 0.9)
 

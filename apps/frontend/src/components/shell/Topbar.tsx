@@ -4,10 +4,17 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { authApi, safeIdpUrl } from "../../lib/auth-client";
+import { forgetAll } from "../../lib/kept";
+import { rolesText } from "../../lib/role-names";
 import { sessionDisplayName } from "../../lib/session-reader";
-import { findNav } from "../../lib/nav";
+import { OUTSIDE_PAGES } from "../../lib/nav";
+import { findPortalNav, portalKind } from "../../lib/portal";
 import { ModeIndicator } from "../ModeIndicator";
-import { summarizeHealth, useShellStatus } from "./ShellStatus";
+import { Icon } from "../ui/Icon";
+import { LookBrand, useLook } from "./Look";
+import { QuickFind } from "./QuickFind";
+import { useShellStatus } from "./ShellStatus";
+import { StateBox } from "./StateBox";
 
 function initials(id: string): string {
   const parts = id.split(/[-_\s]+/).filter(Boolean);
@@ -16,10 +23,11 @@ function initials(id: string): string {
 
 export function Topbar() {
   const pathname = usePathname() ?? "/";
-  const found = findNav(pathname);
-  const title = found?.entry.label ?? "Not found";
-  const { mode, health, context, auth, refreshAuth } = useShellStatus();
-  const h = summarizeHealth(mode, health);
+  const { mode, context, auth, refreshAuth, shown } = useShellStatus();
+  const kind = portalKind(shown.portal);
+  const look = useLook();
+  const found = findPortalNav(kind, pathname);
+  const title = found?.entry.label ?? OUTSIDE_PAGES[pathname] ?? "Not found";
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const session = auth.status === "ok" && auth.data?.state === "SIGNED_IN" ? auth.data.session : null;
@@ -30,6 +38,7 @@ export function Topbar() {
     setSignOutError(null);
     try {
       const r = await authApi.logout();
+      forgetAll();
       refreshAuth();
       const url = safeIdpUrl(r.logout_url);
       if (url) window.location.assign(url);
@@ -41,52 +50,61 @@ export function Topbar() {
   }
 
   let who = "Demo operator";
-  let role = "Offline demo · synthetic";
+  let role = "Offline demo · test data";
   let signIn: "SIGNED_IN" | "SIGNED_OUT" | "UNAVAILABLE" | "OFFLINE" | "CHECKING" | "ERROR" = "OFFLINE";
   if (mode === "connected-sandbox") {
     signIn = auth.status === "error" ? "ERROR" : auth.data ? auth.data.state : "CHECKING";
     if (session) {
       who = sessionDisplayName(session);
-      role = `${session.roles.length ? session.roles.join(" · ") : "no roles"} · signed in`;
+      role = rolesText(session.roles);
+    } else if (signIn === "CHECKING" && shown.who) {
+      who = shown.who.name;
+      role = shown.who.role;
     } else if (context.status === "ok" && context.data) {
       who = context.data.actor_id;
-      role = context.data.roles.length ? context.data.roles.join(" · ") : "no roles";
+      role = rolesText(context.data.roles);
     } else if (context.status === "error") {
-      who = "Operator unavailable";
-      role = "context could not load";
+      who = "Not known";
+      role = "account could not be read";
     } else {
-      who = "Loading operator…";
-      role = "sandbox context";
+      who = "Loading…";
+      role = "";
     }
   }
 
   return (
     <header className="topbar">
-      <div className="crumbs">
-        <nav aria-label="Breadcrumb">
-          <ol>
-            <li>BRAIN NEXUS</li>
-            {found && <li>{found.group}</li>}
-            <li aria-current="page">{title}</li>
-          </ol>
-        </nav>
-        <span className="crumbs-title">{title}</span>
-      </div>
+      {/* the browser tab and a screen reader name the open page */}
+      <title>{`${title} · ${look?.name ?? "Brain Nexus"}`}</title>
+      <Link href="/" className="brand">
+        {look ? <LookBrand look={look} /> : (
+          <>
+            <span className="brand-mark">
+              <Icon name="logo" size={21} />
+            </span>
+            <span className="brand-text">
+              <span className="brand-name">BRAIN NEXUS</span>
+              <span className="brand-sub">Synapse OS</span>
+              <span className="sr-only">, to the overview</span>
+            </span>
+          </>
+        )}
+      </Link>
+      {!kind && OUTSIDE_PAGES[pathname] ? null : <QuickFind />}
       <div className="topbar-right">
         <ModeIndicator mode={mode} />
-        <span className={`pill ${h.tone === "idle" ? "" : h.tone}`} data-testid="health-indicator" title="Live result of GET /sandbox/v1/system/health">
-          <span className={`dot ${h.tone}`} aria-hidden="true" />
-          {h.label}
-        </span>
-        <div className="profile" data-testid="operator-profile" data-signin={signIn}>
+        <StateBox />
+        {shown.nobody ? null : <div className="profile" data-testid="operator-profile" data-signin={signIn}>
           <span className="avatar" aria-hidden="true">{initials(who)}</span>
           <span className="profile-text">
             <span className="profile-name" style={{ display: "block" }}>{who}</span>
             <span className="profile-role" style={{ display: "block" }}>{role}</span>
           </span>
-        </div>
-        {session ? (
-          <button type="button" className="btn btn-sm" onClick={signOut} disabled={signingOut} data-testid="shell-sign-out" title={signOutError ?? "Revoke this browser session"}>
+        </div>}
+        {signIn === "CHECKING" && shown.who ? (
+          <button type="button" className="btn btn-sm" disabled title="Your session is being checked">Sign out</button>
+        ) : session ? (
+          <button type="button" className="btn btn-sm" onClick={signOut} disabled={signingOut} data-testid="shell-sign-out" title={signOutError ?? "End your session in this browser"}>
             {signingOut ? "Signing out…" : "Sign out"}
           </button>
         ) : (

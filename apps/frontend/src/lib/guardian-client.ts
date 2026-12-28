@@ -49,9 +49,9 @@ export function parseObservations(wf: GuardianWorkflow, raw: string): { ok: true
   try {
     v = JSON.parse(raw);
   } catch {
-    return { ok: false, errors: ["Observations: not valid JSON"] };
+    return { ok: false, errors: ["Observations: not readable"] };
   }
-  if (v === null || typeof v !== "object" || Array.isArray(v)) return { ok: false, errors: ["Observations: must be a JSON object"] };
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return { ok: false, errors: ["Observations: not in the expected form"] };
   const fields = OBSERVATION_FIELDS[wf];
   const errors: string[] = [];
   const out: Record<string, Record<string, unknown>[]> = {};

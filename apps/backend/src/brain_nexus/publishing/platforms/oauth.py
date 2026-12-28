@@ -24,7 +24,7 @@ YT = "https://www.googleapis.com/auth/"
 SCOPE_PURPOSE = {
     YT + "youtube.upload": "upload videos (videos.insert)",
     YT + "youtube.readonly": "read channel/playlist/video metadata",
-    YT + "youtube.force-ssl": "manage videos/comments over SSL (needed only for metadata updates)",
+    YT + "youtube.force-ssl": "add caption tracks (captions.insert) and update metadata; never requested by default",
     YT + "yt-analytics.readonly": "read YouTube Analytics reports",
 }
 # Documented but refused (broader than any planned use, or monetary/partner data).

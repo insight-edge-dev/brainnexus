@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { contentRange, parseRange, proxyRange } from "../src/lib/http-range";
 import { ROLE_REQUIREMENTS, roleBlock } from "../src/lib/roles";
-import { registryBody, registryDraftErrors, reviewBlock, type RegistryDraft } from "../src/lib/registries-client";
+import { EMPTY_REGISTRY_DRAFT, registryBody, registryDraftErrors, reviewBlock, type RegistryDraft } from "../src/lib/registries-client";
 import { fxBody, fxErrors, invoiceBody, invoiceErrors, rateErrors, type FxDraft, type InvoiceDraft, type RateDraft } from "../src/lib/usage-evidence";
 import { EVIDENCE_WORKFLOWS, parseRunInput, readActivity } from "../src/lib/runs-client";
 import type { RegistryEntryView } from "../src/contracts/generated";
@@ -59,13 +59,12 @@ test("roleBlock: unknown roles never block; a missing role gives the exact reaso
   expect(roleBlock(["brand_editor"], ROLE_REQUIREMENTS.usageEvidence)).toBeNull();
   expect(roleBlock(["publisher"], ROLE_REQUIREMENTS.registryAuthor)).toBeNull();
   const r = roleBlock(["viewer"], ROLE_REQUIREMENTS.registryReviewer);
-  expect(r).toContain("sandbox_approver");
-  expect(r).toContain("viewer");
-  expect(r).toContain("403");
-  expect(roleBlock([], ROLE_REQUIREMENTS.usageEvidence)).toContain("has: none");
+  expect(r).toContain("needs this role: Approver"); // in words, not in the names of the backend (Mission 45)
+  expect(r).toContain("You have: Viewer");
+  expect(roleBlock([], ROLE_REQUIREMENTS.usageEvidence)).toContain("You have: No role");
 });
 
-const REG: RegistryDraft = { registry: "consent", action: "RECORD", subject: "list-1", basis: "contract", purpose: "service updates", regulated: false, linksAllowed: false, note: "" };
+const REG: RegistryDraft = { ...EMPTY_REGISTRY_DRAFT, registry: "consent", action: "RECORD", subject: "list-1", basis: "contract", purpose: "service updates", regulated: false, linksAllowed: false, note: "" };
 
 test("registries: validation mirrors store.validate; bodies carry only the registry's fields; review blocks", () => {
   expect(registryDraftErrors(REG)).toEqual([]);
@@ -79,20 +78,24 @@ test("registries: validation mirrors store.validate; bodies carry only the regis
   expect(registryDraftErrors({ ...REG, note: "ab" }).join()).toContain("Note");
   expect(registryBody(REG, "b1")).toEqual({ subject_key: "list-1", action: "RECORD", value: { basis: "contract", purpose: "service updates" }, brand_id: "b1", note: null });
   expect(registryBody({ ...REG, action: "REVOKE" }, "").value).toEqual({});
-  expect(registryBody({ ...REG, registry: "destination", subject: "https://e.org", regulated: true }, "b").value).toEqual({ regulated: true });
+  // a page may say what it is for; without that only the tick is sent
+  expect(registryBody({ ...REG, registry: "destination", subject: "https://e.org", regulated: true }, "b").value).toEqual({ regulated: true, purpose: "service updates" });
+  expect(registryBody({ ...REG, registry: "destination", subject: "https://e.org", regulated: true, purpose: " " }, "b").value).toEqual({ regulated: true });
   expect(registryBody({ ...REG, registry: "link_rule", subject: "whatsapp", linksAllowed: true }, "b").value).toEqual({ links_allowed: true });
-  const e: RegistryEntryView = { entry_id: "e1", registry: "consent", subject_key: "s", action: "RECORD", value: {}, author_id: "alice", author_role: "brand_editor", synthetic: false, entry_sha256: "0".repeat(64), created_at: "2026-12-20T00:00:00.000Z", status: "PENDING_REVIEW" };
-  expect(reviewBlock(e, "bob")).toBeNull();
-  expect(reviewBlock(e, "alice")).toContain("SELF_REVIEW");
-  expect(reviewBlock({ ...e, synthetic: true }, "bob")).toContain("fixture");
-  expect(reviewBlock({ ...e, action: "REVOKE" }, "bob")).toContain("not reviewed");
-  expect(reviewBlock({ ...e, review: { decision: "APPROVED", reviewer_id: "carol", reviewed_at: "2026-12-20T00:00:00.000Z" } }, "bob")).toContain("approved");
+  const e: RegistryEntryView = { entry_id: "e1", registry: "consent", subject_key: "s", action: "RECORD", value: {}, author_id: "alice", author_role: "brand_editor", synthetic: false, entry_sha256: "0".repeat(64), created_at: "2026-12-20T00:00:00.000Z", status: "PENDING_REVIEW", may_decide: true, why_not: null };
+  expect(reviewBlock(e, null)).toBeNull();
+  expect(reviewBlock({ ...e, may_decide: false, why_not: "OWN_WORK" }, null)).toContain("another approver"); // the server knows both accounts of a person
+  expect(reviewBlock({ ...e, may_decide: false, why_not: "ROLE" }, "Approver needed")).toBe("Approver needed");
+  expect(reviewBlock({ ...e, may_decide: false, why_not: "ROLE" }, null)).toContain("does not accept");
+  expect(reviewBlock({ ...e, synthetic: true }, null)).toContain("fixture");
+  expect(reviewBlock({ ...e, action: "REVOKE" }, null)).toContain("not reviewed");
+  expect(reviewBlock({ ...e, review: { decision: "APPROVED", reviewer_id: "carol", reviewed_at: "2026-12-20T00:00:00.000Z" } }, null)).toContain("approved");
 });
 
 test("usage evidence: rate card / FX / invoice validation mirrors the request models and router refusals", () => {
   const rate: RateDraft = { rateCardId: "rc-1", providerId: "mock-llm", meter: "input_tokens", unit: "token", version: "1", rate: "0.5", currency: "USD", effectiveFrom: "2026-12-01T00:00:00.000Z", source: "SYNTHETIC", sourceRef: "fixture", synthetic: true };
   expect(rateErrors(rate)).toEqual([]);
-  expect(rateErrors({ ...rate, synthetic: false }).join()).toContain("SYNTHETIC_REQUIRED");
+  expect(rateErrors({ ...rate, synthetic: false }).join()).toContain("marked as test data");
   expect(rateErrors({ ...rate, version: "0" }).join()).toContain("Version");
   expect(rateErrors({ ...rate, currency: "usd" }).join()).toContain("Currency");
   expect(rateErrors({ ...rate, effectiveFrom: "2026-12-01" }).join()).toContain("UTC timestamp");
@@ -133,7 +136,7 @@ test("offline /runs: the execution explains what the AI did, why it is held and 
   await expect(a).toBeVisible({ timeout: 15_000 });
   await expect(a).toHaveAttribute("data-active", "NONE");
   await expect(a.getByTestId("ai-activity-now")).toContainText("Not running");
-  await expect(a.getByTestId("ai-activity-output")).toContainText("sample-role-a/sample-cap-a");
+  await expect(a.getByTestId("ai-activity-output")).toContainText("Draft (sample)");
   await expect(a.getByTestId("ai-activity-held")).toContainText("Hold: sample hold");
   await expect(a.getByTestId("ai-activity-budget").getByRole("link", { name: /Spend/ })).toHaveAttribute("href", "/spend");
   expect(calls).toEqual([]);
@@ -152,8 +155,11 @@ test("offline /usage: rate-card, FX and invoice forms validate and stay disabled
   await expect(fx.getByTestId("w29-fx-form-errors")).toContainText("greater than 0");
   await fx.getByTestId("w29-fx-form-rate").fill("83.1");
   await expect(fx.getByTestId("w29-fx-form-errors")).toHaveCount(0);
-  await fx.getByTestId("w29-fx-form-synthetic").uncheck();
-  await expect(fx.getByTestId("w29-fx-form-errors")).toContainText("SYNTHETIC_REQUIRED");
+  // Mission 45: only examples are entered here; a real rate needs two platform administrators, and the server refuses it at this place
+  for (const id of ["w29-rate-form", "w29-fx-form"]) {
+    await expect(page.getByTestId(`${id}-synthetic`)).toHaveCount(0);
+    await expect(page.getByTestId(id)).toContainText("Supplier rates");
+  }
   expect(calls).toEqual([]);
 });
 
@@ -163,7 +169,7 @@ test("offline /policy: registries panel validates per registry, explains the rev
   const p = page.getByTestId("registries-panel");
   await expect(p).toBeVisible({ timeout: 15_000 });
   await expect(p.getByTestId("registry-submit")).toBeDisabled();
-  await expect(p.getByTestId("registry-submit-block")).toContainText("Offline Demo Mode");
+  await expect(p.getByTestId("registry-submit-block")).toContainText("not possible in the offline demonstration");
   await expect(p.getByTestId("registry-errors")).toContainText("Subject key is required");
   await p.getByTestId("registry-tab-destination").click();
   await expect(p.getByTestId("registry-form")).toHaveAttribute("data-registry", "destination");
@@ -207,7 +213,8 @@ test("offline /approvals: no approve button is ever enabled without a backend to
 // ---- FM-6 pass 2 ----
 import { provenanceOrigin, recoveryBlock } from "../src/lib/production-client";
 import { MOCK_PRODUCTION_RUN } from "../src/mock/production";
-import { parseCredentialRefs, parseObject, parseQuotaOps, DISPATCH_BLOCKER } from "../src/lib/platforms-client";
+import { EMPTY_POST, commentRows, figureRows, postContent, postErrors, quotaOps } from "../src/lib/platform-forms";
+import { parseCredentialRefs, parseObject, DISPATCH_BLOCKER } from "../src/lib/platforms-client";
 import { MEDIA_OPS, placeholderErrors, readLoudness, resultKind } from "../src/lib/media-tools";
 import { opaqueFor } from "../src/lib/sandbox-client";
 import { validateWire } from "../src/contracts/validate";
@@ -215,9 +222,9 @@ import { validateWire } from "../src/contracts/validate";
 test("production: recovery reasons mirror production_b9c.recover; stage origin read as recorded", () => {
   const run = { ...MOCK_PRODUCTION_RUN };
   expect(recoveryBlock(run, "sample-actor", true)).toContain("Offline");
-  expect(recoveryBlock(run, "sample-actor", false)).toContain("RUN_NOT_RECOVERABLE");
+  expect(recoveryBlock(run, "sample-actor", false)).toContain("can be repaired");
   const failed = { ...run, status: "FAILED", activity: { ...run.activity, recovery_endpoint: "POST /sandbox/v1/production/runs/x/recovery" } };
-  expect(recoveryBlock(failed, "someone-else", false)).toContain("NOT_RUN_REQUESTER");
+  expect(recoveryBlock(failed, "someone-else", false)).toContain("can ask for recovery");
   expect(recoveryBlock(failed, "sample-actor", false)).toBeNull();
   expect(recoveryBlock({ ...failed, activity: { ...failed.activity, recovery_endpoint: null } }, "sample-actor", false)).toContain("NO_RECOVERY_SUBJECT");
   expect(provenanceOrigin({ provenance: { kind: "real", origin: "model", answer_source: "knowledge", ai_generated: true } })).toEqual({ origin: "model", answer_source: "knowledge", ai_generated: true });
@@ -246,17 +253,25 @@ test("platforms helpers: vault reference names only, quota lines, JSON objects; 
   expect(secret.ok).toBe(false);
   expect(!secret.ok && secret.error).toContain("vault://");
   expect(parseCredentialRefs("a=vault://x\na=vault://y").ok).toBe(false);
-  expect(parseQuotaOps("videos.insert 2026-12-22T09:00:00.000Z").ok).toBe(true);
-  expect(parseQuotaOps("videos.insert tomorrow").ok).toBe(false);
-  expect(parseQuotaOps("").ok).toBe(false);
+  const day = { day: "2026-12-22", uploads: "2", covers: "1", captions: "0" };
+  expect(quotaOps(day).ops.map((o) => o.method)).toEqual(["videos.insert", "videos.insert", "thumbnails.set"]);
+  expect(quotaOps({ ...day, day: "tomorrow" }).error).toBeTruthy();
+  expect(quotaOps({ ...day, uploads: "-1" }).error).toBeTruthy();
+  expect(quotaOps({ ...day, uploads: "0", covers: "0" }).error).toBeTruthy();
+  expect(figureRows([{ metric: "views", value: "", definition: "plays" }])).toEqual({ errors: [], rows: [{ metric: "views", value: null, definition: "plays" }] });
+  expect(figureRows([{ metric: "views", value: "many", definition: "" }]).errors).toHaveLength(2);
+  expect(commentRows([{ kind: "question", text: " ", count: "0" }]).errors).toHaveLength(2);
+  expect(postErrors("youtube", EMPTY_POST)).toHaveLength(1);
+  expect(postContent("youtube", { ...EMPTY_POST, title: " A ", tags: "x, ,y" })).toMatchObject({ title: "A", tags: ["x", "y"], privacy_status: "private" });
+  expect(postContent("whatsapp", { ...EMPTY_POST, text: "Hi", media: "image" }, "a".repeat(64))).toEqual({ text: "Hi", media_type: "image", media_sha256: "a".repeat(64) });
   expect(parseObject("[1]", "Content").ok).toBe(false);
-  expect(DISPATCH_BLOCKER).toContain("409");
+  expect(DISPATCH_BLOCKER).toContain("Nothing is sent from here.");
 });
 
 test("offline /platforms: connector operations explain they need the backend and that dispatch is always refused", async ({ page }) => {
   const calls = await noBackend(page);
   await page.goto("/platforms");
-  await expect(page.getByTestId("platform-ops-offline")).toContainText("always refused");
+  await expect(page.getByTestId("platform-ops-offline")).toContainText("Nothing is sent from here. Publish by hand");
   expect(calls).toEqual([]);
 });
 
@@ -282,12 +297,12 @@ test("offline /media: tools stay editable, run/upload disabled with the reason; 
   const t = page.getByTestId("media-tools");
   await expect(t).toBeVisible({ timeout: 15_000 });
   await expect(t.getByTestId("media-tool-run")).toBeDisabled();
-  await expect(t.getByTestId("media-tool-offline")).toContainText("Offline Demo Mode");
+  await expect(t.getByTestId("media-tool-offline")).toContainText("not possible in the offline demonstration");
   await t.getByTestId("media-tool-op").selectOption("qa-audio");
-  await expect(t.getByTestId("media-tool-note")).toContainText("creative/qa/audio");
+  await expect(t.getByTestId("media-tool-note")).toContainText("loudness");
   await expect(t.getByTestId("media-tool-errors")).toContainText("placeholder");
   await t.getByTestId("media-tool-body").fill("{not json");
-  await expect(t.getByTestId("media-tool-errors")).toContainText("valid JSON");
+  await expect(t.getByTestId("media-tool-errors")).toContainText("Request is not readable");
   await expect(t.getByTestId("media-upload-offline")).toBeVisible();
   expect(calls).toEqual([]);
 });

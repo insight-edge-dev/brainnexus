@@ -16,20 +16,21 @@ import hashlib
 import json
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.standard_pipeline import pipeline_summary
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, property_in_scope
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 
 
 def build_pipeline_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/pipeline")
+    r = APIRouter(prefix="/sandbox/v1/pipeline", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
@@ -39,7 +40,7 @@ def build_pipeline_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
@@ -49,6 +50,12 @@ def build_pipeline_router(svc: SandboxService) -> APIRouter:
     def writer(p: Principal) -> None:
         if not (p.roles & WRITE_ROLES):
             raise SandboxError(403, "FORBIDDEN", "the W06 pipeline needs the publisher or brand_editor role")
+
+    def own(p: Principal, entry: dict[str, Any]) -> None:
+        """Mission 46: somebody limited to one property works only on its entries."""
+        if not property_in_scope(p, entry["property_id"]):
+            raise SandboxError(403, "SCOPE_DENIED", "this entry does not belong to your property: somebody who works for the whole brand"
+                                                    " looks after it")
 
     def decisions(p: Principal, b: str, ids: list[Any]) -> dict[str, str]:
         if not ids:
@@ -111,8 +118,10 @@ def build_pipeline_router(svc: SandboxService) -> APIRouter:
         p = svc.principal(authorization)
         writer(p)
         b = brand_of(p, body.brand_id)
-        if svc.brain.calendar.get_entry(p.scope.tenant_id, b, body.entry_id) is None:
+        entry = svc.brain.calendar.get_entry(p.scope.tenant_id, b, body.entry_id)
+        if entry is None:
             raise SandboxError(404, "NOT_FOUND", "calendar entry not found")  # another brand's entry included
+        own(p, entry)
 
         def run(key: str) -> dict[str, Any]:
             out = svc._brain_call(svc.brain.run_standard_pipeline, p, body.entry_id, key, corr(request))
@@ -136,6 +145,7 @@ def build_pipeline_router(svc: SandboxService) -> APIRouter:
         entry = svc.brain.calendar.get_entry(p.scope.tenant_id, b, entry_id or "")
         if entry is None:
             raise SandboxError(404, "NOT_FOUND", "calendar entry not found")
+        own(p, entry)
         if str(entry.get("content_execution_id") or "") != execution_id:
             raise SandboxError(409, "STALE_EXECUTION", "the entry's current content comes from another execution")
         if row["status"] != "AWAITING_APPROVAL" or entry["status"] != "APPROVED":

@@ -89,6 +89,8 @@ export interface CockpitStream {
   last_seen_at: string | null;
   stale_after_s: number;
   items: CockpitStreamItem[];
+  /** Unfinished runs without a recent record: their progress is unknown. */
+  silent_traces?: { execution_id: string; workflow_id: string | null; last_seen_at: string; last_status: string; silent_for_s: number; label: string }[];
   live_nodes: string[];
   live_telemetry: false;
   sample: false;

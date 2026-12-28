@@ -83,7 +83,8 @@ def test_registry_resolves_the_baseline(client):
     assert client.get(f"{PR}/registry", params=REG, headers={"Authorization": "Bearer nope"}).status_code == 401
     d = client.get(f"{PR}/registry", headers=H, params=REG).json()
     assert d["baseline"]["source"] == "registry" and d["active"]["version_id"] == d["baseline"]["version_id"]
-    assert d["implemented"] is True and len(d["registry_sha256"]) == 64 and "no runtime effect" in d["note"]
+    assert d["implemented"] is True and len(d["registry_sha256"]) == 64 and "next model call" in d["note"]
+    assert d["used_for"] == ["Editorial brief", "Topic ideas"]
     bad = client.get(f"{PR}/registry", headers=H, params={"role_id": "A14", "capability_id": "C034"})
     assert bad.status_code == 422
 

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useState } from "react";
+import type { BrandList } from "../../contracts/generated";
 import type { ApiMode } from "../../lib/mode";
 import {
   cockpitApi,
@@ -12,13 +13,21 @@ import {
   type CockpitSnapshot,
   type CockpitStream,
 } from "../../lib/cockpit-client";
-import { SandboxApiError } from "../../lib/sandbox-client";
+import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { useSandbox } from "../../lib/use-sandbox";
-import { formatInt, formatUtc, humanize, relativeTime, shortId } from "../../lib/format";
+import { formatInt, formatUtc, relativeTime, shortId } from "../../lib/format";
+import { SEVERITY, STREAM, eventWord, groupCards, groupStream, measureLabel, measureMissing, sourceWord, statusWord, workName } from "../../lib/cockpit-words";
+import { workRegistry } from "../../lib/work-registry";
+import { StoredSpendKpi, useStoredSpend } from "../m45/commercial/StoredSpend";
 import { SyntheticLabel } from "../SyntheticLabel";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
+import { BrandSelect } from "../forms/shared";
 import { Icon, type IconName } from "../ui/Icon";
+import { useShellStatus } from "../shell/ShellStatus";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
+// Mission 41 lane H (RC4 QA501-Q03-03, T15): owner toggles, four distinct states per governed scope
+import { OwnerTogglesPanel } from "../m41lh/OwnerTogglesPanel";
 
 const WINDOWS = [7, 30, 90] as const;
 const KPI_ORDER: { id: string; icon: IconName; tone: "" | "cyan" | "green" | "amber" | "red" }[] = [
@@ -44,15 +53,17 @@ const STREAM_BADGE: Record<CockpitStream["stream_status"], string> = {
 };
 
 function Header({ actions }: { actions?: React.ReactNode }) {
+  const client = useShellStatus().portal.data?.portal === "client";
+  if (client) return <PageHeader eyebrow="Performance" title="Reports" subtitle="What was prepared from the stored figures and approved by a second person." actions={actions} />;
   return (
     <PageHeader
-      eyebrow="W19 · Decision cockpit and scoped reporting"
+      eyebrow="Insights"
       title={
         <>
           Decision cockpit <SyntheticLabel />
         </>
       }
-      subtitle="Counts of recorded rows in your brand scope, decision cards that point to the real approval, hold or escalation, and a reporting view a human approves before any client sees it. Recommendations only: the cockpit never approves, releases, retries or publishes."
+      subtitle="The numbers of this brand, what needs a decision now, and the report a person approves before the client sees it. The page recommends; it never approves or publishes."
       actions={actions}
     />
   );
@@ -62,12 +73,15 @@ function MeasureValue({ m }: { m: Pick<CockpitMeasure, "value" | "status"> }) {
   if (m.value === null || m.status === "MISSING") {
     return (
       <span className="muted" data-testid="measure-missing">
-        MISSING
+        Not known
       </span>
     );
   }
   return <>{formatInt(m.value)}</>;
 }
+
+const sentenceOf = (s: string) => s[0].toUpperCase() + s.slice(1);
+type Names = Record<string, string>;
 
 function Measures({ measures }: { measures: CockpitMeasure[] }) {
   const byId = new Map(measures.map((m) => [m.measure_id, m]));
@@ -79,8 +93,8 @@ function Measures({ measures }: { measures: CockpitMeasure[] }) {
     <section className="card" data-testid="cockpit-measures">
       <div className="card-head">
         <div>
-          <h2>Scoped measures</h2>
-          <p>Counts of recorded rows only. No score and no ranking; a missing value stays MISSING and is never shown as zero.</p>
+          <h2>Figures</h2>
+          <p>Counted from stored records. What nobody measured says so; it is never shown as zero.</p>
         </div>
       </div>
       <div className="card-body">
@@ -88,12 +102,12 @@ function Measures({ measures }: { measures: CockpitMeasure[] }) {
           {ordered.map(({ id, icon, tone, m }) => (
             <KpiCard
               key={id}
-              label={m.label}
+              label={measureLabel(m)}
               value={<MeasureValue m={m} />}
               icon={icon}
               tone={m.status === "MISSING" ? "" : tone}
               testId={`measure-${id}`}
-              note={m.status === "MISSING" ? m.missing_reason : m.last_seen_at ? `last seen ${relativeTime(m.last_seen_at)}` : m.source}
+              note={m.status === "MISSING" ? sentenceOf(measureMissing(m)) : m.last_seen_at ? `newest ${relativeTime(m.last_seen_at)}` : "none in this period"}
             />
           ))}
         </div>
@@ -102,28 +116,28 @@ function Measures({ measures }: { measures: CockpitMeasure[] }) {
   );
 }
 
-function WorkflowStatus({ measure }: { measure: CockpitMeasure | undefined }) {
+function WorkflowStatus({ measure, names }: { measure: CockpitMeasure | undefined; names: Names }) {
   if (!measure) return null;
   return (
     <section className="card" data-testid="cockpit-workflow-status">
       <div className="card-head">
         <div>
-          <h2>Workflow status</h2>
-          <p>{measure.definition}.</p>
+          <h2>Runs by area of work</h2>
+          <p>Every run with news in this period.</p>
         </div>
       </div>
       <div className="card-body">
         {measure.status === "MISSING" ? (
-          <Notice tone="warn">{measure.missing_reason}</Notice>
+          <Notice tone="warn">The runs could not be read.</Notice>
         ) : measure.breakdown.length === 0 ? (
-          <EmptyState icon="workflows" title="No workflow runs in this window" testId="cockpit-workflow-empty" />
+          <EmptyState icon="workflows" title="No runs in this period" testId="cockpit-workflow-empty" />
         ) : (
           <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
-                  <th scope="col">Workflow</th>
-                  <th scope="col">Status</th>
+                  <th scope="col">Area of work</th>
+                  <th scope="col">State</th>
                   <th scope="col">Runs</th>
                 </tr>
               </thead>
@@ -131,10 +145,10 @@ function WorkflowStatus({ measure }: { measure: CockpitMeasure | undefined }) {
                 {measure.breakdown.map((b) => (
                   <tr key={`${b.workflow_id}-${b.status}`} data-testid="cockpit-workflow-row">
                     <td>
-                      <code>{String(b.workflow_id)}</code>
+                      {workName(b.workflow_id, names)}
                     </td>
                     <td>
-                      <StatusBadge value={String(b.status).toLowerCase()} label={humanize(String(b.status))} />
+                      <StatusBadge value={String(b.status).toLowerCase()} label={statusWord(String(b.status))} />
                     </td>
                     <td>{formatInt(b.count)}</td>
                   </tr>
@@ -148,40 +162,38 @@ function WorkflowStatus({ measure }: { measure: CockpitMeasure | undefined }) {
   );
 }
 
-function DecisionCards({ snap }: { snap: CockpitSnapshot }) {
-  const cards = snap.decision_cards;
+function DecisionCards({ snap, names }: { snap: CockpitSnapshot; names: Names }) {
+  const [shown, setShown] = useState(8);
+  const cards = groupCards(snap.decision_cards, names);
   return (
     <section className="card" data-testid="cockpit-cards">
       <div className="card-head">
         <div>
-          <h2>Decision cards</h2>
-          <p>
-            Each card links a real record and names the human action. {snap.cards_meta?.order_rule ? `Order: ${snap.cards_meta.order_rule}.` : ""}
-          </p>
+          <h2>What needs a person</h2>
+          <p>What stands still comes first, then what needs a look, then what is planned; the oldest first.</p>
         </div>
       </div>
       <div className="card-body stack">
-        {snap.cards_meta && snap.cards_meta.truncated > 0 && <Notice tone="info">{snap.cards_meta.truncated} more cards not shown.</Notice>}
+        {snap.cards_meta && snap.cards_meta.truncated > 0 && <Notice tone="info">{snap.cards_meta.truncated} more records are not in this list.</Notice>}
         {cards.length === 0 ? (
           <EmptyState icon="check" title="Nothing needs a decision" testId="cockpit-cards-empty">
-            No pending approval, policy hold, failure, evidence gap or planned entry in this scope and window.
+            No open approval, no stop by a rule, no failure and no planned piece in this period.
           </EmptyState>
         ) : (
-          <ul className="list" aria-label="Decision cards">
-            {cards.map((c) => (
+          <ul className="list" aria-label="What needs a person">
+            {cards.slice(0, shown).map(({ words, card: c, count }) => (
               <li key={c.card_id} className="list-row" data-testid="cockpit-card" data-kind={c.kind}>
                 <div className="grow stack">
                   <div>
-                    <StatusBadge value={SEVERITY_BADGE[c.severity]} label={humanize(c.severity)} /> <strong>{c.title}</strong>{" "}
-                    <span className="muted">· {humanize(c.kind)}</span>
+                    <StatusBadge value={SEVERITY_BADGE[c.severity]} label={SEVERITY[c.severity]} /> <strong>{words.title}</strong>{" "}
+                    <span className="muted">· {words.kind}{count > 1 ? ` · ${count} times` : ""}</span>
                   </div>
-                  <span className="muted small">{c.detail}</span>
+                  <span className="muted small">{words.detail}</span>
                   <span className="small">
-                    <Icon name="user" size={13} /> {c.required_human_action}
+                    <Icon name="user" size={13} /> {words.action}
                   </span>
                   <span className="muted small">
-                    Basis: {c.basis} · {humanize(c.record.kind)} <code title={c.record.id}>{shortId(c.record.id)}</code>
-                    {c.record_at ? <> · <time dateTime={c.record_at}>{formatUtc(c.record_at)}</time></> : null}
+                    {c.record_at ? <>{count > 1 ? "Newest: " : ""}<time dateTime={c.record_at} title={c.record.id}>{formatUtc(c.record_at)}</time></> : null}
                   </span>
                 </div>
                 <Link className="btn btn-ghost" href={c.console_path} data-testid="cockpit-card-link">
@@ -191,58 +203,74 @@ function DecisionCards({ snap }: { snap: CockpitSnapshot }) {
             ))}
           </ul>
         )}
+        {cards.length > shown ? (
+          <div className="btn-row">
+            <span className="small muted">{shown} of {cards.length}</span>
+            <button type="button" className="btn btn-sm" onClick={() => setShown(shown + 25)} data-testid="cockpit-cards-more">Show more</button>
+          </div>
+        ) : null}
       </div>
     </section>
   );
 }
 
-function ActivityStream({ stream }: { stream: CockpitStream }) {
+function ActivityStream({ stream, names }: { stream: CockpitStream; names: Names }) {
+  const [shown, setShown] = useState(12);
+  const lines = groupStream(stream.items);
   return (
     <section className="card" data-testid="cockpit-stream" data-stream-status={stream.stream_status}>
       <div className="card-head">
         <div>
           <h2>
-            Verified activity stream <StatusBadge value={STREAM_BADGE[stream.stream_status]} label={humanize(stream.stream_status)} />
+            What happened last <StatusBadge value={STREAM_BADGE[stream.stream_status]} label={STREAM[stream.stream_status]} />
           </h2>
           <p>
-            {stream.label}
-            {stream.last_seen_at ? ` · last seen ${formatUtc(stream.last_seen_at)}` : ""}. No live nodes are shown; this is not a telemetry feed.
+            From the stored records{stream.last_seen_at ? `, the newest of ${formatUtc(stream.last_seen_at)}` : ""}. It is not a live picture.
           </p>
         </div>
       </div>
       <div className="card-body stack">
         {stream.stream_status === "STALE" && (
           <Notice tone="warn" icon="clock">
-            Stale: the last recorded activity is older than {Math.round(stream.stale_after_s / 3600)} h.
+            Nothing was recorded for more than {Math.round(stream.stale_after_s / 3600)} h.
           </Notice>
         )}
-        {stream.stream_status === "DISCONNECTED" && <Notice tone="bad">Disconnected: the execution store could not be read. Nothing is shown.</Notice>}
+        {stream.stream_status === "DISCONNECTED" && <Notice tone="bad">The records of the runs could not be read. Nothing is shown.</Notice>}
+        {(stream.silent_traces ?? []).length > 0 && (
+          <Notice tone="warn" icon="clock">
+            <span data-testid="cockpit-silent-runs">
+              No news from {stream.silent_traces?.length} unfinished run(s):{" "}
+              {stream.silent_traces
+                ?.map((t) => `${workName(t.workflow_id, names)}, last record ${formatUtc(t.last_seen_at)}`)
+                .join("; ")}
+              . Their progress is unknown.
+            </span>
+          </Notice>
+        )}
         {stream.items.length > 0 && (
           <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
                   <th scope="col">When</th>
-                  <th scope="col">Workflow</th>
-                  <th scope="col">Event</th>
-                  <th scope="col">Step</th>
-                  <th scope="col">Execution</th>
+                  <th scope="col">Area of work</th>
+                  <th scope="col">What happened</th>
+                  <th scope="col">Run</th>
                 </tr>
               </thead>
               <tbody>
-                {stream.items.map((i) => (
+                {lines.slice(0, shown).map(({ item: i, count }) => (
                   <tr key={i.event_ref} data-testid="cockpit-stream-row">
                     <td className="nowrap">
                       <time dateTime={i.created_at}>{formatUtc(i.created_at)}</time>
                     </td>
                     <td>
-                      <code>{i.workflow_id ?? "—"}</code>
+                      {workName(i.workflow_id, names)}
                     </td>
                     <td>
-                      {humanize(i.kind)}
-                      {i.to_status ? ` → ${humanize(i.to_status)}` : ""}
+                      {eventWord(i)}
+                      {count > 1 ? <span className="muted"> · {count} times</span> : null}
                     </td>
-                    <td className="muted">{[i.step_id, i.role_id, i.capability_id].filter(Boolean).join(" · ") || "—"}</td>
                     <td>
                       <code title={i.execution_id}>{shortId(i.execution_id)}</code>
                     </td>
@@ -252,27 +280,33 @@ function ActivityStream({ stream }: { stream: CockpitStream }) {
             </table>
           </div>
         )}
+        {lines.length > shown ? (
+          <div className="btn-row">
+            <span className="small muted">{shown} of {lines.length}</span>
+            <button type="button" className="btn btn-sm" onClick={() => setShown(shown + 25)} data-testid="cockpit-stream-more">Show more</button>
+          </div>
+        ) : null}
         <div className="table-wrap">
-          <table className="table" aria-label="Data freshness">
+          <table className="table" aria-label="Where the figures come from">
             <thead>
               <tr>
-                <th scope="col">Source</th>
-                <th scope="col">Readable</th>
-                <th scope="col">Rows</th>
-                <th scope="col">Last seen</th>
+                <th scope="col">Where the figures come from</th>
+                <th scope="col">State</th>
+                <th scope="col">Records</th>
+                <th scope="col">Newest</th>
               </tr>
             </thead>
             <tbody>
               {stream.sources.map((s) => (
                 <tr key={s.source} data-testid="cockpit-source-row">
                   <td>
-                    <code>{s.source}</code>
+                    {sourceWord(s.source)}
                   </td>
                   <td>
-                    <StatusBadge value={s.readable ? "ok" : "unavailable"} label={s.readable ? "readable" : "unreadable"} />
+                    <StatusBadge value={s.readable ? "ok" : "unavailable"} label={s.readable ? "read" : "could not be read"} />
                   </td>
                   <td>{formatInt(s.rows)}</td>
-                  <td className="nowrap">{s.last_seen_at ? <time dateTime={s.last_seen_at}>{formatUtc(s.last_seen_at)}</time> : <span className="muted">MISSING</span>}</td>
+                  <td className="nowrap">{s.last_seen_at ? <time dateTime={s.last_seen_at}>{formatUtc(s.last_seen_at)}</time> : <span className="muted">none</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -289,20 +323,20 @@ function ClientView({ view, status }: { view: CockpitClientView | null; status: 
       <div className="card-head">
         <div>
           <h2>
-            Client reporting view{" "}
-            <StatusBadge value={status === "APPROVED" ? "approved" : "pending"} label={status === "APPROVED" ? "approved by a human" : status === "PREVIEW_NOT_APPROVED" ? "preview · not approved" : "none approved"} />
+            The report the client sees{" "}
+            <StatusBadge value={status === "APPROVED" ? "approved" : "pending"} label={status === "APPROVED" ? "approved by a person" : status === "PREVIEW_NOT_APPROVED" ? "preview, not approved" : "none approved"} />
           </h2>
           <p>
             {status === "PREVIEW_NOT_APPROVED"
-              ? "What a client would see after a human approves it. Not shared: prepare it for approval below."
-              : "The approved subset only: no failure messages, hold rationale, identifiers or other brands."}
+              ? "What the client would see after a second person approves it. It is not shared yet; prepare it for approval below."
+              : "Only what was approved: no internal reasons, no names of people and no other brands."}
           </p>
         </div>
       </div>
       <div className="card-body stack">
         {!view ? (
-          <EmptyState icon="lock" title="No approved reporting view yet" testId="cockpit-client-empty">
-            A team member prepares the view and an independent human approves it before it is visible here.
+          <EmptyState icon="lock" title="No approved report yet" testId="cockpit-client-empty">
+            A person of the team prepares the report and a second person approves it; then it is here.
           </EmptyState>
         ) : (
           <>
@@ -310,8 +344,8 @@ function ClientView({ view, status }: { view: CockpitClientView | null; status: 
               {view.measures.map((m) => (
                 <li key={m.measure_id} className="list-row" data-testid="cockpit-client-measure">
                   <span className="grow">
-                    {m.label}
-                    {m.status === "MISSING" && m.missing_reason ? <span className="muted small"> · {m.missing_reason}</span> : null}
+                    {measureLabel(m)}
+                    {m.status === "MISSING" ? <span className="muted small"> · {measureMissing(m)}</span> : null}
                   </span>
                   <strong>
                     <MeasureValue m={m} />
@@ -320,7 +354,7 @@ function ClientView({ view, status }: { view: CockpitClientView | null; status: 
               ))}
             </ul>
             <p className="muted small">
-              As of {view.as_of ? formatUtc(view.as_of) : "MISSING"} · window {view.window_days ?? "—"} days · excluded: {view.excluded.join(", ")}
+              As of {view.as_of ? formatUtc(view.as_of) : "a time nobody stored"}{view.window_days ? `, the last ${view.window_days} days` : ""}. Not shown to a client: why something failed or was stopped, what needs a decision, names of people, other brands.
             </p>
           </>
         )}
@@ -329,7 +363,7 @@ function ClientView({ view, status }: { view: CockpitClientView | null; status: 
   );
 }
 
-function PrepareReport({ windowDays, onDone, disabled }: { windowDays: number; onDone: () => void; disabled?: boolean }) {
+function PrepareReport({ windowDays, brandId, onDone, disabled }: { windowDays: number; brandId?: string | null; onDone: () => void; disabled?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<CockpitReportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -337,7 +371,7 @@ function PrepareReport({ windowDays, onDone, disabled }: { windowDays: number; o
     setBusy(true);
     setError(null);
     try {
-      const r = await cockpitApi.createReport({ trigger: "user_review", window_days: windowDays }, `cockpit-report-${crypto.randomUUID()}`);
+      const r = await cockpitApi.createReport({ brand_id: brandId ?? null, trigger: "user_review", window_days: windowDays }, `cockpit-report-${crypto.randomUUID()}`);
       setResult(r);
       onDone();
     } catch (e) {
@@ -350,16 +384,16 @@ function PrepareReport({ windowDays, onDone, disabled }: { windowDays: number; o
     <div className="stack" data-testid="cockpit-prepare">
       <div>
         <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || disabled} data-testid="cockpit-prepare-button">
-          <Icon name="file" size={15} /> {busy ? "Preparing…" : "Prepare reporting view for approval"}
+          <Icon name="file" size={15} /> {busy ? "Preparing…" : "Prepare the report for approval"}
         </button>
       </div>
       {error && <Notice tone="bad">{error}</Notice>}
       {result && (
         <Notice tone={result.status === "AWAITING_APPROVAL" ? "info" : "warn"}>
-          W19 run <code>{shortId(result.execution_id)}</code> ended <strong>{humanize(result.status)}</strong>
+          The report: <strong>{statusWord(result.status).toLowerCase()}</strong>
           {result.status === "AWAITING_APPROVAL" ? (
             <>
-              : pending an independent human in <Link href="/approvals">Approvals</Link>. Nothing was shared or published.
+              ; a second person decides under <Link href="/approvals">Approvals</Link>. Nothing was shared or published.
             </>
           ) : (
             <>: {result.failure_message ?? result.failure_code ?? "no reporting view"}.</>
@@ -371,15 +405,34 @@ function PrepareReport({ windowDays, onDone, disabled }: { windowDays: number; o
 }
 
 function ConnectedCockpit() {
+  const client = useShellStatus().portal.data?.portal === "client";
   const [windowDays, setWindowDays] = useState<number>(7);
-  const load = useCallback(() => cockpitApi.snapshot(windowDays), [windowDays]);
-  const { state, retry, refresh } = useSandbox<CockpitSnapshot>("connected-sandbox", load);
+  // Mission 42: the cockpit reads one brand. A tenant-wide account names it (GET /brands lists only authorized
+  // brands); without one the request goes out unscoped and the backend's own answer is shown.
+  const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
+  const [chosen, setChosen] = useState("");
+  const brandsSettled = brands.state.status === "ok" || brands.state.status === "error";
+  const brandItems = brands.state.data?.items ?? [];
+  const brand = brandItems.find((b) => b.brand_id === chosen)?.brand_id ?? brandItems[0]?.brand_id ?? null;
+  const load = useCallback(() => cockpitApi.snapshot(windowDays, brand), [windowDays, brand]);
+  const { state, retry, refresh } = useSandbox<CockpitSnapshot>(brandsSettled ? "connected-sandbox" : "offline-demo", load);
+  const spend = useStoredSpend("connected-sandbox");
+  const team = !!state.data && state.data.audience !== "client" && state.data.scope.decision === "ALLOW";
+  const about = state.data?.brand_id ?? null;
+  // the plain names of the areas of work; without them the page says "a run"
+  const loadNames = useCallback(async (): Promise<Names> => {
+    if (!team || !about) return {};
+    const list = await workRegistry(about, new URLSearchParams(window.location.search).get("tenant"));
+    return Object.fromEntries(list.workflows.map((w) => [w.id, w.name]));
+  }, [team, about]);
+  const names = useSandbox<Names>("connected-sandbox", loadNames).state.data ?? {};
   const controls = (
     <div className="row">
+      {brandItems.length > 1 ? <BrandSelect id="cockpit-brand" brands={brandItems} value={brand ?? ""} onChange={setChosen} /> : null}
       <label className="small" htmlFor="cockpit-window">
-        Window
+        Period
       </label>{" "}
-      <select id="cockpit-window" value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))} data-testid="cockpit-window">
+      <select id="cockpit-window" className="select" style={{ width: "auto" }} value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))} data-testid="cockpit-window">
         {WINDOWS.map((w) => (
           <option key={w} value={w}>
             {w} days
@@ -413,16 +466,31 @@ function ConnectedCockpit() {
     <>
       <Header actions={controls} />
       <div className="stack" data-testid="cockpit" data-audience={snap.audience ?? "none"}>
-        <Notice tone={snap.scope.decision === "ALLOW" ? "info" : "bad"} icon="lock">
-          {humanize(snap.audience ?? "no audience")} view of <code>{snap.brand_id}</code> · as of <time dateTime={snap.as_of}>{formatUtc(snap.as_of)}</time> ·{" "}
-          {snap.scope.decision === "ALLOW" ? `scope enforced by the ${snap.scope.enforced_by}` : `refused: ${snap.scope.reasons.join("; ")}`}
-        </Notice>
+        {client && snap.scope.decision !== "ALLOW" ? null : <Notice tone={snap.scope.decision === "ALLOW" ? "info" : "bad"} icon="lock">
+          {snap.scope.decision === "ALLOW" ? (
+            <>Only {brandItems.find((b) => b.brand_id === snap.brand_id)?.name ?? "this brand"}, as of <time dateTime={snap.as_of}>{formatUtc(snap.as_of)}</time>. The server gives this page no figures of another brand.</>
+          ) : "This page is not open to you for this brand."}
+          <details className="small" data-technical>
+            <summary>Technical details</summary>
+            Brand <code>{snap.brand_id}</code>{snap.scope.decision === "ALLOW" ? "" : `: ${snap.scope.reasons.join("; ")}`}
+          </details>
+        </Notice>}
         {internal && snap.scope.decision === "ALLOW" && (
           <>
             <Measures measures={snap.measures} />
-            <DecisionCards snap={snap} />
-            <WorkflowStatus measure={snap.measures.find((m) => m.measure_id === "executions_by_workflow_status")} />
-            {snap.activity_stream && <ActivityStream stream={snap.activity_stream} />}
+            {spend.state === "elsewhere" ? null : (
+              <section aria-label="Money" className="stack" style={{ gap: "0.4rem" }}>
+                <StoredSpendKpi s={spend} label="Spent on real AI content, all clients" testId="cockpit-spend" />
+                <p className="small muted" style={{ margin: 0 }}>From the records of the real orders, as on <Link href="/spend">Spend and usage</Link>.</p>
+              </section>
+            )}
+            <DecisionCards snap={snap} names={names} />
+            <WorkflowStatus names={names} measure={snap.measures.find((m) => m.measure_id === "executions_by_workflow_status")} />
+            {snap.activity_stream && <ActivityStream stream={snap.activity_stream} names={names} />}
+            {/* Mission 41 lane H: internal audiences only; the backend refuses client principals anyway */}
+            <OwnRecordsOnly>
+              <OwnerTogglesPanel brandId={snap.brand_id} />
+            </OwnRecordsOnly>
           </>
         )}
         <ClientView view={snap.client_view} status={snap.client_view_status} />
@@ -430,15 +498,17 @@ function ConnectedCockpit() {
           <section className="card" data-testid="cockpit-reporting">
             <div className="card-head">
               <div>
-                <h2>Reporting run (W19)</h2>
+                <h2>Prepare the report</h2>
                 <p>
-                  Runs the five W19 steps on the same scoped rows and holds the client view for an independent human approval.
-                  {snap.last_report ? ` Last run ${humanize(snap.last_report.status)}${snap.last_report.approval_decision ? ` · approval ${humanize(snap.last_report.approval_decision)}` : ""}.` : ""}
+                  Makes the report from the same figures; the view for the client waits for the approval of a second person.
+                  {snap.last_report ? ` The last one: ${statusWord(snap.last_report.status).toLowerCase()}${snap.last_report.created_at ? `, ${formatUtc(snap.last_report.created_at)}` : ""}.` : ""}
                 </p>
               </div>
             </div>
             <div className="card-body">
-              <PrepareReport windowDays={windowDays} onDone={refresh} />
+              <OwnRecordsOnly>
+                <PrepareReport key={snap.brand_id} windowDays={windowDays} brandId={snap.brand_id} onDone={refresh} />
+              </OwnRecordsOnly>
             </div>
           </section>
         )}
@@ -454,8 +524,7 @@ export function CockpitView({ mode }: { mode: ApiMode }) {
         <Header />
         <div className="stack" data-testid="cockpit-demo">
           <Notice tone="warn">
-            Demonstration only: no connected backend. The cockpit shows recorded rows from the local sandbox backend and never invents measures, so nothing is shown here and the
-            controls below are non-operative.
+            Demonstration only. This page shows stored figures and never invents any, so it is empty here and its buttons do nothing.
           </Notice>
           <PrepareReport windowDays={7} onDone={() => undefined} disabled />
         </div>

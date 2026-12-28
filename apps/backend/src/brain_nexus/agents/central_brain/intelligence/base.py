@@ -31,6 +31,7 @@ from brain_nexus.agents.central_brain.intelligence.guard import guard_output
 from brain_nexus.agents.central_brain.intelligence.mock_answers import SyntheticAnswerHandle
 from brain_nexus.agents.central_brain.model_tasks import (
     ModelTask,
+    ModelTaskHeld,
     ModelTaskRecord,
     TaskBinding,
     run_model_task,
@@ -88,6 +89,11 @@ class BrainTaskSpec:
     repair_budget: int = 1
     citable: Literal["trusted", "all"] = "all"
     tests: tuple[str, ...] = ()  # "<test module>::<test name>" proving the mock path (model_ready)
+    # Mission 38 lane C (owner-authorized bounded repair): "hold" = an answer still invalid after the repairs, an
+    # unknown/over-ceiling cost bound, a provider error or a claim-gate finding HOLDs the task (``ModelTaskHeld``);
+    # the deterministic fallback never replaces the model answer. "fallback" = the documented advisory behaviour.
+    on_invalid: Literal["fallback", "hold"] = "fallback"
+    claim_gate: Literal["none", "standard", "financial"] = "none"  # only with on_invalid="hold"
 
     def __post_init__(self) -> None:
         if self.task_kind not in BRAIN_TEMPLATES or self.task_kind not in TASK_INSTRUCTIONS:
@@ -98,6 +104,8 @@ class BrainTaskSpec:
             raise ValueError("repair_budget outside the brain bound")
         if not (1000 <= self.max_context_chars <= DEFAULT_MAX_CONTEXT_CHARS):
             raise ValueError("max_context_chars outside the brain bound")
+        if self.claim_gate != "none" and self.on_invalid != "hold":
+            raise ValueError("claim_gate needs on_invalid='hold'")
 
 
 class BrainProvenance(BaseModel):
@@ -167,7 +175,8 @@ def run_brain_task(spec: BrainTaskSpec, inp: BaseModel | dict, rt: Any, *, role_
     task = ModelTask(task_kind=spec.task_kind, role_id=role, capability_id=cap, complexity=spec.complexity,
                      operation=spec.operation, output_model=spec.output_model, purpose=task_purpose(spec.task_kind),
                      max_output_units=spec.max_output_units, repair_budget=spec.repair_budget,
-                     parameters=params, evidence=evidence, citable=spec.citable)
+                     parameters=params, evidence=evidence, citable=spec.citable, on_invalid=spec.on_invalid,
+                     claim_gate=spec.claim_gate)
     bounded = rt
     handle = getattr(rt, "handle", None)
     synth: SyntheticAnswerHandle | None = None
@@ -178,8 +187,16 @@ def run_brain_task(spec: BrainTaskSpec, inp: BaseModel | dict, rt: Any, *, role_
         bounded = SimpleNamespace(
             binding=replace(binding, max_context_chars=min(binding.max_context_chars, spec.max_context_chars)),
             handle=handle, step=getattr(rt, "step", None))
-    res = run_model_task(bounded, task, fallback=lambda: spec.fallback(data, ctx), sanitize=guard_output,
-                         checks=lambda out: spec.checks(out, data, ctx))
+    if binding is not None and getattr(rt, "cancel", None) is not None:
+        bounded.cancel = rt.cancel  # Mission 38 lane C: cancellation is checked between repair attempts
+    try:
+        res = run_model_task(bounded, task, fallback=lambda: spec.fallback(data, ctx), sanitize=guard_output,
+                             checks=lambda out: spec.checks(out, data, ctx))
+    except ModelTaskHeld as held:  # Mission 38 lane C: every attempt of a held task reaches the audit sink
+        _audit(rt, audit, {"event_type": "brain.model_task_held", "task_kind": spec.task_kind, "role_id": role,
+                           "capability_id": cap, "run_id": binding.run_id if binding else None,
+                           "correlation_id": binding.correlation_id if binding else None, **held.record()})
+        raise
     if res.guard_findings:
         _audit(rt, audit, {"event_type": "brain.output_guard", "task_kind": spec.task_kind,
                            "role_id": role, "capability_id": cap,
@@ -206,8 +223,9 @@ def task_purpose(task_kind: str) -> str | None:
     tasks); None for an unknown kind (generic routing). Lazy import: ``evaluation`` imports this module."""
     from brain_nexus.agents.central_brain.intelligence.claims_tasks import CLAIMS_TASK_PURPOSE
     from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
+    from brain_nexus.agents.central_brain.intelligence.script_task import SCRIPT_TASK_PURPOSE
 
-    return {**TASK_PURPOSE, **CLAIMS_TASK_PURPOSE}.get(task_kind)
+    return {**TASK_PURPOSE, **CLAIMS_TASK_PURPOSE, **SCRIPT_TASK_PURPOSE}.get(task_kind)
 
 
 # ---- helpers shared by task definitions -------------------------------------------------------------------

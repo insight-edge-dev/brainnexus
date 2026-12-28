@@ -8,7 +8,10 @@ adapter (``synthetic: true``; not evidence).
 * ``GET  /readiness``: real-execution flag, every missing staging gate (``staging_readiness`` + config/adapter/
   credential *presence*), purpose routes with documentation candidates and deprecation warnings, task readiness.
 * ``GET  /smoke-plan``: the first two-request smoke evaluation (plan + worst case; never sends).
-* ``POST /evaluations`` (Idempotency-Key): run an evaluation; the report is persisted as a JSON artifact.
+* ``POST /evaluations`` (Idempotency-Key): run an evaluation; the report is persisted as a JSON artifact. Optional
+  ``inputs`` (task_kind -> input object; at most 12 entries, 32 KiB, 8 levels; home lane A, gap G4).
+* ``POST /modality-evaluations`` (Idempotency-Key): mock-only text/image/embedding/speech evaluation through the
+  gateway with the synthetic provider (home lane A); never persisted as evidence.
 * ``GET  /evaluations``, ``GET /evaluations/{report_id}``: the tenant's reports.
 * ``GET  /usage``: NON_BILLABLE staging usage summary (W29 read model).
 * ``POST /authorizations``, ``/authorizations/revoke``, ``/shutdown``, ``/resume``, ``/corrections``
@@ -29,13 +32,13 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from brain_nexus.connectors import model_routing as mr
 from brain_nexus.connectors import staging_eval as se
 from brain_nexus.connectors import staging_usage as su
 from brain_nexus.core.contracts import format_utc, utc_now_ms
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import SandboxError, SandboxService, platform_only
 
 MAX_AUTH_DAYS_ENV = "BN_STAGING_EVAL_MAX_AUTH_DAYS"
 DEFAULT_MAX_AUTH_DAYS = 7  # conservative default: an authorization expires within a week
@@ -74,10 +77,82 @@ class StagingCorrectionCreate(_In):
     evidence_ref: Ref
 
 
+# Home lane A (2026-12-21, gap G4): optional per-task inputs, bounded (untrusted data; validated by each task's model)
+MAX_EVAL_INPUTS_BYTES = 32_768
+MAX_EVAL_INPUT_DEPTH = 8
+TaskKind = Annotated[str, Field(pattern=r"^[a-z_]{1,40}$")]
+
+
+def _depth(v: Any, d: int = 0) -> int:
+    if isinstance(v, dict):
+        return max([d + 1] + [_depth(x, d + 1) for x in v.values()])
+    if isinstance(v, list):
+        return max([d + 1] + [_depth(x, d + 1) for x in v])
+    return d
+
+
+def _bounded_inputs(inputs: dict[str, Any] | None, max_bytes: int = MAX_EVAL_INPUTS_BYTES) -> None:
+    if inputs is None:
+        return
+    raw = json.dumps(inputs, sort_keys=True, separators=(",", ":"), default=str)
+    if len(raw.encode("utf-8")) > max_bytes:
+        raise ValueError(f"inputs exceed {max_bytes} bytes")
+    if _depth(inputs) > MAX_EVAL_INPUT_DEPTH:
+        raise ValueError(f"inputs nest deeper than {MAX_EVAL_INPUT_DEPTH} levels")
+
+
 class StagingEvalRunCreate(_In):
     mode: Literal["mock", "real"] = "mock"
-    task_kinds: Annotated[list[Annotated[str, Field(pattern=r"^[a-z_]{1,40}$")]], Field(max_length=12)] | None = None
+    task_kinds: Annotated[list[TaskKind], Field(max_length=12)] | None = None
     max_microcredits: Annotated[int, Field(ge=1)] | None = None
+    # task_kind -> input object for that task (replaces its built-in synthetic sample). Every key must be a selected
+    # task (or a known task when task_kinds is omitted); each value must validate against the task's input model.
+    inputs: Annotated[dict[TaskKind, dict[str, Any]], Field(max_length=12)] | None = None
+
+    @model_validator(mode="after")
+    def _inputs_bounded(self) -> "StagingEvalRunCreate":
+        _bounded_inputs(self.inputs)
+        if self.inputs and self.task_kinds and (extra := sorted(set(self.inputs) - set(self.task_kinds))):
+            raise ValueError(f"inputs given for unselected task kind(s): {', '.join(extra)[:200]}")
+        return self
+
+
+ModalityName = Literal["text", "image", "embedding", "speech"]
+
+
+class ModalityEvalCreate(_In):
+    """Home lane A: mock-only modality evaluation (text, image, embedding, speech) through the gateway."""
+
+    mode: Literal["mock"] = "mock"
+    modalities: Annotated[list[ModalityName], Field(min_length=1, max_length=4)] | None = None
+    inputs: dict[ModalityName, dict[str, Any]] | None = None
+
+    @model_validator(mode="after")
+    def _inputs_bounded(self) -> "ModalityEvalCreate":
+        _bounded_inputs(self.inputs)  # type: ignore[arg-type]
+        if self.inputs and self.modalities and (extra := sorted(set(self.inputs) - set(self.modalities))):
+            raise ValueError(f"inputs given for unselected modality(ies): {', '.join(extra)}")
+        return self
+
+
+class ModalityResultOut(BaseModel):
+    modality: ModalityName
+    status: Literal["PASS", "FAIL", "HELD", "ERROR"]
+    checks: list[str]
+    problems: list[str]
+    request: dict[str, Any]
+    synthetic: Literal[True] = True
+
+
+class ModalityEvalReport(BaseModel):
+    results: list[ModalityResultOut]
+    counts: dict[str, int]
+    synthetic: Literal[True] = True
+    live_validated: Literal[False] = False
+    evidence_effect: Literal["NONE"] = "NONE"
+    approval_effect: Literal["NONE"] = "NONE"
+    network_calls: int
+    provider_id: Literal["mock"] = "mock"
 
 
 class StagingControlResult(BaseModel):
@@ -240,6 +315,10 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
     def reports() -> se.ReportStore:
         return store() if store is not None else se.ReportStore(se.report_dir())
 
+    def team(authorization: str | None) -> Any:
+        """What our models are, what they cost and how they did in a test: not for somebody signed in for a client."""
+        return platform_only(svc.principal(authorization), also="team")
+
     def registry() -> Any:
         return getattr(svc.brain, "registry", None)
 
@@ -276,7 +355,7 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
         from brain_nexus.agents.central_brain.intelligence import readiness_list
         from brain_nexus.agents.central_brain.intelligence.evaluation import TASK_PURPOSE
 
-        p = svc.principal(authorization)
+        p = team(authorization)
         g = gw()
         data, problem = se.load_provider_config()
         purposes = mr.purpose_readiness(data)
@@ -314,7 +393,7 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
 
     @r.get("/smoke-plan", response_model=StagingSmokePlan)
     def smoke_plan(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = team(authorization)
         data, problem = se.load_provider_config()
         plan = se.smoke_plan(data, problem, p.scope.tenant_id)
         plan["approved_cap_microcredits"] = int(gw().approved_cap(p.scope.tenant_id, "openai"))
@@ -322,22 +401,23 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
 
     @r.get("/evaluations", response_model=StagingEvalReportList)
     def list_reports(limit: int = 50, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = team(authorization)
         rows = [se.summarize(x) for x in reports().list(p.scope.tenant_id, limit)
-                if p.scope.brand_id is None or x.brand_id in (None, p.scope.brand_id)]
+                if (p.brands is None or x.brand_id in p.brands) and (p.scope.brand_id is None or x.brand_id in (None, p.scope.brand_id))]
         return {"items": rows, "synthetic": True}
 
     @r.get("/evaluations/{report_id}", response_model=se.EvalReport)
     def get_report(report_id: str, authorization: str | None = Header(default=None)) -> se.EvalReport:
-        p = svc.principal(authorization)
+        p = team(authorization)
         rep = reports().get(p.scope.tenant_id, report_id)
-        if rep is None or (p.scope.brand_id is not None and rep.brand_id not in (None, p.scope.brand_id)):
+        if rep is None or (p.brands is not None and rep.brand_id not in p.brands) or (
+                p.scope.brand_id is not None and rep.brand_id not in (None, p.scope.brand_id)):
             raise SandboxError(404, "NOT_FOUND", "no evaluation report with this id in scope")
         return rep
 
     @r.get("/usage", response_model=StagingUsageSummary)
     def usage(days: int = 30, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        p = svc.principal(authorization)
+        p = team(authorization)
         end = datetime.now(timezone.utc) + timedelta(minutes=1)
         start = end - timedelta(days=max(1, min(days, 366)))
         with svc.db.scoped(p.scope.tenant_id, p.scope.brand_id) as conn:
@@ -350,18 +430,43 @@ def build_staging_eval_router(svc: SandboxService, *, gateway: Callable[[], Any]
     def run(body: StagingEvalRunCreate, request: Request, authorization: str | None = Header(default=None)):
         from brain_nexus.agents.central_brain.intelligence.evaluation import EvaluationError, evaluate_tasks
 
+        team(authorization)
+
         def go(p: Any) -> tuple[int, dict]:
             data, problem = se.load_provider_config() if body.mode == "real" else (None, None)
+            from brain_nexus.agents.central_brain.intelligence.tasks import BRAIN_TASKS
+
+            if body.inputs and (unknown := sorted(set(body.inputs) - set(BRAIN_TASKS))):
+                raise SandboxError(422, "UNKNOWN_TASK", f"inputs for unknown task kind(s): {', '.join(unknown)[:200]}")
             try:
                 rep = evaluate_tasks(gw(), p, mode=body.mode, task_kinds=body.task_kinds,
                                      max_microcredits=body.max_microcredits, data=data, config_problem=problem,
-                                     registry=registry())
+                                     registry=registry(), inputs=body.inputs)
             except EvaluationError as e:
                 raise SandboxError(422, e.code, e.message) from e
             reports().save(rep)
             return 200, rep.model_dump(mode="json")
 
         return idempotent(f"staging_eval_run_{body.mode}", body, request, authorization, go)
+
+    # ---- home lane A: mock-only modality evaluation (text, image, embedding, speech) ------------------------------
+    @r.post("/modality-evaluations", response_model=ModalityEvalReport)
+    def run_modalities(body: ModalityEvalCreate, request: Request, authorization: str | None = Header(default=None)):
+        from brain_nexus.analytics import content_eval_modalities as cem
+
+        def go(p: Any) -> tuple[int, dict]:
+            g = gw()
+            before = int(getattr(g, "real_calls", {}).get("openai", 0))
+            try:
+                rep = cem.run_modalities(
+                    cem.gateway_executor(g, p), tenant_id=p.scope.tenant_id, brand_id=p.scope.brand_id,
+                    modalities=body.modalities, inputs=body.inputs,
+                    network_calls=lambda: int(getattr(g, "real_calls", {}).get("openai", 0)) - before)
+            except cem.ModalityInputError as e:
+                raise SandboxError(422, "INPUT_INVALID", str(e)[:300]) from e
+            return 200, ModalityEvalReport.model_validate(rep.as_dict()).model_dump(mode="json")
+
+        return idempotent("staging_eval_modalities_mock", body, request, authorization, go)
 
     # ---- staging_usage controls (role rules live in connectors.staging_usage) --------------------------------------
     @r.post("/authorizations", response_model=StagingControlResult)

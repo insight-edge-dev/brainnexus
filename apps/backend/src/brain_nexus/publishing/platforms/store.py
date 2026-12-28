@@ -26,7 +26,7 @@ from sqlalchemy.exc import IntegrityError
 from brain_nexus.analytics.native_b8e import FeedbackItem, NativeMetric, anonymize
 from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, property_in_scope
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
 from brain_nexus.publishing.calendar import check_timezone, CalendarError
@@ -41,6 +41,7 @@ SHA = re.compile(r"^[0-9a-f]{64}$")
 WA_URL = re.compile(r"^https://(www\.)?whatsapp\.com/channel/[A-Za-z0-9]{10,64}(/[0-9]{1,12})?$")
 YT_URL = re.compile(r"^https://(www\.youtube\.com/(watch\?v=|shorts/)|youtu\.be/)[A-Za-z0-9_-]{11}$")
 REASON_MAX = 1000
+NOT_YOUR_CHANNEL = "this channel does not belong to your property: somebody who works for the whole brand sets it up"
 
 
 class PlatformError(Exception):
@@ -111,7 +112,8 @@ class PlatformStore:
     def _killed(self, conn: Connection, tenant: str, platform: str) -> bool:
         return conn.execute(text(
             "SELECT 1 FROM kill_switches WHERE enabled=false AND ((level='global' AND key='*')"
-            " OR (level='tenant' AND key=:t) OR (level='platform' AND key=:pl))"), {"t": tenant, "pl": platform}
+            " OR (level='tenant' AND key=:t) OR (level='brand' AND key=current_setting('app.brand_id', true))"
+            " OR (level='platform' AND key=:pl))"), {"t": tenant, "pl": platform}
         ).first() is not None
 
     # ---- channel configuration -------------------------------------------------------------------------------
@@ -140,9 +142,17 @@ class PlatformStore:
         self.channel(brand, channel_id)
         return next(c for c in self.configs(tenant, brand) if c["channel_id"] == channel_id)
 
+    def _own(self, p: Principal, brand: str, channel_id: str) -> None:
+        """Mission 46: somebody limited to one property sets up and uses only its channels; one of no property is for people of the whole brand."""
+        if not (property_in_scope(p, None) or property_in_scope(p, self.config(p.scope.tenant_id, brand, channel_id)["property_id"])):
+            raise PlatformError(403, "SCOPE_DENIED", NOT_YOUR_CHANNEL)
+
     def set_config(self, p: Principal, brand: str, channel_id: str, body: dict[str, Any]) -> dict[str, Any]:
         _need(p, CONFIG_ROLES, "channel configuration")
         c = self.channel(brand, channel_id)
+        self._own(p, brand, channel_id)
+        if not property_in_scope(p, body.get("property_id")):
+            raise PlatformError(403, "SCOPE_DENIED", NOT_YOUR_CHANNEL)
         platform = c["platform"]
         try:
             check_timezone(body["timezone"])
@@ -214,6 +224,7 @@ class PlatformStore:
     def oauth_start(self, p: Principal, brand: str, channel_id: str) -> dict[str, Any]:
         _need(p, CONFIG_ROLES, "OAuth connection")
         c = self.channel(brand, channel_id)
+        self._own(p, brand, channel_id)
         if not DESCRIPTORS[c["platform"]].oauth_supported:
             raise PlatformError(422, "OAUTH_NOT_SUPPORTED", "this platform has no OAuth publishing path")
         cfg = self.config(p.scope.tenant_id, brand, channel_id)
@@ -247,6 +258,7 @@ class PlatformStore:
                        error: str | None) -> dict[str, Any]:
         _need(p, CONFIG_ROLES, "OAuth connection")
         self.channel(brand, channel_id)
+        self._own(p, brand, channel_id)
         with self.db.scoped(p.scope.tenant_id, brand) as conn:
             row = conn.execute(text(
                 "SELECT state_id, brand_id, channel_id, code_verifier, redirect_uri, expires_at > now() AS live,"
@@ -338,6 +350,7 @@ class PlatformStore:
         """Returns (created, view). Same key + same request -> the existing order (never a second one)."""
         _need(p, WORK_ORDER_ROLES, "a publication work order", human=False)
         c = self.channel(brand, channel_id)
+        self._own(p, brand, channel_id)
         platform = c["platform"]
         if not SHA.match(asset_sha256):
             raise PlatformError(422, "VALIDATION_FAILED", "asset_sha256 is 64 lowercase hex characters")
@@ -415,6 +428,7 @@ class PlatformStore:
         """The send entry point: always refused (adapters disabled; live OFF). Audited; state unchanged."""
         _need(p, RECEIPT_ROLES, "publication dispatch")
         wo = self.work_order(p.scope.tenant_id, brand, work_order_id)
+        self._own(p, brand, wo["channel_id"])
         try:
             adapters.adapter_for(wo["platform"]).send(wo["prepared_request"])
         except adapters.AdapterRefused as e:
@@ -431,6 +445,7 @@ class PlatformStore:
                                 "live publishing is OFF (production HOLD; T47/T50/T51 pending)")
         wo = self.work_order(p.scope.tenant_id, brand, work_order_id)
         self.channel(brand, wo["channel_id"])
+        self._own(p, brand, wo["channel_id"])
         if wo["state"] in ("RECEIPT_RECORDED", "CANCELLED", "FAILED_TERMINAL"):
             raise PlatformError(409, "WORK_ORDER_CLOSED", f"work order is {wo['state']}; no further receipt")
         if wo["state"] == "FAILED_RETRYABLE":
@@ -484,6 +499,7 @@ class PlatformStore:
                 reason: str) -> dict[str, Any]:
         _need(p, RECEIPT_ROLES, "a work order requeue")
         wo = self.work_order(p.scope.tenant_id, brand, work_order_id)
+        self._own(p, brand, wo["channel_id"])
         if wo["state"] == "RECONCILE_REQUIRED" and not reconciled_not_published:
             raise PlatformError(409, "RECONCILIATION_REQUIRED", "confirm the update was NOT published before a "
                                 "new attempt (unknown side effect: never a blind retry)")
@@ -497,6 +513,7 @@ class PlatformStore:
     def cancel(self, p: Principal, brand: str, work_order_id: str, reason: str) -> dict[str, Any]:
         _need(p, WORK_ORDER_ROLES, "a work order cancellation", human=False)
         wo = self.work_order(p.scope.tenant_id, brand, work_order_id)
+        self._own(p, brand, wo["channel_id"])
         if wo["state"] in ("RECEIPT_RECORDED", "CANCELLED"):
             raise PlatformError(409, "WORK_ORDER_CLOSED", f"work order is {wo['state']}")
         return self._move(p, brand, work_order_id, wo["state"], "CANCELLED", "platform.work_order_cancelled", reason)
@@ -515,6 +532,7 @@ class PlatformStore:
     def record_import(self, p: Principal, brand: str, body: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
         _need(p, WORK_ORDER_ROLES, "a recorded import")
         c = self.channel(brand, body["channel_id"])
+        self._own(p, brand, body["channel_id"])
         if not body.get("synthetic", False):
             raise PlatformError(409, "NATIVE_DATA_NOT_AUTHORIZED", "native analytics/feedback access is not "
                                 "authorized; only synthetic fixtures may be recorded (flagged synthetic)")

@@ -53,6 +53,8 @@ test.describe("guardian consoles offline", () => {
     await expect(run.getByTestId("approval-link")).toHaveAttribute("data-state", "none");
     for (const f of await run.getByTestId("guardian-effect").all()) await expect(f).toHaveAttribute("data-value", "false");
     await expect(run.getByTestId("guardian-section")).toHaveCount(5);
+    for (const s of await run.getByTestId("guardian-section").locator("summary").all()) await s.click();
+    await expect(run.getByTestId("guardian-report")).not.toContainText(/[{}[\]]|_/); // words, not the raw record
     await expect(run.getByTestId("guardian-summary")).toContainText("nothing is retried, restored, recharged or published");
     await expect(page.getByTestId("guardian-submit")).toBeDisabled();
     await expect(page.getByTestId("guardian-observations")).toBeDisabled();
@@ -87,8 +89,8 @@ test.describe("guardian consoles offline", () => {
       const r = parseObservations(wf, raw);
       return r.ok ? "" : r.errors.join(" | ");
     };
-    expect(bad("W27", "{not json")).toContain("not valid JSON");
-    expect(bad("W27", "[]")).toContain("must be a JSON object");
+    expect(bad("W27", "{not json")).toContain("not readable");
+    expect(bad("W27", "[]")).toContain("not in the expected form");
     expect(bad("W27", '{"assets": []}')).toContain('unknown key "assets"');
     expect(bad("W28", '{"assets": [1]}')).toContain("array of objects");
     expect(bad("W27", JSON.stringify({ billing: Array.from({ length: 11 }, () => ({})) }))).toContain("at most 10");
@@ -109,7 +111,7 @@ test.describe("budget, readiness, media, session, memory offline", () => {
     await expect(page.getByTestId("budget-denied")).toHaveText("0");
     const syn = page.getByTestId("budget-synthetic");
     await expect(syn.getByTestId("synthetic-label")).toBeVisible();
-    await expect(syn).toContainText("Not money, not spend");
+    await expect(syn).toContainText("It is not money and proves nothing about real costs");
     await expect(page.getByTestId("budget-wallet-granted")).toHaveAttribute("data-value", String(1_000_000));
     await expect(page.getByTestId("budget-wallet-billed")).toHaveText("Unknown");
     await noForbiddenControls(page);
@@ -147,10 +149,10 @@ test.describe("budget, readiness, media, session, memory offline", () => {
   test("/media: library from /creative/assets, header-only detail, PROPOSED profiles, rights BLOCKED, tools disabled offline", async ({ page }) => {
     const calls = await noBackend(page);
     await page.goto("/media");
-    await expect(page.locator("h1")).toHaveText("Media Library");
+    await expect(page.locator("h1")).toHaveText("Media Tools");
     await expect(page.getByTestId("media-library-state")).toHaveAttribute("data-state", "OK");
     await expect(page.getByTestId("media-asset")).toHaveCount(1);
-    await expect(page.getByTestId("media-render-scope")).toContainText("playback tested: false");
+    await expect(page.getByTestId("media-render-scope")).toContainText("does not play it");
     await page.getByTestId("media-asset-toggle").click();
     const d = page.getByTestId("asset-detail");
     await expect(d.getByTestId("asset-inspection")).toContainText("not decoded or played");
@@ -189,16 +191,16 @@ test.describe("budget, readiness, media, session, memory offline", () => {
   test("/session: principal, IdP PENDING with honest text, signed out, sign-in/out disabled, no token entry", async ({ page }) => {
     const calls = await noBackend(page);
     await page.goto("/session");
-    await expect(page.locator("h1")).toHaveText("Session & Sign-in");
+    await expect(page.locator("h1")).toHaveText("My account");
     await expect(page.getByTestId("session-actor")).toHaveText("sample-operator");
-    await expect(page.getByTestId("session-roles")).toHaveText("brand_editor");
+    await expect(page.getByTestId("session-roles")).toHaveText("Editor");
     await expect(page.getByTestId("session-scope")).toHaveCount(1);
     await expect(page.getByTestId("auth-status")).toHaveAttribute("data-oidc", "PENDING");
     await expect(page.getByTestId("session-idp")).toHaveAttribute("data-state", "PENDING");
     await expect(page.getByTestId("auth-pending-text")).toHaveText("Sign-in unavailable: identity provider decision pending.");
     await expect(page.getByTestId("auth-login-available")).toHaveText("No");
     await expect(page.getByTestId("auth-session")).toHaveAttribute("data-state", "SIGNED_OUT");
-    await expect(page.getByTestId("auth-build-note")).toContainText("cannot complete in this build");
+    await expect(page.getByTestId("auth-build-note")).toContainText("not possible until a sign-in service is set up");
     await expect(page.getByTestId("auth-sign-in")).toBeDisabled();
     await expect(page.getByTestId("auth-sign-out")).toBeDisabled();
     await expect(page.locator("main input, main textarea, main select")).toHaveCount(0);
@@ -281,8 +283,8 @@ test.describe("budget, readiness, media, session, memory offline", () => {
 
 test.describe("shared states and fixtures", () => {
   test("absentReason: only a route-level 404/405 means 'endpoint absent'; domain errors stay errors", () => {
-    expect(absentReason(new SandboxApiError("Not Found", 404, "HTTP_404", null, false), "media list")).toContain("no media list endpoint (HTTP 404)");
-    expect(absentReason(new SandboxApiError("x", 405, "HTTP_405", null, false), "media list")).toContain("HTTP 405");
+    expect(absentReason(new SandboxApiError("Not Found", 404, "HTTP_404", null, false), "media list")).toContain("does not offer it: media list (code 404)");
+    expect(absentReason(new SandboxApiError("x", 405, "HTTP_405", null, false), "media list")).toContain("code 405");
     expect(absentReason(new SandboxApiError("brand not found", 404, "NOT_FOUND", "c", false), "media list")).toBeNull();
     expect(absentReason(new SandboxApiError("down", 503, "BACKEND_UNAVAILABLE", null, true), "media list")).toBeNull();
     expect(absentReason(new Error("x"), "media list")).toBeNull();

@@ -13,8 +13,8 @@ git worktree add ../bn-wt/T01 -b feat/T01-technology-lock
 ## Prompt D1-T01 · Technology lock (L00)
 ```
 You are working in the BRAIN NEXUS repository, worktree ../bn-wt/T01, branch feat/T01-technology-lock.
-First read: AGENTS.md, CLAUDE.md, CURRENT_STATUS.md, docs/tasks/T01_TECHNOLOGY_LOCK.md, docs/h0/ARCHITECTURE_ASSESSMENT.md, DECISIONS.md.
-Task: implement ONLY T01 as defined in docs/tasks/T01_TECHNOLOGY_LOCK.md (official text quoted there).
+First read: AGENTS.md, CLAUDE.md, CURRENT_STATUS.md, the private task pack T01, docs/h0/ARCHITECTURE_ASSESSMENT.md, DECISIONS.md.
+Task: implement ONLY T01 as defined in the private task pack T01 (official text quoted there).
 Do:
 - pyproject.toml requiring Python ==3.12.*, uv.lock with hashes (use `uv --tls-ca-store system` on this Windows host), .python-version.
 - Re-resolve the stack listed in the task pack; prefer releases ≥14 days old; pin exactly; justify every dependency against a task ID in docs/architecture/TECH_LOCK.md.
@@ -28,7 +28,7 @@ Finish with: files changed, exact commands + outputs, test results, SBOM/lock di
 ## Prompt D1-T02 · Repository and bootstrap (L00)
 ```
 Worktree ../bn-wt/T02, branch feat/T02-repository-bootstrap (rebase on T01 when merged).
-Read: AGENTS.md, docs/tasks/T02_REPOSITORY_BOOTSTRAP.md, ARCHITECTURE.md.
+Read: AGENTS.md, the private task pack T02, ARCHITECTURE.md.
 Implement ONLY T02: the 13 official modules (core agents prompt_registry workflows memory connectors media publishing analytics web infra tests config) as a Python package src/brain_nexus + web/ + infra/ + tests/; each module __init__.py and README.md mapping to task IDs — no fake features.
 Environments dev/test/prod via pydantic-settings; prod refuses to start without an evidence flag.
 CLI entrypoint `python -m brain_nexus` with `sandbox --check` and `verify`.
@@ -40,7 +40,7 @@ Report as in D1-T01; evidence in docs/evidence/T02/.
 ## Prompt D1-T04 · Canonical API contracts (L00) — freeze point
 ```
 Worktree ../bn-wt/T04, branch feat/T04-canonical-contracts (after T02 merged).
-Read: AGENTS.md, docs/tasks/T04_CANONICAL_API_CONTRACTS.md, docs/spec_analysis/batch_A_contracts_api.md,
+Read: AGENTS.md, the private task pack T04 and analysis batch A (docs/spec_analysis/README.md),
 reference (read-only): …/V501_LOCKED_BASELINE/contracts/*.schema.json, contracts/openapi-v501.json, runtime/validate_contracts.py, runtime/contract_semantics.py, BRAIN_NEXUS_Master_Specification_V501.json (contracts K01–K24).
 Implement ONLY T04:
 - Pydantic v2 models in src/brain_nexus/core/contracts/ for K01–K24, content passport v47, delivery event v47, scope, task/result with fencing token, typed errors with enumerated deny reasons, feature switches (default deny; website-builder present and OFF).
@@ -62,7 +62,7 @@ Parallel plan: T03 ∥ T04 (after T02) → T05 ∥ T06 (T06 also needs T03) → 
 ## Prompt D1-T03 · Agent handoff protocol (L02-A) — after T02 merged
 ```
 Worktree ../bn-wt/T03, branch feat/T03-agent-handoff.
-Read: AGENTS.md, DECISIONS.md (ADR-0002/0005/0016), docs/tasks/T03_AGENT_HANDOFF_PROTOCOL.md (official text quoted there).
+Read: AGENTS.md, DECISIONS.md (ADR-0002/0005/0016), the private task pack T03 (official text quoted there).
 Implement ONLY T03 in src/brain_nexus/agents/handoff/ + workflows/handoff_activity.py: pinned envelope (K01 types from T04 core/contracts), receiver resolved deterministically from workflow step + roleMappings registry, explicit capability_id, opaque globally unique task ID, five-part scope stored and checked on every lookup, lease/deadline/retry via Temporal (no own scheduler), typed result + terminal state, collision scan tool that HOLDs on conflicts. Repository = protocol + in-memory impl (PostgreSQL after T05).
 Tests: unknown receiver HOLD, stale context reject, duplicate handoff single execution, lease expiry recovered, cross-scope lookup deny, QA501-Q02-01 tenant A/B matrix.
 Don't: let an LLM pick the receiver, invent IDs, modify reference/, mark VERIFIED.
@@ -72,7 +72,7 @@ Report as in D1-T01; evidence in docs/evidence/T03/.
 ## Prompt D1-T05 · Database and memory, forced RLS (L02-A) — after T04 frozen
 ```
 Worktree ../bn-wt/T05, branch feat/T05-database-memory.
-Read: AGENTS.md, DECISIONS.md (ADR-0003/0016), docs/tasks/T05_DATABASE_AND_MEMORY.md.
+Read: AGENTS.md, DECISIONS.md (ADR-0003/0016), the private task pack T05.
 Implement ONLY T05: SQLAlchemy 2 models + reversible Alembic migrations for client, brand, property, grant, task, receipt, event, memory, metric, approval tables; ENABLE + FORCE RLS on every scoped table; non-owner app role without BYPASSRLS; per-transaction SET LOCAL claims from the authenticated identity; pgvector search under the same scope; separate quarantine vs verified memory; immutable approvals/artifacts; atomic route generation CAS; retention job; tools/db_restore_verify.py.
 Tests against PostgreSQL 16 (dev compose), not SQLite: cross-tenant/cross-brand deny incl. vector search, missing claims deny, revocation, immutable approvals, stale generation reject, QA501-Q02-02 and QA501-Q07-01 positives/negatives, migration round-trip, backup→restore checksum match.
 Report as in D1-T01; evidence in docs/evidence/T05/.
@@ -81,7 +81,7 @@ Report as in D1-T01; evidence in docs/evidence/T05/.
 ## Prompt D1-T06 · Prompt execution engine (L02-A) — after T03 and T04 merged
 ```
 Worktree ../bn-wt/T06, branch feat/T06-prompt-execution.
-Read: AGENTS.md, DECISIONS.md (ADR-0002/0004/0005/0006/0017), docs/tasks/T06_PROMPT_EXECUTION.md.
+Read: AGENTS.md, DECISIONS.md (ADR-0002/0004/0005/0006/0017), the private task pack T06.
 Implement ONLY T06: prompt_registry loads 65 versioned role manifests pinned by SHA-256; one shared engine (agents/engine) running bounded LangGraph inside a Temporal activity; typed per-capability inputs and strict output schemas; deterministic tool allowlist × scope check; untrusted text isolated as data, hidden content stripped; claim ledger fields; timeouts + retry caps; human-takeover fence; promotion only with an independent review record. Model route = provider gateway with MOCK provider only (synthetic: true; cap 0 denies real calls).
 Tests: malformed/unsafe output reject, unauthorized tool deny, hostile document/HTML/tool output/replay, QA501-Q06-01/Q07-02/Q08-02, no automatic promotion, paid call denied, retry exhaustion HOLD.
 Report as in D1-T01; evidence in docs/evidence/T06/.
@@ -90,7 +90,7 @@ Report as in D1-T01; evidence in docs/evidence/T06/.
 ## Prompt D1-T42 · Tenant isolation and resource fairness (L02-A) — after T04 + T05 merged
 ```
 Worktree ../bn-wt/T42, branch feat/T42-tenant-isolation.
-Read: AGENTS.md, DECISIONS.md (ADR-0003/0016), docs/tasks/T42_TENANT_ISOLATION.md.
+Read: AGENTS.md, DECISIONS.md (ADR-0003/0016), the private task pack T42.
 Implement ONLY T42: core/authz scope guard used by API, export, SSE, Temporal activities and tool calls (scope from authenticated identity only); versioned grant revocation that propagates to index/cache/summaries and HOLDs affected drafts; per-tenant concurrency/rate limits so one tenant's exhaustion does not stop others. New migrations only on top of merged T05.
 Tests: cross-client and subset access via API/export/SSE/background job/tool → deny; adversarial IDs, embedding/cache hits, prompt replay blocked; revocation immediate; QA501-Q02-04/Q07-06/Q08-06; fairness run. Paths that do not exist yet are reported HELD, never PASS.
 Report as in D1-T01; evidence in docs/evidence/T42/.

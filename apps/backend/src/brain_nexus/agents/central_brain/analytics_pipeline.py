@@ -32,7 +32,7 @@ from brain_nexus.agents.central_brain.contracts import (
     Trust,
 )
 from brain_nexus.agents.central_brain.intent import sanitize
-from brain_nexus.agents.central_brain.skills_analytics import chain_ok
+from brain_nexus.agents.central_brain.skills_analytics import beyond_reporting, chain_ok
 
 if TYPE_CHECKING:
     from brain_nexus.agents.central_brain.service import CentralBrain
@@ -116,7 +116,7 @@ def source_fact(row: dict[str, Any] | None, execution_id: str, approval: dict[st
             "approver_id": (approval or {}).get("approver_id"), "requester_id": row.get("actor_id"),
             "payload_sha256": res.get("payload_sha256"), "approved_sha256": (approval or {}).get("asset_sha256"),
             "verdict": res.get("verdict"), "measurement_changed": bool(res.get("measurement_changed")),
-            "facts": list(res.get("facts") or []), "window_start_at": res.get("window_start_at"),
+            "facts": beyond_reporting(res.get("facts") or []), "window_start_at": res.get("window_start_at"),
             "window_end_at": res.get("window_end_at")}
 
 
@@ -199,7 +199,9 @@ def w17_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
         return {"scope": scope, "as_of": as_of, "window": window, "comparison": comp,
                 "events": list(req.get("events") or [])}
     if idx == 2:
-        return {"scope": scope, "as_of": as_of, "acceptance": by[1], "seen_event_ids": _seen(ctx, execution_id)}
+        # a stored event is one record: reading it again for another report counts nothing twice (Mission 45)
+        return {"scope": scope, "as_of": as_of, "acceptance": by[1],
+                "seen_event_ids": [] if req.get("from_records") else _seen(ctx, execution_id)}
     if idx == 3:
         return {"scope": scope, "window": window, "comparison": comp, "events": by[2],
                 "native_observations": list(req.get("observations") or [])}
@@ -231,7 +233,7 @@ def w18_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext, prior: dic
     if idx == 5:
         return {"scope": scope, "plan": by[4]}
     if idx == 6:
-        return {"scope": scope, "plan": by[4], "variants": by[5]}
+        return {"scope": scope, "plan": by[4], "variants": by[5], "guardrails": by[1].get("guardrails") or []}
     if idx == 7:
         return {"scope": scope, "signal": by[1], "recommendation": by[3], "record": by[6]}
     raise KeyError((step.role_id, step.capability_id))
@@ -268,7 +270,7 @@ def _insert_approval(brain: CentralBrain, row: dict[str, Any], psha: str, subjec
 def compact_facts(facts: list[dict[str, Any]], usable: set[str]) -> list[dict[str, Any]]:
     keys = ("fact_id", "version", "platform", "channel_id", "metric", "value", "unit", "status", "missing_reason",
             "measure_class", "evidence_class", "synthetic", "window_start_at", "window_end_at", "window_days",
-            "definition_version", "evidence_ref", "segment")
+            "definition_version", "evidence_ref", "segment", "region")
     return [{**{k: f.get(k) for k in keys}, "usable": f["fact_id"] in usable} for f in facts]
 
 
@@ -404,3 +406,48 @@ def on_analytics_decision(row: dict[str, Any], actor: str, decision: str) -> dic
 
 __all__ = ["analytics_context", "step_inputs", "finalize_analytics", "on_analytics_decision", "request_fact",
            "seen_from_rows", "source_fact", "PENDING_TEXT", "compact_facts"]
+
+# Mission 40 recovery S6B: W17 format ``link_tag_validation`` (A36 C122 at step 1, skills_m40r_journey). The context
+# adds the ACTIVE link-rule entries for the events' tagged origin platforms, resolved in the requester's tenant/brand
+# scope (registries: approved, current, non-synthetic; any failure or missing scope -> nothing verified, so every tag
+# counts unlinked); step 1 receives them with the brand-policy disabled platforms. Other runs: unchanged.
+S6B_W17_FORMAT = "link_tag_validation"
+_s6b_analytics_context_before = analytics_context
+_s6b_w17_inputs_before = w17_inputs
+
+
+def s6b_link_rules(brain: CentralBrain, tenant: str | None, brand: str | None, platforms: set[str]) -> dict[str, Any]:
+    empty: dict[str, Any] = {"available": False, "rules": {}}
+    if not tenant or not brand:
+        return empty
+    from brain_nexus.publishing.registries.store import RegistryStore
+
+    try:
+        got = RegistryStore(brain.db).resolve(tenant, brand, "link_rule", sorted(platforms))
+    except Exception:  # noqa: BLE001  fail closed: a registry that cannot be read verifies nothing
+        return empty
+    rules = {k: {"entry_id": v["entry_id"], "links_allowed": bool(v["value"]["links_allowed"])}
+             for k, v in sorted(got.items())}
+    return {"available": True, "rules": rules}
+
+
+def analytics_context(brain: CentralBrain, p: Any, req: ObjectiveRequest) -> tuple[ContextItem, ...]:  # noqa: F811
+    items = _s6b_analytics_context_before(brain, p, req)
+    a = req.analytics
+    if req.format != S6B_W17_FORMAT or a is None or a.workflow != "W17":
+        return items
+    plats = {e.origin_platform for e in a.events if e.link_tag and e.origin_platform}
+    return items + (_item("link_rules", s6b_link_rules(brain, getattr(getattr(p, "scope", None), "tenant_id", None),
+                                                       req.brand_id, plats),
+                          "registries: ACTIVE link_rule entries (approved, current, non-synthetic)"),)
+
+
+def w17_inputs(plan: ExecutionPlan, step: Any, ctx: ExecutionContext,  # noqa: F811
+               prior: dict[str, dict[str, Any]], execution_id: str = "") -> dict[str, Any]:
+    out = _s6b_w17_inputs_before(plan, step, ctx, prior, execution_id)
+    if (step.workflow_step_index, step.capability_id) != (1, "C122"):
+        return out
+    lr = _val(ctx, "link_rules", {}) or {}
+    return {**out, "link_rules": {k: v["links_allowed"] for k, v in (lr.get("rules") or {}).items()},
+            "disabled_platforms": _disabled(ctx)}
+# end Mission 40 recovery S6B

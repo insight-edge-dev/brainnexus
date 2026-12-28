@@ -5,12 +5,14 @@
  * through the BFF and renders what the backend returned: the execution, its status and the approval it waits
  * on. No form can approve, publish or activate anything; the requester can never decide their own run.
  */
-import type { ReactNode } from "react";
+import Link from "next/link";
+import { useMemo, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { ContextResponse } from "../../contracts/generated";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { humanize, shortId } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
+import { useClientRead } from "../ClientReadGate";
 import { Notice } from "../ui/primitives";
 import { ApprovalLink, KindBadge, runKinds } from "../ui/workflow";
 
@@ -62,7 +64,7 @@ export function useActor(mode: ApiMode): string | null {
 export function RequesterNotice({ actorId }: { actorId: string | null }) {
   return (
     <p className="muted" data-testid="requester-notice">
-      Submitted as {actorId ? <code>{actorId}</code> : "the signed-in sandbox actor"}. The backend refuses a decision by the requester (SELF_APPROVAL): a different named
+      Submitted as {actorId ? <code>{actorId}</code> : "the signed-in person"}. The system refuses a decision by the requester: a different named
       human decides in Approvals. This console has no approve, publish or activate action.
     </p>
   );
@@ -113,12 +115,23 @@ export function FormErrors({ errors, testId }: { errors: string[]; testId: strin
 }
 
 export function BrandSelect({ id, brands, value, onChange }: { id: string; brands: { brand_id: string; name?: string | null }[]; value: string; onChange: (v: string) => void }) {
-  if (brands.length === 0) return null;
+  if (useClientRead()) return null; // chosen below the title of the page
+  // Mission 42: with no brand every brand-scoped list on the page is empty because nothing was asked, not because
+  // there is nothing (typically a Super Admin: these pages read the account's own organization only).
+  if (brands.length === 0)
+    return (
+      <div data-testid="no-brand-in-scope">
+        <Notice tone="warn">
+          <strong>Your account may see no brand yet, so nothing was loaded here.</strong> Empty lists on this page are not results: it reads only the brands of your own organization, which has
+          none. <Link href="/workspace">Choose a client and brand in the client workspace</Link>
+        </Notice>
+      </div>
+    );
   if (brands.length === 1)
     // Batch 9 lane 5: say which brand is in scope (the backend lists only brands this principal is authorized for).
     return (
       <p className="small muted" data-testid="brand-scope-single" style={{ margin: 0 }}>
-        Brand <strong>{brands[0].name ?? brands[0].brand_id}</strong>: the only brand this principal is authorized for.
+        Brand <strong>{brands[0].name ?? brands[0].brand_id}</strong>.
       </p>
     );
   return (
@@ -138,6 +151,19 @@ export function BrandSelect({ id, brands, value, onChange }: { id: string; brand
 /** Final mission FM-6: the principal's roles from GET /sandbox/v1/context (null offline or until loaded). Display
  * only: pass to `roleBlock` (lib/roles.ts) to disable a control with its reason; the backend still authorizes. */
 export function useActorRoles(mode: ApiMode): string[] | null {
+  const reading = !!useClientRead(); // the backend hands these requests the reading role alone (core/client_read.py)
   const { state } = useSandbox<ContextResponse>(mode, sandboxApi.context);
-  return state.data?.roles ?? null;
+  return useMemo(() => (reading ? ["platform_client_reader"] : (state.data?.roles ?? null)), [reading, state.data]);
+}
+
+/** For somebody limited to one property: why they only read what belongs to the whole brand. */
+export const WHOLE_BRAND = "This belongs to the whole brand. You work for one property, so you can read it. Somebody who works for the whole brand changes it.";
+/** For somebody limited to one property, on a page with things of several properties. */
+export const YOUR_PROPERTY = "You work for one property and change only what belongs to it. Somebody who works for the whole brand changes the rest.";
+
+/** `sentence` when this person is limited to one property, otherwise nothing. Display only: the backend decides (publishing/registries/store.py `theirs`). */
+export function usePropertyLimit(mode: ApiMode, sentence: string): string | null {
+  const reading = !!useClientRead();
+  const { state } = useSandbox<ContextResponse>(mode, sandboxApi.context);
+  return !reading && state.data?.limited_to_property ? sentence : null;
 }

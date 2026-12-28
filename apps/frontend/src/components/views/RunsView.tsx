@@ -14,36 +14,40 @@ import { useCallback, useId, useState } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type { B6FRunList, B6FRunResult, BrainExecutionList, BrandList } from "../../contracts/generated";
 import { EVIDENCE_WORKFLOWS, parseRunInput, runsApi, type EvidenceWorkflow } from "../../lib/runs-client";
+import { contentHref } from "../../lib/content-client";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
-import { formatUtc, humanize, shortId } from "../../lib/format";
+import { formatUtc, humanize, workTitle } from "../../lib/format";
 import { MOCK_BRAIN_EXECUTIONS, MOCK_EVIDENCE_RUNS } from "../../mock/runs";
 import { MOCK_WORKFLOW_BRANDS } from "../../mock/workflows";
+import { portalKind, routeBlock } from "../../lib/portal";
+import { OwnRecordsOnly } from "../ClientReadGate";
+import { useShellStatus } from "../shell/ShellStatus";
 import { BrandSelect, FormErrors, errText, lenErr, newKey, SubmissionOutcome, useActor } from "../forms/shared";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
-import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrainExecutionBody, BrainExecutionLoader } from "./BrainExecutionDetail";
 
 const OTHER_CONSOLES: { href: string; label: string }[] = [
   { href: "/studio", label: "Content Studio (content requests)" },
-  { href: "/pipeline", label: "Content Pipeline (W06)" },
-  { href: "/onboarding", label: "Brand Onboarding (W01)" },
+  { href: "/pipeline", label: "Content Pipeline" },
+  { href: "/onboarding", label: "Brand Onboarding" },
   { href: "/research", label: "Research & Signals" },
-  { href: "/recovery", label: "Failure Recovery (W24)" },
-  { href: "/continuity", label: "Business Continuity (W27)" },
-  { href: "/lifecycle", label: "Asset Lifecycle (W28)" },
-  { href: "/workflows", label: "Temporal executions" },
+  { href: "/recovery", label: "Failure recovery" },
+  { href: "/continuity", label: "Business continuity" },
+  { href: "/lifecycle", label: "Asset lifecycle" },
+  { href: "/workflows", label: "Technical runs" },
 ];
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · Orchestration"
+      eyebrow="Operations"
       title="Workflow Runs"
-      subtitle="Track Central Brain executions and the W13, W15 and W31–W34 evidence runs: the deterministic plan, every step outcome and why a run is held. Decisions are made only in Approvals."
+      subtitle="Every run of the Central Brain: its plan, the result of each step, and why a run is held. Decisions are made in Approvals."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -55,6 +59,16 @@ function Header({ onRefresh }: { onRefresh?: () => void }) {
   );
 }
 
+/** What a run was asked for, in one line. */
+function subject(e: BrainExecutionList["items"][number]): string {
+  const said = [e.objective.topic, e.objective.objective].find((x): x is string => typeof x === "string" && !!x.trim());
+  return workTitle(said).slice(0, 140);
+}
+/** The production of a piece has steps of its own, shown on the page of the piece. */
+const isPiece = (e: BrainExecutionList["items"][number]): boolean => e.objective.kind === "production_run_b9c";
+const nameOfWork = (e: BrainExecutionList["items"][number]): string =>
+  typeof e.plan?.workflow_name === "string" ? e.plan.workflow_name : isPiece(e) ? `Production: ${humanize(String(e.objective.pipeline ?? "piece"))}` : "Not planned";
+
 function BrainExecutions({ offline, data, brand }: { offline: boolean; data: BrainExecutionList; brand: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const items = data.items.filter((e) => !brand || e.brand_id === brand);
@@ -63,24 +77,24 @@ function BrainExecutions({ offline, data, brand }: { offline: boolean; data: Bra
       <div className="card-head">
         <div>
           <h2>
-            Central Brain executions <SyntheticLabel />
+            Runs of the Central Brain <SyntheticLabel />
           </h2>
-          <p>From GET /sandbox/v1/brain/executions (most recent 50 for your scope), filtered to the selected brand.</p>
+          <p>The newest 50 you may see, of the chosen brand.</p>
         </div>
       </div>
       {items.length === 0 ? (
-        <EmptyState icon="cpu" title="No Central Brain executions for this brand" testId="runs-brain-empty">
-          Start one from <Link href="/studio">Content Studio</Link> with the Central Brain engine.
+        <EmptyState icon="cpu" title="No run for this brand yet" testId="runs-brain-empty">
+          Start one in <Link href="/studio">Content Studio</Link>.
         </EmptyState>
       ) : (
         <div className="card-body stack">
           <div className="table-wrap">
-            <table>
-              <caption>Central Brain executions</caption>
+            <table className="data-table">
+              <caption className="sr-only">Runs of the Central Brain</caption>
               <thead>
                 <tr>
-                  <th scope="col">Execution</th>
-                  <th scope="col">Workflow</th>
+                  <th scope="col">Subject</th>
+                  <th scope="col">Kind of work</th>
                   <th scope="col">Status</th>
                   <th scope="col">Updated</th>
                   <th scope="col">Detail</th>
@@ -89,24 +103,30 @@ function BrainExecutions({ offline, data, brand }: { offline: boolean; data: Bra
               <tbody>
                 {items.map((e) => (
                   <tr key={e.execution_id} data-testid="runs-brain-row" data-status={e.status}>
-                    <th scope="row" className="mono" style={{ fontWeight: 500 }} title={e.execution_id}>
-                      {shortId(e.execution_id, 12)}
+                    <th scope="row" title={e.execution_id}>
+                      <span className="cell-title">{subject(e)}</span>
                     </th>
-                    <td>{e.spec_workflow_id ?? "Not planned"}</td>
-                    <td>
-                      <StatusBadge value={e.status} />
+                    <td data-label="Kind of work"><span>{nameOfWork(e)}</span></td>
+                    <td data-label="Status">
+                      <StatusBadge value={e.status} label={humanize(e.status)} />
                     </td>
-                    <td className="nowrap">{formatUtc(e.updated_at)}</td>
+                    <td className="nowrap" data-label="Updated">{formatUtc(e.updated_at)}</td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        aria-expanded={open === e.execution_id}
-                        onClick={() => setOpen(open === e.execution_id ? null : e.execution_id)}
-                        data-testid="runs-brain-toggle"
-                      >
-                        {open === e.execution_id ? "Hide plan" : "Show plan"}
-                      </button>
+                      {isPiece(e) ? (
+                        <Link className="btn btn-sm" href={contentHref(`pr-${e.execution_id}`, null)} data-testid="runs-brain-piece">
+                          Open the piece
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          aria-expanded={open === e.execution_id}
+                          onClick={() => setOpen(open === e.execution_id ? null : e.execution_id)}
+                          data-testid="runs-brain-toggle"
+                        >
+                          {open === e.execution_id ? "Hide plan" : "Show plan"}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -137,6 +157,10 @@ function EvidenceRun({ r }: { r: B6FRunResult }) {
       stepsFallback={<p className="muted">Step outcomes, findings and holds are listed above.</p>}
     >
       <div className="stack">
+        {EVIDENCE_WORKFLOWS.find((w) => w.id === r.workflow)?.recorded && (
+          <p className="small" data-testid="evidence-basis">{r.from_records ? "Based on what the system had recorded." : "Based on observations somebody typed."}</p>
+        )}
+        {r.engine_change ? <p className="small" data-testid="evidence-engine">{r.engine_change}</p> : null}
         <div className="chip-row">
           {(["acceptance_evidence", "applied", "published"] as const).map((k) => (
             <span key={k} className="pill" data-testid="evidence-effect" data-flag={k} data-value={r[k] === undefined ? "UNKNOWN" : String(r[k])}>
@@ -157,6 +181,12 @@ function EvidenceRun({ r }: { r: B6FRunResult }) {
                   <div className="step-name">
                     Step {st.step} · <code>{st.capability_id}</code>
                   </div>
+                  {(st.checks ?? []).length > 0 && <div className="step-meta" data-testid="evidence-checks">Found in order: {(st.checks ?? []).join("; ")}</div>}
+                  {(st.compared ?? []).length > 0 && (
+                    <ul className="step-meta" style={{ margin: 0, paddingLeft: "1.1rem" }} data-testid="evidence-compared" aria-label="Engines that were compared">
+                      {(st.compared ?? []).map((t) => <li key={t}>{t}</li>)}
+                    </ul>
+                  )}
                   {(st.findings ?? []).length > 0 && <div className="step-meta">Findings: {(st.findings ?? []).join("; ")}</div>}
                   {(st.holds ?? []).length > 0 && <div className="step-meta">Holds: {(st.holds ?? []).join("; ")}</div>}
                 </div>
@@ -195,8 +225,9 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
   const [result, setResult] = useState<B6FRunResult | null>(null);
   const meta = EVIDENCE_WORKFLOWS.find((w) => w.id === wf);
   const parsed = parseRunInput(wf, input);
+  const recorded = meta?.recorded === true && input.trim() === "";
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   if (note) {
     const e = lenErr("Note", note, 3, 500);
     if (e) errors.push(e);
@@ -209,7 +240,7 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
     setError(null);
     setResult(null);
     try {
-      setResult(await runsApi.startEvidenceRun(wf, { ...parsed.value, brand_id: brandId, note: note.trim() || null }, newKey()));
+      setResult(await runsApi.startEvidenceRun(wf, { ...parsed.value, ...(recorded ? { from_records: true } : {}), brand_id: brandId, note: note.trim() || null }, newKey()));
       onDone();
     } catch (e) {
       setError(errText(e));
@@ -222,19 +253,18 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
     <section className="card" data-testid="evidence-form" data-workflow={wf}>
       <div className="card-head">
         <div>
-          <h2>Start a {wf} run</h2>
+          <h2>Start this work</h2>
           <p>
-            {meta?.title}. Input is caller data (manual or synthetic), validated by the backend. Requires the publisher or brand_editor role; one Idempotency-Key per click.
+            {meta?.reads ?? `${meta?.title}. The server checks what you enter.`} It needs the role Publisher or Editor.
           </p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: start a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: starting a run is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">Offline demonstration: no run can be started.</Notice>}
         <div className="form-grid">
           <div className="field span-2">
             <label htmlFor={`${id}-input`}>
-              Input (JSON object{meta?.required.length ? `; required: ${meta.required.join(", ")}` : "; optional"})
+              {meta?.recorded ? "For technicians: typed observations instead; then nothing recorded is used" : "Input"} (JSON object{meta?.required.length ? `; required: ${meta.required.join(", ")}` : "; optional"})
             </label>
             <textarea id={`${id}-input`} className="input" rows={4} value={input} disabled={dis} onChange={(e) => setInput(e.target.value)} data-testid="evidence-input" placeholder="{}" />
           </div>
@@ -246,7 +276,7 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
         {!offline && <FormErrors errors={errors} testId="evidence-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="evidence-submit">
-            <Icon name="activity" size={14} /> {busy ? "Starting run…" : `Start ${wf} run`}
+            <Icon name="activity" size={14} /> {busy ? "Starting run…" : "Start"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
@@ -256,35 +286,53 @@ function StartRunForm({ wf, brandId, offline, actorId, onDone }: { wf: EvidenceW
   );
 }
 
+const loadExecutions = () => runsApi.brainExecutions();
 const EMPTY: B6FRunList = { items: [], next_cursor: null, synthetic: true };
 
 function EvidenceRuns({ mode, brand, actorId }: { mode: ApiMode; brand: string; actorId: string | null }) {
   const offline = mode === "offline-demo";
   const id = useId();
   const [wf, setWf] = useState<EvidenceWorkflow>("W34");
+  const pages = EVIDENCE_WORKFLOWS.find((w) => w.id === wf)?.pages;
+  const { portal } = useShellStatus();
+  const kind = portalKind(portal.status === "ok" ? portal.data : null);
   const load = useCallback(() => (brand ? runsApi.evidenceRuns(wf, brand) : Promise.resolve(EMPTY)), [brand, wf]);
   const runs = useConsoleResource<B6FRunList>(mode, load, MOCK_EVIDENCE_RUNS);
   return (
     <div className="stack" data-testid="runs-evidence" data-workflow={wf}>
       <section className="card card-pad">
         <div className="field">
-          <label htmlFor={`${id}-wf`}>Evidence workflow</label>
+          <label htmlFor={`${id}-wf`}>Kind of work</label>
           <select id={`${id}-wf`} className="select" value={wf} onChange={(e) => setWf(e.target.value as EvidenceWorkflow)} data-testid="evidence-workflow-select">
             {EVIDENCE_WORKFLOWS.map((w) => (
               <option key={w.id} value={w.id}>
-                {w.id} · {w.title}
+                {w.title}
               </option>
             ))}
           </select>
         </div>
       </section>
-      <StartRunForm key={wf} wf={wf} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} />
-      <ResourceGate resources={[runs]} header={null} loadingLabel={`Loading ${wf} runs…`} rows={2}>
+      {pages ? (
+        <Notice tone="info">
+          <span data-testid="evidence-pages">
+            The Super Admin works on this on its own pages:{" "}
+            {pages.map((p, i) => (
+              <span key={p.href}>
+                {i ? ", " : ""}
+                {routeBlock(kind, p.href) ? p.label : <Link href={p.href}>{p.label}</Link>}
+              </span>
+            ))}
+            . Here it is checked against the records.
+          </span>
+        </Notice>
+      ) : null}
+      <OwnRecordsOnly><StartRunForm key={wf} wf={wf} brandId={brand} offline={offline} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
+      <ResourceGate resources={[runs]} header={null} loadingLabel="Loading the runs…" rows={2}>
         {() => {
           const items = runs.state.data?.items ?? [];
           return items.length === 0 ? (
-            <EmptyState icon="workflows" title={`No ${wf} runs yet`} testId="evidence-empty">
-              Start a run above. Without evidence the run is HELD; it never reports green without evidence.
+            <EmptyState icon="workflows" title="No run yet" testId="evidence-empty">
+              A run without evidence is held; it is never reported as in order.
             </EmptyState>
           ) : (
             <>
@@ -300,10 +348,13 @@ function EvidenceRuns({ mode, brand, actorId }: { mode: ApiMode; brand: string; 
 }
 
 export function RunsView({ mode }: { mode: ApiMode }) {
+  const { portal } = useShellStatus();
+  const kind = portalKind(portal.status === "ok" ? portal.data : null);
+  const closed = OTHER_CONSOLES.filter((c) => routeBlock(kind, c.href));
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
-  const brain = useConsoleResource<BrainExecutionList>(mode, runsApi.brainExecutions, MOCK_BRAIN_EXECUTIONS);
+  const brain = useConsoleResource<BrainExecutionList>(mode, loadExecutions, MOCK_BRAIN_EXECUTIONS);
   const [chosen, setChosen] = useState("");
   const brand = pickBrand(brands.state.data?.items, chosen);
   return (
@@ -319,12 +370,17 @@ export function RunsView({ mode }: { mode: ApiMode }) {
             <section className="card card-pad" data-testid="runs-other-consoles">
               <h2>Other workflow consoles</h2>
               <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
-                {OTHER_CONSOLES.map((c) => (
+                {OTHER_CONSOLES.filter((c) => !routeBlock(kind, c.href)).map((c) => (
                   <li key={c.href}>
                     <Link href={c.href}>{c.label}</Link>
                   </li>
                 ))}
               </ul>
+              {closed.length ? (
+                <p className="small muted" data-testid="runs-kept-by-platform">
+                  Kept by the platform team: {closed.map((c) => c.label).join(", ")}.
+                </p>
+              ) : null}
             </section>
           </div>
         </>

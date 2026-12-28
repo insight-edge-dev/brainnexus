@@ -8,7 +8,11 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize } from "../../lib/format";
+import { countText } from "../../lib/reported";
+import { PlatformStart, useClientRead } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
+import { isPlatformAdmin } from "../m37/common";
+import { useShellStatus } from "../shell/ShellStatus";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, KpiCard, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
@@ -19,9 +23,9 @@ import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflo
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W23"
+      eyebrow="System"
       title="Security & Credentials"
-      subtitle="A46 checks each credential lifecycle event against least privilege, A45 plans the credential status, A44 runs the isolation probes, A47 plans containment for a suspected leak and A46 prepares recovery. Credentials are vault references only, shown as fingerprints. Containment is a plan for a human: nothing is applied to a vault, provider or connector, and the requester cannot approve their own event."
+      subtitle="Changes of access keys: new, renewed, withdrawn or possibly leaked, each checked against the least access needed. Only fingerprints are shown, never a key. A second person decides; nothing is changed at a provider from here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -59,7 +63,7 @@ function EventDetail({ e }: { e: CredentialEventResult }) {
         <dd data-testid="w23-isolation">
           {e.isolation_verdict ? (
             <>
-              <StatusBadge value={e.isolation_verdict === "PASS" ? "ok" : "failed"} label={e.isolation_verdict} /> {e.probes_passed ?? 0} / {e.probes_total ?? 0} passed
+              <StatusBadge value={e.isolation_verdict === "PASS" ? "ok" : "failed"} label={e.isolation_verdict} /> {countText(e.probes_passed)} / {countText(e.probes_total)} passed
             </>
           ) : (
             "not run"
@@ -97,6 +101,9 @@ function EventDetail({ e }: { e: CredentialEventResult }) {
 export function SecurityView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
+  // an administrator of the platform records it for the client they are reading; the server decides and names them
+  const reading = useClientRead();
+  const forClient = isPlatformAdmin(useShellStatus().context.data) && !!reading;
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const controls = useConsoleResource<SecurityControlsOut>(mode, sandboxApi.securityControls, MOCK_SECURITY_CONTROLS);
   const [chosen, setChosen] = useState("");
@@ -159,7 +166,7 @@ export function SecurityView({ mode }: { mode: ApiMode }) {
           <KpiCard label="Denied or held" value={items.filter((i) => i.status === "HELD" || i.denied_attempt).length} note="Logged, never applied" icon="ban" />
         </div>
         <Notice tone="info">
-          Lifecycle events are submitted with a vault reference, never a secret (form below). {c.note}
+          Lifecycle events are submitted with a vault reference, never a secret. {c.note}
         </Notice>
         <section className="card" data-testid="w23-credentials">
           <div className="card-head">
@@ -218,7 +225,11 @@ export function SecurityView({ mode }: { mode: ApiMode }) {
             ))}
           </div>
         </section>
-        <CredentialEventForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+        {forClient ? (
+          <CredentialEventForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} forClient />
+        ) : (
+          <PlatformStart><CredentialEventForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></PlatformStart>
+        )}
         {items.length === 0 ? (
           <EmptyState icon="shield" title="No credential lifecycle events yet" testId="w23-empty">
             A raw secret, an out-of-scope reference or a refused operation is denied and logged before anything else runs.

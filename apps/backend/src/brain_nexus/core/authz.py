@@ -33,6 +33,29 @@ class Principal:
     roles: frozenset[str]
     scope: Scope
     human: bool = False
+    # Mission 39 lane H (additive, default = unchanged behaviour): the IdP user behind an OIDC session (one human
+    # across sessions / roles / actor ids) and an optional social-account scope narrowed by the client team roster
+    # (None = every account the brand scope allows).
+    user_id: str | None = None
+    accounts: frozenset[str] | None = None
+    # Mission 39 lane J (additive): the opaque, loggable session handle of a cookie session (never the token). Set
+    # only by ``sandbox.auth_router.session_principal``; recorded on approval sign-offs. ``None`` for bearer/workload.
+    session_id: str | None = None
+    # Mission 45 (T17): a person with chosen access. ``brands`` / ``properties``: what the grants in force name (None = not
+    # limited this way); ``access_role``: the role of the grant that applies; ``rostered``: a dev token judged by the client's
+    # team list like a real session (development/test only).
+    brands: frozenset[str] | None = None
+    properties: frozenset[str] | None = None
+    access_role: str | None = None
+    rostered: bool = False
+
+
+def sees_brand(principal: Principal, brand_id: str | None) -> bool:
+    """May this person see something of ``brand_id``? For records that are not in the database (its own policy judges those).
+    A record without a brand belongs to the whole client: a person with chosen brands does not see it."""
+    if principal.scope.brand_id is not None:
+        return brand_id == principal.scope.brand_id
+    return principal.brands is None or brand_id in principal.brands
 
 
 def _digest(token: str) -> bytes:
@@ -43,7 +66,12 @@ class DevTokenAuthenticator:
     """Static dev bearer tokens. Refuses to exist outside BN_ENV in {dev,test}."""
 
     def __init__(self, table: dict[str, dict]):
-        env = canonical_env(os.environ.get("BN_ENV"))
+        named = (os.environ.get("BN_ENV") or "").strip()
+        if not named:
+            # A server whose BN_ENV was forgotten must not become a development machine by itself (Mission 45).
+            raise RuntimeError("BN_ENV is not set: development sign-in exists only where BN_ENV names "
+                               "development or test")
+        env = canonical_env(named)
         if env not in ALLOWED_ENVS:
             # Staging/production need a real identity provider (not specified yet): refuse, never fall back.
             raise RuntimeError("dev token authenticator is forbidden outside development/test")
@@ -60,6 +88,9 @@ class DevTokenAuthenticator:
                     property_id=spec.get("property_id"),
                 ),
                 human=bool(spec.get("human", False)),
+                # Mission 39 lane J (dev/test only): an optional social-account scope, like a roster-narrowed session
+                accounts=frozenset(spec["accounts"]) if spec.get("accounts") is not None else None,
+                rostered=bool(spec.get("rostered", False)),
             )
             self._entries.append((_digest(token), principal))
 
@@ -97,6 +128,31 @@ def authorize_brand(principal: Principal, tenant_id: str, brand_id: str) -> None
     s = principal.scope
     if s.tenant_id != tenant_id or s.brand_id is None or s.brand_id != brand_id:
         raise AuthError(ErrorCode.FORBIDDEN, "cross-brand access denied")
+
+
+def authorize_account(principal: Principal, account_id: str | None) -> None:
+    """Account-level access (Mission 39 lane H): a principal narrowed to specific social accounts may only touch
+    those. ``None`` account (no account involved) is allowed; deny by default otherwise."""
+    if principal.accounts is None or account_id is None:
+        return
+    if account_id not in principal.accounts:
+        raise AuthError(ErrorCode.FORBIDDEN, "account is outside the member's account scope")
+
+
+def account_in_scope(principal: Principal, account_id: str | None) -> bool:
+    """Mission 39 lane J: the boolean form of ``authorize_account`` (lists filter with it, routes refuse with it)."""
+    return principal.accounts is None or account_id is None or account_id in principal.accounts
+
+
+NOT_YOUR_PROPERTY = "this account does not belong to your property: somebody who works for the whole brand changes it"
+
+WHOLE_BRAND = "This belongs to the whole brand; somebody with access to the whole brand changes it."
+
+
+def property_in_scope(principal: Principal, property_id: str | None) -> bool:
+    """Mission 46: somebody limited to one property changes only what belongs to it. What belongs to no property (``None``) is for
+    people of the whole brand."""
+    return principal.scope.property_id in (None, property_id)
 
 
 def require_role(principal: Principal, role: str) -> None:

@@ -205,7 +205,7 @@ def _probe_cached(path: str, _size: int, _mtime: int, source: Literal["BN_FFMPEG
     listed = tuple(e for e in pref if e in enc) + tuple(sorted(e for e in enc if e.startswith("h264_") or
                                                                 e in ("libx264", "libopenh264")) )
     listed = tuple(dict.fromkeys(listed))
-    filters = {f: f in flt for f in ("subtitles", "sidechaincompress", "loudnorm", "fps", "scale", "pad")}
+    filters = {f: f in flt for f in ("subtitles", "sidechaincompress", "loudnorm", "fps", "scale", "pad", "perspective")}
     info = dict(base, binary_sha256=_sha256_file(Path(path)), version=version, configure_flags=flags,
                 enable_gpl=gpl, enable_nonfree=nonfree, enable_version3="--enable-version3" in flags,
                 licence_class=licence_class(flags), h264_encoders_listed=listed, aac_encoder="aac" in enc,

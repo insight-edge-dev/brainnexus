@@ -1,3 +1,4 @@
+import { PageBar } from "./PageBar";
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 
@@ -13,6 +14,7 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
+    <>
     <div className="page-head">
       <div>
         {eyebrow && <div className="eyebrow">{eyebrow}</div>}
@@ -21,6 +23,8 @@ export function PageHeader({
       </div>
       {actions && <div className="page-actions">{actions}</div>}
     </div>
+    <PageBar />
+    </>
   );
 }
 
@@ -93,9 +97,9 @@ export function KpiCard({
           <Icon name={icon} size={16} />
         </span>
       </div>
-      <div className="kpi-value">
+      <div className={`kpi-value${typeof value === "string" && /\p{L}{4}/u.test(value) ? " is-word" : ""}`}>
         {value}
-        {unit && <small>{unit}</small>}
+        {unit && <> <small>{unit}</small></>}
       </div>
       {note && <div className="kpi-note">{note}</div>}
     </div>

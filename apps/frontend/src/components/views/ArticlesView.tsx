@@ -8,20 +8,23 @@ import { MOCK_ARTICLES, MOCK_ARTICLE_RULES } from "../../mock/operations";
 import { sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
+import { platformName } from "../../lib/command";
 import { humanize } from "../../lib/format";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
-import { ItemList, KindBadge, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
+import { VariantField, VariantOutcome, useVariant } from "../forms/VariantField";
 import { BrandSelect, FormErrors, PATTERNS, SubmissionOutcome, errText, lenErr, newKey, useActor } from "../forms/shared";
 
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Operations · W11"
+      eyebrow="Operations"
       title="Articles & Knowledge Hub"
-      subtitle="A17 builds the knowledge brief (a unique purpose; the brand's approved knowledge only), A15 drafts the structured article (every sentence keeps the ID of the approved item it restates), A16 fact-checks it, A25 derives title and description from the verified copy, A24 checks URL and canonical of the specification, A28 proposes distribution and A41 records the compliance disposition. A named human other than the requester decides in Approvals. Nothing is published, submitted, indexed or crawled."
+      subtitle="Turn approved knowledge of the brand into an article: each sentence keeps its source, facts are checked, and title and description come from the checked text. A second person approves the article. Nothing is published from here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -40,23 +43,27 @@ function ArticleDetail({ a }: { a: ArticleResult }) {
       testId="w11-run"
       title={<>{a.title ?? "Article specification"} <SyntheticLabel /></>}
       approvalWhat="whether this article package is accepted (the website destination stays disabled)"
-      stepsFallback={<p className="muted">The W11 summary carries the brief, draft, checks and distribution below, not a per-step trace.</p>}
+      stepsFallback={<p className="muted">Below are the brief, the draft, the checks and where the article goes.</p>}
     >
       <dl className="kv">
         <dt>Purpose</dt>
         <dd>{a.purpose ?? "—"}</dd>
+        <dt>Opening</dt>
+        <dd data-testid="w11-opening">{a.opening ?? "—"}</dd>
+        <dt>End</dt>
+        <dd data-testid="w11-closing">{a.closing || "—"}</dd>
         <dt>Fact-check</dt>
         <dd data-testid="w11-factcheck">{humanize(a.factcheck_decision) || "not reached"}</dd>
-        <dt>Meta</dt>
+        <dt>Title and description for search</dt>
         <dd>
           {a.meta_title ?? "—"}
           {a.meta_description ? ` · ${a.meta_description}` : ""}
         </dd>
-        <dt>Slug / canonical</dt>
+        <dt>Address of the page</dt>
         <dd>
           {a.slug ?? "—"} · {a.canonical_path ?? "—"}
         </dd>
-        <dt>Indexing / ranking</dt>
+        <dt>Found by search engines</dt>
         <dd data-testid="w11-indexing">
           {humanize(a.indexing)} / {humanize(a.ranking)} · website publishing {a.website_publishing_enabled ? "enabled" : "disabled"}
         </dd>
@@ -92,16 +99,22 @@ function ArticleDetail({ a }: { a: ArticleResult }) {
           />
         </div>
         <div className="stack">
-          <h3>Distribution proposals (not sent)</h3>
+          <h3>Announcements proposed for channels (not sent)</h3>
           <ItemList
             none="None proposed."
-            items={[...(a.distribution ?? []).map((d) => JSON.stringify(d)), ...(a.distribution_rejected ?? []).map((d) => `rejected: ${Object.values(d).join(" · ")}`)]}
+            items={[...(a.distribution ?? []).map(teaserText), ...(a.distribution_rejected ?? []).map((d) => `Not for ${platformName(d.platform ?? "this channel")}: ${d.reason ?? "no reason is recorded"}`)]}
           />
         </div>
       </div>
     </RunCard>
   );
 }
+
+/** An announcement of the article for one channel: a proposal that needs a text and an approval of its own. */
+const teaserText = (d: Record<string, unknown>) => `${platformName(String(d.platform ?? "channel"))}: “${String(d.text ?? "no text")}” It needs its own check and approval before it can be sent.`;
+
+/** Mission 43: specific results an article request can ask for (its `variant`). */
+const W11_VARIANTS = ["article_keyword_metadata", "glossary", "claim_ledger"] as const;
 
 function splitList(v: string): string[] {
   return v
@@ -112,6 +125,7 @@ function splitList(v: string): string[] {
 
 function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: string; offline: boolean; rules: ArticleRulesOut; actorId: string | null; onDone: () => void }) {
   const id = useId();
+  const variant = useVariant(W11_VARIANTS);
   const [title, setTitle] = useState("");
   const [purpose, setPurpose] = useState("");
   const [kind, setKind] = useState<NonNullable<ArticleCreate["resource_kind"]>>("evergreen");
@@ -126,12 +140,13 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ArticleResult | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
 
   const sec = splitList(secondary);
   const secs = splitList(sections);
   const kref = splitList(refs);
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   for (const e of [lenErr("Title", title, 5, 120), lenErr("Purpose", purpose, 10, 400), lenErr("Audience", audience, 3, 200), lenErr("Primary keyword", keyword, 2, 60)]) if (e) errors.push(e);
   if (sec.length > 5) errors.push("Secondary keywords: at most 5");
   if (secs.length > 6) errors.push("Sections: at most 6");
@@ -158,8 +173,10 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
         slug: slug || null,
         structured_data_type: schema,
         distribution_platforms: platforms,
+        ...(variant.value ? { variant: variant.value as ArticleCreate["variant"] } : {}),
       };
       setResult(await sandboxApi.createArticle(body, newKey()));
+      setAsked(body.variant ?? null);
       onDone();
     } catch (e) {
       setError(errText(e));
@@ -178,10 +195,9 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
             {rules.duplicate_purpose_threshold}) is held. Website scope: {humanize(rules.website_scope)}.
           </p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
         <div className="form-grid">
           <div className="field">
             <label htmlFor={`${id}-title`}>Title</label>
@@ -199,6 +215,7 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
             <label htmlFor={`${id}-aud`}>Audience</label>
             <input id={`${id}-aud`} className="input" maxLength={200} value={audience} disabled={dis} onChange={(e) => setAudience(e.target.value)} data-testid="w11-audience" />
           </div>
+          <VariantField id={`${id}-variant`} options={W11_VARIANTS} choice={variant} testId="w11-variant" disabled={dis} />
           <div className="field">
             <label htmlFor={`${id}-kind`}>Resource kind</label>
             <select id={`${id}-kind`} className="select" value={kind} disabled={dis} onChange={(e) => setKind(e.target.value as typeof kind)}>
@@ -246,13 +263,14 @@ function ArticleForm({ brandId, offline, rules, actorId, onDone }: { brandId: st
         {!offline && <FormErrors errors={errors} testId="w11-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w11-submit">
-            <Icon name="file" size={14} /> {busy ? "Running article workflow…" : "Run article workflow (W11)"}
+            <Icon name="file" size={14} /> {busy ? "Running article workflow…" : "Write the article"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
         {result && (
           <SubmissionOutcome run={result} actorId={actorId} testId="w11-result" what="whether this article package is accepted">
             {result.hold_code ? <p className="muted">Hold code: {humanize(result.hold_code)}.</p> : null}
+            <VariantOutcome variant={asked} executionId={result.execution_id} />
           </SubmissionOutcome>
         )}
       </div>
@@ -299,7 +317,7 @@ export function ArticlesView({ mode }: { mode: ApiMode }) {
           <div className="card-head">
             <div>
               <h2>
-                Gates and limits <SyntheticLabel />
+                What an article has to pass <SyntheticLabel />
               </h2>
               <p>{r.note}</p>
             </div>
@@ -310,7 +328,7 @@ export function ArticlesView({ mode }: { mode: ApiMode }) {
             <ItemList testId="w11-not-run" none="None." items={r.not_run_checks.map((c) => `${c.status} ${humanize(c.check)} (${c.capability_id}): ${c.detail}`)} />
           </div>
         </section>
-        <ArticleForm brandId={brand} offline={offline} rules={r} actorId={actorId} onDone={runs.refresh} />
+        <OwnRecordsOnly><ArticleForm brandId={brand} offline={offline} rules={r} actorId={actorId} onDone={runs.refresh} /></OwnRecordsOnly>
         {items.length === 0 ? (
           <EmptyState icon="file" title="No article runs yet" testId="w11-empty">
             Request one above. Thin knowledge, a duplicate purpose or an unsupported claim holds the run before any approval is created.

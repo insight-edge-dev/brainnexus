@@ -1,0 +1,46 @@
+# BRAIN NEXUS site of the sign-in provider (compose.idp.yml, PROPOSED). Imported by Caddyfile.example. PREPARED, NOT DEPLOYED.
+# Only what a sign-in needs passes: form, code exchange, keys, sign-out, one-time links and the pictures of those pages.
+# Everything else answers 404 here: /admin, the `master` realm, account pages, client registration, metrics, health.
+
+{$BN_AUTH_HOST} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=300; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	request_body {
+		max_size 64KB
+	}
+
+	@signin path /realms/brain-nexus/protocol/openid-connect/auth /realms/brain-nexus/protocol/openid-connect/token /realms/brain-nexus/protocol/openid-connect/certs /realms/brain-nexus/protocol/openid-connect/logout /realms/brain-nexus/protocol/openid-connect/logout/* /realms/brain-nexus/login-actions/* /realms/brain-nexus/.well-known/openid-configuration /resources/*/login/* /resources/*/common/*
+	handle @signin {
+		reverse_proxy {$BN_IDP_UPSTREAM:127.0.0.1:18080} {
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 30s
+			}
+		}
+	}
+
+	handle {
+		respond 404
+	}
+
+	# Links in e-mails carry a one-time key in the query: it never reaches the log.
+	log {
+		output file /var/log/caddy/auth-access.log {
+			roll_size 50MiB
+			roll_keep 10
+		}
+		format filter {
+			request>uri regexp "\?.*" "?removed"
+			request>headers>Referer delete
+			resp_headers>Location delete
+			wrap json
+		}
+	}
+}

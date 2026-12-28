@@ -3,8 +3,8 @@
     py -3.12 -I tools/h0/build_h0_intake.py <V501_LOCKED_BASELINE dir> <TEAM_REQUIREMENTS_TREE_RC3.json> <out.json> [assignments.json]
 
 With an assignments file (template: docs/h0/intake/assignments.example.json), the result is the PRIVATE
-intake. Because the repository is public (owner decision 2026-12-19), keep both the assignments file and
-its output in the git-ignored ``.local/h0/``. The builder refuses to write a filled intake anywhere else.
+intake. The repository is public and the draft follows the confidential registries, so the assignments file and
+every output belong in the git-ignored ``.local/h0/``. The builder refuses to write anywhere else.
 
 Rules (H0_PRIVATE_REPO_DISCOVERY_V501.md: "Unknown command/dependency stays HELD; never invent"):
 * Every human input (owners, reviewers, approver, capacity, ETA, review time) is ``null``. Never "PENDING":
@@ -58,10 +58,9 @@ def lane_owner(t: dict, a: dict) -> str | None:
 
 def main(baseline: str, tree_path: str, out: str, assignments: str | None = None) -> int:
     a = json.loads(Path(assignments).read_text(encoding="utf-8")) if assignments else {}
-    if a:
-        local = (ROOT / ".local").resolve()
-        if local not in Path(out).resolve().parents:
-            raise SystemExit("refused: a filled intake holds identities; write it under .local/ (git-ignored)")
+    local = (ROOT / ".local").resolve()
+    if local not in Path(out).resolve().parents:
+        raise SystemExit("refused: the intake is private; write it under .local/ (git-ignored)")
     base = Path(baseline)
     tasks = json.loads((base / "execution.json").read_text(encoding="utf-8"))
     tree = json.loads(Path(tree_path).read_text(encoding="utf-8"))

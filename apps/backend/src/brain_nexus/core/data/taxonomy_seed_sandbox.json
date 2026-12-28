@@ -1,0 +1,96 @@
+{
+  "seed_id": "m41-ld-sandbox-v1",
+  "synthetic": true,
+  "label": "Mission 41 Lane D (operator-approved beyond RC4) sandbox seed taxonomy: synthetic structure for testing, not client data and not a market taxonomy",
+  "nodes": [
+    {"slug": "finance", "name": "Finance", "keywords": ["money", "investing", "markets"],
+     "description": "Money, markets and personal financial decisions (education only; no advice).",
+     "children": [
+       {"slug": "trading", "name": "Trading", "keywords": ["trading", "market structure"], "children": [
+         {"slug": "forex", "name": "Forex", "keywords": ["currency pairs", "pips", "leverage"], "children": [
+           {"slug": "forex-education-beginners", "name": "Forex education for beginners",
+            "keywords": ["currency pairs", "pips", "spread", "risk per trade"]},
+           {"slug": "forex-risk-management", "name": "Forex risk management",
+            "keywords": ["stop loss", "position sizing", "leverage risk"]}
+         ]},
+         {"slug": "stock-market", "name": "Stock market", "keywords": ["shares", "index funds"], "children": [
+           {"slug": "long-term-investing-basics", "name": "Long-term investing basics",
+            "keywords": ["diversification", "compounding", "index funds"]}
+         ]}
+       ]},
+       {"slug": "personal-finance", "name": "Personal finance", "keywords": ["budget", "savings"], "children": [
+         {"slug": "budgeting", "name": "Budgeting", "keywords": ["budget", "expenses"], "children": [
+           {"slug": "student-budgeting", "name": "Student budgeting",
+            "keywords": ["student budget", "rent", "meal costs"]}
+         ]}
+       ]}
+     ]},
+    {"slug": "health-fitness", "name": "Health & Fitness", "keywords": ["fitness", "exercise", "wellbeing"],
+     "description": "Exercise and everyday fitness (general information; not medical advice).",
+     "children": [
+       {"slug": "fitness", "name": "Fitness", "keywords": ["training", "workouts"], "children": [
+         {"slug": "strength-training", "name": "Strength training", "keywords": ["strength", "resistance"], "children": [
+           {"slug": "home-workouts", "name": "Home workouts",
+            "keywords": ["bodyweight", "no equipment", "short sessions"]},
+           {"slug": "beginner-strength-programs", "name": "Beginner strength programs",
+            "keywords": ["progressive overload", "form", "rest days"]}
+         ]},
+         {"slug": "running", "name": "Running", "keywords": ["running", "endurance"], "children": [
+           {"slug": "couch-to-5k", "name": "Couch to 5K", "keywords": ["walk-run intervals", "pacing", "first 5k"]}
+         ]}
+       ]}
+     ]},
+    {"slug": "food-beverage", "name": "Food & Beverage", "keywords": ["food", "cooking", "recipes"],
+     "children": [
+       {"slug": "home-cooking", "name": "Home cooking", "keywords": ["recipes", "kitchen"], "children": [
+         {"slug": "plant-based-cooking", "name": "Plant-based cooking", "keywords": ["vegan", "vegetables"], "children": [
+           {"slug": "vegan-meal-prep", "name": "Vegan meal prep",
+            "keywords": ["batch cooking", "legumes", "weekly prep"]}
+         ]},
+         {"slug": "baking", "name": "Baking", "keywords": ["bread", "oven"], "children": [
+           {"slug": "sourdough-baking", "name": "Sourdough baking",
+            "keywords": ["starter", "hydration", "proofing"]}
+         ]}
+       ]}
+     ]},
+    {"slug": "education", "name": "Education", "keywords": ["learning", "teaching", "study"],
+     "children": [
+       {"slug": "online-learning", "name": "Online learning", "keywords": ["courses", "e-learning"], "children": [
+         {"slug": "language-learning", "name": "Language learning", "keywords": ["vocabulary", "grammar"], "children": [
+           {"slug": "spanish-for-beginners", "name": "Spanish for beginners",
+            "keywords": ["spanish vocabulary", "pronunciation", "daily practice"]}
+         ]},
+         {"slug": "exam-preparation", "name": "Exam preparation", "keywords": ["exams", "revision"], "children": [
+           {"slug": "study-techniques", "name": "Study techniques",
+            "keywords": ["spaced repetition", "active recall", "study schedule"]}
+         ]}
+       ]}
+     ]},
+    {"slug": "travel-hospitality", "name": "Travel & Hospitality", "keywords": ["travel", "trips", "hotels"],
+     "children": [
+       {"slug": "travel", "name": "Travel", "keywords": ["itinerary", "destinations"], "children": [
+         {"slug": "budget-travel", "name": "Budget travel", "keywords": ["cheap flights", "hostels"], "children": [
+           {"slug": "backpacking-southeast-asia", "name": "Backpacking Southeast Asia",
+            "keywords": ["overland routes", "hostels", "street food"]}
+         ]},
+         {"slug": "family-travel", "name": "Family travel", "keywords": ["kids", "family trips"], "children": [
+           {"slug": "travelling-with-toddlers", "name": "Travelling with toddlers",
+            "keywords": ["packing lists", "nap schedules", "short flights"]}
+         ]}
+       ]}
+     ]},
+    {"slug": "technology", "name": "Technology", "keywords": ["software", "technology"],
+     "children": [
+       {"slug": "software", "name": "Software", "keywords": ["applications", "tools"], "children": [
+         {"slug": "developer-tools", "name": "Developer tools", "keywords": ["ci", "build tools"], "children": [
+           {"slug": "open-source-ci-tooling", "name": "Open-source CI tooling",
+            "keywords": ["pipelines", "test automation", "caching"]}
+         ]},
+         {"slug": "saas", "name": "SaaS", "keywords": ["subscription software"], "children": [
+           {"slug": "small-business-accounting-software", "name": "Small-business accounting software",
+            "keywords": ["invoicing", "bookkeeping", "receipts"]}
+         ]}
+       ]}
+     ]}
+  ]
+}

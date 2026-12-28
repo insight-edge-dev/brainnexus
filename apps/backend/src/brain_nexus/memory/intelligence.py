@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -28,9 +28,10 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from brain_nexus.config.settings import Settings
-from brain_nexus.core import audit
+from brain_nexus.core import ai_use, audit
 from brain_nexus.core.authz import AuthError, Principal, authorize_brand, require_role
 from brain_nexus.core.contracts import ErrorCode, EventStatus, format_utc
+from brain_nexus.core.separation import is_same_person, own_accounts, verdict
 from brain_nexus.infra.db import Database
 from brain_nexus.memory.embeddings import (
     Embedder,
@@ -41,6 +42,7 @@ from brain_nexus.memory.embeddings import (
     sha256,
     vec_literal,
 )
+from brain_nexus.memory import revocation, search, semantic
 from brain_nexus.memory.ranking import rank, verification
 from brain_nexus.memory.spaces import require_usable  # Batch 7 lane F: embedding spaces
 
@@ -57,8 +59,10 @@ _EFFECTIVE = """
 """
 _LIVE = ("c.brand_id = :b AND c.trust = 'trusted'"
          " AND NOT EXISTS (SELECT 1 FROM memory_revocations v WHERE v.chunk_id = c.chunk_id)"
+         " AND " + revocation.chunk_not_tombstoned("c") +  # M38 lane I: restored / re-ingested copies stay revoked
          " AND (c.expires_at IS NULL OR c.expires_at > :now)"
-         " AND (c.property_id IS NULL OR c.property_id = :prop)")
+         " AND (c.property_id IS NULL OR c.property_id = :prop)"
+         f" AND {ai_use.PROMOTED}")
 
 
 @dataclass
@@ -66,6 +70,7 @@ class IngestResult:
     chunk_ids: list[uuid.UUID]
     duplicates: list[dict[str, Any]]
     jobs: list[dict[str, Any]]
+    tombstoned: list[dict[str, Any]] = field(default_factory=list)  # M38 lane I: refused (revoked content hash)
 
 
 @dataclass
@@ -94,8 +99,11 @@ class MemoryIntelligence:
     def ingest(self, p: Principal, brand_id: str, content: str, *, source_kind: str, source_ref: str, origin: str,
                domain: str = "general", trusted: bool = True, model_id: str | None = None,
                property_id: str | None = None, ttl_s: int | None = None, tags: tuple[str, ...] = (),
-               synthetic: bool = True) -> IngestResult:
-        """Chunk, normalize, hash, store with provenance, then embed (one job per chunk)."""
+               synthetic: bool = True, require_review: bool = False) -> IngestResult:
+        """Chunk, normalize, hash, store with provenance, then embed (one job per chunk).
+
+        ``require_review`` (Mission 40 recovery PA: research promoted by a person): the chunk starts ``PENDING``
+        whoever ingests it, so it needs an independent human review (self-approval stays refused)."""
         authorize_brand(p, p.scope.tenant_id, brand_id)
         prop = self._property(p, property_id)
         if source_kind not in SOURCE_KINDS or origin not in ORIGINS or domain not in DOMAINS:
@@ -108,7 +116,7 @@ class MemoryIntelligence:
             raise ValueError("model-origin memory must name the producing model_id (provenance)")
         if origin == "human" and not p.human:
             raise AuthError(ErrorCode.FORBIDDEN, "human-origin memory needs an authenticated human principal")
-        if origin == "model":
+        if origin == "model" or require_review:
             approval = "PENDING"
         elif origin == "human":
             approval = "APPROVED" if EDITOR_ROLE in p.roles else "PENDING"
@@ -122,6 +130,7 @@ class MemoryIntelligence:
         expires = self.clock() + timedelta(seconds=ttl_s) if ttl_s else None
         chunk_ids: list[uuid.UUID] = []
         dups: list[dict[str, Any]] = []
+        tomb: list[dict[str, Any]] = []
         new: list[tuple[uuid.UUID, uuid.UUID, str]] = []
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
             if prop is not None and conn.execute(text(
@@ -130,6 +139,12 @@ class MemoryIntelligence:
                 raise AuthError(ErrorCode.FORBIDDEN, "property does not belong to this brand")
             for i, piece in enumerate(pieces):
                 nh = sha256(normalize(piece))
+                # M38 lane I: re-ingesting revoked content (same normalized hash, e.g. a replayed import) stays
+                # revoked until an independent human reinstates the tombstone; nothing is stored for it.
+                ts = revocation.active(conn, brand_id, kind="memory_chunk", content_sha256=nh)
+                if ts:
+                    tomb.append({"chunk_index": i, "tombstone_id": ts[-1]["tombstone_id"], "reason": "TOMBSTONED"})
+                    continue
                 prior = conn.execute(text(
                     "SELECT c.chunk_id FROM memory_chunks c WHERE c.brand_id=:b AND c.normalized_sha256=:h"
                     " AND NOT EXISTS (SELECT 1 FROM memory_revocations v WHERE v.chunk_id = c.chunk_id)"
@@ -154,10 +169,11 @@ class MemoryIntelligence:
                 chunk_ids.append(cid)
                 new.append((cid, jid, piece))
             self._audit(conn, p, "memory.ingested", doc_hash[:32],
-                        {"chunks": len(chunk_ids), "exact_duplicates": len(dups), "origin": origin,
+                        {"chunks": len(chunk_ids), "exact_duplicates": len(dups), "tombstoned": len(tomb),
+                         "origin": origin,
                          "domain": domain, "trust": trust, "approval_state": approval, "synthetic": synthetic})
         jobs = self._embed(p, brand_id, new) if new else []
-        return IngestResult(chunk_ids, dups, jobs)
+        return IngestResult(chunk_ids, dups, jobs, tomb)
 
     def _embed(self, p: Principal, brand_id: str, new: list[tuple[uuid.UUID, uuid.UUID, str]]) -> list[dict]:
         try:
@@ -194,8 +210,28 @@ class MemoryIntelligence:
                 " WHERE brand_id=:b ORDER BY created_at, job_id"), {"b": brand_id}).mappings()]
 
     # ---- review / revocation ------------------------------------------------------------------------------------
+    @staticmethod
+    def _why_not(p: Principal, author: str, own: Collection[str], *, waits: bool = True) -> str | None:
+        """Why this person may not check a piece of this author, or nothing: asked by the check and by the list."""
+        if not p.human or EDITOR_ROLE not in p.roles:
+            return "ROLE"
+        return "OWN_WORK" if author in own else None if waits else "NOT_OPEN"
+
+    @classmethod
+    def say(cls, conn: Connection, p: Principal, chunks: list[dict[str, Any]]) -> None:
+        """Adds to each shown piece whether this person may check it (``may_decide``, ``why_not``)."""
+        waits = {id(c): c["approval_state"] == "PENDING" and c["review_decision"] is None for c in chunks}
+        own = own_accounts(conn, p.scope.tenant_id, p, {c["actor_id"] for c in chunks if cls._why_not(p, c["actor_id"], (), waits=waits[id(c)]) is None})
+        for c in chunks:
+            c.update(verdict(cls._why_not(p, c["actor_id"], own, waits=waits[id(c)])))
+
     def review(self, p: Principal, brand_id: str, chunk_id: uuid.UUID, decision: str, note: str = "") -> uuid.UUID:
         """Independent human approval/rejection (append-only). Self-approval and non-human reviewers refused."""
+        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            return self.review_in(conn, p, brand_id, chunk_id, decision, note)
+
+    def review_in(self, conn: Connection, p: Principal, brand_id: str, chunk_id: uuid.UUID, decision: str, note: str = "") -> uuid.UUID:
+        """``review`` inside the caller's (tenant and brand scoped) transaction."""
         authorize_brand(p, p.scope.tenant_id, brand_id)
         require_role(p, EDITOR_ROLE)
         if not p.human:
@@ -203,47 +239,64 @@ class MemoryIntelligence:
         if decision not in {"APPROVED", "REJECTED"}:
             raise ValueError("decision must be APPROVED or REJECTED")
         rid = uuid.uuid4()
-        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
-            row = conn.execute(text("SELECT actor_id FROM memory_chunks WHERE chunk_id=:c AND brand_id=:b"),
-                               {"c": chunk_id, "b": brand_id}).first()
-            if row is None:
-                raise AuthError(ErrorCode.NOT_FOUND, "memory chunk not found in this brand")
-            if row[0] == p.actor_id:
-                raise AuthError(ErrorCode.FORBIDDEN, "SELF_APPROVAL: the author cannot review their own memory")
-            conn.execute(text(
-                "INSERT INTO memory_chunk_reviews (review_id, tenant_id, brand_id, chunk_id, decision, reviewer_id,"
-                " reviewer_human, note) VALUES (:r, :t, :b, :c, :d, :a, true, :n)"),
-                {"r": rid, "t": p.scope.tenant_id, "b": brand_id, "c": chunk_id, "d": decision, "a": p.actor_id,
-                 "n": note or None})
-            self._audit(conn, p, "memory.reviewed", str(chunk_id), {"decision": decision})
+        row = conn.execute(text("SELECT actor_id FROM memory_chunks WHERE chunk_id=:c AND brand_id=:b"),
+                           {"c": chunk_id, "b": brand_id}).first()
+        if row is None:
+            raise AuthError(ErrorCode.NOT_FOUND, "memory chunk not found in this brand")
+        if self._why_not(p, row[0], (row[0],) if is_same_person(conn, p.scope.tenant_id, p, row[0]) else ()) == "OWN_WORK":
+            raise AuthError(ErrorCode.FORBIDDEN, "SELF_APPROVAL: the author cannot review their own memory")
+        conn.execute(text(
+            "INSERT INTO memory_chunk_reviews (review_id, tenant_id, brand_id, chunk_id, decision, reviewer_id,"
+            " reviewer_human, note) VALUES (:r, :t, :b, :c, :d, :a, true, :n)"),
+            {"r": rid, "t": p.scope.tenant_id, "b": brand_id, "c": chunk_id, "d": decision, "a": p.actor_id,
+             "n": note or None})
+        self._audit(conn, p, "memory.reviewed", str(chunk_id), {"decision": decision})
         return rid
 
     def revoke(self, p: Principal, brand_id: str, chunk_id: uuid.UUID, reason: str) -> bool:
         """Excludes the chunk from every retrieval path from now on. Audited. Idempotent (False if already)."""
+        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
+            done, entries = self.revoke_in(conn, p, brand_id, chunk_id, reason)
+        revocation.publish(revocation.TombstoneLedger.from_settings(self.settings), entries)
+        return done
+
+    def revoke_in(self, conn: Connection, p: Principal, brand_id: str, chunk_id: uuid.UUID,
+                  reason: str) -> tuple[bool, list[dict[str, Any]]]:
+        """``revoke`` inside the caller's (tenant and brand scoped) transaction; the caller publishes the ledger entries."""
         authorize_brand(p, p.scope.tenant_id, brand_id)
         require_role(p, EDITOR_ROLE)
         if not reason or not reason.strip():
             raise ValueError("revocation reason is required")
-        with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
-            if conn.execute(text("SELECT 1 FROM memory_chunks WHERE chunk_id=:c AND brand_id=:b"),
-                            {"c": chunk_id, "b": brand_id}).first() is None:
-                raise AuthError(ErrorCode.NOT_FOUND, "memory chunk not found in this brand")
-            done = conn.execute(text(
-                "INSERT INTO memory_revocations (revocation_id, tenant_id, brand_id, chunk_id, reason, actor_id)"
-                " VALUES (:r, :t, :b, :c, :why, :a) ON CONFLICT (chunk_id) DO NOTHING RETURNING revocation_id"),
-                {"r": uuid.uuid4(), "t": p.scope.tenant_id, "b": brand_id, "c": chunk_id, "why": reason[:500],
-                 "a": p.actor_id}).first() is not None
-            self._audit(conn, p, "memory.revoked", str(chunk_id), {"reason": reason[:200], "new": done},
-                        EventStatus.accepted if done else EventStatus.duplicate)
-        return done
+        if conn.execute(text("SELECT 1 FROM memory_chunks WHERE chunk_id=:c AND brand_id=:b"),
+                        {"c": chunk_id, "b": brand_id}).first() is None:
+            raise AuthError(ErrorCode.NOT_FOUND, "memory chunk not found in this brand")
+        done = conn.execute(text(
+            "INSERT INTO memory_revocations (revocation_id, tenant_id, brand_id, chunk_id, reason, actor_id)"
+            " VALUES (:r, :t, :b, :c, :why, :a) ON CONFLICT (chunk_id) DO NOTHING RETURNING revocation_id"),
+            {"r": uuid.uuid4(), "t": p.scope.tenant_id, "b": brand_id, "c": chunk_id, "why": reason[:500],
+             "a": p.actor_id}).first() is not None
+        entries, held = [], []
+        if done:  # M38 lane I: tombstone (survives restore/replay/re-ingest) + hold derived artefacts
+            nh = conn.execute(text("SELECT normalized_sha256 FROM memory_chunks WHERE chunk_id=:c"),
+                              {"c": chunk_id}).scalar_one()
+            entries.append(revocation.record(
+                conn, tenant_id=p.scope.tenant_id, brand_id=brand_id, kind="memory_chunk", subject_id=str(chunk_id),
+                content_sha256=nh, source_event="memory.revoked", reason=reason, actor_id=p.actor_id))
+            held = revocation.sweep_conn(conn, p.scope.tenant_id, brand_id, entries)
+        self._audit(conn, p, "memory.revoked", str(chunk_id),
+                    {"reason": reason[:200], "new": done, "holds": len(held),
+                     "tombstone_id": entries[0]["tombstone_id"] if entries else None},
+                    EventStatus.accepted if done else EventStatus.duplicate)
+        return done, entries
 
     # ---- retrieval ----------------------------------------------------------------------------------------------
     def _candidates(self, conn: Connection, p: Principal, brand_id: str, qvec: list[float], limit: int,
-                    now: datetime, domain: str | None, synthetic: bool = True) -> list[dict[str, Any]]:
+                    now: datetime, domain: str | None, synthetic: bool = True, first: list[str] | None = None
+                    ) -> list[dict[str, Any]]:
         require_usable(conn, self.embedder.embedder_id, len(qvec), synthetic)  # Batch 7 lane F: one space only
         where = _LIVE
         params: dict[str, Any] = {"b": brand_id, "now": now, "prop": p.scope.property_id, "q": vec_literal(qvec, len(qvec)),
-                                  "m": self.embedder.embedder_id, "n": limit}
+                                  "m": self.embedder.embedder_id, "n": limit + len(first or []), "first": first or []}
         if domain is not None:
             where += " AND c.domain = :dm"
             params["dm"] = domain
@@ -253,7 +306,8 @@ class MemoryIntelligence:
             f" {_EFFECTIVE} AS approval, e.synthetic AS embedding_synthetic, e.embedder_id,"
             " (e.embedding <=> CAST(:q AS vector)) AS distance"
             " FROM memory_chunks c JOIN memory_embeddings e ON e.chunk_id = c.chunk_id AND e.embedder_id = :m"
-            f" WHERE {where}) s WHERE s.approval <> 'REJECTED' ORDER BY s.distance, s.chunk_id LIMIT :n"),
+            f" WHERE {where}) s WHERE s.approval <> 'REJECTED'"
+            " ORDER BY (s.chunk_id = ANY(CAST(:first AS uuid[]))) DESC, s.distance, s.chunk_id LIMIT :n"),
             params).mappings().all()
         return [dict(r) for r in rows]
 
@@ -262,7 +316,7 @@ class MemoryIntelligence:
         ver = verification(r["approval"])
         return {
             "chunk_id": str(r["chunk_id"]), "content": r["content"], "score": r["score"], "ranking": r["ranking"],
-            "distance": round(float(r["distance"]), 6), "domain": r["domain"], "tags": list(r["tags"] or ()),
+            "distance": round(float(r["distance"]), 6), "near": r.get("near"), "domain": r["domain"], "tags": list(r["tags"] or ()),
             "property_id": r["property_id"], "verification": ver,
             "verified_financial_knowledge": r["domain"] == "financial" and ver == "VERIFIED",
             "provenance": {"source_kind": r["source_kind"], "source_ref": r["source_ref"], "actor_id": r["actor_id"],
@@ -273,7 +327,7 @@ class MemoryIntelligence:
         }
 
     def search(self, p: Principal, brand_id: str, query: str, k: int = 5, *, domain: str | None = None,
-               verified_only: bool = False, now: datetime | None = None) -> list[dict[str, Any]]:
+               verified_only: bool = False, now: datetime | None = None, meaning: Any = None) -> list[dict[str, Any]]:
         """Query -> ranked items (tenant + brand + property scoped). Every item carries provenance and
         ``verification``; unapproved model output is always ``UNVERIFIED``."""
         authorize_brand(p, p.scope.tenant_id, brand_id)
@@ -282,8 +336,16 @@ class MemoryIntelligence:
         at = now or self.clock()
         qb = self.embedder.embed([query])
         qvec = qb.vectors[0]
+        meaning = meaning or semantic.look(self.db, self.settings, p, brand_id, query, levels=("brand",))
         with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
-            cands = self._candidates(conn, p, brand_id, qvec, k * 4, at, domain, qb.synthetic)
+            asked = search.Query.of(query, search.terms_in_force(conn))
+            first = [*meaning.ids("brand_chunk"), *search.candidates(
+                conn, "memory_chunks", asked, _LIVE, {"b": brand_id, "now": at, "prop": p.scope.property_id}, alias="c")]
+            cands = self._candidates(conn, p, brand_id, qvec, k * 4, at, domain, qb.synthetic, first)
+        # Mission 44: the distance is what an item leaves unanswered, by its words and, when possible, by its meaning
+        for c, m in zip(cands, asked.rate(cands), strict=True):
+            c["near"] = meaning.closeness("brand_chunk", str(c["chunk_id"]), semantic.item_text(None, c["content"]))
+            c["distance"] = 1.0 - semantic.blend(search.relevance(m, 1.0 - float(c["distance"])), c["near"])
         if verified_only:
             cands = [c for c in cands if verification(c["approval"]) == "VERIFIED"]
         return [self._present(r) for r in rank(cands, at, k)]
@@ -309,6 +371,7 @@ class MemoryIntelligence:
                 " FROM memory_chunks c JOIN memory_embeddings e ON e.chunk_id = c.chunk_id AND e.embedder_id = :m"
                 " WHERE c.brand_id = :b AND (c.property_id IS NULL OR c.property_id = :prop)"
                 " AND NOT EXISTS (SELECT 1 FROM memory_revocations v WHERE v.chunk_id = c.chunk_id)"
+                " AND " + revocation.chunk_not_tombstoned("c") +
                 " ORDER BY d, c.chunk_id LIMIT 50"),
                 {"q": vec_literal(qvec, len(qvec)), "m": self.embedder.embedder_id, "b": brand_id,
                  "prop": p.scope.property_id}).mappings().all()

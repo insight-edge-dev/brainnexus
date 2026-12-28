@@ -10,15 +10,21 @@ import type {
   ContentRequestOut,
   ContextResponse,
 } from "../../contracts/generated";
+import { OwnRecordsOnly, useClientRead } from "../ClientReadGate";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { ConnectionError } from "../ConnectionError";
 import { SandboxApiError, sandboxApi } from "../../lib/sandbox-client";
 import { useRetryAll, useSandbox } from "../../lib/use-sandbox";
 import { formatTimeUtc, formatUtc, humanize, platformLabel, shortId } from "../../lib/format";
+import { countText } from "../../lib/reported";
+import { adaptText, claimText, STAND_IN, stateText, stepText, stoppedText, whoText } from "../../lib/studio-words";
+import { SectionGate } from "../m41/common";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader, StatusBadge } from "../ui/primitives";
 import { CreativePackage, isCreativeMedia } from "./CreativePackage";
 import { BrainExecutionLoader } from "./BrainExecutionDetail";
+import { useClientAudience } from "../../lib/use-audience";
+import { PresenterClips } from "./PresenterClips";
 
 /** Format options offered per planning-scope platform. The backend records the value with the request. */
 const FORMATS: Record<string, { value: string; label: string }[]> = {
@@ -26,23 +32,23 @@ const FORMATS: Record<string, { value: string; label: string }[]> = {
     { value: "text_post", label: "Text post" },
     { value: "broadcast_message", label: "Broadcast message" },
     { value: "status_update", label: "Status update" },
-    { value: "static_post", label: "Static image post (W10 spec)" },
-    { value: "carousel", label: "Carousel / image sequence (W10 spec)" },
+    { value: "static_post", label: "Picture post (plan)" },
+    { value: "carousel", label: "Carousel (plan)" },
   ],
   youtube: [
     { value: "short_script", label: "Short video script" },
     { value: "video_description", label: "Video description" },
     { value: "community_post", label: "Community post" },
-    { value: "long_video", label: "Long-form video (W08 spec)" },
-    { value: "static_post", label: "Static image post (W10 spec)" },
-    { value: "carousel", label: "Multi-image post (W10 spec)" },
+    { value: "long_video", label: "Long video (plan)" },
+    { value: "static_post", label: "Picture post (plan)" },
+    { value: "carousel", label: "Post with several pictures (plan)" },
   ],
 };
 
-/** Execution engines. The legacy sandbox workflow stays the default; Central Brain V1 is opt-in. */
+/** The two ways to a stand-in draft. The short one stays the default. */
 const ENGINES = [
-  { value: "sandbox_workflow", label: "Sandbox workflow (default)" },
-  { value: "central_brain", label: "Central Brain V1 (deterministic routing)" },
+  { value: "sandbox_workflow", label: "Short: only the brief" },
+  { value: "central_brain", label: "Complete: with the knowledge of the brand" },
 ] as const;
 type Engine = (typeof ENGINES)[number]["value"];
 
@@ -57,8 +63,7 @@ function Header() {
       title="Content Studio"
       subtitle={
         <>
-          Brief a draft, run it through the sandbox workflow (spend reservation → mock AI generation → approval request) and
-          review the result. Drafts come from the mock provider and are <SyntheticLabel />.
+          Order a stand-in draft and follow it to the approval. No AI service writes here: the texts only show how the work runs. <SyntheticLabel />
         </>
       }
     />
@@ -90,26 +95,27 @@ type ShortMedia = {
 
 /** W09 short / W08 long-form video package: planned specs only. Nothing is rendered, voiced or uploaded. */
 function ShortPackage({ media }: { media: ShortMedia }) {
+  const client = useClientAudience();
   const long = (media.format ?? "").startsWith("long-form");
   return (
     <div data-testid={long ? "studio-long-package" : "studio-short-package"}>
       <div className="row" style={{ marginBottom: "0.4rem" }}>
         <span className="field-label">
-          {long ? `Long-form video package · version ${media.version ?? 1}` : "Short-video package"} · manifest only, not rendered
+          {long ? `Long-form video package · version ${media.version ?? 1}` : "Short-video package"} · a plan, no video was made
         </span>
         <SyntheticLabel />
       </div>
       <div className="grid grid-2">
         <ul className="small stack" style={{ gap: "0.25rem", listStyle: "none", padding: 0, margin: 0 }}>
-          <li>Profile <span className="mono">{media.profile ?? "—"}</span></li>
-          <li>Planned duration {media.duration_s ?? "—"} s · {media.shots ?? 0} shots · {media.caption_cues ?? 0} caption cues</li>
+          {client ? null : <li>Profile <span className="mono">{media.profile ?? "—"}</span></li>}
+          <li>Planned duration {media.duration_s ?? "—"} s · {countText(media.shots)} shots · {countText(media.caption_cues)} caption cues</li>
           <li>Cover headline “{media.cover_headline ?? "—"}”</li>
           <li>Hashtags {(media.hashtags ?? []).join(" ") || "—"}</li>
         </ul>
         <ul className="small stack" style={{ gap: "0.25rem", listStyle: "none", padding: 0, margin: 0 }}>
           {Object.entries(media.assets ?? {}).map(([k, h]) => (
             <li key={k}>
-              {humanize(k)} <span className="mono">{shortId(h, 16)}</span>
+              {humanize(k)} {client ? "planned" : <span className="mono">{shortId(h, 16)}</span>}
             </li>
           ))}
         </ul>
@@ -147,12 +153,12 @@ function BrainPlanSection({ executionId }: { executionId: string }) {
   return (
     <div className="stack" data-testid="studio-brain-plan">
       <div className="row">
-        <span className="field-label grow">Central Brain plan &amp; step outcomes</span>
+        <span className="field-label grow">The plan and what each step did</span>
         <button type="button" className="btn btn-sm" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-testid="studio-brain-plan-toggle">
           {open ? "Hide plan" : "Show plan"}
         </button>
         <Link className="btn btn-sm" href="/runs">
-          Track in Workflow Runs
+          See all runs
         </Link>
       </div>
       {open && <BrainExecutionLoader executionId={executionId} />}
@@ -161,84 +167,81 @@ function BrainPlanSection({ executionId }: { executionId: string }) {
 }
 
 function ResultPanel({ req }: { req: ContentRequestOut }) {
-  const proposal = req.optimization_proposal as { summary?: string } | null;
-  const claim = req.claim_check as { status?: string; note?: string; regulated_property?: boolean } | null;
+  const client = useClientAudience();
+  const fitted = adaptText(req.optimization_proposal?.rounds, req.platform);
+  const claim = req.claim_check as { status?: string; claims?: unknown; regulated_property?: boolean } | null;
   const brain = req.engine === "central_brain";
   const creative = isCreativeMedia(req.media) ? req.media : null;
   const media = creative ? null : ((req.media ?? null) as ShortMedia | null);
-  const specWf = req.spec_workflow_id ?? "—";
+  const planned = req.spec_workflow_id === "W08" || req.spec_workflow_id === "W09" ? "The video is planned, not made." : req.spec_workflow_id === "W10" ? "The pictures are planned, not made." : "";
   return (
     <section className="card" data-testid="studio-result">
       <div className="card-head">
         <div>
-          <h2>Generated draft</h2>
+          <h2>Stand-in draft</h2>
           <p>
-            {platformLabel(req.platform)} · {humanize(req.format)} · request <span className="mono">{shortId(req.request_id)}</span> ·{" "}
-            {formatUtc(req.created_at)}
+            {platformLabel(req.platform)} · {humanize(req.format)} · {formatUtc(req.created_at)}
           </p>
         </div>
-        <StatusBadge value={req.status} />
+        <StatusBadge value={req.status} label={stateText(req.status)} />
       </div>
       <div className="card-body stack">
         <div className="grid grid-2">
           <div>
-            <div className="field-label" style={{ marginBottom: "0.5rem" }}>Workflow execution</div>
+            <div className="field-label" style={{ marginBottom: "0.5rem" }}>What was done</div>
+            {req.steps.length === 0 && (
+              <p className="small muted" data-testid="studio-steps-empty">
+                No steps were recorded for this order.
+              </p>
+            )}
             <ol className="steps" data-testid="studio-steps">
               {req.steps.map((s) => (
                 <li key={s.step} className="step">
                   <StepIcon status={s.status} />
                   <div>
-                    <div className="step-name">{humanize(s.step)}</div>
+                    <div className="step-name">{stepText(s.step)}</div>
                     <div className="step-meta">
-                      {s.agent_role} · {s.finished_at ? formatTimeUtc(s.finished_at) : s.started_at ? `started ${formatTimeUtc(s.started_at)}` : "waiting"}
-                      {s.error_code ? ` · ${s.error_code}` : ""}
+                      {[whoText(s.agent_role), s.finished_at ? formatTimeUtc(s.finished_at) : s.started_at ? `started ${formatTimeUtc(s.started_at)}` : null, s.error_code ? stoppedText(s.error_code) : null].filter(Boolean).join(" · ")}
                     </div>
                   </div>
-                  <StatusBadge value={s.status} />
+                  <StatusBadge value={s.status} label={stateText(s.status)} />
                 </li>
               ))}
             </ol>
-            <p className="small muted mt-1">
-              Workflow <span className="mono">{shortId(req.workflow_id, 28)}</span>
+            <p className="small muted mt-1" data-testid="studio-cost">
+              {/* as reported in the request's metrics; synthetic mock units, never money */}
+              Cost: {(() => {
+                const u = req.metrics?.units_reserved;
+                return typeof u === "number" ? `${u} test units set aside; nothing is billed` : `test units ${countText(null)}`;
+              })()}
             </p>
-            {brain && (
-              <p className="small muted mt-1" data-testid="studio-brain-info">
-                Central Brain execution <span className="mono">{shortId(req.brain_execution_id ?? "", 28)}</span> · spec
-                workflow {specWf} · deterministic routing (no LLM reasoning) ·{" "}
-                {specWf === "W09" || specWf === "W08"
-                  ? "media is planned, not rendered; nothing is uploaded"
-                  : specWf === "W10"
-                    ? "images are specified, not rendered or generated; nothing is uploaded"
-                    : "publish and community steps are not reached"}
-              </p>
-            )}
+            <p className="small muted mt-1">{planned} Nothing is published.</p>
           </div>
           <div className="stack">
             <div>
               <div className="field-label" style={{ marginBottom: "0.4rem" }}>Approval</div>
               {req.approval ? (
                 <Notice tone="warn" icon="approvals">
-                  Submitted to the approval queue automatically ·{" "}
-                  <StatusBadge value={req.approval.status} />{" "}
-                  <Link href="/approvals">Open Approvals →</Link>
+                  Sent to the approvals by itself · <StatusBadge value={req.approval.status} label={stateText(req.approval.status)} />{" "}
+                  <Link href="/approvals">Open the approvals</Link>
                 </Notice>
               ) : (
-                <Notice tone="bad">No approval was requested for this run.</Notice>
+                <Notice tone="bad">No approval was asked for.</Notice>
               )}
             </div>
             {claim && (
               <div>
-                <div className="field-label" style={{ marginBottom: "0.4rem" }}>Claim check</div>
+                <div className="field-label" style={{ marginBottom: "0.4rem" }}>Statements in the draft</div>
                 <p className="small">
-                  <StatusBadge value={claim.status ?? "unknown"} /> {claim.regulated_property ? "· regulated property" : ""}
+                  <StatusBadge value={claim.status ?? "unknown"} label={claim.status ? stateText(claim.status) : "Not reported"} /> {claim.regulated_property ? "· special rules apply to this subject" : ""}
                 </p>
-                {claim.note && <p className="small muted mt-1">{claim.note}</p>}
+                <p className="small muted mt-1" data-testid="studio-claims">{claimText(claim)}</p>
               </div>
             )}
-            {proposal?.summary && (
+            {fitted && (
               <div>
-                <div className="field-label" style={{ marginBottom: "0.4rem" }}>Optimization proposal (preview)</div>
-                <p className="small">{proposal.summary}</p>
+                <div className="field-label" style={{ marginBottom: "0.4rem" }}>Channel</div>
+                <p className="small">{fitted}</p>
               </div>
             )}
           </div>
@@ -248,15 +251,25 @@ function ResultPanel({ req }: { req: ContentRequestOut }) {
         {creative && <CreativePackage media={creative} />}
         <div>
           <div className="row" style={{ marginBottom: "0.4rem" }}>
-            <span className="field-label">Draft preview</span>
+            <span className="field-label">The stand-in text</span>
             <SyntheticLabel />
           </div>
-          <div className="draft" data-testid="studio-draft">{req.draft ?? "(the workflow returned no draft text)"}</div>
+          <p className="small" data-testid="studio-stand-in" style={{ margin: "0 0 0.4rem" }}>{STAND_IN}</p>
+          <div className="draft" data-testid="studio-draft">{req.draft ?? "No text was made."}</div>
         </div>
         <details>
           <summary className="small muted" style={{ cursor: "pointer" }}>Brief sent</summary>
           <div className="draft mt-1" style={{ maxHeight: 180 }}>{req.brief}</div>
         </details>
+        {client ? null : (
+          <details className="support small" data-testid="studio-support">
+            <summary>Details for support</summary>
+            <p style={{ overflowWrap: "anywhere" }}>
+              Order: <code>{req.request_id}</code> · Queue: <code>{req.workflow_id}</code>
+              {req.brain_execution_id ? <> · Run: <code>{req.brain_execution_id}</code> ({req.spec_workflow_id})</> : null}
+            </p>
+          </details>
+        )}
       </div>
     </section>
   );
@@ -266,8 +279,9 @@ function ConnectedStudio() {
   const brands = useSandbox<BrandList>("connected-sandbox", sandboxApi.brands);
   const channels = useSandbox<ChannelList>("connected-sandbox", sandboxApi.channels);
   const ctx = useSandbox<ContextResponse>("connected-sandbox", sandboxApi.context);
-  const history = useSandbox<ContentRequestList>("connected-sandbox", sandboxApi.contentRequests);
-  const retryAll = useRetryAll(brands.retry, channels.retry, ctx.retry, history.retry);
+  const reading = !!useClientRead();
+  const history = useSandbox<ContentRequestList>("connected-sandbox", sandboxApi.newestContentRequests);
+  const retryAll = useRetryAll(brands.retry, channels.retry, ctx.retry);
   const ids = { brand: useId(), prop: useId(), channel: useId(), format: useId(), engine: useId(), topic: useId(), brief: useId() };
 
   const [brandId, setBrandId] = useState("");
@@ -305,7 +319,7 @@ function ConnectedStudio() {
         if (!cancelled) setResult(r);
       },
       (e: unknown) => {
-        if (!cancelled) setError(e instanceof SandboxApiError ? `${e.message} (${e.errorCode})` : "Could not load the request.");
+        if (!cancelled) setError(e instanceof SandboxApiError ? e.message : "This order could not be opened.");
       },
     );
     return () => {
@@ -342,13 +356,14 @@ function ConnectedStudio() {
       setResult(full);
       refreshHistory();
     } catch (e) {
-      setError(e instanceof SandboxApiError ? `${e.message} (${e.errorCode})` : "The content request failed.");
+      setError(e instanceof SandboxApiError ? e.message : "The stand-in draft could not be made.");
     } finally {
       setBusy(false);
     }
   }
 
-  const failed = [brands, channels, ctx, history].find((s) => s.state.status === "error");
+  // the list of orders has its own place to load and to fail: the form does not wait for it
+  const failed = [brands, channels, ctx].find((s) => s.state.status === "error");
   if (failed?.state.error) {
     return (
       <>
@@ -357,127 +372,128 @@ function ConnectedStudio() {
       </>
     );
   }
-  if (!brands.state.data || !channels.state.data || !ctx.state.data || !history.state.data) {
+  if (!brands.state.data || !channels.state.data || !ctx.state.data) {
     return (
       <>
         <Header />
-        <LoadingState label="Loading brands and channels from the connected sandbox…" rows={2} />
+        <LoadingState label="Loading brands and channels…" rows={2} />
       </>
     );
   }
 
   const canSubmit = !busy && !!effectiveChannel && !!effectiveFormat && composedBrief.length > 0 && composedBrief.length <= 4000;
-  const past = [...history.state.data.items].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 
   return (
     <>
       <Header />
       <div className="grid grid-main">
         <div className="stack">
-          <section className="card">
-            <div className="card-head">
-              <div>
-                <h2>New content request</h2>
-                <p>Only channels in the approved planning scope can be selected.</p>
-              </div>
-              <span className="badge badge-info">Mock AI provider</span>
-            </div>
-            <form
-              className="card-body"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (canSubmit) void generate();
-              }}
-            >
-              {brandList.length === 0 ? (
-                <EmptyState icon="users" title="No brands in scope">The operator scope has no brands to create content for.</EmptyState>
-              ) : (
-                <div className="form-grid">
-                  <div className="field">
-                    <label htmlFor={ids.brand}>Brand</label>
-                    <select id={ids.brand} className="select" value={effectiveBrand} onChange={(e) => { setBrandId(e.target.value); setChannelId(""); setPropertyId(""); }} disabled={busy}>
-                      {brandList.map((b) => (
-                        <option key={b.brand_id} value={b.brand_id}>{b.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor={ids.prop}>Property (optional)</label>
-                    <select id={ids.prop} className="select" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} disabled={busy}>
-                      <option value="">— none —</option>
-                      {properties.map((p) => (
-                        <option key={p} value={p}>{p}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor={ids.channel}>Authorized channel</label>
-                    <select id={ids.channel} className="select" value={effectiveChannel?.channel_id ?? ""} onChange={(e) => { setChannelId(e.target.value); setFormat(""); }} disabled={busy || scopeChannels.length === 0}>
-                      {(["whatsapp", "youtube"] as const).map((p) => {
-                        const list = scopeChannels.filter((c) => c.platform === p);
-                        return list.length ? (
-                          <optgroup key={p} label={platformLabel(p)}>
-                            {list.map((c) => (
-                              <option key={c.channel_id} value={c.channel_id}>{c.label}</option>
-                            ))}
-                          </optgroup>
-                        ) : null;
-                      })}
-                    </select>
-                    <span className="field-hint">{scopeChannels.length} authorized · {disabledCount} disabled channels hidden</span>
-                  </div>
-                  <div className="field">
-                    <label htmlFor={ids.format}>Content format</label>
-                    <select id={ids.format} className="select" value={effectiveFormat} onChange={(e) => setFormat(e.target.value)} disabled={busy || formats.length === 0}>
-                      {formats.map((f) => (
-                        <option key={f.value} value={f.value}>{f.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field span-2">
-                    <label htmlFor={ids.engine}>Execution engine</label>
-                    <select id={ids.engine} className="select" value={engine} onChange={(e) => setEngine(e.target.value as Engine)} disabled={busy} data-testid="engine-select">
-                      {ENGINES.map((en) => (
-                        <option key={en.value} value={en.value}>{en.label}</option>
-                      ))}
-                    </select>
-                    <span className="field-hint">
-                      {engine === "central_brain"
-                        ? effectiveFormat === "static_post" || effectiveFormat === "carousel"
-                          ? "Plans W10 with 6 tested agents (visual concept, copy deck, design and asset specs, accessibility QA, ready package, rights review) from approved brand knowledge only. Images are specified and image prompts prepared, nothing is rendered or generated; stops at human approval."
-                          : platform === "youtube" && effectiveFormat === "long_video"
-                          ? "Plans W08 long-form video with 7 tested agents (chaptered script, 16:9 storyboard, versioned cut manifest, captions, thumbnail, metadata with a chapter list, creative QA) from approved brand knowledge only. Holds when the knowledge is too thin for chapters; nothing is invented, rendered or uploaded; stops at human approval."
-                          : platform === "youtube"
-                          ? "Plans W09 Shorts with 7 tested agents (script, storyboard, cut manifest, captions, cover, metadata, creative QA) from approved brand knowledge only. Media is specified, not rendered; stops at human approval."
-                          : "Plans with the pinned agent registry (workflow W12, 4 tested agents), drafts from approved brand knowledge only, and stops at human approval. Educational content only; other requests are refused or held."
-                        : "Runs ContentTaskWorkflow: spend reservation, mock draft, approval request."}
-                    </span>
-                  </div>
-                  <div className="field span-2">
-                    <label htmlFor={ids.topic}>Content topic</label>
-                    <input id={ids.topic} className="input" type="text" maxLength={200} placeholder="e.g. Five habits for consistent saving" value={topic} onChange={(e) => setTopic(e.target.value)} disabled={busy} required />
-                  </div>
-                  <div className="field span-2">
-                    <label htmlFor={ids.brief}>Content brief</label>
-                    <textarea id={ids.brief} className="textarea" maxLength={3700} placeholder="Audience, key points, tone, call to action…" value={brief} onChange={(e) => setBrief(e.target.value)} disabled={busy} />
-                    <span className="field-hint">{composedBrief.length} / 4000 characters sent as the brief. Use synthetic content only: no client data.</span>
-                  </div>
-                  <div className="span-2 row">
-                    <button type="submit" className="btn btn-primary" disabled={!canSubmit} data-testid="generate-button">
-                      {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="studio" size={15} />}
-                      {busy ? "Running workflow…" : "Generate sample content"}
-                    </button>
-                    <span className="small muted">Runs {engine === "central_brain" ? "CentralBrainWorkflow" : "ContentTaskWorkflow"} on local Temporal · zero spend · no delivery</span>
-                  </div>
+          <OwnRecordsOnly>
+            <section className="card">
+              <div className="card-head">
+                <div>
+                  <h2>Order a stand-in draft</h2>
+                  <p>Only channels that are open for planning can be chosen.</p>
                 </div>
-              )}
-            </form>
-          </section>
+                <span className="badge badge-info">No AI service</span>
+              </div>
+              <form
+                className="card-body"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (canSubmit) void generate();
+                }}
+              >
+                {brandList.length === 0 ? (
+                  <EmptyState icon="users" title="No brand to make content for">Your account belongs to no brand yet. An administrator of the client adds it.</EmptyState>
+                ) : (
+                  <div className="form-grid">
+                    <div className="field">
+                      <label htmlFor={ids.brand}>Brand</label>
+                      <select id={ids.brand} className="select" value={effectiveBrand} onChange={(e) => { setBrandId(e.target.value); setChannelId(""); setPropertyId(""); }} disabled={busy}>
+                        {brandList.map((b) => (
+                          <option key={b.brand_id} value={b.brand_id}>{b.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor={ids.prop}>Property (optional)</label>
+                      <select id={ids.prop} className="select" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} disabled={busy}>
+                        <option value="">— none —</option>
+                        {properties.map((p) => (
+                          <option key={p} value={p}>{p}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor={ids.channel}>Channel</label>
+                      <select id={ids.channel} className="select" value={effectiveChannel?.channel_id ?? ""} onChange={(e) => { setChannelId(e.target.value); setFormat(""); }} disabled={busy || scopeChannels.length === 0}>
+                        {(["whatsapp", "youtube"] as const).map((p) => {
+                          const list = scopeChannels.filter((c) => c.platform === p);
+                          return list.length ? (
+                            <optgroup key={p} label={platformLabel(p)}>
+                              {list.map((c) => (
+                                <option key={c.channel_id} value={c.channel_id}>{c.label}</option>
+                              ))}
+                            </optgroup>
+                          ) : null;
+                        })}
+                      </select>
+                      <span className="field-hint">{scopeChannels.length} open for planning{disabledCount ? ` · ${disabledCount} more are switched off` : ""}</span>
+                    </div>
+                    <div className="field">
+                      <label htmlFor={ids.format}>Content format</label>
+                      <select id={ids.format} className="select" value={effectiveFormat} onChange={(e) => setFormat(e.target.value)} disabled={busy || formats.length === 0}>
+                        {formats.map((f) => (
+                          <option key={f.value} value={f.value}>{f.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field span-2">
+                      <label htmlFor={ids.engine}>Kind of draft</label>
+                      <select id={ids.engine} className="select" value={engine} onChange={(e) => setEngine(e.target.value as Engine)} disabled={busy} data-testid="engine-select">
+                        {ENGINES.map((en) => (
+                          <option key={en.value} value={en.value}>{en.label}</option>
+                        ))}
+                      </select>
+                      <span className="field-hint">
+                        {engine === "central_brain"
+                          ? effectiveFormat === "static_post" || effectiveFormat === "carousel"
+                            ? "Plans pictures and their texts from the approved knowledge of the brand. Nothing is drawn yet; the plan waits for approval."
+                            : platform === "youtube" && effectiveFormat === "long_video"
+                            ? "Plans a long video with script, storyboard, subtitles and chapters from the approved knowledge of the brand. It stops when there is too little knowledge; the plan waits for approval."
+                            : platform === "youtube"
+                            ? "Plans a Short with script, storyboard, subtitles and cover from the approved knowledge of the brand. No video is made yet; the plan waits for approval."
+                            : "Puts a stand-in text together from the approved knowledge of the brand; it waits for approval. Educational subjects only: other wishes are refused."
+                          : "Puts a short stand-in text together from the brief and asks for approval."}
+                      </span>
+                    </div>
+                    <div className="field span-2">
+                      <label htmlFor={ids.topic}>Content topic</label>
+                      <input id={ids.topic} className="input" type="text" maxLength={200} placeholder="e.g. Five habits for consistent saving" value={topic} onChange={(e) => setTopic(e.target.value)} disabled={busy} required />
+                    </div>
+                    <div className="field span-2">
+                      <label htmlFor={ids.brief}>Content brief</label>
+                      <textarea id={ids.brief} className="textarea" maxLength={3700} placeholder="Audience, key points, tone, call to action…" value={brief} onChange={(e) => setBrief(e.target.value)} disabled={busy} />
+                      <span className="field-hint">{composedBrief.length} / 4000 characters</span>
+                    </div>
+                    <div className="span-2 row">
+                      <button type="submit" className="btn btn-primary" disabled={!canSubmit} data-testid="generate-button">
+                        {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="studio" size={15} />}
+                        {busy ? "Working…" : "Make a stand-in draft"}
+                      </button>
+                      <span className="small muted">{engine === "central_brain" ? "All steps, up to a minute" : "One short step"} · costs nothing · nothing is delivered</span>
+                    </div>
+                  </div>
+                )}
+              </form>
+            </section>
+          </OwnRecordsOnly>
 
           {busy && (
             <div role="status" data-testid="studio-running">
               <Notice tone="info" icon="workflows">
-                Workflow running: reserving mock spend, generating the draft with the mock provider, then requesting approval…
+                Putting the stand-in text together and asking for approval…
               </Notice>
             </div>
           )}
@@ -491,9 +507,8 @@ function ConnectedStudio() {
           ) : (
             !busy && (
               <section className="card">
-                <EmptyState icon="file" title="No draft yet" testId="studio-empty">
-                  Fill in the brief and choose Generate sample content. The result, workflow steps and approval status will
-                  appear here.
+                <EmptyState icon="file" title={reading ? "No order opened" : "No draft yet"} testId="studio-empty">
+                  {reading ? "Open an order from the list to see its result." : "Fill in the brief and choose Make a stand-in draft. The text, the steps and the approval appear here."}
                 </EmptyState>
               </section>
             )
@@ -504,15 +519,16 @@ function ConnectedStudio() {
           <section className="card">
             <div className="card-head">
               <div>
-                <h2>Recent requests</h2>
-                <p>{past.length} in this scope</p>
+                <h2>Recent orders</h2>
+                <p data-testid="studio-orders-count">{history.state.data ? (history.state.data.total > history.state.data.items.length ? `The newest ${history.state.data.items.length} of ${history.state.data.total}` : `${history.state.data.total} in all`) : ""}</p>
               </div>
             </div>
-            {past.length === 0 ? (
-              <EmptyState icon="inbox" title="No content requests yet" testId="history-empty" />
+            <SectionGate state={history.state} retry={history.retry} what="the orders" testId="studio-orders">
+            {(list) => list.items.length === 0 ? (
+              <EmptyState icon="inbox" title="No order yet" testId="history-empty" />
             ) : (
               <ul className="list">
-                {past.slice(0, 10).map((r) => (
+                {list.items.map((r) => (
                   <li key={r.request_id}>
                     <button
                       type="button"
@@ -524,21 +540,22 @@ function ConnectedStudio() {
                         <Icon name={r.platform === "youtube" ? "youtube" : "whatsapp"} size={15} />
                       </span>
                       <span className="grow">
-                        <span className="list-title" style={{ display: "block" }}>{r.brief.split("\n")[0].replace(/^Topic:\s*/, "")}</span>
+                        <span className="list-title" style={{ display: "block" }}>{r.subject || "Without a subject"}</span>
                         <span className="list-sub">
                           {platformLabel(r.platform)} · {humanize(r.format)} · {formatUtc(r.created_at)}
                         </span>
                       </span>
-                      <StatusBadge value={r.status} />
+                      <StatusBadge value={r.status} label={stateText(r.status)} />
                     </button>
                   </li>
                 ))}
               </ul>
             )}
+            </SectionGate>
           </section>
+          {effectiveBrand ? <PresenterClips key={effectiveBrand} brandId={effectiveBrand} /> : null}
           <Notice tone="warn" icon="lock">
-            Generated drafts are synthetic and stop at the approval stage. Live publishing is OFF and paid providers are blocked
-            by the ₹0 spend cap.
+            Every text here is a stand-in. Nothing is published.
           </Notice>
         </div>
       </div>
@@ -551,9 +568,8 @@ function OfflineStudio() {
     <>
       <Header />
       <section className="card">
-        <EmptyState icon="plug" title="Content Studio needs Connected Sandbox Mode" testId="studio-offline">
-          Drafts are generated by the backend workflow with the mock AI provider. Offline Demo Mode has no backend, so no
-          content is generated here and no results are simulated.
+        <EmptyState icon="plug" title="Content Studio is not part of the offline demonstration" testId="studio-offline">
+          Nothing is written here and no result is pretended.
         </EmptyState>
       </section>
     </>

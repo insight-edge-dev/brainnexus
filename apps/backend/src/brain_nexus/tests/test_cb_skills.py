@@ -133,6 +133,33 @@ def test_adapt_bounded_rounds():
     assert short.status is ResultStatus.COMPLETED and short.output.dropped_points == ("k3",)
 
 
+def test_the_story_lines_go_before_a_piece_is_held_for_its_length():
+    """Mission 45: two long notes fitted; with the opening and the ending of the story around them they did not."""
+    points = tuple(sk.KnowledgePoint(item_id=f"n{i}", text=f"{name} is one part of the exercise plan, " + "and it is done slowly " * 14 + "every day.")
+                   for i, name in enumerate(("The warm-up routine", "The bodyweight squat", "The rest day")))
+    draft = sk.draft_copy(_rt("A15"), sk.DraftInput(title="Squat basics", topic="squat basics", key_points=points, tone=(),
+                                                    platform="whatsapp")).output
+    kinds = {s.support[0]: s.text for s in draft.sentences}
+    assert {"template:opening", "template:closing", "template:ending"} <= set(kinds)
+
+    def adapt(limit):
+        return sk.adapt_for_channel(_rt("A28"), sk.AdaptInput(body=draft.body, sentences=draft.sentences, platform="whatsapp",
+                                                              format_limit_chars=limit, financial=False, max_rounds=2))
+    two = len(draft.body) - len(points[2].text) - 3  # without the last point
+    whole = adapt(two).output
+    assert whole.dropped_points == ("n2",) and kinds["template:opening"] in whole.payload and kinds["template:ending"] in whole.payload
+    no_end = adapt(two - 1)
+    assert no_end.status is ResultStatus.COMPLETED and kinds["template:ending"] not in no_end.output.payload
+    assert kinds["template:opening"] in no_end.output.payload and kinds["template:closing"] in no_end.output.payload
+    shortest = two - len(kinds["template:ending"]) - 1 - len(kinds["template:opening"]) - 2
+    bare = adapt(shortest)
+    assert bare.status is ResultStatus.COMPLETED and len(bare.output.payload) == shortest and bare.output.dropped_points == ("n2",)
+    assert all(p.text in bare.output.payload for p in points[:2]) and "\n\n\n" not in bare.output.payload
+    assert all(s.text in bare.output.payload for s in bare.output.sentences)  # nothing listed that the text does not say
+    held = adapt(shortest - 1)  # the length check itself is as strict as before
+    assert held.status is ResultStatus.HELD and "length_ok" in held.warnings[0]
+
+
 def test_adapt_holds_when_unfixable():
     r = sk.adapt_for_channel(_rt("A28"), _adapt(BODY, limit=200, rounds=1))
     assert r.status is ResultStatus.HELD and len(r.output.rounds) <= 1
@@ -203,5 +230,9 @@ def test_declared_acceptance_tests_exist():
                            "test_cb_b8e_capabilities",  # Batch 8 lane E
                            "test_b9b_claims", "test_b9b_capabilities",  # Batch 9 lane 2
                            "test_fm1_supporting",  # Final mission fm-1
+                           "test_m40r_s6b_placements", "test_m40r_s6b_api",  # Mission 40 recovery S6B
+                           "test_m40r_s6a_creative", "test_m40r_s6a_creative_api",  # Mission 40 recovery S6A
+                           "test_m41_s7_placements", "test_m41_s7_api",  # Mission 41 S7
+                           "test_m45_action_test",  # Mission 45: comparisons of two versions
                            "test_b7e_w25"}, t  # Batch 7 lane E
             assert callable(getattr(importlib.import_module(f"brain_nexus.tests.{mod}"), fn)), t

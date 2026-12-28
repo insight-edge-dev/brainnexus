@@ -1,0 +1,117 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K24 schema generated from brain_nexus.agents.central_brain.skills_b7e_w25.W25Evidence (the implementing model itself); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One sealed W25 evidence record.",
+  "properties": {
+    "applied": {
+      "const": false,
+      "default": false,
+      "title": "Applied",
+      "type": "boolean"
+    },
+    "capability_id": {
+      "title": "Capability Id",
+      "type": "string"
+    },
+    "findings": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "gate_evidence": {
+      "const": false,
+      "default": false,
+      "title": "Gate Evidence",
+      "type": "boolean"
+    },
+    "holds": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Holds",
+      "type": "array"
+    },
+    "independent_human_review_required": {
+      "const": true,
+      "default": true,
+      "title": "Independent Human Review Required",
+      "type": "boolean"
+    },
+    "prior_sha256": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Prior Sha256"
+    },
+    "published": {
+      "const": false,
+      "default": false,
+      "title": "Published",
+      "type": "boolean"
+    },
+    "rows": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Rows",
+      "type": "array"
+    },
+    "sha256": {
+      "title": "Sha256",
+      "type": "string"
+    },
+    "source": {
+      "default": "RC3 TEAM_REQUIREMENTS_TREE workflows[W25]; executionV501 T19/T47/T50/T51",
+      "title": "Source",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "PREPARED_PENDING_REVIEW",
+        "NOT_GREEN",
+        "HELD",
+        "P0_OPEN",
+        "BLOCKED"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "step": {
+      "title": "Step",
+      "type": "integer"
+    },
+    "synthetic": {
+      "const": true,
+      "default": true,
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "workflow": {
+      "const": "W25",
+      "default": "W25",
+      "title": "Workflow",
+      "type": "string"
+    }
+  },
+  "required": [
+    "step",
+    "capability_id",
+    "status",
+    "rows",
+    "findings",
+    "holds",
+    "prior_sha256",
+    "sha256"
+  ],
+  "title": "W25Evidence",
+  "type": "object"
+}

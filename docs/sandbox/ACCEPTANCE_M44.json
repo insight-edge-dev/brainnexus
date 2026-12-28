@@ -1,0 +1,57 @@
+{
+ "build": "602e2b2",
+ "note": "Local build with synthetic clients and stand-in media. VERIFIED_WORKING here means: seen working in the integrated local application. It is not RC4 acceptance, not an independent review and not production readiness.",
+ "journeys": [
+  {
+   "id": "content-playback",
+   "result": "passed",
+   "covers": [
+    "P11-02"
+   ],
+   "evidence": "browser, demo-forex-editor on the live build: list, detail, lightbox, one file and the whole version downloaded, video and audio played and moved (m43-media-walkthrough.spec.ts). Files are TEST FIXTURE"
+  },
+  {
+   "id": "sign-in-and-roles",
+   "result": "passed",
+   "covers": [
+    "P02A-01",
+    "P12-01"
+   ],
+   "evidence": "browser: Super Admin, client roles and read-only account through the development sign-in; administration refused to clients; admin revoke and logout (auth-admin, m41-portals-sign-in, m41-three-client-journey). Not the later production sign-in provider"
+  },
+  {
+   "id": "approve-to-calendar",
+   "result": "passed",
+   "covers": [
+    "P02C-03"
+   ],
+   "evidence": "browser: bakery run bee81631 approved by a second person, then an entry prepared for 1 January 2027 11:00 UTC; nothing published"
+  },
+  {
+   "id": "own-schedules",
+   "result": "passed",
+   "covers": [
+    "P05-03",
+    "P05-11"
+   ],
+   "evidence": "the night schedules of three clients fired by themselves; one was correctly held because its fixed topics were used up"
+  },
+  {
+   "id": "three-clients",
+   "result": "passed",
+   "covers": [
+    "P02A-07",
+    "P02A-12"
+   ],
+   "evidence": "three clients ran at the same time; every reading across clients was refused (403 or 404); one client suspended and activated again"
+  },
+  {
+   "id": "worker-killed",
+   "result": "passed",
+   "covers": [
+    "P12-08"
+   ],
+   "evidence": "bakery run e09420d4: core worker killed hard at stage 12, restarted, run finished with one execution and one calendar entry"
+  }
+ ]
+}

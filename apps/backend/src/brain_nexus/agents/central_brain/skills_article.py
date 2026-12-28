@@ -44,6 +44,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from brain_nexus.agents.central_brain import brand_voice, story
 from brain_nexus.agents.central_brain.compliance import (
     CTA_PATTERNS,
     FINANCE_DISCLAIMER,
@@ -80,13 +81,13 @@ QUARANTINE = "instruction_like_text_treated_as_data"
 GATING = (r"\b(register|sign up|subscribe|log ?in) to (read|unlock|continue|see)\b", r"\bunlock (the|this|full)\b",
           r"\bmembers only\b", r"\bpaywall\b")
 W11_GATES = (
-    "Unique purpose distinct from existing content.",
-    "No duplicated low-value mass pages; claims evidence-linked.",
-    "Compliance-sensitive statements held.",
-    "No keyword stuffing or misleading schema; no purchased backlink.",
-    "Do not assume indexing or ranking.",
-    "No duplicate spam or gated bait.",
-    "High-risk/regulated destination requires human authority.",
+    "The text has a purpose that no existing one covers.",
+    "No mass of thin copies; claims lead to their evidence.",
+    "Statements that touch compliance wait for review.",
+    "No stuffing, no false schema, no bought links.",
+    "Being indexed or ranked is never taken for granted.",
+    "No repeated posts and no bait behind a gate.",
+    "For regulated or risky destinations a person decides.",
 )
 NOT_RUN_CHECKS = (  # (check, capability, reason) - need a live site; the website scope is pending
     ("crawlability_and_indexability", "C068", "needs a live site; website scope pending an owner decision; "
@@ -304,6 +305,7 @@ class DraftInput(SkillModel):
     brief: BriefOutput
     existing: tuple[ExistingContent, ...] = ()
     financial: bool
+    voice: brand_voice.HouseVoice | None = None  # Mission 45: absent for a brand that said nothing about its content
 
 
 class DraftOutput(SkillModel):
@@ -315,6 +317,7 @@ class DraftOutput(SkillModel):
     payload: str
     payload_sha256: str
     word_count: int
+    closing: str = ""  # Mission 45 (C021)
     evidence_ids: tuple[str, ...]
     links: tuple[str, ...]
     brief_sha256: str
@@ -323,7 +326,8 @@ class DraftOutput(SkillModel):
 
 
 def draft_article(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
-    """Structured drafting from the outline: each sentence restates one approved item and keeps its ID."""
+    """An opening of its own, the approved statements in an order in which they build on each other, an end that comes back to
+    the start (Mission 45, C020/C021). Each statement restates one approved item and keeps its ID; the lines around state nothing."""
     rt.use_tool("draft authoring")
     rt.use_tool("claim references")
     rt.use_tool("native format templates")
@@ -331,14 +335,21 @@ def draft_article(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     if b.hold_code is not None:
         raise PermissionError("the knowledge brief is held: nothing to draft")
     facts = {k.item_id: k for k in b.knowledge}
-    intro = INTRO  # fixed framing: caller text (audience, purpose) never becomes article copy
+    # caller text (audience, purpose) never becomes article copy; an audience is one of a short list
+    told = [story.Point(s.section_id, story.name_of(facts[s.support_ids[0]].text, s.heading),
+                        " ".join(_clean(facts[r].text) for r in s.support_ids)) for s in b.outline]
+    if not any(s.requested for s in b.outline):  # sections a person asked for stay in the order asked for
+        told = story.in_order(told)
+    by_id = {s.section_id: s for s in b.outline}
+    intro, closing = story.opening(told, b.title), story.ending(told)
+    note = brand_voice.say(inp.voice, "article_intro", INTRO)
     lines: list[DraftSentence] = [DraftSentence(text=b.title, support=("template:title",)),
-                                  DraftSentence(text=intro, support=("template:intro",))]
+                                  DraftSentence(text=intro, support=("template:opening",))]
     sections: list[ArticleSection] = []
     seen: set[str] = set()
     repeated = 0
     parts = [b.title, "", intro]
-    for s in b.outline:
+    for s in (by_id[p.key] for p in told):
         sents: list[DraftSentence] = []
         for ref in s.support_ids:
             for piece in split_sentences(_clean(facts[ref].text)):
@@ -354,6 +365,10 @@ def draft_article(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
         sections.append(ArticleSection(section_id=s.section_id, heading=s.heading, sentences=tuple(sents)))
         lines += [heading, *sents]
         parts += ["", s.heading, " ".join(x.text for x in sents)]
+    for text, kind in ((closing, "template:closing"), (note, "template:note")):
+        if text:
+            lines.append(DraftSentence(text=text, support=(kind,)))
+            parts += ["", text]
     if inp.financial:
         lines.append(DraftSentence(text=FINANCE_DISCLAIMER, support=("template:disclaimer_adr0020",)))
         parts += ["", FINANCE_DISCLAIMER]
@@ -364,7 +379,8 @@ def draft_article(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
                default=(0.0, None))
     claim_lines = [x for x in lines if not x.support[0].startswith("template:")]
     links = tuple(LINK.findall(payload))
-    checks = {"claims_evidence_linked": bool(claim_lines) and all(set(x.support) <= set(facts) for x in claim_lines),
+    weak = story.problems(intro, [x.text for x in lines if x.text != intro])
+    checks = {"opening_ok": not weak, "claims_evidence_linked": bool(claim_lines) and all(set(x.support) <= set(facts) for x in claim_lines),
               "not_low_value": body_words >= MIN_WORDS and len(sections) >= MIN_SECTIONS,
               "no_repeated_sentences": repeated == 0,
               "not_duplicate_of_existing": near[0] < DUPLICATE_BODY_THRESHOLD,
@@ -377,6 +393,7 @@ def draft_article(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
     if not checks["not_duplicate_of_existing"] and near[1] is not None:
         findings.append({"rule": "duplicate_page", "severity": "HOLD",
                          "detail": f"near-copy of existing content {near[1].title!r} ({round(near[0], 3)})"})
+    findings += [{"rule": "opening", "severity": "HOLD", "detail": x} for x in weak]
     if repeated:
         findings.append({"rule": "repeated_sentences", "severity": "NOTE",
                          "detail": f"{repeated} repeated sentence(s) removed (one statement, one place)"})
@@ -384,10 +401,10 @@ def draft_article(rt: StepRuntime, inp: DraftInput) -> HandlerResult:
         findings.append({"rule": "link_eligibility", "severity": "HOLD", "detail": "no link destination is approved"})
     out = DraftOutput(
         article_id=f"art-{sha[:16]}", title=b.title, intro=intro, sections=tuple(sections), sentences=tuple(lines),
-        payload=payload, payload_sha256=sha, word_count=len(re.findall(r"\w+", payload)),
+        payload=payload, payload_sha256=sha, closing=closing, word_count=len(re.findall(r"\w+", payload)),
         evidence_ids=tuple(dict.fromkeys(i for x in claim_lines for i in x.support)), links=links,
         brief_sha256=b.brief_sha256, checks=checks, findings=tuple(findings))
-    failing = [k for k in ("claims_evidence_linked", "not_low_value", "not_duplicate_of_existing", "no_links",
+    failing = [k for k in ("opening_ok", "claims_evidence_linked", "not_low_value", "not_duplicate_of_existing", "no_links",
                            "plain_text") if not checks[k]]
     if failing:
         return HandlerResult(ResultStatus.HELD, out, tuple(f["detail"] for f in findings) or (

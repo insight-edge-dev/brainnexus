@@ -63,12 +63,15 @@ def test_generated_config_is_ai_docs_read_disabled_and_never_routable():
     assert pr["advanced_reasoning"]["model_id"] == "gpt-6.2-sol"
     assert pr["speech_generation"]["model_id"] == "gpt-realtime-2.1-mini"
     assert pr["speech_generation"]["source"] == "AI_DOCS_READ"
-    assert pr["image_generation"]["model_id"] is None and any("BLOCKED" in w for w in pr["image_generation"]["warnings"])
+    # Mission 44: the current image model is proposed with its published price per picture; still never routed or paid
+    assert pr["image_generation"]["model_id"] == "gpt-image-2.6-sunburst"
+    assert pr["image_generation"]["source"] == "AI_DOCS_READ"
     # the real loaders accept it, but nothing is routable or admissible
     assert all(r.model_id is None for r in mr.routes_from(cfg))
     assert not any(p.usable for p in mr.purpose_routes_from(cfg))
     assert not any(mr.rate_known(r) for r in mr.rates_from(cfg).values())
-    assert all(c.max_microcredits_per_image is None for c in mr.image_ceilings_from(cfg).values())
+    ceilings = mr.image_ceilings_from(cfg)
+    assert ceilings and all(0 < c.max_microcredits_per_image <= 75_000 for c in ceilings.values())
     plan = se.smoke_plan(cfg, None, "tenant-x")
     assert plan["worst_case_status"] == "UNKNOWN" and not plan["local_checks_pass"]
 
@@ -111,7 +114,10 @@ def test_owner_verified_config_routes_and_bounds_the_smoke():
     cfg, models = cli.verify_config(generated(), full_name="Ada Owner", today="2026-12-20")
     assert "gpt-6-luna" in models and cfg["providers"]["openai"]["enabled"] is True
     plan = se.smoke_plan(cfg, None, "t")
-    assert plan["worst_case_status"] == "KNOWN" and plan["worst_case_total_microcredits"] == 2 * (100 + 500)
+    # home lane A (2026-12-21), intentional change: the strict bound prices input at the cache-write rate (125 > 100)
+    # and adds 2 input buckets of 1k-rounding headroom; still within the default 2,000 µcr smoke GO
+    assert plan["worst_case_status"] == "KNOWN" and plan["worst_case_total_microcredits"] == 2 * ((1 + 2) * 125 + 500)
+    assert plan["worst_case_total_microcredits"] <= 2000
     rep = se.consolidated_readiness(cfg, None, tenant="t", environ=ENV)
     st = {c["check"]: c["status"] for c in rep["checks"]}
     assert st["model_config"] == st["pricing"] == "PASS" and st["owner_verification"] == "NOT_CHECKED"
@@ -230,9 +236,9 @@ def test_confirmed_billing_approval_reaches_the_recorder_with_proposal_limits(mo
     iox["db_factory"] = lambda: (object(), object())
     assert cli.main(ARGS, io=iox) == 0
     b = act.PROPOSED_BUDGET
-    assert seen["max_microcredits"] == b.max_microcredits == 5_000_000
+    assert seen["max_microcredits"] == b.max_microcredits == 10_000_000  # Mission 44: the owner's test budget
     assert (seen["per_request_max_microcredits"], seen["per_run_max_microcredits"], seen["daily_max_microcredits"]) \
-        == (50_000, 500_000, 1_000_000)
+        == (100_000, 5_000_000, 5_000_000)
     assert seen["h"].attestation == "TTY_TYPED_PHRASE" and seen["p"].human and seen["p"].roles == {"billing_approver"}
     assert seen["expires_at"] - datetime.now(timezone.utc) <= timedelta(days=7)
 
@@ -255,8 +261,8 @@ def _ba(**over):
 
 
 @pytest.mark.parametrize("over,code", [
-    ({"max_microcredits": 5_000_001}, "LIMIT_ABOVE_PROPOSAL"),
-    ({"daily_max_microcredits": 1_000_001}, "LIMIT_ABOVE_PROPOSAL"),
+    ({"max_microcredits": 10_000_001}, "LIMIT_ABOVE_PROPOSAL"),
+    ({"daily_max_microcredits": 5_000_001}, "LIMIT_ABOVE_PROPOSAL"),
     ({"per_request_max_microcredits": 0}, "LIMIT_INVALID"),
     ({"per_request_max_microcredits": 50_000, "per_run_max_microcredits": 40_000}, "LIMIT_INVALID"),
     ({"operator_actor_id": "BILLING-1"}, "SELF_APPROVAL"),

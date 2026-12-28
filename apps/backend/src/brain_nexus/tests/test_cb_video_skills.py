@@ -199,7 +199,16 @@ def test_cover_rejects_misleading_and_clipped():
     long_topic = "an extraordinarily comprehensive multi-part introduction to international currency markets"
     clipped = v.cover_variants(_rt("C056"), v.CoverInput(title="t", topic=long_topic, keywords=("currency",),
                                                          brand_style=(), profile=v.SHORTS_PROFILE))
-    assert all(x.clipped for x in clipped.output.variants) and clipped.status is ResultStatus.HELD
+    # Mission 44: the full wordings are still refused as clipped; the first words that fit are offered instead of a hold.
+    *full, short = clipped.output.variants
+    assert full and all(x.clipped and not x.eligible for x in full)
+    assert short.eligible and not short.clipped and clipped.output.selected_variant_id == short.variant_id
+    assert long_topic.lower().startswith(short.headline.lower()) and short.headline.split()[-1].lower() not in v.STOPWORDS
+    # Words that cannot be shortened to fit: every variant is clipped and nothing is selected.
+    solid = "internationalization" * 4
+    held = v.cover_variants(_rt("C056"), v.CoverInput(title="t", topic=f"{solid} {solid} {solid} {solid}", brand_style=(),
+                                                      keywords=("currency",), profile=v.SHORTS_PROFILE))
+    assert all(x.clipped for x in held.output.variants) and held.status is ResultStatus.HELD
 
 
 # ---- 6. metadata -----------------------------------------------------------------------------------
@@ -221,7 +230,7 @@ def test_metadata_candidate_binds_assets():
 def test_metadata_hashtags_relevant_only():
     s = _script().output
     r = v.youtube_metadata(_rt("C027"), v.MetadataInput(
-        title=TITLE, topic=TOPIC, keywords=KEYWORDS + ("crypto", "giveaway", "viral"), beats=s.beats, financial=True,
+        title=TITLE, topic=TOPIC, keywords=KEYWORDS + ("crypto", "giveaway", "viral", "forex", "Forex", "risk"), beats=s.beats, financial=True,
         format_limit_chars=5000, max_rounds=2, assets={k: "a" * 64 for k in v.ASSET_KEYS}))
     tags = r.output.hashtags
     assert 0 < len(tags) <= 3 and len(set(tags)) == len(tags)

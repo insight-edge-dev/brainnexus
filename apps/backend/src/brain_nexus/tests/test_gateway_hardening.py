@@ -52,7 +52,9 @@ def test_backoff_full_jitter_is_bounded_and_honours_capped_retry_after():
     assert gp.backoff_delay(3, s, 1.0) == 4.0
     assert gp.backoff_delay(10, s, 1.0) == 8.0  # capped
     assert gp.backoff_delay(1, s, 0.0, retry_after_s=7) == 7.0
-    assert gp.backoff_delay(1, s, 0.0, retry_after_s=999) == 30.0  # Retry-After capped
+    # home lane A (2026-12-21): a Retry-After above the cap is never shortened (that retried too early): inf = stop
+    assert gp.backoff_delay(1, s, 0.0, retry_after_s=999) == float("inf")
+    assert gp.backoff_delay(1, s, 0.0, retry_after_s=30) == 30.0
 
 
 @pytest.mark.parametrize("kind,charge,retryable", [

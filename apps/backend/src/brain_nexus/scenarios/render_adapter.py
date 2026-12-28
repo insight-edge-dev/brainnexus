@@ -169,13 +169,17 @@ def render(api: Api, who: Identity, *, brand_id: str, kind: str, execution: dict
     steps = {s["capability_id"]: s.get("output") or {} for s in execution.get("steps", [])}
     result = execution.get("result") or {}
     platform = (execution.get("objective") or {}).get("platform") or "whatsapp"
+    # Mission 41 Lane G (journey finding 11): the share card's finance disclaimer follows the run's own intent
+    # classification (kept when it is unknown); non-financial categories are not given a finance frame.
+    intent = execution.get("intent") if isinstance(execution.get("intent"), dict) else {}
+    financial = not intent.get("domain") or str(intent["domain"]).startswith("finance.")
+    footer = "Educational content only. Not financial advice." if financial else "Educational content only."
     try:
         if kind == "text":
             body = next((s for s in (steps.get("C036") or {}).get("sentences", []) if s), "")
             _collect(res, ctx, P.render_static_creative(
                 ctx, headline=str(result.get("title") or "")[:120], body=str(body)[:400],
-                footer="Educational content only. Not financial advice.", profile_key="whatsapp:static_post",
-                workflow_id="W12"), out_dir, "whatsapp")
+                footer=footer, profile_key="whatsapp:static_post", workflow_id="W12"), out_dir, "whatsapp")
         elif kind == "static":
             fmt = (result.get("media") or {}).get("format") or "static_post"
             _collect(res, ctx, P.render_w10_design(ctx, steps["C024"], profile_key=f"{platform}:{fmt}"),

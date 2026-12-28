@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -23,6 +24,9 @@ from brain_nexus.config.settings import Settings
 from brain_nexus.core import audit
 from brain_nexus.core.contracts import EventStatus, format_utc
 from brain_nexus.infra.db import Database
+from brain_nexus.memory import revocation
+
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 VERSION_COLUMNS = ("policy_id, tenant_id, brand_id, version, parent_sha256, policy_sha256, change_kind, summary,"
                    " rules, change, execution_id, created_by, synthetic, created_at")
@@ -138,7 +142,7 @@ class PolicyStore:
                      "s": policy_sha256, "k": change_kind, "sum": summary, "r": json.dumps(rules),
                      "c": json.dumps(change, default=str), "x": uuid.UUID(execution_id) if execution_id else None,
                      "by": actor})
-                revoked, skipped = [], []
+                revoked, skipped, tombs = [], [], []
                 for item in revoke:
                     aid = uuid.UUID(item["approval_id"])
                     row = conn.execute(text("SELECT decision, asset_sha256 FROM approvals WHERE approval_id=:a"
@@ -156,6 +160,12 @@ class PolicyStore:
                                                                        "a": aid})
                     self._impact(conn, tenant_id, brand_id, policy_id, "approval", str(aid), row[1], "REVOKED",
                                  list(item.get("reasons", [])), actor)
+                    # M38 lane I: tombstone so a restore (row back to GO/PENDING) or replay never resurrects it
+                    tombs.append(revocation.record(
+                        conn, tenant_id=tenant_id, brand_id=brand_id, kind="approval", subject_id=str(aid),
+                        content_sha256=row[1] if row[1] and _HEX64.match(row[1]) else None,
+                        source_event="policy.approval_revoked", reason=reason, actor_id=actor,
+                        revoked_by_ref=f"brain_execution:{execution_id}" if execution_id else None))
                     revoked.append(str(aid))
                 for item in flagged:
                     self._impact(conn, tenant_id, brand_id, policy_id, "approval", item["approval_id"],
@@ -164,7 +174,10 @@ class PolicyStore:
                             {"version": version, "policy_sha256": policy_sha256, "parent_sha256": parent_sha256,
                              "change_kind": change_kind, "revoked": revoked, "skipped": skipped,
                              "flagged": [f["approval_id"] for f in flagged]}, correlation_id)
-                return {"created": True, "revoked": revoked, "skipped": skipped}
+                if tombs:  # hold executions / handoffs built on a revoked approval
+                    revocation.sweep_conn(conn, tenant_id, brand_id, tombs)
+            revocation.publish(revocation.TombstoneLedger.from_settings(self.settings), tombs)
+            return {"created": True, "revoked": revoked, "skipped": skipped}
         except IntegrityError as e:  # a concurrent change took the same version number
             raise PolicyConflict("policy changed concurrently; submit the change again") from e
 

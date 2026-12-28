@@ -13,7 +13,7 @@ A44 writes the incident report. A named human then approves or rejects it in App
 GO of a plan whose resume is allowed, with the watchdog re-checked (fail closed), it re-submits the subject's
 objective under the plan's NEW derived idempotency key. The resumed run gets a fresh plan through every gate
 (no earlier, unapproved output is replayed) and ends at its own human approval; nothing is published.
-``GET /events`` lists the brand's W24 runs; ``GET /controls`` the classification table and backoff settings.
+``GET /events`` lists the brand's W24 runs (or those of one run), each with the run it was continued as; ``GET /controls`` the classification table and backoff settings.
 """
 
 from __future__ import annotations
@@ -22,12 +22,17 @@ import hashlib
 import json
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.contracts import RECOVERY_TRIGGERS, FailureRecoveryParams, ObjectiveRequest
-from brain_nexus.agents.central_brain.recovery_pipeline import CLAIM_CONFLICT, RecoveryClaimConflict, watchdog_fact
+from brain_nexus.agents.central_brain.recovery_pipeline import (
+    CLAIM_CONFLICT,
+    RecoveryClaimConflict,
+    recovery_rows,
+    watchdog_fact,
+)
 from brain_nexus.agents.central_brain.skills_recovery import (
     BACKOFF,
     DISPOSITIONS,
@@ -37,8 +42,9 @@ from brain_nexus.agents.central_brain.skills_recovery import (
     W24_GATES,
 )
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.sandbox import models as m
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 NOTE = ("Backoff values and the classification table are sandbox configuration. Every retry, resume, rollback and "
@@ -79,7 +85,7 @@ def recovery_summary(view: dict[str, Any], decision: str | None = None) -> dict[
 
 
 def build_recovery_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/recovery")
+    r = APIRouter(prefix="/sandbox/v1/recovery", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
@@ -89,7 +95,7 @@ def build_recovery_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
@@ -102,6 +108,18 @@ def build_recovery_router(svc: SandboxService) -> APIRouter:
         with svc.db.scoped(tenant, brand) as conn:
             return {str(a): d for a, d in conn.execute(
                 text("SELECT approval_id, decision FROM approvals WHERE approval_id = ANY(:ids)"), {"ids": ids}).all()}
+
+    def continued(tenant: str, brand: str, rows: list[dict[str, Any]]) -> dict[str, str]:
+        """The run each approved plan was continued as. The stored run under the plan's own key says so, also when the
+        caller of the resume never got its answer."""
+        keys = {k: str(x["execution_id"]) for x in rows
+                if (k := ((x.get("result") or {}).get("plan") or {}).get("new_idempotency_key"))}
+        if not keys:
+            return {}
+        with svc.db.scoped(tenant, brand) as conn:
+            return {keys[k]: str(e) for e, k in conn.execute(
+                text("SELECT execution_id, idempotency_key FROM brain_executions WHERE tenant_id=:t AND brand_id=:b"
+                     " AND idempotency_key = ANY(:k)"), {"t": tenant, "b": brand, "k": list(keys)}).all()}
 
     def submit(*args: Any) -> tuple[bool, dict[str, Any]]:
         """A concurrent or repeated event for an already claimed failure: 409 naming the existing claim (the
@@ -127,16 +145,26 @@ def build_recovery_router(svc: SandboxService) -> APIRouter:
 
     @r.get("/events", response_model=m.RecoveryEventList)
     def events(brand_id: str | None = None, limit: int = 50,
+               subject_execution_id: str | None = Query(default=None, max_length=36,
+                                                        description="Only the checks of this one run, the newest first."),
                authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         b = brand_of(p, brand_id)
-        rows = svc.brain.store.list(p.scope.tenant_id, b, limit=max(1, min(limit, 100)), workflow_id="W24")
+        n = max(1, min(limit, 100))
+        if subject_execution_id:  # also a check that has only just begun
+            rows = recovery_rows(svc.brain, p.scope.tenant_id, b, subject_execution_id)[::-1][:n]
+        else:
+            rows = svc.brain.store.list(p.scope.tenant_id, b, limit=n, workflow_id="W24")
         dec = decisions(p.scope.tenant_id, b, [x["approval_id"] for x in rows if x.get("approval_id")])
+        later = continued(p.scope.tenant_id, b, rows)
         items = []
         for x in rows:
             v = svc.brain.view(x, include_events=False)
-            items.append(recovery_summary(v, dec.get(v["approval_id"] or "")))
-        return {"items": items, "next_cursor": None, "synthetic": True}
+            items.append({**recovery_summary(v, dec.get(v["approval_id"] or "")),
+                          "resumed_execution_id": later.get(v["execution_id"])})
+        wd = watchdog_fact(p.scope.tenant_id, b)
+        return {"items": items, "next_cursor": None, "synthetic": True,
+                "may_continue_now": wd.get("status") == "OK" and not wd["frozen"] and not wd["systemic"]}
 
     @r.post("/events", status_code=202, response_model=m.RecoveryEventResult)
     def create(body: m.RecoveryEventCreate, request: Request, authorization: str | None = Header(default=None)):

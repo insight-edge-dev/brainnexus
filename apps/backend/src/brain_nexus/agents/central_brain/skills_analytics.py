@@ -1,6 +1,6 @@
 """Sandbox implementations for W16 "Native metrics collection and data quality" (+ helpers shared by W17/W18).
 
-Trigger: scheduled platform/account cadence, first-party event or authorized manual import. Nothing is fetched:
+Starts at the planned time of an account, on an own event or with a permitted manual import. Nothing is fetched:
 the request carries RECORDED observations (``recorded_export`` / ``manual_evidence``, each with an evidence
 reference) or explicitly ``synthetic`` ones. Six steps in the spec's order:
 
@@ -45,10 +45,12 @@ METRIC_CATALOG: dict[str, tuple[str, str]] = {
     "views": ("count", "native"), "impressions": ("count", "native"), "reach": ("count", "native"),
     "followers": ("count", "native"), "subscribers": ("count", "native"), "reactions": ("count", "native"),
     "likes": ("count", "native"), "comments": ("count", "native"), "shares": ("count", "native"),
+    "new_followers": ("count", "native"), "unfollows": ("count", "native"), "poll_votes": ("count", "native"),  # C103
     "forwards": ("count", "native"), "saves": ("count", "native"), "replies": ("count", "native"),
     "clicks": ("count", "native"), "watch_time": ("duration", "native"),
     "average_view_duration": ("duration", "native"), "click_through_rate": ("proportion", "native"),
     "retention_rate": ("proportion", "native"), "engagement_rate": ("proportion", "calculated"),
+    "complaints": ("count", "native"), "corrections": ("count", "native"),  # guardrails of W18: fewer is better
     "qualified_visits": ("count", "first_party"), "verified_outcomes": ("count", "first_party"),
 }
 UNIT_DIMENSION = {"count": "count", "seconds": "duration", "minutes": "duration", "percent": "proportion",
@@ -57,14 +59,22 @@ CANONICAL_UNIT = {"count": "count", "duration": "seconds", "proportion": "percen
 AUTHORIZED_STATES = frozenset({"PLANNING_SCOPE_LIVE_OFF"})
 FIRST_PARTY_PLATFORM = "website"
 REPORTING_ONLY_PLATFORMS = frozenset({"telegram"})  # "Telegram restricted metrics reporting-only"
+
+
+def beyond_reporting(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The figures that may leave the report: into a recommendation, a comparison or the context of an AI step. A figure of one region does
+    not speak for the channel, so it is only shown."""
+    return [r for r in rows if str(r.get("platform") or "").strip().lower() not in REPORTING_ONLY_PLATFORMS and not r.get("region")]
+
+
 MAX_PER_CHANNEL = 60  # sandbox rate limit per channel and run (the contract caps a run at 200 observations)
-EVIDENCE_CLASS = {"recorded_export": "recorded", "manual_evidence": "manual", "synthetic": "synthetic"}
-W16_GATES = ("Telegram restricted metrics reporting-only unless applicable permission; no platform-derived AI score "
-             "unless allowed.", "Rate-limited; parser errors quarantined; no zero-fill missing.",
-             "Keep native, first-party, calculated and estimated separate; no unsupported metrics.",
-             "Correct source or annotate; do not silently coerce missing/unknown.",
-             "Restricted records isolated from AI memory; revoked data not retrieved.",
-             "No universal rank or unique reach from summed follower totals.")
+EVIDENCE_CLASS = {"recorded_export": "recorded", "signed_report": "recorded", "manual_evidence": "manual", "synthetic": "synthetic"}
+W16_GATES = ("Restricted Telegram figures serve reports only and get no AI score, unless permission exists.", "Requests are limited, unreadable data is set aside, and gaps are not filled with "
+                                "zero.",
+             "Native, own, calculated and estimated figures stay apart; unsupported ones are left out.",
+             "Correct the source or add a note; a missing value is never changed quietly.",
+             "AI memory gets no restricted records, and withdrawn data is no longer read.",
+             "No overall rank, and follower numbers are not added up to a reach.")
 
 
 def sha(obj: Any) -> str:
@@ -126,6 +136,11 @@ class Observation(SkillModel):
     missing_reason: str | None = None
     revision_of: str | None = None
     definition_version: int = 1
+    numerator: float | None = None  # Mission 45 (K08): the two parts of a rate, when the source gives them
+    denominator: float | None = None
+    confidence: str | None = None  # of an estimate only, with its reason
+    confidence_reason: str | None = None
+    region: str | None = None  # C103: about one country or region only; none: the whole channel
 
 
 class Window(SkillModel):
@@ -157,6 +172,11 @@ class MetricFact(SkillModel):
     record_id: str
     evidence_ref: str
     segment: str | None = None  # W17 funnel: origin/link tag/evidence class
+    numerator: float | None = None
+    denominator: float | None = None
+    confidence: str | None = None
+    confidence_reason: str | None = None
+    region: str | None = None
 
 
 # ---- 1. A42 / C046 (W16): metric entitlement matrix -------------------------------------------------
@@ -379,7 +399,9 @@ def metric_facts(rt: StepRuntime, inp: FactInput) -> HandlerResult:
                        evidence_class=EVIDENCE_CLASS[o.source],  # type: ignore[arg-type]
                        synthetic=o.synthetic, window_start_at=o.window_start_at, window_end_at=o.window_end_at,
                        window_days=window_days(o.window_start_at, o.window_end_at), observed_at=o.observed_at,
-                       definition_version=o.definition_version, record_id=r.record_id, evidence_ref=o.evidence_ref)
+                       definition_version=o.definition_version, record_id=r.record_id, evidence_ref=o.evidence_ref,
+                       numerator=o.numerator, denominator=o.denominator, confidence=o.confidence,
+                       confidence_reason=o.confidence_reason, region=o.region)
         by_obs[o.observation_id] = f
         facts.append(f)
     by_class = {c: sum(1 for f in facts if f.measure_class == c)
@@ -420,7 +442,7 @@ class QualityVerdict(SkillModel):
 
 
 def fact_key(f: MetricFact) -> tuple[str, ...]:
-    return (f.platform, f.channel_id, f.metric, f.window_start_at, f.window_end_at)
+    return (f.platform, f.channel_id, f.metric, f.window_start_at, f.window_end_at, f.region or "")
 
 
 def quality_verdict(rt: StepRuntime, inp: QualityInput) -> HandlerResult:
@@ -437,7 +459,7 @@ def quality_verdict(rt: StepRuntime, inp: QualityInput) -> HandlerResult:
     for k, fs in sorted(groups.items()):
         if len({f.value for f in fs}) > 1:
             conflicts.append({"platform": k[0], "channel_id": k[1], "metric": k[2], "window_start_at": k[3],
-                              "window_end_at": k[4], "fact_ids": sorted(f.fact_id for f in fs),
+                              "window_end_at": k[4], "region": k[5] or None, "fact_ids": sorted(f.fact_id for f in fs),
                               "values": sorted({f.value for f in fs if f.value is not None}),
                               "resolution": "UNRESOLVED: correct the source or annotate; never averaged or picked"})
             conflicted |= {f.fact_id for f in fs}
@@ -558,7 +580,7 @@ def reporting_view(rt: StepRuntime, inp: ViewInput) -> HandlerResult:
             {"fact_id": f.fact_id, "metric": f.metric, "value": f.value, "unit": f.unit, "status": f.status,
              "missing_reason": f.missing_reason, "measure_class": f.measure_class, "evidence_class": f.evidence_class,
              "synthetic": f.synthetic, "version": f.version, "flags": list(q[f.fact_id].flags),
-             "window_start_at": f.window_start_at, "window_end_at": f.window_end_at})
+             "window_start_at": f.window_start_at, "window_end_at": f.window_end_at, "region": f.region})
     platforms = tuple({"platform": p, "channels": [{"channel_id": c, "metrics": ms} for c, ms in sorted(chs.items())]}
                       for p, chs in sorted(plats.items()))
     v = inp.quality.verdict

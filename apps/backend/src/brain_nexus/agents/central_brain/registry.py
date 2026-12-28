@@ -19,6 +19,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from brain_nexus.agents.central_brain import role_contracts
 from brain_nexus.agents.central_brain.contracts import AgentStatus, AgentView, PolicyDecision
 from brain_nexus.core.contracts import Decision
 
@@ -41,6 +42,9 @@ class AgentDef:
     workflow_references: tuple[str, ...]
     manifest_version: str | None
     execution_status: str | None
+    owner: str | None = None
+    test_references: tuple[str, ...] = ()
+    contract: role_contracts.Contract | None = None  # what the role is for, gets and gives (Mission 45)
 
 
 @dataclass(frozen=True)
@@ -93,12 +97,15 @@ class CentralRegistry:
     implementations: Iterable[Implementation] = ()
     authorized: frozenset[tuple[str, str]] = frozenset()  # sandbox execution policy (role, capability)
     disabled_roles: frozenset[str] = frozenset()  # kill switch per role
+    retired_roles: frozenset[str] = frozenset()  # Mission 45: read again before new work is planned (core.role_changes)
     agents: dict[str, AgentDef] = field(init=False)
     capabilities: dict[str, CapabilityDef] = field(init=False)
     workflows: dict[str, WorkflowDef] = field(init=False)
     mappings: frozenset[tuple[str, str, str]] = field(init=False)
     impls: dict[tuple[str, str], Implementation] = field(init=False)  # first declared variant per pair
     variants: dict[tuple[str, str, str], Implementation] = field(init=False)  # (role, capability, workflow)
+    _groups: dict[tuple[str, str], list[Implementation]] = field(init=False, repr=False)
+    _mapped: dict[tuple[str, str], list[str]] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         s = self.snapshot
@@ -110,7 +117,10 @@ class CentralRegistry:
             self.agents[a["id"]] = AgentDef(
                 a["id"], a["name"], a["department"], a["authority"], tuple(a["allowed_tools"]),
                 tuple(a["owned_capabilities"]), tuple(a["dependencies"]), tuple(a["workflow_references"]),
-                a.get("manifest_version"), a.get("execution_status"))
+                a.get("manifest_version"), a.get("execution_status"), a.get("reporting_to"),
+                tuple(a.get("test_references") or ()), role_contracts.CONTRACTS.get(a["id"]))
+            problems += role_contracts.problems(a["id"], owner=a.get("reporting_to"), authority=a["authority"],
+                                                tests=tuple(a.get("test_references") or ()))
         self.capabilities = {}
         for c in s.get("capabilities", []):
             if c["id"] in self.capabilities:
@@ -159,6 +169,15 @@ class CentralRegistry:
                     problems.append(f"duplicate implementation {key} for workflow {w}")
                 self.variants[(*key, w)] = impl
             self.impls.setdefault(key, impl)
+        # Mission 44: read-only indexes (nothing above changes after start; the lookups below ran over every mapping)
+        self._groups = {}
+        for (r, c, _w), impl in sorted(self.variants.items()):
+            seen = self._groups.setdefault((r, c), [])
+            if all(impl is not x for x in seen):
+                seen.append(impl)
+        self._mapped = {}
+        for r, c, w in sorted(self.mappings):
+            self._mapped.setdefault((r, w), []).append(c)
         for key in self.authorized:
             group = self._group(key)
             if not group:
@@ -199,14 +218,10 @@ class CentralRegistry:
         return (role_id, capability_id, workflow_id) in self.mappings
 
     def mapped_capabilities(self, role_id: str, workflow_id: str) -> list[str]:
-        return sorted(c for r, c, w in self.mappings if r == role_id and w == workflow_id)
+        return list(self._mapped.get((role_id, workflow_id), ()))
 
     def _group(self, key: tuple[str, str]) -> list[Implementation]:
-        seen: list[Implementation] = []
-        for (r, c, _w), impl in sorted(self.variants.items()):
-            if (r, c) == key and all(impl is not x for x in seen):
-                seen.append(impl)
-        return seen
+        return self._groups.get(key, [])
 
     def implementation(self, role_id: str, capability_id: str, workflow_id: str | None = None) -> Implementation | None:
         """The implementation declared for ``workflow_id``; without a workflow, the first declared one."""
@@ -223,7 +238,7 @@ class CentralRegistry:
 
     def executable_pair(self, role_id: str, capability_id: str) -> bool:
         key = (role_id, capability_id)
-        return key in self.authorized and self._tested(key) and role_id not in self.disabled_roles
+        return key in self.authorized and self._tested(key) and role_id not in self.disabled_roles | self.retired_roles
 
     def agent_status(self, role_id: str) -> AgentStatus:
         if role_id not in self.agents:
@@ -282,6 +297,8 @@ class CentralRegistry:
             return deny("registry.unmapped", "no exact role-capability-workflow mapping in the spec registry")
         if role_id in self.disabled_roles:
             return deny("policy.role_disabled", "role disabled by kill switch")
+        if role_id in self.retired_roles:
+            return deny("policy.role_retired", "this role is retired and gets no new work")
         if self.implementation(role_id, capability_id) is None:
             return deny("registry.not_implemented", "capability has no sandbox implementation")
         if self.implementation(role_id, capability_id, workflow_id) is None:

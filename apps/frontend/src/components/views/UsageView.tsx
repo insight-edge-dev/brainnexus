@@ -11,12 +11,16 @@ import { UNKNOWN, usageApi, type UsageControls } from "../../lib/usage-client";
 import { useRetryAll } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
 import { formatUtc, humanize, shortId } from "../../lib/format";
+import { OwnRecordsOnly, useClientRead } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
 import { BrandSelect, useActor } from "../forms/shared";
+import { clientLabel, isPlatformAdmin, useWorkspaceScope } from "../m37/common";
+import { RealFigures } from "../m45/commercial/RealFigures";
+import { useShellStatus } from "../shell/ShellStatus";
 import { UsageRecordForm, UsageRunForm } from "./UsageForms";
 import { UsageEvidenceForms } from "./UsageEvidenceForms";
 
@@ -48,7 +52,7 @@ export function Origin({ synthetic, source }: { synthetic: boolean; source?: str
   return (
     <span className="chip-row">
       {recorded ? (
-        <span className="pill info" data-testid="recorded-label" title="Recorded evidence supplied to the sandbox (still not gate evidence).">
+        <span className="pill info" data-testid="recorded-label" title="Recorded from an exported file; it proves nothing by itself.">
           Recorded
         </span>
       ) : null}
@@ -75,9 +79,9 @@ function yesNo(v: boolean | null | undefined): string | null {
 function Header({ onRefresh }: { onRefresh?: () => void }) {
   return (
     <PageHeader
-      eyebrow="Insights · W29"
+      eyebrow="Insights"
       title="Usage Metering"
-      subtitle="Recorded and synthetic usage lines with provider and capability attribution, supplied rate-card versions and W29 cost DNA runs. Nothing is fetched from a provider, reserved, paid or billed; a missing quantity, rate or FX stays Unknown, never 0. Invoice discrepancies are routed to a billing owner and stay open here."
+      subtitle="How much was used and what it would cost by the recorded price list. An amount, price or exchange rate nobody recorded stays marked as unknown. Nothing is paid here."
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -95,7 +99,7 @@ function Controls({ c }: { c: UsageControls }) {
       <div className="card-head">
         <div>
           <h2>
-            Metering rules (sandbox configuration) <SyntheticLabel />
+            Metering rules (test settings) <SyntheticLabel />
           </h2>
           {c.note ? <p>{c.note}</p> : null}
         </div>
@@ -104,7 +108,7 @@ function Controls({ c }: { c: UsageControls }) {
         <dl className="kv">
           <Opt label="Target currency" value={c.target_currency} />
           <Opt label="Unknown marker" value={c.unknown} />
-          <Opt label="Real spend cap" value={c.real_spend_cap_microcredits === undefined ? null : `${c.real_spend_cap_microcredits} (real spend denied)`} testId="w29-spend-cap" />
+          <Opt label="Real spending in the practice ledger" value={c.real_spend_cap_microcredits === undefined ? null : `${c.real_spend_cap_microcredits} (none can be booked here)`} testId="w29-spend-cap" />
           <Opt label="Discrepancy owner role" value={c.billing_owner_role ? humanize(c.billing_owner_role) : null} testId="w29-billing-owner" />
           <Opt label="Outcomes" value={c.outcomes?.map(humanize).join(", ")} />
           <Opt label="Usage sources" value={c.sources?.map(humanize).join(", ")} />
@@ -123,7 +127,7 @@ function RecordsTable({ items }: { items: UsageRecordOut[] }) {
       <div className="card-head">
         <div>
           <h2>Usage records</h2>
-          <p>Append-only request and meter lines for this brand plus tenant-shared lines. Failed and incomplete usage is listed, not hidden.</p>
+          <p>Every counted request of this brand and of the whole organization. Failed and unfinished ones are listed too.</p>
         </div>
       </div>
       {items.length === 0 ? (
@@ -257,7 +261,7 @@ function UsageRun({ r }: { r: UsageRunResult }) {
         </>
       }
       approvalWhat="whether this cost DNA and allocation are accepted (approval commits no spend)"
-      stepsFallback={<p className="muted">The W29 summary carries capture, pricing, cost DNA, allocation and invoice review below, not a per-step trace.</p>}
+      stepsFallback={<p className="muted">What was counted, its price and how it was shared out stand below; single steps are not recorded.</p>}
     >
       <dl className="kv">
         <Opt label="Unique lines" value={r.unique_lines} />
@@ -270,6 +274,7 @@ function UsageRun({ r }: { r: UsageRunResult }) {
         <Opt label="Known part of total (INR)" value={r.known_total_inr == null ? null : <Amount value={r.known_total_inr} />} />
         <Opt label="Cost DNA reconciled" value={yesNo(r.cost_dna_reconciled)} />
         <Opt label="Allocation" value={r.allocation_decision ? `${humanize(r.allocation_decision)}${r.allocation_balanced == null ? "" : r.allocation_balanced ? " · balanced" : " · not balanced"}` : null} />
+        <Opt label="Shared by" value={r.allocation_basis_from === "stored_size" ? `what each brand stored${r.allocation_basis_measured_at ? ` (${formatUtc(r.allocation_basis_measured_at)})` : ""}` : r.allocation_basis_from === "supplied" ? "weights somebody typed" : null} testId="w29-basis" />
         <Opt label="Other brands" value={r.others_redacted ? "redacted (outside your scope)" : null} />
         <dt>Committed</dt>
         <dd data-testid="w29-committed">spend committed: {r.spend_committed ? "yes" : "no"} · published: {r.published ? "yes" : "no"}</dd>
@@ -342,6 +347,16 @@ function UsageRun({ r }: { r: UsageRunResult }) {
 const EMPTY_RECORDS: UsageRecordList = { items: [], next_cursor: null, synthetic: true };
 const EMPTY_RUNS: UsageRunList = { items: [], next_cursor: null, synthetic: true };
 
+/** The run of the usage meter for the client a platform administrator looks at; nobody else gets it here. */
+function RunForClient({ brand, actorId, onDone }: { brand: { brand_id: string; name: string } | undefined; actorId: string | null; onDone: () => void }) {
+  const { context } = useShellStatus();
+  const scope = useWorkspaceScope("connected-sandbox");
+  const read = useClientRead();
+  const client = scope.client.state.data;
+  if (!read || !brand || brand.brand_id !== read.brand_id || !client || client.tenant_id !== read.tenant_id || !isPlatformAdmin(context.data)) return null;
+  return <UsageRunForm brandId={read.brand_id} offline={false} actorId={actorId} onDone={onDone} forClient={{ tenantId: read.tenant_id, client: clientLabel(client), brand: brand.name }} />;
+}
+
 export function UsageView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
@@ -382,7 +397,8 @@ export function UsageView({ mode }: { mode: ApiMode }) {
     <>
       <Header onRefresh={offline ? undefined : refresh} />
       <div className="stack">
-        {offline && <OfflineSampleNotice what="usage lines, rate cards and W29 runs" />}
+        {offline ? null : <RealFigures what="usage" />}
+        {offline && <OfflineSampleNotice what="usage lines, rate cards and runs of the usage meter" />}
         <p className="muted">
           The zero-spend cap and gateway denials are on <Link href="/spend">Spend &amp; Usage</Link>; synthetic test credits are on <Link href="/credits">Credit Ledger</Link>.
         </p>
@@ -390,12 +406,13 @@ export function UsageView({ mode }: { mode: ApiMode }) {
         <Controls c={controls.state.data} />
         <RecordsTable items={records.state.data.items} />
         <RateCards data={rates.state.data} />
-        <UsageRecordForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
-        <UsageRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+        <OwnRecordsOnly><UsageRecordForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
+        <OwnRecordsOnly><UsageRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} /></OwnRecordsOnly>
+        {!offline && <RunForClient brand={brands.state.data.items.find((b) => b.brand_id === brand)} actorId={actorId} onDone={refresh} />}
         <UsageEvidenceForms mode={mode} />
         {runs.state.data.items.length === 0 ? (
           <EmptyState icon="activity" title="No usage metering runs yet" testId="w29-empty">
-            A W29 run is submitted through the sandbox API and ends pending a named human; this page only displays it.
+            A run of the usage meter ends with a named person who checks it. The runs of this brand stand here.
           </EmptyState>
         ) : (
           runs.state.data.items.map((r) => <UsageRun key={r.execution_id} r={r} />)

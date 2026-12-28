@@ -17,12 +17,14 @@ from brain_nexus.tests.conftest import B1, B2, B3, P_REG, P_STD, T1, T2, TOKEN_T
 OP = secrets.token_urlsafe(32)
 APPROVER = secrets.token_urlsafe(32)
 BRAND_APPROVER = secrets.token_urlsafe(32)
+PLATFORM = secrets.token_urlsafe(32)
 EXTENDED = {
     **TOKEN_TABLE,
     OP: {"actor_id": "actor-op", "roles": ["publisher", "sandbox_approver"], "tenant_id": T1,
          "brand_id": None, "property_id": None},
     APPROVER: {"actor_id": "actor-sandbox-approver", "roles": ["sandbox_approver"], "tenant_id": T1,
                "brand_id": B1, "property_id": P_STD},
+    PLATFORM: {"actor_id": "actor-platform", "roles": ["platform_admin"], "tenant_id": "platform-operator", "brand_id": None, "human": True},
     BRAND_APPROVER: {"actor_id": "actor-brand-approver", "roles": ["sandbox_approver"], "tenant_id": T1,
                      "brand_id": B2, "property_id": None},
 }
@@ -52,7 +54,12 @@ def test_healthz_and_system_health(client):
     b = r.json()
     assert b["production"] == "HOLD" and b["live_publishing"] is False
     assert b["paid_usage"] is False and b["spend_cap_minor"] == 0
-    assert b["database"] == "ok" and "checked_at" in b
+    assert b["status"] in ("ok", "degraded") and "checked_at" in b
+    parts = ("database", "temporal", "objectstore", "worker_heartbeat", "watchdog_last_seen")
+    assert {b[k] for k in parts} == {None}  # Mission 45: the parts are named to a platform administrator only
+    assert client.get("/sandbox/v1/system/health", headers=H_OP).json()["database"] is None
+    whole = client.get("/sandbox/v1/system/health", headers={"Authorization": f"Bearer {PLATFORM}"}).json()
+    assert whole["database"] == "ok" and all(isinstance(whole[k], str) for k in parts[:4])
 
 
 @pytest.mark.parametrize("path", ["/sandbox/v1/context", "/sandbox/v1/brands", "/sandbox/v1/channels",
@@ -119,7 +126,7 @@ def test_spend_zero_real_cap_and_synthetic(client):
     b = r.json()
     assert b["spend_cap_minor"] == 0 and b["real_cap_microcredits"] == 0 and b["synthetic"] is True
     assert all(p["synthetic"] is True for p in b["providers"])
-    openai = next(p for p in b["providers"] if p["provider_id"] == "openai")
+    openai = next(p for p in b["providers"] if p["provider_id"] == "text and picture service")  # said in words to a client
     assert openai["cap_microcredits"] == 0 and openai["kind"] == "real"
 
 
@@ -129,6 +136,32 @@ def test_audit_chain_valid_and_scope_filtered(client):
     b = r.json()
     assert b["chain_valid"] is True and b["chain_reason"] == "ok"
     assert all(i["brand_id"] in (None, B1) for i in b["items"])
+
+
+def test_audit_newest_first_starts_with_the_last_event(client, db, settings):
+    from brain_nexus.core import audit
+
+    for n in range(2):
+        with db.scoped(T1, B1) as c:
+            audit.append(c, settings.audit_hmac_key, settings.audit_key_id, audit.audit_envelope(
+                tenant_id=T1, brand_id=B1, property_id=None, actor_id="actor-op", event_type="approval.decided", task_id="T05",
+                correlation_id=f"newest-{n}", idempotency_key=str(uuid.uuid4()), payload_ref="brand:x"))
+
+    def page(**q):
+        r = client.get("/sandbox/v1/audit", params={"limit": 100, **q}, headers=H_PUB)
+        assert r.status_code == 200 and r.json()["chain_valid"] is True
+        return r.json()
+
+    old, cur = [], None  # every page of the record, the oldest first
+    while True:
+        b = page(**({"cursor": cur} if cur else {}))
+        old += b["items"]
+        cur = b["next_cursor"]
+        if not cur:
+            break
+    new = page(newest_first="true")["items"]
+    assert old and new[0]["chain_index"] >= old[-1]["chain_index"]
+    assert [i["chain_index"] for i in new] == sorted((i["chain_index"] for i in new), reverse=True)
 
 
 def test_approvals_list_and_decision_rules(client, admin_engine):
@@ -274,7 +307,10 @@ def test_brand_boundary_on_content_request_get(client, admin_engine):
     with admin_engine.connect() as c:
         c.execute(text("SELECT 1"))
     r = client.get("/sandbox/v1/content-requests", headers=H_T2)
-    assert r.status_code == 200 and r.json()["items"] == []
+    assert r.status_code == 200
+    theirs = {i["request_id"] for i in r.json()["items"]}  # other test files may have left orders of this client
+    ours = {i["request_id"] for i in client.get("/sandbox/v1/content-requests", headers=H_PUB).json()["items"]}
+    assert not theirs & ours and {i["brand_id"] for i in r.json()["items"]} <= {"brand-b1"}
 
 
 def test_agents_calendar_receipts(client):

@@ -1,0 +1,178 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K06 schema generated from brain_nexus.agents.central_brain.contracts.AgentResult (the implementing model itself); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$defs": {
+    "ResultStatus": {
+      "enum": [
+        "DRAFT",
+        "NEEDS_REVIEW",
+        "HELD",
+        "FAILED",
+        "COMPLETED"
+      ],
+      "title": "ResultStatus",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "brand_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Brand Id",
+      "type": "string"
+    },
+    "capability_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Capability Id",
+      "type": "string"
+    },
+    "confidence": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Confidence"
+    },
+    "context_version": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Context Version",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "title": "Created At",
+      "type": "string"
+    },
+    "evidence_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Evidence Ids",
+      "type": "array"
+    },
+    "idempotency_key": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Idempotency Key",
+      "type": "string"
+    },
+    "lease_fence": {
+      "minimum": 1,
+      "title": "Lease Fence",
+      "type": "integer"
+    },
+    "manifest_version": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Manifest Version",
+      "type": "string"
+    },
+    "next_handoff": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Next Handoff"
+    },
+    "output": {
+      "additionalProperties": true,
+      "title": "Output",
+      "type": "object"
+    },
+    "property_id": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Property Id"
+    },
+    "role_id": {
+      "pattern": "^A(?:0[1-9]|[1-5][0-9]|6[0-5])$",
+      "title": "Role Id",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ResultStatus"
+    },
+    "synthetic": {
+      "const": true,
+      "default": true,
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "task_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Task Id",
+      "type": "string"
+    },
+    "tenant_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Tenant Id",
+      "type": "string"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    },
+    "worker_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Worker Id",
+      "type": "string"
+    },
+    "workflow_version": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Workflow Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "task_id",
+    "tenant_id",
+    "brand_id",
+    "property_id",
+    "role_id",
+    "capability_id",
+    "status",
+    "output",
+    "evidence_ids",
+    "confidence",
+    "warnings",
+    "next_handoff",
+    "created_at",
+    "lease_fence",
+    "idempotency_key",
+    "worker_id",
+    "manifest_version",
+    "context_version",
+    "workflow_version"
+  ],
+  "title": "AgentResult",
+  "type": "object"
+}

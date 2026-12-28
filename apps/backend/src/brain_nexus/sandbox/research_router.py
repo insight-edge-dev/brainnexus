@@ -15,6 +15,7 @@ queue with SLA and dependencies (risk overrides urgency).
 
 Every source goes through the source connector gateway: real connectors are disabled stubs. Each run ends PENDING an
 independent named human in Approvals (never the requester) or HELD. ``GET /runs`` lists the brand's W02/W03 runs and
+``GET /history`` the approved figures and signals the next run counts as well (Mission 45), and
 ``GET /connectors`` the connector registry (names only, never a secret), under the authenticated scope. Client
 principals are refused on every endpoint.
 """
@@ -23,25 +24,31 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import opportunity_engines, research_history
+from brain_nexus.agents.central_brain.opportunity_engines import Decision, Family, Gate
 from brain_nexus.agents.central_brain.contracts import ResearchParams
 from brain_nexus.connectors.source_connectors import readiness_rows
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope, is_reader
+from brain_nexus.core.clients import is_platform_admin
+from brain_nexus.sandbox import intelligence_analysis
 from brain_nexus.sandbox import models as m
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
 WRITE_ROLES = frozenset({"publisher", "brand_editor"})
 WORKFLOWS = ("W02", "W03")
 REPORT_KEYS = {
     "W02": ("sources", "queue", "manifests", "coverage", "records", "evidence_registry", "baselines", "coverage_gaps"),
     "W03": ("candidates", "sources", "polling_targets", "fetches", "dossiers", "audience", "opportunities",
-            "not_scored", "queue", "held_for_clarification"),
+            "observed", "not_scored", "queue", "held_for_clarification"),
 }
 
 
@@ -62,8 +69,97 @@ def research_summary(view: dict[str, Any], decision: str | None = None) -> dict[
             "synthetic": True}
 
 
+class HistoryPoint(BaseModel):
+    start_at: str
+    end_at: str
+    value: float
+    run_id: str
+
+
+class HistorySeries(BaseModel):
+    source_id: str
+    metric: str
+    unit: str
+    kind: str
+    practice: bool
+    covers: str  # a day, a week, a month or so many days
+    region: str | None = None
+    points: list[HistoryPoint]
+
+
+class HistorySignal(BaseModel):
+    topic: str
+    source_id: str
+    observed_at: str
+    expires_at: str
+    run_id: str
+    practice: bool
+    in_force: bool
+
+
+class SignalPiece(BaseModel):
+    """What can be made of one approved observation, and the request that was sent for it."""
+
+    run_id: str
+    signal_id: str
+    make: Literal["update", "answer"]
+    topic: str
+    claim: str
+    seen_by: list[str]
+    observed_at: str
+    expires_at: str
+    why_not: str | None
+    request_state: Literal["SUBMITTED", "ACCEPTED", "DECLINED", "CANCELLED"] | None
+    content_id: str | None
+
+
+class HistoryHeld(BaseModel):
+    source_id: str
+    ai_use: Literal["unknown", "refused"]
+
+
+class ResearchHistory(BaseModel):
+    brand_id: str
+    approved_runs: int
+    series: list[HistorySeries]
+    signals: list[HistorySignal]
+    pieces: list[SignalPiece]
+    can_ask: bool  # may this person send a request for a piece
+    held_back: list[HistoryHeld] = []  # places of approved entries that do not count, because AI may not read them or nobody said that it may
+
+
+class SubjectEngine(BaseModel):
+    """One of the twenty ways to look for subjects; ``source`` is empty while nothing is connected."""
+
+    key: str
+    family: Family
+    name: str
+    meaning: str  # no name in "_at": the pages read such a field as a time and refuse the answer
+    source: str | None
+    found: int
+
+
+class SubjectFound(BaseModel):
+    topic: str
+    engine: str
+    engine_name: str
+    confidence: float
+    decision: Decision
+    gates: list[Gate]
+    found_by: Literal["plan", "observation", "market"]
+    run_id: str | None
+    expires_at: str | None
+    practice: bool
+
+
+class SubjectsFound(BaseModel):
+    brand_id: str
+    engines: list[SubjectEngine]
+    items: list[SubjectFound]
+
+
 def build_research_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/research")
+    r = APIRouter(prefix="/sandbox/v1/research", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
     def corr(request: Request) -> str:
         return getattr(request.state, "correlation_id", "missing-correlation-id")
@@ -73,7 +169,7 @@ def build_research_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
@@ -142,6 +238,27 @@ def build_research_router(svc: SandboxService) -> APIRouter:
             v = svc.brain.view(x, include_events=False)
             items.append(research_summary(v, dec.get(v["approval_id"] or "")))
         return {"items": items, "next_cursor": None, "synthetic": True}
+
+    @r.get("/history", response_model=ResearchHistory)
+    def history(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """The approved figures and signals of this brand: what the next calculation counts as well."""
+        p = svc.principal(authorization)
+        now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        may = bool(p.human) and not is_platform_admin(p) and not is_reader(p)  # who only reads gets no button: the start refuses them
+        return {**research_history.view(svc.db, p.scope.tenant_id, brand_of(p, brand_id), now), "can_ask": may}
+
+    @r.get("/subjects", response_model=SubjectsFound)
+    def subjects(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Every subject found in the last 30 days: how sure it is, which checks it passed and what to do with it; and the twenty
+        engines that look for subjects, also those without a source (Mission 45, TR01-02)."""
+        p = svc.principal(authorization)
+        b, now = brand_of(p, brand_id), datetime.now(UTC)
+        t = p.scope.tenant_id
+        with svc.db.scoped(t, b) as conn:
+            rows = intelligence_analysis.load_rows(conn, t, b, now - timedelta(days=30))
+            market = intelligence_analysis.opportunities(rows, now, 30, intelligence_analysis.own_source_count(conn, t, b))["opportunities"]
+        return {"brand_id": b, **opportunity_engines.view(opportunity_engines.recent(svc.db, t, b), market,
+                                                           now.isoformat(timespec="milliseconds").replace("+00:00", "Z"))}
 
     @r.get("/connectors", response_model=m.ResearchConnectorList)
     def connectors(authorization: str | None = Header(default=None)) -> dict[str, Any]:

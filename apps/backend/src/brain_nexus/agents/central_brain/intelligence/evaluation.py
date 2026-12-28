@@ -182,6 +182,13 @@ def _cost_status(sent: bool, u: Any) -> str:
     return u.cost_status
 
 
+def as_measurement(spec: BrainTaskSpec) -> BrainTaskSpec:
+    """The spec with the fallback policy (evaluation/planning harnesses only; see ``evaluate_tasks``)."""
+    from dataclasses import replace
+
+    return spec if spec.on_invalid == "fallback" else replace(spec, on_invalid="fallback", claim_gate="none")
+
+
 def _mock_units(spec: BrainTaskSpec) -> int:
     """A synthetic step budget that covers 1 + repair_budget requests of this task at the synthetic rate."""
     return (spec.repair_budget + 1) * (spec.max_output_units + spec.max_context_chars + 4000)
@@ -206,7 +213,10 @@ def evaluate_tasks(gateway: Any, principal: Any, *, mode: se.Mode = "mock", task
     scope = principal.scope
     run_id = f"seval-{uuid.uuid4().hex[:16]}"
     provider_id = REAL_PROVIDER if mode == "real" else SYNTHETIC_PROVIDER
-    specs = [BRAIN_TASKS[k] for k in kinds]
+    # Mission 38 lane C: the evaluation harness measures answer validity; its documented outcome for an answer still
+    # invalid after the repairs is FALLBACK (the output is never used), so tasks that HOLD in production run here with
+    # the fallback policy (same repair budget, same requests). Production paths keep on_invalid="hold".
+    specs = [as_measurement(BRAIN_TASKS[k]) for k in kinds]
     for s in specs:  # validate every input before anything is reserved or sent
         try:
             s.input_model.model_validate(samples[s.task_kind])
@@ -289,4 +299,4 @@ def evaluate_tasks(gateway: Any, principal: Any, *, mode: se.Mode = "mock", task
         notes=tuple(notes))
 
 
-__all__ = ["EVAL_ATTRIBUTION", "EvaluationError", "SAMPLE_INPUTS", "TASK_PURPOSE", "evaluate_tasks"]
+__all__ = ["EVAL_ATTRIBUTION", "as_measurement", "EvaluationError", "SAMPLE_INPUTS", "TASK_PURPOSE", "evaluate_tasks"]

@@ -1,5 +1,6 @@
 /** Lightweight inline SVG icon set (stroke icons, 24px grid). Decorative: aria-hidden. */
 const PATHS: Record<string, string> = {
+  menu: "M4 6h16M4 12h16M4 18h16",
   overview: "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z",
   studio: "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z",
   platforms: "M4.9 19.1a10 10 0 010-14.2M19.1 4.9a10 10 0 010 14.2M7.8 16.2a6 6 0 010-8.4M16.2 7.8a6 6 0 010 8.4M12 13a1 1 0 100-2 1 1 0 000 2z",
@@ -21,6 +22,7 @@ const PATHS: Record<string, string> = {
   database: "M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   server: "M2 3h20v8H2zM2 13h20v8H2zM6 7h.01M6 17h.01",
   box: "M21 16V8a2 2 0 00-1-1.7l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.7l7 4a2 2 0 002 0l7-4a2 2 0 001-1.7zM3.3 7L12 12l8.7-5M12 22V12",
+  play: "M6 3l14 9-14 9z",
   zap: "M13 2L3 14h9l-1 8 10-12h-9l1-8z",
   refresh: "M23 4v6h-6M1 20v-6h6M3.5 9a9 9 0 0114.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0020.5 15",
   user: "M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z",
@@ -44,12 +46,8 @@ export function Icon({ name, size = 18, className }: { name: IconName; size?: nu
   if (name === "logo") {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false" className={className}>
-        <circle cx="12" cy="12" r="2.6" fill="#fff" />
-        <circle cx="5" cy="6" r="1.7" fill="#c7d2fe" />
-        <circle cx="19" cy="6" r="1.7" fill="#c7d2fe" />
-        <circle cx="5" cy="18" r="1.7" fill="#a5f3fc" />
-        <circle cx="19" cy="18" r="1.7" fill="#a5f3fc" />
-        <path d="M6.4 7l3.6 3.4M17.6 7L14 10.4M6.4 17l3.6-3.4M17.6 17L14 13.6" stroke="#fff" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" />
+        <circle cx="12" cy="12" r="8.6" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="12" cy="12" r="4.6" fill="currentColor" />
       </svg>
     );
   }

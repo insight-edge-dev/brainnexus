@@ -4,7 +4,7 @@
 |---|---|---|
 | POST | ``/sandbox/v1/registries/{registry}/entries`` | human ``brand_editor`` / ``publisher`` (RECORD or REVOKE) |
 | POST | ``/sandbox/v1/registries/{registry}/entries/{entry_id}/review`` | human ``sandbox_approver``, never the author |
-| GET | ``/sandbox/v1/registries/{registry}/entries`` | any internal principal of the brand (append-only history) |
+| GET | ``/sandbox/v1/registries/{registry}/entries`` | any internal principal of the brand (append-only history); a platform administrator names the client |
 
 Client principals are refused on every endpoint. POSTs need an Idempotency-Key (replay; 409 on a different body).
 An entry counts (W15) only when ACTIVE: an approved, current, non-synthetic RECORD. Nothing is published.
@@ -14,16 +14,20 @@ import hashlib
 import json
 from typing import Any, Literal
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from brain_nexus.core.authz import Principal
+from brain_nexus.core.client_read import client_scope
 from brain_nexus.publishing.registries.store import RegistryError, RegistryStore
-from brain_nexus.sandbox.service import SandboxError, SandboxService
+from brain_nexus.publishing.registries.uses import uses
+from brain_nexus.sandbox.second_person import SecondPerson
+from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
 
-RegistryName = Literal["consent", "destination", "link_rule"]
+RegistryName = Literal["consent", "destination", "link_rule", "callback_source", "journey", "metric", "visit_rule", "made_public", "next_step",
+                       "discovery", "audience", "origin", "platform_rules", "playlist", "page_look"]
 
 
 class RegistryEntryCreate(BaseModel):
@@ -31,7 +35,7 @@ class RegistryEntryCreate(BaseModel):
     brand_id: str | None = Field(default=None, min_length=1, max_length=120)
     subject_key: str = Field(min_length=1, max_length=500)
     action: Literal["RECORD", "REVOKE"] = "RECORD"
-    value: dict[str, Any] = Field(default_factory=dict, max_length=5)
+    value: dict[str, Any] = Field(default_factory=dict, max_length=12)
     note: str | None = Field(default=None, min_length=3, max_length=1000)
 
 
@@ -49,7 +53,16 @@ class RegistryReviewView(BaseModel):
     reviewed_at: str
 
 
-class RegistryEntryView(BaseModel):
+class RegistryUses(BaseModel):
+    """What the current entry of a page, a consent or a source is used by."""
+    model_config = ConfigDict(extra="forbid")
+    published: int
+    waiting: int
+    journeys: int
+    sources: int
+
+
+class RegistryEntryView(SecondPerson):
     model_config = ConfigDict(extra="forbid")
     entry_id: str
     registry: RegistryName
@@ -66,6 +79,7 @@ class RegistryEntryView(BaseModel):
     current: bool | None = None
     status: Literal["ACTIVE", "PENDING_REVIEW", "REJECTED", "REVOCATION", "SUPERSEDED", "SYNTHETIC_NOT_COUNTED"]
     published: Literal[False] = False
+    used_by: RegistryUses | None = None
 
 
 class RegistryEntryList(BaseModel):
@@ -75,7 +89,7 @@ class RegistryEntryList(BaseModel):
 
 
 def build_registry_router(svc: SandboxService) -> APIRouter:
-    r = APIRouter(prefix="/sandbox/v1/registries")
+    r = APIRouter(prefix="/sandbox/v1/registries", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
     store = RegistryStore(svc.db)
 
     def brand_of(p: Principal, brand_id: str | None) -> str:
@@ -83,7 +97,7 @@ def build_registry_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
         b = p.scope.brand_id or brand_id
         if not b:
-            raise SandboxError(422, "VALIDATION_FAILED", "brand_id is required for a multi-brand principal")
+            raise SandboxError(422, BRAND_REQUIRED, "brand_id is required for a multi-brand principal")
         with svc.db.scoped(p.scope.tenant_id, b) as conn:
             if conn.execute(text("SELECT 1 FROM brands WHERE brand_id=:b AND tenant_id=:t"),
                             {"b": b, "t": p.scope.tenant_id}).first() is None:
@@ -95,7 +109,9 @@ def build_registry_router(svc: SandboxService) -> APIRouter:
             raise SandboxError(404, "NOT_FOUND", "registry entry not found")
         rows = store.history(p.scope.tenant_id, b, v["registry"], v["subject_key"], limit=500)
         cur = next((x for x in rows if x["entry_id"] == v["entry_id"]), None)
-        return RegistryEntryView.model_validate(cur or {**v, "status": "PENDING_REVIEW"}).model_dump(mode="json")
+        shown = cur or {**v, "status": "PENDING_REVIEW"}
+        store.say(p, p.scope.tenant_id, b, [shown])
+        return RegistryEntryView.model_validate(shown).model_dump(mode="json")
 
     def idem(p: Principal, request: Request, op: str, body: BaseModel, fn):
         key = request.headers.get("Idempotency-Key")
@@ -144,13 +160,17 @@ def build_registry_router(svc: SandboxService) -> APIRouter:
 
         return idem(p, request, f"registry_{registry}_review", body, run)
 
-    @r.get("/{registry}/entries", response_model=RegistryEntryList)
+    @r.get("/{registry}/entries", response_model=RegistryEntryList, dependencies=[Depends(client_scope)])
     def entries(registry: RegistryName, brand_id: str | None = None, subject_key: str | None = None,
                 limit: int = 100, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         p = svc.principal(authorization)
         b = brand_of(p, brand_id)
         rows = store.history(p.scope.tenant_id, b, registry, subject_key, limit=limit)
-        return {"items": [RegistryEntryView.model_validate(x).model_dump(mode="json") for x in rows],
+        store.say(p, p.scope.tenant_id, b, rows)
+        with svc.db.scoped(p.scope.tenant_id, b) as conn:
+            used = uses(conn, p.scope.tenant_id, b, registry, [x["subject_key"] for x in rows if x["current"]])
+        return {"items": [RegistryEntryView.model_validate({**x, "used_by": used.get(x["subject_key"]) if x["current"] else None})
+                          .model_dump(mode="json") for x in rows],
                 "next_cursor": None}
 
     return r

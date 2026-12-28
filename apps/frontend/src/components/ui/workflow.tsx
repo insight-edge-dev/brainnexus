@@ -6,17 +6,18 @@
  */
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { humanize, shortId } from "../../lib/format";
+import { formatUtc, humanize } from "../../lib/format";
+import { withoutCodes } from "../../lib/plain-text";
 import { Icon, type IconName } from "./Icon";
 
 export type Kind = "PROPOSAL" | "SYNTHETIC" | "PENDING_APPROVAL" | "HELD" | "EXECUTABLE" | "NOT_ACTIVE";
 
 const KIND: Record<Kind, { cls: string; label: string; title: string }> = {
   PROPOSAL: { cls: "badge-accent", label: "Proposal", title: "A recommendation for a named human. Nothing has been applied." },
-  SYNTHETIC: { cls: "badge-info", label: "Synthetic output", title: "Sandbox output from fixtures or deterministic lenses. Never gate evidence." },
+  SYNTHETIC: { cls: "badge-info", label: "Test output", title: "Made from test data or fixed rules. No evidence." },
   PENDING_APPROVAL: { cls: "badge-warn", label: "Pending approval", title: "Waits for an independent human decision in Approvals." },
   HELD: { cls: "badge-hold", label: "Held", title: "Stopped by a deterministic gate. No approval was created." },
-  EXECUTABLE: { cls: "badge-ok", label: "Executable action", title: "This console can perform this action through the sandbox backend." },
+  EXECUTABLE: { cls: "badge-ok", label: "Executable action", title: "You can do this here." },
   NOT_ACTIVE: { cls: "badge-neutral", label: "Not active", title: "Registry and runtime are unchanged. Nothing was activated." },
 };
 
@@ -68,14 +69,10 @@ export function ExecutionSteps({ steps, roleNames, testId = "execution-steps" }:
               <Icon name={t.icon} size={14} />
             </span>
             <div>
-              <div className="step-name">
-                {s.role_id}
-                {roleNames?.[s.role_id] ? ` · ${roleNames[s.role_id]}` : ""} / {s.capability_id || "no capability"}
+              <div className="step-name" data-role={s.role_id} data-capability={s.capability_id}>
+                {roleNames?.[s.role_id] ?? (/^[a-z]+(_[a-z]+)+$/.test(s.step_id) ? humanize(s.step_id) : `Step ${i + 1}`)}
               </div>
-              <div className="step-meta">
-                Step {s.step_id || i + 1}
-                {s.attempt ? ` · attempt ${s.attempt}` : ""}
-              </div>
+              {s.attempt ? <div className="step-meta">attempt {s.attempt}</div> : null}
             </div>
             <span className="step-meta">{s.status === "NOT_RUN" ? "not reached" : humanize(s.status)}</span>
           </li>
@@ -84,6 +81,8 @@ export function ExecutionSteps({ steps, roleNames, testId = "execution-steps" }:
     </ol>
   );
 }
+
+const DECIDED: Record<string, string> = { GO: "Approved", REJECTED: "Not approved", REVOKED: "The approval was taken back" };
 
 /** The human decision this run waits on (or received). Decisions are made only on the Approvals page. */
 export function ApprovalLink({ approvalId, decision, what }: { approvalId: string | null | undefined; decision: string | null | undefined; what: string }) {
@@ -102,12 +101,12 @@ export function ApprovalLink({ approvalId, decision, what }: { approvalId: strin
       <div>
         {pending ? (
           <>
-            Approval <code title={approvalId}>{shortId(approvalId)}</code> is pending: a named human other than the requester decides {what}.{" "}
+            Another person, not the one who asked, decides {what}.{" "}
             <Link href="/approvals">Open Approvals</Link>. This page cannot approve.
           </>
         ) : (
           <>
-            Approval <code title={approvalId}>{shortId(approvalId)}</code>: {humanize(decision)} by a human in Approvals. <Link href="/approvals">View in Approvals</Link>.
+            {DECIDED[decision] ?? humanize(decision)} by a person in Approvals. <Link href="/approvals">View in Approvals</Link>.
           </>
         )}
       </div>
@@ -121,7 +120,7 @@ export function ItemList({ items, none, testId }: { items: ReactNode[]; none: st
   return (
     <ul className="stack" style={{ margin: 0, paddingLeft: "1.1rem" }} data-testid={testId}>
       {items.map((x, i) => (
-        <li key={i}>{x}</li>
+        <li key={i}>{typeof x === "string" ? withoutCodes(x) : x}</li>
       ))}
     </ul>
   );
@@ -133,8 +132,7 @@ export function OfflineSampleNotice({ what }: { what: string }) {
     <div className="notice warn" data-testid="offline-sample-notice">
       <Icon name="info" size={16} />
       <div>
-        Offline Demo Mode: the {what} below are synthetic sample records bundled with the console, validated against the wire contract. They are not stored anywhere and
-        nothing can be submitted. Connect the sandbox backend to see real sandbox runs.
+        Offline Demo Mode: the {what} below are samples (test data). They are not stored and nothing can be sent. Open the connected application to see real runs.
       </div>
     </div>
   );
@@ -161,6 +159,7 @@ export function RunCard({
   children,
   testId = "run-card",
   stepsFallback,
+  stopText,
 }: {
   run: RunLike;
   title: ReactNode;
@@ -170,6 +169,8 @@ export function RunCard({
   testId?: string;
   /** Shown instead of the step trace when the summary carries no `steps` (the backend omits them). */
   stepsFallback?: ReactNode;
+  /** What stopped it in plain words, when the page explains the reason itself below. */
+  stopText?: string;
 }) {
   const kinds = [...runKinds(run.status, run.approval_id, run.approval_decision), ...extraKinds];
   return (
@@ -178,10 +179,10 @@ export function RunCard({
         <div>
           <h2>{title}</h2>
           <p>
-            {run.spec_workflow_id ?? "workflow"} run <code title={run.execution_id}>{shortId(run.execution_id)}</code> · status {humanize(run.status)}
+            {humanize(run.status)}
             {run.created_at ? (
               <>
-                {" "}· recorded <time dateTime={run.created_at}>{run.created_at.replace("T", " ").slice(0, 16)} UTC</time>
+                {" "}· recorded <time dateTime={run.created_at}>{formatUtc(run.created_at)}</time>
               </>
             ) : null}
           </p>
@@ -197,7 +198,7 @@ export function RunCard({
           <div className="notice warn" data-testid="run-stop-reason">
             <Icon name="alert" size={16} />
             <div>
-              Stopped{run.failure_code ? ` (${humanize(run.failure_code)})` : ""}: {run.failure_message ?? "no reason recorded"}. Nothing after this point ran.
+              {stopText ?? `Stopped${run.failure_code ? ` (${humanize(run.failure_code)})` : ""}: ${run.failure_message ? withoutCodes(run.failure_message) : "no reason recorded"}.`} Nothing after this point ran.
             </div>
           </div>
         ) : null}

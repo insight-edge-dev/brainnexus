@@ -34,6 +34,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from textwrap import shorten
 from typing import Any
 
 from sqlalchemy import text
@@ -41,9 +42,11 @@ from sqlalchemy import text
 from brain_nexus.core.authz import Principal, authorize_brand
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.infra.db import Database
+from brain_nexus.memory import search, semantic
 from brain_nexus.memory.embeddings import Embedder, SyntheticHashingEmbedder, normalize, sha256, vec_literal
 from brain_nexus.memory.intelligence import _EFFECTIVE, _LIVE, NEAR_DUPLICATE_DISTANCE
 from brain_nexus.memory.ranking import rank, verification
+from brain_nexus.memory.revocation import chunk_not_tombstoned
 from brain_nexus.memory.spaces import require_usable
 
 MIN_RELEVANCE = 0.10  # sandbox default for run context (candidates are already topic-tag gated); not owner policy
@@ -95,6 +98,7 @@ class BrainMemoryRetrieval:
                 " WHERE c.brand_id = :b AND c.source_kind = 'content'"
                 " AND (c.property_id IS NULL OR c.property_id = :prop)"
                 " AND NOT EXISTS (SELECT 1 FROM memory_revocations v WHERE v.chunk_id = c.chunk_id)"
+                " AND " + chunk_not_tombstoned("c") +  # M38 lane I
                 " ORDER BY d, c.chunk_id LIMIT 20"),
                 {"q": vec_literal(qvec, len(qvec)), "s": self.embedder.embedder_id, "b": brand_id,
                  "prop": p.scope.property_id}).mappings().all()
@@ -145,9 +149,13 @@ class BrainMemoryRetrieval:
         qvec = qb.vectors[0]
         cands: list[dict[str, Any]] = []
         space = None
-        if has_chunks and tags:
+        near = semantic.look(self.db, None, p, brand_id, query, levels=("brand",)) if has_chunks else semantic.off("NOT_INDEXED")
+        if has_chunks:
             with self.db.scoped(p.scope.tenant_id, brand_id) as conn:
                 space = require_usable(conn, self.embedder.embedder_id, len(qvec), qb.synthetic)
+                asked = search.Query.of(query, search.terms_in_force(conn))
+                first = [*near.ids("brand_chunk"), *search.candidates(
+                    conn, "memory_chunks", asked, _LIVE, {"b": brand_id, "now": at, "prop": p.scope.property_id}, alias="c")]
                 cands = [dict(r) for r in conn.execute(text(
                     "SELECT * FROM (SELECT c.chunk_id, c.property_id, c.content, c.content_sha256, c.normalized_sha256,"
                     " c.document_sha256, c.chunk_index, c.source_kind, c.source_ref, c.actor_id, c.origin, c.model_id,"
@@ -155,11 +163,19 @@ class BrainMemoryRetrieval:
                     f" {_EFFECTIVE} AS approval, e.synthetic AS embedding_synthetic,"
                     " (e.embedding <=> CAST(:q AS vector)) AS distance"
                     " FROM memory_chunks c JOIN memory_embeddings e ON e.chunk_id = c.chunk_id AND e.space_id = :s"
-                    f" WHERE {_LIVE} AND c.tags && CAST(:tags AS text[])) x WHERE x.approval <> 'REJECTED'"
-                    " ORDER BY x.distance, x.chunk_id LIMIT :n"),
+                    f" WHERE {_LIVE} AND (c.tags && CAST(:tags AS text[]) OR c.chunk_id = ANY(CAST(:first AS uuid[])))) x"
+                    " WHERE x.approval <> 'REJECTED' ORDER BY (x.chunk_id = ANY(CAST(:first AS uuid[]))) DESC, x.distance, x.chunk_id LIMIT :n"),
                     {"b": brand_id, "now": at, "prop": p.scope.property_id, "q": vec_literal(qvec, len(qvec)),
                      "s": self.embedder.embedder_id, "tags": list(dict.fromkeys(tags)),
-                     "n": self.max_items * 4}).mappings()]
+                     "first": first, "n": self.max_items * 4 + len(first)}).mappings()]
+            # Mission 44: what a chunk answers of the topic; one that carries none of its tags must answer enough of it
+            kept = []
+            for c, m in zip(cands, asked.rate(cands), strict=True):
+                close = near.closeness("brand_chunk", str(c["chunk_id"]), semantic.item_text(None, c["content"]))
+                rel = semantic.blend(search.relevance(m, 1.0 - float(c["distance"])), close)
+                if rel >= search.GROUNDS or set(c["tags"] or ()) & set(tags):
+                    kept.append({**c, "distance": 1.0 - rel})
+            cands = kept
         ranked = [r for r in rank(cands, at, self.max_items * 4) if r["ranking"]["relevance"] >= self.min_relevance]
         items, screened = [], []
         for r in ranked:
@@ -228,7 +244,7 @@ def claim_points(ev: dict[str, Any] | None) -> list[dict[str, Any]]:
         i = by_id.get(cid)
         if i is None or i["usage"] != "claim_support":  # defensive: only approved knowledge supports claims
             continue
-        out.append({"item_id": f"mem:{cid}", "kind": "knowledge", "title": i["content"][:60],
+        out.append({"item_id": f"mem:{cid}", "kind": "knowledge", "title": shorten(i["content"], 60, placeholder=" …"),
                     "tags": i["tags"], "content": i["content"],
                     "source_ref": (f"memory_chunk:{cid}#sha256={i['content_sha256'][:16]} "
                                    f"({i['provenance']['source_ref']})")[:500],

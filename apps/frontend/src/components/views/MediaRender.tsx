@@ -13,14 +13,19 @@ import type { ApiMode } from "../../lib/mode";
 import type { Optional } from "../../lib/optional";
 import { runsApi } from "../../lib/runs-client";
 import { formatInt, humanize, shortId } from "../../lib/format";
+import { NOT_REPORTED } from "../../lib/reported";
+import { downloadName } from "../../lib/media-status";
 import { useSandbox } from "../../lib/use-sandbox";
 import { errText, newKey } from "../forms/shared";
+import { MediaBadge } from "../m44/MediaBadge";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
 
 type Action = "static" | "thumbnail" | "video" | "carousel" | "voiceover";
 type Workflow = "W06" | "W08" | "W09" | "W10" | "W12";
+/** What the narration is made for, in the words of a person who makes content. */
+const NEEDS: Record<Workflow, string> = { W06: "A planned piece of the calendar", W08: "A long video", W09: "A short video", W10: "A carousel", W12: "A WhatsApp message" };
 
 export function RenderedItem({ a, brand }: { a: RenderedAsset; brand: string }) {
   const url = assetDownloadUrl(brand, a.asset_sha256);
@@ -36,7 +41,7 @@ export function RenderedItem({ a, brand }: { a: RenderedAsset; brand: string }) 
         <span className="badge badge-bad" data-testid="render-asset-publish">
           publish: {a.publish_status}
         </span>
-        {a.synthetic && <SyntheticLabel />}
+        <MediaBadge of={a} />
       </div>
       {preview && kind === "image" && (
         // eslint-disable-next-line @next/next/no-img-element -- same-origin BFF bytes of the locally rendered artifact
@@ -48,11 +53,11 @@ export function RenderedItem({ a, brand }: { a: RenderedAsset; brand: string }) 
         {a.width && a.height ? `${a.width}×${a.height} · ` : ""}
         {a.duration_ms ? `${formatInt(a.duration_ms)} ms · ` : ""}
         {a.video_codec ? `${a.video_codec}${a.audio_codec ? `/${a.audio_codec}` : ""} · ` : ""}
-        {formatInt(a.byte_size)} bytes · sha <code title={a.asset_sha256}>{shortId(a.asset_sha256, 12)}</code> · source {humanize(source)} (rendered locally, not provider-generated)
+        {formatInt(a.byte_size)} bytes · sha <code title={a.asset_sha256}>{shortId(a.asset_sha256, 12)}</code> · {source === "sandbox_rendered" ? "made on this server, not by an AI service" : `source ${humanize(source)}`}
       </p>
       {url && (
         <p className="small" style={{ margin: 0 }}>
-          <a href={url} download={a.asset_sha256.slice(0, 12)} data-testid="render-download">
+          <a href={url} download={downloadName(a.asset_sha256.slice(0, 12), a)} data-testid="render-download">
             Download {a.role}
           </a>
         </p>
@@ -67,8 +72,8 @@ export function RenderResult({ r, brand }: { r: RenderBundle; brand: string }) {
   return (
     <div className="stack" role="status" data-testid="render-result" data-status={r.status}>
       <Notice tone={ok ? (r.status === "RENDERED" ? "ok" : "warn") : "bad"}>
-        <strong>{humanize(r.status)}</strong> ({humanize(r.kind)}): {r.reason}. Bundle publish: <strong data-testid="render-publish">{r.publish ?? "BLOCKED"}</strong>; approval effect{" "}
-        {r.approval_effect ?? "NONE"}. Rendered locally by the sandbox renderer; no provider generated any image, video or voice.
+        <strong>{humanize(r.status)}</strong> ({humanize(r.kind)}): {r.reason}. Bundle publish: <strong data-testid="render-publish">{r.publish ?? NOT_REPORTED}</strong>; approval effect{" "}
+        {r.approval_effect ?? "NONE"}. Drawn by this system; no AI service made any image, video or voice.
       </Notice>
       {(r.provider_tasks ?? []).length > 0 && (
         <p className="small muted" data-testid="render-provider-tasks">
@@ -86,9 +91,11 @@ export function RenderResult({ r, brand }: { r: RenderBundle; brand: string }) {
   );
 }
 
+const loadExecutions = () => runsApi.brainExecutions();
+
 function VideoSource({ disabled, onPick, design = false }: { disabled: boolean; design?: boolean; onPick: (storyboard: Record<string, unknown> | null, captions: Record<string, unknown> | null, note: string) => void }) {
   const id = useId();
-  const ex = useSandbox<BrainExecutionList>(disabled ? "offline-demo" : "connected-sandbox", runsApi.brainExecutions);
+  const ex = useSandbox<BrainExecutionList>(disabled ? "offline-demo" : "connected-sandbox", loadExecutions);
   const [chosen, setChosen] = useState("");
   const [busy, setBusy] = useState(false);
   const wanted = design ? ["W10"] : ["W09", "W08"];
@@ -115,9 +122,9 @@ function VideoSource({ disabled, onPick, design = false }: { disabled: boolean; 
   }
   return (
     <div className="field span-2">
-      <label htmlFor={`${id}-ex`}>{design ? "Design source (a W10 Central Brain execution)" : "Storyboard source (a W09/W08 Central Brain execution)"}</label>
+      <label htmlFor={`${id}-ex`}>{design ? "Design (from a planned carousel)" : "Storyboard (from a planned video)"}</label>
       <select id={`${id}-ex`} className="select" value={chosen} disabled={disabled || busy} onChange={(e) => load(e.target.value)} data-testid={design ? "render-design-source" : "render-video-source"}>
-        <option value="">{items.length ? "Choose an execution…" : design ? "No W10 execution yet: plan a carousel in Content Studio" : "No W09/W08 execution yet: plan a video in Content Studio"}</option>
+        <option value="">{items.length ? "Choose an execution…" : design ? "None yet: plan a carousel in Content Studio" : "None yet: plan a video in Content Studio"}</option>
         {items.map((e) => (
           <option key={e.execution_id} value={e.execution_id}>
             {e.spec_workflow_id} · {shortId(e.execution_id, 12)} · {humanize(e.status)}
@@ -164,14 +171,14 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
   const videoUnavailable = status ? status.video_renderer !== "ffmpeg" : false;
 
   let reason: string | null = null;
-  if (offline) reason = "Offline Demo Mode: rendering needs the backend";
+  if (offline) reason = "Offline Demo Mode: rendering needs the system";
   else if (rs && !rs.available) reason = `Rendering not available: ${rs.reason}`;
   else if (storeNotConfigured) reason = `Rendering not available: the media store is not configured (${storeNotConfigured})`;
-  else if (!brand) reason = "No brand in scope";
+  else if (!brand) reason = "Choose a brand first";
   else if (action === "static" && !headline.trim()) reason = "A headline is required";
-  else if (action === "video" && videoUnavailable) reason = "The video renderer (FFmpeg) is not available in this backend";
-  else if (action === "video" && !storyboard) reason = "Choose a W09/W08 execution with a storyboard";
-  else if (action === "carousel" && !design) reason = "Choose a W10 execution with a carousel design";
+  else if (action === "video" && videoUnavailable) reason = "Videos cannot be made on this installation";
+  else if (action === "video" && !storyboard) reason = "Choose a planned video with a storyboard";
+  else if (action === "carousel" && !design) reason = "Choose a planned carousel with a design";
   else if (action === "voiceover" && scriptSegments(script).length === 0) reason = "Write at least one script line";
 
   async function run() {
@@ -204,7 +211,7 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
             Render <SyntheticLabel />
           </h2>
           <p>
-            Local deterministic rendering (POST /sandbox/v1/creative/render/*): text layouts drawn by the sandbox image renderer and video encoded by FFmpeg. Not provider-generated; every output is publish BLOCKED.
+            Pictures and videos drawn by this system from text layouts, without an AI service. They cannot be published.
           </p>
         </div>
       </div>
@@ -221,7 +228,7 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
               <option value="static">Static creative (image)</option>
               <option value="thumbnail">Thumbnail (image)</option>
               <option value="video">Video from a storyboard</option>
-              <option value="carousel">Carousel slides from a W10 design</option>
+              <option value="carousel">Carousel slides from a design</option>
               <option value="voiceover">Voiceover from a script (speech task prepared, not sent)</option>
             </select>
           </div>
@@ -239,11 +246,11 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
           )}
           {action === "voiceover" && (
             <div className="field">
-              <label htmlFor={`${id}-vw`}>Workflow</label>
+              <label htmlFor={`${id}-vw`}>For which piece</label>
               <select id={`${id}-vw`} className="select" value={voWorkflow} disabled={dis} onChange={(e) => setVoWorkflow(e.target.value as Workflow)} data-testid="render-voiceover-workflow">
                 {(["W06", "W08", "W09", "W10", "W12"] as const).map((w) => (
                   <option key={w} value={w}>
-                    {w}
+                    {NEEDS[w]}
                   </option>
                 ))}
               </select>
@@ -308,7 +315,7 @@ export function RenderPanel({ mode, brand, onRendered, storeNotConfigured = null
         </div>
         {action === "voiceover" && (
           <p className="small muted" data-testid="render-voiceover-note">
-            The speech provider task is prepared as data only (submit is always off here): no voice model is called, nothing is spent. Any local WAV is a synthetic placeholder, never a generated voice.
+            The order for a voice is only prepared: no voice is made and nothing is spent. A sound file made here is a test placeholder.
           </p>
         )}
         {(action === "video" || action === "carousel") && sourceNote && <p className="small muted" data-testid="render-video-note">{sourceNote}</p>}

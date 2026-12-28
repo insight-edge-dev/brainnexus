@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { ApiMode } from "../../lib/mode";
 import type {
   BrandList,
@@ -19,13 +19,20 @@ import { sandboxApi } from "../../lib/sandbox-client";
 import { usageApi, type CreditReservationRow } from "../../lib/usage-client";
 import { useRetryAll, type SandboxErrorInfo, type SandboxState } from "../../lib/use-sandbox";
 import { pickBrand, useConsoleResource } from "../../lib/use-workflow";
+import { setOpenBrand } from "../../lib/open-brand";
+import { portalKind } from "../../lib/portal";
+import { ROLE_REQUIREMENTS, roleBlock } from "../../lib/roles";
 import { formatInt, formatUtc, humanize, shortId } from "../../lib/format";
+import { OwnRecordsOnly } from "../ClientReadGate";
 import { ConnectionError } from "../ConnectionError";
 import { SyntheticLabel } from "../SyntheticLabel";
 import { Icon } from "../ui/Icon";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
 import { ItemList, OfflineSampleNotice, RunCard } from "../ui/workflow";
-import { BrandSelect, useActor } from "../forms/shared";
+import { BrandSelect, useActor, useActorRoles } from "../forms/shared";
+import { ClientLedger } from "../m45/commercial/ClientLedger";
+import { RealFigures } from "../m45/commercial/RealFigures";
+import { useShellStatus } from "../shell/ShellStatus";
 import { CreditRunForm } from "./UsageForms";
 import { Opt } from "./UsageView";
 
@@ -41,12 +48,16 @@ function Delta({ value }: { value: number }) {
   return <span>{s}</span>;
 }
 
-function Header({ onRefresh }: { onRefresh?: () => void }) {
+function Header({ onRefresh, client = false }: { onRefresh?: () => void; client?: boolean }) {
   return (
     <PageHeader
-      eyebrow="Insights · W30"
+      eyebrow="Insights"
       title="Credit Ledger"
-      subtitle="Synthetic test credits only: the sandbox wallet, its append-only ledger, reservations, settlements and releases, the reconciliation of entries against the balance, and the price book (synthetic or pending-owner rates, never commercial). Nothing here bills, collects a payment, issues an invoice or buys a top-up; credits have no monetary value."
+      subtitle={
+        client
+          ? "The credits of the client: what is free, what the work of a brand holds, and what the records say about it. Nothing is billed here."
+          : "The test credits of a brand: balance, what was reserved and used, and the price list behind it. Test credits are not money, and nothing is billed here."
+      }
       actions={
         onRefresh ? (
           <button type="button" className="btn btn-sm" onClick={onRefresh}>
@@ -75,13 +86,13 @@ function Wallet({ w }: { w: CreditWalletOut }) {
           <h2>
             Synthetic test-credit wallet <SyntheticLabel />
           </h2>
-          <p>Synthetic test credits for sandbox exercises. Not money, not a balance anyone can spend, withdraw or top up.</p>
+          <p>Credits for tests. Not money, not a balance anyone can spend, withdraw or top up.</p>
         </div>
       </div>
       <div className="card-body stack">
         {!w.wallet_exists ? (
           <p className="muted" data-testid="w30-no-wallet">
-            No synthetic wallet exists for this brand (a founder opens one with a synthetic test grant through a W30 run).
+            No synthetic wallet exists for this brand (a founder opens one with test credits in the form below).
           </p>
         ) : (
           <dl className="kv" data-testid="w30-balances">
@@ -139,7 +150,7 @@ function LedgerHistory({ l }: { l: CreditLedgerOut }) {
         <div className="card-head">
           <div>
             <h2>Ledger history</h2>
-            <p>Append-only synthetic entries (grant, reserve, settle, release), oldest first.</p>
+            <p>Every movement, oldest first: given, set aside, used, given back. Nothing is changed afterwards.</p>
           </div>
         </div>
         {l.items.length === 0 ? (
@@ -149,7 +160,7 @@ function LedgerHistory({ l }: { l: CreditLedgerOut }) {
         ) : (
           <div className="table-wrap">
             <table>
-              <caption>Synthetic ledger entries (µcr = synthetic microcredits, not money)</caption>
+              <caption>Movements of test credits (µcr = a millionth of a credit, not money)</caption>
               <thead>
                 <tr>
                   <th scope="col">Recorded</th>
@@ -251,8 +262,8 @@ function spreadText(g: Record<string, unknown> | null | undefined): string | nul
   return typeof g.status === "string" ? g.status : null;
 }
 
-function PriceBook({ b }: { b: CreditPriceBookOut }) {
-  const internal = b.audience === "internal";
+function PriceBook({ b, client }: { b: CreditPriceBookOut; client: boolean }) {
+  const internal = b.audience === "internal" && !client;
   const def = b.credit_definition;
   return (
     <section className="card" data-testid="w30-price-book" data-audience={b.audience}>
@@ -283,14 +294,14 @@ function PriceBook({ b }: { b: CreditPriceBookOut }) {
       ) : (
         <div className="table-wrap">
           <table>
-            <caption>Price-book entries (synthetic credits; not commercial)</caption>
+            <caption>Price list in test credits (no real prices)</caption>
             <thead>
               <tr>
                 <th scope="col">Unit</th>
                 <th scope="col" className="num">Version</th>
                 <th scope="col">Rate status</th>
                 <th scope="col" className="num">Rate</th>
-                {internal && <th scope="col" className="num">Supplier cost (internal, synthetic)</th>}
+                {internal && <th scope="col" className="num">Cost of the supplier (internal, for tests)</th>}
                 {internal && <th scope="col">Gross spread (not net profit)</th>}
                 <th scope="col">Pricing review</th>
                 <th scope="col">Effective from</th>
@@ -341,7 +352,7 @@ function CreditRun({ r }: { r: CreditRunResult }) {
         </>
       }
       approvalWhat="the pricing review of the proposed price versions (synthetic; nothing becomes commercial)"
-      stepsFallback={<p className="muted">The W30 summary carries the price book, wallet, settlement and review below, not a per-step trace.</p>}
+      stepsFallback={<p className="muted">The price list, the credits, the settlement and the review stand below; single steps are not recorded.</p>}
     >
       <dl className="kv">
         <Opt label="Price book" value={r.price_book_decision ? humanize(r.price_book_decision) : null} />
@@ -377,7 +388,7 @@ function Section<T>({ s, onRetry, children }: { s: SandboxState<T>; onRetry: () 
     if (isForbidden(s.error)) {
       return (
         <Notice tone="warn">
-          This part of the credit ledger needs an internal team role; your principal cannot read it ({s.error.error_code}).
+          This part of the credit ledger needs an internal team role; your account cannot read it ({s.error.error_code}).
         </Notice>
       );
     }
@@ -390,9 +401,18 @@ function Section<T>({ s, onRetry, children }: { s: SandboxState<T>; onRetry: () 
 export function CreditsView({ mode }: { mode: ApiMode }) {
   const offline = mode === "offline-demo";
   const actorId = useActor(mode);
+  const block = roleBlock(useActorRoles(mode), ROLE_REQUIREMENTS.creditRun);
+  const { portal } = useShellStatus();
+  const kind = portalKind(portal.status === "ok" ? portal.data : null);
+  const client = kind === "client" || kind === "client_viewer";
   const brands = useConsoleResource<BrandList>(mode, sandboxApi.brands, MOCK_WORKFLOW_BRANDS);
   const [chosen, setChosen] = useState("");
   const brand = pickBrand(brands.state.data?.items, chosen);
+  // a run names its brand in the body only: for a person of several chosen brands the page says which one is open
+  useEffect(() => {
+    setOpenBrand(brand || null);
+    return () => setOpenBrand(null);
+  }, [brand]);
   const wallet = useConsoleResource<CreditWalletOut>(mode, useCallback(() => (brand ? usageApi.creditWallet(brand) : noBrand<CreditWalletOut>()), [brand]), MOCK_CREDIT_WALLET);
   const ledger = useConsoleResource<CreditLedgerOut>(mode, useCallback(() => (brand ? usageApi.creditLedger(brand) : noBrand<CreditLedgerOut>()), [brand]), MOCK_CREDIT_LEDGER);
   const recon = useConsoleResource<CreditReconciliationOut>(mode, useCallback(() => (brand ? usageApi.creditReconciliation(brand) : noBrand<CreditReconciliationOut>()), [brand]), MOCK_CREDIT_RECONCILIATION);
@@ -419,33 +439,78 @@ export function CreditsView({ mode }: { mode: ApiMode }) {
     return (
       <>
         <Header />
-        <EmptyState icon="inbox" title="No brand in scope">The credit ledger is per brand; no brand is visible to this principal.</EmptyState>
+        <EmptyState icon="inbox" title="No brand to show">The credit ledger is per brand; your account may see none.</EmptyState>
       </>
     );
   }
   const refresh = () => {
     for (const r of [wallet, ledger, recon, book, runs]) r.refresh();
   };
+  if (wallet.state.data?.wallet_of === "client" && wallet.state.data.brand_id === brand)
+    return (
+      <>
+        <Header onRefresh={refresh} client />
+        <div className="stack">
+          <BrandSelect id="w30-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
+          <ClientLedger key={brand} w={wallet.state.data} ledger={ledger.state.data} recon={recon.state.data} runs={runs.state.data?.items ?? []} unread={([[ledger, "entries"], [recon, "the check of the balance"], [runs, "earlier records"]] as const).filter(([x]) => x.state.status === "error").map(([, name]) => name)} block={block} totals={!wallet.state.data.wallet_exists || typeof wallet.state.data.available_microcredits === "number"} onDone={refresh} />
+        </div>
+      </>
+    );
+  if (client && isForbidden(wallet.state.error))
+    return (
+      <>
+        <Header onRefresh={refresh} client />
+        <div className="stack">
+          <BrandSelect id="w30-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
+          <Notice tone="info">
+            <span data-testid="credits-no-access">
+              {wallet.state.error?.error_code === "SCOPE_DENIED"
+                ? "The credits of a brand are shown to people who have access to the whole brand. An administrator of your organization decides about access."
+                : "The credits of a brand are shown to its editors, publishers and approvers. An administrator of your organization decides about roles."}
+            </span>
+          </Notice>
+        </div>
+      </>
+    );
+  if (client && !wallet.state.data && wallet.state.status !== "error")
+    return (
+      <>
+        <Header onRefresh={refresh} client />
+        <LoadingState label="Reading your credits…" rows={3} />
+      </>
+    );
   return (
     <>
       <Header onRefresh={offline ? undefined : refresh} />
       <div className="stack">
-        {offline && <OfflineSampleNotice what="wallet, ledger entries, reservations, price-book entries and W30 runs" />}
-        <Notice tone="info">
-          Synthetic test credits are a sandbox unit with no monetary value. Usage evidence is on <Link href="/usage">Usage Metering</Link>; the ₹0 real spend cap is on{" "}
-          <Link href="/spend">Spend &amp; Usage</Link>.
-        </Notice>
+        {offline ? null : <RealFigures what="credits" />}
+        {offline && <OfflineSampleNotice what="wallet, ledger entries, reservations, price-book entries and runs" />}
+        {!client ? (
+          <Notice tone="info">
+            Test credits are not money. What was used stands under <Link href="/usage">Usage Metering</Link>; what was really spent is on{" "}
+            <Link href="/spend">Spend &amp; Usage</Link>.
+          </Notice>
+        ) : wallet.state.data ? (
+          <Notice tone="info">
+            <span data-testid="credits-none-yet">
+              Your organization has no credits of its own yet. They come with a subscription, which the platform team starts; then they stand here. Until then a piece needs no credits, and this page
+              keeps test credits, which are not money.
+            </span>
+          </Notice>
+        ) : null}
         <BrandSelect id="w30-brand" brands={brands.state.data.items} value={brand} onChange={setChosen} />
         <Section s={wallet.state} onRetry={wallet.retry}>{(w) => <Wallet w={w} />}</Section>
         <Section s={recon.state} onRetry={recon.retry}>{(r) => <Reconciliation r={r} />}</Section>
         <Section s={ledger.state} onRetry={ledger.retry}>{(l) => <LedgerHistory l={l} />}</Section>
-        <Section s={book.state} onRetry={book.retry}>{(b) => <PriceBook b={b} />}</Section>
-        <CreditRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />
+        <Section s={book.state} onRetry={book.retry}>{(b) => <PriceBook b={b} client={client} />}</Section>
+        <OwnRecordsOnly>
+          {block ? <Notice tone="info"><span data-testid="credits-missing">{block}</span></Notice> : <CreditRunForm brandId={brand} offline={offline} actorId={actorId} onDone={refresh} />}
+        </OwnRecordsOnly>
         <Section s={runs.state} onRetry={runs.retry}>
           {(d) =>
             d.items.length === 0 ? (
               <EmptyState icon="activity" title="No credit ledger runs yet" testId="w30-empty">
-                A W30 run is submitted through the sandbox API and ends pending an independent pricing review; this page only displays it.
+                A run ends with an independent review of the price. The runs of this brand stand here.
               </EmptyState>
             ) : (
               <>

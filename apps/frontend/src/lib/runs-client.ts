@@ -9,15 +9,15 @@ import { SandboxApiError, sandboxGet, sandboxPost } from "./sandbox-client";
 
 export type EvidenceWorkflow = "W13" | "W15" | "W25" | "W31" | "W32" | "W33" | "W34";
 
-export const EVIDENCE_WORKFLOWS: { id: EvidenceWorkflow; prefix: string; title: string; required: string[] }[] = [
-  { id: "W13", prefix: "seo-diagnostics", title: "Organic SEO diagnostics (analysis only; website scope HOLD)", required: [] },
-  { id: "W15", prefix: "journeys", title: "Audience journey & CTA (preparation only)", required: ["asset_intent", "target_platform"] },
+export const EVIDENCE_WORKFLOWS: { id: EvidenceWorkflow; prefix: string; title: string; required: string[]; /** the server can read everything this run needs from what is recorded */ recorded?: boolean; /** what the run reads then, in plain words */ reads?: string; /** the pages where the same is worked on by hand */ pages?: { href: string; label: string }[] }[] = [
+  { id: "W13", prefix: "seo-diagnostics", title: "Findability of a website (an analysis; nothing on the website is changed)", required: [] },
+  { id: "W15", prefix: "journeys", title: "The way from first contact to the next step (a preparation)", required: ["asset_intent", "target_platform"] },
   // FM-6: W25 (Batch 7 lane E, /sandbox/v1/launch-readiness) was in the contract but not offered here.
-  { id: "W25", prefix: "launch-readiness", title: "Launch gate preparation (go/no-go request only; canary BLOCKED; T47/T50/T51 stay with humans)", required: ["launch_lanes"] },
-  { id: "W31", prefix: "subscriptions", title: "Subscription & entitlements (sandbox calculation; inputs PENDING_OWNER)", required: [] },
-  { id: "W32", prefix: "tenancy", title: "Multi-tenant self-service (isolation and privacy evidence)", required: ["niche_config"] },
-  { id: "W33", prefix: "monitoring", title: "Multiverse monitoring (cockpit, views, optimization proposals)", required: [] },
-  { id: "W34", prefix: "certification", title: "Final engineering certification (checklists; gates PENDING)", required: [] },
+  { id: "W25", prefix: "launch-readiness", title: "Before a launch (prepares the question; people decide)", required: ["launch_lanes"] },
+  { id: "W31", prefix: "subscriptions", title: "Subscription and what it includes (calculated with test values; the owner decides the real ones)", required: [], recorded: true, reads: "Checks this client's plan, credits, credit prices and documents against what is recorded, and says where they do not agree. It changes nothing and takes no money.", pages: [{ href: "/platform/commercial", label: "Clients and credits" }, { href: "/platform/commercial/prices", label: "Prices and plans" }] },
+  { id: "W32", prefix: "tenancy", title: "Clients kept apart, and their privacy (proof)", required: ["niche_config"], recorded: true, reads: "Checks from the records that this client's data is kept apart from every other client's, and that the privacy rules cover all of it. It changes and deletes nothing.", pages: [{ href: "/platform/commercial/applications", label: "Applications" }, { href: "/platform/commercial/data", label: "Clients' data" }] },
+  { id: "W33", prefix: "monitoring", title: "Watching all brands (overview and proposals)", required: [], recorded: true, reads: "Looks at what the system has recorded for this brand: alerts, incidents, stops, work on hold, connections, links, the pieces of this month and what people decided. What is not recorded counts as not known." },
+  { id: "W34", prefix: "certification", title: "Final check before release (lists; people still decide)", required: [] },
 ];
 
 const SAFE_ID = /^[A-Za-z0-9_.-]+$/;
@@ -29,7 +29,8 @@ function prefixOf(wf: EvidenceWorkflow): string {
 }
 
 export const runsApi = {
-  brainExecutions: () => sandboxGet<BrainExecutionList>("brain/executions?limit=50"),
+  /** Without a client: the own organization, or the client the address names. */
+  brainExecutions: (client?: { tenant_id: string; brand_id: string }) => sandboxGet<BrainExecutionList>(`brain/executions?${new URLSearchParams({ limit: "50", ...client })}`),
   brainExecution: (id: string) => {
     if (!SAFE_ID.test(id)) return Promise.reject(new SandboxApiError("Invalid identifier.", 400, "VALIDATION_FAILED", null, false));
     return sandboxGet<BrainExecutionOut>(`brain/executions/${id}`);
@@ -42,7 +43,8 @@ export const runsApi = {
 
 /** Parses the optional JSON input of an evidence run: an object, without brand_id/note (set by the form). */
 export function parseRunInput(wf: EvidenceWorkflow, raw: string): { ok: true; value: Record<string, unknown> } | { ok: false; errors: string[] } {
-  const required = EVIDENCE_WORKFLOWS.find((x) => x.id === wf)?.required ?? [];
+  const w = EVIDENCE_WORKFLOWS.find((x) => x.id === wf);
+  const required = w?.recorded && !raw.trim() ? [] : (w?.required ?? []);
   let v: unknown = {};
   if (raw.trim()) {
     try {

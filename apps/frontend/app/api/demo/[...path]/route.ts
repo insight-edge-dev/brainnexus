@@ -1,3 +1,4 @@
+import { sessionOnly } from "../../../../src/lib/dev-principal";
 import { NextRequest, NextResponse } from "next/server";
 import { INLINE_MIME, RUN_ID } from "../../../../src/lib/demo-runs";
 import { listRuns, readManifest, readMedia, runsDir } from "../../../../src/lib/demo-runs-fs";
@@ -22,6 +23,7 @@ function err(status: number, code: string, message: string): NextResponse {
 }
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  if (sessionOnly()) return err(404, "NOT_FOUND", "Not found.");
   const { path } = await ctx.params;
   if (!path || path.length === 0 || path[0] !== "runs" || !path.every((s) => SEGMENT.test(s) && s !== "..")) {
     return err(400, "VALIDATION_FAILED", "Invalid demo path.");

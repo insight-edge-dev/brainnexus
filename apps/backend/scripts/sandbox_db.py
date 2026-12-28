@@ -7,6 +7,9 @@
   sandbox_db.py status [--json]    revision, per-table counts + content digests, audit chain verification
   sandbox_db.py guard-check        prove destructive test setup is refused on this cluster (exit 0 = refused)
   sandbox_db.py reset --confirm bn_sandbox_dev     DESTRUCTIVE; ./dev.sh sandbox reset asks first and backs up
+  sandbox_db.py set-aside          rename the sandbox DB (keeps every row) so that a backup can be put back; prints the new name
+  sandbox_db.py hold-restored [--again]   after a backup was put back: hold what may have gone out since, end every sign-in
+  sandbox_db.py put-back NAME      undo: the DB of that name is the sandbox DB again; the one in its place is kept as well
   sandbox_db.py rotate-audit-key --tenant T --expect-head H --attestation FILE
                                    one-off: pin rows signed by a retired audit key (see core/audit.py)
   sandbox_db.py import-state --export FILE --tenant T
@@ -38,7 +41,7 @@ DIGEST_SQL = """
 SELECT c.relname, (xpath('/row/n/text()', x))[1]::text::int, (xpath('/row/d/text()', x))[1]::text
 FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace,
 LATERAL query_to_xml(format(
-  'SELECT count(*) AS n, coalesce(md5(string_agg(r::text, %L ORDER BY r::text)), %L) AS d FROM %I.%I r',
+  'SELECT count(*) AS n, coalesce(md5(string_agg(r::text, %L ORDER BY r::text COLLATE "C")), %L) AS d FROM %I.%I r',
   '|', 'empty', ns.nspname, c.relname), false, true, '') AS x
 WHERE ns.nspname = 'public' AND c.relkind = 'r'
 ORDER BY 1
@@ -98,6 +101,83 @@ def cmd_create(_a) -> int:
     return 0
 
 
+def _rename(s, old: str, new: str) -> None:
+    """Refused by PostgreSQL itself while anybody is connected to ``old``; nothing is ever disconnected or dropped here."""
+    from psycopg import sql
+
+    with _conn(s, s.pg_admin_db or "postgres") as c, c.cursor() as cur:
+        cur.execute(sql.SQL("ALTER DATABASE {} RENAME TO {}").format(sql.Identifier(old), sql.Identifier(new)))
+
+
+def _kept_name(s) -> str:
+    from datetime import datetime, timezone
+
+    return f"{s.db.name}_kept_{datetime.now(timezone.utc):%Y%m%dt%H%M%S}"
+
+
+def cmd_set_aside(_a) -> int:
+    s = _settings()
+    name = _kept_name(s)
+    _rename(s, s.db.name, name)
+    print(name)
+    return 0
+
+
+def _hold(s, *, again: bool) -> None:
+    """The same as ``deploy_db.py post-restore`` for this local database, in one transaction (Mission 45, T081)."""
+    from brain_nexus.core import after_restore
+    from brain_nexus.infra import deploy_safety
+
+    with _conn(s) as c, c.cursor() as cur:
+        cur.execute("SELECT to_regclass('restore_holds') IS NULL")
+        if cur.fetchone()[0]:  # an older backup: the migration would mark the copy as new, so both belong into one command
+            print(f"this backup is older than the code; it is migrated first (revision {bootstrap.current_revision(s)})")
+            bootstrap.migrate(s)
+        try:
+            with c.transaction():
+                ended = deploy_safety.revoke_restored_sessions(cur)
+                held = after_restore.hold(cur, again=again)
+        except after_restore.NotReady as e:
+            raise SystemExit(f"{e}. Do not start anything on this database.") from None
+    print(json.dumps({"database": s.db.name, "sessions_ended": sum(ended.values()), "held": held}))
+
+
+def cmd_hold_restored(a) -> int:
+    _hold(_settings(), again=a.again)
+    return 0
+
+
+def _was_restored(s) -> bool:
+    """A backup was put back into this database and people may have worked with it since."""
+    with _conn(s) as c, c.cursor() as cur:
+        cur.execute("SELECT to_regclass('restore_marks') IS NOT NULL")
+        if not cur.fetchone()[0]:
+            return False
+        cur.execute("SELECT EXISTS (SELECT 1 FROM restore_marks WHERE kind = 'restored')")
+        return cur.fetchone()[0]
+
+
+def cmd_put_back(a) -> int:
+    s = _settings()
+    if not a.name.startswith(f"{s.db.name}_kept_"):
+        raise SystemExit("only a database that set-aside named can be put back")
+    with _conn(s, s.pg_admin_db or "postgres") as c, c.cursor() as cur:  # first: nothing moves for a name nobody has
+        cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (a.name,))
+        if cur.fetchone() is None:
+            raise SystemExit(f"there is no database {a.name}; nothing changed")
+    worked = False
+    if bootstrap.database_exists(s):
+        worked = _was_restored(s)
+        other = _kept_name(s)
+        _rename(s, s.db.name, other)
+        print(f"the database in its place is kept as {other}")
+    _rename(s, a.name, s.db.name)
+    print(f"{s.db.name} is {a.name} again")
+    if worked:  # now this one is the older of the two
+        _hold(s, again=True)
+    return 0
+
+
 def cmd_harden(_a) -> int:
     s = _settings()
     print(json.dumps({"revoked_public_connect_on": bootstrap.harden_cluster(s)}))
@@ -128,6 +208,7 @@ def cmd_require(_a) -> int:
 def cmd_status(a) -> int:
     s = _settings()
     with _conn(s) as c, c.cursor() as cur:
+        cur.execute("SET TIME ZONE 'UTC'; SET DateStyle = 'ISO, MDY'; SET IntervalStyle = 'postgres'")  # as in the restored copy
         cur.execute(DIGEST_SQL)
         tables = {name: {"rows": n, "digest": d} for name, n, d in cur.fetchall()}
         cur.execute("SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname=%s", (s.db.name,))
@@ -271,6 +352,13 @@ def main() -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init").set_defaults(fn=cmd_init)
     sub.add_parser("create").set_defaults(fn=cmd_create)
+    sub.add_parser("set-aside").set_defaults(fn=cmd_set_aside)
+    hr = sub.add_parser("hold-restored")
+    hr.add_argument("--again", action="store_true")
+    hr.set_defaults(fn=cmd_hold_restored)
+    pb = sub.add_parser("put-back")
+    pb.add_argument("name")
+    pb.set_defaults(fn=cmd_put_back)
     sub.add_parser("harden").set_defaults(fn=cmd_harden)
     sub.add_parser("migrate").set_defaults(fn=cmd_migrate)
     sub.add_parser("require").set_defaults(fn=cmd_require)
@@ -291,6 +379,7 @@ def main() -> int:
     im.add_argument("--tenant", required=True)
     im.set_defaults(fn=cmd_import_state)
     a = p.parse_args()
+    sys.stdout.reconfigure(errors="backslashreplace")  # a name the console cannot show must not end the command
     return a.fn(a)
 
 

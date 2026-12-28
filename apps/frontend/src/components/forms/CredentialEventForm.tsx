@@ -13,7 +13,6 @@ import { humanize } from "../../lib/format";
 import { useSandbox } from "../../lib/use-sandbox";
 import { Icon } from "../ui/Icon";
 import { Notice } from "../ui/primitives";
-import { KindBadge } from "../ui/workflow";
 import { FormErrors, PATTERNS, SubmissionOutcome, errText, lenErr, newKey } from "./shared";
 
 type Op = NonNullable<CredentialEventCreate["operations"]>[number];
@@ -31,7 +30,8 @@ const SURFACES: Surface[] = ["prompt", "log", "export", "browser_storage", "inci
 const METHODS: NonNullable<CredentialEventCreate["rotation_method"]>[] = ["provider_console", "oauth_reauthorization", "manual_vault_update"];
 const TOOL = /^[A-Za-z][A-Za-z0-9 -]{1,63}$/;
 
-export function CredentialEventForm({ brandId, offline, actorId, onDone }: { brandId: string; offline: boolean; actorId: string | null; onDone: () => void }) {
+/** `forClient`: an administrator of the platform records it for one brand of a client. */
+export function CredentialEventForm({ brandId, offline, actorId, onDone, forClient = false }: { brandId: string; offline: boolean; actorId: string | null; onDone: () => void; forClient?: boolean }) {
   const id = useId();
   const [event, setEvent] = useState<CredentialEventCreate["event"]>("rotation");
   const [connector, setConnector] = useState("");
@@ -39,7 +39,9 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
   const [grantee, setGrantee] = useState("");
   const [ops, setOps] = useState<Op[]>([]);
   const [tools, setTools] = useState("");
+  const [issued, setIssued] = useState("");
   const [expires, setExpires] = useState("");
+  const [keep, setKeep] = useState("");
   const [method, setMethod] = useState<CredentialEventCreate["rotation_method"]>(null);
   const [surfaces, setSurfaces] = useState<Surface[]>([]);
   const [description, setDescription] = useState("");
@@ -51,12 +53,14 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
 
   const toolList = tools.split(",").map((t) => t.trim()).filter(Boolean);
   const errors: string[] = [];
-  if (!brandId) errors.push("No brand in scope");
+  if (!brandId) errors.push("Choose a brand first");
   if (!PATTERNS.connector.test(connector)) errors.push("Connector ID: letters, digits, _ . - only");
-  if (ref && !PATTERNS.vaultRef.test(ref)) errors.push("Credential reference: a sandbox vault reference (tenant/brand/connector/name, lowercase), never a secret");
-  if (!PATTERNS.role.test(grantee)) errors.push("Grantee role: a registry role ID A01–A65");
+  if (ref && !PATTERNS.vaultRef.test(ref)) errors.push("Where the credential is kept (client/brand/connection/name, lowercase), never the secret itself");
+  if (!PATTERNS.role.test(grantee)) errors.push("Who receives it: the number of an agent, A01 to A65");
   if (toolList.length > 10 || toolList.some((t) => !TOOL.test(t))) errors.push("Tools: up to 10 names (letters, digits, spaces, hyphens)");
+  if (issued && !PATTERNS.utcMinute.test(issued)) errors.push("In use since: UTC like 2026-12-01T00:00Z");
   if (expires && !PATTERNS.utcMinute.test(expires)) errors.push("Expires at: UTC like 2027-03-01T00:00Z");
+  if (keep && !(/^\d{1,4}$/.test(keep) && Number(keep) >= 1 && Number(keep) <= 3650)) errors.push("Days the data may be kept: a number from 1 to 3650");
   const d = lenErr("Description", description, 3, 500);
   if (d) errors.push(d);
   const ready = !offline && errors.length === 0;
@@ -74,7 +78,9 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
         grantee_role_id: grantee,
         operations: ops,
         tools: toolList,
+        issued_at: issued || null,
         expires_at: expires || null,
+        retention_days: keep ? Number(keep) : null,
         rotation_method: method,
         exposure_surfaces: event === "suspected_leak" ? surfaces : [],
         description: description.trim(),
@@ -96,12 +102,17 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
       <div className="card-head">
         <div>
           <h2>Record a credential lifecycle event</h2>
-          <p>Runs W23 once. Supply a vault reference, never a secret value. Publishing and account administration are never granted: choosing them records a denied attempt.</p>
+          <p>Records one event. Enter where the secret is kept, never the secret itself. Publishing and account administration are never granted: choosing them records a denied attempt.</p>
         </div>
-        <KindBadge kind="EXECUTABLE" label="Executable: submit a run" />
       </div>
       <div className="card-body stack">
-        {offline && <Notice tone="warn">Offline Demo Mode: submitting is disabled (no backend).</Notice>}
+        {offline && <Notice tone="warn">This is not possible in the offline demonstration.</Notice>}
+        <div data-testid="w23-limits">
+          <Notice tone="info">
+            This record changes no key: renewing or withdrawing it happens at the platform itself. It names a planned channel of the brand, not the account that is really connected.
+            {forClient ? " It is kept with this client under your name. Somebody of the client who approves decides about it, never the person who recorded it." : ""}
+          </Notice>
+        </div>
         <div className="form-grid">
           <div className="field">
             <label htmlFor={`${id}-event`}>Event</label>
@@ -149,8 +160,16 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
             <input id={`${id}-tools`} className="input" value={tools} disabled={dis} onChange={(e) => setTools(e.target.value)} />
           </div>
           <div className="field">
+            <label htmlFor={`${id}-iss`}>In use since (UTC, optional)</label>
+            <input id={`${id}-iss`} className="input" placeholder="2026-12-01T00:00Z" value={issued} disabled={dis} onChange={(e) => setIssued(e.target.value)} data-testid="w23-issued" />
+          </div>
+          <div className="field">
             <label htmlFor={`${id}-exp`}>Expires at (UTC, optional)</label>
             <input id={`${id}-exp`} className="input" placeholder="2027-03-01T00:00Z" value={expires} disabled={dis} onChange={(e) => setExpires(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-keep`}>Days the data read with it may be kept (optional)</label>
+            <input id={`${id}-keep`} className="input" inputMode="numeric" value={keep} disabled={dis} onChange={(e) => setKeep(e.target.value)} data-testid="w23-keep" />
           </div>
           <div className="field">
             <label htmlFor={`${id}-method`}>Rotation method (optional)</label>
@@ -180,7 +199,7 @@ export function CredentialEventForm({ brandId, offline, actorId, onDone }: { bra
         {!offline && <FormErrors errors={errors} testId="w23-form-errors" />}
         <div className="btn-row">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || !ready} data-testid="w23-submit">
-            <Icon name="lock" size={14} /> {busy ? "Running security workflow…" : "Run credential workflow (W23)"}
+            <Icon name="lock" size={14} /> {busy ? "Running security workflow…" : "Record this event"}
           </button>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}

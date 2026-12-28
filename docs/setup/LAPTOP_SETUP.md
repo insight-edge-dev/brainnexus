@@ -1,5 +1,9 @@
 # Laptop setup: resume BRAIN NEXUS sandbox development
 
+> **Partly outdated (2026-12-18).** The working branch is now `development/dec21-home`, and the database revision is the one in
+> `CURRENT_STATUS.md`. To move an existing environment, restore a migration package instead of running `sandbox init`:
+> `docs/operations/WORKSTATION_MIGRATION_2026-12-24.md`. Everyday commands: `docs/operations/DEVELOPER_HANDOVER.md`.
+
 Scope: **local sandbox development only** (ADR-0021, pre-T00). T00 is unsigned · Production **HOLD** · live publishing and paid usage **OFF**. Nothing here provisions servers, calls real providers or publishes anything.
 
 Branch to work on: **`integration/monorepo-sandbox`**. `main` holds only H0 documentation; do not merge the integration branch into it.

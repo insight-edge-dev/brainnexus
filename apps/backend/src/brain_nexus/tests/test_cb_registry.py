@@ -83,7 +83,7 @@ def test_status_ladder_distinguishes_defined_registered_executable(reg):
     # Batch 9 lane 2: 2 new format variants (A16 C019 at W11 step 3 ``claim_ledger``; A33 C101 at W15 step 1
     # ``whatsapp_invite``); no new role (A16 and A33 were already executable)
     # Final mission fm-1: 4 supporting pairs (A07 C010, A30 C055, A31 C061 C095) via PROPOSED opt-in routing proposals
-    assert c["implemented_capabilities"] == c["executable_capabilities"] == 141  # 124 + 11 (B8 E) + 2 (B9 lane 2) + 4 (fm-1)
+    assert c["implemented_capabilities"] == c["executable_capabilities"] == 142  # +1: A39 C128 (M45); 124 + 11 (B8 E) + 2 (B9 lane 2) + 4 (fm-1)
     assert {r for r in reg.agents if reg.agent_status(r) is AgentStatus.EXECUTABLE} == {
         "A14", "A15", "A28", "A43", "A18", "A19", "A20", "A21", "A22",  # W12 + W09
         "A10", "A12", "A13", "A04", "A03",  # W05
@@ -155,7 +155,8 @@ def test_implemented_but_unauthorized_is_not_executable():
     ("A14", None, "W12", "registry.unknown_capability"),
     ("A14", "C018", "W08", "registry.unmapped"),
     ("A15", "C089", "W12", "registry.not_implemented"),  # Batch 6 lane C: was A15 C020 (now a W12 format variant)
-    ("A28", "C027", "W12", "registry.workflow_not_declared"),  # implemented for W09 only
+    # Mission 41 S7: was (A28, C027, W12), now a W12 format variant (message_keyword_metadata); W14 stays undeclared
+    ("A28", "C027", "W14", "registry.workflow_not_declared"),
 ])
 def test_authorize_step_denies(reg, role, cap, wf, policy):
     d = reg.authorize_step(role, cap, wf)
@@ -166,3 +167,13 @@ def test_kill_switched_role_denied():
     r = CentralRegistry(pinned_snapshot(), IMPLEMENTATIONS, SANDBOX_EXECUTION_POLICY, disabled_roles=frozenset({"A15"}))
     assert r.authorize_step("A15", "C096", "W12").policy_id == "policy.role_disabled"
     assert r.agent_status("A15") is AgentStatus.TESTED
+
+
+@pytest.mark.parametrize("role,own,other", [("A01", "O01", "O02"), ("A02", "O02", "O01")])
+def test_leading_and_planning_roles_act_only_within_their_own_authority(reg, role, own, other):
+    """The role may take its own step of the onboarding; the step of the other one, a text of the writer and an
+    unmapped workflow are refused by the same check that every step passes before it runs."""
+    assert reg.authorize_step(role, own, "W01").decision is Decision.ALLOW
+    for cap, wf in ((other, "W01"), ("C018", "W12"), (own, "W12")):
+        d = reg.authorize_step(role, cap, wf)
+        assert (d.decision, d.policy_id) == (Decision.DENY, "registry.unmapped"), (cap, wf, d)

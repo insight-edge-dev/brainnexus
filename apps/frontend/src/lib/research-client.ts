@@ -9,9 +9,11 @@ import type { Row } from "../components/forms/RowEditor";
 import type {
   ResearchBackfillCreate,
   ResearchConnectorList,
+  ResearchHistory,
   ResearchRunList,
   ResearchRunResult,
   ResearchSignalsCreate,
+  SubjectsFound,
 } from "../contracts/generated";
 import { sandboxGet, sandboxPost } from "./sandbox-client";
 import { ANALYTICS_ID, METRIC, RowCheck, duplicateErrors, noteErrors, numOrNull, str, windowErrors } from "./validators";
@@ -24,6 +26,8 @@ export const researchApi = {
     if (workflow) q.set("workflow", workflow);
     return sandboxGet<ResearchRunList>(`research/runs?${q}`);
   },
+  history: (brandId: string) => sandboxGet<ResearchHistory>(`research/history?${new URLSearchParams({ brand_id: brandId })}`),
+  subjects: (brandId: string) => sandboxGet<SubjectsFound>(`research/subjects?${new URLSearchParams({ brand_id: brandId })}`),
   connectors: () => sandboxGet<ResearchConnectorList>("research/connectors"),
   submitBackfill: (body: ResearchBackfillCreate, idempotencyKey: string) => sandboxPost<ResearchRunResult>("research/backfills", body, idempotencyKey),
   submitSignals: (body: ResearchSignalsCreate, idempotencyKey: string) => sandboxPost<ResearchRunResult>("research/signals", body, idempotencyKey),
@@ -32,6 +36,9 @@ export const researchApi = {
 // ---- vocabularies (mirror contracts.ResearchSourceIn / HistoricalRecordIn / TrendSignalIn) ----
 export const W02_TRIGGERS = ["missing_coverage", "new_universe", "scheduled_refresh"] as const;
 export const W03_TRIGGERS = ["manual_observation", "poll", "webhook", "scheduled_release"] as const;
+/** One step of the run done as another registered capability; "" keeps the usual one (Mission 43). */
+export const W02_VARIANTS = ["weekly_trend_synthesis", "monthly_theme_synthesis"] as const;
+export const W03_VARIANTS = ["emerging_signals", "unanswered_questions", "predictive_hypotheses"] as const;
 export const SOURCE_CATEGORIES = ["manual_research", "search_demand", "platform_history", "news", "community", "telegram"] as const;
 /** Only the admitted connectors are offered: real connectors are disabled and cannot be chosen here. */
 export const FORM_CONNECTORS = ["synthetic_fixture", "manual_import"] as const;
@@ -46,6 +53,8 @@ export const SIGNAL_KINDS = ["search_spike", "news_event", "community_question",
 export const LEVELS = ["low", "medium", "high"] as const;
 export const STANCES = ["supports", "contradicts"] as const;
 
+export const AI_USE = ["unknown", "allowed", "refused"] as const;
+
 export const SOURCE_FIELDS = [
   { key: "source_id", label: "Source id", kind: "text", maxLength: 80 },
   { key: "category", label: "Category", kind: "select", options: SOURCE_CATEGORIES },
@@ -53,6 +62,7 @@ export const SOURCE_FIELDS = [
   { key: "method", label: "Method", kind: "select", options: FORM_METHODS },
   { key: "authorization", label: "Authorization basis (claim)", kind: "select", options: FORM_AUTHORIZATIONS },
   { key: "authorization_ref", label: "Authorization reference", kind: "text", maxLength: 200, hint: "optional" },
+  { key: "ai_use", label: "May AI read it", kind: "select", options: AI_USE, hint: "without \"allowed\" the source is not taken; test data needs no answer" },
   { key: "simulate", label: "Simulated fetch outcome", kind: "select", options: SIMULATE },
 ] as const;
 
@@ -88,7 +98,7 @@ export const SIGNAL_FIELDS = [
 ] as const;
 
 export function sourceRow(i: number): Row {
-  return { source_id: `src-synthetic-${i + 1}`, category: "manual_research", connector_id: "synthetic_fixture", method: "export", authorization: "synthetic_fixture", authorization_ref: "", simulate: "ok" };
+  return { source_id: `src-synthetic-${i + 1}`, category: "manual_research", connector_id: "synthetic_fixture", method: "export", authorization: "synthetic_fixture", authorization_ref: "", ai_use: "unknown", simulate: "ok" };
 }
 export function recordRow(i: number): Row {
   return {
@@ -136,6 +146,7 @@ function sourceErrors(rows: Row[]): string[] {
       .oneOf("method", "method", FORM_METHODS)
       .oneOf("authorization", "authorization", FORM_AUTHORIZATIONS)
       .len("authorization_ref", "authorization reference", 3, 200, false)
+      .oneOf("ai_use", "may AI read it", AI_USE)
       .oneOf("simulate", "simulated outcome", SIMULATE);
     out.push(...c.errors);
   });
@@ -145,6 +156,7 @@ function sourceErrors(rows: Row[]): string[] {
 export interface BackfillDraft {
   brandId: string;
   trigger: string;
+  variant?: string;
   demandStart: string;
   demandEnd: string;
   contentStart: string;
@@ -156,8 +168,8 @@ export interface BackfillDraft {
 
 export function backfillErrors(d: BackfillDraft): string[] {
   const out: string[] = [];
-  if (!d.brandId) out.push("No brand in scope");
-  if (!(W02_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Trigger: not a W02 trigger");
+  if (!d.brandId) out.push("Choose a brand first");
+  if (!(W02_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Why now: choose one of the list");
   out.push(...windowErrors("Demand window", d.demandStart, d.demandEnd));
   out.push(...windowErrors("Content window", d.contentStart, d.contentEnd, false));
   out.push(...sourceErrors(d.sources));
@@ -186,6 +198,7 @@ export function backfillBody(d: BackfillDraft): ResearchBackfillCreate {
   return {
     brand_id: d.brandId,
     trigger: d.trigger as ResearchBackfillCreate["trigger"],
+    ...(d.variant ? { variant: d.variant as ResearchBackfillCreate["variant"] } : {}),
     demand_window_start_at: d.demandStart.trim(),
     demand_window_end_at: d.demandEnd.trim(),
     content_window_start_at: d.contentStart.trim() || null,
@@ -218,6 +231,7 @@ function sourceBody(r: Row): Record<string, unknown> {
     method: str(r, "method"),
     authorization: str(r, "authorization"),
     authorization_ref: str(r, "authorization_ref") || null,
+    ai_use: str(r, "ai_use"),
     simulate: str(r, "simulate"),
   };
 }
@@ -225,6 +239,7 @@ function sourceBody(r: Row): Record<string, unknown> {
 export interface SignalsDraft {
   brandId: string;
   trigger: string;
+  variant?: string;
   sources: Row[];
   signals: Row[];
   note: string;
@@ -232,8 +247,8 @@ export interface SignalsDraft {
 
 export function signalsErrors(d: SignalsDraft): string[] {
   const out: string[] = [];
-  if (!d.brandId) out.push("No brand in scope");
-  if (!(W03_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Trigger: not a W03 trigger");
+  if (!d.brandId) out.push("Choose a brand first");
+  if (!(W03_TRIGGERS as readonly string[]).includes(d.trigger)) out.push("Why now: choose one of the list");
   out.push(...sourceErrors(d.sources));
   if (d.signals.length > 50) out.push("Signals: at most 50");
   d.signals.forEach((r, i) => {
@@ -260,6 +275,7 @@ export function signalsBody(d: SignalsDraft): ResearchSignalsCreate {
   return {
     brand_id: d.brandId,
     trigger: d.trigger as ResearchSignalsCreate["trigger"],
+    ...(d.variant ? { variant: d.variant as ResearchSignalsCreate["variant"] } : {}),
     sources: d.sources.map(sourceBody),
     signals: d.signals.map((r) => {
       const ref = str(r, "evidence_ref");

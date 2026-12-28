@@ -4,9 +4,11 @@ throwaway database. Nothing leaves 127.0.0.1; every identity is synthetic."""
 
 from __future__ import annotations
 
+import atexit
 import json
 import sys
 import uuid
+from functools import cache
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -42,21 +44,37 @@ EXTRA = {  # test-only synthetic users (unique per run: the throwaway DB is shar
     "t-nobody": {"sub": f"t-nobody-{RUN}", "groups": ["bn-publishers"], "amr": ["pwd", "mfa"], "label": "none"},
     "t-admin-nomfa": {"sub": f"t-admin-nomfa-{RUN}", "groups": ["bn-admins"], "amr": ["pwd"], "label": "a"},
     "t-other-tenant": {"sub": f"t-other-{RUN}", "groups": ["bn-publishers"], "amr": ["pwd", "mfa"], "label": "b"},
+    # Mission 41 lane I: a platform admin whose token proves no MFA (its operator membership is granted in the test)
+    "t-padmin-nomfa": {"sub": f"t-padmin-nomfa-{RUN}", "groups": ["bn-platform-admins"], "amr": ["pwd"],
+                       "label": "platform admin without MFA"},
 }
 H = {"Origin": APP_ORIGIN}
 
 
+@cache
+def _provider() -> devidp.DevOidcProvider:
+    """One provider for the whole test run. ``test_m45_platform_admins`` uses these fixtures too: a second one would have another
+    port, so another issuer, and the seeded people already belong to the first (one person per actor in a tenant)."""
+    i = devidp.DevOidcProvider("127.0.0.1", 0, redirect_uris=(REDIRECT,), post_logout_uris=(f"{APP_ORIGIN}/",),
+                               users={**devidp.SYNTHETIC_USERS, **EXTRA}).start()
+    atexit.register(i.stop)
+    return i
+
+
 @pytest.fixture(scope="module")
 def idp():
-    with devidp.DevOidcProvider("127.0.0.1", 0, redirect_uris=(REDIRECT,), post_logout_uris=(f"{APP_ORIGIN}/",),
-                                users={**devidp.SYNTHETIC_USERS, **EXTRA}) as i:
-        yield i
+    return _provider()
+
+
+_SEEDED: dict[str, dict] = {}  # issuer -> what the first use of ``seeded`` granted
 
 
 @pytest.fixture(scope="module")
 def seeded(idp, admin_engine, settings):
     from brain_nexus.infra.db import Database
 
+    if idp.issuer in _SEEDED:
+        return _SEEDED[idp.issuer]
     d = Database(settings.app_dsn())
     try:
         lines = dev_identity_seed.seed(d, settings, issuer=idp.issuer, tenant_id=T1, brand_id=B1)
@@ -67,7 +85,7 @@ def seeded(idp, admin_engine, settings):
                         tenant_id=T2, brand_id=B3, property_id=None, roles=("publisher",), created_by="test")
     finally:
         d.dispose()
-    return {"lines": lines, "other": other}
+    return _SEEDED.setdefault(idp.issuer, {"lines": lines, "other": other})
 
 
 @pytest.fixture()
@@ -427,11 +445,24 @@ def test_denied_logins_are_audited_without_token_contents(app, idp, admin_engine
 
 
 # ---- readiness -----------------------------------------------------------------------------------------------
+def test_readiness_tells_only_the_platform_more_than_ready(app, idp, monkeypatch):
+    unknown = client(app)
+    unknown.cookies.set(SESSION_COOKIE, "nobody")
+    for c in (client(app), unknown, admin_client(app, idp), login(app, idp, "dev-client-viewer")[0]):  # an administrator of a client too
+        r = c.get("/auth/v1/readiness")
+        assert (r.status_code, r.json()) == (200, {"status": "READY"}), r.text
+    r = client(app).get("/auth/v1/readiness", headers={"Authorization": "Bearer unknown"})
+    assert (r.status_code, r.json()) == (200, {"status": "READY"})
+
+
 def test_readiness_endpoint_reports_checks_without_values(app, idp):
-    r = client(app).get("/auth/v1/readiness")
+    c, r = login(app, idp, "dev-platform-admin", tenant=_op(), brand=None)
+    assert r.status_code == 200, r.text
+    r = c.get("/auth/v1/readiness")
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == "READY", body
+    assert body["env"] and len(body["checks"]) > 5 and body["missing"] == []
     assert idp.issuer not in r.text and idp.client_id not in r.text and REDIRECT not in r.text
 
 
@@ -497,3 +528,98 @@ def test_account_status_table_forced_rls_minimal_grants_and_terminal_disable(adm
     with pytest.raises(Exception), db.engine.begin() as c:
         c.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": T2})
         c.execute(text("DELETE FROM tenant_account_status WHERE user_id = :u"), {"u": uid})
+
+
+# ---- Mission 41 lane I: dev identity for both portals (operator instruction 2026-12-24; development only) ----------
+def _op() -> str:
+    from brain_nexus.core.clients import operator_tenant
+
+    return operator_tenant()
+
+
+def test_m41li_seed_grants_the_platform_admin_in_the_operator_tenant_and_the_viewer_in_the_client_brand(seeded, idp, db,
+                                                                                                      settings):
+    lines = seeded["lines"]
+    assert any(x.startswith("granted dev-platform-admin -> dev-platform-admin ['platform_admin'] (tenant-wide) in "
+                            + _op()) for x in lines), lines
+    assert any(x.startswith(f"granted dev-client-viewer -> dev-client-viewer ['client_viewer'] {B1}") for x in lines), lines
+    again = dev_identity_seed.seed(db, settings, issuer=idp.issuer, tenant_id=T1, brand_id=B1)
+    assert {x.split()[1] for x in again if x.startswith("kept")} >= {"dev-platform-admin", "dev-client-viewer"}
+    with db.engine.begin() as c:  # the operator membership: human, tenant-wide, internal; the viewer's: client kind
+        c.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": _op()})
+        row = c.execute(text("SELECT kind, human, brand_id, roles FROM tenant_memberships WHERE tenant_id = :t"
+                             " AND actor_id = 'dev-platform-admin' AND active"), {"t": _op()}).one()
+        assert (row.kind, row.human, row.brand_id, list(row.roles)) == ("internal", True, None, ["platform_admin"])
+        c.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": T1})
+        row = c.execute(text("SELECT kind, human, brand_id, roles FROM tenant_memberships WHERE tenant_id = :t"
+                             " AND actor_id = 'dev-client-viewer' AND active"), {"t": T1}).one()
+        assert (row.kind, row.human, row.brand_id, list(row.roles)) == ("client", False, B1, ["client_viewer"])
+
+
+def test_m41li_platform_admin_signs_in_to_the_operator_tenant_and_gets_the_super_admin_portal(app, idp):
+    c, r = login(app, idp, "dev-platform-admin", tenant=_op(), brand=None)
+    assert r.status_code == 200, r.text
+    assert r.json()["roles"] == ["platform_admin"] and r.json()["mfa"] is True
+    me = c.get("/sandbox/v1/portal/me")
+    assert me.status_code == 200, me.text
+    b = me.json()
+    assert (b["portal"], b["platform_role"], b["client_role"], b["tenant_id"], b["brand_id"], b["human"]) == (
+        "super_admin", "platform_admin", None, _op(), None, True)
+    assert {"clients.manage", "clients.read_all", "content.read_all_clients", "platform.health"} <= set(b["permissions"])
+    for path in ("/sandbox/v1/platform/overview", "/sandbox/v1/platform/clients", "/sandbox/v1/platform/plans"):
+        r = c.get(path)
+        assert r.status_code == 200, (path, r.text[:300])
+    # the same identity has no membership in a client tenant: it cannot sign in there (no implicit client access)
+    _, r = login(app, idp, "dev-platform-admin", tenant=T1, brand=None)
+    assert r.status_code == 403 and r.json()["reason"] == "NO_MEMBERSHIP", r.text
+
+
+def test_m41li_platform_admin_without_mfa_cannot_sign_in(app, idp, db):
+    DbMembershipStore(db).grant(issuer=idp.issuer, subject=EXTRA["t-padmin-nomfa"]["sub"],
+                                actor_id=f"t-padmin-nomfa-{RUN}", tenant_id=_op(), brand_id=None, property_id=None,
+                                roles=("platform_admin",), human=True, created_by="test")
+    _, r = login(app, idp, "t-padmin-nomfa", tenant=_op(), brand=None)
+    assert r.status_code == 403 and r.json()["reason"] == "NO_ROLES", r.text  # privileged role withheld without MFA
+
+
+def test_m41li_client_viewer_signs_in_to_a_read_only_client_portal(app, idp):
+    c, r = login(app, idp, "dev-client-viewer", tenant=T1, brand=B1)
+    assert r.status_code == 200, r.text
+    assert r.json()["roles"] == ["client_viewer"]
+    b = c.get("/sandbox/v1/portal/me").json()
+    assert (b["portal"], b["client_role"], b["platform_role"], b["tenant_id"], b["brand_id"]) == (
+        "client", "client_viewer", None, T1, B1)
+    assert "content.decide" not in b["permissions"] and "automations.author" not in b["permissions"]
+    assert c.get("/sandbox/v1/content/items?limit=5").status_code == 200  # reads its own client's content
+    r = c.get("/sandbox/v1/approvals")  # a team-only surface
+    assert r.status_code == 403 and r.json()["error_code"] == "FORBIDDEN", r.text
+    r = c.get("/sandbox/v1/platform/clients")
+    assert r.status_code == 403, r.text
+    r = c.post("/sandbox/v1/admin/memberships", headers=H, json={"subject": "x", "actor_id": "x", "roles": ["viewer"]})
+    assert r.status_code == 403, r.text
+
+
+def test_m41li_platform_admin_is_never_assignable_through_the_admin_api_or_configuration(app, idp):
+    a = admin_client(app, idp)
+    r = a.post("/sandbox/v1/admin/memberships", headers=H, json={
+        "subject": EXTRA["t-target"]["sub"], "actor_id": f"x-padmin-{RUN}", "brand_id": None, "roles": ["platform_admin"]})
+    assert (r.status_code, r.json()["error_code"]) == (422, "ROLE_NOT_ASSIGNABLE"), r.text
+    from brain_nexus.config.environment import ConfigError
+    from brain_nexus.core.identity_admin import AdminPolicy
+
+    with pytest.raises(ConfigError):
+        AdminPolicy.from_sources({"BN_AUTH_ADMIN_ASSIGNABLE_ROLES": json.dumps(["publisher", "platform_admin"])}, None)
+
+
+def test_m41li_dev_provider_role_maps_keep_internal_and_client_groups_apart(idp):
+    from brain_nexus.core.oidc import RoleMapping
+
+    env = devidp.backend_env(idp.issuer)
+    internal = json.loads(env["BN_OIDC_ROLE_MAP"])
+    client_map = json.loads(env["BN_OIDC_CLIENT_ROLE_MAP"])
+    assert internal["bn-platform-admins"] == ["platform_admin"] and client_map == {"bn-client-viewers": ["client_viewer"]}
+    m = RoleMapping(claim="groups", internal={k: frozenset(v) for k, v in internal.items()},
+                    client={k: frozenset(v) for k, v in client_map.items()})
+    # a client group never yields an internal power, even when combined with an internal group
+    assert m.roles_for({"groups": ["bn-client-viewers", "bn-platform-admins"]}) == frozenset({"client_viewer"})
+    assert m.roles_for({"groups": ["bn-platform-admins"]}) == frozenset({"platform_admin"})

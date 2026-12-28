@@ -8,6 +8,7 @@
  * named human operator actions recorded by the backend.
  */
 import { useCallback } from "react";
+import { usdText } from "../../lib/executions-client";
 import type { ApiMode } from "../../lib/mode";
 import type { Optional } from "../../lib/optional";
 import { STAGING_CODE_TEXT, stagingApi, type StagingEvalReadiness, type StagingEvalReportList, type StagingUsageSummary } from "../../lib/staging-client";
@@ -27,7 +28,7 @@ function Readiness({ d }: { d: StagingEvalReadiness }) {
     <div className="stack" data-testid="staging-readiness" data-ready={d.ready_for_real_run ? "true" : "false"} data-real={d.real_execution}>
       <Notice tone={d.ready_for_real_run ? "warn" : "info"}>
         Real execution <strong>{d.real_execution}</strong> · technically ready for an authorized run: <strong>{d.ready_for_real_run ? "yes" : "no"}</strong> · approved cap{" "}
-        <strong data-testid="staging-cap">{formatInt(d.approved_cap_microcredits)} µcr</strong>
+        <strong data-testid="staging-cap">{usdText(d.approved_cap_microcredits)}</strong>
         {d.approved_cap_microcredits === 0 ? " (no approved spend)" : ""} · proposed initial evaluation budget {d.proposed_initial_cap_usd} USD (proposal only, not authorized) · real calls so far{" "}
         {formatInt(d.real_calls_total)}. Checked {formatUtc(d.checked_at)}.
       </Notice>
@@ -37,7 +38,7 @@ function Readiness({ d }: { d: StagingEvalReadiness }) {
         </h3>
         {d.missing.length === 0 ? (
           <p className="small muted" data-testid="staging-missing-none">
-            No technical item is missing. A real run still needs the named human authorization, the independent billing approval and the human operator recorded by the backend.
+            No technical item is missing. A real run still needs the named human authorization, the independent billing approval and the human operator recorded by the system.
           </p>
         ) : (
           <ul className="small" style={{ margin: 0 }} data-testid="staging-missing">
@@ -115,8 +116,8 @@ function Usage({ u }: { u: StagingUsageSummary }) {
   return (
     <p className="small" data-testid="staging-usage" data-requests={u.requests}>
       Last 30 days ({formatUtc(u.window_start)} – {formatUtc(u.window_end)}), {humanize(u.billing_scope)}, commercial billing {u.commercial_billing}: {formatInt(u.requests)} request(s),{" "}
-      {formatInt(u.records)} record(s), settled {formatInt(u.settled_cost_microcredits)} µcr, open reservations {formatInt(u.reserved_open_microcredits)} µcr, variance{" "}
-      {formatInt(u.variance_microcredits)} µcr, uncertain {u.uncertain_request_keys.length}.
+      {formatInt(u.records)} record(s), settled {usdText(u.settled_cost_microcredits)}, open reservations {usdText(u.reserved_open_microcredits)}, variance{" "}
+      {usdText(u.variance_microcredits)}, uncertain {u.uncertain_request_keys.length}.
     </p>
   );
 }
@@ -134,7 +135,7 @@ function Reports({ r }: { r: StagingEvalReportList }) {
         <li key={e.report_id} data-mode={e.mode} data-synthetic={e.synthetic ? "true" : "false"}>
           {formatUtc(e.created_at)} · {humanize(e.kind)} · mode {e.mode} · {humanize(e.status)} · {formatInt(e.items)} item(s), {formatInt(e.model_output_valid)} valid · real provider calls{" "}
           {formatInt(e.real_provider_calls)} · cost {e.cost_status}
-          {e.synthetic ? " · SYNTHETIC (not AI output, not evidence)" : ""}
+          {e.synthetic ? " · TEST DATA (not AI output, not evidence)" : ""}
         </li>
       ))}
     </ul>
@@ -156,8 +157,8 @@ export function StagingReadiness({ mode }: { mode: ApiMode }) {
             Staging evaluation readiness <SyntheticLabel />
           </h2>
           <p>
-            Read-only (GET /sandbox/v1/staging-eval/readiness, /usage, /evaluations). Authorization, billing approval, enabling and running are named human actions recorded by the
-            backend; this console has no control for them.
+            Read-only. Authorization, billing approval, enabling and running are named human actions recorded by the
+            system; this console has no control for them.
           </p>
         </div>
       </div>

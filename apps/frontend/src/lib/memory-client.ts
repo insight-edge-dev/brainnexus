@@ -37,7 +37,7 @@ export const memoryApi = {
     optionalGet(`memory/search${qs({ q: s.q.trim(), k: s.k, domain: s.domain || null, verified_only: s.verified_only || null, brand_id: brandId })}`, "memory search"),
   feedback: (brandId: string) => optionalGet<MemoryList<MemoryFeedbackItem>>(`memory/feedback${qs({ brand_id: brandId })}`, "memory feedback"),
   learning: (brandId: string) => optionalGet<MemoryList<MemoryLearningItem>>(`memory/learning${qs({ brand_id: brandId })}`, "memory learning"),
-  proposals: (brandId: string) => optionalGet<MemoryList<MemoryProposalItem>>(`memory/proposals${qs({ brand_id: brandId })}`, "memory proposals"),
+  proposals: (brandId: string, tenantId?: string | null) => optionalGet<MemoryList<MemoryProposalItem>>(`memory/proposals${qs({ brand_id: brandId, tenant_id: tenantId ?? null })}`, "memory proposals"),
   jobs: (brandId: string) => optionalGet<MemoryList<MemoryJobItem>>(`memory/jobs${qs({ brand_id: brandId })}`, "memory embedding jobs"),
 };
 

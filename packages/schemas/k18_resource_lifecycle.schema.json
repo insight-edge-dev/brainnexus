@@ -1,0 +1,73 @@
+{
+  "$comment": "PROPOSED (Mission 41 S8): L00 contract review pending; not frozen. RC4 contract K18 schema generated from brain_nexus.agents.central_brain.skills_guardian.AssetRow (the implementing model itself); field mapping: packages/schemas/rc4_contract_field_map.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "asset_id": {
+      "title": "Asset Id",
+      "type": "string"
+    },
+    "expires_at": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Expires At"
+    },
+    "kind": {
+      "title": "Kind",
+      "type": "string"
+    },
+    "notice": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Notice"
+    },
+    "renewal_evidence_ref": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Renewal Evidence Ref"
+    },
+    "status": {
+      "enum": [
+        "ACTIVE",
+        "NOTICE",
+        "BLOCKED_EXPIRED",
+        "FLAGGED_UNKNOWN"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "synthetic": {
+      "title": "Synthetic",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "asset_id",
+    "kind",
+    "status",
+    "notice",
+    "expires_at",
+    "renewal_evidence_ref",
+    "synthetic"
+  ],
+  "title": "AssetRow",
+  "type": "object"
+}

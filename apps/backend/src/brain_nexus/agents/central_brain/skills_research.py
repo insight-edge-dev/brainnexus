@@ -26,12 +26,12 @@ W03 (P1):
 | 4 | A11 Opportunity Intelligence | C015 Opportunity scoring (pinned) | Opportunity with rationale and expiry |
 | 5 | A03 Orchestration | O03 (W03 variant) | Queued opportunity with SLA and dependencies |
 
-Gates (spec wording, each enforced and tested): no unauthorized automated rank checks, scraping or paid connector
-assumption; 12-24 months demand + 30-90 days content is a target, not a hard gate; retries bounded and
-delayed/unavailable/failed never zero, no secret in logs; never infer historical metrics from today's post counters;
-Telegram restricted data stays in an isolated reporting-only layer; Day 1 is never held solely for missing backfill;
-polling targets only by actual entitlement; no unverified claim dispatched as fact; only aggregate/consented
-signals, no sensitive profiling; no auto-publish or unsupported ranking claim; risk overrides urgency.
+Gates (each enforced and tested): rankings are not checked or scraped without permission, and no paid source is taken
+for granted; history of 12-24 months for demand and 30-90 days for content is wished for, not required; retries have a
+limit, a late or failed value is never written as zero, and logs hold no secret; counters of today say nothing about
+the past; restricted Telegram data is only used in its own reporting layer; missing history alone does not stop Day 1;
+polling follows the real entitlement; an unchecked claim is not passed on as fact; signals are grouped or consented
+and nobody is profiled; nothing publishes itself or claims a ranking without proof; risk comes before urgency.
 Exceptions: unauthorized/incomplete source -> stop the connector / mark a gap and route to W04; conflicting
 evidence -> hold for clarification; unavailable connector -> W04; expired trend -> revalidate or archive.
 """
@@ -39,16 +39,21 @@ evidence -> hold for clarification; unavailable connector -> W04; expired trend 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from datetime import timedelta
 from statistics import median
 from typing import Any, Literal
 
+from brain_nexus.agents.central_brain.research_history import covers, region_key, with_history
 from brain_nexus.agents.central_brain.contracts import ResultStatus
+from brain_nexus.agents.central_brain.opportunity_engines import Decision, Gate, Observed, decide, of_stream, rules_gate
 from brain_nexus.agents.central_brain.registry import Implementation
 from brain_nexus.agents.central_brain.skill_base import HandlerResult, SkillModel, StepRuntime
 from brain_nexus.agents.central_brain.skills_analytics import ScopeRef, parse_ts, seal, sha
+from brain_nexus.agents.central_brain.trade_calls import is_trade_call, only_a_place
 from brain_nexus.config import provisional_defaults as provisional
 from brain_nexus.connectors.source_connectors import FetchRequest, SourceConnectorGateway
+from brain_nexus.core.ai_use import WHY_NOT
 from brain_nexus.core.redaction import secret_kinds
 
 DEMAND_TARGET_MONTHS = (12, 24)  # launch target, not a hard gate
@@ -77,6 +82,19 @@ def days(start: str, end: str) -> float:
     return round((parse_ts(end) - parse_ts(start)).total_seconds() / 86400, 2)
 
 
+def uncovered(start: str, end: str, periods: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The parts of ``start``..``end`` that no period touches. Periods may overlap, repeat or reach over the edges."""
+    out, at = [], start
+    for a, b in sorted(periods, key=lambda p: parse_ts(p[0])):
+        if parse_ts(a) >= parse_ts(end):
+            break
+        if parse_ts(a) > parse_ts(at):
+            out.append((at, a))
+        if parse_ts(b) > parse_ts(at):
+            at = b
+    return [*out, (at, end)] if parse_ts(at) < parse_ts(end) else out
+
+
 class SourceIn(SkillModel):
     source_id: str
     category: str
@@ -84,6 +102,7 @@ class SourceIn(SkillModel):
     method: str
     authorization: str
     authorization_ref: str | None = None
+    ai_use: str = "unknown"
     permission_revoked: bool = False
     paid: bool = False
     simulate: str = "ok"
@@ -101,6 +120,10 @@ class SourceRow(SkillModel):
     route_to: Literal["W04"] | None = None
     memory_eligible: bool
     synthetic: bool
+    # by what right it is used: the claim, the proof it names, and what a person said about AI
+    authorization: str | None = None
+    authorization_ref: str | None = None
+    ai_use: str = "unknown"
 
 
 def authorize_source(s: SourceIn) -> SourceRow:
@@ -113,7 +136,8 @@ def authorize_source(s: SourceIn) -> SourceRow:
         return SourceRow(source_id=s.source_id, category=s.category, connector_id=s.connector_id, method=s.method,
                          status=status, code=code, reason=reason,  # type: ignore[arg-type]
                          route_to="W04" if route else None,
-                         memory_eligible=status == "AUTHORIZED" and not synthetic, synthetic=synthetic)
+                         memory_eligible=status == "AUTHORIZED" and not synthetic, synthetic=synthetic,
+                         authorization=s.authorization, authorization_ref=s.authorization_ref, ai_use=s.ai_use)
 
     if adm.code == "METHOD_FORBIDDEN":
         return row("REFUSED", adm.code, adm.reason)
@@ -135,6 +159,9 @@ def authorize_source(s: SourceIn) -> SourceRow:
     if s.category in REPORTING_ONLY:
         return row("REPORTING_ONLY", "REPORTING_ONLY", "Telegram restricted data: isolated reporting-only layer "
                    "(no applicable permission for AI memory or search)", route=False)
+    if not synthetic and s.ai_use != "allowed":  # TR15-01: these runs exist for AI, so a source without that permission is not taken at all
+        return row("REFUSED" if s.ai_use == "refused" else "GAP", "AI_USE_REFUSED" if s.ai_use == "refused" else "AI_USE_NOT_RECORDED",
+                   f"{WHY_NOT.get(s.ai_use, WHY_NOT['unknown'])}: not taken", route=False)
     return row("AUTHORIZED", "ADMITTED", adm.reason + ("; synthetic fixture (labelled)" if synthetic else ""),
                route=False)
 
@@ -178,7 +205,7 @@ def source_authorization(rt: StepRuntime, inp: AuthInput) -> HandlerResult:
         "gaps": sum(1 for r in rows if r.status in ("GAP", "REVOKED")),
         "refused": sum(1 for r in rows if r.status == "REFUSED"),
         "route_to_w04": tuple(r.source_id for r in rows if r.route_to == "W04"),
-        "rules": ("No unauthorized automated rank checks, scraping or paid connector assumption.",)})
+        "rules": ("No automatic rank checks, scraping or paid connectors that nobody permitted.",)})
     return HandlerResult(ResultStatus.COMPLETED, out, (), 1.0)
 
 
@@ -240,6 +267,7 @@ def backfill_queue(rt: StepRuntime, inp: QueueInput) -> HandlerResult:
                                    source_id=r.source_id, connector_id=r.connector_id, window_kind="demand",
                                    start_at=w.demand_start_at, end_at=w.demand_end_at, span=span, span_unit="months",
                                    target="12-24 months demand", target_status=_target(span, *DEMAND_TARGET_MONTHS)))
+    items.sort(key=lambda i: i.start_at, reverse=True)  # the most recent time first
     notes = ["The 12-24 month demand / 30-90 day content windows are launch targets, not a hard gate."]
     if any(i.target_status == "BELOW_TARGET" for i in items):
         notes.append("At least one window is below its target: recorded as a coverage note, never blocking.")
@@ -326,13 +354,6 @@ def raw_manifests(rt: StepRuntime, inp: ManifestInput) -> HandlerResult:
 
 
 # ---- 4. A09 / C047 (W02): validated records and coverage map ---------------------------------------
-class ValidateInput(SkillModel):
-    scope: ScopeRef
-    as_of: str
-    seen_record_ids: tuple[str, ...] = ()
-    manifests: RawManifests
-
-
 class ValidatedRecord(SkillModel):
     record_id: str
     source_id: str
@@ -347,6 +368,21 @@ class ValidatedRecord(SkillModel):
     synthetic: bool
     evidence_ref: str
     usable: bool
+    region: str | None = None
+    observed_at: str | None = None  # when it was read off; the period says what time it is about
+
+
+class ValidateInput(SkillModel):
+    scope: ScopeRef
+    as_of: str
+    seen_record_ids: tuple[str, ...] = ()
+    manifests: RawManifests
+    history: tuple[ValidatedRecord, ...] = ()  # what approved runs of this brand hold already
+
+
+class Missing(SkillModel):
+    start_at: str
+    end_at: str  # the first moment that is no longer missing
 
 
 class Coverage(SkillModel):
@@ -357,6 +393,10 @@ class Coverage(SkillModel):
     periods_usable: int | None  # None when nothing was fetched (never 0 for a failed fetch)
     months_covered: float | None
     route_to: Literal["W04"] | None = None
+    days_covered: float | None = None  # the time itself: two figures for the same week are one week
+    days_asked: float | None = None
+    periods_known: int = 0  # held already by an approved run: a repeated entry adds nothing and loses nothing
+    missing: tuple[Missing, ...] = ()  # which part of the asked time has no figure
 
 
 class ValidatedRecords(SkillModel):
@@ -398,11 +438,12 @@ def validated_records(rt: StepRuntime, inp: ValidateInput) -> HandlerResult:
                 record_id=rid, source_id=m.source_id, kind=str(r["kind"]), metric=str(r["metric"]),
                 value=r.get("value"), unit=str(r["unit"]), period_start_at=r["period_start_at"],
                 period_end_at=r["period_end_at"], status=status, reasons=tuple(reasons),  # type: ignore[arg-type]
-                synthetic=bool(r.get("synthetic")), evidence_ref=str(r["evidence_ref"]), usable=status == "VALID"))
-        groups: dict[tuple[str, str, str], list[int]] = {}
+                synthetic=bool(r.get("synthetic")), evidence_ref=str(r["evidence_ref"]), usable=status == "VALID",
+                region=r.get("region"), observed_at=r.get("observed_at")))
+        groups: dict[tuple[str, ...], list[int]] = {}
         for i, x in enumerate(mine):
             if x.status == "VALID":
-                groups.setdefault((x.metric, x.period_start_at, x.period_end_at), []).append(i)
+                groups.setdefault((x.metric, x.period_start_at, x.period_end_at, region_key(x.region)), []).append(i)
         for idxs in groups.values():
             if len({mine[i].value for i in idxs}) > 1:
                 for i in idxs:
@@ -411,18 +452,24 @@ def validated_records(rt: StepRuntime, inp: ValidateInput) -> HandlerResult:
                         "reasons": mine[i].reasons + ("conflicting values for the same period: annotated, never "
                                                       "averaged",)})
         out.extend(mine)
+        periods = {(x.period_start_at, x.period_end_at) for x in mine if x.usable}
+        known = {(x.period_start_at, x.period_end_at) for x in inp.history if x.usable and x.source_id == m.source_id and (x.kind == "demand") ==
+                 (m.window_kind == "demand") and x.period_start_at < m.window_end_at and x.period_end_at > m.window_start_at} - periods
+        holes = uncovered(m.window_start_at, m.window_end_at, periods | known)
+        asked = days(m.window_start_at, m.window_end_at)
+        window: dict[str, Any] = {"days_asked": asked, "periods_known": len(known), "missing": tuple(Missing(start_at=a, end_at=b) for a, b in holes)}
         if m.outcome != "FETCHED":
             coverage.append(Coverage(source_id=m.source_id, window_kind=m.window_kind, fetch_outcome=m.outcome,
                                      status=m.outcome, periods_usable=None, months_covered=None,  # type: ignore[arg-type]
-                                     route_to="W04" if m.outcome in ("UNAVAILABLE", "REFUSED", "FAILED") else None))
+                                     route_to="W04" if m.outcome in ("UNAVAILABLE", "REFUSED", "FAILED") else None, **window))
             continue
-        periods = {(x.period_start_at, x.period_end_at) for x in mine if x.usable}
-        cov_m = round(sum(months(a, b) for a, b in periods), 2) if periods else 0.0
-        status = "GAP" if not periods else "COVERED" if cov_m >= (DEMAND_TARGET_MONTHS[0] if m.window_kind == "demand"
-                                                                   else CONTENT_TARGET_DAYS[0] / 30.4375) else "PARTIAL"
+        cov_d = max(0.0, round(asked - sum(days(a, b) for a, b in holes), 2))
+        cov_m = round(cov_d / 30.4375, 2)
+        enough = cov_m >= (DEMAND_TARGET_MONTHS[0] if m.window_kind == "demand" else CONTENT_TARGET_DAYS[0] / 30.4375)
+        status = "GAP" if not (periods or known) else "COVERED" if enough and not holes else "PARTIAL"
         coverage.append(Coverage(source_id=m.source_id, window_kind=m.window_kind, fetch_outcome=m.outcome,
-                                 status=status, periods_usable=len(periods), months_covered=cov_m,  # type: ignore[arg-type]
-                                 route_to="W04" if status == "GAP" else None))
+                                 status=status, periods_usable=len(periods), months_covered=cov_m, days_covered=cov_d,  # type: ignore[arg-type]
+                                 route_to="W04" if status == "GAP" else None, **window))
     res = seal(ValidatedRecords, {
         "records": tuple(out), "coverage": tuple(coverage), "usable": sum(1 for x in out if x.usable),
         "rejected": sum(1 for x in out if x.status == "REJECTED"), "missing": sum(1 for x in out if x.status == "MISSING"),
@@ -483,6 +530,14 @@ class BaselineInput(SkillModel):
     validated: ValidatedRecords
     registry: EvidenceRegistry
     route_to_w04: tuple[str, ...]
+    history: tuple[ValidatedRecord, ...] = ()  # Mission 45: approved entries of earlier runs of this brand
+
+    def counted(self) -> tuple[tuple[ValidatedRecord, ...], int]:
+        """The entries the calculation rests on, and how many of them come from earlier runs."""
+        eligible = {*self.registry.searchable_after_approval, *self.registry.synthetic_labelled}
+        own = tuple(x for x in self.validated.records if x.record_id in eligible)
+        both = with_history(own, self.history, self.windows.demand_start_at, self.windows.demand_end_at)
+        return both, len(both) - len(own)
 
 
 class Baseline(SkillModel):
@@ -495,6 +550,8 @@ class Baseline(SkillModel):
     minimum: float | None
     maximum: float | None
     evidence_class: Literal["recorded", "synthetic"]
+    covers: str = ""  # Mission 45: a day, a week, a month; figures of different lengths have their own baseline
+    region: str | None = None
 
 
 class ResearchBrief(SkillModel):
@@ -508,31 +565,44 @@ class ResearchBrief(SkillModel):
     sha256: str
 
 
+def gap_text(c: Coverage) -> str:
+    said = f"{c.source_id}/{c.window_kind}: {c.status}"
+    if c.days_covered is not None and c.days_asked is not None:
+        said += f", {c.days_covered:g} of {c.days_asked:g} days"
+    gone = [f"{m.start_at[:10]} until before {m.end_at[:10]}" for m in c.missing]
+    return said + (f"; missing: {', '.join(gone[:12])}" + (f" and {len(gone) - 12} more" if len(gone) > 12 else "") if gone else "")
+
+
 def demand_baseline(rt: StepRuntime, inp: BaselineInput) -> HandlerResult:
     rt.use_tool("normalizer")
     rt.use_tool("source register")
-    eligible = set(inp.registry.searchable_after_approval) | set(inp.registry.synthetic_labelled)
-    groups: dict[tuple[str, str, str, bool], list[float]] = {}
-    for x in inp.validated.records:
-        if x.kind == "demand" and x.record_id in eligible and x.value is not None:
-            groups.setdefault((x.source_id, x.metric, x.unit, x.synthetic), []).append(x.value)
+    counted, earlier = inp.counted()
+    groups: dict[tuple[str, str, str, bool, str, str], list[float]] = {}
+    said: dict[str, str | None] = {}  # a region as it was first written
+    for x in counted:
+        if x.kind == "demand" and x.value is not None:
+            said.setdefault(region_key(x.region), x.region)
+            groups.setdefault((x.source_id, x.metric, x.unit, x.synthetic, covers(x.period_start_at, x.period_end_at), region_key(x.region)),
+                              []).append(x.value)
     bases = []
-    for (src, metric, unit, syn), vals in sorted(groups.items()):
+    for (src, metric, unit, syn, span, region), vals in sorted(groups.items()):
         ok = len(vals) >= MIN_BASELINE_PERIODS
         bases.append(Baseline(source_id=src, metric=metric, unit=unit, periods=len(vals),
                               status="BASELINE" if ok else "INSUFFICIENT_HISTORY",
                               median=round(median(vals), 4) if ok else None, minimum=min(vals) if ok else None,
-                              maximum=max(vals) if ok else None, evidence_class="synthetic" if syn else "recorded"))
+                              maximum=max(vals) if ok else None, evidence_class="synthetic" if syn else "recorded",
+                              covers=span, region=said[region]))
     real = [b for b in bases if b.evidence_class == "recorded"]
     status = "RECORDED" if real else "SYNTHETIC_ONLY" if bases else "NO_USABLE_RECORDS"
-    gaps = tuple(f"{c.source_id}/{c.window_kind}: {c.status}" for c in inp.validated.coverage
-                 if c.status not in ("COVERED",))
+    gaps = tuple(gap_text(c) for c in inp.validated.coverage if c.status != "COVERED")
     st = [f"Demand window {inp.windows.demand_start_at} to {inp.windows.demand_end_at} "
           f"({months(inp.windows.demand_start_at, inp.windows.demand_end_at)} months; target 12-24, not a hard gate).",
           f"{len([b for b in bases if b.status == 'BASELINE'])} baseline(s); "
           f"{len([b for b in bases if b.status == 'INSUFFICIENT_HISTORY'])} with insufficient history (null, never "
           "estimated); no historical metric was inferred from today's counters.",
           "Day 1 is not held for missing backfill: coverage gaps are recorded and routed to W04 manual evidence."]
+    if earlier:
+        st.append(f"{earlier} approved figure(s) of earlier runs of this brand are counted as well.")
     if status == "SYNTHETIC_ONLY":
         st.insert(0, "SYNTHETIC ONLY: every baseline is synthetic test data, not a recorded measurement.")
     if status == "NO_USABLE_RECORDS":
@@ -552,6 +622,8 @@ class SignalsInput(SkillModel):
     sources: tuple[SourceIn, ...]
     signals: tuple[dict[str, Any], ...]
     seen_signal_ids: tuple[str, ...] = ()
+    earlier: tuple[dict[str, Any], ...] = ()  # Mission 45: signals approved runs of this brand accepted
+    entered: dict[str, dict[str, str]] = {}  # id or announcement -> the earlier entry: its state, its title and since when
 
 
 class Candidate(SkillModel):
@@ -568,6 +640,33 @@ class Candidate(SkillModel):
     synthetic: bool
     status: Literal["CANDIDATE", "EXPIRED", "REJECTED", "DUPLICATE", "NOT_FETCHED"]
     reasons: tuple[str, ...]
+    same_as: str | None = None  # the entry of this run that stands for the same announcement
+    source_refs: tuple[dict[str, str], ...] = ()  # every place this announcement came through
+
+
+def announcement_keys(x: dict[str, Any]) -> tuple[str, ...]:
+    """Two notes are one announcement when they say the same and name the same first source. The same words alone are not
+    enough (two places may report independently), and the same source alone is not (one report holds many statements)."""
+    said = re.sub(r"\W+", " ", f"{x['topic']} {x['claim']}").strip().casefold()
+    first = sorted({" ".join(str(e["evidence_ref"]).split()).casefold() for e in x.get("evidence") or () if e.get("stance") == "supports"})
+    return tuple(f"same:{sha([said, r])[:32]}" for r in first)
+
+
+TRADE_CALL = "reads like a call to buy or sell: never used as an observation"
+ENTERED_BEFORE = "entered before: it counts once"
+
+
+def entered_before(topic: str, entry: dict[str, str] | None) -> str:
+    """What the person who enters something again has to know: what became of the first entry, and where it stands."""
+    e = entry or {}
+    if e.get("state") == "waiting":
+        return (f'"{topic}" was entered before and still waits for the decision of a second person. It stands under Approvals as "{e["title"]}",'
+                f' since {e["since"]}. It can be entered again if it is refused there.')
+    if e.get("state") == "approved":
+        return f'"{topic}" was entered before and is approved already. It stands under Approvals as "{e["title"]}", since {e["since"]}.'
+    if e.get("state") == "running":
+        return f'"{topic}" was entered before and is being checked right now.'
+    return f'"{topic}" was entered before.'
 
 
 class CandidateSignals(SkillModel):
@@ -578,6 +677,19 @@ class CandidateSignals(SkillModel):
     route_to_w04: tuple[str, ...]
     prior_sha256: None = None
     sha256: str
+
+
+def _join(first: dict[str, Any], again: dict[str, Any]) -> None:
+    """The second note of one announcement: the first one stands for both and names both places. A place that only repeats
+    the same first source confirms nothing, so it never counts as a further source; the higher risk holds for both."""
+    first["source_refs"] = (*first["source_refs"], *again["source_refs"])
+    known = {(e.get("evidence_ref"), e.get("source_id"), e.get("stance")) for e in first["evidence"]}
+    first["evidence"] = (*first["evidence"], *(e for e in again["evidence"] if (e.get("evidence_ref"), e.get("source_id"), e.get("stance")) not in known))
+    order = ("low", "medium", "high")
+    first["risk"] = max(first["risk"], again["risk"], key=lambda r: order.index(r) if r in order else 2)
+    first["synthetic"] = first["synthetic"] or again["synthetic"]
+    again.update(status="DUPLICATE", same_as=first["signal_id"],
+                 reasons=(f"the same announcement from the same first source as \"{first['topic']}\": it counts once, with both places",))
 
 
 def candidate_signals(rt: StepRuntime, inp: SignalsInput) -> HandlerResult:
@@ -606,7 +718,8 @@ def candidate_signals(rt: StepRuntime, inp: SignalsInput) -> HandlerResult:
             route.add(sid)  # unavailable connector -> W04
     seen = set(inp.seen_signal_ids)
     in_run: set[str] = set()
-    out: list[Candidate] = []
+    lead: dict[str, dict[str, Any]] = {}  # announcement -> the candidate that stands for it
+    out: list[dict[str, Any]] = []
     for x in inp.signals:
         sid, src = str(x["signal_id"]), str(x["source_id"])
         r = rows.get(src)
@@ -622,22 +735,35 @@ def candidate_signals(rt: StepRuntime, inp: SignalsInput) -> HandlerResult:
         elif r.status == "REPORTING_ONLY":
             status = "REJECTED"
             reasons.append("Telegram restricted data is reporting-only: never a trend trigger")
+        elif is_trade_call(x["topic"], x["claim"], *(r for e in x.get("evidence") or () if (r := e.get("evidence_ref")) and not only_a_place(r))):
+            status = "REJECTED"
+            reasons.append(TRADE_CALL)
         elif sid in in_run or sid in seen:
             status = "DUPLICATE"
-            reasons.append("duplicate signal id: deduplicated (already observed)")
+            reasons.extend((ENTERED_BEFORE, entered_before(str(x["topic"]), inp.entered.get(sid))) if sid not in in_run else
+                           ("duplicate signal id: deduplicated (already observed)",))
         elif x["expires_at"] <= inp.as_of:
             status = "EXPIRED"
             reasons.append("expired trend: revalidate with fresh evidence or archive")
         in_run.add(sid)
-        out.append(Candidate(signal_id=sid, source_id=src, kind=str(x["kind"]), topic=str(x["topic"]),
-                             claim=str(x["claim"]), observed_at=x["observed_at"], expires_at=x["expires_at"],
-                             risk=str(x.get("risk", "low")), urgency=str(x.get("urgency", "low")),
-                             evidence=tuple(x.get("evidence") or ()), synthetic=bool(x.get("synthetic")),
-                             status=status, reasons=tuple(reasons)))  # type: ignore[arg-type]
+        me: dict[str, Any] = dict(
+            signal_id=sid, source_id=src, kind=str(x["kind"]), topic=str(x["topic"]), claim=str(x["claim"]), observed_at=x["observed_at"],
+            expires_at=x["expires_at"], risk=str(x.get("risk", "low")), urgency=str(x.get("urgency", "low")), evidence=tuple(x.get("evidence") or ()),
+            synthetic=bool(x.get("synthetic")), status=status, reasons=tuple(reasons), source_refs=({"source_id": src, "signal_id": sid},))
+        if status == "CANDIDATE":
+            keys = announcement_keys(x)
+            twin = next((lead[k] for k in keys if k in lead), None)
+            if twin is not None:
+                _join(twin, me)
+            elif again := [k for k in keys if k in seen]:
+                me.update(status="DUPLICATE", reasons=(ENTERED_BEFORE, entered_before(me["topic"], inp.entered.get(again[0]))))
+            for k in keys if me["status"] == "CANDIDATE" or twin is not None else ():
+                lead.setdefault(k, twin or me)
+        out.append(me)
     targets = tuple({"source_id": s.source_id, "connector_id": s.connector_id,
                      "poll_interval_minutes": s.poll_interval_minutes, "entitled": True}
                     for s in inp.sources if _usable(rows[s.source_id]) and s.poll_interval_minutes)
-    res_out = seal(CandidateSignals, {"candidates": tuple(out), "sources": tuple(rows[k] for k in sorted(rows)),
+    res_out = seal(CandidateSignals, {"candidates": tuple(Candidate(**c) for c in out), "sources": tuple(rows[k] for k in sorted(rows)),
                                       "polling_targets": targets, "fetches": tuple(fetches),
                                       "route_to_w04": tuple(sorted(route))})
     return HandlerResult(ResultStatus.COMPLETED, res_out, (), 1.0)
@@ -662,6 +788,7 @@ class Dossier(SkillModel):
     confidence: float
     synthetic: bool
     next_action: str
+    source_refs: tuple[dict[str, str], ...] = ()
 
 
 class Verification(SkillModel):
@@ -697,7 +824,7 @@ def verify_signals(rt: StepRuntime, inp: VerifyInput) -> HandlerResult:
                            topic=c.topic, claim=c.claim, claim_status=claim, status=status,  # type: ignore[arg-type]
                            supporting_sources=tuple(sup), contradicting=tuple(con),
                            evidence_refs=tuple(sorted(e["evidence_ref"] for e in ev)), confidence=max(conf, 0.0),
-                           synthetic=synthetic, next_action=nxt))
+                           synthetic=synthetic, next_action=nxt, source_refs=c.source_refs))
     res = seal(Verification, {"dossiers": tuple(out), "verified": sum(1 for d in out if d.status == "VERIFIED"),
                               "pending": sum(1 for d in out if d.status == "PENDING_EVIDENCE"),
                               "conflicting": sum(1 for d in out if d.status == "CONFLICTING"),
@@ -724,7 +851,7 @@ class AudienceContext(SkillModel):
 def audience_context(rt: StepRuntime, inp: AudienceInput) -> HandlerResult:
     rt.use_tool("aggregate audience analytics")
     rt.use_tool("anonymizer")
-    known = {d.signal_id for d in inp.verification.dossiers}
+    known = {i: d.signal_id for d in inp.verification.dossiers for i in (d.signal_id, *(r["signal_id"] for r in d.source_refs))}
     acc, rej = [], []
     by: dict[str, list[str]] = {}
     for a in inp.audience:
@@ -747,7 +874,7 @@ def audience_context(rt: StepRuntime, inp: AudienceInput) -> HandlerResult:
             rej.append({**item, "reasons": reasons})
         else:
             acc.append({**item, "cohort_size": size, "evidence_ref": a.get("evidence_ref")})
-            by.setdefault(str(a["signal_id"]), []).append(str(a.get("segment")))
+            by.setdefault(known[a["signal_id"]], []).append(str(a.get("segment")))
     res = seal(AudienceContext, {"accepted": tuple(acc), "rejected": tuple(rej),
                                  "by_signal": {k: tuple(v) for k, v in sorted(by.items())},
                                  "prior_sha256": inp.verification.sha256})
@@ -758,9 +885,32 @@ def audience_context(rt: StepRuntime, inp: AudienceInput) -> HandlerResult:
 class OpportunityInput(SkillModel):
     scope: ScopeRef
     as_of: str
+    regulated: bool = False
     candidates: CandidateSignals
     verification: Verification
     audience: AudienceContext
+
+
+# Mission 45: the twelve traffic streams an opportunity can belong to (contract K04)
+Stream = Literal["evergreen", "seasonal", "monthly_trends", "weekly_trends", "breaking_trends", "predictive",
+                 "adjacent_audiences", "general_mass", "underserved_questions", "community_led", "commercial_intent",
+                 "original_resources"]
+
+
+def traffic_stream(kind: str, observed_at: str, expires_at: str) -> tuple[Stream, str]:
+    """The stream of one verified signal, from what was observed: its kind and how long it lasts. No model decides."""
+    days = (parse_ts(expires_at) - parse_ts(observed_at)).total_seconds() / 86400
+    if kind == "scheduled_release":
+        return "predictive", "a scheduled release that is known in advance"
+    if kind == "community_question":
+        return "underserved_questions", "a question the audience asked"
+    if kind == "news_event" or days <= 2:
+        return "breaking_trends", f"{kind.replace('_', ' ')}, current for {days:.0f} day(s)"
+    if days <= 10:
+        return "weekly_trends", f"{kind.replace('_', ' ')}, current for {days:.0f} days"
+    if days <= 45:
+        return "monthly_trends", f"{kind.replace('_', ' ')}, current for {days:.0f} days"
+    return "seasonal", f"{kind.replace('_', ' ')}, current for {days:.0f} days"
 
 
 class Opportunity(SkillModel):
@@ -777,25 +927,57 @@ class Opportunity(SkillModel):
     auto_publish: Literal[False] = False
     ranking_claim: None = None
     status: Literal["PROPOSED"] = "PROPOSED"
+    stream: Stream | None = None  # None only on records made before Mission 45
+    stream_reason: str | None = None
+    source_refs: tuple[dict[str, str], ...] = ()  # every place the announcement came through
+    # Mission 45 (TR01-02): what it says about itself; None only on records made before
+    engine: str | None = None
+    confidence: float | None = None
+    score_profile: str | None = None
+    decision: Decision | None = None
+    gates: tuple[Gate, ...] = ()
 
 
 class Opportunities(SkillModel):
     opportunities: tuple[Opportunity, ...]
+    observed: tuple[Observed, ...] = ()  # seen, but a check failed: only watched
     not_scored: tuple[dict[str, str], ...]
     prior_sha256: str
     sha256: str
 
 
 URGENCY_W = {"high": 1.0, "medium": 0.6, "low": 0.3}
+PROFILE = "observed-demand-v1"  # the name of the weights below; other weights get another name
+
+
+def gates_of(d: Dossier, c: Candidate, as_of: str, regulated: bool) -> tuple[Gate, ...]:
+    """The checks of one observation. Each stands for itself; no score makes up for one that failed."""
+    said, against = len(d.supporting_sources), len(d.contradicting)
+    promise = bool(RANK_CLAIM.search(d.claim) or RANK_CLAIM.search(d.topic))
+    return (
+        Gate(name="evidence", outcome="passed" if d.status == "VERIFIED" else "failed", why=(
+            f"{said} places say so." if d.status == "VERIFIED" else f"{against} places say otherwise." if against
+            else f"Only {said} place says so. {VERIFIED_MIN_SOURCES} are needed.")),
+        Gate(name="current", outcome="passed" if c.expires_at > as_of else "failed",
+             why="It still holds." if c.expires_at > as_of else "It ran out. Look again."),
+        Gate(name="wording", outcome="failed" if promise else "passed",
+             why="It promises a rank or a result that nobody can prove." if promise else "No call to trade and no promise."),
+        Gate(name="rights", outcome="passed", why="Every place it came from may be used."),
+        rules_gate(regulated or c.risk == "high"))
 
 
 def score_opportunities(rt: StepRuntime, inp: OpportunityInput) -> HandlerResult:
     rt.use_tool("opportunity scorecard")
     rt.use_tool("expiry registry")
     cand = {c.signal_id: c for c in inp.candidates.candidates}
-    opps, skipped = [], []
+    opps, skipped, observed = [], [], []
     for d in inp.verification.dossiers:
         c = cand[d.signal_id]
+        stream, basis = traffic_stream(c.kind, c.observed_at, c.expires_at)
+        engine, gates = of_stream(stream) or "emerging", gates_of(d, c, inp.as_of, inp.regulated)
+        decision = decide(gates, later=c.kind == "scheduled_release")
+        if decision == "observe":
+            observed.append(Observed(topic=d.topic, engine=engine, confidence=d.confidence, gates=gates, synthetic=d.synthetic))
         if d.status != "VERIFIED":
             skipped.append({"signal_id": d.signal_id, "reason": f"{d.status}: {d.next_action}"})
             continue
@@ -813,11 +995,14 @@ def score_opportunities(rt: StepRuntime, inp: OpportunityInput) -> HandlerResult
                      ("aggregate audience context: " + ", ".join(seg)) if seg else
                      "no admissible audience context (not inferred)",
                      f"expires {c.expires_at}: revalidate or archive after expiry")
-        opps.append(Opportunity(opportunity_id=f"opp-{sha([d.dossier_id, c.expires_at])[:12]}", signal_id=d.signal_id,
+        places = sorted({r["source_id"] for r in d.source_refs})
+        if len(d.source_refs) > 1:
+            rationale += (f"the same announcement came in {len(d.source_refs)} times through {', '.join(places)}: one subject, counted once",)
+        opps.append(Opportunity(engine=engine, confidence=d.confidence, score_profile=PROFILE, decision=decision, gates=gates, stream=stream, stream_reason=basis, opportunity_id=f"opp-{sha([d.dossier_id, c.expires_at])[:12]}", signal_id=d.signal_id,
                                 dossier_id=d.dossier_id, topic=d.topic, rationale=rationale, score=score, risk=c.risk,
-                                urgency=c.urgency, expires_at=c.expires_at, synthetic=d.synthetic))
+                                urgency=c.urgency, expires_at=c.expires_at, synthetic=d.synthetic, source_refs=d.source_refs))
     res = seal(Opportunities, {"opportunities": tuple(sorted(opps, key=lambda o: (-o.score, o.opportunity_id))),
-                               "not_scored": tuple(skipped), "prior_sha256": inp.audience.sha256})
+                               "observed": tuple(observed), "not_scored": tuple(skipped), "prior_sha256": inp.audience.sha256})
     return HandlerResult(ResultStatus.COMPLETED, res, (), 0.9)
 
 

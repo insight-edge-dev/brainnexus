@@ -37,10 +37,10 @@ from fastapi import APIRouter, Header
 
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.sandbox.models import ResponseModel
-from brain_nexus.sandbox.service import SandboxService
+from brain_nexus.sandbox.service import SandboxService, platform_only
 
 WATCHDOG_ENV = "BN_WATCHDOG_STATE"
-MAX_STATE_BYTES = 32 * 1024 * 1024
+MAX_STATE_BYTES = 2 * 1024 * 1024 * 1024  # the journal only grows, by up to 1 MB a day; every query below goes through an index or a short table
 MAX_ROWS = 100
 FUTURE_TOLERANCE_MS = 60_000
 SQLITE_MAGIC = b"SQLite format 3\x00"
@@ -132,17 +132,53 @@ def _base(status: str, reason: str, now_ms: int) -> dict[str, Any]:
             "note": NOTE, "synthetic": True}
 
 
-def _query(path: Path) -> dict[str, list[dict[str, Any]]]:
-    conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
-    conn.row_factory = sqlite3.Row
+def _open(path: Path) -> sqlite3.Connection:
+    """Read only. A server mounts the folder read only; there SQLite cannot make its lock files. Then, and only while no
+    unfinished journal lies beside the file, the file itself is the whole state and is read as it is."""
+    uri = path.resolve().as_uri()
+    conn = sqlite3.connect(uri + "?mode=ro", uri=True, timeout=2)
     try:
-        conn.execute("PRAGMA query_only=ON")
+        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    except sqlite3.OperationalError:
+        conn.close()
+        if Path(f"{path}-wal").exists():
+            raise
+        conn = sqlite3.connect(uri + "?mode=ro&immutable=1", uri=True, timeout=2)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA query_only=ON")
+    return conn
+
+
+def read_last_challenge(path: str | None) -> tuple[bool, dict[str, Any] | None]:
+    """(could it be read, the newest weekly challenge). ``None``: this watchdog was never put to the test."""
+    if not path or not Path(path).is_file():
+        return False, None
+    try:
+        conn = _open(Path(path))
+        try:
+            r = conn.execute("SELECT at_ms, kind, payload FROM events WHERE kind IN ('challenge.passed', 'challenge.failed')"
+                             " ORDER BY seq DESC LIMIT 1").fetchone()
+        finally:
+            conn.close()
+        if r is None:
+            return True, None
+        steps = json.loads(r["payload"])["steps"]
+        return True, {"at": datetime.fromtimestamp(_ms(r["at_ms"], "challenge time") / 1000, tz=timezone.utc), "passed": r["kind"] == "challenge.passed",
+                      "failed_steps": [_id(s["step"], "step") for s in steps if s["ok"] is not True][:20]}
+    except (sqlite3.Error, ValueError, KeyError, TypeError):  # _Invalid is a ValueError
+        return False, None
+
+
+def _query(path: Path) -> dict[str, list[dict[str, Any]]]:
+    conn = _open(path)
+    # one look into the index for each service: the heartbeats themselves are never read through
+    beats = "SELECT s.service_id, (SELECT max(h.at_ms) FROM heartbeats h WHERE h.service_id = s.service_id) AS last_ms FROM services s"
+    try:
         q = {
             "services": "SELECT service_id, scope, cadence_s, grace_s, start_time_ms FROM services"
                         " ORDER BY service_id LIMIT ?",
-            "beats": "SELECT service_id, max(at_ms) AS last_ms FROM heartbeats GROUP BY service_id"
-                     " ORDER BY service_id LIMIT ?",
-            "newest": "SELECT max(m) AS m FROM (SELECT max(at_ms) AS m FROM heartbeats"
+            "beats": f"SELECT service_id, last_ms FROM ({beats}) WHERE last_ms IS NOT NULL ORDER BY service_id LIMIT ?",
+            "newest": f"SELECT max(m) AS m FROM (SELECT max(last_ms) AS m FROM ({beats})"
                       " UNION ALL SELECT max(at_ms) FROM events) LIMIT ?",
             "incidents": "SELECT incident_id, service_id, scope, kind, severity, status, escalation_level,"
                          " acked_at_ms, service_recovered_at_ms, opened_at_ms FROM incidents"
@@ -261,10 +297,10 @@ def build_watchdog_router(svc: SandboxService) -> APIRouter:
 
     @r.get("/state", response_model=WatchdogStateOut)
     def state(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-        svc.principal(authorization)  # internal principals only (a client principal is refused)
+        platform_only(svc.principal(authorization), "the state of the servers is kept by the platform team")
         return read_watchdog_state(os.environ.get(WATCHDOG_ENV))
 
     return r
 
 
-__all__ = ["build_watchdog_router", "read_watchdog_state", "WATCHDOG_ENV", "MAX_STATE_BYTES", "MAX_ROWS"]
+__all__ = ["build_watchdog_router", "read_last_challenge", "read_watchdog_state", "WATCHDOG_ENV", "MAX_STATE_BYTES", "MAX_ROWS"]

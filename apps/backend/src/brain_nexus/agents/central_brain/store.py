@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -46,12 +47,12 @@ class BrainStore:
         audit.append(conn, self.settings.audit_hmac_key, self.settings.audit_key_id, env, detail)
 
     def _event(self, conn: Connection, row: dict[str, Any], kind: str, payload: dict, **cols: Any) -> None:
-        seq = conn.execute(text("SELECT coalesce(max(seq), 0) + 1 FROM brain_execution_events WHERE execution_id=:e"),
-                           {"e": row["execution_id"]}).scalar_one()
+        """The caller holds the row of the run, so the next number is free."""
         conn.execute(text(
             "INSERT INTO brain_execution_events (tenant_id, execution_id, seq, kind, from_status, to_status, step_id,"
-            " role_id, capability_id, payload) VALUES (:t, :e, :s, :k, :fs, :ts, :sid, :r, :c, CAST(:p AS jsonb))"),
-            {"t": row["tenant_id"], "e": row["execution_id"], "s": seq, "k": kind, "fs": cols.get("from_status"),
+            " role_id, capability_id, payload) VALUES (:t, :e, (SELECT coalesce(max(seq), 0) + 1 FROM brain_execution_events"
+            " WHERE execution_id=:e), :k, :fs, :ts, :sid, :r, :c, CAST(:p AS jsonb))"),
+            {"t": row["tenant_id"], "e": row["execution_id"], "k": kind, "fs": cols.get("from_status"),
              "ts": cols.get("to_status"), "sid": cols.get("step_id"), "r": cols.get("role_id"),
              "c": cols.get("capability_id"), "p": json.dumps(payload, default=str)})
 
@@ -61,6 +62,10 @@ class BrainStore:
         if row is None:
             raise LookupError("execution not found in this scope")
         return dict(row)
+
+    def note(self, conn: Connection, execution_id: str, kind: str, payload: dict, **cols: Any) -> None:
+        """One more event of a run inside the caller's own transaction."""
+        self._event(conn, self._locked(conn, execution_id), kind, payload, **cols)
 
     # ---- writes -----------------------------------------------------------------------------------
     def create(self, *, tenant_id: str, brand_id: str, property_id: str | None, actor_id: str, correlation_id: str,
@@ -87,7 +92,9 @@ class BrainStore:
             return row, True
 
     def transition(self, tenant_id: str, brand_id: str, execution_id: str, new: ExecutionStatus, *, reason: str,
-                   fields: dict[str, Any] | None = None, detail: dict | None = None) -> dict[str, Any]:
+                   fields: dict[str, Any] | None = None, detail: dict | None = None,
+                   first: Sequence[tuple[str, dict, dict[str, Any]]] = ()) -> dict[str, Any]:
+        """``first``: events (kind, payload, columns) that belong before this change, in the same transaction."""
         fields = fields or {}
         with self.db.scoped(tenant_id, brand_id) as conn:
             row = self._locked(conn, execution_id)
@@ -104,6 +111,8 @@ class BrainStore:
                     params[k] = v
                 else:
                     raise ValueError(f"field {k} cannot be set by a transition")
+            for kind, payload, cols in first:
+                self._event(conn, row, kind, payload, **cols)
             conn.execute(text(f"UPDATE brain_executions SET {', '.join(sets)} WHERE execution_id=:e"), params)
             self._event(conn, row, "transition", {"reason": reason, **(detail or {})}, from_status=old.value,
                         to_status=new.value)
@@ -113,9 +122,15 @@ class BrainStore:
             return self._locked(conn, execution_id)
 
     def record(self, tenant_id: str, brand_id: str, execution_id: str, kind: str, payload: dict, *,
-               step_view: dict | None = None, audit_type: str | None = None, **cols: Any) -> None:
+               step_view: dict | None = None, audit_type: str | None = None,
+               also: Callable[[Connection], dict] | None = None, then: tuple[str, dict] | None = None,
+               **cols: Any) -> None:
+        """``also`` runs in the same transaction; what it returns is part of the record. ``then``: a second event of
+        the same step (kind, payload) that is recorded together with the first or not at all."""
         with self.db.scoped(tenant_id, brand_id) as conn:
             row = self._locked(conn, execution_id)
+            if also is not None:
+                payload.update(also(conn))
             self._event(conn, row, kind, payload, **cols)
             if step_view is not None:
                 steps = [s for s in (row["steps"] or []) if s.get("step_id") != step_view["step_id"]]
@@ -126,9 +141,13 @@ class BrainStore:
                                                               "e": row["execution_id"]})
             if audit_type:
                 self._audit(conn, row, audit_type, EventStatus.accepted, payload)
+            if then is not None:
+                self._event(conn, row, *then, **cols)
 
     # ---- reads ------------------------------------------------------------------------------------
-    def get(self, tenant_id: str, brand_id: str | None, execution_id: str) -> dict[str, Any] | None:
+    def get(self, tenant_id: str, brand_id: str | None, execution_id: str, *,
+            events: bool = True) -> dict[str, Any] | None:
+        """``events=False``: the run alone, for a reader that does not look at its history (it grows with every step)."""
         try:
             eid = uuid.UUID(execution_id)
         except ValueError:
@@ -138,11 +157,12 @@ class BrainStore:
                                {"e": eid}).mappings().first()
             if row is None or (brand_id is not None and row["brand_id"] != brand_id):
                 return None
-            events = conn.execute(text(
+            seen = [] if not events else conn.execute(text(
                 "SELECT seq, kind, from_status, to_status, step_id, role_id, capability_id, payload, created_at"
                 " FROM brain_execution_events WHERE execution_id=:e ORDER BY seq"), {"e": eid}).mappings().all()
         out = dict(row)
-        out["events"] = [dict(e) for e in events]
+        if events:
+            out["events"] = [dict(e) for e in seen]
         return out
 
     def list(self, tenant_id: str, brand_id: str | None, limit: int = 100,

@@ -54,7 +54,8 @@ def opening_hook(draft_copy: Callable[[StepRuntime, Any], HandlerResult], rt: St
     base = draft_copy(rt, inp)
     d = base.output
     sents = list(d.sentences)
-    title, intro, closing = sents[0], sents[1], sents[-1]
+    title, closing = sents[0], sents[-1]
+    intro = next(s for s in sents if s.support[:1] == ("template:intro",))
     points = [s for s in sents[2:-1] if _is_claim(s)]
     if not points:  # nothing supported to open with: keep the C096 copy unchanged (never invent a hook)
         return HandlerResult(base.status, d, (*base.warnings, "no supported point to open with: C096 copy kept"),
@@ -63,7 +64,7 @@ def opening_hook(draft_copy: Callable[[StepRuntime, Any], HandlerResult], rt: St
     rest = [s for s in points if s is not hook]
     bullets = "\n".join(f"• {s.text}" for s in rest)
     body = f"*{title.text}*\n\n{hook.text}\n\n" + (f"{bullets}\n\n" if bullets else "") + closing.text
-    out = d.model_copy(update={"body": body, "sentences": (title, hook, *rest, closing)})
+    out = d.model_copy(update={"body": body, "sentences": (title, hook, *rest, closing), "opening": hook.text})
     dropped = f"generic intro replaced by an evidence-linked opening hook ({', '.join(hook.support)})"
     return HandlerResult(base.status, out, (*base.warnings, dropped) if intro.text not in body else base.warnings,
                          base.confidence)

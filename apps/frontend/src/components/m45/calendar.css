@@ -1,0 +1,15 @@
+/* The week of the calendar (Mission 45): seven equal days that fit beside the menu; a badge wraps instead of widening its day. */
+.week-grid table { table-layout: fixed; min-width: 960px; }
+.week-grid th:first-child { width: 8.5rem; white-space: normal; overflow-wrap: anywhere; }
+.week-grid th[scope="row"] > .row { min-width: 0; flex-wrap: nowrap; }
+.week-grid th[scope="row"] > .row > svg { flex: none; }
+.week-grid thead th { padding-inline: 8px; }
+.week-grid thead th:first-child, .week-grid tbody th { padding-left: 18px; }
+.week-grid td { padding: 0.6rem 4px; vertical-align: top; }
+.week-grid td .btn { display: block; width: 100%; padding: 6px 8px; margin-bottom: 4px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.week-grid td .badge { white-space: normal; margin-top: 2px; }
+
+/* The parts below the calendar: one line each on a phone (PhoneFold). */
+.phone-fold > summary[hidden] { display: none; }
+.phone-fold > summary { padding: 0.8rem 0.9rem; border: 1px solid var(--border); border-radius: var(--round-sm); cursor: pointer; font-weight: 600; }
+.phone-fold[open] > summary:not([hidden]) { margin-bottom: 0.6rem; }

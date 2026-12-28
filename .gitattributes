@@ -7,3 +7,10 @@ apps/frontend/src/contracts/generated.ts text eol=lf
 # Pinned registry snapshot is verified by SHA-256 at load time: byte-exact on every checkout.
 apps/backend/src/brain_nexus/prompt_registry/data/** -text
 docs/h0/evidence/** -text
+# Mission 38 lane H: deployment templates, CI tools, Dockerfiles and env templates are read by POSIX tools (sed, awk,
+# docker compose, bash) on Linux hosts and in CI; a Windows checkout (core.autocrlf=true) must not give them CRLF.
+infra/** text eol=lf
+tools/ci/** text eol=lf
+**/Dockerfile text eol=lf
+*.env.example text eol=lf
+.github/workflows/*.yml text eol=lf

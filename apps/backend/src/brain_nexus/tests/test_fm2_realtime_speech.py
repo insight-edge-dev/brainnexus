@@ -383,8 +383,10 @@ def test_speech_estimate_needs_audio_price_and_uses_the_higher_output_rate():
     assert gp.estimate_cost(r, no_audio) is None  # token-priced speech without an audio price: refuse
     est = gp.estimate_cost(r, RT_RATE)
     # input: 1000 script bytes + 16 framing + 256 speech framing => 2 buckets; output 4096 => 5 buckets at 20,000
-    assert est == 2 * 600 + 5 * 20000
-    assert est <= 102_000  # <= USD 0.102 per speech request at the docs-read prices
+    # home lane A (2026-12-21), intentional change: + per-bucket rounding headroom (2 input units, 1 output unit for
+    # the separate text/audio buckets), because settlement rounds each bucket up and could exceed the old bound
+    assert est == (2 + 2) * 600 + (5 + 1) * 20000
+    assert est <= 122_400  # <= USD 0.1224 per speech request at the docs-read prices
 
 
 def test_actual_cost_prices_audio_and_text_output_separately():
@@ -506,4 +508,5 @@ def test_503_overloaded_honours_retry_after_ms(monkeypatch):
 def test_backoff_uses_retry_after_capped():
     s = gp.GatewaySettings()
     assert gp.backoff_delay(1, s, 0.0, 1.5) == 1.5
-    assert gp.backoff_delay(1, s, 0.0, 10_000) == s.retry_after_cap_s
+    # home lane A (2026-12-21): above the cap the gateway stops instead of retrying before Retry-After elapses
+    assert gp.backoff_delay(1, s, 0.0, 10_000) == float("inf")
