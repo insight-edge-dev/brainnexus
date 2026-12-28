@@ -270,11 +270,14 @@ class ApprovalItem(ResponseModel):
     separation_of_duties: Literal["OK", "VIOLATED_LEGACY", "AUTHOR_UNKNOWN"] | None = None
     viewer_is_author: bool | None = None  # the caller authored it: the backend refuses its decision (SELF_APPROVAL)
     content_version: int | None = None  # Mission 39 lane H: bumped on every content revision (sign-offs bind to it)
+    brand_name: str | None = None  # Mission 45: what people call them; the ids stay for the programs
+    property_name: str | None = None
     group: Literal["content", "draft", "working_step"] | None = None  # Mission 44, with the two below
     display_title: str | None = None
     about: ApprovalAbout | None = None
     # Mission 45: why the caller cannot decide about an open approval (``approval_decision.why_not``); null: they may
     why_not: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = "ROLE"
+    why_not_publish: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED", "NO_ACCOUNT"] | None = "ROLE"  # the same for an approval for publication
     urgent_until: UtcTimestamp | None = None  # Mission 45 (C097): an open approval of approved news, and the end of that news
     synthetic: Literal[True] = True
 
@@ -963,6 +966,7 @@ class ManualEvidenceCreate(RequestModel):
     collector_role: Literal["account_owner", "brand_editor", "analyst"]
     purposes: list[Literal["reporting", "ai_analysis", "retention"]] = Field(min_length=1, max_length=3)
     restricted: bool = False
+    ai_permission: Literal["unknown", "allowed", "refused"] = "unknown"  # may AI read it? unknown never counts as allowed
     source_description: str = Field(min_length=3, max_length=300)
     window_start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     window_end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
@@ -2179,6 +2183,8 @@ class ArticleResult(ResponseModel):
     hold_code: str | None = None
     title: str | None = None
     purpose: str | None = None
+    opening: str | None = None
+    closing: str | None = None
     uniqueness: dict[str, Any] = {}
     sections: list[ArticleSectionOut] = []
     evidence_ids: list[str] = []

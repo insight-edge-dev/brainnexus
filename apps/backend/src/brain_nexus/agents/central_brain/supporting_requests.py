@@ -56,12 +56,13 @@ def _inputs(p: RoutingProposal, role: str, cap: str, ctx: ExecutionContext, outp
     return fm1_inputs(p.proposal_id, role, cap, p.workflow_id, ctx, output)
 
 
-def request(brain: Any, p: Principal, brand_id: str, execution_id: str, role_id: str, capability_id: str, idem: str
-            ) -> tuple[dict[str, Any], bool]:
-    """Run one supporting role beside a finished execution. Idempotent per execution and key."""
+def request(brain: Any, p: Principal, brand_id: str, execution_id: str, role_id: str, capability_id: str, idem: str,
+            *, platform: bool = False) -> tuple[dict[str, Any], bool]:
+    """Run one supporting role beside a finished execution. Idempotent per execution and key. ``platform``: the route found a
+    platform administrator who works on what the platform keeps for this brand (``client_read.for_client``)."""
     from brain_nexus.workflows.automation.store import AUTHOR_ROLES
 
-    if is_client(p) or not p.roles & AUTHOR_ROLES:
+    if is_client(p) or not (p.roles & AUTHOR_ROLES or platform):
         raise ClientError(403, "FORBIDDEN", "an internal author asks a supporting role")
     if p.scope.brand_id not in (None, brand_id):
         raise ClientError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")

@@ -48,6 +48,10 @@ function ArticleDetail({ a }: { a: ArticleResult }) {
       <dl className="kv">
         <dt>Purpose</dt>
         <dd>{a.purpose ?? "—"}</dd>
+        <dt>Opening</dt>
+        <dd data-testid="w11-opening">{a.opening ?? "—"}</dd>
+        <dt>End</dt>
+        <dd data-testid="w11-closing">{a.closing || "—"}</dd>
         <dt>Fact-check</dt>
         <dd data-testid="w11-factcheck">{humanize(a.factcheck_decision) || "not reached"}</dd>
         <dt>Title and description for search</dt>

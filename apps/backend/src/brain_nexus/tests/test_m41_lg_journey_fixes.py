@@ -718,7 +718,7 @@ def _niche(c, tenant: str, brand: str, node_id: str) -> None:
 
 
 def _research_source(c, b: str, **body) -> dict:
-    return _ok(c.post(f"{IH}/sources", headers=h(f"{b}:editor"), params={"brand_id": b}, json={
+    return _ok(c.post(f"{IH}/sources", headers=h(f"{b}:editor"), params={"brand_id": b}, json={"ai_use": "allowed",
         "source_type": "rss_feed", "name": f"LG research feed {uuid.uuid4().hex[:8]} (synthetic)",
         "permission_basis": "licensed", **body}), 201)
 
@@ -907,7 +907,7 @@ FIT_NOTE = ("Members say a ten-minute bodyweight circuit before work is the rout
 
 
 def _promotion(c, tenant: str, node_id: str, title: str) -> str:
-    item = _ok(c.post(f"{CL}/{tenant}/client-intelligence", headers=h(f"{tenant}:admin1"), json={
+    item = _ok(c.post(f"{CL}/{tenant}/client-intelligence", headers=h(f"{tenant}:admin1"), json={"ai_use": "allowed",
         "title": title, "content": FIT_NOTE, "node_id": node_id, "source_label": "LG synthetic member survey",
         "synthetic": True}), 201)
     _ok(c.post(f"{CL}/{tenant}/client-intelligence/{item['item_id']}/review", headers=h(f"{tenant}:admin2"),

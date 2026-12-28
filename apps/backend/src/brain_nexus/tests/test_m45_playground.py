@@ -75,7 +75,7 @@ def c(db, settings):
         S.onboard(client, W)
         for t, brand, words in ((A, ONE, "Our sourdough MOHNKRONE rests eighteen hours in the cellar."),
                                 (B, OTHER, "Our sourdough DINKELSTERN rests twenty hours in the attic.")):
-            e = _ok(client.post(f"{C}/{t}/library", headers=W.h(f"{t}:admin1"), json={"text": words, "title": "Rest", "brand_id": brand}), 202)
+            e = _ok(client.post(f"{C}/{t}/library", headers=W.h(f"{t}:admin1"), json={"ai_use": "allowed", "text": words, "title": "Rest", "brand_id": brand}), 202)
             client.entries = {**getattr(client, "entries", {}), t: e["entry"]["entry_id"]}
         FeedWorker(db, settings, isolation="inline").run_once(20)
         yield client
@@ -101,7 +101,7 @@ def test_a_question_names_source_version_and_certainty_and_is_kept_without_the_t
 
 
 def test_a_text_inside_another_entry_is_shown_once(c, db, settings):
-    _ok(c.post(f"{C}/{A}/library", headers=W.h(f"{A}:admin1"), json={"text": "The cellar. Our sourdough MOHNKRONE rests eighteen hours in the cellar.",
+    _ok(c.post(f"{C}/{A}/library", headers=W.h(f"{A}:admin1"), json={"ai_use": "allowed", "text": "The cellar. Our sourdough MOHNKRONE rests eighteen hours in the cellar.",
                                                                    "title": "Rest again", "brand_id": ONE}), 202)
     FeedWorker(db, settings, isolation="inline").run_once(20)
     a = _ok(_ask(c, f"{ONE}:editor", question="MOHNKRONE cellar sourdough rests"))

@@ -359,6 +359,10 @@ class PublishingEngine:
                                           {"job_id": str(prior["job_id"])})
                     raise EngineError(409, "DUPLICATE_PUBLICATION", "a cancelled job holds this billable key; "
                                       "submit a new content_version", {"job_id": str(prior["job_id"])})
+                # Mission 46: the account keeps the property of the checks above until this job stands (accounts._may_move)
+                if conn.execute(text("SELECT property_id FROM social_accounts WHERE tenant_id=:t AND account_id=:a FOR SHARE"),
+                                {"t": tenant, "a": account_id}).scalar() != ready.property_id:
+                    raise EngineError(409, "ACCOUNT_MOVED", "the account was given to another property meanwhile: check the publication again")
                 takeover.ensure_row(conn, tenant, brand)
                 tk = takeover.state(conn, tenant, brand, lock="share")
                 automated = not p.human
