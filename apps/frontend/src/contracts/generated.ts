@@ -5653,6 +5653,11 @@ export interface DeletionDecision {
 export interface DeletionPreview {
   "files_elsewhere": number;
   "folders": number;
+  "loss_confirmed": boolean;
+  /** one person said that these files are lost for good; a second one has to confirm it */
+  "loss_stated": LossSaid | null;
+  /** places that should hold files of the client and show none of them */
+  "missing": MissingFiles[];
   "problems": Problem[];
   "request_id": string;
   "rows": number;
@@ -6926,6 +6931,11 @@ export interface FigureDifference {
   "question": string;
   "trait": "time" | "day" | "length" | "language";
   "trait_label": string;
+}
+
+export interface FilesLost {
+  "person_name": string;
+  "reason": string;
 }
 
 export interface FinancialReviewIn {
@@ -10042,6 +10052,13 @@ export interface LookBackView {
   "why_not": string | null;
 }
 
+export interface LossSaid {
+  "at": string;
+  "by": string;
+  "person_name": string;
+  "reason": string;
+}
+
 export interface MadeFigure {
   "before": number;
   "series": number[];
@@ -10699,6 +10716,12 @@ export interface MetricDefinitionOut {
   "label": string;
   "people": boolean;
   "unit": string;
+}
+
+export interface MissingFiles {
+  "bytes_not_found": number | null;
+  "place": string;
+  "records": number;
 }
 
 export interface ModalityEvalCreate {

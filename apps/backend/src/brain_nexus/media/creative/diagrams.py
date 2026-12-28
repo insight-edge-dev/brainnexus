@@ -159,6 +159,12 @@ def _ease(a: float, b: float) -> str:
     return f"(1 - {u}*{u}*{u})"
 
 
+def _even(a: float, b: float) -> str:
+    """CSS: 0 at a, 1 at b, at one speed."""
+    a, b = _t(a), _t(b)
+    return f"clamp(0,(var(--p,1) - {a:.3f})/{max(0.001, b - a):.3f},1)"
+
+
 _MOVES = re.compile(r'data-at="(-?[\d.]+)" data-end="(-?[\d.]+)"|clamp\(0,\((-?[\d.]+) - var\(--p,1\)\)\*([\d.]+),1\)')
 _RUNS = re.compile(r'clamp\(0,(?:([\d.]+) \+ var\(--p,1\)\*([\d.]+)|\(var\(--p,1\) - ([\d.]+)\)/([\d.]+)),1\)')  # what goes on at one speed
 SEEN = 0.6  # a part that arrives fast and settles has done what the eye sees of it after this share of its time
@@ -231,6 +237,14 @@ def _path(d: str, stroke: str, sw: float, *, at: tuple[float, float] | None = No
     anim = f' data-anim="draw" data-at="{_t(at[0]):.3f}" data-end="{_t(at[1]):.3f}"' if at else ""
     return (f'<path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="{_n(sw)}" stroke-linecap="round" '
             f'stroke-linejoin="round"{anim} {extra}/>')
+
+
+def _led(d: str, stroke: str, sw: float, r: float, at: tuple[float, float], light: str = "") -> str:
+    """A line that is drawn at one speed behind a point, as a price moves: the eye always has something to follow."""
+    run = _even(*at)
+    return (f'<path d="{d}" fill="none" stroke="{stroke}" stroke-width="{_n(sw)}" stroke-linecap="round" stroke-linejoin="round" '
+            f'pathLength="1" style="stroke-dasharray:1 1;stroke-dashoffset:calc(1 - {run})"/>'
+            f'<g style="offset-path:path(\'{d}\');offset-rotate:0deg;offset-distance:calc({run}*100%)">{light}{_circ(0, 0, r, stroke)}</g>')
 
 
 def _rect(x: float, y: float, w: float, h: float, fill: str, r: float = 0, extra: str = "") -> str:
@@ -533,14 +547,16 @@ def _stop_order(s: _Stage) -> None:
         return a + p[0] * (b - a), ye + p[1] * ((ys - ye) if p[1] > 0 else min(ys - ye, (ye - top - 8 * u) / 0.62))
 
     zone = s.grad("zn", [(0, s.acc, 0.08), (1, s.acc, 0.58 if s.dark else 0.42)])
-    s.add(s.wipe("zw", x0, ye, xc - x0, ys - ye, 0.26, 0.62, _rect(x0, ye, xc - x0, ys - ye, zone)))
+    fall = (0.24, 0.62)
+    behind = s.clip("zw", f'<rect x="{_n(x0)}" y="{_n(ye)}" height="{_n(ys - ye)}" width="{_n(xc - x0)}" style="width:calc({_even(*fall)}*{_n(xc - x0)}px)"/>')
+    s.add(f"<g {behind}>{_rect(x0, ye, xc - x0, ys - ye, zone)}</g>")
     s.add(_path(f"M{_n(x0)} {_n(ye)} H{_n(end)}", s.ink, 6 * u, at=(0.02, 0.12)), _path(f"M{_n(x0)} {_n(ys)} H{_n(end)}", s.acc, 10 * u, at=(0.10, 0.22)))
     s.add(_up(0.06, 0.14, s.tag(s.w - 4 * u, ye, names[0], size, room=gutter - 6 * u)),
           _up(0.16, 0.24, s.tag(s.w - 4 * u, ys, names[1], size, accent=True, room=gutter - 6 * u)))
     xw = end - gutter + 4 * u
     on = _path(_smooth([at(p, xc, xw) for p in _ON]), s.warn, 8 * u, extra=f'stroke-dasharray="{_n(6 * u)} {_n(20 * u)}"')
     s.add(s.wipe("on", xc, ys, xw - xc + 10 * u, s.h - ys, 0.74, 0.92, on))
-    s.add(_path(_smooth([at(p, x0, xc) for p in _FALL]), s.ink, 12 * u, at=(0.24, 0.62)))
+    s.add(_led(_smooth([at(p, x0, xc) for p in _FALL]), s.ink, 12 * u, 20 * u, fall, s.glow(0, 0, 58 * u, 58 * u, s.acc_l, 0.6)))
     r = 24 * u
     s.add(_breathe(_pop(0.60, 0.68, s.glow(xc, ys, r * 3.4, r * 3.4, s.acc_l, 0.7) + _circ(xc, ys, r, s.base) + _circ(xc, ys, r * 0.6, s.acc)
                         + _circ(xc, ys, r, "none", f'stroke="{s.ink}" stroke-width="{_n(6 * u)}"')), 0.10))
