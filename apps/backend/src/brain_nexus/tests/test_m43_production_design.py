@@ -240,3 +240,31 @@ def test_a_simulated_piece_is_ordered_in_the_format_the_run_asks_for(key, want):
     form = pd.format_of(SimpleNamespace(req={"design": {"format": want}}, spec=SimpleNamespace(key=key)))
     o = pd.order(key, "how to bake bread", _exec(SENTS), {B: "Rest the dough"}, financial=False, run_id="r1", form=form)
     assert (o["format_key"], o["platform"], o["aspect"]) == form and form[0] == want
+
+
+@pytest.mark.parametrize("point,ordered", [("A pip is the smallest usual step of a price.", True), ("Leverage increases both gains and losses.", False)])
+def test_a_real_piece_without_approved_knowledge_on_its_topic_orders_no_media(monkeypatch, point, ordered):
+    """Known from the script alone: it was asked only after the pictures and the voice had been paid for (M47)."""
+    from types import SimpleNamespace
+
+    from brain_nexus.scenarios import runner
+
+    class Ordered(Exception):
+        pass
+
+    def order(*_a, **_kw):
+        raise Ordered
+
+    topic = "What a pip is"
+    monkeypatch.setattr(pd, "enabled", lambda: True)
+    monkeypatch.setattr(runner, "is_financial", lambda _full: False)
+    monkeypatch.setattr(pd, "orders_real_media", lambda _ctx: True)
+    monkeypatch.setattr(pd, "_real_item", lambda *_a, **_kw: {"topic": topic, "aspect": "1:1", "copy_override": {"points": [point]}})
+    monkeypatch.setattr(pd, "_known_fields", lambda item: item)
+    monkeypatch.setattr(pd, "_brief", lambda *_a, **_kw: {"brief_id": "bf-1"})
+    monkeypatch.setattr(pd, "_real_media", order)
+    ctx = SimpleNamespace(st={"full": {}, "script": {"key_message": ""}}, req={"topic": topic}, spec=SimpleNamespace(key="static"),
+                          runner=SimpleNamespace(out_dir=SimpleNamespace(name="run-1"), brand_id="b"))
+    with pytest.raises(Ordered if ordered else pd.Declined) as e:
+        pd.render(ctx, SimpleNamespace(evidence={}))
+    assert ordered or e.value.code == "TOPIC_NOT_COVERED" and topic in e.value.message

@@ -527,6 +527,13 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
                     {**rec.evidence, "language": lang, "design": {"status": "NOT_MADE", "code": e.code,
                                                                   "reason": e.message}}) from e
     simulated = not must
+    # what the piece says about its topic: its points, and of a written script the key message that ties them together
+    said = [*item["copy_override"]["points"], *([str((ctx.st.get("script") or {}).get("key_message") or "")] if must else [])]
+    uncovered = "" if _covers(item["topic"], said) else (
+        f"no approved knowledge in this script is about \"{item['topic']}\"; add and approve knowledge on it, "
+        "or choose another topic")
+    if must and uncovered:  # known before pictures and voice are ordered, so nobody pays for them
+        raise Declined("TOPIC_NOT_COVERED", uncovered)
     brief = _brief(ctx, item, run_id, whole=must)
     aspect = item["aspect"]
     lab = "/sandbox/v1/creative/lab"
@@ -551,11 +558,8 @@ def render(ctx: Any, rec: Any) -> dict[str, Any] | None:
     production, (holds, notes) = rep.get("production") or {}, findings(rep, simulated=simulated)
     origin = media_origin(production)
     fixture = origin == "TEST_FIXTURE"
-    # what the piece says about its topic: its points, and of a written script the key message that ties them together
-    said = [*item["copy_override"]["points"], *([str((ctx.st.get("script") or {}).get("key_message") or "")] if must else [])]
-    if not _covers(item["topic"], said):
-        holds.insert(0, f"TOPIC_NOT_COVERED: no approved knowledge in this script is about \"{item['topic']}\"; add and "
-                        "approve knowledge on it, or choose another topic")
+    if uncovered:
+        holds.insert(0, f"TOPIC_NOT_COVERED: {uncovered}")
     if must and ((rep.get("production") or {}).get("synthetic", True) or (rep.get("summary") or {}).get("synthetic", True)):
         raise Blocked([{"asset": "file", "unit_id": None, "need_id": None, "provider_id": None, "status": "SYNTHETIC",
                         "reason": "the finished file contains simulated material"}], {"brief_id": brief["brief_id"]})
