@@ -51,6 +51,7 @@ WHY = {
     "ROUTINE_ENDED": "The time for routine operation of this brand is over.",
     "STAND_IN_REVIEW": "The checks were made by a simulated model. That is no real review.", "SAMPLE_PIECE": "The piece comes from a practice run.",
     "REGULATED": "The piece makes a regulated claim or belongs to a regulated subject. A qualified person decides.",
+    "FINANCIAL_BY_PERSON": "The piece is about money. A person confirms each one until the change of the rules for financial content is in force as well.",
     "FIRST_ON_THIS_ROUTE": "No person has finished the first trial for exactly this place yet.", "TWO_PEOPLE_DECIDE": "This brand asks for more than one person, or for a named one.",
     "TAKEN_OVER": "A person took this piece or brand over.", "PASSPORT_OPEN": "A question about facts, rights or files of the piece is still open.",
     "NO_APPROVAL_RECORD": "There is no decision record for this piece."}
@@ -164,6 +165,15 @@ def routine_release(conn: Connection, *, tenant_id: str, brand_id: str, property
         return RoutineAnswer(True, "PASSED", **more)
     rehearsal = bool(c["piece_synthetic"]) and set(codes) <= SIMULATION
     return RoutineAnswer(False, next((x for x in codes if x not in SIMULATION), codes[0]), codes=tuple(codes), rehearsal=rehearsal, **more)
+
+
+def compliance_passed(conn: Connection, *, tenant_id: str, brand_id: str, asset_sha256: str) -> bool:
+    """Did the compliance agent look at exactly this, with a real model, find nothing, and is that still current? A piece that waits for the qualified person has
+    not passed: what that person decided is a record of its own."""
+    r = conn.execute(text("SELECT v.verdict = 'PASS' AND NOT v.synthetic AND v.valid_until > clock_timestamp() FROM ai_review_cases c LEFT JOIN ai_verdicts v ON v.case_id = c.case_id"
+                          " AND v.kind = 'COMPLIANCE' WHERE c.tenant_id = :t AND c.brand_id = :b AND c.asset_sha256 = :h ORDER BY c.seq DESC LIMIT 1"),
+                     {"t": tenant_id, "b": brand_id, "h": asset_sha256}).scalar()
+    return r is True
 
 
 def let_on(conn: Connection, answer: RoutineAnswer, *, tenant_id: str, brand_id: str, approval_id: Any, platform: str) -> dict[str, Any]:
@@ -301,5 +311,5 @@ def dump(v: Any) -> str:
     return json.dumps(v, ensure_ascii=False, default=str)
 
 
-__all__ = ["AiGovernance", "KINDS", "REQUIRED", "ROLES", "RoutineAnswer", "SIMULATION", "STATEMENT", "check", "dump", "judge", "let_on", "mode", "routine_release",
+__all__ = ["AiGovernance", "KINDS", "REQUIRED", "ROLES", "RoutineAnswer", "SIMULATION", "STATEMENT", "check", "compliance_passed", "dump", "judge", "let_on", "mode", "routine_release",
            "row", "setting", "went_on", "why"]

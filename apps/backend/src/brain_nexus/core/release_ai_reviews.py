@@ -13,6 +13,7 @@ stay with people until then.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import threading
@@ -50,7 +51,8 @@ _DANGEROUS = tuple((re.compile(p, re.IGNORECASE), what) for p, what in (
 
 
 def _sha(v: Any) -> str:
-    return hashlib.sha256((v if isinstance(v, str) else AG.dump(v)).encode()).hexdigest()
+    """The same for the files as they were given and as the database gives them back (it keeps the fields of an object in its own order)."""
+    return hashlib.sha256((v if isinstance(v, str) else json.dumps(v, sort_keys=True, ensure_ascii=False)).encode()).hexdigest()
 
 
 def _lines(f: Mapping[str, Any], sign: str) -> list[str]:
@@ -86,8 +88,9 @@ def rows(conn: Connection, commit: str, package_sha256: str) -> list[dict[str, A
 
 # ---- fixed rules ---------------------------------------------------------------------------------------------------------------------------
 def _ran(checks: list[dict[str, Any]], names: tuple[str, ...] | None) -> tuple[str, str]:
+    """``names`` have to be there. Every other fixed check of the release counts too: no agent passes a release while one of them failed or did not run."""
     got = {c["id"]: c["result"] for c in checks}
-    want = names or tuple(got)
+    want = tuple(dict.fromkeys((*(names or ()), *got)))
     bad, gone = [k for k in want if got.get(k) not in ("success", "missing", None)], [k for k in want if got.get(k) in ("missing", None)]
     if bad:
         return "block", f"Failed: {', '.join(bad)}."

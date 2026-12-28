@@ -57,7 +57,9 @@ def problems(conn: Connection, r: dict[str, Any], now: datetime | None = None) -
     pair = {"first_check", "release_go"}
     if any(o["user_id"] == r["user_id"] and o["duty"] != r["duty"] and not {o["duty"], r["duty"]} <= pair for o in _last(conn)):
         out.append("CONFLICT")
-    if m["last_login_at"] is None or m["last_login_at"] < at - ABSENT:
+    confirmed = conn.execute(text("SELECT max(created_at) FROM standing_roles WHERE tenant_id = :t AND duty = :d AND user_id = :u AND event = 'CONFIRMED'"),
+                             {"t": op, "d": r["duty"], "u": r["user_id"]}).scalar()  # a confirmation answers the absence, for another 90 days
+    if max((x for x in (m["last_login_at"], confirmed) if x), default=at - 2 * ABSENT) < at - ABSENT:
         out.append("ABSENT")
     return out
 

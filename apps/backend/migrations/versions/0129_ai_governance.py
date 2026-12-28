@@ -478,6 +478,8 @@ BEGIN
   END LOOP;
   IF c.piece_synthetic THEN why := why || 'SAMPLE_PIECE'::text; END IF;
   IF c.regulated THEN why := why || 'REGULATED'::text; END IF;
+  -- the change about routine pieces does not reach a piece about money: that needs the change about financial content as well
+  IF c.category = 'financial' AND amendment_accepted(6) IS NULL THEN why := why || 'FINANCIAL_BY_PERSON'::text; END IF;
   -- a person ends the first trial of exactly this place; nothing here can stand in for it (T51). A later one that was taken back closes it again
   IF c.property_id IS NULL OR (SELECT r.state FROM release_records r WHERE r.scope_tenant = c.tenant_id AND r.scope_brand = c.brand_id
       AND r.scope_property = c.property_id AND r.platform = p_platform AND r.state IN ('passed', 'rolled_back')

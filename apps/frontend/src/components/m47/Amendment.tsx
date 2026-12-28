@@ -86,6 +86,7 @@ function Part({ p, d, name, setName, onChange, onEnd }: { p: AmendmentPart; d: A
         <span className={`badge badge-${p.in_force ? "ok" : "warn"}`}>{p.in_force ? "In force" : p.answer === false ? "Declined" : "Not in force"}</span>
       </div>
       {p.in_force && p.since ? <p style={{ margin: 0 }}>In force since {formatUtc(p.since)}.</p> : null}
+      {p.part === 4 ? <p className="small" style={{ margin: 0 }} data-testid="amendment-money">Only for pieces that are not about money. Every piece about money still waits for a person until part 6 is in force as well.</p> : null}
       {p.missing.length ? <p style={{ margin: 0 }}>Missing: {p.missing.join("; ")}.</p> : null}
       <details open={p.answer && !p.in_force ? true : undefined}>
         <summary>Evidence{p.evidence_confirmed_by && p.evidence_confirmed_at ? `, confirmed by ${p.evidence_confirmed_by} on ${formatUtc(p.evidence_confirmed_at)}` : ""}</summary>

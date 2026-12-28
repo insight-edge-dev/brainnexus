@@ -241,6 +241,11 @@ def test_without_the_accepted_change_a_person_confirms_and_with_it_a_routine_pie
         assert a.passed and a.codes == () and a.verdict_id == str(real_piece["case_id"]) and a.asset_sha256 == real_piece["asset_sha256"] and a.expires_at
         assert _ask(db, real_piece, asset_sha256="0" * 64).code == "PIECE_CHANGED"
         assert _ask(db, real_piece, platform="youtube").codes == ("FIRST_ON_THIS_ROUTE",)  # a place nobody has tried
+        with admin_engine.connect() as x:  # never committed
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            x.execute(text("SELECT set_config('app.tenant_id', :t, true)"), {"t": BK})
+            x.execute(text("UPDATE ai_review_cases SET category = 'financial' WHERE case_id = :c"), {"c": real_piece["case_id"]})
+            assert x.execute(text("SELECT ai_routine_problems(:c, 'whatsapp')"), {"c": real_piece["case_id"]}).scalar_one() == ["FINANCIAL_BY_PERSON"]  # part 4 without part 6
         for sql in ("UPDATE ai_verdicts SET synthetic = true WHERE case_id = :c AND kind = 'VERIFY'", "UPDATE ai_verdicts SET verdict = 'HOLD' WHERE case_id = :c AND kind = 'VERIFY'",
                     "UPDATE ai_verdicts SET created_at = now() - interval '9 days', valid_until = now() - interval '1 day' WHERE case_id = :c AND kind = 'VERIFY'"):
             with admin_engine.connect() as x:  # never committed: seen only in here
@@ -250,6 +255,17 @@ def test_without_the_accepted_change_a_person_confirms_and_with_it_a_routine_pie
                 assert len(x.execute(text("SELECT ai_routine_problems(:c, 'whatsapp')"), {"c": real_piece["case_id"]}).scalar_one()) == 1, sql
                 x.rollback()
     assert _ask(db, real_piece).codes == ("PERSON_CONFIRMS",)  # withdrawn: at once as before
+
+
+def test_the_compliance_check_counts_for_one_text_only_and_never_from_a_stand_in(db, admin_engine, real_piece):
+    def ask(**over):
+        with db.scoped(BK, f"{BK}-one") as x:
+            return AG.compliance_passed(x, **{"tenant_id": BK, "brand_id": f"{BK}-one", "asset_sha256": real_piece["asset_sha256"], **over})
+    assert ask() is True and ask(asset_sha256="0" * 64) is False and ask(brand_id="another") is False
+    with admin_engine.begin() as x:
+        x.execute(text("SET LOCAL session_replication_role = replica"))
+        x.execute(text("UPDATE ai_verdicts SET synthetic = true WHERE case_id = :c AND kind = 'COMPLIANCE'"), {"c": real_piece["case_id"]})
+    assert ask() is False
 
 
 def test_a_real_piece_is_never_a_rehearsal(db, real_piece):

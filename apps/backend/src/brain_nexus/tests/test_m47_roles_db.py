@@ -18,7 +18,7 @@ from brain_nexus.core.release_records import ReleaseRecords
 from brain_nexus.tests.amendment_support import parts_in_force
 
 OP = operator_tenant()
-BOSS = Principal(actor_id="m47r-boss", roles=frozenset({"platform_admin"}), scope=Scope(tenant_id=OP), human=True)
+BOSS = Principal(actor_id="m47r-boss", roles=frozenset({"platform_admin"}), scope=Scope(tenant_id=OP, brand_id=None, property_id=None), human=True)
 NAMES = {"m47r-ben": "Ben Builder", "m47r-tess": "Tess Tester", "m47r-ina": "Ina Independent"}
 
 
@@ -92,6 +92,7 @@ def _suspend(desk, db, admin_engine, team, sql, why, again):
     assert (r["event"], r["why"], r["given_by"]) == ("SUSPENDED", [why], SR.PROGRAM)
     if again:
         assert desk("first_check", "confirm")["state"] == "active"
+        assert holder(db, "first_check") == "m47r-tess"  # the confirmation holds at the next use as well
     else:
         with pytest.raises(ClientError) as e:
             desk("first_check", "confirm")
@@ -147,7 +148,7 @@ def test_two_roles_that_do_not_go_together_are_refused(desk, db, team):
 
 
 def test_a_program_appoints_and_confirms_nobody(desk, db, team):
-    agent = Principal(actor_id="agent:A46@x", roles=frozenset({"platform_admin"}), scope=Scope(tenant_id=OP), human=True)
+    agent = Principal(actor_id="agent:A46@x", roles=frozenset({"platform_admin"}), scope=Scope(tenant_id=OP, brand_id=None, property_id=None), human=True)
     with pytest.raises(ClientError):
         desk("builder", account="m47r-ben", p=agent)
     for over in ({"e": "APPOINTED", "by": "agent:A46@standing-roles"}, {"e": "CONFIRMED", "by": "agent:A46@standing-roles"}):

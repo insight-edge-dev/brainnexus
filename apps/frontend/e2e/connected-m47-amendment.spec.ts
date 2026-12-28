@@ -27,6 +27,7 @@ test("the founder answers every part about one file, confirms the evidence once 
   await page.goto("/platform/ai-governance");
   await expect(page.getByTestId("amendment-count")).toHaveText("Nothing in force");
   await expect(page.getByTestId("amendment-none")).toBeVisible();
+  await expect(page.getByTestId("amendment-part-4").getByTestId("amendment-money")).toContainText("until part 6 is in force as well");
   await page.getByTestId("amendment-decide").click();
   await page.getByTestId("amendment-file").setInputFiles(FILE);
   await expect(page.getByTestId("amendment-form")).toContainText(SHA);
