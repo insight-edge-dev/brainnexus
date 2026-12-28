@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import IntegrityError
 
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import WHOLE_BRAND, Principal, property_in_scope, why_not_property
 from brain_nexus.core.clients import row
 from brain_nexus.core.content_items import FORMAT_LABELS, FORMAT_PLATFORM, LANGUAGES, ContentError
 from brain_nexus.core.contracts import format_utc
@@ -125,6 +125,7 @@ class Calibration(PieceStore):
             if cid not in out:
                 fmt = str((r["objective"] or {}).get("pipeline") or "piece")
                 out[cid] = {"content_id": cid, "content_type": fmt, "platform": FORMAT_PLATFORM.get(fmt, "unknown"), "by": r["actor_id"], "made_at": format_utc(r["created_at"]),
+                            "property_id": r["property_id"],
                             **CP.judged(dict(r))}
         return [x for x in out.values() if x["files"] or x["text"]]
 
@@ -143,7 +144,7 @@ class Calibration(PieceStore):
             got = ratings(conn, tid, brand, x["key"], ru["rubric_id"])
             mine = any(r["rater_key"] == me for r in got)
             own = me and me == self.key_of(conn, tid, x["by"]) or x["by"] == p.actor_id
-            if why is None and not mine and not own:
+            if why is None and not mine and not own and why_not_property(p, x["property_id"]) is None:
                 to_rate.append({"content_id": x["content_id"], "content_type": x["content_type"], "title": x["title"] or "Untitled",
                                 "text": x["text"], "files": x["files"], "practice": not x["real"], "piece_sha256": x["key"]})
             elif got:
@@ -161,12 +162,13 @@ class Calibration(PieceStore):
             if th := threshold(conn, tid, brand, r["content_type"], r["platform"], r["language"]):
                 limits.append({**dict(r), "min_scores": th["min_scores"], "min_raters": th["min_raters"], "reason": th["reason"],
                                "set_by_name": th["set_by_name"], "set_at": row(th)["created_at"], "version": th["version"]})
-        manage = self.may(p, frozenset({"tenant_admin", "brand_editor"})) or (None if me.startswith("user:") else NOT_PERSONAL)
+        manage = self.may(p, frozenset({"tenant_admin", "brand_editor"})) or (None if me.startswith("user:") else NOT_PERSONAL) or (
+            None if property_in_scope(p, None) else WHOLE_BRAND)
         return {"brand_id": brand, "types": [{"content_type": t, "label": FORMAT_LABELS.get(t, t), "platform": FORMAT_PLATFORM.get(t, "unknown"),
                                               "rubric": rubrics[t], "proposal": proposed(t)} for t in types],
                 "to_rate": to_rate[:50], "results": results[:50], "examples": [{**e, "title": name.get(e["content_id"]) or "A piece"} for e in examples],
                 "limits": limits, "pieces": [{"content_id": x["content_id"], "title": x["title"] or "Untitled", "content_type": x["content_type"],
-                                                 "made_at": x["made_at"]} for x in pieces],
+                                                 "made_at": x["made_at"]} for x in pieces if why_not_property(p, x["property_id"]) is None],
                 "languages": [{"key": k, "label": v} for k, v in LANGUAGES.items()],
                 "can_rate": why is None, "why_not_rate": why, "can_manage": manage is None, "why_not_manage": manage}
 
@@ -177,6 +179,8 @@ class Calibration(PieceStore):
 
     def _manage(self, p: Principal) -> None:
         self.require(p, frozenset({"tenant_admin", "brand_editor"}))
+        if not property_in_scope(p, None):
+            raise ContentError(403, "SCOPE_DENIED", WHOLE_BRAND)
 
     def adopt(self, p: Principal, brand_id: str, content_type: str, criteria: list[dict[str, str]]) -> dict[str, Any]:
         self._manage(p)
@@ -201,10 +205,12 @@ class Calibration(PieceStore):
             self.audit(conn, p, tid, brand, "quality.rubric_adopted", brand, {"content_type": content_type, "criteria": keys})
             return self._view(conn, p, tid, brand)
 
-    def _piece(self, conn: Connection, tid: str, brand: str, content_id: str) -> dict[str, Any]:
+    def _piece(self, conn: Connection, p: Principal, tid: str, brand: str, content_id: str) -> dict[str, Any]:
         x = next((x for x in self._pieces(conn, tid, brand) if x["content_id"] == content_id), None)
         if x is None:
             raise ContentError(404, "NOT_FOUND", "this piece is not in the list")
+        if (no := why_not_property(p, x["property_id"])) is not None:  # Mission 46: judged by people of its property
+            raise ContentError(403, "SCOPE_DENIED", no)
         return x
 
     def rate(self, p: Principal, brand_id: str, content_id: str, piece_sha256: str, scores: dict[str, int], *, promise_kept: bool, use_it: bool,
@@ -213,7 +219,7 @@ class Calibration(PieceStore):
         tid, brand = self.brand(p, brand_id)
         with self.db.scoped(tid, brand) as conn:
             me = self._person(conn, tid, p)
-            x = self._piece(conn, tid, brand, content_id)
+            x = self._piece(conn, p, tid, brand, content_id)
             ru = rubric(conn, tid, brand, x["content_type"])
             if ru is None:
                 raise ContentError(409, "NO_RUBRIC", "Nobody has adopted a rubric for this kind of content.")
@@ -242,7 +248,7 @@ class Calibration(PieceStore):
         tid, brand = self.brand(p, brand_id)
         with self.db.scoped(tid, brand) as conn:
             me = self._person(conn, tid, p)
-            x = self._piece(conn, tid, brand, content_id)
+            x = self._piece(conn, p, tid, brand, content_id)
             conn.execute(text("INSERT INTO quality_examples (example_id, tenant_id, brand_id, content_type, content_id, piece_sha256, label, why,"
                               " labelled_by, labelled_key) VALUES (:i, :t, :b, :ct, :c, :s, :l, :w, :by, :k)"),
                          {"i": uuid.uuid4(), "t": tid, "b": brand, "ct": x["content_type"], "c": content_id, "s": x["key"], "l": label,

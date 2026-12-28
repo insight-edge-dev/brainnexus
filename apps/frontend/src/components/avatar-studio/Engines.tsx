@@ -7,7 +7,8 @@ import type { TestModeOut } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
 import { languageText, priceText, providerName, studioApi, usdText } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
-import { ActionStatus, ReasonDialog, useAction } from "../m37/common";
+import { usePropertyLimit, WHOLE_BRAND } from "../forms/shared";
+import { ActionStatus, ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { Kv, SectionGate } from "../m41/common";
 import { useConsole } from "./desk";
 import { Reasons, type Desk } from "./parts";
@@ -18,6 +19,7 @@ function Budget({ desk }: { desk: Desk }) {
   const t = useSandbox<TestModeOut>(desk.mode, load);
   const [ask, setAsk] = useState(false);
   const a = useAction();
+  const limit = usePropertyLimit(desk.mode, WHOLE_BRAND);
   return (
     <section className="card" aria-label="Budget and test mode">
       <div className="card-head"><h2>Budget and test mode</h2></div>
@@ -53,7 +55,8 @@ function Budget({ desk }: { desk: Desk }) {
                 <p className="small muted">No limit has been authorized for this client. Simulated work needs none.</p>
               )}
               <p className="small muted">Checked {formatUtc(d.read_at)}.{d.providers.length ? ` Prices: ${RATES[d.rate_verification] ?? d.rate_verification.toLowerCase().replace(/_/g, " ")}.` : ""}</p>
-              {d.mode !== "none" && !d.stopped ? <span><button type="button" className="btn btn-danger btn-sm" onClick={() => setAsk(true)} data-testid="test-stop">Stop all real generation now</button></span> : null}
+              {d.mode !== "none" && !d.stopped ? <span><button type="button" className="btn btn-danger btn-sm" disabled={!!limit} onClick={() => setAsk(true)} data-testid="test-stop">Stop all real generation now</button></span> : null}
+              <RoleNote reason={d.mode !== "none" && !d.stopped ? limit : null} testId="test-stop-limit" />
               <ActionStatus a={a} testId="test-stop" />
             </div>
           )}

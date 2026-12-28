@@ -179,6 +179,10 @@ def client(admin: Api, cid: str) -> None:
     if have[cid]["status"] == "onboarding":
         admin.post(f"{P}/clients/{cid}/status", {"status": "active", "reason": "synthetic demo",
                                                  "expected_version": have[cid]["version"]})
+    plan = admin.get(f"{P}/commercial/clients/{cid}/subscription")
+    if not plan["may_work"] and plan["exception"] is None and plan["subscription"] is None:  # what somebody withdrew stays withdrawn
+        admin.post(f"{P}/commercial/clients/{cid}/work-exception", {
+            "reason": "synthetic demonstration client of the sandbox", "valid_until": (datetime.now(timezone.utc) + timedelta(days=180)).isoformat()})
 
 
 def knowledge(who: dict[str, Api], admin: Api, cid: str, nodes: dict[str, str]) -> None:

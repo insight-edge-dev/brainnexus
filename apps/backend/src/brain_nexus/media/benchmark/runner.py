@@ -35,6 +35,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from brain_nexus.core.authz import why_not_property
 from brain_nexus.media.benchmark import LABEL, NOT_REPORTED_MOCK
 from brain_nexus.media.benchmark import costs as C
 from brain_nexus.media.benchmark import live as L
@@ -187,8 +188,10 @@ class BenchmarkRunner:
 
         if p.scope.brand_id is not None and p.scope.brand_id != body.brand_id:
             raise BenchmarkError(403, "SCOPE_DENIED", "brand outside the caller's scope")
-        if p.scope.property_id is not None and body.property_id not in (None, p.scope.property_id):
-            raise BenchmarkError(403, "SCOPE_DENIED", "property outside the caller's scope")
+        if p.scope.property_id is not None and body.property_id is None:  # Mission 46: their own property
+            body = body.model_copy(update={"property_id": p.scope.property_id})
+        if (why := why_not_property(p, body.property_id)) is not None:
+            raise BenchmarkError(403, "SCOPE_DENIED", why)
         d = definition()
         sd = d.stage(body.stage)
         chosen = list(sd.deliverables)

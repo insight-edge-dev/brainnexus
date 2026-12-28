@@ -27,7 +27,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from brain_nexus.core.authz import Principal
-from brain_nexus.core.clients import ClientError, is_platform_admin, row
+from brain_nexus.core.clients import ClientError, is_platform_admin, require_whole_brand, row
 from brain_nexus.core.separation import is_same_person
 from brain_nexus.core.taxonomy import audit_event, uuid_or_422
 from brain_nexus.memory.learning_center import APPROVER_ROLES
@@ -224,6 +224,7 @@ class PromptTrials:
 
     # ---- changing -----------------------------------------------------------------------------------------------------------
     def start(self, p: Principal, tenant: str, brand: str, execution_id: str, share: int, reason: str) -> dict[str, Any]:
+        require_whole_brand(p)
         eid = str(uuid_or_422(execution_id, "execution_id"))
         if not SHARE[0] <= share <= SHARE[1]:
             raise ClientError(422, "VALIDATION_FAILED", f"the share is between {SHARE[0]} and {SHARE[1]} percent")
@@ -254,6 +255,7 @@ class PromptTrials:
             return self._view(conn, p, tid)
 
     def stop(self, p: Principal, tenant: str, brand: str, trial_id: str, note: str) -> dict[str, Any]:
+        require_whole_brand(p)
         with self.db.scoped(tenant, brand) as conn:
             _, ev = load(conn, trial_id)
             if _state([e["kind"] for e in ev]) not in ("running", "held"):
@@ -262,6 +264,7 @@ class PromptTrials:
 
     def resume(self, p: Principal, tenant: str, brand: str, trial_id: str, note: str) -> dict[str, Any]:
         """A person lets a held trial go on; the note says why although the figures are worse."""
+        require_whole_brand(p)
         with self.db.scoped(tenant, brand) as conn:
             _, ev = load(conn, trial_id)
             if _state([e["kind"] for e in ev]) != "held":
@@ -269,6 +272,7 @@ class PromptTrials:
             return self._add(conn, p, tenant, brand, trial_id, "resumed", note, {})
 
     def propose(self, p: Principal, tenant: str, brand: str, trial_id: str, note: str) -> dict[str, Any]:
+        require_whole_brand(p)
         with self.db.scoped(tenant, brand) as conn:
             v = self._view(conn, p, trial_id)
             if v["state"] != "stopped":
@@ -281,6 +285,7 @@ class PromptTrials:
     def decide(self, p: Principal, tenant: str, brand: str, trial_id: str, accept: bool, note: str) -> dict[str, Any]:
         if not (p.roles & APPROVER_ROLES or is_platform_admin(p)):
             raise ClientError(403, "FORBIDDEN", "deciding about a proposal needs a person who may approve")
+        require_whole_brand(p)
         with self.db.scoped(tenant, brand) as conn:
             v = self._view(conn, p, trial_id)
             if v["state"] != "proposed":

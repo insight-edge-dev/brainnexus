@@ -15,7 +15,8 @@ queue with SLA and dependencies (risk overrides urgency).
 
 Every source goes through the source connector gateway: real connectors are disabled stubs. Each run ends PENDING an
 independent named human in Approvals (never the requester) or HELD. ``GET /runs`` lists the brand's W02/W03 runs and
-``GET /history`` the approved figures and signals the next run counts as well (Mission 45), and
+``GET /history`` the approved figures and signals the next run counts as well (Mission 45),
+``GET /observations`` what became of each approved observation (Mission 46), and
 ``GET /connectors`` the connector registry (names only, never a secret), under the authenticated scope. Client
 principals are refused on every endpoint.
 """
@@ -39,6 +40,7 @@ from brain_nexus.connectors.source_connectors import readiness_rows
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope, is_reader
 from brain_nexus.core.clients import is_platform_admin
+from brain_nexus.core.observation_results import ObservationResults
 from brain_nexus.sandbox import intelligence_analysis
 from brain_nexus.sandbox import models as m
 from brain_nexus.sandbox.service import BRAND_REQUIRED, SandboxError, SandboxService
@@ -158,6 +160,59 @@ class SubjectsFound(BaseModel):
     items: list[SubjectFound]
 
 
+class ObservationFigure(BaseModel):
+    label: str
+    value: float
+    platform: str
+
+
+class ObservationPiece(BaseModel):
+    content_id: str
+    title: str
+    state: Literal["approved", "in_work", "refused", "taken_back"]
+    approved_at: str | None
+    results: list[ObservationFigure]
+    why: str | None  # why there are no results
+
+
+class ObservationResult(BaseModel):
+    """What became of one observation. A time that was not measured is null, never zero."""
+
+    how: Literal["entered", "taken_over", "found"]  # by a person; from a source into the knowledge; by the analysis, which no person approved
+    ref: str
+    topic: str
+    seen_by: list[str]
+    practice: bool
+    confirmed_at: str | None
+    begun: bool
+    first_step_minutes: int | None  # to the first request, brief or start of a piece
+    piece_minutes: int | None  # to the first approved piece
+    why_no_piece: str | None
+    pieces: list[ObservationPiece]
+
+
+class ObservationSource(BaseModel):
+    """The approved observations of one source. One that several sources saw counts for each of them."""
+
+    source: str
+    practice: bool
+    approved: int
+    with_piece: int
+    usual_step_minutes: int | None
+    usual_piece_minutes: int | None
+    read_every_minutes: int | None  # what is set for a source that is read by itself
+    read_after_minutes: int | None  # how long after its publication an entry was usually read
+
+
+class ObservationResultList(BaseModel):
+    brand_id: str
+    limited: bool  # the person sees one property only, so pieces and requests of others are left out
+    items: list[ObservationResult]
+    more: int
+    sources: list[ObservationSource]
+    pieces_not_recorded: int  # approved pieces that name no observation
+
+
 def build_research_router(svc: SandboxService) -> APIRouter:
     r = APIRouter(prefix="/sandbox/v1/research", dependencies=[Depends(client_scope)])  # a Super Admin reads one brand of a client
 
@@ -259,6 +314,13 @@ def build_research_router(svc: SandboxService) -> APIRouter:
             market = intelligence_analysis.opportunities(rows, now, 30, intelligence_analysis.own_source_count(conn, t, b))["opportunities"]
         return {"brand_id": b, **opportunity_engines.view(opportunity_engines.recent(svc.db, t, b), market,
                                                            now.isoformat(timespec="milliseconds").replace("+00:00", "Z"))}
+
+    @r.get("/observations", response_model=ObservationResultList)
+    def observations(brand_id: str | None = None, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """What became of each approved observation: the time to the first request or brief, the time to the approved piece, and what
+        the pieces achieved, with a count per source."""
+        p = svc.principal(authorization)
+        return ObservationResults(svc.db, svc.settings).view(p, p.scope.tenant_id, brand_of(p, brand_id))
 
     @r.get("/connectors", response_model=m.ResearchConnectorList)
     def connectors(authorization: str | None = Header(default=None)) -> dict[str, Any]:

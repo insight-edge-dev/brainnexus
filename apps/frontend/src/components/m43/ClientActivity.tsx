@@ -15,6 +15,7 @@ import { MediaBadge } from "../m44/MediaBadge";
 import { contentRequestsApi, REQUEST_STATE_LABEL, type ClientContentRequestList } from "../../lib/content-requests-client";
 import { STARTED } from "../../lib/executions-client";
 import { formatLocalTime, formatUtc, humanize, platformLabel, relativeTime } from "../../lib/format";
+import type { CalendarWeek } from "../../lib/calendar-week";
 import { automationsApi } from "../../lib/multiclient-client";
 import { useLive } from "../../lib/use-live";
 import { pollMs, usePoll } from "../../lib/use-poll";
@@ -25,7 +26,12 @@ import { Thumb } from "./ContentItems";
 import { QuickView } from "./QuickView";
 
 const LIVE = "connected-sandbox" as const;
-const loadRuns = () => automationsApi.runs(null, { limit: 5 });
+/** The last runs with the name of their automation; without the names the runs are still shown. */
+const loadRuns = async () => {
+  const [runs, all] = await Promise.all([automationsApi.runs(null, { limit: 5 }), automationsApi.list(null, { limit: 100 }).catch(() => null)]);
+  return { ...runs, names: new Map((all?.items ?? []).map((a) => [a.automation_id, a.name])) };
+};
+const startedBy = (trigger: string | null | undefined): string => (trigger && STARTED[trigger]) || (trigger ? `${humanize(trigger)} run` : "Run");
 const loadRequests = () => contentRequestsApi.list({ tenant_id: null, limit: 5, offset: 0 });
 const loadPublished = () => contentApi.published(null, 5, 0);
 const RUN_BADGE: Record<string, string> = { succeeded: "badge-ok", awaiting_approval: "badge-warn", failed: "badge-bad", held: "badge-hold", running: "badge-accent" };
@@ -80,6 +86,9 @@ function WhoDecides({ items, deciding }: { items: ContentItemSummary[]; deciding
   return text ? <p className="card-body small muted" style={{ margin: 0 }} data-testid="who-decides">{text}</p> : null;
 }
 
+/** The next five to go out, the nearest first; what has no time yet comes last. */
+const nextFive = (items: ContentItemSummary[]) => [...items].sort((a, b) => (a.scheduled_at ?? "9999").localeCompare(b.scheduled_at ?? "9999")).slice(0, 5);
+
 /** When a planned piece goes out, in the reader's own time; without a time, why there is none. */
 function Planned({ it, readOnly }: { it: ContentItemSummary; readOnly: boolean }) {
   if (it.scheduled_at) return <span className="small" title={formatUtc(it.scheduled_at)} data-testid="planned-time">{formatLocalTime(it.scheduled_at)}</span>;
@@ -88,9 +97,20 @@ function Planned({ it, readOnly }: { it: ContentItemSummary; readOnly: boolean }
 
 export type ActivityParts = Record<"review" | "runs" | "requests" | "scheduled" | "published", ReactNode>;
 
-export function ClientActivity({ readOnly, deciding, children }: { readOnly: boolean; deciding: Deciding | null; children: (parts: ActivityParts) => ReactNode }) {
+/** Nothing is set for publishing: what the calendar holds is said beside it, because it can be full all the same. */
+function NothingTimed({ week }: { week: CalendarWeek | null }) {
+  if (!week) return <Nothing>No piece is planned for publishing yet.</Nothing>;
+  if (!week.entries) return <Nothing>No piece is planned for publishing yet, and the <Link href="/calendar">calendar</Link> is empty for the next 7 days.</Nothing>;
+  return (
+    <Nothing>
+      <span data-testid="calendar-week"><Link href="/calendar">{week.entries} in the calendar</Link> for the next 7 days, {week.timed ? `${week.timed} with a publishing time` : week.entries === 1 ? "without a publishing time yet" : "none has a publishing time yet"}.</span>
+    </Nothing>
+  );
+}
+
+export function ClientActivity({ readOnly, week, deciding, children }: { readOnly: boolean; week: CalendarWeek | null; deciding: Deciding | null; children: (parts: ActivityParts) => ReactNode }) {
   const review = useItems("awaiting_approval", 6);
-  const scheduled = useItems("scheduled", 5);
+  const scheduled = useItems("scheduled", 25); // the list comes by its last change; the next ones to go out are shown
   const runs = useSandbox(LIVE, loadRuns);
   const requests = useSandbox<ClientContentRequestList>(LIVE, loadRequests);
   const published = useSandbox(LIVE, loadPublished);
@@ -117,9 +137,9 @@ export function ClientActivity({ readOnly, deciding, children }: { readOnly: boo
                 {d.items.map((r) => (
                   <li key={r.run_id} className="list-row" data-testid="activity-run" data-status={r.status}>
                     <span className="grow cell-title">
-                      <Link href={contentHref(`ar-${r.run_id}`, null)}>{(r.trigger && STARTED[r.trigger]) || (r.trigger ? `${humanize(r.trigger)} run` : "Run")}</Link>
+                      <Link href={contentHref(`ar-${r.run_id}`, null)}>{d.names.get(r.automation_id) ?? startedBy(r.trigger)}</Link>
                       <span className="cell-sub" title={r.created_at ? formatUtc(r.created_at) : undefined}>
-                        {r.created_at ? relativeTime(r.created_at) : "time not reported"}
+                        {d.names.has(r.automation_id) ? `${startedBy(r.trigger)} · ` : ""}{r.created_at ? relativeTime(r.created_at) : "time not reported"}
                       </span>
                     </span>
                     <span className={`badge ${RUN_BADGE[r.status] ?? "badge-neutral"}`}>{humanize(r.status)}</span>
@@ -162,7 +182,7 @@ export function ClientActivity({ readOnly, deciding, children }: { readOnly: boo
           {(d) =>
             d.items.length ? (
               <ul className="list">
-                {d.items.map((it) => (
+                {nextFive(d.items).map((it) => (
                   <li key={it.content_id} className="list-row">
                     <span className="grow cell-title">
                       <Link href={contentHref(it.content_id, null)}>{it.title}</Link>
@@ -173,7 +193,7 @@ export function ClientActivity({ readOnly, deciding, children }: { readOnly: boo
                 ))}
               </ul>
             ) : (
-              <Nothing>Nothing is scheduled.</Nothing>
+              <NothingTimed week={week} />
             )
           }
         </SectionGate>

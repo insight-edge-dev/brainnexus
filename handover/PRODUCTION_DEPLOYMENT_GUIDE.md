@@ -1,5 +1,8 @@
 # Production deployment: the ordered checklist
 
+> **Start here: [DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md)** (28 December 2026), one guide from `git clone` to the checks, with one form for all settings and a
+> rehearsed installer. This page stays as a list to tick off; R1 to R9 are the older way by hand.
+
 Commands are in [the runbook](../docs/operations/M44_DEPLOY_RUNBOOK.md) (R1 to R9 = its sections). Which commands were tried and which were not:
 [AI_DEPLOYMENT_HANDOVER.md](../AI_DEPLOYMENT_HANDOVER.md), section C. **Do the whole list for staging first.** Production follows after T19, T47 and T50,
 on a server of its own, with the same image digests.
@@ -36,7 +39,7 @@ on a server of its own, with the same image digests.
 - [ ] `bn config --quiet`; `config.check` says `"valid": true`; both worker checks are clean (R4)
 - [ ] Database started and provisioned
 - [ ] Temporal: role, two databases, tables, server, namespace
-- [ ] Backup made, then migration; `status` says `"up_to_date": true`, head `0123_media_made_later` or the newer one of your release. The numbers are not the order: the last steps are `0120`, `0122`, `0116`, `0118`, `0121`
+- [ ] Backup made, then migration; `status` says `"up_to_date": true`, head `0125_generation_activation` or the newer one of your release. The numbers are not the order: the last steps are `0120`, `0122`, `0116`, `0118`, `0121`, `0123`, `0124`, `0125`
 
 ## 5. Start and first sign-in
 

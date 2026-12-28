@@ -25,7 +25,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain.contracts import ExecutionStatus
-from brain_nexus.core.authz import Principal
+from brain_nexus.core.authz import Principal, why_not_property
 from brain_nexus.core.clients import ClientError, is_platform_admin, target_tenant
 
 OPEN = frozenset({"RECEIVED", "PLANNED", "RUNNING"})
@@ -46,7 +46,7 @@ def quiet(row: dict[str, Any]) -> bool:
 
 def offer(p: Principal, row: dict[str, Any]) -> dict[str, Any] | None:
     """What this person can do with this unfinished run; None when it has ended or the person may not decide."""
-    if row["status"] not in OPEN or not may_decide(p):
+    if row["status"] not in OPEN or not may_decide(p) or why_not_property(p, row["property_id"]):
         return None
     still = quiet(row)
     return {"can_end": True, "can_continue": still,
@@ -65,12 +65,14 @@ class RunRecovery:
         except ValueError:
             raise ClientError(404, "EXECUTION_NOT_FOUND", "execution not found") from None
         with self.brain.db.scoped(t, p.scope.brand_id) as conn:
-            brand = conn.execute(text("SELECT brand_id FROM brain_executions WHERE tenant_id = :t AND execution_id = CAST(:e AS uuid)"),
-                                 {"t": t, "e": run_id}).scalar()
+            brand, prop = conn.execute(text("SELECT brand_id, property_id FROM brain_executions WHERE tenant_id = :t AND"
+                                            " execution_id = CAST(:e AS uuid)"), {"t": t, "e": run_id}).first() or (None, None)
         if brand is None or p.scope.brand_id not in (None, brand):
             raise ClientError(404, "EXECUTION_NOT_FOUND", "execution not found")
         if not may_decide(p):
             raise ClientError(403, "FORBIDDEN", "an unfinished run is continued or ended by the client's team or a platform administrator")
+        if (why := why_not_property(p, prop)) is not None:  # Mission 46
+            raise ClientError(403, "SCOPE_DENIED", why)
         row = self.brain.store.get(t, brand, run_id)
         if (row["objective"] or {}).get("kind") == "production_run_b9c":
             raise ClientError(409, "INVALID_STATE", "a content production is continued by the production service itself")

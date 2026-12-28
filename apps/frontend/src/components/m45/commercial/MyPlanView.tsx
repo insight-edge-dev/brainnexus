@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { InvoiceList, MyPlan } from "../../../contracts/generated";
 import { myPlanApi, rupees } from "../../../lib/commercial-client";
 import { creditsText } from "../../../lib/credits";
-import { formatInt } from "../../../lib/format";
+import { formatInt, formatUtc } from "../../../lib/format";
 import type { ApiMode } from "../../../lib/mode";
 import { portalKind } from "../../../lib/portal";
 import { useSandbox } from "../../../lib/use-sandbox";
@@ -32,7 +32,13 @@ export function MyPlanView({ mode }: { mode: ApiMode }) {
         const s = r.subscription;
         return (
           <>
-            {s && !s.works ? (
+            {!s && !r.may_work ? (
+              <div data-testid="plan-stopped">
+                <Notice tone="bad">
+                  <strong>No new paid work can start: there is no subscription.</strong> Ask the platform team to start one, or to allow work without one for a while. Everything that exists can still be read and exported.
+                </Notice>
+              </div>
+            ) : s && !s.works ? (
               <div data-testid="plan-stopped">
                 <Notice tone="bad">
                   <strong>No new work can start.</strong>{" "}
@@ -49,7 +55,9 @@ export function MyPlanView({ mode }: { mode: ApiMode }) {
                 </div>
               ) : (
                 <EmptyState title="No subscription" testId="no-subscription">
-                  You work under the limits below. No credits are needed for a piece.
+                  {r.may_work
+                    ? `The platform team allows you to work without one${r.exception?.valid_until ? ` until ${formatUtc(r.exception.valid_until)}` : ""}. You work under the limits below, and no credits are needed for a piece.`
+                    : "The limits below count again when you have one."}
                 </EmptyState>
               )}
               <DataTable

@@ -9,7 +9,8 @@ import { formatUtc } from "../../lib/format";
 import { PIECE_DECISION, TRIAL_STATE, intelApi } from "../../lib/intelligence-use";
 import type { ApiMode } from "../../lib/mode";
 import { useSandbox } from "../../lib/use-sandbox";
-import { ReasonDialog, useAction } from "../m37/common";
+import { usePropertyLimit, WHOLE_BRAND } from "../forms/shared";
+import { ReasonDialog, RoleNote, useAction } from "../m37/common";
 import { LdStatus, SyntheticMark, ToneBadge } from "../m41ld/common";
 import { EmptyState, Notice } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
@@ -31,6 +32,7 @@ export function PromptTrials({ mode, brand, tenant, tick, onChanged }: { mode: A
   const { refresh } = list;
   const a = useAction();
   const [ask, setAsk] = useState<{ t: PromptTrial; what: Ask } | null>(null);
+  const limit = usePropertyLimit(mode, WHOLE_BRAND);
   useEffect(() => {
     if (tick) refresh();
   }, [tick, refresh]);
@@ -44,6 +46,7 @@ export function PromptTrials({ mode, brand, tenant, tick, onChanged }: { mode: A
       </div>
       <div className="card-body stack">
         <LdStatus a={a} testId="trial" />
+        <RoleNote reason={limit} testId="trial-limit" />
         <ResourceGate resources={[list]} header={null} loadingLabel="Loading the trials…" rows={1}>
           {() => {
             const items = list.state.data?.items ?? [];
@@ -53,7 +56,7 @@ export function PromptTrials({ mode, brand, tenant, tick, onChanged }: { mode: A
                   Open the versions of an instruction below and choose “Try with a share”.
                 </EmptyState>
               );
-            return items.map((t) => <Trial key={t.trial_id} t={t} busy={a.busy} onAsk={(what) => setAsk({ t, what })} />);
+            return items.map((t) => <Trial key={t.trial_id} t={t} busy={a.busy || !!limit} onAsk={(what) => setAsk({ t, what })} />);
           }}
         </ResourceGate>
       </div>
@@ -199,7 +202,7 @@ function Trial({ t, busy, onAsk }: { t: PromptTrial; busy: boolean; onAsk: (w: A
 }
 
 /** What can be done with one version, in the list of versions: try it with a share, or test it again with the model of now. */
-export function VersionActions({ release, brand, tenant, disabled, onChanged }: { release: PromptReleaseOut; brand: string; tenant: string | null; disabled: boolean; onChanged: () => void }) {
+export function VersionActions({ release, brand, tenant, disabled, limited, onChanged }: { release: PromptReleaseOut; brand: string; tenant: string | null; disabled: boolean; limited: boolean; onChanged: () => void }) {
   const id = useId();
   const of = { brand_id: brand, tenant_id: tenant };
   const a = useAction();
@@ -226,7 +229,7 @@ export function VersionActions({ release, brand, tenant, disabled, onChanged }: 
         {release.trial ? (
           <span className="small muted">Trial: {TRIAL_STATE[release.trial].text.toLowerCase()}</span>
         ) : (
-          <button type="button" className="btn btn-sm" disabled={disabled || a.busy} onClick={() => setAsk("trial")} data-testid="version-try">
+          <button type="button" className="btn btn-sm" disabled={disabled || limited || a.busy} onClick={() => setAsk("trial")} data-testid="version-try">
             Try with a share
           </button>
         )}

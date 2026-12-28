@@ -29,6 +29,8 @@ import { STAND_IN } from "../../lib/studio-words";
 import { SectionGate } from "../m41/common";
 import { PreviewPanel } from "../m41/ContentDetailView";
 import { MediaBadge } from "../m44/MediaBadge";
+import { ClientsWaiting } from "../m45/ClientsWaiting";
+import { StoppedNote } from "../m45/StoppedNote";
 import { Icon } from "../ui/Icon";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState, LoadingState, Notice, PageHeader } from "../ui/primitives";
@@ -392,6 +394,9 @@ function ConnectedApprovals() {
     setTrail([]);
   };
   const sel = items.find((i) => i.approval_id === selected) ?? null;
+  // The queue of a platform administrator is their own; what waits at the clients stands above it, and an empty queue is not shown.
+  const platform = ctx.state.data.roles.includes("platform_admin");
+  const none = items.length === 0 && (tab === "all" || counts?.all === 0);
 
   return (
     <>
@@ -400,10 +405,11 @@ function ConnectedApprovals() {
         <Notice tone="info" icon="user">
           <span data-testid="approver-status">
             May you decide?{" "}
-            <strong>{deciding.may_decide ? "Yes." : "No."}</strong> {deciding.may_decide ? "Nobody can approve a piece they made or asked for." : whoCan(deciding, "your team")}
+            <strong>{deciding.may_decide ? "Yes." : "No."}</strong> {deciding.may_decide ? "Nobody can approve a piece they made or asked for." : platform ? "The approvers of each client decide about its content. You can read all of it, and every look is recorded." : whoCan(deciding, "your team")}
           </span>
         </Notice>
         <ApproverMfaNotice />
+        {platform ? <ClientsWaiting /> : null}
         {result && (
           <div role="status" data-testid="decision-result">
             <Notice tone={result.decision === "GO" ? "ok" : "warn"}>
@@ -427,7 +433,7 @@ function ConnectedApprovals() {
         )}
 
         {sel && <DetailPanel key={sel.approval_id} item={sel} request={byApproval.get(sel.approval_id) ?? null} onClose={() => setSelected(null)} roles={ctx.state.data.roles} onChanged={refreshApprovals} />}
-        <div>
+        {platform && none && !c?.working_steps ? null : <div>
           <section className="card">
             <div className="toolbar">
               <div className="tabs" role="tablist" aria-label="Approval status">
@@ -449,15 +455,10 @@ function ConnectedApprovals() {
                 <input type="checkbox" checked={workingSteps} onChange={(e) => choose(tab, e.target.checked)} data-testid="approvals-working-steps" /> Show working steps of the Central Brain{c ? ` (${c.working_steps})` : ""}
               </label>
             </div>
-            {items.length === 0 && (tab === "all" || counts?.all === 0) ? (
-              <EmptyState icon="approvals" title="Nothing waits for a decision.">
-                {ctx.state.data.roles.includes("platform_admin") ? (
-                  <>
-                    Each brand has its own queue, and a brand&apos;s approvers decide there. <Link href="/content?status=awaiting_approval">See the content of every client that waits for approval</Link>.
-                  </>
-                ) : (
-                  "Finished content and drafts from Content Studio enter this queue automatically."
-                )}
+            <StoppedNote n={c?.stopped} />
+            {none ? (
+              <EmptyState icon="approvals" title={platform ? "Your own queue is empty." : "Nothing waits for a decision."}>
+                {platform ? "What waits at the clients stands above." : "Finished content and drafts from Content Studio enter this queue automatically."}
               </EmptyState>
             ) : shown.length === 0 ? (
               <EmptyState icon="inbox" title="No items with this status" testId="tab-empty" />
@@ -488,10 +489,10 @@ function ConnectedApprovals() {
                               <Thumb item={item} />
                               <span className="cell-title">
                                 <button type="button" className="btn btn-ghost btn-sm" style={{ padding: 0, textAlign: "left", whiteSpace: "normal", justifyContent: "flex-start" }} onClick={() => setSelected(selected === item.approval_id ? null : item.approval_id)} data-testid="approval-title">
-                                  {req ? `${platformLabel(req.platform)} ${humanize(req.format).toLowerCase()} draft` : titleOf(item)}
+                                  {titleOf(item)}
                                 </button>
                                 <span className="cell-sub">
-                                  {[item.group && item.group !== "content" ? GROUP[item.group] : null, item.about?.format_label ?? item.about?.workflow, item.about?.status_label, item.brand_name ?? item.brand_id ?? "no brand"].filter(Boolean).join(" · ")}
+                                  {[item.group && item.group !== "content" ? GROUP[item.group] : null, req ? `${platformLabel(req.platform)} ${humanize(req.format).toLowerCase()}` : item.about?.format_label ?? item.about?.workflow, item.about?.status_label, item.brand_name ?? item.brand_id ?? "no brand"].filter(Boolean).join(" · ")}
                                 </span>
                                 {item.decision === "PENDING" && item.urgent_until ? (
                                   <span className={`badge ${new Date(item.urgent_until) > new Date() ? "badge-warn" : "badge-bad"}`} data-testid="approval-urgent">
@@ -577,7 +578,7 @@ function ConnectedApprovals() {
               </div>
             ) : null}
           </section>
-        </div>
+        </div>}
       </div>
 
       {pending && (

@@ -85,6 +85,8 @@ def next_attempt(store: Any, tid: str, run_id: str) -> dict[str, Any] | None:
             return None
         if piece_control.held_by(conn, tid, automation_run_id=r["run_id"]) is not None:
             return None  # Mission 45: a person has the piece in hand
+        if piece_control.newer_version(store.db, tid, r["brand_id"], r["run_id"]):
+            return None  # Mission 46: a person made a newer version in the meantime
         a = store._automation(conn, tid, str(r["automation_id"]))
         plan, n = r["detail"]["plan"], int(r["attempt"]) + 1
         root = r["idempotency_key"].split(":auto:")[0]

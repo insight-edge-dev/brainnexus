@@ -828,6 +828,7 @@ def open_order(db: Any, settings: Any, principal: Any, *, brief_id: str, max_ima
 
     from brain_nexus.media.creative.brief import StructuredCreativeBrief, brief_digest
     from brain_nexus.media.creative.language import label
+    from brain_nexus.media.creative.produce import CreativeProductionError, draft_wording
     from brain_nexus.media.piece_limits import MOST
 
     t, b = principal.scope.tenant_id, principal.scope.brand_id
@@ -839,6 +840,10 @@ def open_order(db: Any, settings: Any, principal: Any, *, brief_id: str, max_ima
     brief = StructuredCreativeBrief.model_validate(row[0])
     if brief_digest(brief) != row[1] or (brief.tenant_id, brief.brand_id) != (t, b):
         raise GenerationRefused("BRIEF_INTEGRITY_FAILED", "the stored brief's digest or scope does not match")
+    try:  # a server refuses such a piece when it is drawn: then nothing may have been bought for it
+        draft_wording(brief)
+    except CreativeProductionError as e:
+        raise GenerationRefused(e.code, e.message) from e
     gw = gateway if gateway is not None else _gateway(db, settings, t, b, store)
     needs = needs_of(brief, max_images=max_images)
     choices, sel = _studio(db, settings, t, b, brief, choices, automation_id, any(n.role == "presenter" for n in needs))

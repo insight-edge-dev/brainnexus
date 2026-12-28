@@ -131,3 +131,21 @@ def test_the_labels_of_an_automation_run_tell_the_truth():
             "error_code": None}
     assert RunOut.model_validate({**base, "detail": {"result": {"paid": True}}}).synthetic is False
     assert RunOut.model_validate({**base, "detail": {"result": {}}}).synthetic is True and RunOut.model_validate(base).synthetic
+
+
+def test_on_a_server_a_scheduled_run_is_real_only_with_the_two_people_a_budget_and_the_standing_approval(robot, db, settings, monkeypatch):
+    from brain_nexus.tests.m45_paid import server_people
+
+    x = robot("ars")
+    page = server_people(monkeypatch, db, settings)
+    monkeypatch.setenv("BN_ENV", "staging")
+    assert x.asks()[1] >= {"ACTIVATION_MISSING"}
+    page.open()
+    x.standing(x.autos[0], code=None)
+    assert x.asks() == (None, {"CLIENT_BUDGET_MISSING"})
+    x.allow(code=None)
+    planned, why = x.asks()
+    assert set(planned) == {"openai"} and not why
+    assert x.asks("manual") == (None, {"CLIENT_STANDING_NOT_BY_HAND"})
+    page.end()
+    assert x.asks() == (None, {"ACTIVATION_ENDED"}) and not x.fake.calls

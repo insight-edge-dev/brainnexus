@@ -51,7 +51,7 @@ Not created on purpose: `apps/watchdog` (T22 has no code yet; `proto/watchdog` h
 | `./dev.sh deploy check [--build]` | Validate the staging/production template `infra/deploy/compose.yml` (optionally build images; never pushes or deploys) |
 
 PowerShell: `.\dev.ps1 <command>` runs the same script through Git Bash. Configuration (root `.env`, environments,
-secrets): `docs/operations/CONFIGURATION.md`. Deployment preparation: `docs/operations/DEPLOYMENT.md`. Handover and
+secrets): `docs/operations/CONFIGURATION.md`. **Installing on a server: `DEPLOYMENT_HANDOVER.md`.** Background: `docs/operations/DEPLOYMENT.md`. Handover and
 CI: `docs/operations/DEVELOPER_HANDOVER.md`.
 
 On Windows, don't pipe `up`/`backend`/`frontend` into another command (`| tee`, `| grep`): the started servers

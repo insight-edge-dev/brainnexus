@@ -7,6 +7,7 @@
  */
 import type { Row } from "../components/forms/RowEditor";
 import type {
+  ObservationResultList,
   ResearchBackfillCreate,
   ResearchConnectorList,
   ResearchHistory,
@@ -28,6 +29,7 @@ export const researchApi = {
   },
   history: (brandId: string) => sandboxGet<ResearchHistory>(`research/history?${new URLSearchParams({ brand_id: brandId })}`),
   subjects: (brandId: string) => sandboxGet<SubjectsFound>(`research/subjects?${new URLSearchParams({ brand_id: brandId })}`),
+  observations: (brandId: string) => sandboxGet<ObservationResultList>(`research/observations?${new URLSearchParams({ brand_id: brandId })}`),
   connectors: () => sandboxGet<ResearchConnectorList>("research/connectors"),
   submitBackfill: (body: ResearchBackfillCreate, idempotencyKey: string) => sandboxPost<ResearchRunResult>("research/backfills", body, idempotencyKey),
   submitSignals: (body: ResearchSignalsCreate, idempotencyKey: string) => sandboxPost<ResearchRunResult>("research/signals", body, idempotencyKey),

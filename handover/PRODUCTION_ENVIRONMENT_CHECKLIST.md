@@ -1,5 +1,8 @@
 # Production environment checklist
 
+> **You fill in one form only: [infra/deploy/server.env.example](../infra/deploy/server.env.example).** The installer writes every value into the right file and makes
+> the internal secrets ([DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md), section 4). This page explains each name and shows where it ends up.
+
 2026-12-26. For the person who fills the files on the server; installation steps: `docs/operations/M44_DEPLOY_RUNBOOK.md`; templates of every file: `infra/deploy/`. **Production is on HOLD,
 real provider calls and publishing are OFF.** Names only: values go from the secret manager into the files, never into Git, chat or mail.
 
@@ -12,7 +15,7 @@ real provider calls and publishing are OFF.** Names only: values go from the sec
 | `db-server` | `/etc/brain-nexus/secrets/db-server.env` | bundled PostgreSQL |
 | `temporal` | `/etc/brain-nexus/secrets/temporal.env` | bundled Temporal |
 | `frontend` | `/etc/brain-nexus/secrets/frontend.env` | web application; the file must exist, its values stay empty |
-| `publisher`, `media` | `/etc/brain-nexus/secrets/publisher.env`, `media.env` | only their optional overlays |
+| `generation`, `youtube-connect`, `publisher`, `media`, `guardian` | `/etc/brain-nexus/secrets/<name>.env` | only their optional overlays |
 | `idp` | `/etc/brain-nexus/secrets/idp.env` | bundled Keycloak only (group 4) |
 
 Secret files: mode 0600. Status: **R** required, **O** optional, **OFF** must stay off or empty.
@@ -24,12 +27,12 @@ The owner keeps the existing keys (no rotation). None is needed to install, and 
 
 | Name | Purpose | Status | File | Sensitive | Where to get it | Format | Safe placeholder | If missing |
 |---|---|---|---|---|---|---|---|---|
-| `OPENAI_API_KEY` | OpenAI: scripts, pictures | O | app | yes | owner, existing | provider key | `REPLACE_ME` | no real text or image, also after the gate |
-| `ELEVENLABS_API_KEY` | ElevenLabs: narration | O | app | yes | owner, existing | provider key | `REPLACE_ME` | no real voice, also after the gate |
-| `HEYGEN_API_KEY` | HeyGen: presenter clips, Video 1, HyperFrames | O | app | yes | owner, existing | provider key | `REPLACE_ME` | no real presenter clip, also after the gate |
+| `OPENAI_API_KEY` | OpenAI: scripts, pictures | O | generation | yes | owner, existing | provider key | `REPLACE_ME` | no real text or image, also after the gate |
+| `ELEVENLABS_API_KEY` | ElevenLabs: narration | O | generation | yes | owner, existing | provider key | `REPLACE_ME` | no real voice, also after the gate |
+| `HEYGEN_API_KEY` | HeyGen: presenter clips, Video 1, HyperFrames | O | generation | yes | owner, existing | provider key | `REPLACE_ME` | no real presenter clip, also after the gate |
 | `HEYGEN_WEBHOOK_SECRET` | checks the signature of HeyGen notices | O | app | yes | owner, existing | secret text from HeyGen | `REPLACE_ME` | HeyGen notices are refused; clips are polled |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | private store for finished media | O | app; with `compose.media-egress.yml` in `media` instead, never both | yes | owner; an environment of its own for this server | cloud name, digits, secret | `demo-cloud, 000000000000000, REPLACE_ME` | the local media volume is used (group 6) |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth client that connects YouTube channels | O | app | yes | owner, existing web client | `….apps.googleusercontent.com`, client secret | `REPLACE_ME.apps.googleusercontent.com, REPLACE_ME` | YouTube cannot be connected (group 7) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth client that connects YouTube channels | O | youtube-connect | yes | owner, existing web client | `….apps.googleusercontent.com`, client secret | `REPLACE_ME.apps.googleusercontent.com, REPLACE_ME` | YouTube cannot be connected (group 7) |
 | `YOUTUBE_API_KEY` | meant for public YouTube reads; uploads never use it | O | app | yes | owner, existing | Google API key | `REPLACE_ME` | nothing today: no server function depends on it |
 
 **Not carried over from the development `.env`** (the file itself is never read on a server):
@@ -40,7 +43,7 @@ The owner keeps the existing keys (no rotation). None is needed to install, and 
 | `BN_PROVIDER_REAL_ENABLED` | production refuses to start with any value but 0; compose sets 0 |
 | `BN_PROVIDER_CONFIG` | path on the laptop; no such file is mounted on the server |
 | `GOOGLE_REDIRECT_URI` | loopback address; needs the new https value (group 7) |
-| `BN_YOUTUBE_TOKEN_KEY` | make a new one for production; never in `app`, the core worker then refuses to start |
+| `BN_YOUTUBE_TOKEN_KEY` | made new by the installer; the old one only when data with connected channels moves. Never in `app`, the core worker then refuses to start |
 | `ELEVENLABS_VOICE_ID_EN`, `ELEVENLABS_VOICE_ID_HI`, `ELEVENLABS_MODEL_ID` | not refused, but read by the generation worker, which runs only on a development computer |
 
 Also refused on a server, whatever their value: `BN_PROTO_DEV_TOKENS`, `BN_TEST_PG_DISPOSABLE`, `BN_COMPOSE_ENV_FILE`,
@@ -60,7 +63,7 @@ Also refused on a server, whatever their value: `BN_PROTO_DEV_TOKENS`, `BN_TEST_
 | `BN_MEDIA_S3_ACCESS_KEY_ID`, `BN_MEDIA_S3_SECRET_ACCESS_KEY` | media in an S3-type store | O | app | yes | storage provider | key pair | `REPLACE_ME` | needed only with `BN_MEDIA_STORE_BACKEND=s3` |
 | `POSTGRES_PASSWORD` | database owner, used by the database and the migration job only | R | db-server, migration (same value) | yes | `openssl rand -hex 32` | 64 hex | `REPLACE_ME` | database does not start; no migration |
 | `POSTGRES_PWD` | database login of the workflow server | R | temporal | yes | `openssl rand -hex 32` | 64 hex | `REPLACE_ME` | workflow server does not start |
-| `BN_YOUTUBE_TOKEN_KEY` | encrypts the stored YouTube grants | O | publisher | yes | `openssl rand -hex 32` | exactly 64 hex | `REPLACE_ME` | no YouTube grant can be stored; losing it later means connecting every channel again |
+| `BN_YOUTUBE_TOKEN_KEY` | encrypts the stored YouTube grants | O | youtube-connect, publisher (same value) | yes | `openssl rand -hex 32` | exactly 64 hex | `REPLACE_ME` | no YouTube grant can be stored; losing it later means connecting every channel again |
 | `BN_SANDBOX_API_TOKEN`, `BN_SANDBOX_API_PRINCIPALS`, `BN_PROTO_DEV_TOKENS` | development sign-in shortcuts | OFF | frontend | yes | nobody | empty or absent | (empty) | correct; with a value the frontend stops (exit 78) |
 
 Backup: group 5. Monitoring names are in `infra/deploy/monitoring/monitoring.env.example`.
@@ -101,7 +104,7 @@ Addresses to register elsewhere (`<host>` = `BN_PUBLIC_HOST`):
 | `BN_OIDC_REDIRECT_ALLOWLIST` | where the provider may send people back | R | config | no | from the domain | `["https://<host>/auth/callback"]` | `["https://console.example.com/auth/callback"]` | configuration refused |
 | `BN_OIDC_POST_LOGOUT_REDIRECT_ALLOWLIST` | where people land after signing out | O | config | no | from the domain | JSON list of https addresses | `["https://console.example.com/"]` | no return after provider sign-out |
 | `BN_OIDC_CLIENT_SECRET_REF` | names the variable that holds the client secret | R for a confidential client | config | no | installer | the name `BN_IDP_CLIENT_SECRET_VALUE` | `BN_IDP_CLIENT_SECRET_VALUE` | nobody can sign in |
-| `BN_OIDC_SCOPES` | what is asked from the provider | R for e-mail invitations | config | no | installer | `["openid","email"]` | `["openid","email"]` | only `openid`: an e-mail invitation cannot be matched |
+| `BN_OIDC_SCOPES` | what is asked from the provider. **Leave it out with the bundled Keycloak**: it sends the e-mail address always and refuses unknown scopes | R for e-mail invitations with another provider | config | no | installer | `["openid","email"]` | `["openid","email"]` | only `openid`: an e-mail invitation cannot be matched |
 | `BN_OIDC_ALLOWED_ALGS` | accepted token signatures | O | config | no | sign-in provider | JSON list | `["RS256"]` | `["RS256"]` |
 | `BN_OIDC_ROLE_CLAIM` | field with a person's groups | R | config | no | sign-in provider | claim name, e.g. `groups` | `groups` | configuration refused |
 | `BN_OIDC_ROLE_MAP`, `BN_OIDC_CLIENT_ROLE_MAP` | gives roles by group | O | config | no | owner decides the groups | JSON: group → list of roles | `{}` | roles come only from the application |
@@ -135,7 +138,7 @@ The templates are the authority if a name differs. Steps: [SUPER_ADMIN_SETUP.md]
 | `BN_PG_HOST` | database address | R | deploy | no | template, or managed database | `postgres`; no loopback | `postgres` | compose stops |
 | `BN_PG_PORT` | database port | O | deploy | no | template | port | `5432` | `5432` |
 | `BN_DB_NAME`, `BN_DB_OWNER_ROLE`, `BN_DB_APP_ROLE` | database and its two logins | R | deploy | no | template | lower-case names; two different roles | `brain_nexus_production, brain_nexus_owner, brain_nexus_app` | compose stops |
-| `POSTGRES_USER`, `POSTGRES_DB` | creates the database with those names | R | db-server, migration | no | same as `BN_DB_OWNER_ROLE`, `BN_DB_NAME` | names | `brain_nexus_owner, brain_nexus_production` | database or migration fails |
+| `POSTGRES_USER`, `POSTGRES_DB` | administrator of the database server and its maintenance database | R | db-server, migration | no | installer | **not** `BN_DB_OWNER_ROLE` and not `BN_DB_NAME`: `deploy_db.py provision` makes both, and the owner of the tables has no login | `brain_nexus_admin, postgres` | database or migration fails; with the names of the application it never gets its rights |
 | `BN_PG_SSLMODE`, `BN_PG_CA_FILE`, `BN_PG_SSLROOTCERT` | encrypted, checked database connection | R, all three | deploy | no | `infra/deploy/host/internal_certs.example.sh`, or the CA of a managed database | `verify-full`, two paths | `verify-full, /etc/brain-nexus/pg-tls/ca.crt, /run/brain-nexus/pg-ca/ca.crt` | the database server is not verified, the connection may be unencrypted |
 | `BN_PG_TLS_DIR` | certificates of the bundled database | R with the bundled database | deploy | no | same script | path | `/etc/brain-nexus/pg-tls` | compose stops |
 | `BN_PG_MAX_CONNECTIONS` | connection limit of the database | O | deploy | no | template | number | `150` | `150` |
@@ -204,7 +207,7 @@ Credentials: groups 1 and 2. **No channel can be connected on production today**
 | `BN_TEMPORAL_TLS_SERVER_NAME`, `BN_TEMPORAL_SERVER_TLS_DIR`, `BN_BACKEND_TLS_DIR`, `BN_WORKER_CORE_TLS_DIR`, `BN_WORKER_MEDIA_TLS_DIR` | certificates between the services | R with `compose.workers-mtls.yml` | deploy | no | `host/internal_certs.example.sh` | name, paths | name and folders made by the script | compose stops |
 | `BN_WORKER_CORE_CPUS`, `BN_WORKER_CORE_MEMORY`, `BN_WORKER_CORE_MAX_ACTIVITIES` | size of the core worker | O | deploy | no | template | number, size, number | `2.0, 2g, 4` | `2.0`, `2g`, `4` |
 | `BN_WORKER_MEDIA_CPUS`, `BN_WORKER_MEDIA_MEMORY`, `BN_WORKER_MEDIA_MAX_ACTIVITIES`, `BN_MEDIA_SCRATCH_SIZE` | size of the rendering worker | O | deploy | no | template | number, size, number, size | `2.0, 4g, 1, 1536m` | `2.0`, `4g`, `1`, `1536m`; less memory ends renders |
-| `BN_GENERATION_WORKER_ENABLED`, `BN_GENERATION_REAL_ENABLED`, `BN_CLIENT_SPENDING_ENABLED`, `BN_GENERATION_GATE_FILE`, `BN_GENERATION_SECRETS_FILE` | worker for real AI content (`compose.generation.yml`) | OFF | none | the secrets file: yes | nobody before ADR-0076 is accepted and the gate record is signed | absent | (leave out) | correct: this worker refuses every server without the signed record |
+| `BN_GENERATION_WORKER_ENABLED`, `BN_GENERATION_REAL_ENABLED`, `BN_CLIENT_SPENDING_ENABLED`, `BN_GENERATION_SECRETS_FILE` | worker for real AI content (`compose.generation.yml`) | OFF | none | the secrets file: yes | the installer, from the form ([guide](REAL_CONTENT_ACTIVATION.md)) | absent | (leave out) | correct while real content is not wanted. With the switches on, nothing is ordered until two people opened it in the application |
 | `BN_METRICS_ENABLED` | metrics for monitoring | O | config | no | installer | `1` with `BN_METRICS_TOKEN` | `1` | no metrics for monitoring |
 | `BN_METRICS_QUEUE_DEPTH`, `BN_METRICS_MEDIA_JOBS`, `BN_METRICS_CACHE_S` | which metrics are read, how often | O | config | no | leave out | switches, seconds | (leave out) | built-in values |
 

@@ -19,6 +19,7 @@ from sqlalchemy import create_engine, text  # noqa: E402
 
 from brain_nexus.agents.central_brain import seed_knowledge  # noqa: E402
 from brain_nexus.config.settings import load_settings  # noqa: E402
+from brain_nexus.core.commercial import work_exceptions  # noqa: E402
 from brain_nexus.core.property_gate import ALL_ON  # noqa: E402
 from brain_nexus.memory.brand_memory import embed  # noqa: E402
 
@@ -54,6 +55,7 @@ def main() -> int:
         for tid, name in TENANTS:
             c.execute(text("INSERT INTO tenants (tenant_id, name) VALUES (:t, :n) ON CONFLICT (tenant_id) DO NOTHING"),
                       {"t": tid, "n": name})
+            work_exceptions.seeded(c, tid)
             c.execute(text("INSERT INTO internal_test_clients (tenant_id, marked_by) VALUES (:t, 'seed_sandbox') ON CONFLICT"
                            " DO NOTHING"), {"t": tid})  # Mission 44: the only clients development tests may use
         for bid, tid, name in BRANDS:

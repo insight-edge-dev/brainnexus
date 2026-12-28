@@ -1,7 +1,8 @@
 """What the provider accounts themselves say: plan, voices and prices (Mission 44, operator OP-11, beyond RC4).
 
-Read ONLY by a person (``./dev.sh activate-benchmark --read-accounts``: free reads, ``human_guard``) into the git-ignored
-``.local/provider_accounts.json``. The backend reads that file and never the accounts. It keeps no key, account id, name
+Read by a person (``./dev.sh activate-benchmark --read-accounts``: free reads, ``human_guard``) into the git-ignored
+``.local/provider_accounts.json``, and once a day by the generation worker of a server that two people opened
+(``account_reading``). Every other program reads that file and never the accounts. It keeps no key, account id, name
 or e-mail address. The avatar list goes to ``presenter_catalog``'s own file.
 
 Usage rights (public terms, read 2026-12-25):
@@ -324,7 +325,8 @@ def problems(facts: AccountFacts | None, providers: Sequence[str], *, voice_ids:
     if not want:
         return []
     if facts is None:
-        return [("ACCOUNT_NOT_READ", p, "nobody has read the account yet (./dev.sh activate-benchmark --read-accounts), so "
+        return [("ACCOUNT_NOT_READ", p, "the account has not been read yet (a server does it by itself, on a computer: ./dev.sh activate-benchmark "
+                 "--read-accounts), so "
                  "the plan and the right to commercial use are not known") for p in want]
     if not now - MAX_AGE <= facts.read_at <= now + timedelta(minutes=5):
         return [("ACCOUNT_READ_TOO_OLD", p, "the account was read more than 7 days ago; read it again") for p in want]

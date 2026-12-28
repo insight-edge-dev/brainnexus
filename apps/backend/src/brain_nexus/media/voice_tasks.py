@@ -291,17 +291,20 @@ _SAFE_SEG = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
 class VoiceCache:
-    """Per (tenant, brand) JSON index under ``.local/voice_cache`` (or ``BN_VOICE_CACHE_DIR``). Holds hashes and ids
-    only (no audio, no text, no secret); the audio lives in the brand media store."""
+    """Per (tenant, brand) JSON index in the folder of the production runs, which every program shares and the backup holds
+    (Mission 46; before: ``.local/voice_cache``, still read), or in ``BN_VOICE_CACHE_DIR``. Holds hashes and ids only (no audio,
+    no text, no secret); the audio lives in the brand media store."""
 
     _lock = threading.Lock()
 
     def __init__(self, root: Path | None = None):
+        self.older: Path | None = None  # where the list lay before
         if root is None:
             from brain_nexus.config.environment import REPO_ROOT
 
-            raw = os.environ.get("BN_VOICE_CACHE_DIR")
-            root = Path(raw) if raw else REPO_ROOT / ".local" / "voice_cache"
+            raw, runs, local = os.environ.get("BN_VOICE_CACHE_DIR"), os.environ.get("BN_PRODUCTION_RUNS_DIR"), REPO_ROOT / ".local" / "voice_cache"
+            root = Path(raw) if raw else Path(runs) / "voice_cache" if runs else local
+            self.older = local if not raw and runs else None
         self.root = root
 
     def _path(self, tenant_id: str, brand_id: str) -> Path:
@@ -311,6 +314,8 @@ class VoiceCache:
 
     def _read(self, tenant_id: str, brand_id: str) -> dict[str, Any]:
         p = self._path(tenant_id, brand_id)
+        if not p.is_file() and self.older is not None:  # the next writing puts all of it into the new place
+            p = self.older / p.relative_to(self.root)
         if not p.is_file():
             return {}
         try:
@@ -348,7 +353,9 @@ class VoiceCache:
             data = self._read(tenant_id, brand_id)
             if data.pop(key, None) is None:
                 return False
-            self._path(tenant_id, brand_id).write_text(json.dumps(data, sort_keys=True, indent=1), encoding="utf-8")
+            p = self._path(tenant_id, brand_id)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(data, sort_keys=True, indent=1), encoding="utf-8")
             return True
 
 

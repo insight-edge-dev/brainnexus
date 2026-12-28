@@ -241,6 +241,8 @@ class ApprovalCounts(ResponseModel):
     rejected: int
     revoked: int
     working_steps: int
+    drafts: int  # of the pending ones: texts that are no content item, so no page of the content counts them
+    stopped: int  # of the pending ones: requests of a piece whose work stopped (held, failed, cancelled): nothing waits there for an approval
 
 
 class Deciding(ResponseModel):
@@ -277,8 +279,8 @@ class ApprovalItem(ResponseModel):
     display_title: str | None = None
     about: ApprovalAbout | None = None
     # Mission 45: why the caller cannot decide about an open approval (``approval_decision.why_not``); null: they may
-    why_not: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = "ROLE"
-    why_not_publish: Literal["ROLE", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED", "NO_ACCOUNT"] | None = "ROLE"  # the same for an approval for publication
+    why_not: Literal["ROLE", "OTHER_PROPERTY", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED"] | None = "ROLE"
+    why_not_publish: Literal["ROLE", "OTHER_PROPERTY", "OWN_WORK", "TAKEN_OVER", "SIGNED", "CLOSED", "NO_ACCOUNT"] | None = "ROLE"  # the same for an approval for publication
     urgent_until: UtcTimestamp | None = None  # Mission 45 (C097): an open approval of approved news, and the end of that news
     synthetic: Literal[True] = True
 
@@ -602,6 +604,16 @@ class ActiveTimesList(ResponseModel):
     items: list[ActiveTimes]
 
 
+class StoppedPiece(ResponseModel):
+    """The piece of a calendar entry stopped (Mission 46): the same state and words as in the content list."""
+
+    content_id: str
+    status: Literal["held", "failed", "cancelled"]
+    label: str
+    reason: str
+    next_step: str | None
+
+
 class CalendarEntryOut(ResponseModel):
     entry_id: str
     brand_id: str
@@ -645,6 +657,7 @@ class CalendarEntryOut(ResponseModel):
     publication_planned_for: UtcTimestamp | None = None  # when its open publication may go out at the earliest
     property_name: str | None = None  # the page or channel it is for; None: not named
     property_kind: Literal["branded", "generic", "adjacent"] | None = None
+    stopped: StoppedPiece | None = None  # a draft that nobody can decide about: the work on it ended before it was finished
     synthetic: Literal[True] = True
 
 

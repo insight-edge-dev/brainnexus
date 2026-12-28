@@ -79,8 +79,10 @@ AllowAgentForwarding no
 MaxAuthTries 3
 LoginGraceTime 30
 EOF
+# Ubuntu 24.04 starts ssh on demand: without an open session neither this folder nor the running service exists
+install -d -m 0755 /run/sshd
 sshd -t
-systemctl reload ssh
+systemctl reload-or-restart ssh
 
 # ---- firewall: default deny inbound -----------------------------------------------------------------------------------
 ufw --force reset

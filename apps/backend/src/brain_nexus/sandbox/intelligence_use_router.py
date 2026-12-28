@@ -31,7 +31,7 @@ from brain_nexus.core.client_read import client_scope, for_client, is_reader
 from brain_nexus.core.clients import PLATFORM_ADMIN_ROLE, ClientError, is_platform_admin
 from brain_nexus.sandbox.category_router import STANDARD_ERRORS, LearningProposalOut
 from brain_nexus.sandbox.prompt_router import WRITE_ROLES
-from brain_nexus.sandbox.service import SandboxError
+from brain_nexus.sandbox.service import SandboxError, whole_brand
 from brain_nexus.workflows.automation.store import AUTHOR_ROLES
 
 Section = Literal["task_guidance", "output_format", "examples", "tone"]
@@ -499,6 +499,8 @@ def build_intelligence_use_router(svc: Any) -> APIRouter:
             raise SandboxError(403, "FORBIDDEN", "only the team of the platform sees how the agents work")
         if p.scope.brand_id != brand_id:
             raise SandboxError(403, "SCOPE_DENIED", "brand is outside the authenticated scope")
+        if write:
+            whole_brand(who)  # Mission 46: an instruction holds for the whole brand
         if write and not (p.human and (p.roles & WRITE_ROLES or is_platform_admin(who))):
             raise SandboxError(403, "FORBIDDEN", "changing an instruction needs an editor, a publisher or an administrator of the platform")
         return p

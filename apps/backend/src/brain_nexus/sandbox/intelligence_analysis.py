@@ -20,6 +20,7 @@ is reported as ``None`` / ``"not_reported"``, never as zero.
 from __future__ import annotations
 
 import json
+import re
 import statistics
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ from typing import Any
 from sqlalchemy import text
 
 from brain_nexus.agents.central_brain import opportunity_engines as OE
+from brain_nexus.core import ai_use
 from brain_nexus.core.contracts import format_utc
 from brain_nexus.sandbox.intelligence_collect import (
     FRESH_FACTOR,
@@ -44,6 +46,7 @@ MIN_TREND_ITEMS = 3
 MAX_ROWS = 5000
 USAGE = "reference_only: third-party research is untrusted data; patterns may inform, text is never copied"
 LIVE = ("i.tenant_id=:t AND i.brand_id=:b AND i.revoked_at IS NULL "
+        "AND (i.expires_at IS NULL OR i.expires_at > now()) "
         "AND i.processing_status NOT IN ('quarantined', 'archived')")
 
 
@@ -61,6 +64,32 @@ class Row:
     attrs: dict[str, Any]
     synthetic: bool
     own: bool  # from a source whose permission basis is own_property (the brand's own channel)
+    said_by: frozenset[str] | None = None  # only for an entry of a feed: what tells who is behind it
+    official: bool = False  # the feed of an authority, on its own website
+    for_ai: bool = True
+
+
+_WORDS = re.compile(r"\W+")
+
+
+def _behind(url: str | None, ed: dict[str, Any], title: str, content: str) -> frozenset[str]:
+    """Who says it: the website that publishes the feed, the one the entry leads to, and the words (one agency text in two papers)."""
+    out = {f"site:{s}" for s in (OE.site(f"https://{ed['feed_host']}"), OE.site(url)) if s}
+    for kind, said, least in (("title", title, 4), ("text", content, 8)):
+        words = _WORDS.sub(" ", said.casefold()).split()
+        if len(words) >= least:
+            out.add(f"{kind}:{' '.join(words[:40])}")
+    return frozenset(out)
+
+
+def news_basis(rows: list[Row]) -> OE.NewsBasis | None:
+    """What a subject rests on when it needs entries of feeds; None when enough other pieces are about it, or none is from a feed."""
+    if not any(r.said_by for r in rows) or sum(r.said_by is None for r in rows) >= OE.MARKET_MIN:
+        return None
+    use = [r for r in rows if r.said_by is None or r.for_ai]
+    names = sorted({m[5:] for r in use for m in r.said_by or () if m.startswith("site:")} | {r.source_name or "an entry by hand" for r in use if r.said_by is None})
+    return OE.NewsBasis(pieces=len(use), voices=OE.voices(r.said_by or {f"source:{r.source_id or r.item_id}"} for r in use),
+                        official=any(r.official for r in use), held=len(rows) - len(use), names=tuple(names[:5]))
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -70,7 +99,8 @@ def _iso(dt: datetime | None) -> str | None:
 def load_rows(conn: Any, t: str, b: str, since: datetime) -> list[Row]:
     rows = conn.execute(text(
         "SELECT i.item_id, i.source_id, s.name AS source_name, i.competitor_id, c.name AS competitor_name, "
-        "i.item_type, COALESCE(i.title, '') AS title, COALESCE(i.published_at, i.collected_at, i.created_at) AS at, "
+        f"i.item_type, i.url, COALESCE(i.content, '') AS content, s.source_type, {ai_use.RESEARCH} AS for_ai, "
+        "COALESCE(i.title, '') AS title, COALESCE(i.published_at, i.collected_at, i.created_at) AS at, "
         "i.extracted_data, i.synthetic, s.permission_basis FROM research_items i "
         "LEFT JOIN research_sources s ON s.source_id = i.source_id AND s.tenant_id = i.tenant_id "
         "AND s.brand_id = i.brand_id "
@@ -88,7 +118,9 @@ def load_rows(conn: Any, t: str, b: str, since: datetime) -> list[Row]:
                        source_name=r["source_name"], competitor_id=str(r["competitor_id"]) if r["competitor_id"]
                        else None, competitor_name=r["competitor_name"], item_type=r["item_type"], title=r["title"],
                        at=r["at"], topics=tuple(ed.get("topics") or ()), attrs=ed, synthetic=bool(r["synthetic"]),
-                       own=r["permission_basis"] == "own_property"))
+                       own=r["permission_basis"] == "own_property",
+                       said_by=_behind(r["url"], ed, r["title"], r["content"]) if ed.get("feed_host") else None,
+                       official=r["source_type"] == "regulatory_filing" and ed.get("same_website") is True, for_ai=bool(r["for_ai"])))
     return out
 
 
@@ -127,6 +159,7 @@ def trends(rows: list[Row], now: datetime, window_days: int, first_seen: datetim
         entry: dict[str, Any] = {"topic": tp, "label": topic_label(tp), "current_count": len(c),
                                  "previous_count": len(p) if enough else None, "sources": len(srcs),
                                  "competitors": len(comps), "evidence_item_ids": [r.item_id for r in c][:20],
+                                 "counts": (news := news_basis(c)) is None or news.counts,
                                  "synthetic": any(r.synthetic for r in c + p)}
         if not enough:
             entry.update(direction="insufficient_history", growth=None, confidence=None, components=None)
@@ -185,11 +218,12 @@ def opportunities(rows: list[Row], now: datetime, window_days: int, own_sources:
             why = f"{len(rs)} third-party items and none from the brand's own channels"
         else:
             why = f"{len(rs)} third-party items vs {own_n} from the brand's own channels"
-        gates = OE.market_gates(len(rs), age_days, window_days)
+        news = news_basis(rs)
+        gates = OE.market_gates(len(rs), age_days, window_days, news)
         out.append({"topic": tp, "label": topic_label(tp), "score": score, "components": comp,
                     "engine": "content_gaps" if comp["gap"] else "competitors" if comps else "general_interest",
                     "confidence": round(0.7 * min(1.0, len(rs) / 8) + 0.3 * min(1.0, len(comps) / 3), 2),
-                    "gates": [g.model_dump() for g in gates], "decision": OE.decide(gates),
+                    "gates": [g.model_dump() for g in gates], "decision": OE.decide(gates), "counts": news is None or news.counts,
                     "external_count": len(rs), "own_count": own_n, "competitors": comps[:10],
                     "evidence_item_ids": [r.item_id for r in sorted(rs, key=lambda r: r.at, reverse=True)][:10],
                     "latest_published_at": format_utc(newest), "rationale": why,
@@ -310,7 +344,7 @@ def persist_signals(conn: Any, t: str, b: str, now: datetime, tr: dict[str, Any]
     created = 0
     exp = now + timedelta(days=window_days)
     for e in tr["topics"] if tr["status"] == "ok" else []:
-        if e["direction"] not in ("new", "rising"):
+        if e["direction"] not in ("new", "rising") or not e["counts"]:  # current news that only one publisher reports is no signal
             continue
         conf = e["confidence"]
         conn.execute(text(
@@ -330,7 +364,7 @@ def persist_signals(conn: Any, t: str, b: str, now: datetime, tr: dict[str, Any]
                                "components": e["components"], "growth": e["growth"],
                                "window_days": window_days})})
         created += 1
-    for o in opp["opportunities"][:5]:
+    for o in [o for o in opp["opportunities"] if o["counts"]][:5]:
         if o["score"] < 0.3:
             continue
         conn.execute(text(
@@ -437,8 +471,8 @@ def brief_sections(conn: Any, t: str, b: str, now: datetime, brief_type: str) ->
     ]
     ids = list(dict.fromkeys(i for s in sections for i in s["evidence_item_ids"]))
     synthetic = any(r.synthetic for r in rows) or any(bool(r["synthetic"]) for r in new) or not rows
-    top = opp["opportunities"][0] if opp["opportunities"] else None
-    rising = [e for e in tr["topics"] if e["direction"] in ("new", "rising")]
+    top = next((o for o in opp["opportunities"] if o["counts"]), None)
+    rising = [e for e in tr["topics"] if e["direction"] in ("new", "rising") and e["counts"]]
     summary = (f"{len(new)} new research items since {format_utc(since)[:10]}; {len(move_list)} competitors active; "
                + (f"{len(rising)} rising topics" if tr["status"] == "ok" else "trend history insufficient")
                + (f"; top opportunity: {top['label']} (score {top['score']})" if top else "; no opportunity scored")

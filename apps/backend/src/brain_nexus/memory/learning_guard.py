@@ -29,7 +29,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from brain_nexus.core.authz import Principal, is_client
-from brain_nexus.core.clients import ClientError, row
+from brain_nexus.core.clients import ClientError, require_whole_brand, row
 from brain_nexus.core.separation import SELF_APPROVAL, is_same_person
 from brain_nexus.core.taxonomy import uuid_or_422
 from brain_nexus.memory import learning_center as LC
@@ -307,6 +307,7 @@ class LearningGuard:
         """Quality observations (0-1) by unit; the server decides the arm. Enough samples of a regression end the
         canary as FAILED, enough without one as PASSED. Neither activates anything."""
         tenant, brand, _ = self._internal(p, body, propose=True)
+        require_whole_brand(p)
         with self.lc._tx(tenant, brand) as conn:
             cur = self._canary(conn, canary_id)
             if cur["status"] != "RUNNING":
@@ -341,6 +342,7 @@ class LearningGuard:
     def stop_canary(self, p: Principal, canary_id: str, body: Mapping[str, Any]) -> dict[str, Any]:
         """Any internal proposer of the brand may stop one: stopping only returns to the live version."""
         tenant, brand, _ = self._internal(p, body, propose=True)
+        require_whole_brand(p)
         with self.lc._tx(tenant, brand) as conn:
             cur = self._canary(conn, canary_id)
             if cur["status"] != "RUNNING":
@@ -416,6 +418,7 @@ class LearningGuard:
 
     def acknowledge(self, p: Principal, alert_id: str, body: Mapping[str, Any]) -> dict[str, Any]:
         tenant, brand, _ = self._internal(p, body, propose=True)
+        require_whole_brand(p)
         if not p.human:
             raise ClientError(403, "HUMAN_REQUIRED", "a person acknowledges an alert")
         with self.lc._tx(tenant, brand) as conn:
