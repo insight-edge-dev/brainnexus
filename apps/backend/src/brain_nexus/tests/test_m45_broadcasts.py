@@ -195,6 +195,30 @@ def test_prepared_does_not_hold_when_the_recording_is_corrected_or_the_time_is_o
     assert "The planned time is over. Set a new one." in seen(c)["plans"][0]["problems"]
 
 
+def test_a_recording_that_is_held_replaces_nothing(c, db, admin_engine, video):
+    """A withdrawn source, face or voice holds the piece: it is not shown to anybody, also not when a broadcast fails."""
+    from brain_nexus.memory import revocation
+
+    plan = decide(c, all_checks(c, make(c, replacement=video["id"])))
+    assert plan["holds"]
+    try:
+        with db.scoped(T1, S.A) as x:
+            t = revocation.record(x, tenant_id=T1, brand_id=S.A, kind="presenter_consent", subject_id="look-m46", content_sha256=None,
+                                  source_event="a test", reason="the person took it back", actor_id="m45c-boss")
+            x.execute(text("INSERT INTO derived_artifact_holds (hold_id, tenant_id, brand_id, artifact_kind, artifact_id, tombstone_id, matched_ref, via)"
+                           " VALUES (:h, :t, :b, 'approval', :a, CAST(:s AS uuid), 'look-m46', 'propagated')"),
+                      {"h": uuid.uuid4(), "t": T1, "b": S.A, "a": video["approval"], "s": t["tombstone_id"]})
+        now = seen(c)
+        assert next(x["blocked"] for x in now["recordings"] if x["content_id"] == video["id"]).startswith("It is held")
+        assert (now["plans"][0]["state"], now["plans"][0]["holds"]) == ("prepared", False) and "cannot be used" in now["plans"][0]["problems"][0]
+        make(c, replacement=video["id"], code=409, error="RECORDING_BLOCKED")
+    finally:
+        with admin_engine.begin() as x:
+            x.execute(text("SET LOCAL session_replication_role = replica"))
+            for table in ("derived_artifact_holds", "revocation_tombstones"):
+                x.execute(text(f"DELETE FROM {table} WHERE brand_id = :b"), {"b": S.A})
+
+
 def test_a_regulated_brand_needs_the_notice_and_the_financial_reviewer(c, admin_engine, video):
     with admin_engine.begin() as x:
         x.execute(text("SET LOCAL session_replication_role = replica"))
