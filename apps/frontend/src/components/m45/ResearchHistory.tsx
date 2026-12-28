@@ -1,8 +1,9 @@
 "use client";
 
 /** The approved figures and signals of a brand (Mission 45): what the next calculation counts as well (GET research/history). */
+import Link from "next/link";
 import { useCallback, useState } from "react";
-import type { HistorySeries, HistorySignal, ResearchHistory as History } from "../../contracts/generated";
+import type { HistoryHeld, HistorySeries, HistorySignal, ResearchHistory as History } from "../../contracts/generated";
 import { formatUtc, humanize } from "../../lib/format";
 import type { ApiMode } from "../../lib/mode";
 import { researchApi } from "../../lib/research-client";
@@ -10,7 +11,7 @@ import { SPANS, periodOf, type Span } from "../../lib/research-entry";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ToneBadge } from "../m41ld/common";
 import { DataTable, FilterSelect } from "../ui/kit";
-import { EmptyState } from "../ui/primitives";
+import { EmptyState, Notice } from "../ui/primitives";
 import { ResourceGate } from "../ui/resource";
 import { Segments, TrendChart } from "../ui/surface";
 import { SeasonMark, useSeasons } from "./Season";
@@ -45,6 +46,20 @@ function Figure({ s }: { s: HistorySeries }) {
   );
 }
 
+/** Approved, but not counted: AI may not read where it comes from, or nobody has said that it may. */
+function Held({ held }: { held: HistoryHeld[] }) {
+  const of = (v: HistoryHeld["ai_use"]) => held.filter((x) => x.ai_use === v).map((x) => x.source_id).join(", ");
+  const unknown = of("unknown"), refused = of("refused");
+  return (
+    <Notice tone="warn">
+      <span data-testid="history-held" style={{ overflowWrap: "anywhere" }}>
+        {unknown ? <>Approved entries from {unknown} do not count: nobody recorded that AI may read them. <a href="#research-entry-h">Enter them again</a> and answer &quot;May AI read it?&quot;. </> : null}
+        {refused ? <>Entries from {refused} do not count, because AI may not read them. <Link href="/intelligence/sources#ai-use-h">May AI read it?</Link></> : null}
+      </span>
+    </Notice>
+  );
+}
+
 export function ResearchHistory({ mode, brand }: { mode: ApiMode; brand: string }) {
   const load = useCallback(() => researchApi.history(brand), [brand]);
   const res = useSandbox<History>(mode, load);
@@ -59,11 +74,13 @@ export function ResearchHistory({ mode, brand }: { mode: ApiMode; brand: string 
       <ResourceGate resources={[res]} header={null} loadingLabel="Loading the approved figures…" rows={2}>
         {() => {
           const d = res.state.data as History;
-          if (!d.series.length && !d.signals.length)
+          const held = d.held_back ?? [];
+          if (!d.series.length && !d.signals.length && !held.length && !d.pieces.length)
             return <EmptyState icon="database" title="Nothing is approved yet" testId="history-empty">Enter figures or what you noticed. They count after a second person approved them.</EmptyState>;
           const s = d.series.find((x) => keyOf(x) === chosen) ?? d.series[0];
           return (
             <div className="stack">
+              {held.length ? <Held held={held} /> : null}
               {s ? (
                 <>
                   {d.series.length > 1 ? <FilterSelect label="Figure" value={keyOf(s)} onChange={setChosen} options={d.series.map((x) => ({ value: keyOf(x), label: nameOf(x) }))} testId="history-series" /> : <p className="small" style={{ margin: 0 }}>{nameOf(s)}</p>}

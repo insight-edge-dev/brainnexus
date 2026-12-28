@@ -9,6 +9,7 @@
  * internal: client viewers compose the shared and client levels only. Tabs: overview + composer, private
  * intelligence and promotions, brand grants, shared knowledge, client sources.
  */
+import Link from "next/link";
 import { useCallback, useId, useState } from "react";
 import type { BrandNiches, ClientTaxonomy, ComposeOut } from "../../contracts/generated";
 import { KNOWLEDGE_LEVELS, LEVEL_TEXT, candidateText, clientKnowledgeApi, knowledgeFreshnessText, knowledgeFreshnessTone, ldKey, usageText, type KnowledgeLevel } from "../../lib/category-intel";
@@ -161,7 +162,7 @@ function Overview({ mode, adminBlock, tenant, brand, grants, clientViewer, platf
               {LEVEL_TEXT[lv].rule}
             </p>
             {lv === "client" ? <p className="small muted">Active grants for this brand: {countText(grants)}</p> : null}
-            {lv === "brand" ? <p className="small muted">{clientViewer ? "Internal: client viewers do not see brand memory text." : "Managed in Brand Memory; trusted items need an independent review."}</p> : null}
+            {lv === "brand" ? <p className="small muted">{clientViewer ? "Internal: client viewers do not see brand memory text." : <>Kept under <Link href="/workspace?tab=knowledge">Brand knowledge</Link>. What an author adds counts after another person approved it.</>}</p> : null}
           </section>
         ))}
       </div>

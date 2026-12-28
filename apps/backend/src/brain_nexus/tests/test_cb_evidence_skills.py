@@ -55,7 +55,7 @@ def _rt(cap):
 def _perm(**over):
     base = dict(platform="youtube", channel_id="b-youtube-1", channel_state=CHANNEL, access_reason="connector_missing",
                 method="native_ui_export", collector_role="account_owner", purposes=("reporting", "ai_analysis"),
-                restricted=False, requested_metrics=("views", "subscribers", "impression_ctr", "watch_time_hours"),
+                restricted=False, ai_permission="allowed", requested_metrics=("views", "subscribers", "impression_ctr", "watch_time_hours"),
                 window_start=W0, window_end=W1, as_of=AS_OF)
     base.update(over)
     return se.source_permission(_rt("C046"), se.PermissionInput(**base))
@@ -126,6 +126,11 @@ def test_permission_separates_purposes_for_restricted_data():
     assert o.ai_use_permitted is False and o.transformation == "none" and "restricted" in o.instruction
     by_reason = _perm(access_reason="restricted").output
     assert by_reason.restricted is True and by_reason.ai_use_permitted is False
+    for answer, why in (("unknown", "nobody recorded whether AI may use this source, so it may not"), ("refused", "the source does not allow AI use")):
+        o = _perm(ai_permission=answer).output
+        assert (o.decision, o.allowed_purposes, o.ai_use_permitted) == ("ALLOW", ("reporting",), False)
+        assert o.denied_purposes == ({"purpose": "ai_analysis", "reason": why},)
+    assert se.PermissionInput.model_fields["ai_permission"].default == "unknown"
     no_report = _perm(purposes=("ai_analysis",))
     assert no_report.output.decision == "HOLD"
 

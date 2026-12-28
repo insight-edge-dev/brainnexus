@@ -9,6 +9,7 @@ import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -264,6 +265,62 @@ def test_the_running_workflow_follows_the_moved_time(yt, admin_engine):  # noqa:
     assert out["history"][0]["code"] == "NOT_DUE" and datetime.now(timezone.utc) >= second
     assert json.dumps(eng.get(who("publisher"), job["job_id"])["receipt"]).count('"synthetic": true') == 1
     assert os.environ.get("BN_LIVE_PUBLISHING_ENABLED", "false").lower() != "true"
+
+
+def test_a_date_that_passed_without_a_worker_is_not_made_up(yt, admin_engine, monkeypatch):  # noqa: F811
+    """Its time comes and no worker runs. Back 16 minutes later it sends nothing by itself; started again by a person it goes, once."""
+    from temporalio.worker import Worker
+
+    from brain_nexus.workflows.publication import PublicationActivities, PublicationInput, PublicationWorkflow
+    from brain_nexus.workflows.worker import connect
+
+    account = Y.channel(yt, admin_engine, connect=True)
+    aid, s, video = Y.made(yt, admin_engine, kind="SANDBOX_SYNTHETIC")
+    body = {**Y.DECIDED, "format": "short_video", "title": s["title"], "description": Y.description(s, []), "media_sha256": video,
+            "privacy_status": "private"}
+    eng = yt["s"].engine
+    at = datetime.now(timezone.utc) + timedelta(seconds=6)
+    job = eng.submit(who("publisher"), idempotency_key=f"k-{uuid.uuid4()}", account_id=account, fmt="short_video", content=body,
+                     asset_sha256=Y.approved_sha(admin_engine, aid), approval_id=aid, not_before=at)[1]["job_id"]
+    acts, queue, sent = PublicationActivities(yt["s"]), f"proto-m45cal-{uuid.uuid4().hex[:10]}", yt["mock"].inserted
+
+    async def run():
+        client = await connect()
+
+        async def start(n: int):
+            return await client.start_workflow(PublicationWorkflow.run, PublicationInput(T1, B, job, not_before=at.isoformat(), reconcile_backoff_s=1),
+                                               id=f"m45late-{job}-{n}", task_queue=queue, execution_timeout=timedelta(seconds=90))
+
+        early = await start(1)
+        await asyncio.sleep(max(0.0, (at - datetime.now(timezone.utc)).total_seconds()) + 1)
+        monkeypatch.setattr(eng, "clock", lambda: datetime.now(timezone.utc) + timedelta(minutes=16))
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            async with Worker(client, task_queue=queue, workflows=[PublicationWorkflow], activity_executor=ex,
+                              activities=[acts.publication_attempt, acts.publication_reconcile]):
+                held = await early.result()
+                between = (eng.get(who("publisher"), job), yt["mock"].inserted)
+                return held, between, await (await start(2)).result()
+
+    held, (then, inserted), again = asyncio.run(run())
+    assert (held["state"], held["code"]) == ("HELD", "DATE_PASSED") and inserted == sent
+    assert (then["state"], then["attempts"], then["receipt"]) == ("HELD", 0, None)
+    assert again["state"] == "PUBLISHED" and yt["mock"].inserted == sent + 1, again
+
+
+def test_a_next_try_is_held_only_when_its_own_time_is_long_over():
+    from brain_nexus.workflows.publication import PublicationActivities, PublicationStep
+
+    now = datetime.now(timezone.utc)
+    ago = lambda m: (now - timedelta(minutes=m)).isoformat()  # noqa: E731
+    step = PublicationStep(T1, B, "j", waited=True)
+
+    def late(not_before, next_try):
+        eng = SimpleNamespace(clock=lambda: now, get=lambda p, j: {"not_before": not_before, "next_attempt_at": next_try},
+                              preflight_hold=lambda p, j, code, detail: code)
+        return PublicationActivities._too_late(eng, None, step)
+
+    assert late(ago(60), ago(1)) is None and late(ago(14), None) is None and late(ago(1), ago(60)) is None  # moved since
+    assert late(ago(60), ago(16)) == late(ago(16), None) == "DATE_PASSED"
 
 
 def test_quiet_hours_are_saved_checked_and_named_for_a_planned_time(http):

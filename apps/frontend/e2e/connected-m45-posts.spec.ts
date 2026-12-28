@@ -5,7 +5,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Broadcast, BroadcastsView, OwnPost, OwnPostsView } from "../src/contracts/generated";
 import { usable } from "./fixtures/a11y";
-import { CTX_EDITOR, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
+import { CTX_APPROVER, CTX_EDITOR, client, err, installM37, m37Gets, posts } from "./fixtures/m37-backend";
 import { m41Gets } from "./fixtures/m41-backend";
 
 const T = "2026-12-26T09:00:00.000Z";
@@ -57,7 +57,7 @@ test("the overview of a week joins what is public; a piece with a correction can
   const log = await installM37(page, m41Gets("editor", NONE), (c) => {
     if (c.path === "content/posts" && c.method === "GET") return { body: now };
     if (c.path === "content/posts/overview") return { body: (now = view({ posts: [post()] })) };
-    if (c.path === `content/posts/${NV}/ask`) return { body: (now = view({ posts: [post({ approval: { approval_id: "fx-a", approver_id: null, asset_hash: H, content_version: 1, decision: "PENDING", for_publication: false, requested_by: "fx-editor" } })] })) };
+    if (c.path === `content/posts/${NV}/ask`) return { body: (now = view({ posts: [post({ approval: { approval_id: "fx-a", approver_id: null, asset_hash: H, content_version: 1, decision: "PENDING", for_publication: false, requested_by: "fx-editor", why_not: "OWN_WORK", why_not_publish: "OWN_WORK" } })] })) };
   });
   await page.goto("/content");
   await page.getByRole("link", { name: "Overviews and questions" }).first().click();
@@ -81,11 +81,40 @@ test("the overview of a week joins what is public; a piece with a correction can
   });
   await page.getByTestId("native-ask").click();
   await expect(page.getByTestId("native-version")).toHaveAttribute("data-status", "Waits for approval");
-  await page.getByTestId("native-approve").click();
-  await expect(page.getByTestId("native-approve-dialog")).toContainText("does each show the right piece?");
-  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("native-approve")).toBeDisabled(); // the author: said before a click, not after a refusal
+  await expect(page.getByTestId("native-approve")).toHaveAccessibleDescription(/another approver decides/);
+  await expect(page.getByTestId("native-reject")).toBeDisabled();
+  await expect(page.getByTestId("native-withdraw")).toBeEnabled();
   await sizes(page, "overview");
   expect(log.external).toEqual([]);
+});
+
+test("another person than the author approves the overview; who wrote a part of it cannot", async ({ page }) => {
+  const asked = { approval_id: "fx-a", approver_id: null, asset_hash: H, content_version: 1, decision: "PENDING", for_publication: false, requested_by: "fx-editor", why_not: null, why_not_publish: null };
+  let now = view({ posts: [post({ approval: asked })] });
+  const log = await installM37(page, m41Gets("approver", { ...NONE, context: CTX_APPROVER }), (c) => {
+    if (c.path === "content/posts" && c.method === "GET") return { body: now };
+    if (c.path === "approvals/fx-a/decision") return { body: ((now = view({ posts: [post({ approval: { ...asked, approver_id: "fx-approver", decision: "GO", for_publication: true, why_not: "CLOSED", why_not_publish: "CLOSED" } })] })), { approval_id: "fx-a", decision: "GO" }) };
+  });
+  await page.goto("/content/posts");
+  await expect(page.getByTestId("native-blocked")).toHaveCount(0);
+  await page.getByTestId("native-approve").click();
+  const dialog = page.getByTestId("native-approve-dialog");
+  await expect(dialog).toContainText("does each show the right piece?");
+  await dialog.getByRole("checkbox").check();
+  await dialog.getByRole("button", { name: "Approve for publication" }).click();
+  await expect(page.getByTestId("native-version")).toHaveAttribute("data-status", "Approved for publication");
+  expect(posts(log.calls, "approvals/fx-a/decision")[0].body).toMatchObject({ decision: "approve", for_publication: true, confirmed_checks: ["delivery"] });
+  now = view({ posts: [post({ approval: { ...asked, why_not: "OWN_WORK", why_not_publish: "OWN_WORK" }, revision: 2 })] }); // only an earlier revision was theirs: the server says it
+  await page.reload();
+  await expect(page.getByTestId("native-blocked")).toContainText("another approver decides");
+  await expect(page.getByTestId("native-approve")).toBeDisabled();
+  await expect(page.getByTestId("native-reject")).toBeDisabled();
+  now = view({ posts: [post({ approval: { ...asked, why_not_publish: "NO_ACCOUNT" } })] }); // may decide, but nobody is signed in with an account of their own
+  await page.reload();
+  await expect(page.getByTestId("native-blocked")).toContainText("signed in with an account of their own. You can still refuse it.");
+  await expect(page.getByTestId("native-approve")).toBeDisabled();
+  await expect(page.getByTestId("native-reject")).toBeEnabled();
 });
 
 test("the news of a day is told word for word; a day without approved news makes nothing", async ({ page }) => {

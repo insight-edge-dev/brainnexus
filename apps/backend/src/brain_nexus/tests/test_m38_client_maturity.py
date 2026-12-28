@@ -53,7 +53,7 @@ SESS = {
     "alpha-sess": Principal(actor_id="m38-alpha-sess", roles=frozenset({"brand_editor", "publisher"}),
                             scope=Scope(tenant_id="m38-alpha", brand_id=None, property_id=None), human=True),
     "beta-sess": Principal(actor_id="m38-beta-sess", roles=frozenset({"brand_editor", "publisher"}),
-                           scope=Scope(tenant_id="m38-beta", brand_id=None, property_id=None), human=True),
+                           scope=Scope(tenant_id="m38-beta", brand_id="m38-beta-one", property_id=None), human=True),
 }
 
 
@@ -240,9 +240,9 @@ def test_last_admin_cannot_be_removed(c, world):
 
 def test_roster_overlay_narrows_oidc_sessions_only(c, world, db):
     cid = "m38-alpha"
-    # no roster row: the session keeps its membership roles and tenant-wide scope
+    # no roster row (Mission 45): an account for the whole client that is no administrator sees nothing until brands are chosen
     r = c.get("/sandbox/v1/accounts", headers=S("alpha-sess"))
-    assert r.status_code == 200 and r.json()["total"] == 6
+    assert r.status_code == 403 and r.json()["error_code"] == "ACCESS_NONE"
     m = c.post(U(cid, "/team"), headers=H(f"{cid}:admin"),
                json={"actor_id": "m38-alpha-sess", "display_name": "Session user", "roles": ["brand_editor",
                                                                                             "viewer"],
@@ -259,7 +259,7 @@ def test_roster_overlay_narrows_oidc_sessions_only(c, world, db):
     assert r.status_code == 200
     d = c.get("/sandbox/v1/accounts", headers=S("alpha-sess"))
     assert d.status_code == 403 and d.json()["error_code"] == "TEAM_MEMBER_DISABLED"
-    # roster required: a session with no row is refused for that client only
+    # roster required: a session with no row is refused for that client only, also one that is bound to a single brand
     cur = c.get(U("m38-beta"), headers=H("m38-beta:admin")).json()
     assert c.get("/sandbox/v1/accounts", headers=S("beta-sess")).status_code == 200
     u = c.patch(U("m38-beta"), headers=H("m38-beta:admin"),

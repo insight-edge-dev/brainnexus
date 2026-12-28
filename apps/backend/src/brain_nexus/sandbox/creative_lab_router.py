@@ -42,6 +42,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import text
 
+from brain_nexus.agents.central_brain import intelligence_hub
 from brain_nexus.core import brand_basics
 from brain_nexus.core.authz import Principal
 from brain_nexus.core.client_read import client_scope
@@ -681,14 +682,13 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
         research_used: list[str] = []
 
         def research_for(topic: str) -> dict[str, Any] | None:
-            from brain_nexus.agents.central_brain.intelligence_hub import creative_brief_inputs
-
-            res = creative_brief_inputs(svc.db, t, b, topic)  # stored research rows only (no fetch)
+            res = intelligence_hub.creative_brief_inputs(svc.db, t, b, topic)  # stored research rows only (no fetch)
             if res.get("evidence_items") or (res.get("research_context") or {}).get("trends"):
                 research_used.append(topic)
                 return res
             return None
 
+        waiting = intelligence_hub.waiting_sources(svc.db, t, b) if body.use_research else 0  # left out until a person says that AI may read them
         hints: dict[str, Any] = {}
         if body.use_dna:
             prof = dna.active_profiles(svc.db, t, b)  # ACTIVE only: a revoked source never informs a brief
@@ -736,7 +736,7 @@ def build_creative_lab_router(svc: SandboxService) -> APIRouter:
                 "copy_duplicates": list(plan.copy_duplicates), "variation": plan.variation,
                 "threshold": plan.threshold,
                 "research": {"requested": body.use_research, "topics_with_evidence": sorted(set(research_used)),
-                             "fetch": "none (stored research rows only)"},
+                             "fetch": "none (stored research rows only)", "sources_waiting": waiting},
                 "dna": {"requested": body.use_dna, "preferred_families": list(hints.get("preferred_families") or []),
                         "refs": list(hints.get("refs") or []), "profiles": list(hints.get("profiles") or [])}}
 

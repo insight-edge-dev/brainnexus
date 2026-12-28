@@ -49,7 +49,7 @@ from brain_nexus.media.render.engine import (
     probe,
 )
 from brain_nexus.media.rights import Provenance, rights_decision
-from brain_nexus.media.store import LocalAssetStore
+from brain_nexus.media.store import LocalAssetStore, StoreOfPieces
 
 Fmt = Literal["short_video", "long_video"]
 
@@ -75,6 +75,10 @@ class RenderContext:
     speech_results: dict[str, Any] | None = None
     db: Any = None  # Mission 43: reads the Super Admin's provider selections (voices); None = the file registry only
     _tmp: list[Path] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if self.db is not None and not isinstance(self.store, StoreOfPieces):
+            self.store = StoreOfPieces(self.store, self.db)  # type: ignore[assignment]
 
     def scratch(self, name: str) -> Path:
         base = self.workdir or Path(tempfile.mkdtemp(prefix="bn-render-"))

@@ -32,7 +32,7 @@ from brain_nexus.sandbox.models import ErrorBody
 from brain_nexus.sandbox.service import SandboxError
 from brain_nexus.workflows.automation import definition as D
 from brain_nexus.workflows.automation import schedule_proposal as SP
-from brain_nexus.workflows.automation.store import AutomationStore
+from brain_nexus.workflows.automation.store import AutomationStore, for_reader
 
 Slug = Field(min_length=2, max_length=63, pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
 
@@ -880,12 +880,14 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
     @au.post("/runs/{run_id}/cancel", response_model=RunOut)
     def cancel(run_id: str, body: CancelIn, tenant_id: str | None = None,
                authorization: str | None = Header(default=None)):
-        return call(autos.cancel_run, svc.principal(authorization), tenant_id, run_id, body.reason)
+        p = svc.principal(authorization)
+        return for_reader(p, call(autos.cancel_run, p, tenant_id, run_id, body.reason))
 
     @au.post("/runs/{run_id}/retry", response_model=RunOut)
     def retry(run_id: str, request: Request, tenant_id: str | None = None,
               authorization: str | None = Header(default=None)):
-        return call(autos.retry_run, svc.principal(authorization), tenant_id, run_id, executor_for(request))
+        p = svc.principal(authorization)
+        return for_reader(p, call(autos.retry_run, p, tenant_id, run_id, executor_for(request)))
 
     @au.post("/scheduler/tick", response_model=TickOut)
     def tick(body: TickIn, request: Request, tenant_id: str | None = None,
@@ -946,9 +948,10 @@ def build_multiclient_routers(svc: Any) -> list[APIRouter]:
         key = request.headers.get("Idempotency-Key")
         if not key or not key.strip() or len(key) > 200:
             raise SandboxError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required on POST")
-        run, created = call(autos.start_run, svc.principal(authorization), tenant_id, automation_id,
+        p = svc.principal(authorization)
+        run, created = call(autos.start_run, p, tenant_id, automation_id,
                             body.model_dump(), key.strip(), executor_for(request))
-        return JSONResponse(status_code=202 if created else 200, content=RunOut.model_validate(run).model_dump(
+        return JSONResponse(status_code=202 if created else 200, content=RunOut.model_validate(for_reader(p, run)).model_dump(
             mode="json"))
 
     from brain_nexus.sandbox.access_router import build_access_routers  # Mission 39 lane H

@@ -5,11 +5,11 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import type { TestModeOut } from "../../contracts/generated";
 import { formatUtc } from "../../lib/format";
-import { useClientAudience } from "../../lib/use-audience";
 import { languageText, priceText, providerName, studioApi, usdText } from "../../lib/studio-client";
 import { useSandbox } from "../../lib/use-sandbox";
 import { ActionStatus, ReasonDialog, useAction } from "../m37/common";
 import { Kv, SectionGate } from "../m41/common";
+import { useConsole } from "./desk";
 import { Reasons, type Desk } from "./parts";
 
 function Budget({ desk }: { desk: Desk }) {
@@ -31,12 +31,12 @@ function Budget({ desk }: { desk: Desk }) {
               </div>
               {d.closed_because ? <p className="small">{d.closed_because}</p> : null}
               {d.stopped ? <p className="small" data-testid="test-stopped">Stopped {formatUtc(d.stopped.stopped_at)}: {d.stopped.reason}</p> : null}
-              {d.providers.length ? (
+              {d.total_limit_microcredits !== null ? (
                 <>
                   <dl className="as-total">
                     <div><dt>Limit</dt><dd>{usdText(d.total_limit_microcredits)}</dd></div>
-                    <div><dt>Spent</dt><dd>{usdText(d.total_spent_microcredits)}</dd></div>
-                    <div><dt>Reserved</dt><dd>{usdText(d.total_reserved_microcredits)}</dd></div>
+                    {d.total_spent_microcredits !== null ? <div><dt>Spent</dt><dd>{usdText(d.total_spent_microcredits)}</dd></div> : null}
+                    {d.total_reserved_microcredits !== null ? <div><dt>Reserved</dt><dd>{usdText(d.total_reserved_microcredits)}</dd></div> : null}
                     <div><dt>Left</dt><dd>{usdText(d.total_remaining_microcredits)}</dd></div>
                   </dl>
                   <ul className="as-plain">
@@ -52,7 +52,7 @@ function Budget({ desk }: { desk: Desk }) {
               ) : (
                 <p className="small muted">No limit has been authorized for this client. Simulated work needs none.</p>
               )}
-              <p className="small muted">Checked {formatUtc(d.read_at)}. Prices: {RATES[d.rate_verification] ?? d.rate_verification.toLowerCase().replace(/_/g, " ")}.</p>
+              <p className="small muted">Checked {formatUtc(d.read_at)}.{d.providers.length ? ` Prices: ${RATES[d.rate_verification] ?? d.rate_verification.toLowerCase().replace(/_/g, " ")}.` : ""}</p>
               {d.mode !== "none" && !d.stopped ? <span><button type="button" className="btn btn-danger btn-sm" onClick={() => setAsk(true)} data-testid="test-stop">Stop all real generation now</button></span> : null}
               <ActionStatus a={a} testId="test-stop" />
             </div>
@@ -70,15 +70,23 @@ const PART: Record<string, string> = { script: "Script", narration: "Speech", pr
 const ACCOUNT: Record<string, string> = { LISTED: "in the account", NOT_LISTED: "not in the account", NEEDS_ACCESS: "the account needs access", NOT_READ: "account not read" };
 
 export function EnginesSection({ desk }: { desk: Desk }) {
-  const client = useClientAudience();
+  const ours = useConsole();
+  return (
+    <div className="stack">
+      {!desk.viewer && (desk.at.tenant || !desk.admin) ? <Budget desk={desk} /> : null}
+      {ours ? <EngineLists desk={desk} /> : null}
+    </div>
+  );
+}
+
+/** What the platform can use and what it costs: only the platform's own people are answered. */
+function EngineLists({ desk }: { desk: Desk }) {
   const le = useCallback(() => studioApi.engines(), []);
   const engines = useSandbox(desk.mode, le);
   const lm = useCallback(() => studioApi.speechModels(), []);
   const models = useSandbox(desk.mode, lm);
   return (
-    <div className="stack">
-      {!desk.viewer && (desk.at.tenant || !desk.admin) ? <Budget desk={desk} /> : null}
-      {client ? null : <>
+    <>
       <section className="card" aria-label="Speech models">
         <div className="card-head"><h2>Speech models</h2></div>
         <div className="card-body stack">
@@ -120,7 +128,6 @@ export function EnginesSection({ desk }: { desk: Desk }) {
           </SectionGate>
         </div>
       </section>
-      </>}
-    </div>
+    </>
   );
 }

@@ -38,7 +38,7 @@ def run_of(reg, req, monkeypatch=None, known=None) -> dict:
 
 
 def stored(prior: dict, eid: str = "run-1") -> dict:
-    return {"execution_id": eid, "result": {"records": prior["s4"]["records"], "evidence_registry": prior["s5"]}}
+    return {"execution_id": eid, "result": {"sources": prior["s1"]["rows"], "records": prior["s4"]["records"], "evidence_registry": prior["s5"]}}
 
 
 def test_a_baseline_grows_with_what_was_approved_before(reg, monkeypatch):
@@ -83,11 +83,25 @@ def test_the_monthly_direction_is_seen_across_two_runs(reg, monkeypatch):
 
 def test_only_usable_entries_count_and_the_newest_run_wins():
     x = {"record_id": "r", "source_id": "s", "kind": "demand", "metric": "m", "unit": "index", "period_start_at": "a", "period_end_at": "b", "synthetic": False, "value": 1.0, "usable": True}
-    run = lambda eid, recs, **reg: {"execution_id": eid, "result": {"records": recs, "evidence_registry": reg}}  # noqa: E731
+    run = lambda eid, recs, **reg: {"execution_id": eid, "result": {  # noqa: E731
+        "sources": [{"source_id": "s", "synthetic": False, "ai_use": "allowed"}], "records": recs, "evidence_registry": reg}}
     got = rh.records_of([run("new", [{**x, "value": 2.0}], searchable_after_approval=["r"]), run("old", [x], searchable_after_approval=["r"])])
     assert [(g["value"], g["run_id"]) for g in got] == [(2.0, "new")]
     assert rh.records_of([run("a", [x], reporting_only=["r"])]) == []  # reporting only never becomes a basis
     assert rh.records_of([run("a", [{**x, "usable": False}], searchable_after_approval=["r"])]) == [] and rh.records_of([{"execution_id": "e", "result": None}]) == []
+
+
+def test_a_figure_counts_only_from_a_place_ai_may_read_today():
+    x = {"record_id": "r", "source_id": "town-paper", "kind": "demand", "metric": "m", "unit": "index", "period_start_at": "a", "period_end_at": "b", "synthetic": False,
+         "value": 1.0, "usable": True}
+    run = lambda said, **kw: {"execution_id": "e", "result": {"sources": [{"source_id": "town-paper", **said}], "records": [x],  # noqa: E731
+                                                                "evidence_registry": {"searchable_after_approval": ["r"]}}, **kw}
+    allowed = run({"ai_use": "allowed"})
+    for held, why in ((run({}), "unknown"), (run({"ai_use": "refused"}), "refused"), (run({"ai_use": "allowed"}, refused_today={"town-paper"}), "refused")):
+        assert rh.records_of([held]) == [] and rh.not_read([held], [], "2026-12-27") == [{"source_id": "town-paper", "ai_use": why}]
+    assert len(rh.records_of([allowed])) == 1 and rh.not_read([allowed], [], "2026-12-27") == []
+    assert rh.not_read([allowed, run({})], [], "2026-12-27") == []  # it was entered again with the answer
+    assert rh.place_key("Town Paper!") == "town-paper" and rh.no_ai(allowed, []) == "unknown"
 
 
 def test_a_subject_is_established_when_another_source_saw_it_in_an_approved_run(reg, monkeypatch):
