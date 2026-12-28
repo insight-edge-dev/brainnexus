@@ -297,6 +297,8 @@ def test_production_presenter_video_uses_only_the_run_gate_chunks(client, admin_
     rid = "0e3f1c2a-0000-4000-8000-" + secrets.token_hex(6)
     view = _run_view(ts)
     monkeypatch.setattr(production_b9c.ProductionCoordinator, "get", lambda self, p, run_id: view)
+    # the run exists only here, not in the database; its record names no property (whose run it is: test_m46_property_holes.py)
+    monkeypatch.setattr(production_b9c.ProductionCoordinator, "_row", lambda self, p, run_id: {"property_id": None})
     url = f"/sandbox/v1/production/runs/{rid}/presenter-video"
     status = client.get(url, headers=H).json()
     assert status["dry_run"] is True and {s["action"] for s in status["segments"]} == {"STATUS_ONLY"}
