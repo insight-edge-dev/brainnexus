@@ -141,7 +141,10 @@ def test_the_form_opens_nothing_by_itself_and_keeps_the_three_controls_apart(for
     rc, env, _ = form(BN_CLIENT_SPENDING_ENABLED="1")
     assert rc == 0 and (env["BN_CLIENT_SPENDING_ENABLED"], env["BN_GENERATION_REAL_ENABLED"]) == ("1", "0")
     assert form(BN_REAL_CONTENT_ENABLED="yes")[0] == "must be 0 or 1: BN_REAL_CONTENT_ENABLED"
-    assert "GOOGLE_CLIENT_ID" in form(BN_YOUTUBE_CONNECT_ENABLED="1")[0]
+    # the Google client: whole in the form, or (Mission 47, PROPOSED ADR-0085) not at all and entered on the page Providers; never half
+    assert "GOOGLE_CLIENT_ID" in form(BN_YOUTUBE_CONNECT_ENABLED="1", GOOGLE_PROJECT_ID="bn-test")[0]
+    rc, env, out = form(BN_YOUTUBE_CONNECT_ENABLED="1", GOOGLE_PROJECT_ID="")
+    assert rc == 0 and env["BN_YOUTUBE_CONNECT_ENABLED"] == "1" and "a Super Admin enters it in the application" in out
     assert "providers.json, provider_gateway.json" in form(BN_REAL_CONTENT_ENABLED="1")[0]
 
 

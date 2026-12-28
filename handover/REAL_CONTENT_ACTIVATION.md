@@ -17,7 +17,8 @@ for the owner to answer for.
 
 ## 1. Operator: switch the worker on
 
-The server runs as in [DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md) and the existing provider keys are in the form (`install.sh keys`). For English and Hindi speech
+The server runs as in [DEPLOYMENT_HANDOVER.md](../DEPLOYMENT_HANDOVER.md) and the existing provider keys are in the form (`install.sh keys`), or a Super Admin
+enters them in the application once the worker runs: **Guardian, Providers, Keys**. A key entered there wins over the one in the form. For English and Hindi speech
 the form also needs `ELEVENLABS_VOICE_ID_EN` and `ELEVENLABS_VOICE_ID_HI`. **Choose lasting voices:** ElevenLabs ends its default voices on 31 December 2026.
 
 The owner sends two files from the project folder on their computer: `.local/providers.json` (models and prices) and `.local/provider_gateway.json` (which providers are used). They

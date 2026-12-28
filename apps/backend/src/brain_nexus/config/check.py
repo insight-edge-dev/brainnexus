@@ -51,6 +51,9 @@ VARIABLES: dict[str, bool] = {  # name -> is_secret
     # Mission 45 (PROPOSED ADR-0076): real AI content for clients, off by default.
     "BN_CLIENT_SPENDING_ENABLED": False, "BN_GENERATION_WORKER_ENABLED": False,
     "BN_PROVIDER_ACCOUNTS": False,
+    # Mission 47 (PROPOSED ADR-0085): provider keys entered on the page; each secret half belongs to one program alone.
+    "BN_PROVIDER_KEYBOX_PUBLIC": False, "BN_PROVIDER_KEYBOX_SECRET": True, "BN_WEB_KEYBOX_PUBLIC": False, "BN_WEB_KEYBOX_SECRET": True,
+    "BN_PUBLISHER_KEYBOX_PUBLIC": False, "BN_PUBLISHER_KEYBOX_SECRET": True,
 }
 
 
